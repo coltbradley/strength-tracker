@@ -17,6 +17,13 @@ programs. Claude parses, analyzes, and proposes. The app captures.
 
 ## Before you start: inventory work already in flight
 
+For bug and historical-audit work, start with `docs/roadmaps/issue-register.md`
+and its JSON evidence before reopening an old finding. The source index maps
+feedback UUIDs and A/G/domain aliases to canonical consequences. Preserve
+completed implementation separately from phone/service acceptance; reopen the
+same ID with current evidence instead of creating a duplicate. The execution
+entry point is `docs/superpowers/plans/2026-10-03-feedback-remediation.md`.
+
 Do this at the start of every new piece of work, before planning or writing
 code. On 2026-10-01 the same redesign ("Version D") was implemented twice in
 one day, on `codex/version-d-light-plan` and on `feat/live-workout-d`, because

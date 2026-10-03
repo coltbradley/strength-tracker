@@ -1,7 +1,17 @@
 # Release ledger
 
-Status source of truth for stop-release and Phase 0 re-verification items.
-Do not scatter status in `docs/plan.md` or old implementation plans.
+Current implementation reconciliation, 2026-10-03: use the
+[issue register](issue-register.md) and
+[remediation plan](../superpowers/plans/2026-10-03-feedback-remediation.md)
+before treating a dated open/fixed label below as current. Every row here maps
+to canonical consequences in the source index. A-74, A-98 and A-120 have
+source-present fixes; delivery/phone acceptance is still separate. Partial
+findings remain split so one fixed boundary cannot close an unfixed one.
+
+Historical stop-release and Phase 0 receipts are retained here. The canonical
+register owns current implementation reconciliation; required release acceptance
+must still be recorded with its dated proof here. Do not scatter current status
+in `docs/plan.md` or old implementation plans.
 
 Version D implementation evidence (merged to `main`) is in the [2026-10-01 local verification report](../superpowers/plans/2026-10-01-version-d-local-verification.md). It is not a deployment receipt or a closure of the production-proof rows below. Recovery of the old failed phone records is waived, while new-data phone and exact UUID acceptance remain unperformed.
 

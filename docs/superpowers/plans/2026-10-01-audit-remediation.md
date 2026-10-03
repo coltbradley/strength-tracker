@@ -1,6 +1,6 @@
 # Audit remediation plan
 
-Status: implemented on `fix/audit-remediation`, pending push (2026-10-01). Sources: `docs/audits/2026-10-01-repository-audit.md` and the three `docs/audits/2026-10-01-deployed-ui-audit*.md` passes.
+Status: implementation merged into inspected `main` by 2026-10-03. The old pending-push label is superseded. Current completion and residual consequences live in the [issue register](../../roadmaps/issue-register.md) and [follow-up implementation plan](2026-10-03-feedback-remediation.md). The original dated execution account below is retained. Sources: `docs/audits/2026-10-01-repository-audit.md` and the three `docs/audits/2026-10-01-deployed-ui-audit*.md` passes.
 
 The audit ran at `d5e7b64`. Every finding was then re-checked at `902266d`, after the Version D, load-precision and exercise_prefs merges, by reading current code, re-running the PGlite replays, and executing the real supabase-js client offline for CORE-1. This plan uses the re-checked verdicts only.
 
