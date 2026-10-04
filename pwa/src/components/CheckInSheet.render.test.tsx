@@ -150,6 +150,28 @@ describe("CheckInSheet", () => {
     expect(enqueueBatch.mock.calls[0][0][1].payload.user_id).toBe(USER);
   });
 
+  it("gates Pain while a same-owner date refresh rereads injury history", async () => {
+    let resolveRefresh!: (value: { data: InjuryState[]; fromCache: boolean }) => void;
+    getInjuries
+      .mockResolvedValueOnce({ data: [], fromCache: false })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveRefresh = resolve; }));
+    const view = render(<CheckInSheet userId={USER} localDate={TODAY} onClose={() => undefined} />);
+    await waitFor(() => expect(screen.queryByText(/Checking injury history/)).toBeNull());
+    fireEvent.click(tag("Pain"));
+    fireEvent.click(screen.getByRole("button", { name: "Hip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Right" }));
+    fireEvent.click(screen.getByRole("button", { name: "Modified" }));
+
+    view.rerender(<CheckInSheet userId={USER} localDate="2026-09-17" onClose={() => undefined} />);
+    expect(isDisabled(submit())).toBe(true);
+    expect(screen.getByText(/Checking injury history before saving Pain/)).toBeTruthy();
+    fireEvent.click(submit());
+    expect(enqueueBatch).not.toHaveBeenCalled();
+
+    await act(async () => resolveRefresh({ data: [], fromCache: false }));
+    await waitFor(() => expect(isDisabled(submit())).toBe(false));
+  });
+
   it("serializes pain submission behind an in-flight close admission", async () => {
     getInjuries.mockResolvedValue({ data: [knee], fromCache: false });
     let resolve!: () => void;
