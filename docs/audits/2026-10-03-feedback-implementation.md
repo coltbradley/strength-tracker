@@ -672,3 +672,15 @@ Finish, confirmed Discard and overnight reconciliation now close local draft cac
 Focused author suite passed60. Root review added genuine failing offline-owner and replaced-pointer regressions (22 pass/2 fail), then fixed both; final db/sessionCleanup/End/openSessions suite62/62 and fullPWA typecheck passed. Real IndexedDB transaction abort and deferred A-B-A flush are covered. End partial-cleanup fixture now waits for final navigation rather than an intermediate invalidation. Logs /private/tmp/strength-cleanup-review-red.log, /private/tmp/strength-cleanup-review-green.log, /private/tmp/strength-cleanup-review-type.log.
 
 Pending: Full committed-snapshot PWA rerun and installed-phone lifecycle acceptance remain pending. Retained receipt/recovery evidence does not yet have an expiration policy; this change does not claim globally bounded cache size.
+
+## Committed snapshot verification, c1193fd
+
+A clean archive of c1193fd produced a successful production PWA build. Its full
+suite ran 150 files: 147 passed, 3 failed, with 2165 passing and 6 failing tests
+plus two failed suite collections. Finish fixtures lacked a known owner; pure
+coach-formatting fixtures supplied an empty Supabase mock while importing the
+new identity fence. The fixtures now supply their intended owner explicitly.
+The three affected suites pass 25/25. A full snapshot rerun is pending; this is
+not a claim of a green full suite or deployed acceptance. Logs are
+/private/tmp/strength-feedback-v3-tests.log, /private/tmp/strength-feedback-v3-build.log
+and /private/tmp/strength-v3-fixture-fix.log.
