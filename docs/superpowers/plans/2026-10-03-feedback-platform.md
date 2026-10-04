@@ -602,7 +602,7 @@ Implementation receipt: RED regressions covered pagination/count caps and all re
 
 ### RECORD-CHECKIN-GRID: Queued check-ins appear in details but not energy grid
 
-Status: `open`. Sources: `G05-F05`.
+Status: `completed_code`. Sources: `G05-F05`.
 
 Files:
 
@@ -619,12 +619,14 @@ Acceptance assertions:
 
 Implementation boundary: Derive detail, day count and energy buckets from one UUID-deduplicated owner-filtered server-plus-outbox set. Preserve account/device day contract and omit absent energy from averaging. Test all three day buckets before and after ACK.
 
-- [ ] Add regression `RECORD-CHECKIN-GRID: Queued check-ins appear in details but not energy grid` to `pwa/src/lib/checkinWeek.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/checkinWeek.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/checkinWeek.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `RECORD-CHECKIN-GRID: Queued check-ins appear in details but not energy grid` to `pwa/src/lib/checkinWeek.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/checkinWeek.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/checkinWeek.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author initial regression witnessed missing provisional grid path against old code (1 fail/9 pass). Root source review requested queue-error, owner cache, anonymous-empty, visible-copy and pagination repairs; final root focused checkinHistory.owner/checkinWeek/CheckinWeek suite passed 24/24. Independent follow-up batch with coachContext passed 45/45. Root reviewed owner transitions, atomic cache predicates, page UUID dedup and server-first merge. Whole PWA typecheck passed before adjacent cleanup test edits. Log /private/tmp/strength-checkin-grid-final.log. Pending: Installed-phone offline/acknowledgment and timezone travel acceptance remain pending. Offset pages are not a frozen snapshot. The screen display is provisional and is never written or used as an authoritative coach metric.
 
 <a id="health-prompt-product"></a>
 
@@ -1027,7 +1029,7 @@ Implementation receipt: Actual Node22 new disclosure regression failed before co
 
 ### PLATFORM-SESSION-CACHE-RETENTION: Manual and automatic close still leave some session-scoped cache records
 
-Status: `open`. Sources: `A-58`.
+Status: `completed_code`. Sources: `A-58`.
 
 Files:
 
@@ -1045,12 +1047,14 @@ Acceptance assertions:
 
 Implementation boundary: Define retention and clean safe closed-session keys centrally after proven close, preserving needed offline drafts/receipt evidence.
 
-- [ ] Add regression `PLATFORM-SESSION-CACHE-RETENTION: Manual and automatic close still leave some session-scoped cache records` to `pwa/src/lib/openSessions.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/openSessions.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/openSessions.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-SESSION-CACHE-RETENTION: Manual and automatic close still leave some session-scoped cache records` to `pwa/src/lib/openSessions.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/openSessions.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/openSessions.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Focused author suite passed60. Root review added genuine failing offline-owner and replaced-pointer regressions (22 pass/2 fail), then fixed both; final db/sessionCleanup/End/openSessions suite62/62 and fullPWA typecheck passed. Real IndexedDB transaction abort and deferred A-B-A flush are covered. End partial-cleanup fixture now waits for final navigation rather than an intermediate invalidation. Logs /private/tmp/strength-cleanup-review-red.log, /private/tmp/strength-cleanup-review-green.log, /private/tmp/strength-cleanup-review-type.log. Pending: Full committed-snapshot PWA rerun and installed-phone lifecycle acceptance remain pending. Retained receipt/recovery evidence does not yet have an expiration policy; this change does not claim globally bounded cache size.
 
 <a id="ui-notification-permission"></a>
 

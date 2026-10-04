@@ -472,6 +472,102 @@ export async function cacheDeleteByPrefix(
   }
 }
 
+export interface SessionCacheCloseMutation {
+  sessionId: string;
+  expectedActiveSessionId: string | null;
+  shouldCommit: () => boolean;
+  deleteKeys?: readonly string[];
+  deletePrefixes?: readonly string[];
+  writes?: readonly { key: string; value: unknown }[];
+  /** Add one ID to each existing array cache under this prefix. */
+  appendUniqueToPrefix?: { prefix: string; value: string };
+  clearActivePointer?: boolean;
+}
+
+/**
+ * Atomically apply cache cleanup for a closed session. The expected pointer
+ * and caller-supplied owner/epoch predicate are checked inside the same
+ * IndexedDB transaction as every deletion and write, so a stale Finish cannot
+ * erase or republish state after a replacement session or account arrives.
+ */
+export async function cacheCommitSessionClose(
+  options: SessionCacheCloseMutation,
+): Promise<boolean> {
+  const db = await getDb();
+  const tx = db.transaction("kv", "readwrite");
+  const done = tx.done;
+  void done.catch(() => undefined);
+  const abort = async (): Promise<false> => {
+    try {
+      tx.abort();
+    } catch {
+      // It may already have auto-aborted on a failed request.
+    }
+    try {
+      await done;
+    } catch {
+      // An intentional stale-fence abort or failed transaction.
+    }
+    return false;
+  };
+
+  try {
+    const active = await tx.store.get(cacheKeys.activeSession) as
+      | { id?: unknown }
+      | undefined;
+    const activeId = typeof active?.id === "string" ? active.id : null;
+    if (!options.shouldCommit() || activeId !== options.expectedActiveSessionId)
+      return await abort();
+
+    const keys = await tx.store.getAllKeys();
+    if (!options.shouldCommit()) return await abort();
+    const writes = [...(options.writes ?? [])];
+    if (options.appendUniqueToPrefix) {
+      const { prefix, value } = options.appendUniqueToPrefix;
+      for (const key of keys) {
+        if (typeof key !== "string" || !key.startsWith(prefix)) continue;
+        const current = await tx.store.get(key);
+        if (!options.shouldCommit()) return await abort();
+        const ids = Array.isArray(current) ? current as string[] : [];
+        if (!ids.includes(value)) writes.push({ key, value: [...ids, value] });
+      }
+    }
+
+    const deleteKeys = new Set(options.deleteKeys ?? []);
+    const deletePrefixes = options.deletePrefixes ?? [];
+    if (deletePrefixes.length > 0) {
+      for (const key of keys) {
+        if (
+          typeof key === "string" &&
+          deletePrefixes.some((prefix) => key.startsWith(prefix))
+        ) deleteKeys.add(key);
+      }
+    }
+    for (const key of deleteKeys) {
+      await tx.store.delete(key);
+      const sessionId = sessionIdFromSetCacheKey(key);
+      if (sessionId !== null) await tx.store.delete(sessionSetsReceiptKey(sessionId));
+    }
+    for (const write of writes) await tx.store.put(write.value, write.key);
+    const clearedActivePointer = options.clearActivePointer && activeId === options.sessionId;
+    if (clearedActivePointer) await tx.store.delete(cacheKeys.activeSession);
+    if (!options.shouldCommit()) return await abort();
+    await done;
+
+    const invalidated = new Set<string>([
+      ...deleteKeys,
+      ...deletePrefixes,
+      ...writes.map((write) => write.key),
+    ]);
+    if (clearedActivePointer) invalidated.add(cacheKeys.activeSession);
+    if (invalidated.size > 0) bumpPrefixes([...invalidated]);
+    return true;
+  } catch (error) {
+    await abort();
+    throw error;
+  }
+}
+
 /**
  * Drop the ENTIRE server-data cache. The one caller is sign-out.
  *

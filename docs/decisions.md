@@ -4160,3 +4160,13 @@ presentation also uses the device's time buckets and says so visibly. SQL
 `v_checkin_buckets` remains the account-local coach metric authority. No derived
 value is stored or supplied as a replacement coach metric. Failed queue inspection
 is unknown with Retry, rather than a claim that there are no check-ins.
+
+## 2026-10-04: Clean closed-session drafts while retaining recovery evidence
+
+PLATFORM-SESSION-CACHE-RETENTION removes unused session drafts and applies local
+Finish summary, bodyweight and done-marker changes in one IndexedDB transaction.
+The transaction validates the captured owner transition fence and exact active
+pointer. Cleanup cannot erase a replacement session. Local sets and completeness
+receipts, correction links, declined rating, Finish operation and pending writes
+remain available to their recovery readers. Persisted offline identity selects
+local cache only. This is draft cleanup, not a global archive expiration policy.

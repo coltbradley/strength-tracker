@@ -19,6 +19,7 @@ import {
 import { reportError } from "./errors";
 import { readPersistedUserId, storedSessionIsLive } from "./persistedSession";
 import { getCurrentUserId } from "./currentUser";
+import { captureSessionCleanupFence, cleanupClosedSessionCaches } from "./sessionCleanup";
 import { outbox } from "./sync";
 import { uuid } from "./uuid";
 import { countRefreshed, refreshedLoads } from "./templateLoads";
@@ -1759,6 +1760,10 @@ export async function syncOpenSessions(
   pendingUpdateIds: Set<string> = new Set(),
   port: OpenSessionPort = supabaseOpenSessions,
 ): Promise<OpenSessionSync> {
+  const ownerId = getCurrentUserId() ?? readPersistedUserId();
+  const fence = captureSessionCleanupFence(ownerId);
+  let expectedPointer = activeId;
+  try {
   const open = (await port.listOpen()).filter(
     (s) => !pendingUpdateIds.has(s.id),
   );
@@ -1787,6 +1792,18 @@ export async function syncOpenSessions(
       // belong to this session, and ended_at only says the day is over.
       await port.complete(s.id, last > s.started_at ? last : s.started_at);
       autoCompleted++;
+      const cleaned = await cleanupClosedSessionCaches({
+        fence,
+        sessionId: s.id,
+        expectedActiveSessionId: expectedPointer,
+        disposition: "auto-completed",
+        plannedWorkoutId: s.planned_workout_id ?? null,
+        clearActivePointer: activeId === s.id,
+      });
+      if (cleaned && activeId === s.id) {
+        clearedActive = true;
+        expectedPointer = null;
+      }
     } else if (s.id === activeId) {
       // Only the device that STARTED the session may discard it. Both
       // "empty" signals above are local truths dressed as global ones:
@@ -1799,10 +1816,20 @@ export async function syncOpenSessions(
       // Owning the active pointer is the one piece of evidence that the
       // absent outbox is OUR absent outbox.
       const discarded = await port.discard(s.id, new Date().toISOString());
-      await cacheDeleteByPrefix(cacheFamilies.sessionClosed);
+      if (discarded) autoDiscarded++;
+      const cleaned = await cleanupClosedSessionCaches({
+        fence,
+        sessionId: s.id,
+        expectedActiveSessionId: expectedPointer,
+        disposition: "auto-discarded",
+        clearActivePointer: true,
+      });
+      if (cleaned) {
+        clearedActive = true;
+        expectedPointer = null;
+      }
       // false: it was closed elsewhere after the snapshot. Closed either way,
       // so the pointer below still goes, but it was not thrown away here.
-      if (discarded) autoDiscarded++;
     } else {
       // Someone else's open session that looks empty from here. Leave it
       // OPEN: its own device will either flush its sets (after which any
@@ -1810,10 +1837,6 @@ export async function syncOpenSessions(
       // open is a card on Today; a wrongly discarded one is training that
       // only SQL can find again.
       continue;
-    }
-    if (activeId === s.id) {
-      await cacheDelete(cacheKeys.activeSession);
-      clearedActive = true;
     }
   }
 
@@ -1824,8 +1847,17 @@ export async function syncOpenSessions(
   if (activeId !== null && !clearedActive) {
     const row = await port.closedState(activeId);
     if (row && (row.ended_at !== null || row.discarded_at !== null)) {
-      await cacheDelete(cacheKeys.activeSession);
+      if (!await cleanupClosedSessionCaches({
+        fence,
+        sessionId: activeId,
+        expectedActiveSessionId: expectedPointer,
+        disposition: row.discarded_at !== null ? "discarded" : "auto-completed",
+        clearActivePointer: true,
+      })) {
+        return { autoCompleted, autoDiscarded, clearedActive, orphan: null };
+      }
       clearedActive = true;
+      expectedPointer = null;
     }
   }
 
@@ -1838,6 +1870,9 @@ export async function syncOpenSessions(
     ) ?? null;
 
   return { autoCompleted, autoDiscarded, clearedActive, orphan };
+  } finally {
+    fence.release();
+  }
 }
 
 // ---- session meta (History renders the post-workout note + sRPE) -----------

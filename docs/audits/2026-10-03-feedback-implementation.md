@@ -664,3 +664,11 @@ History grid, counts and details now use one UUID-deduplicated owner-filtered se
 Author initial regression witnessed missing provisional grid path against old code (1 fail/9 pass). Root source review requested queue-error, owner cache, anonymous-empty, visible-copy and pagination repairs; final root focused checkinHistory.owner/checkinWeek/CheckinWeek suite passed 24/24. Independent follow-up batch with coachContext passed 45/45. Root reviewed owner transitions, atomic cache predicates, page UUID dedup and server-first merge. Whole PWA typecheck passed before adjacent cleanup test edits. Log /private/tmp/strength-checkin-grid-final.log.
 
 Pending: Installed-phone offline/acknowledgment and timezone travel acceptance remain pending. Offset pages are not a frozen snapshot. The screen display is provisional and is never written or used as an authoritative coach metric.
+
+## PLATFORM-SESSION-CACHE-RETENTION
+
+Finish, confirmed Discard and overnight reconciliation now close local draft caches atomically with owner-transition and exact active-pointer checks. Local set receipts, correction links, rating declines, Finish recovery and the outbox are retained. Late cleanup cannot clear a replacement session or publish old-account summary/bodyweight state. Persisted offline identity selects only local cache; no server permission is inferred.
+
+Focused author suite passed60. Root review added genuine failing offline-owner and replaced-pointer regressions (22 pass/2 fail), then fixed both; final db/sessionCleanup/End/openSessions suite62/62 and fullPWA typecheck passed. Real IndexedDB transaction abort and deferred A-B-A flush are covered. End partial-cleanup fixture now waits for final navigation rather than an intermediate invalidation. Logs /private/tmp/strength-cleanup-review-red.log, /private/tmp/strength-cleanup-review-green.log, /private/tmp/strength-cleanup-review-type.log.
+
+Pending: Full committed-snapshot PWA rerun and installed-phone lifecycle acceptance remain pending. Retained receipt/recovery evidence does not yet have an expiration policy; this change does not claim globally bounded cache size.

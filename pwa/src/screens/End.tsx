@@ -10,21 +10,17 @@ import { NumberPad, type PadRequest } from "../components/NumberPad";
 import {
   cacheGet,
   cacheSet,
-  cacheDelete,
-  cacheFamilies,
   cacheKeys,
-  cacheKeysWithPrefix,
 } from "../lib/db";
 import {
   countServerSessionSets,
-  invalidateForSessionClose,
-  invalidateForSetChange,
   resolveSessionSetCount,
 } from "../lib/data";
 import { outbox } from "../lib/sync";
 import { reportError, toast } from "../lib/errors";
 import { getCurrentUserId } from "../lib/currentUser";
 import { readPersistedUserId } from "../lib/persistedSession";
+import { captureSessionCleanupFence, cleanupClosedSessionCaches } from "../lib/sessionCleanup";
 import {
   readFinishedSessionProof,
   type FinishedSessionProof,
@@ -376,20 +372,6 @@ export function End() {
   if (active === undefined) return <div className="screen muted">Loading…</div>;
   if (active === null) return null;
 
-  /** Mark this session's planned day done in the CACHED week state.
-   *  Dropping the cache instead would be a no-op offline — the refetch that
-   *  would rebuild it is exactly what cannot run — and the day would keep
-   *  reading as unfinished until the phone found signal again. */
-  const markPlannedDayDone = async (plannedWorkoutId: string | null) => {
-    if (!plannedWorkoutId) return;
-    const keys = await cacheKeysWithPrefix(cacheFamilies.sessionClosed);
-    for (const key of keys) {
-      const ids = (await cacheGet<string[]>(key)) ?? [];
-      if (!ids.includes(plannedWorkoutId))
-        await cacheSet(key, [...ids, plannedWorkoutId]);
-    }
-  };
-
   /** One `session_skips` row per entry STILL skipped when Finish is tapped
    *  (spec: "session_skips"). An un-skip earlier in the session never
    *  reaches the network — only this snapshot does — and a session that is
@@ -482,9 +464,14 @@ export function End() {
     // twice, two navigations.
     if (!takeTerminal("end")) return;
     let admitted = false;
+    const cleanupFence = captureSessionCleanupFence(
+      activeOwnerRef.current?.ownerId ?? getCurrentUserId() ?? readPersistedUserId(),
+    );
     try {
       const operation = await finishOperation(active.id);
       const { endedAtMs } = operation;
+      if (operation.ownerId !== cleanupFence.ownerId || !cleanupFence.isCurrent())
+        throw new Error("The signed-in account changed while ending this session.");
       // Queue skips first. If the close admission then fails, the persisted
       // snapshot lets a remount retry the same rows and their same UUIDs.
       if (operation.skipRows.length > 0) {
@@ -527,47 +514,36 @@ export function End() {
       } catch (e) {
         // Admission succeeded. A flush failure leaves the writes queued and
         // must not tell the lifter Finish failed or create a new operation.
-        reportError(e, "flush finished session");
+        if (cleanupFence.isCurrent()) reportError(e, "flush finished session");
       }
       closedRef.current = true;
-      const cleanup = async (label: string, work: () => Promise<unknown>) => {
-        try {
-          await work();
-        } catch (e) {
-          reportError(e, label);
-        }
-      };
-      if (bwOpen)
-        await cleanup("save last bodyweight", () => cacheSet(LAST_BW_KEY, bwKg));
-      await cleanup("clear active session", () =>
-        cacheDelete(cacheKeys.activeSession),
-      );
-      await cleanup("clear finished session caches", () =>
-        clearSessionCaches(active.id),
-      );
-      // symmetric with discard(): every derived read now returns something
-      // different, and the planned day is done
-      await cleanup("refresh finished session data", invalidateForSetChange);
-      await cleanup("mark planned workout done", () =>
-        markPlannedDayDone(active.planned_workout_id),
-      );
-      // What Today's DONE card shows for this day. Keyed by the planned
-      // day, not the session, because Today reads it after
-      // `activeSession` above is already gone.
-      if (active.planned_workout_id) {
-        await cleanup("save finished workout summary", () =>
-          cacheSet(doneSummaryKey(active.planned_workout_id!), {
-            setCount,
-            durationSeconds: Math.max(
-              0,
-              (endedAtMs - Date.parse(active.started_at)) / 1000,
-            ),
-          }),
-        );
-      }
+      const cleaned = await cleanupClosedSessionCaches({
+          fence: cleanupFence,
+          sessionId: active.id,
+          expectedActiveSessionId: active.id,
+          disposition: "finished",
+          clearActivePointer: true,
+          plannedWorkoutId: active.planned_workout_id,
+          ...(bwOpen ? { lastBodyweightKg: bwKg } : {}),
+          ...(active.planned_workout_id
+            ? {
+              doneSummary: {
+                setCount,
+                durationSeconds: Math.max(
+                  0,
+                  (endedAtMs - Date.parse(active.started_at)) / 1000,
+                ),
+              },
+            }
+            : {}),
+        });
+      if (!cleaned) return;
       // Keep the operation as a recovery witness. The queue can be offline or
       // held for its owner; local cleanup cannot prove exact receipts for both
       // the close and every skip.
+      if (!cleanupFence.isCurrent()) return;
+      const afterClosePointer = await cacheGet<ActiveSession>(cacheKeys.activeSession);
+      if (!cleanupFence.isCurrent() || afterClosePointer) return;
       toast(
         `Session done — ${setCount} set${setCount === 1 ? "" : "s"} logged${
           rpe !== null ? `, sRPE ${rpe}` : ""
@@ -579,53 +555,56 @@ export function End() {
         // All writes entered the queue. A later failure cannot relabel the
         // accepted Finish or invite a new set of skip IDs.
         closedRef.current = true;
-        reportError(e, "finish session cleanup");
-        navigate("/", { replace: true });
+        if (cleanupFence.isCurrent()) {
+          reportError(e, "finish session cleanup");
+          const pointer = await cacheGet<ActiveSession>(cacheKeys.activeSession);
+          if (cleanupFence.isCurrent() && pointer?.id === active.id)
+            navigate("/", { replace: true });
+          else
+            releaseTerminal();
+        }
       } else {
         // A failure before all writes entered the queue is retryable with the
         // same saved operation snapshot.
         releaseTerminal();
-        reportError(e, "end session");
+        if (cleanupFence.isCurrent()) reportError(e, "end session");
       }
-    }
-  };
-
-  /** Session-scoped kv entries have no reader once the session is closed —
-   *  drop them so the cache doesn't grow forever. */
-  const clearSessionCaches = async (id: string) => {
-    for (const key of [
-      cacheKeys.sessionRx(id),
-      cacheKeys.sessionExtras(id),
-      cacheKeys.sessionSets(id),
-      cacheKeys.sessionVoids(id),
-      cacheKeys.sessionSkips(id),
-      cacheKeys.sessionRest(id),
-      cacheKeys.sessionSetNotes(id),
-      cacheKeys.sessionEndDraft(id),
-    ]) {
-      await cacheDelete(key).catch(() => undefined);
+    } finally {
+      cleanupFence.release();
     }
   };
 
   /** Close locally only after the discard update has left the outbox. */
-  const finishDiscard = async () => {
+  const finishDiscard = async (fence: ReturnType<typeof captureSessionCleanupFence>) => {
     if (discardResolvedRef.current) return;
     discardResolvedRef.current = true;
     closedRef.current = true;
     setDiscardAttemptAt(null);
     setDiscardNotice(null);
-    await cacheDelete(cacheKeys.activeSession);
-    await clearSessionCaches(active.id);
-    // history caches and week DONE state all reference this session
-    await invalidateForSessionClose();
+    const cleaned = await cleanupClosedSessionCaches({
+      fence,
+      sessionId: active.id,
+      expectedActiveSessionId: active.id,
+      disposition: "discarded",
+      clearActivePointer: true,
+    });
+    if (!cleaned) return;
+    if (!fence.isCurrent() || await cacheGet<ActiveSession>(cacheKeys.activeSession)) return;
+    if (!fence.isCurrent()) return;
     toast("Session discarded");
     navigate("/", { replace: true });
   };
 
-  const resolveDiscard = async (attemptAt: string) => {
+  const resolveDiscard = async (
+    attemptAt: string,
+    existingFence?: ReturnType<typeof captureSessionCleanupFence>,
+  ) => {
     if (discardResolvingRef.current === attemptAt || discardResolvedRef.current)
       return;
     discardResolvingRef.current = attemptAt;
+    const fence = existingFence ?? captureSessionCleanupFence(
+      activeOwnerRef.current?.ownerId ?? getCurrentUserId() ?? readPersistedUserId(),
+    );
     try {
       const matching = (await outbox.inspect()).find(
         (entry) =>
@@ -635,8 +614,9 @@ export function End() {
           "discarded_at" in entry.op.patch &&
           entry.op.patch.discarded_at === attemptAt,
       );
+      if (!fence.isCurrent()) return;
       if (!matching) {
-        await finishDiscard();
+        await finishDiscard(fence);
         return;
       }
       if (matching.state === "dead") {
@@ -667,6 +647,7 @@ export function End() {
     } finally {
       if (discardResolvingRef.current === attemptAt)
         discardResolvingRef.current = null;
+      fence.release();
     }
   };
   resolveDiscardRef.current = resolveDiscard;
@@ -674,8 +655,12 @@ export function End() {
   /** Soft delete an accidental, server-confirmed empty session. */
   const discard = async () => {
     if (!takeTerminal("discard")) return;
+    const fence = captureSessionCleanupFence(
+      activeOwnerRef.current?.ownerId ?? getCurrentUserId() ?? readPersistedUserId(),
+    );
     const attemptedAt = new Date().toISOString();
     try {
+      if (!fence.isCurrent()) throw new Error("The signed-in account is not confirmed for this session.");
       await outbox.enqueue({
         kind: "update",
         table: "sessions",
@@ -685,11 +670,12 @@ export function End() {
       setDiscardNotice(null);
       setDiscardAttemptAt(attemptedAt);
       await outbox.flush();
-      await resolveDiscard(attemptedAt);
+      await resolveDiscard(attemptedAt, fence);
     } catch (e) {
       setDiscardAttemptAt(null);
       releaseTerminal();
-      reportError(e, "discard session");
+      if (fence.isCurrent()) reportError(e, "discard session");
+      fence.release();
     }
   };
 
@@ -922,7 +908,13 @@ export function End() {
               type="button"
               className="btn btn-secondary btn-block"
               onClick={() => {
-                void outbox.flush().then(() => resolveDiscard(discardAttemptAt));
+                const fence = captureSessionCleanupFence(
+                  activeOwnerRef.current?.ownerId ?? getCurrentUserId() ?? readPersistedUserId(),
+                );
+                void outbox.flush()
+                  .then(() => resolveDiscard(discardAttemptAt, fence))
+                  .catch((e: unknown) => reportError(e, "check discard status"))
+                  .finally(() => fence.release());
               }}
             >
               Check discard sync

@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 184,
+    "completed_code": 185,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 20,
+    "open": 19,
     "deferred": 19
   },
   "status_contract": {
@@ -4322,7 +4322,7 @@
       "area": "platform",
       "implementation_boundary": "Derive detail, day count and energy buckets from one UUID-deduplicated owner-filtered server-plus-outbox set. Preserve account/device day contract and omit absent energy from averaging. Test all three day buckets before and after ACK.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on a31290f, commit subject: Keep the check-in grid consistent with queued rows",
+      "verified_revision": "5670ee5",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4349,7 +4349,8 @@
           "title": "Check-in detail and energy grid disagree while check-ins are queued offline"
         }
       ],
-      "implementation_commit_subject": "Keep the check-in grid consistent with queued rows"
+      "implementation_commit_subject": "Keep the check-in grid consistent with queued rows",
+      "implementation_commit": "5670ee5"
     },
     {
       "canonical_id": "HEALTH-PROMPT-PRODUCT",
@@ -5706,17 +5707,18 @@
       "source_ids": [
         "A-58"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/screens/End.tsx:506 cleanup omits sessionSwaps/rateSkipped/sessionPrefs/correctionLinks",
         "pwa/src/lib/data.ts:1789 auto discard clears sessionClosed families and :1802/:1814 active pointer, not every session-scoped key",
         "pwa/src/lib/db.ts:462 swaps declared session-local and outside invalidation family"
       ],
       "test_evidence": [
-        "openSessions.test.ts 19 PASS lifecycle; no all-key cleanup/inflight offline queue safety regression"
+        "openSessions.test.ts 19 PASS lifecycle; no all-key cleanup/inflight offline queue safety regression",
+        "Focused author suite passed60. Root review added genuine failing offline-owner and replaced-pointer regressions (22 pass/2 fail), then fixed both; final db/sessionCleanup/End/openSessions suite62/62 and fullPWA typecheck passed. Real IndexedDB transaction abort and deferred A-B-A flush are covered. End partial-cleanup fixture now waits for final navigation rather than an intermediate invalidation. Logs /private/tmp/strength-cleanup-review-red.log, /private/tmp/strength-cleanup-review-green.log, /private/tmp/strength-cleanup-review-type.log."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Define retention and clean safe closed-session keys centrally after proven close, preserving needed offline drafts/receipt evidence.",
+      "next_action": "Full committed-snapshot PWA rerun and installed-phone lifecycle acceptance remain pending. Retained receipt/recovery evidence does not yet have an expiration policy; this change does not claim globally bounded cache size.",
       "files": [
         "pwa/src/screens/End.tsx",
         "pwa/src/lib/data.ts",
@@ -5729,9 +5731,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Define retention and clean safe closed-session keys centrally after proven close, preserving needed offline drafts/receipt evidence.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 5670ee5, commit subject: Guard closed-session cache cleanup in one transaction",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5739,6 +5741,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Finish, confirmed Discard and overnight reconciliation now close local draft caches atomically with owner-transition and exact active-pointer checks. Local set receipts, correction links, rating declines, Finish recovery and the outbox are retained. Late cleanup cannot clear a replacement session or publish old-account summary/bodyweight state. Persisted offline identity selects only local cache; no server permission is inferred."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-session-cache-retention",
@@ -5751,7 +5758,8 @@
           "captured_date": "2026-09-19",
           "title": "Automatic session reconciliation leaves sensitive per-session cache data behind"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Guard closed-session cache cleanup in one transaction"
     },
     {
       "canonical_id": "UI-NOTIFICATION-PERMISSION",

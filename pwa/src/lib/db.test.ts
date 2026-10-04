@@ -23,6 +23,7 @@ import {
   cacheFamilies,
   cacheSet,
   cacheSetSessionSets,
+  cacheCommitSessionClose,
   getDb,
   resetDbForTests,
 } from "./db";
@@ -187,6 +188,99 @@ describe("cache families", () => {
       const hits = families.filter((p) => key.startsWith(p));
       expect(hits.length, `${key} matched ${hits.join(", ")}`).toBeLessThan(2);
     }
+  });
+});
+
+describe("atomic session close cache mutation", () => {
+  it("keeps proof records and commits drafts, done state, summary, and pointer together", async () => {
+    const sessionId = "closed-session";
+    const ownerId = "owner-a";
+    const keys = [
+      cacheKeys.sessionRx(sessionId), cacheKeys.sessionExtras(sessionId),
+      cacheKeys.sessionSets(sessionId), `sessionSetsReceipt:${sessionId}`,
+      cacheKeys.sessionFinish(ownerId, sessionId),
+      cacheKeys.rateSkipped(sessionId),
+      cacheKeys.sessionPrefs(ownerId, sessionId), cacheKeys.doneWorkouts("program-a"),
+      cacheKeys.activeSession,
+    ];
+    for (const key of keys) await cacheSet(key, key === cacheKeys.doneWorkouts("program-a") ? [] : { retained: key });
+    await cacheSet(cacheKeys.activeSession, { id: sessionId });
+    const committed = await cacheCommitSessionClose({
+      sessionId, expectedActiveSessionId: sessionId, shouldCommit: () => true,
+      deleteKeys: [cacheKeys.sessionRx(sessionId), cacheKeys.sessionExtras(sessionId), cacheKeys.sessionPrefs(ownerId, sessionId)],
+      appendUniqueToPrefix: { prefix: cacheKeys.doneWorkouts(""), value: "program-a" },
+      writes: [{ key: `doneSummary:program-a`, value: { setCount: 3 } }],
+      clearActivePointer: true,
+    });
+    expect(committed).toBe(true);
+    expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined();
+    expect(await cacheGet(cacheKeys.sessionRx(sessionId))).toBeUndefined();
+    expect(await cacheGet(cacheKeys.sessionPrefs(ownerId, sessionId))).toBeUndefined();
+    for (const key of [cacheKeys.sessionSets(sessionId), `sessionSetsReceipt:${sessionId}`, cacheKeys.sessionFinish(ownerId, sessionId), cacheKeys.rateSkipped(sessionId)])
+      expect(await cacheGet(key)).toBeDefined();
+    expect(await cacheGet(cacheKeys.doneWorkouts("program-a"))).toEqual(["program-a"]);
+    expect(await cacheGet(`doneSummary:program-a`)).toEqual({ setCount: 3 });
+  });
+
+  it("aborts all mutations when the owner fence changes after the transaction reads", async () => {
+    const sessionId = "closed-session";
+    await cacheSet(cacheKeys.activeSession, { id: sessionId });
+    await cacheSet(cacheKeys.sessionRx(sessionId), ["draft"]);
+    let checks = 0;
+    const committed = await cacheCommitSessionClose({
+      sessionId, expectedActiveSessionId: sessionId,
+      shouldCommit: () => ++checks < 2,
+      deleteKeys: [cacheKeys.sessionRx(sessionId)],
+      writes: [{ key: "doneSummary:program-a", value: { setCount: 1 } }],
+      clearActivePointer: true,
+    });
+    expect(committed).toBe(false);
+    expect(await cacheGet(cacheKeys.activeSession)).toEqual({ id: sessionId });
+    expect(await cacheGet(cacheKeys.sessionRx(sessionId))).toEqual(["draft"]);
+    expect(await cacheGet(`doneSummary:program-a`)).toBeUndefined();
+  });
+
+  it("rejects a replaced same-owner active pointer without touching close state", async () => {
+    await cacheSet(cacheKeys.activeSession, { id: "replacement" });
+    await cacheSet(cacheKeys.sessionRx("old"), ["draft"]);
+    const committed = await cacheCommitSessionClose({
+      sessionId: "old", expectedActiveSessionId: "old", shouldCommit: () => true,
+      deleteKeys: [cacheKeys.sessionRx("old")], clearActivePointer: true,
+    });
+    expect(committed).toBe(false);
+    expect(await cacheGet(cacheKeys.activeSession)).toEqual({ id: "replacement" });
+    expect(await cacheGet(cacheKeys.sessionRx("old"))).toEqual(["draft"]);
+  });
+
+  it("aborts every cache mutation when one transaction write fails", async () => {
+    const sessionId = "failed-close";
+    await cacheSet(cacheKeys.activeSession, { id: sessionId });
+    await cacheSet(cacheKeys.sessionRx(sessionId), ["draft"]);
+    const storePrototype = Object.getPrototypeOf(
+      (await getDb()).transaction("kv", "readwrite").store,
+    );
+    const originalPut = storePrototype.put;
+    const putSpy = vi.spyOn(storePrototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: unknown[]
+    ) {
+      const [value, key] = args;
+      if (key === "doneSummary:program-a") throw new Error("quota/write failure");
+      return originalPut.call(this, value, key as IDBValidKey);
+    });
+    try {
+      await expect(cacheCommitSessionClose({
+        sessionId, expectedActiveSessionId: sessionId, shouldCommit: () => true,
+        deleteKeys: [cacheKeys.sessionRx(sessionId)],
+        writes: [{ key: "doneSummary:program-a", value: { setCount: 1 } }],
+        clearActivePointer: true,
+      })).rejects.toThrow("quota/write failure");
+    } finally {
+      putSpy.mockRestore();
+    }
+    expect(await cacheGet(cacheKeys.activeSession)).toEqual({ id: sessionId });
+    expect(await cacheGet(cacheKeys.sessionRx(sessionId))).toEqual(["draft"]);
+    expect(await cacheGet("doneSummary:program-a")).toBeUndefined();
   });
 });
 
