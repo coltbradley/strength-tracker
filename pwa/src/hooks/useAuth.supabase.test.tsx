@@ -36,6 +36,9 @@ function storageKey(): string {
 }
 
 beforeEach(() => {
+  // This fixture needs a real project-shaped storage boundary, independent
+  // of a developer's untracked .env file or an archived verification checkout.
+  vi.stubEnv("VITE_SUPABASE_URL", "https://abcdefghijklmnopqrst.supabase.co");
   // setImmediate stays real for fake-indexeddb
   vi.useFakeTimers({
     toFake: [
@@ -69,6 +72,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   Object.defineProperty(navigator, "onLine", {
     value: true,
     configurable: true,
