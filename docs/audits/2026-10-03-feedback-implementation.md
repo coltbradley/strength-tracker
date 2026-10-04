@@ -307,3 +307,19 @@ Replace stale single-user, magic-link and deployment descriptions with current s
 Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly.
 
 Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
+
+## PL-EXIT-ROUTE
+
+Show explicit retryable Plan read failures without inventing a zero count; retain same-day refresh data and fence superseded loads. Preserve and validate Program/Train origin and date, save open drafts and replace the editor route when leaving.
+
+RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed.
+
+Pending: Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.
+
+## PL-FAILED-READ
+
+Show explicit retryable Plan read failures without inventing a zero count; retain same-day refresh data and fence superseded loads. Preserve and validate Program/Train origin and date, save open drafts and replace the editor route when leaving.
+
+RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed.
+
+Pending: Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.

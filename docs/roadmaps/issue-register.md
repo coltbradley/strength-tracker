@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-141 consequences are completed in code, 63 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+143 consequences are completed in code, 61 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -138,7 +138,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PL-SECTION-ATOMIC | Plan section and order mutations share a transaction | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-section-atomic) |
 | [ ] | PL-COACH-INVALIDATION | Coach TM and goal writes leave mounted PWA reads stale | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-invalidation) |
 | [x] | PL-EXERCISE-EQUIPMENT | Custom exercise defaults to consequential dumbbell semantics | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-exercise-equipment) |
-| [ ] | PL-EXIT-ROUTE | Plan completion switches Program users to Train and leaves editor in Back | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-exit-route) |
+| [x] | PL-EXIT-ROUTE | Plan completion switches Program users to Train and leaves editor in Back | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-exit-route) |
 | [x] | UI-PLAN-DRAFT | Done planning saves the open prescription draft | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#ui-plan-draft) |
 | [x] | UI-TRAIN-DATE | Train day links preserve selected Program date | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#ui-train-date) |
 | [x] | UI-PLAN-LOCK | Referenced days explain permanent structure lock before typing | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#ui-plan-lock) |
@@ -160,7 +160,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | FB-DONE-SUMMARY | Completed day has visible state and session statistics | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#fb-done-summary) |
 | [ ] | FB-BODYWEIGHT-ENERGY | Bodyweight trend plus energy/body-feeling comparison is only partial | decision | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#fb-bodyweight-energy) |
 | [x] | PL-CHECKIN-CAPTURE | Check-in redesign and personal review are implemented | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-checkin-capture) |
-| [ ] | PL-FAILED-READ | Plan failed reads remain indefinitely loading | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-failed-read) |
+| [x] | PL-FAILED-READ | Plan failed reads remain indefinitely loading | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-failed-read) |
 | [ ] | PL-HISTORY-SELECTION | Historical empty selected-exercise finding changed with Record redesign | needs_reproduction | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-selection) |
 | [ ] | PL-OPEN-ACTUALS | Recorded actual-set analytics and completed-session counts use different facts | decision | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-open-actuals) |
 | [x] | FB-RESCHEDULE-BULK | Existing-day reschedule and homogeneous prescription defaults exist | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#fb-reschedule-bulk) |

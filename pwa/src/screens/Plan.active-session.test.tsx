@@ -18,6 +18,9 @@ const { getPlannedWorkouts, getResolvedPrescriptions, getExercises, updatePlanne
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: "workout-1" }),
+  // This fixture mounts Plan directly, like a deep link without origin state.
+  // Keep its route state explicit so Plan's safe-return parsing is exercised.
+  useLocation: () => ({ pathname: "/plan/workout-1", search: "", state: null }),
 }));
 
 vi.mock("../lib/data", () => ({

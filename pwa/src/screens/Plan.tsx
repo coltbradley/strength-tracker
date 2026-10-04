@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Stepper } from "../components/Stepper";
 import { NumberPad, type PadRequest } from "../components/NumberPad";
 import { NewExerciseSheet } from "../components/NewExerciseSheet";
@@ -89,6 +89,30 @@ import type {
 } from "../lib/types";
 
 type LoadMode = "kg" | "pct" | "feel";
+type ReadState = "loading" | "success" | "error";
+type PlanReturn = { pathname: "/" | "/program"; date: string | null };
+
+function validCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function planReturnFrom(state: unknown): PlanReturn {
+  if (typeof state !== "object" || state === null || !("planReturn" in state))
+    return { pathname: "/", date: null };
+  const value = (state as { planReturn?: unknown }).planReturn;
+  if (typeof value !== "object" || value === null) return { pathname: "/", date: null };
+  const candidate = value as { pathname?: unknown; date?: unknown };
+  const pathname = candidate.pathname === "/program" ? "/program" : candidate.pathname === "/" ? "/" : null;
+  if (!pathname) return { pathname: "/", date: null };
+  return { pathname, date: validCalendarDate(candidate.date) ? candidate.date : null };
+}
+
+function planReturnUrl(origin: PlanReturn): string {
+  return `${origin.pathname}${origin.date ? `?date=${encodeURIComponent(origin.date)}` : ""}`;
+}
 
 /** The first member of a new superset stays in memory until its partner has a
  * complete scheme too. Persisting either one first would leave the workout in
@@ -271,10 +295,15 @@ const SUPERSET_CHOICES: [number, string][] = [
 export function Plan() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const planReturn = planReturnFrom(location.state);
+  const returnUrl = planReturnUrl(planReturn);
   const unit = useUnit();
 
   const [list, setList] = useState<WorkoutList | null>(null);
+  const [listReadState, setListReadState] = useState<ReadState>("loading");
   const [rx, setRx] = useState<ResolvedPrescriptionRow[] | null>(null);
+  const [rxReadState, setRxReadState] = useState<ReadState>("loading");
   // local mirror of the date input: iOS fires change per picker-wheel tick,
   // so the write commits on blur (picker close), not per tick
   const [dateValue, setDateValue] = useState<string>("");
@@ -356,17 +385,32 @@ export function Plan() {
   const loadGen = useRef(0);
   const reload = useCallback(() => {
     const gen = ++loadGen.current;
+    setListReadState("loading");
     getPlannedWorkouts()
       .then((r) => {
-        if (gen === loadGen.current) setList(r.data);
+        if (gen !== loadGen.current) return;
+        setList(r.data);
+        setListReadState("success");
       })
-      .catch((e: unknown) => reportError(e, "load plan"));
-    if (id)
+      .catch((e: unknown) => {
+        if (gen !== loadGen.current) return;
+        setListReadState("error");
+        reportError(e, "load plan");
+      });
+    if (id) {
+      setRxReadState("loading");
       getResolvedPrescriptions(id)
         .then((r) => {
-          if (gen === loadGen.current) setRx(r.data);
+          if (gen !== loadGen.current) return;
+          setRx(r.data);
+          setRxReadState("success");
         })
-        .catch((e: unknown) => reportError(e, "load prescriptions"));
+        .catch((e: unknown) => {
+          if (gen !== loadGen.current) return;
+          setRxReadState("error");
+          reportError(e, "load prescriptions");
+        });
+    }
   }, [id]);
 
   // A different day: drop the previous day's rows at once rather than show
@@ -375,6 +419,7 @@ export function Plan() {
   if (shownId !== id) {
     setShownId(id);
     setRx(null);
+    setRxReadState("loading");
   }
 
   useEffect(() => reload(), [reload]);
@@ -505,17 +550,24 @@ export function Plan() {
   );
 
   if (!id) return null;
-  if (!list) return <div className="screen muted">Loading…</div>;
+  if (!list) return listReadState === "error" ? (
+    <div className="screen">
+      <p className="microcopy" role="alert">Couldn't load your plan.</p>
+      <button type="button" className="btn btn-secondary" onClick={reload}>Retry loading plan</button>
+    </div>
+  ) : <div className="screen muted">Loading…</div>;
   if (!workout)
     return (
       <div className="screen">
-        <p className="muted">This workout no longer exists.</p>
+        <p className="muted">
+          {listReadState === "error" ? "Couldn't confirm this workout." : "This workout no longer exists."}
+        </p>
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => navigate("/")}
+          onClick={listReadState === "error" ? reload : () => navigate(returnUrl, { replace: true })}
         >
-          Back to Today
+          {listReadState === "error" ? "Retry loading plan" : `Back to ${planReturn.pathname === "/program" ? "Program" : "Train"}`}
         </button>
       </div>
     );
@@ -667,7 +719,7 @@ export function Plan() {
     void run("delete workout", async () => {
       await deletePlannedWorkout(workout.id);
       toast("Workout deleted");
-      navigate("/");
+      navigate(returnUrl, { replace: true });
     });
 
   /**
@@ -778,7 +830,7 @@ export function Plan() {
       const open = (rx ?? []).find((o) => o.id === editingRx);
       if (open && !(await saveRx(open))) return;
     }
-    navigate("/");
+    navigate(returnUrl, { replace: true });
   };
 
   const removeRx = (r: ResolvedPrescriptionRow) =>
@@ -1041,8 +1093,8 @@ export function Plan() {
 
   return (
     <div className="screen plan-screen">
-      <button type="button" className="back-link" onClick={() => navigate("/")}>
-        ‹ TODAY
+      <button type="button" className="back-link" onClick={() => void finishPlanning()}>
+        ‹ {planReturn.pathname === "/program" ? "PROGRAM" : "TRAIN"}
       </button>
       <input
         className="input plan-title-input"
@@ -1073,16 +1125,34 @@ export function Plan() {
       {workout.notes && <Note label="COACH" text={workout.notes} />}
 
       <section className="rule-section">
+        {listReadState === "error" && (
+          <p className="microcopy" role="alert">
+            Couldn't refresh your plan. Showing the last loaded list.
+            <button type="button" className="coach-msg-action" onClick={reload}>Retry loading plan</button>
+          </p>
+        )}
         <div className="section-head">
           <span className="field-label">EXERCISES</span>
           {/* one unit everywhere: exercises, not prescription rows (a ramp is
               several rows of one exercise) and not entries (a superset is
               several exercises in one) */}
           <span className="section-meta">
-            {rx === null ? 0 : exercisesIn(blocks.flatMap((b) => b.entries))}
+            {rx === null ? (rxReadState === "error" ? "—" : "…") : exercisesIn(blocks.flatMap((b) => b.entries))}
           </span>
         </div>
-        {rx === null && <p className="muted">Loading…</p>}
+        {rx === null && rxReadState === "loading" && <p className="muted">Loading…</p>}
+        {rx === null && rxReadState === "error" && (
+          <div className="microcopy" role="alert">
+            <p>Couldn't load exercises for this day.</p>
+            <button type="button" className="btn btn-secondary" onClick={reload}>Retry loading exercises</button>
+          </div>
+        )}
+        {rx !== null && rxReadState === "error" && (
+          <p className="microcopy" role="alert">
+            Couldn't refresh exercises. Showing the last loaded list.
+            <button type="button" className="coach-msg-action" onClick={reload}>Retry loading exercises</button>
+          </p>
+        )}
         {/* Sections are the one feature of this editor you cannot see until
             you go looking for it. Say what they are, once, while there are
             none. */}
@@ -1945,6 +2015,7 @@ export function Plan() {
         <button
           type="button"
           className="btn btn-outline-ink btn-block"
+          disabled={busy || workoutLocked || rx === null}
           onClick={() => {
             setAddingTo(null);
             setSearchOpen(true);
@@ -1967,7 +2038,7 @@ export function Plan() {
         </button>
         <div className="microcopy">
           Changes save as you go. An exercise you still have open is saved when
-          you tap this, then it takes you back to Today.
+          you tap this, then it returns to {planReturn.pathname === "/program" ? "Program" : "Train"}.
         </div>
       </section>
 

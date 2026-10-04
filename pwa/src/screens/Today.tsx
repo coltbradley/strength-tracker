@@ -484,6 +484,7 @@ export function Today({
   presentation?: "train" | "program";
 } = {}) {
   const navigate = useNavigate();
+  const location = useLocation();
   // The morning panel. Optional prop rather than a context read so the screen
   // stays constructible in a test without an auth provider, and so a signed-out
   // render simply has no check-in rather than throwing.
@@ -533,7 +534,7 @@ export function Today({
   // against the wrong planned day is not correctable afterwards.
   const today = useLocalToday();
   // week strip selection + LATER-list accordion
-  const requestedDate = requestedDateFrom(useLocation().search);
+  const requestedDate = requestedDateFrom(location.search);
   const [selectedDate, setSelectedDate] = useState<string>(
     requestedDate ?? today,
   );
@@ -1071,7 +1072,7 @@ export function Today({
     if (creating) return;
     setCreating(true);
     createPlannedWorkout(date, "")
-      .then((id) => navigate(`/plan/${id}`))
+      .then((id) => navigate(`/plan/${id}`, { state: { planReturn: { pathname: location.pathname === "/program" ? "/program" : "/", date } } }))
       .catch((e: unknown) => reportError(e, "plan a day"))
       .finally(() => setCreating(false));
   };
@@ -1099,7 +1100,7 @@ export function Today({
             ? `${name} added — ${res.refreshed} of ${res.total} weights updated from your last sessions`
             : `${name} added — no logged history yet, so the saved weights were kept`,
         );
-        navigate(`/plan/${res.workoutId}`);
+        navigate(`/plan/${res.workoutId}`, { state: { planReturn: { pathname: location.pathname === "/program" ? "/program" : "/", date: selectedDate } } });
       } catch (e) {
         reportError(e, "use template");
       } finally {
@@ -1807,7 +1808,7 @@ export function Today({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => navigate(`/plan/${w.id}`)}
+            onClick={() => navigate(`/plan/${w.id}`, { state: { planReturn: { pathname: location.pathname === "/program" ? "/program" : "/", date: selectedDate } } })}
           >
             Edit
           </button>

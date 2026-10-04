@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 141,
+    "completed_code": 143,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 63,
+    "open": 61,
     "deferred": 19
   },
   "status_contract": {
@@ -5475,7 +5475,7 @@
       "area": "platform",
       "implementation_boundary": "Mark specifically corrected README/OAuth/tool inventory partial completion; correct remaining current-doc contradictions rather than declaring all docs fixed.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on b7ae4e5, commit subject: Align operator docs with the current app contract",
+      "verified_revision": "2d6f3ef",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5502,7 +5502,8 @@
           "title": "Documentation is materially inconsistent with the implementation"
         }
       ],
-      "implementation_commit_subject": "Align operator docs with the current app contract"
+      "implementation_commit_subject": "Align operator docs with the current app contract",
+      "implementation_commit": "2d6f3ef"
     },
     {
       "canonical_id": "PLATFORM-CONSENT-DISCLOSURE",
@@ -7189,22 +7190,24 @@
         "G04-F07",
         "A-195"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/screens/Today.tsx:1806 opens editor with navigate(/plan/id), no return state",
         "pwa/src/screens/Plan.tsx:774-781 finishPlanning saves draft then navigate(/) with push",
         "pwa/src/screens/Plan.tsx:1044 back-link also pushes /"
       ],
       "test_evidence": [
-        "Existing Plan.done tests cover successful draft save and failure retention, not origin/back route. Source-proven route destination and history semantics."
+        "Existing Plan.done tests cover successful draft save and failure retention, not origin/back route. Source-proven route destination and history semantics.",
+        "RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
-      "next_action": "Carry entry origin and use replacement completion navigation after save.",
+      "next_action": "Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.",
       "files": [
         "pwa/src/screens/Today.tsx",
         "pwa/src/components/TrainHome.tsx",
         "pwa/src/screens/Plan.tsx",
-        "pwa/src/screens/Plan.navigation.test.tsx"
+        "pwa/src/screens/Plan.navigation.test.tsx",
+        "pwa/src/screens/Plan.active-session.test.tsx"
       ],
       "acceptance": [
         "Program-origin completion returns to Program with selected date.",
@@ -7216,8 +7219,8 @@
       "area": "planning",
       "implementation_boundary": "Pass explicit return route/date in location state for every editor entry path (Program Edit/create/template and Train Review). Consume it in Plan with a safe default for directly opened links. After finishPlanning saves successfully, navigate to saved origin with replace:true. Add router-level origin and Back tests. Keep draft-loss fix and used-day lock intact.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 2d6f3ef, commit subject: Return Plan editors to their origin and expose read errors",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -7225,6 +7228,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Show explicit retryable Plan read failures without inventing a zero count; retain same-day refresh data and fence superseded loads. Preserve and validate Program/Train origin and date, save open drafts and replace the editor route when leaving."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-exit-route",
@@ -7245,7 +7253,8 @@
           "captured_date": "04-plannin",
           "title": "Completing Plan always returns to Train and leaves the editor in history"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Return Plan editors to their origin and expose read errors"
     },
     {
       "canonical_id": "UI-PLAN-DRAFT",
@@ -8351,20 +8360,22 @@
       "source_ids": [
         "A-129"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/screens/Plan.tsx:357-369 reports failed plan/prescription promises but stores no failed/loading completion state.",
         "pwa/src/screens/Plan.tsx:508 returns Loading whenever list is null;1085 keeps Loading whenever prescriptions are null; no retry control on these failures."
       ],
       "test_evidence": [
-        "Isolated actual Plan probe rejects getPlannedWorkouts, waits for reportError, and observes Loading with no retry button. /private/tmp/strength-planning-probes/plan-failure-probe.test.tsx passed as defect witness."
+        "Isolated actual Plan probe rejects getPlannedWorkouts, waits for reportError, and observes Loading with no retry button. /private/tmp/strength-planning-probes/plan-failure-probe.test.tsx passed as defect witness.",
+        "RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed."
       ],
       "live_limit": "Source and local mocks only; no production mutation or phone acceptance.",
-      "next_action": "Add separate plan-list and prescription read-failure states with retry while retaining generation guards.",
+      "next_action": "Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.",
       "files": [
         "pwa/src/screens/Plan.tsx",
         "pwa/src/screens/Plan.navigation.test.tsx",
-        "pwa/src/screens/Plan.done.test.tsx"
+        "pwa/src/screens/Plan.done.test.tsx",
+        "pwa/src/screens/Plan.active-session.test.tsx"
       ],
       "acceptance": [
         "Cold failed list read ends Loading and offers retry; retry loads correct day.",
@@ -8376,8 +8387,8 @@
       "area": "planning",
       "implementation_boundary": "Add per-read status (loading/error/success) for list and prescriptions. Set status only when loadGen equals the active generation, for both success and catch. On cold failure render unavailable with a retry calling reload. Do not equate failed reads with absent day or zero prescriptions. Keep old displayed data during same-day refresh when available; clear old-day rows on navigation as now. Add rejected-list, rejected-prescription, successful retry and late-old-error tests.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 2d6f3ef, commit subject: Return Plan editors to their origin and expose read errors",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -8385,6 +8396,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Show explicit retryable Plan read failures without inventing a zero count; retain same-day refresh data and fence superseded loads. Preserve and validate Program/Train origin and date, save open drafts and replace the editor route when leaving."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-failed-read",
@@ -8397,7 +8413,8 @@
           "captured_date": "2026-09-19",
           "title": "Plan read failures produce an infinite loading screen"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Return Plan editors to their origin and expose read errors"
     },
     {
       "canonical_id": "PL-HISTORY-SELECTION",
@@ -12268,7 +12285,7 @@
       "area": "backend",
       "implementation_boundary": "Correct remaining header and derive/pin inventory count in test if useful.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on b7ae4e5, commit subject: Align operator docs with the current app contract",
+      "verified_revision": "2d6f3ef",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -12285,7 +12302,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-059",
-      "implementation_commit_subject": "Align operator docs with the current app contract"
+      "implementation_commit_subject": "Align operator docs with the current app contract",
+      "implementation_commit": "2d6f3ef"
     },
     {
       "canonical_id": "BE-060",
@@ -15481,7 +15499,7 @@
       "area": "backend",
       "implementation_boundary": "Update active operator docs to validated variables, code-only sign-in, actual migration review and public identifier policy.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on b7ae4e5, commit subject: Align operator docs with the current app contract",
+      "verified_revision": "2d6f3ef",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -15498,7 +15516,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-110",
-      "implementation_commit_subject": "Align operator docs with the current app contract"
+      "implementation_commit_subject": "Align operator docs with the current app contract",
+      "implementation_commit": "2d6f3ef"
     },
     {
       "canonical_id": "BE-111",

@@ -340,7 +340,7 @@ Implementation receipt: Actual Node22 RED6 component regressions failed (implici
 
 ### PL-EXIT-ROUTE: Plan completion switches Program users to Train and leaves editor in Back
 
-Status: `open`. Sources: `G04-F07, A-195`.
+Status: `completed_code`. Sources: `G04-F07, A-195`.
 
 Files:
 
@@ -360,12 +360,14 @@ Acceptance assertions:
 
 Implementation boundary: Pass explicit return route/date in location state for every editor entry path (Program Edit/create/template and Train Review). Consume it in Plan with a safe default for directly opened links. After finishPlanning saves successfully, navigate to saved origin with replace:true. Add router-level origin and Back tests. Keep draft-loss fix and used-day lock intact.
 
-- [ ] Add regression `PL-EXIT-ROUTE: Plan completion switches Program users to Train and leaves editor in Back` to `pwa/src/screens/Plan.navigation.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PL-EXIT-ROUTE: Plan completion switches Program users to Train and leaves editor in Back` to `pwa/src/screens/Plan.navigation.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed. Pending: Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.
 
 <a id="fb-future-start"></a>
 
@@ -445,7 +447,7 @@ Decision boundary: Define desired comparison and feeling capture first; do not c
 
 ### PL-FAILED-READ: Plan failed reads remain indefinitely loading
 
-Status: `open`. Sources: `A-129`.
+Status: `completed_code`. Sources: `A-129`.
 
 Files:
 
@@ -464,12 +466,14 @@ Acceptance assertions:
 
 Implementation boundary: Add per-read status (loading/error/success) for list and prescriptions. Set status only when loadGen equals the active generation, for both success and catch. On cold failure render unavailable with a retry calling reload. Do not equate failed reads with absent day or zero prescriptions. Keep old displayed data during same-day refresh when available; clear old-day rows on navigation as now. Add rejected-list, rejected-prescription, successful retry and late-old-error tests.
 
-- [ ] Add regression `PL-FAILED-READ: Plan failed reads remain indefinitely loading` to `pwa/src/screens/Plan.navigation.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PL-FAILED-READ: Plan failed reads remain indefinitely loading` to `pwa/src/screens/Plan.navigation.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed. Pending: Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.
 
 <a id="pl-history-selection"></a>
 
