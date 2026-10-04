@@ -2414,7 +2414,7 @@ Implementation receipt: Node 22 local worker/browser regression tests: sw.test.t
 
 ### BE-123: Session terminal lifecycle residual direct writes
 
-Status: `needs_reproduction`. Sources: `A-200`.
+Status: `decision` (partial guards implemented). Sources: `A-200`.
 
 Files:
 
@@ -2431,10 +2431,16 @@ Acceptance assertions:
 
 Investigation boundary: Probe direct reopen/retimestamp/dual-terminal mutations and define immutable terminal fields with explicit late-set restore exception.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implemented boundary: `20261004140000_session_lifecycle_boundaries.sql` prevents reopening a finished session, retimestamping a terminal start, raw end-only rewrites and ordinary discard clearing. Same-value Finish and newer per-field Finish stamps remain accepted. History may discard a completed empty session, so `ended_at` and `discarded_at` are intentionally orthogonal facts. Late-set restoration still clears discard at the existing nested trigger path.
+
+- [ ] Decide whether an owner-authored newer end watermark is the accepted boundary, or require RPC-only timestamp updates with a privilege redesign. Current owner table grants allow a direct update of both end and watermark; the permanent SQL regression preserves this explicit residual rather than claiming it is fixed.
+
+Verification: Full-chain PGlite red/green probe and permanent validate-db assertions pass. Independent Luna review approved the narrowed guard. Hosted acceptance remains pending.
 
 <a id="be-124"></a>
 

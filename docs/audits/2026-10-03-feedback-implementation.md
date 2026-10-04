@@ -905,3 +905,9 @@ Current SQL already enforces the historical consequence. An unused dated day may
 Full-chain owner-authenticated PGlite reproductions and permanent validate-db cases: flag-only dated conversion fails23514, unused flag+date-clear succeeds, open/ended referenced conversion fails55000. Full validate-db passes on the integrated source.
 
 Pending: Reopen the same canonical ID if a hosted referenced day converts despite these guards; local proof does not establish real-service acceptance.
+
+## BE-123 partial lifecycle boundary
+
+Owner-authenticated local SQL reproduced direct reopening and timestamp rewriting. A blanket end-time freeze broke the established newer offline Finish path, and forbidding both terminal columns broke History cleanup of completed empty sessions. The reviewed partial guard therefore refuses reopening/start rewriting and raw end-only changes while preserving ordered Finish, History discard and late-set restoration.
+
+Full validate-db passes, including same-value retries, newer Finish after automatic completion with independent RPE/notes preserved, and the explicit residual: existing owner grants still permit end plus an advancing watermark. BE-123 is decision, not completed_code. Choose the watermark contract or a stronger RPC-only privilege boundary before closing it. No hosted cleanup or migration was performed.

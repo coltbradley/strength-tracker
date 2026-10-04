@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-212 consequences are completed in code, 0 are current open defects, 18 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+212 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -284,7 +284,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-120 | Bug-report diagnostics disclosure needs acceptance | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-120) |
 | [ ] | BE-121 | Simultaneous open sessions lack database exclusion | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-121) |
 | [x] | BE-122 | Notification destination and badge count remain incomplete | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-122) |
-| [ ] | BE-123 | Session terminal lifecycle residual direct writes | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-123) |
+| [ ] | BE-123 | Session terminal lifecycle residual direct writes | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-123) |
 | [ ] | BE-124 | Confirmed strategy history and phase parent-date enforcement | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-124) |
 | [x] | BE-125 | Push OFF can conceal server revocation failure | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-125) |
 | [x] | COACH-STREAM-OWNER | Buffered stopped stream can patch a following turn | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#coach-stream-owner) |

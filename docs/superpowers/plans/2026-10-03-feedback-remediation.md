@@ -40,8 +40,8 @@ Planning commit: `72c26d0` on `docs/feedback-remediation`, base `260fc91`. Execu
 | --- | ---: |
 | Completed in code | 212 |
 | Current open defects | 0 |
-| Need reproduction or operating proof | 18 |
-| Need a product/policy decision | 19 |
+| Need reproduction or operating proof | 17 |
+| Need a product/policy decision | 20 |
 | Explicit later activation gate | 19 |
 
 These are split consequences, not 268 independently reproduced user incidents. All 54 feedback records and 452 historical audit/ledger records are linked. No live feedback rows were resolved automatically.

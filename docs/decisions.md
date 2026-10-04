@@ -4182,3 +4182,11 @@ reserved rows whose provider outcome is unknown become generating. No generating
 or settled usage expires or receives a guessed refund. A failed prior-history
 read remains unknown and stops the turn before reservation. Lifecycle RPCs are
 ordinary invoker functions callable only by service_role.
+
+## 2026-10-04: Terminal session guards preserve ordered Finish
+
+Finished sessions cannot reopen or change their start timestamp. A changed nonnull end requires a newer end-field watermark, preserving a later offline Finish after automatic reconciliation completed the session first. Same-value Finish remains idempotent. Discarded start/timestamp facts stay fixed except the existing nested late-set restore clearing discard.
+
+Completion and exclusion are separate facts: History intentionally discards a completed empty session, so both ended_at and discarded_at are allowed. The existing set-backed discard refusal remains unchanged.
+
+This is a partial BE-123 boundary. Ordinary owner table grants also permit explicitly writing end plus a newer watermark; the invoker trigger cannot attest which invoker function issued an otherwise identical update. It does not claim RPC-only execution. A stronger privilege model remains a decision and must preserve ordered late Finish. No brittle query-text or caller-controlled marker is used as authorization.

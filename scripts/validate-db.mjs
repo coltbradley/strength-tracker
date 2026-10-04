@@ -1039,7 +1039,7 @@ await check("any session reference keeps its plan locked after end or discard", 
   `);
   await asUser(OWNER, `update sessions set notes = 'done without sets'
     where id = '${emptySession}'`);
-  await asUser(OWNER, `update sessions set ended_at = now()
+  await asUser(OWNER, `update sessions set ended_at = ended_at
     where id = '${emptySession}'`);
   await asUser(OWNER, `update sessions set discarded_at = now() where id = '${emptySession}'`);
 
@@ -5524,7 +5524,37 @@ await check("BE-115: template conversion obeys dateless and historical-reference
   }
 });
 
-
+await check("BE-123: terminal guards preserve ordered late Finish, History cleanup and late-set restoration", async () => {
+  const owner=await freshId(),session=await freshId(),discarded=await freshId();
+  await db.query(`insert into auth.users(id,email) values ($1,'lifecycle-boundary@example.test')`,[owner]);
+  await db.query(`insert into sessions(id,user_id,started_at,ended_at,ended_at_updated_at,session_rpe,session_rpe_updated_at,notes,notes_updated_at)
+    values ($1,$2,now()-interval '2 hours',now()-interval '1 hour',now()-interval '30 minutes',8,now(),'Current note',now())`,[session,owner]);
+  const initial=(await db.query(`select started_at,ended_at from sessions where id=$1`,[session])).rows[0];
+  for(const patch of ["ended_at=null","ended_at=ended_at+interval '1 minute'","started_at=started_at-interval '1 minute'"]) {
+    assertEq(await attemptCode(()=>asUser(owner,`update sessions set ${patch} where id=$1`,[session])),'23514',`direct ${patch} refused`);
+  }
+  await asUser(owner,`update sessions set ended_at=ended_at where id=$1`,[session]);
+  const timestamps=(await db.query(`select (now()-interval '10 minutes') as finish,now() as stamp,(now()-interval '1 minute') as older`)).rows[0];
+  const patch={ended_at:timestamps.finish,session_rpe:2,notes:'Stale note'};
+  const stamps={ended_at:timestamps.stamp,session_rpe:timestamps.older,notes:timestamps.older};
+  assertEq((await asUser(owner,`select apply_session_patch($1,$2::jsonb,$3::jsonb,'none') as applied`,[session,JSON.stringify(patch),JSON.stringify(stamps)])).rows[0].applied,true,"newer offline Finish can follow auto-completion");
+  const finished=(await db.query(`select started_at,ended_at,session_rpe,notes from sessions where id=$1`,[session])).rows[0];
+  assertEq(finished,{started_at:initial.started_at,ended_at:timestamps.finish,session_rpe:8,notes:'Current note'},"finish advances, independently newer fields survive");
+  assertEq((await asUser(owner,`select apply_session_patch($1,$2::jsonb,$3::jsonb,'none') as applied`,[session,JSON.stringify(patch),JSON.stringify(stamps)])).rows[0].applied,true,"exact repeat is idempotent");
+  assertEq(await attemptCode(()=>asUser(owner,`select apply_session_patch($1,'{"ended_at":null}'::jsonb,jsonb_build_object('ended_at',now()+interval '1 minute'),'none')`,[session])),'23514',"newer stamp cannot reopen finished session");
+  await asUser(owner,`update sessions set discarded_at=now() where id=$1`,[session]);
+  assertEq((await db.query(`select ended_at is not null as finished,discarded_at is not null as discarded from sessions where id=$1`,[session])).rows[0],{finished:true,discarded:true},"History may discard completed empty session");
+  assertEq(await attemptCode(()=>asUser(owner,`update sessions set discarded_at=null where id=$1`,[session])),'23514',"ordinary update cannot clear discard");
+  await db.query(`insert into sessions(id,user_id,started_at,discarded_at) values ($1,$2,now()-interval '1 hour',now())`,[discarded,owner]);
+  assertEq(await attemptCode(()=>asUser(owner,`update sessions set started_at=started_at-interval '1 minute' where id=$1`,[discarded])),'23514',"discarded start stays fixed");
+  await asUser(owner,`insert into sets(id,user_id,session_id,exercise_id,set_index,set_type,load_kg,reps) values ($1,$2,$3,'Barbell_Squat',0,'working',100,5)`,[await freshId(),owner,discarded]);
+  assertEq((await db.query(`select ended_at,discarded_at from sessions where id=$1`,[discarded])).rows[0],{ended_at:null,discarded_at:null},"sanctioned late set restores only discard");
+  // Explicit remaining decision: current owner table grants also permit a
+  // caller to provide the advanced watermark itself. Do not call that an
+  // RPC-only boundary until privileges are redesigned and late Finish proved.
+  await asUser(owner,`update sessions set ended_at=ended_at+interval '1 minute',ended_at_updated_at=ended_at_updated_at+interval '1 minute' where id=$1`,[session]);
+  assertEq((await db.query(`select ended_at=$2::timestamptz+interval '1 minute' as advanced from sessions where id=$1`,[session,timestamps.finish])).rows[0].advanced,true,"documented owner watermark residual remains a decision");
+});
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
