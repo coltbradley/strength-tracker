@@ -39,15 +39,16 @@ import { isAllowedPushEndpoint } from "./lib/endpoint.ts";
 import { processDue, sendStamp } from "./lib/sweep.ts";
 import { postToPushEndpoint } from "./lib/push-to-endpoint.ts";
 import {
+  planRetry,
+  remainingDeliveryTtl,
+  runLimitedBatch,
+} from "./lib/delivery.ts";
+import {
   pendingRevocationSubscriptionIds,
   queueExpiredSubscriptionRevocation,
   retryPendingSubscriptionRevocations,
 } from "./lib/revocation-repair.ts";
-import {
-  buildPushRequest,
-  generateVapidKeys,
-  type VapidKeys,
-} from "./lib/webpush.ts";
+import { generateVapidKeys, type VapidKeys } from "./lib/webpush.ts";
 
 // Provided by the Supabase edge runtime; absent under plain `deno run`.
 declare const EdgeRuntime:
@@ -76,6 +77,10 @@ const LATE_GRACE_SECONDS = 5;
 /** How long the push service may hold an undelivered alert. A rest alert a
  *  minute late is noise, not news. */
 const TTL_SECONDS = 60;
+const MAX_ACTIVE_SUBSCRIPTIONS = 10;
+const MAX_FANOUT_PER_INVOCATION = 50;
+const MAX_OUTBOUND_CONCURRENCY = 3;
+const DELIVERY_LEASE_SECONDS = 45;
 /** RFC 8292 wants a contact URI in the token. The app's own origin is the one
  *  URL this repo already publishes; override it for another deployment. */
 const VAPID_SUBJECT = Deno.env.get("PUSH_VAPID_SUBJECT")?.trim() ||
@@ -253,7 +258,7 @@ function secondsLeft(): number {
   return WALL_CLOCK_SECONDS - age - SAFETY_MARGIN_SECONDS;
 }
 
-async function subscribe(
+export async function subscribe(
   req: Request,
   db: Db,
   userId: string,
@@ -273,18 +278,23 @@ async function subscribe(
   // or with a different person signed in — replaces its own row, and the row
   // follows the CURRENT user: an endpoint is one phone, and the phone's alerts
   // belong to whoever is logging on it.
-  const { error } = await db.from("push_subscriptions").upsert(
-    {
-      user_id: userId,
-      endpoint: sub.endpoint,
-      p256dh: sub.p256dh,
-      auth: sub.auth,
-      user_agent: req.headers.get("user-agent")?.slice(0, 512) ?? null,
-      revoked_at: null,
-    },
-    { onConflict: "endpoint" },
-  );
+  const { data, error } = await db.rpc("register_push_subscription", {
+    p_user_id: userId,
+    p_endpoint: sub.endpoint,
+    p_p256dh: sub.p256dh,
+    p_auth: sub.auth,
+    p_user_agent: req.headers.get("user-agent")?.slice(0, 512) ?? null,
+  });
   if (error) throw new Error(`subscribe: ${error.message}`);
+  if (data === "capacity") {
+    return json({
+      error:
+        `This account already has ${MAX_ACTIVE_SUBSCRIPTIONS} active push devices. Remove one before adding another.`,
+    }, 409);
+  }
+  if (data !== "registered") {
+    throw new Error("subscribe: unexpected registration result");
+  }
   log("push_subscribed", { user_id: userId });
   return json({ ok: true });
 }
@@ -441,6 +451,262 @@ async function activeSubscriptions(db: Db, userId: string) {
   return (data ?? []).filter((sub) => !pending.has(sub.id));
 }
 
+type DeliveryBudget = { remaining: number };
+type DeliveryAlert = {
+  id: string;
+  user_id: string;
+  kind: string;
+  label: string;
+  fire_at: string;
+};
+type DeliveryClaim = Omit<DeliveryAlert, "id"> & {
+  alert_id: string;
+  claim_id: string;
+  cursor: string | null;
+  scan_complete: boolean;
+};
+type DeliveryRecipient = {
+  subscription_id: string;
+  has_more: boolean;
+  remaining_count: number;
+  attempt_count: number;
+  status: string;
+};
+
+async function rpcData<T>(
+  db: Db,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<T> {
+  const { data, error } = await db.rpc(name, args);
+  if (error) throw new Error(`${name}: ${error.message}`);
+  return data as T;
+}
+
+function rpcRow<T>(data: unknown): T | null {
+  if (Array.isArray(data)) return (data[0] as T | undefined) ?? null;
+  return data && typeof data === "object" ? data as T : null;
+}
+
+async function attemptClaimedAlert(
+  db: Db,
+  alert: DeliveryAlert,
+  budget: DeliveryBudget,
+): Promise<
+  {
+    status: string;
+    nextAttemptAt: number | null;
+    hasMore: boolean;
+    sent: number;
+  }
+> {
+  if (budget.remaining <= 0) {
+    return {
+      status: "budget_exhausted",
+      nextAttemptAt: null,
+      hasMore: true,
+      sent: 0,
+    };
+  }
+  const now = Date.now();
+  const claimId = crypto.randomUUID();
+  const claimData = await rpcData<unknown>(db, "claim_rest_alert_delivery", {
+    p_alert_id: alert.id,
+    p_claim_id: claimId,
+    p_now: new Date(now).toISOString(),
+    p_lease_seconds: DELIVERY_LEASE_SECONDS,
+  });
+  const claim = rpcRow<DeliveryClaim & { status: string }>(claimData);
+  if (!claim || claim.status !== "claimed") {
+    return {
+      status: claim?.status ?? "unknown",
+      nextAttemptAt: null,
+      hasMore: false,
+      sent: 0,
+    };
+  }
+
+  const limit = Math.min(MAX_FANOUT_PER_INVOCATION, budget.remaining);
+  const pageData = await rpcData<unknown>(
+    db,
+    "prepare_rest_alert_delivery_page",
+    {
+      p_alert_id: alert.id,
+      p_claim_id: claimId,
+      p_now: new Date(Date.now()).toISOString(),
+      p_limit: limit,
+    },
+  );
+  const recipients = Array.isArray(pageData)
+    ? pageData as DeliveryRecipient[]
+    : [];
+  const first = recipients[0];
+  const hasMore = first?.has_more ?? false;
+  const remainingCount = first?.remaining_count ?? 0;
+  const lastCursor = recipients.length
+    ? recipients[recipients.length - 1].subscription_id
+    : claim.cursor;
+  const copy = PROMPT_COPY[claim.kind] ??
+    { title: "Reminder", body: claim.label };
+  const payload = new TextEncoder().encode(JSON.stringify({
+    kind: claim.kind,
+    title: copy.title,
+    body: claim.label || copy.body,
+    alert_id: claim.alert_id,
+    fire_at: claim.fire_at,
+    badge: 1,
+  }));
+  const vapid = await loadVapid(db);
+  let sent = 0;
+  let nextAttemptAt: number | null = null;
+  const batch = await runLimitedBatch(
+    recipients,
+    limit,
+    MAX_OUTBOUND_CONCURRENCY,
+    async (recipient) => {
+      if (budget.remaining <= 0) return "skipped";
+      if (
+        remainingDeliveryTtl(
+          claim.kind,
+          Date.parse(claim.fire_at),
+          Date.now(),
+          TTL_SECONDS,
+        ) === 0
+      ) return "skipped";
+      const attemptId = crypto.randomUUID();
+      const startedData = await rpcData<unknown>(
+        db,
+        "start_rest_alert_device_attempt",
+        {
+          p_alert_id: claim.alert_id,
+          p_claim_id: claimId,
+          p_subscription_id: recipient.subscription_id,
+          p_attempt_id: attemptId,
+          p_now: new Date(Date.now()).toISOString(),
+          p_lease_seconds: DELIVERY_LEASE_SECONDS,
+        },
+      );
+      const started = rpcRow<
+        {
+          status: string;
+          endpoint?: string;
+          p256dh?: string;
+          auth?: string;
+          attempt?: number;
+        }
+      >(startedData);
+      if (
+        !started || started.status !== "started" || !started.endpoint ||
+        !started.p256dh || !started.auth
+      ) return "skipped";
+      budget.remaining--;
+
+      const remainingTtl = remainingDeliveryTtl(
+        claim.kind,
+        Date.parse(claim.fire_at),
+        Date.now(),
+        TTL_SECONDS,
+      );
+      const result = remainingTtl === 0
+        ? {
+          ok: false as const,
+          status: 0,
+          ambiguous: false,
+          retryAfterMs: null,
+        }
+        : await postToPushEndpoint({
+          endpoint: started.endpoint,
+          subscription: { p256dh: started.p256dh, auth: started.auth },
+          payload,
+          vapid,
+          subject: VAPID_SUBJECT,
+          ttlSeconds: remainingTtl,
+          topic: claim.kind.slice(0, 32),
+          urgency: claim.kind === "rest" ? "high" : "normal",
+        });
+      let status: "sent" | "retryable" | "permanent" | "ambiguous";
+      let retryAt: number | null = null;
+      let errorCode: string | null = null;
+      if (result.ok) {
+        status = "sent";
+        sent++;
+      } else if (result.status === 404 || result.status === 410) {
+        await recordExpiredSubscription(db, {
+          subscriptionId: recipient.subscription_id,
+          userId: claim.user_id,
+          status: result.status,
+        }, claim.alert_id);
+        status = "permanent";
+        errorCode = `http_${result.status}`;
+      } else if (result.ambiguous) {
+        status = "ambiguous";
+        errorCode = "provider_timeout";
+      } else {
+        const deadline = Date.parse(claim.fire_at) +
+          (claim.kind === "rest" ? TTL_SECONDS * 1000 : 6 * 60 * 60 * 1000);
+        const retry = planRetry({
+          status: result.status,
+          attempt: started.attempt ?? recipient.attempt_count + 1,
+          nowMs: Date.now(),
+          deadlineMs: deadline,
+          retryAfterMs: result.retryAfterMs ?? undefined,
+        });
+        status = retry.terminal ? "permanent" : "retryable";
+        retryAt = retry.retryAtMs;
+        if (retryAt !== null) {
+          nextAttemptAt = nextAttemptAt === null
+            ? retryAt
+            : Math.min(nextAttemptAt, retryAt);
+        }
+        errorCode = result.status > 0
+          ? `http_${result.status}`
+          : "provider_rejected";
+      }
+      await rpcData<boolean>(db, "finish_rest_alert_device_attempt", {
+        p_alert_id: claim.alert_id,
+        p_claim_id: claimId,
+        p_subscription_id: recipient.subscription_id,
+        p_attempt_id: attemptId,
+        p_status: status,
+        p_provider_status: result.status || null,
+        p_error_code: errorCode,
+        p_next_attempt_at: retryAt === null
+          ? null
+          : new Date(retryAt).toISOString(),
+        p_now: new Date(Date.now()).toISOString(),
+      });
+      return status;
+    },
+  );
+  const hasMoreAfterBatch = hasMore || batch.remaining > 0;
+  const finishData = await rpcData<unknown>(
+    db,
+    "finish_rest_alert_delivery_claim",
+    {
+      p_alert_id: claim.alert_id,
+      p_claim_id: claimId,
+      p_now: new Date(Date.now()).toISOString(),
+      p_error: recipients.length === 0
+        ? "no active subscription at send time"
+        : null,
+      p_cursor: hasMoreAfterBatch ? lastCursor : null,
+      p_scan_complete: !hasMoreAfterBatch,
+      p_unattempted: remainingCount,
+    },
+  );
+  const finished = rpcRow<{ status: string; next_attempt_at?: string }>(
+    finishData,
+  );
+  return {
+    status: finished?.status ?? "unknown",
+    nextAttemptAt: finished?.next_attempt_at
+      ? Date.parse(finished.next_attempt_at)
+      : nextAttemptAt,
+    hasMore: hasMoreAfterBatch,
+    sent,
+  };
+}
+
 export async function arm(
   req: Request,
   db: Db,
@@ -506,69 +772,36 @@ export async function arm(
  */
 export async function sendAlertNow(
   db: Db,
-  a: {
-    id: string;
-    user_id: string;
-    kind: string;
-    label: string;
-    fire_at: string;
-  },
+  a: DeliveryAlert,
+  budget: DeliveryBudget = { remaining: MAX_FANOUT_PER_INVOCATION },
 ): Promise<"sent" | "no_subscription" | "failed"> {
-  const base = { user_id: a.user_id, alert_id: a.id, kind: a.kind };
-  const eligibleSubs = await activeSubscriptions(db, a.user_id);
-  if (eligibleSubs.length === 0) {
-    await stamp(db, a.id, { error: "no active subscription at send time" });
-    log("alert_failed", { ...base, reason: "no subscription" });
-    return "no_subscription";
+  let result: Awaited<ReturnType<typeof attemptClaimedAlert>> | null = null;
+  while (budget.remaining > 0) {
+    result = await attemptClaimedAlert(db, a, budget);
+    if (result.status !== "pending" || result.hasMore || a.kind !== "rest") {
+      break;
+    }
+    const deadline = Date.parse(a.fire_at) + TTL_SECONDS * 1000;
+    if (result.nextAttemptAt === null || result.nextAttemptAt >= deadline) {
+      break;
+    }
+    await sleep(result.nextAttemptAt - Date.now());
   }
-
-  const copy = PROMPT_COPY[a.kind] ?? { title: "Reminder", body: a.label };
-  const vapid = await loadVapid(db);
-  const payload = new TextEncoder().encode(
-    JSON.stringify({
-      kind: a.kind,
-      title: copy.title,
-      body: a.label || copy.body,
-      alert_id: a.id,
-      fire_at: a.fire_at,
-      badge: 1,
-    }),
-  );
-
-  const results = await Promise.all(
-    (
-      eligibleSubs as {
-        id: string;
-        endpoint: string;
-        p256dh: string;
-        auth: string;
-      }[]
-    ).map(async (sub) => {
-      const sent = await postToPushEndpoint({
-        endpoint: sub.endpoint,
-        subscription: { p256dh: sub.p256dh, auth: sub.auth },
-        payload,
-        vapid,
-        subject: VAPID_SUBJECT,
-        ttlSeconds: TTL_SECONDS,
-        topic: a.kind.slice(0, 32),
-        urgency: "normal",
-      });
-      if (sent.blocked) return false;
-      if (sent.status === 404 || sent.status === 410) {
-        await recordExpiredSubscription(db, {
-          subscriptionId: sub.id,
-          userId: a.user_id,
-          status: sent.status,
-        }, a.id);
-      }
-      return sent.ok;
-    }),
-  );
-  const ok = results.some(Boolean);
-  await stamp(db, a.id, sendStamp(ok, new Date().toISOString()));
-  log("alert_swept", { ...base, ok });
-  return ok ? "sent" : "failed";
+  const status = result?.status ?? "budget_exhausted";
+  const outcome = status === "sent"
+    ? "sent"
+    : status === "failed" && result?.sent === 0
+    ? "no_subscription"
+    : "failed";
+  log("alert_delivery_finished", {
+    user_id: a.user_id,
+    alert_id: a.id,
+    kind: a.kind,
+    status,
+    remaining_budget: budget.remaining,
+    unattempted: result?.hasMore ?? false,
+  });
+  return outcome;
 }
 
 /**
@@ -598,6 +831,25 @@ async function sweep(req: Request, db: Db): Promise<Response> {
   for (let i = 0; i < av.length; i++) diff |= av[i] ^ bv[i];
   if (diff !== 0) return json({ error: "no" }, 401);
 
+  // Resolve cancelled/terminal alerts whose provider worker died while a
+  // device receipt was still sending. The RPC only marks expired receipts
+  // ambiguous and never starts another provider request.
+  try {
+    const recovered = await rpcData<number>(
+      db,
+      "recover_closed_delivery_attempts",
+      {
+        p_now: new Date().toISOString(),
+        p_limit: 100,
+      },
+    );
+    if (recovered > 0) {
+      log("closed_alert_attempts_recovered", { count: recovered });
+    }
+  } catch {
+    logError("closed_alert_attempt_recovery_failed", {});
+  }
+
   // Drain durable revoke repairs even when no alert is currently due. This is
   // the retry path for a subscription that never receives another alert.
   try {
@@ -613,18 +865,25 @@ async function sweep(req: Request, db: Db): Promise<Response> {
   // ago is stale, and asking about this morning at 3pm is worse than not
   // asking. Stale rows are stamped so they stop being considered.
   const now = Date.now();
-  const graceMs = 6 * 3_600_000;
+  // The claim RPC owns expiration under the same row lock as cancellation and
+  // competing senders. A client-side stale stamp here could race a replacement.
+  const graceMs = Number.POSITIVE_INFINITY;
   const { data: due, error } = await db
     .from("rest_alerts")
     .select("id, user_id, kind, label, fire_at")
     .is("sent_at", null)
     .is("cancelled_at", null)
-    .neq("kind", "rest")
     .lte("fire_at", new Date(now).toISOString())
+    .or(
+      `delivery_next_attempt_at.is.null,delivery_next_attempt_at.lte.${
+        new Date(now).toISOString()
+      }`,
+    )
     .order("fire_at", { ascending: true })
-    .limit(200);
+    .limit(50);
   if (error) throw new Error(`sweep: ${error.message}`);
 
+  const budget: DeliveryBudget = { remaining: MAX_FANOUT_PER_INVOCATION };
   const { sent, stale, failed } = await processDue(
     (due ?? []) as {
       id: string;
@@ -637,7 +896,7 @@ async function sweep(req: Request, db: Db): Promise<Response> {
     graceMs,
     {
       stamp: (id, patch) => stamp(db, id, patch),
-      send: (row) => sendAlertNow(db, row),
+      send: (row) => sendAlertNow(db, row, budget),
       onError: (row, e) =>
         logError("sweep_row_failed", {
           user_id: row.user_id,
@@ -824,7 +1083,7 @@ async function test(req: Request, db: Db, userId: string): Promise<Response> {
       badge: 1,
     }),
   );
-  const push = await buildPushRequest({
+  const result = await postToPushEndpoint({
     endpoint: sub.endpoint as string,
     subscription: { p256dh: sub.p256dh as string, auth: sub.auth as string },
     payload,
@@ -834,31 +1093,21 @@ async function test(req: Request, db: Db, userId: string): Promise<Response> {
     topic: "rest-test",
     urgency: "high",
   });
-
-  let res: Response;
-  try {
-    res = await fetch(push.endpoint, {
-      method: "POST",
-      headers: push.headers,
-      body: push.body,
-      signal: AbortSignal.timeout(8000),
-    });
-  } catch (e) {
-    logError("rest_alert_test_failed", { user_id: userId, error: message(e) });
-    return json({ error: "The push service did not answer." }, 502);
-  }
-  if (res.status === 404 || res.status === 410) {
+  if (result.status === 404 || result.status === 410) {
     await recordExpiredSubscription(db, {
       subscriptionId: sub.id as string,
       userId,
-      status: res.status,
+      status: result.status,
     });
   }
-  if (!res.ok) {
-    logError("rest_alert_test_failed", { user_id: userId, status: res.status });
+  if (!result.ok) {
+    logError("rest_alert_test_failed", {
+      user_id: userId,
+      status: result.status || undefined,
+    });
     return json({ error: "The push service rejected the test." }, 502);
   }
-  log("rest_alert_test_sent", { user_id: userId, status: res.status });
+  log("rest_alert_test_sent", { user_id: userId, status: result.status });
   return json({ ok: true }, 202);
 }
 
@@ -890,105 +1139,21 @@ async function deliver(
   const base = { user_id: a.userId, alert_id: a.alertId };
   try {
     await sleep(a.fireAt - Date.now());
-
-    // Re-read: the next set may have been logged while we slept.
-    const { data: row, error: rowErr } = await db
-      .from("rest_alerts")
-      .select("cancelled_at, sent_at")
-      .eq("id", a.alertId)
-      .maybeSingle();
-    if (rowErr) throw new Error(`re-read: ${rowErr.message}`);
-    if (!row || row.cancelled_at || row.sent_at) {
-      log("rest_alert_skipped", {
-        ...base,
-        reason: !row ? "gone" : row.cancelled_at ? "cancelled" : "already sent",
-      });
-      return;
-    }
-
-    const subs = await activeSubscriptions(db, a.userId);
-    if (!subs || subs.length === 0) {
-      await stamp(db, a.alertId, {
-        error: "no active subscription at send time",
-      });
-      log("rest_alert_failed", { ...base, reason: "no subscription" });
-      return;
-    }
-
-    const vapid = await loadVapid(db);
-    const payload = new TextEncoder().encode(
-      JSON.stringify({
-        kind: "rest",
-        title: "Rest over",
-        body: a.label,
-        alert_id: a.alertId,
-        fire_at: new Date(a.fireAt).toISOString(),
-        // One thing is waiting: the set they are about to do.
-        badge: 1,
-      }),
-    );
-
-    const results = await Promise.all(
-      subs.map(async (s) => {
-        const sent = await postToPushEndpoint({
-          endpoint: s.endpoint as string,
-          subscription: {
-            p256dh: s.p256dh as string,
-            auth: s.auth as string,
-          },
-          payload,
-          vapid,
-          subject: VAPID_SUBJECT,
-          ttlSeconds: TTL_SECONDS,
-          topic: "rest",
-          urgency: "high",
-        });
-        if (sent.blocked) {
-          return { status: 0, ok: false, error: "endpoint not allowed" };
-        }
-        if (sent.status === 404 || sent.status === 410) {
-          await recordExpiredSubscription(db, {
-            subscriptionId: s.id as string,
-            userId: a.userId,
-            status: sent.status,
-          }, a.alertId);
-        }
-        return {
-          status: sent.status,
-          ok: sent.ok,
-          error: sent.error,
-        };
-      }),
-    );
-
-    const anyOk = results.some((r) => r.ok);
-    const summary = results
-      .map((r) =>
-        r.ok
-          ? `ok ${r.status}`
-          : `fail ${r.status}${r.error ? ` ${r.error}` : ""}`
-      )
-      .join("; ")
-      .slice(0, 500);
-    await stamp(
-      db,
-      a.alertId,
-      anyOk ? { sent_at: new Date().toISOString() } : { error: summary },
-    );
-    log(anyOk ? "rest_alert_sent" : "rest_alert_failed", {
+    const outcome = await sendAlertNow(db, {
+      id: a.alertId,
+      user_id: a.userId,
+      kind: "rest",
+      label: a.label,
+      fire_at: new Date(a.fireAt).toISOString(),
+    });
+    log(outcome === "sent" ? "rest_alert_sent" : "rest_alert_failed", {
       ...base,
-      devices: results.length,
-      statuses: results.map((r) => r.status),
+      outcome,
       late_ms: Date.now() - a.fireAt,
       held_ms: Date.now() - a.requestedAt,
     });
   } catch (e) {
     logError("rest_alert_error", { ...base, error: message(e) });
-    try {
-      await stamp(db, a.alertId, { error: message(e).slice(0, 500) });
-    } catch (e2) {
-      logError("rest_alert_stamp_failed", { ...base, error: message(e2) });
-    }
   }
 }
 

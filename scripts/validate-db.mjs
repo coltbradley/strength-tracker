@@ -73,6 +73,11 @@ const pushRepairMigrationPrivileges = (await db.query(`select
   has_table_privilege('authenticated','push_subscription_revocations','select') as authed,
   has_table_privilege('service_role','push_subscription_revocations','select') as svc`)).rows[0];
 
+const pushDeliveryMigrationPrivileges = (await db.query(`select
+  has_table_privilege('anon','rest_alert_deliveries','select') as anon,
+  has_table_privilege('authenticated','rest_alert_deliveries','select') as authed,
+  has_table_privilege('service_role','rest_alert_deliveries','select') as svc`)).rows[0];
+
 // platform-equivalent grants (Supabase grants these to `authenticated`)
 await db.exec(`
   grant usage on schema public, auth to authenticated;
@@ -5277,6 +5282,115 @@ await check("BE-050: set-note metadata lease bypasses only service-role equal-st
   } finally { await db.exec("reset role"); }
 });
 
+await check("BE-061/062/065: delivery state is private and RPCs are service-only invoker", async () => {
+  assertEq(pushDeliveryMigrationPrivileges,{anon:false,authed:false,svc:true},"private per-device receipts");
+  const rows=(await db.query(`select proname,prosecdef,
+    has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('authenticated',oid,'execute') as authed,
+    has_function_privilege('service_role',oid,'execute') as svc from pg_proc where proname in
+    ('register_push_subscription','claim_rest_alert_delivery','prepare_rest_alert_delivery_page','start_rest_alert_device_attempt','finish_rest_alert_device_attempt','finish_rest_alert_delivery_claim','recover_closed_delivery_attempts')`)).rows;
+  assertEq(rows.length,7,"seven delivery functions");
+  for(const r of rows) assertEq([r.prosecdef,r.anon,r.authed,r.svc],[false,false,false,true],r.proname);
+});
+await check("BE-061: registration caps ten devices, refresh does not consume capacity, reassignment is scoped", async () => {
+  const owner=await freshId(), other=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}'),('${other}')`);
+  await db.exec("set role service_role");
+  try {
+    const register=(id,slot)=>db.query(`select register_push_subscription($1,$2,$3,$4,'test') as s`,[id,`https://fcm.googleapis.com/fcm/send/cap-${owner}-${slot}`,'A'.repeat(87),'B'.repeat(22)]);
+    for(let i=0;i<10;i++) assertEq((await register(owner,i)).rows[0].s,'registered',`device ${i}`);
+    assertEq((await register(owner,10)).rows[0].s,'capacity',"eleventh refused");
+    assertEq((await register(owner,0)).rows[0].s,'registered',"exact refresh remains legal");
+    assertEq((await register(other,0)).rows[0].s,'registered',"reassignment changes exact owner");
+    assertEq((await register(owner,10)).rows[0].s,'registered',"released slot becomes available");
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-062/065: exact claims fence send state, recovery never repeats accepted or ambiguous device", async () => {
+  const owner=await freshId(), alert=await freshId(), sub=await freshId(),claim=await freshId(),attempt=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into push_subscriptions(id,user_id,endpoint,p256dh,auth) values
+    ('${sub}','${owner}','https://fcm.googleapis.com/fcm/send/receipt-${sub}','${'A'.repeat(87)}','${'B'.repeat(22)}');
+    insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${alert}','${owner}','rest',now()-interval '1 second','test')`);
+  await db.exec("set role service_role");
+  try {
+    const claimCall=(id)=>db.query(`select claim_rest_alert_delivery('${alert}','${id}',now(),30) as j`);
+    const page=()=>db.query(`select * from prepare_rest_alert_delivery_page('${alert}','${claim}',now(),50)`);
+    const start=()=>db.query(`select start_rest_alert_device_attempt('${alert}','${claim}','${sub}','${attempt}',now(),30) as j`);
+    const finish=()=>db.query(`select finish_rest_alert_delivery_claim('${alert}','${claim}',now(),null,null,true,0) as j`);
+    assertEq((await claimCall(claim)).rows[0].j.status,'claimed',"claimed once");
+    assertEq((await claimCall(await freshId())).rows[0].j.status,'busy',"second worker held");
+    const rows=(await page()).rows; assertEq(rows.length,1,"one receipted device");
+    assertEq(rows[0].subscription_id,sub,"wire subscription id");
+    assertEq((await start()).rows[0].j.status,'started',"provider start admitted");
+    assertEq((await start()).rows[0].j.status,'not_eligible',"same attempt cannot start twice");
+    assertEq((await db.query(`select finish_rest_alert_device_attempt('${alert}','${claim}','${sub}','${attempt}','sent',201::smallint,null,null,now()) as ok`)).rows[0].ok,true,"exact provider result");
+    assertEq((await finish()).rows[0].j.status,'sent',"parent finalized from accepted device");
+    assertEq(await attemptCode(page),'40001',"cleared claim cannot page again");
+    assertEq((await start()).rows[0].j.status,'stale_claim',"cleared claim cannot send again");
+    assertEq((await finish()).rows[0].j.status,'stale_claim',"cleared claim cannot finalize again");
+    for (const mode of ['cancelled','expired']) {
+      const a=await freshId(),c=await freshId();
+      await db.query(`insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${a}','${owner}','rest',now()-interval '1 second','test')`);
+      await db.query(`select claim_rest_alert_delivery('${a}','${c}',now(),30)`);
+      await db.query(`update rest_alerts set ${mode==='cancelled'?'cancelled_at=now()':"delivery_lease_until=now()-interval '1 second'"} where id='${a}'`);
+      assertEq(await attemptCode(()=>db.query(`select * from prepare_rest_alert_delivery_page('${a}','${c}',now(),50)`)),'40001',`${mode} cannot page`);
+      assertEq((await db.query(`select finish_rest_alert_delivery_claim('${a}','${c}',now(),null,null,true,0) as j`)).rows[0].j.status,'stale_claim',`${mode} cannot finalize`);
+    }
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-062: legacy fanout has stable bounded pages and truthful expiry count", async () => {
+  const owner=await freshId(), alert=await freshId(), claim=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into push_subscriptions(user_id,endpoint,p256dh,auth)
+    select '${owner}','https://fcm.googleapis.com/fcm/send/legacy-${owner}-'||g,'${'A'.repeat(87)}','${'B'.repeat(22)}' from generate_series(1,55) g;
+    insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${alert}','${owner}','rest',now()-interval '1 second','test')`);
+  await db.exec("set role service_role");
+  try {
+    await db.query(`select claim_rest_alert_delivery('${alert}','${claim}',now(),30)`);
+    const rows=(await db.query(`select * from prepare_rest_alert_delivery_page('${alert}','${claim}',now(),50)`)).rows;
+    assertEq(rows.length,50,"bounded first page");
+    assert(rows.every(r=>r.has_more&&r.remaining_count===5),"remaining legacy devices explicit");
+    await db.query(`update rest_alerts set delivery_lease_until=now()-interval '1 second',fire_at=now()-interval '61 seconds' where id='${alert}'`);
+    assertEq((await db.query(`select claim_rest_alert_delivery('${alert}','${await freshId()}',now(),30) as j`)).rows[0].j.status,'expired',"deadline closes legacy remainder");
+    assertEq((await db.query(`select delivery_unattempted from rest_alerts where id='${alert}'`)).rows[0].delivery_unattempted,55,"all unattempted devices counted, not page remainder only");
+  } finally { await db.exec("reset role"); }
+});
+
+await check("BE-065: cancellation records known result, reaps expired unknown sends, and enforces original deadline", async () => {
+  const owner=await freshId(), sub=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into push_subscriptions(id,user_id,endpoint,p256dh,auth) values
+    ('${sub}','${owner}','https://fcm.googleapis.com/fcm/send/cancel-${sub}','${'A'.repeat(87)}','${'B'.repeat(22)}')`);
+  await db.exec("set role service_role");
+  try {
+    const make = async()=> {
+      const a=await freshId(),c=await freshId(),t=await freshId();
+      await db.query(`insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${a}','${owner}','rest',now()-interval '1 second','test')`);
+      await db.query(`select claim_rest_alert_delivery('${a}','${c}',now(),30)`);
+      await db.query(`select * from prepare_rest_alert_delivery_page('${a}','${c}',now(),50)`);
+      return {a,c,t};
+    };
+    const known=await make();
+    await db.query(`select start_rest_alert_device_attempt('${known.a}','${known.c}','${sub}','${known.t}',now(),30)`);
+    await db.query(`update rest_alerts set cancelled_at=now() where id='${known.a}'`);
+    assertEq((await db.query(`select finish_rest_alert_device_attempt('${known.a}','${known.c}','${sub}','${known.t}','sent',201::smallint,null,null,now()) as ok`)).rows[0].ok,true,"known acceptance is retained after cancellation");
+    const unknown=await make(), live=await make();
+    for(const item of [unknown,live]) {
+      await db.query(`select start_rest_alert_device_attempt('${item.a}','${item.c}','${sub}','${item.t}',now(),30)`);
+      await db.query(`update rest_alerts set cancelled_at=now() where id='${item.a}'`);
+    }
+    await db.query(`update rest_alert_deliveries set lease_until=now()-interval '1 second' where alert_id='${unknown.a}'`);
+    assertEq((await db.query(`select recover_closed_delivery_attempts(now(),100) as n`)).rows[0].n,1,"only expired cancelled attempt recovered");
+    assertEq((await db.query(`select status from rest_alert_deliveries where alert_id='${unknown.a}'`)).rows[0].status,'ambiguous',"unknown acceptance stays terminal");
+    assertEq((await db.query(`select status from rest_alert_deliveries where alert_id='${live.a}'`)).rows[0].status,'sending',"live attempt untouched");
+    assertEq((await db.query(`select recover_closed_delivery_attempts(now(),100) as n`)).rows[0].n,0,"terminal recovery not repeated");
+    assertEq(await attemptCode(()=>db.query(`select recover_closed_delivery_attempts(now(),null)`)),'22023',"null cannot unbound recovery");
+    const deadline=await make();
+    await db.query(`update rest_alerts set fire_at=now()-interval '61 seconds' where id='${deadline.a}'`);
+    assertEq((await db.query(`select start_rest_alert_device_attempt('${deadline.a}','${deadline.c}','${sub}','${deadline.t}',now(),30) as j`)).rows[0].j.status,'expired',"long batch never starts late rest attempt");
+    assertEq((await db.query(`select attempt_count from rest_alert_deliveries where alert_id='${deadline.a}'`)).rows[0].attempt_count,0,"expired pre-send does not count as provider attempt");
+  } finally { await db.exec("reset role"); }
+});
 
 await check("BE-050: authenticated clients cannot forge extraction markers or pin claims", async () => {
   const note=await freshId(),session=await freshId(),set=await freshId();

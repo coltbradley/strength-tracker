@@ -6,11 +6,11 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 202,
+    "completed_code": 206,
     "decision": 19,
-    "needs_reproduction": 23,
+    "needs_reproduction": 22,
     "deferred": 19,
-    "open": 5
+    "open": 2
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -4498,7 +4498,7 @@
       "area": "platform",
       "implementation_boundary": "Keep check-in capture successful after durable admission. Interpret extraction HTTP status and schedule bounded recoverable retries in durable state, independent of new check-ins. Coordinate server lease/quota/fact-idempotency tasks BE-049/050. Terminal failures are visible without duplicate standing facts.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 31e296b, commit subject: Recover check-in memory extraction durably",
+      "verified_revision": "999ae80",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4533,7 +4533,8 @@
           "title": "Check-in memory requests discard HTTP failures without retry"
         }
       ],
-      "implementation_commit_subject": "Recover check-in memory extraction durably"
+      "implementation_commit_subject": "Recover check-in memory extraction durably",
+      "implementation_commit": "999ae80"
     },
     {
       "canonical_id": "UI-TOAST-ANNOUNCEMENTS",
@@ -12092,7 +12093,7 @@
         "supabase/migrations/20261003070000_extraction_reservations.sql"
       ],
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 31e296b, commit subject: Recover check-in memory extraction durably",
+      "verified_revision": "999ae80",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -12109,7 +12110,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-049",
-      "implementation_commit_subject": "Recover check-in memory extraction durably"
+      "implementation_commit_subject": "Recover check-in memory extraction durably",
+      "implementation_commit": "999ae80"
     },
     {
       "canonical_id": "BE-050",
@@ -12161,7 +12163,7 @@
         "supabase/migrations/20261003080000_extraction_claim_leases.sql"
       ],
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 31e296b, commit subject: Recover check-in memory extraction durably",
+      "verified_revision": "999ae80",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -12178,7 +12180,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-050",
-      "implementation_commit_subject": "Recover check-in memory extraction durably"
+      "implementation_commit_subject": "Recover check-in memory extraction durably",
+      "implementation_commit": "999ae80"
     },
     {
       "canonical_id": "BE-051",
@@ -12799,16 +12802,17 @@
         "G11-F01",
         "A-156"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/push-alerts/index.ts:270 upserts unlimited endpoints per user.",
         "supabase/functions/push-alerts/index.ts:465 Promise.all over every active subscription."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03).",
+        "Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Bound active per-user subscriptions and concurrent sends; rate-limit test/schedule routes without losing valid multi-device use.",
+      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/index.ts"
       ],
@@ -12845,9 +12849,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Choose supported active device count and route rate budget as an explicit contract before tests. Enforce owner-scoped active subscription bound and bounded send concurrency; reject additional registration visibly without revoking valid devices.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 999ae80, commit subject: Bound and recover notification delivery attempts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12855,9 +12859,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Registration is serialized and limited to10 active devices per owner; each invocation sends at most50 endpoints at concurrency3. Stable per-device receipts, exact parent leases and bounded retries preserve successes and terminal unknown acceptance instead of blindly resending. Remaining TTL uses the original rest deadline. Cancelled known attempts retain their result; expired unknown closed attempts are reaped as ambiguous. Push requests reject redirects after endpoint validation."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-061"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-061",
+      "implementation_commit_subject": "Bound and recover notification delivery attempts"
     },
     {
       "canonical_id": "BE-062",
@@ -12866,15 +12876,16 @@
         "G11-F02",
         "A-70"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/push-alerts/index.ts:532 sweep excludes rest; deliver stamps failure without retry scheduling."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03).",
+        "Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Define a short, stale-safe retry window for transient push errors; preserve once-per-rest semantic.",
+      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/index.ts"
       ],
@@ -12903,9 +12914,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Retry transient 429/5xx only within the same rest alert's useful deadline/lease. Preserve alert identity and once-per-rest acknowledgment. Permanent failures stop; expired alerts never deliver late. Pin backoff/window contract before tests.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 999ae80, commit subject: Bound and recover notification delivery attempts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12913,9 +12924,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Registration is serialized and limited to10 active devices per owner; each invocation sends at most50 endpoints at concurrency3. Stable per-device receipts, exact parent leases and bounded retries preserve successes and terminal unknown acceptance instead of blindly resending. Remaining TTL uses the original rest deadline. Cancelled known attempts retain their result; expired unknown closed attempts are reaped as ambiguous. Push requests reject redirects after endpoint validation."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-062"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-062",
+      "implementation_commit_subject": "Bound and recover notification delivery attempts"
     },
     {
       "canonical_id": "BE-063",
@@ -13109,16 +13126,17 @@
         "G11-F03",
         "A-20"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/push-alerts/lib/sweep.ts:43 each due row catch isolates failures (fixed).",
         "supabase/functions/push-alerts/index.ts:527 selects due rows without claim/lease and sendStamp only after network send."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03).",
+        "Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Record per-row isolation as completed; implement claim/lease strategy with explicit crash delivery tradeoff and concurrency test.",
+      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/index.ts",
         "supabase/functions/push-alerts/lib/sweep.ts"
@@ -13159,9 +13177,9 @@
       "new_files": [
         "supabase/migrations/20261003090000_alert_claim_leases.sql"
       ],
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 999ae80, commit subject: Bound and recover notification delivery attempts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -13169,9 +13187,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Registration is serialized and limited to10 active devices per owner; each invocation sends at most50 endpoints at concurrency3. Stable per-device receipts, exact parent leases and bounded retries preserve successes and terminal unknown acceptance instead of blindly resending. Remaining TTL uses the original rest deadline. Cancelled known attempts retain their result; expired unknown closed attempts are reaped as ambiguous. Push requests reject redirects after endpoint validation."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-065"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-065",
+      "implementation_commit_subject": "Bound and recover notification delivery attempts"
     },
     {
       "canonical_id": "BE-066",
@@ -13334,15 +13358,16 @@
       "source_ids": [
         "EDGE-13"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/push-alerts/lib/push-to-endpoint.ts:36 fetch has timeout but no redirect:error/manual."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03).",
+        "Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Set fail-closed redirect policy and test allowlisted redirect fixture.",
+      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/lib/push-to-endpoint.ts"
       ],
@@ -13363,9 +13388,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Set fail-closed redirect policy and test allowlisted redirect fixture.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 999ae80, commit subject: Bound and recover notification delivery attempts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -13373,9 +13398,15 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Registration is serialized and limited to10 active devices per owner; each invocation sends at most50 endpoints at concurrency3. Stable per-device receipts, exact parent leases and bounded retries preserve successes and terminal unknown acceptance instead of blindly resending. Remaining TTL uses the original rest deadline. Cancelled known attempts retain their result; expired unknown closed attempts are reaped as ambiguous. Push requests reject redirects after endpoint validation."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-069"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-069",
+      "implementation_commit_subject": "Bound and recover notification delivery attempts"
     },
     {
       "canonical_id": "BE-070",
@@ -16052,7 +16083,7 @@
       "area": "backend",
       "implementation_boundary": "Inject processed-stamp failure after successful fact insert; verify semantic dedupe prevents duplicate retry or replace with atomic source receipt/fact bundle.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 31e296b, commit subject: Recover check-in memory extraction durably",
+      "verified_revision": "999ae80",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -16069,7 +16100,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-111",
-      "implementation_commit_subject": "Recover check-in memory extraction durably"
+      "implementation_commit_subject": "Recover check-in memory extraction durably",
+      "implementation_commit": "999ae80"
     },
     {
       "canonical_id": "BE-112",

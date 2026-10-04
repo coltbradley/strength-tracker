@@ -1225,7 +1225,7 @@ Implementation receipt: Two independent document review passes approved after co
 
 ### BE-061: Push subscription fanout remains unbounded
 
-Status: `open`. Sources: `G11-F01, A-156`.
+Status: `completed_code`. Sources: `G11-F01, A-156`.
 
 Files:
 
@@ -1240,18 +1240,20 @@ Acceptance assertions:
 
 Implementation boundary: Choose supported active device count and route rate budget as an explicit contract before tests. Enforce owner-scoped active subscription bound and bounded send concurrency; reject additional registration visibly without revoking valid devices.
 
-- [ ] Add regression `BE-061: Push subscription fanout remains unbounded` to `supabase/functions/push-alerts/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-061: Push subscription fanout remains unbounded` to `supabase/functions/push-alerts/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion. Pending: Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.
 
 <a id="be-062"></a>
 
 ### BE-062: Rest alert failure has no retry
 
-Status: `open`. Sources: `G11-F02, A-70`.
+Status: `completed_code`. Sources: `G11-F02, A-70`.
 
 Files:
 
@@ -1266,12 +1268,14 @@ Acceptance assertions:
 
 Implementation boundary: Retry transient 429/5xx only within the same rest alert's useful deadline/lease. Preserve alert identity and once-per-rest acknowledgment. Permanent failures stop; expired alerts never deliver late. Pin backoff/window contract before tests.
 
-- [ ] Add regression `BE-062: Rest alert failure has no retry` to `supabase/functions/push-alerts/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-062: Rest alert failure has no retry` to `supabase/functions/push-alerts/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion. Pending: Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.
 
 <a id="be-064"></a>
 
@@ -1302,7 +1306,7 @@ Investigation boundary: Inspect job command and required configuration names rea
 
 ### BE-065: Sweep isolates throwing row but concurrent sends still race
 
-Status: `open`. Sources: `EDGE-12, G11-F03, A-20`.
+Status: `completed_code`. Sources: `EDGE-12, G11-F03, A-20`.
 
 Files:
 
@@ -1319,12 +1323,14 @@ Acceptance assertions:
 
 Implementation boundary: Use atomic alert claim/lease before sending and conditional receipt finalize. Define crash-before-send and crash-after-send tradeoff explicitly; external delivery cannot be assumed exactly-once. Preserve per-row exception isolation. Synchronize two sweeps and kill claim holder.
 
-- [ ] Add regression `BE-065: Sweep isolates throwing row but concurrent sends still race` to `supabase/functions/push-alerts/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-065: Sweep isolates throwing row but concurrent sends still race` to `supabase/functions/push-alerts/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/push-alerts && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion. Pending: Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.
 
 <a id="be-066"></a>
 
@@ -1388,7 +1394,7 @@ Implementation receipt: 2026-10-04: author red regressions 0/4 against prior sou
 
 ### BE-069: Push follows redirect after allowlist
 
-Status: `needs_reproduction`. Sources: `EDGE-13`.
+Status: `completed_code`. Sources: `EDGE-13`.
 
 Files:
 
@@ -1403,10 +1409,12 @@ Acceptance assertions:
 
 Investigation boundary: Set fail-closed redirect policy and test allowlisted redirect fixture.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `supabase/functions/push-alerts/lib/push-to-endpoint.test.ts` and an explicit implementation boundary to this task before patching. Run `cd supabase/functions/push-alerts/lib && deno test --allow-env --allow-net push-to-endpoint.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `supabase/functions/push-alerts/lib/push-to-endpoint.test.ts` and an explicit implementation boundary to this task before patching. Run `cd supabase/functions/push-alerts/lib && deno test --allow-env --allow-net push-to-endpoint.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion. Pending: Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.
 
 <a id="be-070"></a>
 

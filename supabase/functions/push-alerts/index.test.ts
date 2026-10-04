@@ -1,7 +1,7 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { generateVapidKeys } from "./lib/webpush.ts";
 import { retryPendingSubscriptionRevocations } from "./lib/revocation-repair.ts";
-import { arm, sendAlertNow } from "./index.ts";
+import { arm, sendAlertNow, subscribe } from "./index.ts";
 
 type Alert = {
   id: string;
@@ -249,8 +249,43 @@ Deno.test("BE-066: one request UUID cannot be reused for a different kind", asyn
   assertEquals(db.rows.length, 1);
 });
 
+Deno.test("BE-061: subscription capacity is visible and does not revoke another device", async () => {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  const db = {
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      return { data: "capacity", error: null };
+    },
+  };
+  const response = await subscribe(
+    new Request("https://push.test/subscribe", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        endpoint: "https://fcm.googleapis.com/send/token",
+        keys: {
+          p256dh:
+            "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+          auth: "BTBZMqHH6r4Tts7J_aSIgg",
+        },
+      }),
+    }),
+    db as never,
+    "owner-a",
+  );
+  assertEquals(response.status, 409);
+  assertEquals(await response.json(), {
+    error:
+      "This account already has 10 active push devices. Remove one before adding another.",
+  });
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].name, "register_push_subscription");
+  assertEquals(calls[0].args.p_user_id, "owner-a");
+});
+
 class PushDb {
   rpcNames: string[] = [];
+  deviceStatuses = new Map<string, string>();
   jobs: {
     id: string;
     subscription_id: string;
@@ -344,6 +379,66 @@ class PushDb {
   }
   async rpc(name: string, args: Record<string, unknown> = {}) {
     this.rpcNames.push(name);
+    if (name === "claim_rest_alert_delivery") {
+      return {
+        data: {
+          status: "claimed",
+          claim_id: args.p_claim_id,
+          alert_id: args.p_alert_id,
+          user_id: "owner-a",
+          kind: "ostrc_weekly",
+          label: "weekly",
+          fire_at: new Date(Date.now() - 1000).toISOString(),
+          cursor: null,
+          scan_complete: false,
+        },
+        error: null,
+      };
+    }
+    if (name === "prepare_rest_alert_delivery_page") {
+      const pending = this.jobs.some((job) =>
+        job.subscription_id === "sub-a" && job.user_id === "owner-a"
+      );
+      return {
+        data: pending ? [] : [{
+          subscription_id: "sub-a",
+          status: "pending",
+          attempt_count: 0,
+          has_more: false,
+          remaining_count: 0,
+        }],
+        error: null,
+      };
+    }
+    if (name === "start_rest_alert_device_attempt") {
+      const pending = this.jobs.some((job) =>
+        job.subscription_id === args.p_subscription_id &&
+        job.user_id === "owner-a"
+      );
+      return {
+        data: pending ? { status: "subscription_changed" } : {
+          status: "started",
+          endpoint: this.subscriptions[0].endpoint,
+          p256dh: this.subscriptions[0].p256dh,
+          auth: this.subscriptions[0].auth,
+          attempt: 1,
+        },
+        error: null,
+      };
+    }
+    if (name === "finish_rest_alert_device_attempt") {
+      this.deviceStatuses.set(
+        `${args.p_alert_id}:${args.p_subscription_id}`,
+        String(args.p_status),
+      );
+      return { data: true, error: null };
+    }
+    if (name === "finish_rest_alert_delivery_claim") {
+      return {
+        data: { status: "failed", next_attempt_at: null },
+        error: null,
+      };
+    }
     if (name === "queue_push_subscription_revocation") {
       const jobId = `job-${this.jobs.length + 1}`;
       this.jobs.push({
@@ -383,28 +478,33 @@ Deno.test("BE-068: expired endpoint with revoke failure is queued and never rese
       user_id: "owner-a",
       kind: "ostrc_weekly",
       label: "weekly",
-      fire_at: "2026-10-04T08:00:00.000Z",
+      fire_at: new Date(Date.now() - 1000).toISOString(),
     });
-    assertEquals(outcome, "failed");
-    assertEquals(db.rpcNames, [
-      "queue_push_subscription_revocation",
-      "retry_push_subscription_revocation",
-    ]);
+    assertEquals(outcome, "no_subscription");
+    assertEquals(
+      db.rpcNames.filter((name) =>
+        name === "queue_push_subscription_revocation"
+      ).length,
+      1,
+    );
     assertEquals(db.jobs.length, 1);
+    assertEquals(db.deviceStatuses.get("alert-a:sub-a"), "permanent");
     await sendAlertNow(db as never, {
       id: "alert-b",
       user_id: "owner-a",
       kind: "ostrc_weekly",
       label: "weekly",
-      fire_at: "2026-10-04T08:00:00.000Z",
+      fire_at: new Date(Date.now() - 1000).toISOString(),
     });
     assertEquals(db.jobs.length, 1);
+    assertEquals(db.deviceStatuses.has("alert-b:sub-a"), false);
     assertEquals(fetches, 1);
-    assertEquals(db.rpcNames, [
-      "queue_push_subscription_revocation",
-      "retry_push_subscription_revocation",
-      "retry_push_subscription_revocation",
-    ]);
+    assertEquals(
+      db.rpcNames.filter((name) =>
+        name === "queue_push_subscription_revocation"
+      ).length,
+      1,
+    );
   } finally {
     globalThis.fetch = oldFetch;
   }
