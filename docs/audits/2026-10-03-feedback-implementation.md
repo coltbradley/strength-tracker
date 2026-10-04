@@ -544,3 +544,11 @@ Rating and Not now actions retain the card until durable queue/cache admission s
 RED9pass2fail for duplicate pending rating and disappearance on skip failure; GREEN13/13. Independent Luna source review approved and reran11/11 before root added2pending-skip/owner-invalidation tests; root13/13 passed. Isolated exactNode22typecheckpassed. rateSession alreadyawaitsoutbox admission, noDataedit needed.
 
 Pending: Installedphone and failure-injection/human acceptance remain pending. No real rating/decline was written; current proof is controlled component/IndexedDB tests.
+
+## BE-098
+
+The owner timezone write boundary now rejects unrecognized zones. Legacy invalid overrides and invalid configured defaults fall back during reads without silently repairing rows. Root reviewed the ordinary-invoker SQL and reran the full database replay.
+
+RED: invalid timezone persisted and legacy value broke AT TIME ZONE. GREEN: exact Node 22 scripts/validate-db.mjs passed the full migration chain, including owner-local date and invalid-default UTC fallback; scripts/check-selects.mjs passed 569 column checks. Read-only live preflight found zero invalid override/default rows.
+
+Pending: Migration deployment, hosted owner-local date readback, and any explicitly reviewed legacy repair remain pending. No live DDL or row repair was performed.

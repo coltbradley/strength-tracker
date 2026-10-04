@@ -1472,6 +1472,63 @@ await check("a user_config row overrides the default for THAT user only", async 
   assertEq(r.rows[0].other, "Europe/Berlin", "other gets their own zone");
 });
 
+await check("BE-098: invalid timezone is rejected before it can be persisted", async () => {
+  const previousOwnerZone = await db.query(`select tz from user_config where user_id = '${OWNER}'`);
+  let rejected = false;
+  try {
+    try {
+      await asUser(OWNER, `insert into user_config (user_id, tz) values ('${OWNER}', 'Not/A_Real_Zone')`);
+    } catch {
+      rejected = true;
+    }
+    assertEq(rejected, true, "invalid zone write is rejected");
+    const stored = await db.query(`select count(*)::int as n from user_config where user_id = '${OWNER}'`);
+    assertEq(stored.rows[0].n, 0, "invalid zone never persists");
+  } finally {
+    if (previousOwnerZone.rows[0]) {
+      await db.exec(`update user_config set tz = '${previousOwnerZone.rows[0].tz}' where user_id = '${OWNER}'`);
+    } else {
+      await db.exec(`delete from user_config where user_id = '${OWNER}'`);
+    }
+  }
+});
+
+await check("BE-098: legacy invalid overrides and defaults fall back without changing rows", async () => {
+  const previousDefault = await db.query(`select value from app_config where key = 'tz'`);
+  const previousOwnerZone = await db.query(`select tz from user_config where user_id = '${OWNER}'`);
+  try {
+    // Simulate a legacy row that predates the write guard. No user row is
+    // repaired by the migration or by app_tz().
+    await db.exec(`alter table user_config disable trigger all`);
+    await db.exec(`insert into user_config (user_id, tz) values ('${OWNER}', 'Not/A_Real_Zone')
+                   on conflict (user_id) do update set tz = excluded.tz`);
+    await db.exec(`alter table user_config enable trigger all`);
+    await db.exec(`update app_config set value = 'America/Los_Angeles' where key = 'tz'`);
+    const rowFallback = await db.query(
+      `select app_tz('${OWNER}'::uuid) as zone,
+              ('2026-10-04T00:30:00Z'::timestamptz at time zone app_tz('${OWNER}'::uuid))::date::text as day`,
+    );
+    assertEq(rowFallback.rows[0], { zone: "America/Los_Angeles", day: "2026-10-03" }, "legacy row falls back to configured zone for owner bucketing");
+
+    await db.exec(`update app_config set value = 'Also/Not_Real' where key = 'tz'`);
+    const defaultFallback = await db.query(
+      `select app_tz('${OWNER}'::uuid) as zone,
+              ('2026-10-04T00:30:00Z'::timestamptz at time zone app_tz('${OWNER}'::uuid))::date::text as day`,
+    );
+    assertEq(defaultFallback.rows[0], { zone: "UTC", day: "2026-10-04" }, "invalid configured default falls back to UTC");
+    const unchanged = await db.query(`select tz from user_config where user_id = '${OWNER}'`);
+    assertEq(unchanged.rows[0].tz, "Not/A_Real_Zone", "legacy value is not silently repaired");
+  } finally {
+    await db.exec(`alter table user_config enable trigger all`);
+    if (previousOwnerZone.rows[0]) {
+      await db.exec(`update user_config set tz = '${previousOwnerZone.rows[0].tz}' where user_id = '${OWNER}'`);
+    } else {
+      await db.exec(`delete from user_config where user_id = '${OWNER}'`);
+    }
+    await db.exec(`update app_config set value = '${previousDefault.rows[0].value}' where key = 'tz'`);
+  }
+});
+
 await check("user_config is private: no reading or writing another user's zone", async () => {
   const read = await asUser(OWNER, `select count(*)::int as n from user_config`);
   assertEq(read.rows[0].n, 0, "owner cannot see other's row");

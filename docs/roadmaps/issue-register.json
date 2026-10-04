@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 169,
+    "completed_code": 170,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 35,
+    "open": 34,
     "deferred": 19
   },
   "status_contract": {
@@ -6177,7 +6177,7 @@
       "area": "platform",
       "implementation_boundary": "Retain/restore actionable card on pre-commit failure, distinguish post-commit best-effort counts already fixed.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 043ec07, commit subject: Keep rating prompts until the answer is durably saved",
+      "verified_revision": "779eff2",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -6204,7 +6204,8 @@
           "title": "The session-rating prompt disappears before the rating is durable"
         }
       ],
-      "implementation_commit_subject": "Keep rating prompts until the answer is durably saved"
+      "implementation_commit_subject": "Keep rating prompts until the answer is durably saved",
+      "implementation_commit": "779eff2"
     },
     {
       "canonical_id": "PL-COPY-FIELDS",
@@ -15083,15 +15084,16 @@
       "source_ids": [
         "A-43"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/migrations/20260827180000_multi_user.sql:17 user_config tz free text; views invoke app_tz without DB timezone validation."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "RED: invalid timezone persisted and legacy value broke AT TIME ZONE. GREEN: exact Node 22 scripts/validate-db.mjs passed the full migration chain, including owner-local date and invalid-default UTC fallback; scripts/check-selects.mjs passed 569 column checks. Read-only live preflight found zero invalid override/default rows."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Add valid-zone validation at write boundary and safe operator repair for existing bad values.",
+      "next_action": "Migration deployment, hosted owner-local date readback, and any explicitly reviewed legacy repair remain pending. No live DDL or row repair was performed.",
       "files": [
         "supabase/migrations/20260827180000_multi_user.sql"
       ],
@@ -15115,9 +15117,9 @@
       "new_files": [
         "supabase/migrations/20261003040000_valid_user_timezones.sql"
       ],
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 779eff2, commit subject: Reject invalid timezone overrides before storing them",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -15125,9 +15127,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "The owner timezone write boundary now rejects unrecognized zones. Legacy invalid overrides and invalid configured defaults fall back during reads without silently repairing rows. Root reviewed the ordinary-invoker SQL and reran the full database replay."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-098"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-098",
+      "implementation_commit_subject": "Reject invalid timezone overrides before storing them"
     },
     {
       "canonical_id": "BE-099",

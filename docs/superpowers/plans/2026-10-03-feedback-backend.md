@@ -1828,11 +1828,11 @@ Proposed work: Keep Phase 5 gated after strength beta; import external plan as r
 
 ### BE-098: Invalid user timezone still reaches SQL
 
-Status: `open`. Sources: `A-43`.
+Status: `completed_code`. Sources: `A-43`.
 
 Files:
 
-- Create: `supabase/migrations/20261003040000_valid_user_timezones.sql`.
+- Create: `supabase/migrations/20261004010000_validate_user_timezones.sql`.
 - Reference: `supabase/migrations/20260827180000_multi_user.sql`.
 - Extend test: `scripts/validate-db.mjs`.
 
@@ -1844,12 +1844,14 @@ Acceptance assertions:
 
 Implementation boundary: Validate timezone against supported IANA zones at owner write boundary, additive DB protection where feasible. Query existing bad values read-only; repair only a reviewed explicit list. Views continue bucketing by row owner.
 
-- [ ] Add regression `BE-098: Invalid user timezone still reaches SQL` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-098: Invalid user timezone still reaches SQL` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED: invalid timezone persisted and legacy value broke AT TIME ZONE. GREEN: exact Node 22 scripts/validate-db.mjs passed the full migration chain, including owner-local date and invalid-default UTC fallback; scripts/check-selects.mjs passed 569 column checks. Read-only live preflight found zero invalid override/default rows. Pending: Migration deployment, hosted owner-local date readback, and any explicitly reviewed legacy repair remain pending. No live DDL or row repair was performed.
 
 <a id="be-099"></a>
 
@@ -2467,4 +2469,3 @@ Implementation boundary: Replace patchLast with patchTurn(turnId, transform) and
 - [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
 - [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
 Implementation receipt: Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed. Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
-
