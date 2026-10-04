@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 124,
-    "open": 80,
+    "completed_code": 125,
+    "open": 79,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -1510,19 +1510,20 @@
         "A-177",
         "G03-F06"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "Session.tsx:1003 cachedvoidsonly;pendingVoidIds exists butnotcalledhere"
       ],
       "test_evidence": [
-        "Source confirmed; fixture missing cachedmirror required"
+        "Source confirmed; fixture missing cachedmirror required",
+        "Regression-first three failures reproduced missing-void recovery, unreadable queue and changed identity. Delayed-cache account-switch regression added after review. GREEN85Session focus tests,185combined Session/FocusDeck tests across7files, PWA typecheck. Root added pendingVoidIds to five other Session test harnesses."
       ],
       "files": [
         "pwa/src/screens/Session.tsx",
         "pwa/src/lib/outbox.ts",
         "pwa/src/screens/Session.focus.test.tsx"
       ],
-      "next_action": "Merge owner-filtered queued voids before publishing recovered sets",
+      "next_action": "Real IndexedDB reload recovery with refused/witness voids and phone account switching remain pending; owner/refused/witness helper behavior remains covered by existing outbox tests.",
       "acceptance": [
         "Cachedvoid mirror absent + queuedcorrection/void: oldsetneverreappears; receiptwitness notcounted",
         "Foreign voids never hide currentowner data; unreadablequeue completeness not assumed"
@@ -1532,8 +1533,8 @@
       "area": "session",
       "implementation_boundary": "Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cachedvoidsmissing and queuedreplacement/void, queue rejection/read error, and accountchange.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 998c2c3, commit subject: Recover queued voids before publishing session sets",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -1541,6 +1542,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Bootstrap combines the cached void mirror with owner-filtered durable void intent before showing sets. Failed queue reads disable logging, and captured owner/epoch guards refuse stale UI/cache results after account changes. Independent review caught a delayed-cache race; the guarded write and regression now pass re-review."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-pending-void-recovery",
@@ -1561,7 +1567,8 @@
           "captured_date": "03-session",
           "title": "Session recovery does not merge queued voids when its cache mirror is missing"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Recover queued voids before publishing session sets"
     },
     {
       "canonical_id": "SS-REST-SILENT",
@@ -9338,7 +9345,7 @@
       "area": "backend",
       "implementation_boundary": "Drain spawned child stderr continuously into a size-bounded redacted diagnostic sink, or configure stdio inherit/ignore according to current supervisor contract. Add a local fixture that writes beyond pipe capacity then exits; assert restart and cleanup.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 7c87db1, commit subject: Drain tunnel child stderr without forwarding it",
+      "verified_revision": "998c2c3",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -9355,7 +9362,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-013",
-      "implementation_commit_subject": "Drain tunnel child stderr without forwarding it"
+      "implementation_commit_subject": "Drain tunnel child stderr without forwarding it",
+      "implementation_commit": "998c2c3"
     },
     {
       "canonical_id": "BE-014",

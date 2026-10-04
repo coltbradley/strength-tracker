@@ -489,7 +489,7 @@ Implementation boundary: Add declaration-saving ref plus rendered busy state; bu
 
 ### SS-PENDING-VOID-RECOVERY: Session recovery ignores durable queued void IDs
 
-Status: `open`. Sources: `A-177, G03-F06`.
+Status: `completed_code`. Sources: `A-177, G03-F06`.
 
 Files:
 
@@ -506,12 +506,14 @@ Acceptance assertions:
 
 Implementation boundary: Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cachedvoidsmissing and queuedreplacement/void, queue rejection/read error, and accountchange.
 
-- [ ] Add regression `SS-PENDING-VOID-RECOVERY: Session recovery ignores durable queued void IDs` to `pwa/src/screens/Session.focus.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `SS-PENDING-VOID-RECOVERY: Session recovery ignores durable queued void IDs` to `pwa/src/screens/Session.focus.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Regression-first three failures reproduced missing-void recovery, unreadable queue and changed identity. Delayed-cache account-switch regression added after review. GREEN85Session focus tests,185combined Session/FocusDeck tests across7files, PWA typecheck. Root added pendingVoidIds to five other Session test harnesses. Pending: Real IndexedDB reload recovery with refused/witness voids and phone account switching remain pending; owner/refused/witness helper behavior remains covered by existing outbox tests.
 
 <a id="ss-substitution-credit"></a>
 

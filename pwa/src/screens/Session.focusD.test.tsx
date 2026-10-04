@@ -36,6 +36,7 @@ vi.mock("../lib/currentUser", () => ({
 vi.mock("../lib/sync", () => ({
   outbox: {
     pendingSets: vi.fn(async () => []),
+    pendingVoidIds: vi.fn(async () => new Set<string>()),
     enqueue: vi.fn(async () => undefined),
     enqueueBatch: vi.fn(async () => undefined),
     enqueueCorrection: vi.fn(async () => undefined),

@@ -249,8 +249,13 @@ function bumpPrefixes(prefixes: readonly string[]): void {
   for (const p of prefixes) prefixEpochs.set(p, epochTick);
 }
 
-export async function cacheSet(key: string, value: unknown): Promise<void> {
+export async function cacheSet(
+  key: string,
+  value: unknown,
+  shouldWrite: () => boolean = () => true,
+): Promise<void> {
   const db = await getDb();
+  if (!shouldWrite()) return;
   await db.put("kv", value, key);
 }
 

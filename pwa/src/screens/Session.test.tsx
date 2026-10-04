@@ -41,6 +41,7 @@ const idleStatus = vi.hoisted(() => ({ pending: 0, dead: 0, held: 0, state: "idl
 vi.mock("../lib/sync", () => ({
   outbox: {
     pendingSets: vi.fn(async () => []),
+    pendingVoidIds: vi.fn(async () => new Set<string>()),
     enqueue: vi.fn(async () => undefined),
     enqueueCorrection: vi.fn(async () => undefined),
     inspect: vi.fn(async () => []),

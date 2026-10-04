@@ -88,6 +88,7 @@ vi.mock("../lib/sessionPrefs", async () => {
 vi.mock("../lib/sync", () => ({
   outbox: {
     pendingSets: vi.fn(async () => []),
+    pendingVoidIds: vi.fn(async () => new Set<string>()),
     enqueue: vi.fn(async () => undefined),
     enqueueBatch: vi.fn(async () => undefined),
     enqueueCorrection: vi.fn(async () => undefined),
@@ -304,6 +305,7 @@ beforeEach(async () => {
   vi.mocked(outbox.inspect).mockResolvedValue([]);
   vi.mocked(outbox.correctionLinks).mockReset();
   vi.mocked(outbox.correctionLinks).mockResolvedValue({});
+  vi.mocked(outbox.pendingVoidIds).mockReset().mockResolvedValue(new Set());
   vi.mocked(outbox.subscribe).mockReset();
   vi.mocked(outbox.subscribe).mockReturnValue(() => undefined);
   vi.mocked(outbox.subscribeSynced).mockReset();
@@ -1793,6 +1795,83 @@ async function seedReceiptSets(...sets: SetInsert[]) {
 }
 
 describe("Session per-set receipts", () => {
+  it("keeps a queued correction void hidden after the cached void mirror is missing", async () => {
+    const original = receiptSet(receiptOriginalId);
+    const replacement = receiptSet("queued-correction-replacement-0001");
+    await seedReceiptSets(original);
+    vi.mocked(outbox.pendingSets).mockResolvedValue([replacement]);
+    vi.mocked(outbox.pendingVoidIds).mockResolvedValue(new Set([original.id]));
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await inList();
+    await waitFor(() => expect(outbox.pendingVoidIds).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: /^Correct logged set 1/ })).toBeTruthy();
+    await waitFor(() => expect(getExactSetReceiptIds).toHaveBeenCalledWith(
+      active.id, receiptOwner, expect.arrayContaining([replacement.id]),
+    ));
+    expect(vi.mocked(getExactSetReceiptIds).mock.calls.at(-1)?.[2]).not.toContain(original.id);
+  });
+
+  it("fails closed when durable pending void IDs cannot be read", async () => {
+    const original = receiptSet(receiptOriginalId);
+    await seedReceiptSets(original);
+    vi.mocked(outbox.pendingVoidIds).mockRejectedValue(new Error("queue read unavailable"));
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByText("LOG UNAVAILABLE")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Correct logged set 1/ })).toBeNull();
+  });
+
+  it("does not publish a pending void result after the account changes", async () => {
+    const original = receiptSet(receiptOriginalId);
+    await seedReceiptSets(original);
+    vi.mocked(getServerSessionSets)
+      .mockResolvedValueOnce([original] as any)
+      .mockResolvedValue([] as any);
+    let resolveVoids!: (ids: Set<string>) => void;
+    vi.mocked(outbox.pendingVoidIds).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveVoids = resolve; }),
+    );
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await waitFor(() => expect(resolveVoids).toBeTypeOf("function"));
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    await act(async () => {
+      for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId);
+      resolveVoids(new Set([original.id]));
+    });
+    await waitFor(() => expect(getServerSessionSets).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: /^Correct logged set 1/ })).toBeNull();
+  });
+
+  it("does not persist a bootstrap set snapshot whose cache write resumes after an account switch", async () => {
+    const original = receiptSet(receiptOriginalId);
+    await seedReceiptSets(original);
+    await dbModule.cacheDelete(cacheKeys.sessionSets(active.id));
+    vi.mocked(getServerSessionSets)
+      .mockResolvedValueOnce([original] as any)
+      .mockResolvedValue([] as any);
+    const writeReached = vi.fn();
+    let releaseWrite!: () => void;
+    let heldSessionSetsWrite = false;
+    const actualCacheSet = dbModule.cacheSet;
+    vi.spyOn(dbModule, "cacheSet").mockImplementation(async (key, value, shouldWrite) => {
+      if (key === cacheKeys.sessionSets(active.id) && !heldSessionSetsWrite) {
+        heldSessionSetsWrite = true;
+        writeReached();
+        await new Promise<void>((resolve) => { releaseWrite = resolve; });
+      }
+      await actualCacheSet(key, value, shouldWrite);
+    });
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await waitFor(() => expect(writeReached).toHaveBeenCalled());
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    act(() => {
+      for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId);
+    });
+    await waitFor(() => expect(getServerSessionSets).toHaveBeenCalledTimes(2));
+    await act(async () => { releaseWrite(); });
+    const cached = await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id));
+    expect(cached?.some((set) => set.id === original.id)).toBeFalsy();
+  });
+
   it("shows On this phone for a committed queued set, then Review after reload when only cache remains", async () => {
     const set = receiptSet();
     await seedReceiptSets(set);

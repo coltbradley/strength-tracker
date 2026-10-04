@@ -165,3 +165,11 @@ Immediately consume relay and tunnel stderr so pipe backpressure cannot stall ch
 Actual Node 22 subprocess regression writes a marker plus 256 KiB and failed before the fix with no restart. After draining, 3/3 supervisor tests pass, including restart and cleanup of both child pairs with no marker in logs.
 
 Pending: Installed tunnel and launch-agent operation remain unverified; no runtime configuration changed.
+
+## SS-PENDING-VOID-RECOVERY
+
+Bootstrap combines the cached void mirror with owner-filtered durable void intent before showing sets. Failed queue reads disable logging, and captured owner/epoch guards refuse stale UI/cache results after account changes. Independent review caught a delayed-cache race; the guarded write and regression now pass re-review.
+
+Regression-first three failures reproduced missing-void recovery, unreadable queue and changed identity. Delayed-cache account-switch regression added after review. GREEN85Session focus tests,185combined Session/FocusDeck tests across7files, PWA typecheck. Root added pendingVoidIds to five other Session test harnesses.
+
+Pending: Real IndexedDB reload recovery with refused/witness voids and phone account switching remain pending; owner/refused/witness helper behavior remains covered by existing outbox tests.

@@ -293,8 +293,14 @@ export function Session() {
   // The kv cache is not namespaced by owner: `claimCacheFor(B)` clears it and
   // marks it B's, so a still-mounted screen that kept caching A's session would
   // leave A's sets and prescriptions under B's marker. Not while held.
-  const cacheSet = (key: string, value: unknown): Promise<void> =>
-    sessionOwnerHeld() ? Promise.resolve() : rawCacheSet(key, value);
+  const cacheSet = (
+    key: string,
+    value: unknown,
+    stillCurrent: () => boolean = () => true,
+  ): Promise<void> => {
+    const mayWrite = () => !sessionOwnerHeld() && stillCurrent();
+    return mayWrite() ? rawCacheSet(key, value, mayWrite) : Promise.resolve();
+  };
   const cacheDelete = (key: string): Promise<void> =>
     sessionOwnerHeld() ? Promise.resolve() : rawCacheDelete(key);
   const deviceUnit = useUnit();
@@ -929,6 +935,11 @@ export function Session() {
 
   useEffect(() => {
     let cancelled = false;
+    const bootstrapOwner = knownOwner();
+    const bootstrapIdentityEpoch = identityEpochRef.current;
+    const isCurrent = () => !cancelled &&
+      identityEpochRef.current === bootstrapIdentityEpoch &&
+      knownOwner() === bootstrapOwner;
     void (async () => {
       try {
         let a: ActiveSession | null | undefined;
@@ -939,7 +950,7 @@ export function Session() {
           reportError(e, "read active session");
           a = null;
         }
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (!a) {
           setActive(null);
           return;
@@ -968,7 +979,7 @@ export function Session() {
           getLastActuals(a.id).catch(() => ({ data: {} as LastActuals })),
           getExercises().catch(() => ({ data: [] as ExerciseRow[] })),
         ]);
-        if (cancelled) return;
+        if (!isCurrent()) return;
         // An empty prescription snapshot is usually an offline/cold start
         // that failed silently — retry now that we may be online, and heal
         // the cache so the session isn't permanently target-less.
@@ -978,13 +989,13 @@ export function Session() {
             const fresh = await getResolvedPrescriptions(a.planned_workout_id);
             if (fresh.data.length > 0) {
               rxCached = fresh.data;
-              await cacheSet(cacheKeys.sessionRx(a.id), fresh.data);
+              await cacheSet(cacheKeys.sessionRx(a.id), fresh.data, isCurrent);
             }
           } catch {
             // still offline: by-feel logging, prefill from history
           }
         }
-        if (cancelled) return;
+        if (!isCurrent()) return;
         // rehydrate the rest clock (lost otherwise on Home round-trips and
         // page evictions); a clock past the recordable window is dropped.
         // No closed-app alert is armed here: the one scheduled before the
@@ -1007,8 +1018,6 @@ export function Session() {
         }
         setRx(rxCached);
         setExtras(extrasCached ?? []);
-        const voided = new Set(voidsCached ?? []);
-        setVoids(voided);
         const cachedSkips = readSkipsCache(skipsCached);
         skipsRef.current = cachedSkips;
         setSkips(cachedSkips);
@@ -1025,14 +1034,21 @@ export function Session() {
         // "total" — that would silently double a per-side set's display.
         const localSets =
           (await cacheGet<SetInsert[]>(cacheKeys.sessionSets(a.id))) ?? [];
-        const [server, pending] = await Promise.all([
+        const [server, pending, pendingVoidIds] = await Promise.all([
           // orNull: a failed read with no cache is NOT an empty log. Throwing
           // lands in the catch below, which disables LOG (SESS-4 / UI-19).
           getServerSessionSets(a.id, { orNull: true }),
           outbox.pendingSets(a.id),
+          // The cached mirror can disappear while the durable outbox still
+          // holds the user's intent. This helper filters by the current owner
+          // and deliberately includes refused voids, since a dead void still
+          // represents an explicit correction request.
+          outbox.pendingVoidIds(),
         ]);
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (server === null) throw new Error("session sets could not be read");
+        const voided = new Set([...(voidsCached ?? []), ...pendingVoidIds]);
+        setVoids(voided);
         const knownEntry = new Map<string, LoadEntry>();
         for (const s of [...localSets, ...pending])
           if (s.load_entry != null) knownEntry.set(s.id, s.load_entry);
@@ -1046,13 +1062,13 @@ export function Session() {
             ),
         );
         // re-cache the repaired list; the server read just clobbered it
-        cacheSet(cacheKeys.sessionSets(a.id), merged).catch((e: unknown) =>
+        cacheSet(cacheKeys.sessionSets(a.id), merged, isCurrent).catch((e: unknown) =>
           reportError(e, "cache session sets"),
         );
         // notes may have been written on another device — best-effort merge
         getSetNotesByIds(merged.map((s) => s.id))
           .then(async (fresh) => {
-            if (cancelled || Object.keys(fresh).length === 0) return;
+            if (!isCurrent() || Object.keys(fresh).length === 0) return;
             // Only a note still OWED to the server beats the fresh read; an
             // acknowledged cached copy is stale by definition (UI-21). If the
             // queue can't be read we can't tell, so every local note is kept.
@@ -1062,12 +1078,12 @@ export function Session() {
             } catch (e) {
               reportError(e, "read pending set notes");
             }
-            if (cancelled) return;
+            if (!isCurrent()) return;
             setSetNotes((prev) => {
               const keep = owed ?? new Set(Object.keys(prev));
               for (const id of notesTouchedRef.current) keep.add(id);
               const next = mergeSetNotes(fresh, prev, keep);
-              cacheSet(cacheKeys.sessionSetNotes(a.id), next).catch(
+              cacheSet(cacheKeys.sessionSetNotes(a.id), next, isCurrent).catch(
                 (e: unknown) => reportError(e, "cache set notes"),
               );
               return next;
@@ -1080,15 +1096,15 @@ export function Session() {
         // screen still stops loading — a spinner that never resolves helps
         // nobody, and Finish, notes and navigation all still work — but LOG
         // stays disabled until a reload reads the cache successfully.
-        if (!cancelled) setSetsFailed(true);
+        if (isCurrent()) setSetsFailed(true);
       } finally {
-        if (!cancelled) setSetsLoaded(true);
+        if (isCurrent()) setSetsLoaded(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [applySets]);
+  }, [applySets, identityRevision]);
 
   useEffect(() => {
     if (active === null) navigate("/", { replace: true });
