@@ -976,7 +976,7 @@ Implementation receipt: Author RED-to-GREEN regressions and final independent re
 
 ### BE-049: Check-in extraction quota has no atomic reservation
 
-Status: `open`. Sources: `G10-F06, A-07, EDGE-9, A-18`.
+Status: `completed_code`. Sources: `G10-F06, A-07, EDGE-9, A-18`.
 
 Files:
 
@@ -992,18 +992,20 @@ Acceptance assertions:
 
 Implementation boundary: Move extraction quota sum/reservation to owner-scoped SQL aggregate plus per-user row lock. Count beyond response cap. Reserve before batch, finalize/refund using exact operation identity; test synchronized workers and failure before provider request.
 
-- [ ] Add regression `BE-049: Check-in extraction quota has no atomic reservation` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-049: Check-in extraction quota has no atomic reservation` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval. Pending: Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.
 
 <a id="be-050"></a>
 
 ### BE-050: Extraction claim timestamp strands worker-death sources
 
-Status: `open`. Sources: `G10-F07, A-17`.
+Status: `completed_code`. Sources: `G10-F07, A-17`.
 
 Files:
 
@@ -1019,12 +1021,14 @@ Acceptance assertions:
 
 Implementation boundary: Separate claimed_until/claim owner from processed timestamp. Recover expired leases; mark processed only after complete durable extraction. Persist fact idempotency per source/operation. Crash probe before and after fact insert must retry without duplicate standing fact.
 
-- [ ] Add regression `BE-050: Extraction claim timestamp strands worker-death sources` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-050: Extraction claim timestamp strands worker-death sources` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval. Pending: Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.
 
 <a id="be-051"></a>
 
@@ -2083,7 +2087,7 @@ Implementation receipt: Two independent document review passes approved after co
 
 ### BE-111: Extraction fact insert and processed stamp remain separate commits
 
-Status: `needs_reproduction`. Sources: `A-79`.
+Status: `completed_code`. Sources: `A-79`.
 
 Files:
 
@@ -2099,10 +2103,12 @@ Acceptance assertions:
 
 Investigation boundary: Inject processed-stamp failure after successful fact insert; verify semantic dedupe prevents duplicate retry or replace with atomic source receipt/fact bundle.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `supabase/functions/coach/index.test.ts` and an explicit implementation boundary to this task before patching. Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `supabase/functions/coach/index.test.ts` and an explicit implementation boundary to this task before patching. Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval. Pending: Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.
 
 <a id="be-112"></a>
 

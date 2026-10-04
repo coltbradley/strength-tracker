@@ -237,7 +237,7 @@ interface Deps {
    * not. Best-effort: a throwing listener is caught and never turns a
    * successful sync into a failed one.
    */
-  onSynced?: (op: OutboxOp) => void;
+  onSynced?: (op: OutboxOp, ownerId: string | null) => void;
   /**
    * Told about an op the outbox removed WITHOUT sending it, because the server
    * refused it for a reason that can never change (see `isDiscardable`). The
@@ -952,7 +952,7 @@ export function createOutbox({
               lastSyncedAt: Date.now(),
             });
             try {
-              onSynced?.(item.op);
+              onSynced?.(item.op, operationOwner ?? null);
             } catch {
               // A listener's own bug must never look like a sync failure.
             }

@@ -621,7 +621,17 @@ export async function cacheClearAll(): Promise<void> {
   const lease = await tx.store.get(leaseKey) as
     | { owner: string; expiresAt: number }
     | undefined;
+  // Extraction intent is owner-stamped coordination metadata, no note text.
+  // Holding it across an account change lets its owner recover without a new ACK.
+  const ownerPendingEntries: [string, unknown][] = [];
+  for (const key of await tx.store.getAllKeys()) {
+    if (
+      typeof key === "string" &&
+      (key.startsWith("checkinMemoryRetry:") || key.startsWith("planCreateOperation:"))
+    ) ownerPendingEntries.push([key, await tx.store.get(key)]);
+  }
   await tx.store.clear();
+  for (const [key, value] of ownerPendingEntries) await tx.store.put(value, key);
   if (lease && lease.expiresAt > Date.now()) await tx.store.put(lease, leaseKey);
   await tx.done;
   for (const key of LOCAL_CACHE_KEYS) {

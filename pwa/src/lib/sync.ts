@@ -125,9 +125,9 @@ export const outbox = createOutbox({
   // A checkins row with a note, once the SERVER has it, is worth reading for
   // a standing fact. Fire-and-forget and best-effort by design (see
   // notifyCheckinMemory): the check-in already saved, this rides along after.
-  onSynced: (op: OutboxOp) => {
+  onSynced: (op: OutboxOp, ownerId: string | null) => {
     if (op.kind === "insert" && op.table === "checkins" && op.payload.note) {
-      notifyCheckinMemory();
+      notifyCheckinMemory(ownerId);
     }
   },
   // The server refused a pref for good (the exercise is gone or not this

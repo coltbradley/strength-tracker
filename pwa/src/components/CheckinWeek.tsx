@@ -26,6 +26,8 @@ import { outbox } from "../lib/sync";
 import { reportError } from "../lib/errors";
 import type { CheckinRow, InjuryState } from "../lib/types";
 
+import { CheckinMemoryStatus } from "./CheckinMemoryStatus";
+
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function CheckinWeek({
@@ -111,6 +113,7 @@ function CheckinWeekForOwner({ today, userId }: { today: string; userId: string 
 
   return (
     <div className="checkin-week">
+      <CheckinMemoryStatus ownerId={userId} />
       <div className="checkin-week-nav">
         <button
           type="button"

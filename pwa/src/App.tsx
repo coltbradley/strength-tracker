@@ -28,6 +28,7 @@ import { exercisePrefsSync } from "./lib/exercisePrefsSyncApp";
 
 import { CheckInSheet } from "./components/CheckInSheet";
 import { useLocalToday } from "./hooks/useLocalToday";
+import { startCheckinMemoryRetry } from "./lib/checkinMemory";
 
 let backgroundServicesStarted = false;
 
@@ -39,6 +40,7 @@ function startBackgroundServicesOnce(): void {
   backgroundServicesStarted = true;
   outbox.start();
   exercisePrefsSync.start();
+  startCheckinMemoryRetry();
 }
 
 function Shell({ userId }: { userId: string }) {

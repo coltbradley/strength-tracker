@@ -5198,5 +5198,102 @@ await check("BE-068: revocation repair survives DB failure, rejects foreign queu
   assertEq((await db.query(`select count(*)::int as n from push_subscription_revocations where id='${job}'`)).rows[0].n,0,"repair removed after success");
 });
 
+// Actual PostgreSQL contracts, not mocked PostgREST responses.
+await check("BE-049/050: extraction RPCs are ordinary invoker and service-only", async () => {
+  const rows=(await db.query(`select proname,prosecdef,proconfig,
+    has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('authenticated',oid,'execute') as authed,
+    has_function_privilege('service_role',oid,'execute') as svc
+    from pg_proc where proname in ('reserve_coach_extraction','begin_coach_extraction','release_coach_extraction','complete_coach_extraction')`)).rows;
+  assertEq(rows.length,4,"four extraction functions");
+  for (const r of rows) {
+    assertEq([r.prosecdef,r.anon,r.authed,r.svc],[false,false,false,true],r.proname);
+    assert(r.proconfig.includes('search_path=public, pg_temp'),"pinned search path");
+  }
+});
+await check("BE-049: full owner aggregate beyond 1000 rows and pending bounds govern admission", async () => {
+  const owner=await freshId(), op=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into coach_usage(user_id,model,kind,input_tokens,output_tokens)
+    select '${owner}','test','turn',5,1 from generate_series(1,1501);
+    insert into coach_usage(user_id,model,kind,input_tokens,output_tokens,created_at)
+    values ('${owner}','old','turn',100000,100000,now()-interval '31 days')`);
+  await db.exec("set role service_role");
+  try {
+    const reserve=(id,limit)=>db.query(`select reserve_coach_extraction('${owner}','${id}',500,10,$1) as j`,[limit]);
+    assertEq((await reserve(op,3111)).rows[0].j,{ok:false,reason:'monthly_limit'},"all 1501 usage rows counted");
+    assertEq((await reserve(op,3112)).rows[0].j,{ok:true},"exact bound admitted, old usage excluded");
+    assertEq((await reserve(await freshId(),3112)).rows[0].j,{ok:false,reason:'monthly_limit'},"pending extraction included");
+    assertEq((await db.query(`select release_coach_extraction('${FB_B}','${op}') as s`)).rows[0].s,'missing',"foreign refund refused");
+    assertEq((await db.query(`select begin_coach_extraction('${owner}','${op}') as ok`)).rows[0].ok,true,"provider boundary");
+    assertEq((await db.query(`select release_coach_extraction('${owner}','${op}') as s`)).rows[0].s,'generating',"unknown provider spend held");
+    assertEq(await attemptCode(()=>db.query(`select reserve_coach_extraction('${owner}','${op}',null,1,100000)`)),'22023',"null input bound refused");
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-050/111: facts, usage and source stamps roll back together and replay exact receipt", async () => {
+  const owner=await freshId(), op=await freshId(), claim=await freshId(), note=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into checkins(id,user_id,kind,note,recorded_at)
+    values ('${note}','${owner}','spontaneous','Original note','2026-10-01T12:00:00Z')`);
+  const sources=[{table:'checkins',id:note,version:'2026-10-01T12:00:00Z',recorded_at:'2026-10-01T12:00:00Z',text:'Original note',claim_id:claim}];
+  const facts=[{kind:'context',fact:'Standing fact',source_item_table:'checkins',source_item_id:note,source_item_version:sources[0].version,source_fact_index:0}];
+  const finish=(hash='a'.repeat(64))=>db.query(`select complete_coach_extraction($1,$2,10,3,5,$3,null,$4::jsonb,$5::jsonb) as j`,[owner,op,hash,JSON.stringify(sources),JSON.stringify(facts)]);
+  await db.exec("set role service_role");
+  try {
+    await db.query(`update checkins set memory_claim_id='${claim}',memory_claimed_until=now()+interval '10 minutes' where id='${note}'`);
+    await db.query(`select reserve_coach_extraction('${owner}','${op}',100,100,100000)`);
+    await db.query(`select begin_coach_extraction('${owner}','${op}')`);
+    await db.query(`update checkins set memory_claimed_until=now()-interval '1 second' where id='${note}'`);
+    assertEq(await attemptCode(finish),'40001',"expired source claim refused");
+    assertEq((await db.query(`select count(*)::int as n from coach_memory where user_id='${owner}'`)).rows[0].n,0,"fact rollback");
+    assertEq((await db.query(`select reservation_state from coach_usage where operation_id='${op}'`)).rows[0].reservation_state,'generating',"usage rollback");
+    await db.query(`update checkins set memory_claimed_until=now()+interval '10 minutes' where id='${note}'`);
+    sources[0].text='Wrong source version';
+    assertEq(await attemptCode(finish),'40001',"exact source text enforced");
+    sources[0].text='Original note';
+    assertEq((await finish()).rows[0].j,{ok:true,inserted:1,replayed:false},"atomic completion");
+    assertEq((await finish()).rows[0].j,{ok:true,inserted:0,replayed:true},"exact committed result replay");
+    assertEq(await attemptCode(()=>finish('b'.repeat(64))),'23514',"different receipt refused");
+    assertEq((await db.query(`select count(*)::int as n from coach_memory where user_id='${owner}'`)).rows[0].n,1,"one standing fact");
+    assertEq((await db.query(`select memory_extracted_at is not null as done,memory_claim_id from checkins where id='${note}'`)).rows[0],{done:true,memory_claim_id:null},"source completed and lease cleared");
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-050: set-note metadata lease bypasses only service-role equal-stamp LWW, not client notes", async () => {
+  const owner=await freshId(), session=await freshId(), set=await freshId(), claim=await freshId(),op=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into sessions(id,user_id,started_at) values ('${session}','${owner}',now()-interval '1 hour');
+    insert into sets(id,user_id,session_id,exercise_id,set_index,set_type,load_kg,reps)
+    values ('${set}','${owner}','${session}','Barbell_Deadlift',0,'working',100,5);
+    insert into set_notes(set_id,user_id,note,updated_at) values ('${set}','${owner}','Keep exact note','2026-10-01T12:00:00Z')`);
+  assertEq((await asUser(owner,`update set_notes set note='Stale overwrite',updated_at='2026-10-01T12:00:00Z' where set_id='${set}' returning note`)).rows.length,0,"client equal stamp still refused");
+  await db.exec("set role service_role");
+  try {
+    assertEq((await db.query(`update set_notes set memory_claim_id='${claim}',memory_claimed_until=now()+interval '10 minutes' where set_id='${set}' returning updated_at`)).rows.length,1,"metadata-only claim works in actual trigger");
+    const sources=[{table:'set_notes',id:set,version:'2026-10-01T12:00:00Z',recorded_at:'2026-10-01T12:00:00Z',text:'Keep exact note',claim_id:claim}];
+    await db.query(`select reserve_coach_extraction('${owner}','${op}',100,100,100000)`);
+    await db.query(`select begin_coach_extraction('${owner}','${op}')`);
+    await db.query(`select complete_coach_extraction($1,$2,10,0,5,$3,null,$4::jsonb,'[]'::jsonb)`,[owner,op,'c'.repeat(64),JSON.stringify(sources)]);
+    assertEq((await db.query(`select note,memory_extracted_at is not null as done,updated_at::text from set_notes where set_id='${set}'`)).rows[0],{note:'Keep exact note',done:true,updated_at:'2026-10-01 12:00:00+00'},"empty-fact result stamps original note without changing version");
+  } finally { await db.exec("reset role"); }
+});
+
+
+await check("BE-050: authenticated clients cannot forge extraction markers or pin claims", async () => {
+  const note=await freshId(),session=await freshId(),set=await freshId();
+  await db.exec(`insert into checkins(id,user_id,kind,note) values ('${note}','${FB_A}','spontaneous','Owner note');
+    insert into sessions(id,user_id,notes) values ('${session}','${FB_A}','Session note');
+    insert into sets(id,user_id,session_id,exercise_id,set_index,set_type,load_kg,reps)
+    values ('${set}','${FB_A}','${session}','Barbell_Deadlift',0,'working',100,5);
+    insert into set_notes(set_id,user_id,note) values ('${set}','${FB_A}','Set note')`);
+  for(const sql of [
+    `update checkins set memory_extracted_at=now() where id='${note}'`,
+    `update checkins set memory_claim_id=gen_random_uuid(),memory_claimed_until=now()+interval '1 day' where id='${note}'`,
+    `update set_notes set updated_at=updated_at+interval '1 second',note='Newer',memory_extracted_at=now() where set_id='${set}'`,
+    `update sessions set notes_memory_extracted_at=now() where id='${session}'`,
+    `insert into checkins(id,user_id,kind,memory_extracted_at) values(gen_random_uuid(),'${FB_A}','spontaneous',now())`
+  ]) assertEq(await attemptCode(()=>asUser(FB_A,sql)),'42501',"service-only metadata enforced through owner RLS");
+  assertEq((await asUser(FB_A,`update checkins set note='Legitimate owner edit' where id='${note}' returning note`)).rows[0].note,'Legitimate owner edit',"owner source edit preserved");
+});
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

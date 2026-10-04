@@ -6,11 +6,11 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 198,
+    "completed_code": 202,
     "decision": 19,
-    "needs_reproduction": 24,
+    "needs_reproduction": 23,
     "deferred": 19,
-    "open": 8
+    "open": 5
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -4477,15 +4477,16 @@
         "G05-F07",
         "A-16"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/checkinMemory.ts:50 fetch response; :58 void res ignores ok/status; :34 only another in-flight notification queues follow-up; pwa/src/lib/sync.ts:98 hook fires on checkin note ACK"
       ],
       "test_evidence": [
-        "checkinMemory.test.ts 5 PASS current single-flight/best-effort behavior; no 429/503 recovery assertion"
+        "checkinMemory.test.ts 5 PASS current single-flight/best-effort behavior; no 429/503 recovery assertion",
+        "Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Define recoverable server outcome and bounded/durable extraction retry independent of capture success.",
+      "next_action": "Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.",
       "files": [
         "pwa/src/lib/checkinMemory.ts",
         "pwa/src/lib/sync.ts",
@@ -4496,9 +4497,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Keep check-in capture successful after durable admission. Interpret extraction HTTP status and schedule bounded recoverable retries in durable state, independent of new check-ins. Coordinate server lease/quota/fact-idempotency tasks BE-049/050. Terminal failures are visible without duplicate standing facts.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 31e296b, commit subject: Recover check-in memory extraction durably",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4506,6 +4507,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Owner-stamped durable client retry and exact server source leases now separate a saved check-in from its later coach-memory update. The server reserves the complete prompt bound using full owner SQL usage, then commits facts, actual usage and exact source completion together. Source edits/expired claims roll back the whole receipt. Clients cannot forge extraction markers; metadata-only service updates preserve note LWW."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-memory-retry",
@@ -4526,7 +4532,8 @@
           "captured_date": "05-record.",
           "title": "Check-in memory requests discard HTTP failures without retry"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Recover check-in memory extraction durably"
     },
     {
       "canonical_id": "UI-TOAST-ANNOUNCEMENTS",
@@ -12018,16 +12025,17 @@
         "EDGE-9",
         "A-18"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/coach/index.ts:310 monthlySpentTokens raw rows unpaged.",
         "supabase/functions/coach/index.ts:690 independent check then model call; no atomic extraction spend reservation."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
+        "Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Aggregate usage in SQL and reserve extraction budget under per-user lock before each batch.",
+      "next_action": "Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.",
       "files": [
         "supabase/functions/coach/index.ts"
       ],
@@ -12083,9 +12091,9 @@
       "new_files": [
         "supabase/migrations/20261003070000_extraction_reservations.sql"
       ],
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 31e296b, commit subject: Recover check-in memory extraction durably",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12093,9 +12101,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Owner-stamped durable client retry and exact server source leases now separate a saved check-in from its later coach-memory update. The server reserves the complete prompt bound using full owner SQL usage, then commits facts, actual usage and exact source completion together. Source edits/expired claims roll back the whole receipt. Clients cannot forge extraction markers; metadata-only service updates preserve note LWW."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-049"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-049",
+      "implementation_commit_subject": "Recover check-in memory extraction durably"
     },
     {
       "canonical_id": "BE-050",
@@ -12104,16 +12118,17 @@
         "G10-F07",
         "A-17"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/coach/index.ts:743 memory_extracted_at stamped before model call; failure catch releases but worker termination cannot.",
         "supabase/functions/coach/index.ts:806 set notes and 876 session notes share shape."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
+        "Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Use claim lease distinct from processed timestamp with expiry/recovery and idempotent fact writes.",
+      "next_action": "Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.",
       "files": [
         "supabase/functions/coach/index.ts"
       ],
@@ -12145,9 +12160,9 @@
       "new_files": [
         "supabase/migrations/20261003080000_extraction_claim_leases.sql"
       ],
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 31e296b, commit subject: Recover check-in memory extraction durably",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12155,9 +12170,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Owner-stamped durable client retry and exact server source leases now separate a saved check-in from its later coach-memory update. The server reserves the complete prompt bound using full owner SQL usage, then commits facts, actual usage and exact source completion together. Source edits/expired claims roll back the whole receipt. Clients cannot forge extraction markers; metadata-only service updates preserve note LWW."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-050"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-050",
+      "implementation_commit_subject": "Recover check-in memory extraction durably"
     },
     {
       "canonical_id": "BE-051",
@@ -15727,7 +15748,7 @@
       "area": "backend",
       "implementation_boundary": "Run npm audit with current advisory data and inspect affected test-only execution before choosing smallest supported upgrade.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on b2402f2, commit subject: Update vulnerable development dependencies",
+      "verified_revision": "31e296b",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -15744,7 +15765,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-106",
-      "implementation_commit_subject": "Update vulnerable development dependencies"
+      "implementation_commit_subject": "Update vulnerable development dependencies",
+      "implementation_commit": "31e296b"
     },
     {
       "canonical_id": "BE-107",
@@ -15997,16 +16019,17 @@
       "source_ids": [
         "A-79"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/coach/memory-extract.ts:558 inserts facts, then stampProcessed at 575; stamp error throws at 623.",
         "supabase/functions/coach/index.ts:769 releases claim on handled failure."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
+        "Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Inject processed-stamp failure after successful fact insert; verify semantic dedupe prevents duplicate retry or replace with atomic source receipt/fact bundle.",
+      "next_action": "Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.",
       "files": [
         "supabase/functions/coach/index.ts",
         "supabase/functions/coach/memory-extract.ts"
@@ -16028,9 +16051,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Inject processed-stamp failure after successful fact insert; verify semantic dedupe prevents duplicate retry or replace with atomic source receipt/fact bundle.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 31e296b, commit subject: Recover check-in memory extraction durably",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16038,9 +16061,15 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Owner-stamped durable client retry and exact server source leases now separate a saved check-in from its later coach-memory update. The server reserves the complete prompt bound using full owner SQL usage, then commits facts, actual usage and exact source completion together. Source edits/expired claims roll back the whole receipt. Clients cannot forge extraction markers; metadata-only service updates preserve note LWW."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-111"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-111",
+      "implementation_commit_subject": "Recover check-in memory extraction durably"
     },
     {
       "canonical_id": "BE-112",

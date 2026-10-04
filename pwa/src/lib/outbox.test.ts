@@ -3146,7 +3146,7 @@ describe("successful operation subscribers", () => {
     unsubscribe();
 
     expect(events).toEqual([{ op, ownerId: ALICE }]);
-    expect(legacyCallback).toHaveBeenCalledWith(op);
+    expect(legacyCallback).toHaveBeenCalledWith(op, ALICE);
     expect(calls).toHaveLength(1);
   });
 

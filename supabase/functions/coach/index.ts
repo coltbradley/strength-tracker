@@ -52,6 +52,9 @@ import {
   extractMemory,
   type CheckinNote,
   type NoteRow,
+  type ExtractionAccounting,
+  ExtractionInputTooLargeError,
+  EXTRACT_MAX_TOKENS,
 } from "./memory-extract.ts";
 import { coachAdmission, parseAllowlist } from "./lib/allowlist.ts";
 import { lastClientUserTurn, threadForModel } from "./lib/thread.ts";
@@ -334,32 +337,6 @@ async function coachSwitchedOff(
     data.reason ??
     "The coach is switched off for this account. Your log and your MCP token are unaffected."
   );
-}
-
-/**
- * Tokens billed against this user in the trailing 30 days, across every
- * `kind` — a token spent on the memory-extraction pass (turn OR check-in) is
- * the same money as a token spent answering, so both count here even though
- * only 'turn' rows count toward the daily MESSAGE limit below.
- */
-async function monthlySpentTokens(
-  db: ReturnType<typeof serviceClient>,
-  userId: string,
-): Promise<number> {
-  const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const { data, error } = await db
-    .from("coach_usage")
-    .select("input_tokens, output_tokens")
-    .eq("user_id", userId)
-    .gte("created_at", monthAgo);
-  if (error) throw new Error(`usage check: ${error.message}`);
-  // Input counted too, weighted by price. Only output was metered, and input
-  // is both the cheaper-per-token side AND the side the user controls: a
-  // near-max-context request 150 times a day is real money the cap never saw.
-  return (data ?? []).reduce((n, row) => {
-    const r = row as { input_tokens: number; output_tokens: number };
-    return n + (r.output_tokens ?? 0) + (r.input_tokens ?? 0) / 5;
-  }, 0);
 }
 
 /**
@@ -689,6 +666,71 @@ async function record(a: {
 const CHECKIN_MEMORY_WINDOW_DAYS = 14;
 const CHECKIN_MEMORY_BATCH = 10;
 
+class ExtractionQuotaError extends Error {
+  constructor() { super("monthly_limit"); }
+}
+
+function extractionAccounting(db: ReturnType<typeof serviceClient>, userId: string): ExtractionAccounting {
+  const operationId = crypto.randomUUID();
+  let started = false;
+  return {
+    async beforeProvider(inputTokenBound) {
+      if (inputTokenBound > 65_536 + 1024) throw new ExtractionInputTooLargeError();
+      const { data, error } = await db.rpc("reserve_coach_extraction", {
+        p_user_id: userId,
+        p_operation_id: operationId,
+        p_input_token_bound: inputTokenBound,
+        p_output_token_bound: EXTRACT_MAX_TOKENS,
+        p_month_token_limit: LIMIT_OUTPUT_TOKENS_PER_MONTH,
+      });
+      if (error) throw new Error(`extraction reservation: ${error.message}`);
+      if (!data?.ok) {
+        if (data?.reason === "monthly_limit") throw new ExtractionQuotaError();
+        throw new Error(`extraction reservation refused: ${String(data?.reason ?? "unknown")}`);
+      }
+      const { data: began, error: beginError } = await db.rpc("begin_coach_extraction", {
+        p_user_id: userId,
+        p_operation_id: operationId,
+      });
+      if (beginError || began !== true) {
+        // A failed begin can only be refunded while it is still reserved.
+        await db.rpc("release_coach_extraction", { p_user_id: userId, p_operation_id: operationId });
+        throw new Error(`extraction start failed: ${beginError?.message ?? "reservation changed"}`);
+      }
+      started = true;
+    },
+    async finalize(usage) {
+      if (!started) throw new Error("extraction was not admitted");
+      const receipt = JSON.stringify({
+        sources: usage.sources,
+        facts: usage.facts,
+        input_tokens: usage.input,
+        output_tokens: usage.output,
+        latency_ms: usage.latencyMs,
+      });
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(receipt));
+      const receiptHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+      const { data, error } = await db.rpc("complete_coach_extraction", {
+        p_user_id: userId,
+        p_operation_id: operationId,
+        p_input_tokens: usage.input,
+        p_output_tokens: usage.output,
+        p_latency_ms: usage.latencyMs,
+        p_receipt_hash: receiptHash,
+        p_response: (Deno.env.get("COACH_LOG_CONTENT") ?? "on") !== "off"
+          ? JSON.stringify(usage.facts.map(({ kind, fact }) => ({ kind, fact })))
+          : null,
+        p_sources: usage.sources,
+        p_facts: usage.facts,
+      });
+      if (error || data?.ok !== true || typeof data.inserted !== "number") {
+        throw new Error(`extraction settlement failed: ${error?.message ?? "reservation mismatch"}`);
+      }
+      return data.inserted;
+    },
+  };
+}
+
 /**
  * `POST /coach/checkin-memory` — read this CALLER's own unprocessed
  * check-ins, set notes and session notes, and extract standing facts from
@@ -698,267 +740,131 @@ const CHECKIN_MEMORY_BATCH = 10;
  * Authenticated the same way as the chat endpoint (the caller's Supabase
  * session), and it reads only THAT caller's own check-ins — there is no
  * userId in the request body to trust. It is a plain JSON response, not a
- * stream: the PWA calls it fire-and-forget after a check-in syncs and never
- * shows its result to the lifter (see pwa/src/lib/sync.ts's onSynced hook).
+ * stream: the PWA consumes its recovery status after a check-in syncs but
+ * does not show extraction internals to the lifter.
  */
 async function handleCheckinMemory(req: Request): Promise<Response> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!apiKey) return json({ error: "The coach is not configured" }, 503);
+  if (!apiKey) return json({ complete: false, retryable: true, reason: "service_unavailable", processed: 0, written: 0 }, 503);
 
   const userId = await resolveUser(req);
-  if (!userId) return json({ error: "Sign in to use the coach" }, 401);
+  if (!userId) return json({ complete: false, retryable: false, reason: "unauthorized", processed: 0, written: 0 }, 401);
 
   // Same two gates the chat endpoint enforces, and in the same order: WHO may
   // use the coach at all, then whether THIS account has it switched off.
   const gate = coachAdmission(userId, ALLOWED_USERS);
-  if (gate.status !== 200) return json({ error: gate.error }, gate.status);
+  if (gate.status !== 200) return json({ complete: false, retryable: false, reason: "not_admitted", error: gate.error, processed: 0, written: 0 }, gate.status);
 
   const db = serviceClient();
 
   try {
     const off = await coachSwitchedOff(db, userId);
-    if (off) return json({ error: off }, 403);
+    if (off) return json({ complete: false, retryable: true, reason: "coach_disabled", error: off, processed: 0, written: 0 }, 403);
 
-    // Only the MONTHLY token cap applies here, never the daily message
-    // count: extraction rows are already excluded from that count
-    // (coach_usage.kind), and re-deriving the exclusion by checking it here
-    // too would just be a second place for the two to disagree.
-    const spent = await monthlySpentTokens(db, userId);
-    if (spent >= LIMIT_OUTPUT_TOKENS_PER_MONTH) {
-      return json({ error: "Monthly limit reached for the coach." }, 429);
-    }
   } catch (e) {
     await captureError(e, {
-      stage: "checkin_memory_usage_check",
+      stage: "checkin_memory_access_check",
       user_id: userId,
     });
-    return json(
-      { error: e instanceof Error ? e.message : "Could not check usage" },
-      503,
-    );
+    return json({ complete: false, retryable: true, reason: "state_unknown", error: e instanceof Error ? e.message : "Could not check account access", processed: 0, written: 0 }, 503);
   }
 
-  const since = new Date(
-    Date.now() - CHECKIN_MEMORY_WINDOW_DAYS * 86_400_000,
-  ).toISOString();
-  const anthropic = new Anthropic({ apiKey });
+  if ((Deno.env.get("COACH_MEMORY_EXTRACT") ?? "on") === "off") {
+    return json({ complete: false, retryable: false, reason: "disabled", processed: 0, written: 0 }, 200);
+  }
 
+  const since = new Date(Date.now() - CHECKIN_MEMORY_WINDOW_DAYS * 86_400_000).toISOString();
+  const anthropic = new Anthropic({ apiKey });
   let processed = 0;
   let written = 0;
+  let retryable = false;
+  let blockedReason: string | undefined;
+  const claimId = crypto.randomUUID();
+  const claimedUntil = new Date(Date.now() + 15 * 60_000).toISOString();
+  const pendingCounts: number[] = [];
 
-  // Three independent sources, each read/claimed/extracted/released the
-  // same way. A failure in one is captured and the next source still gets
-  // its turn — this route grew from "one source, return its result" to
-  // "three sources, sum what succeeded" in this round, and check-ins,
-  // set_notes and sessions.notes have nothing to do with each other, so one
-  // going down must not silently skip the other two. The PWA calls this
-  // fire-and-forget and never reads the response (see the comment on the
-  // handler below), so there is no caller depending on a non-200 for a
-  // partial failure.
+  const sources = [
+    { table: "checkins", id: "id", text: "note", time: "recorded_at", done: "memory_extracted_at", claim: "memory_claim_id", until: "memory_claimed_until", kind: "checkin" },
+    { table: "set_notes", id: "set_id", text: "note", time: "updated_at", done: "memory_extracted_at", claim: "memory_claim_id", until: "memory_claimed_until", kind: "set" },
+    { table: "sessions", id: "id", text: "notes", time: "started_at", done: "notes_memory_extracted_at", claim: "notes_memory_claim_id", until: "notes_memory_claimed_until", kind: "session" },
+  ] as const;
 
-  try {
-    const { data, error } = await db
-      .from("checkins")
-      .select("id, note, recorded_at")
-      .eq("user_id", userId)
-      .not("note", "is", null)
-      .is("memory_extracted_at", null)
-      .gte("recorded_at", since)
-      .order("recorded_at", { ascending: true })
-      .limit(CHECKIN_MEMORY_BATCH);
-    if (error) throw new Error(error.message);
-    let notes: CheckinNote[] = (data ?? [])
-      .filter(
-        (r): r is { id: string; note: string; recorded_at: string } =>
-          typeof (r as { note?: unknown }).note === "string",
-      )
-      .map((r) => ({ id: r.id, text: r.note, recorded_at: r.recorded_at }));
-    if (notes.length > 0) {
-      const { data: claimedRows, error: claimErr } = await db
-        .from("checkins")
-        .update({ memory_extracted_at: new Date().toISOString() })
+  for (const source of sources) {
+    try {
+      const selection = [source.id, source.text, source.time, ...(source.table === "sessions" ? ["notes_updated_at"] : []), source.done, source.claim, source.until].join(",");
+      const { data, error } = await db.from(source.table)
+        .select(selection)
         .eq("user_id", userId)
-        .in(
-          "id",
-          notes.map((n) => n.id),
-        )
-        .is("memory_extracted_at", null)
-        .select("id");
-      if (claimErr) throw new Error(claimErr.message);
-      const claimedSet = new Set(
-        (claimedRows ?? []).map((r) => (r as { id: string }).id),
-      );
-      notes = notes.filter((n) => claimedSet.has(n.id));
-      if (notes.length > 0) {
-        try {
-          const result = await extractFromCheckins({
-            db,
-            anthropic,
-            userId,
-            notes,
-          });
-          processed += result.processed;
-          written += result.written;
-        } catch (e) {
-          const { error: releaseError } = await db
-            .from("checkins")
-            .update({ memory_extracted_at: null })
-            .eq("user_id", userId)
-            .in("id", [...claimedSet]);
-          if (releaseError) {
-            await captureError(new Error(releaseError.message), {
-              stage: "checkin_memory_release",
-              user_id: userId,
-            });
-          }
-          await captureError(e, {
-            stage: "checkin_memory_extract",
-            user_id: userId,
-          });
+        .is(source.done, null)
+        .not(source.text, "is", null)
+        .gte(source.time, since)
+        .order(source.time, { ascending: true })
+        .limit(CHECKIN_MEMORY_BATCH + 1);
+      if (error) throw new Error(`read ${source.table}: ${error.message}`);
+      const rows = ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => typeof r[source.text] === "string");
+      if (!rows.length) { pendingCounts.push(0); continue; }
+      const ids = rows.slice(0, CHECKIN_MEMORY_BATCH).map((r: Record<string, unknown>) => r[source.id]);
+      const { data: claimed, error: claimError } = await db.from(source.table)
+        .update({ [source.claim]: claimId, [source.until]: claimedUntil })
+        .eq("user_id", userId).in(source.id, ids).is(source.done, null)
+        .or(`${source.until}.is.null,${source.until}.lt.${new Date().toISOString()}`)
+        .select("*");
+      if (claimError) throw new Error(`claim ${source.table}: ${claimError.message}`);
+      const claimedRows = (claimed ?? []) as Record<string, unknown>[];
+      pendingCounts.push(rows.length - claimedRows.length);
+      if (!claimedRows.length) continue;
+      const notes: NoteRow[] = claimedRows.map((r) => ({
+        id: String(r[source.id]),
+        text: String(r[source.text]),
+        recorded_at: String(r[source.time]),
+        source_version: source.table === "sessions" ? (r.notes_updated_at == null ? null : String(r.notes_updated_at)) : String(r[source.time]),
+        claim_id: claimId,
+      }));
+      const accounting = extractionAccounting(db, userId);
+      try {
+        const result = source.kind === "checkin"
+          ? await extractFromCheckins({ db, anthropic, userId, notes, accounting })
+          : source.kind === "set"
+            ? await extractFromSetNotes({ db, anthropic, userId, notes, accounting })
+            : await extractFromSessionNotes({ db, anthropic, userId, notes, accounting });
+        processed += result.processed;
+        written += result.written;
+      } catch (e) {
+        if (e instanceof ExtractionInputTooLargeError) {
+          blockedReason = "prompt_too_large";
+          // The prompt was rejected before reservation/provider admission.
+          await db.from(source.table).update({ [source.claim]: null, [source.until]: null })
+            .eq("user_id", userId).in(source.id, notes.map((n) => n.id)).eq(source.claim, claimId);
+        } else if (e instanceof ExtractionQuotaError) {
+          retryable = true;
+          blockedReason = "monthly_limit";
+          await db.from(source.table).update({ [source.claim]: null, [source.until]: null })
+            .eq("user_id", userId).in(source.id, notes.map((n) => n.id)).eq(source.claim, claimId);
+        } else {
+          retryable = true;
+          blockedReason = "extraction_failed";
+          // A provider call may have started and its spend may be unknown. Keep
+          // this lease until it expires; the generating reservation is retained.
+          await captureError(e, { stage: `${source.table}_memory_extract`, user_id: userId });
         }
+        break;
       }
+    } catch (e) {
+      retryable = true;
+      blockedReason = "source_read_failed";
+      await captureError(e, { stage: `${source.table}_memory_read`, user_id: userId });
+      break;
     }
-  } catch (e) {
-    await captureError(e, { stage: "checkin_memory_read", user_id: userId });
   }
 
-  // set_notes: the lifter's own words on one logged set.
-  try {
-    const { data, error } = await db
-      .from("set_notes")
-      .select("set_id, note, updated_at")
-      .eq("user_id", userId)
-      .is("memory_extracted_at", null)
-      .gte("updated_at", since)
-      .order("updated_at", { ascending: true })
-      .limit(CHECKIN_MEMORY_BATCH);
-    if (error) throw new Error(error.message);
-    let notes: NoteRow[] = (
-      (data ?? []) as { set_id: string; note: string; updated_at: string }[]
-    ).map((r) => ({ id: r.set_id, text: r.note, recorded_at: r.updated_at }));
-    if (notes.length > 0) {
-      const { data: claimedRows, error: claimErr } = await db
-        .from("set_notes")
-        .update({ memory_extracted_at: new Date().toISOString() })
-        .eq("user_id", userId)
-        .in(
-          "set_id",
-          notes.map((n) => n.id),
-        )
-        .is("memory_extracted_at", null)
-        .select("set_id");
-      if (claimErr) throw new Error(claimErr.message);
-      const claimedSet = new Set(
-        (claimedRows ?? []).map((r) => (r as { set_id: string }).set_id),
-      );
-      notes = notes.filter((n) => claimedSet.has(n.id));
-      if (notes.length > 0) {
-        try {
-          const result = await extractFromSetNotes({
-            db,
-            anthropic,
-            userId,
-            notes,
-          });
-          processed += result.processed;
-          written += result.written;
-        } catch (e) {
-          const { error: releaseError } = await db
-            .from("set_notes")
-            .update({ memory_extracted_at: null })
-            .eq("user_id", userId)
-            .in("set_id", [...claimedSet]);
-          if (releaseError) {
-            await captureError(new Error(releaseError.message), {
-              stage: "set_note_memory_release",
-              user_id: userId,
-            });
-          }
-          await captureError(e, {
-            stage: "set_note_memory_extract",
-            user_id: userId,
-          });
-        }
-      }
-    }
-  } catch (e) {
-    await captureError(e, {
-      stage: "set_note_memory_read",
-      user_id: userId,
-    });
+  const hasUnclaimed = pendingCounts.some((count) => count > 0);
+  if (hasUnclaimed && !blockedReason) {
+    retryable = true;
+    blockedReason = "claim_in_progress";
   }
-
-  // sessions.notes: the lifter's own end-of-day words.
-  try {
-    const { data, error } = await db
-      .from("sessions")
-      .select("id, notes, started_at")
-      .eq("user_id", userId)
-      .not("notes", "is", null)
-      .is("notes_memory_extracted_at", null)
-      .gte("started_at", since)
-      .order("started_at", { ascending: true })
-      .limit(CHECKIN_MEMORY_BATCH);
-    if (error) throw new Error(error.message);
-    let notes: NoteRow[] = (data ?? [])
-      .filter(
-        (r): r is { id: string; notes: string; started_at: string } =>
-          typeof (r as { notes?: unknown }).notes === "string",
-      )
-      .map((r) => ({ id: r.id, text: r.notes, recorded_at: r.started_at }));
-    if (notes.length > 0) {
-      const { data: claimedRows, error: claimErr } = await db
-        .from("sessions")
-        .update({ notes_memory_extracted_at: new Date().toISOString() })
-        .eq("user_id", userId)
-        .in(
-          "id",
-          notes.map((n) => n.id),
-        )
-        .is("notes_memory_extracted_at", null)
-        .select("id");
-      if (claimErr) throw new Error(claimErr.message);
-      const claimedSet = new Set(
-        (claimedRows ?? []).map((r) => (r as { id: string }).id),
-      );
-      notes = notes.filter((n) => claimedSet.has(n.id));
-      if (notes.length > 0) {
-        try {
-          const result = await extractFromSessionNotes({
-            db,
-            anthropic,
-            userId,
-            notes,
-          });
-          processed += result.processed;
-          written += result.written;
-        } catch (e) {
-          const { error: releaseError } = await db
-            .from("sessions")
-            .update({ notes_memory_extracted_at: null })
-            .eq("user_id", userId)
-            .in("id", [...claimedSet]);
-          if (releaseError) {
-            await captureError(new Error(releaseError.message), {
-              stage: "session_note_memory_release",
-              user_id: userId,
-            });
-          }
-          await captureError(e, {
-            stage: "session_note_memory_extract",
-            user_id: userId,
-          });
-        }
-      }
-    }
-  } catch (e) {
-    await captureError(e, {
-      stage: "session_note_memory_read",
-      user_id: userId,
-    });
-  }
-
-  return json({ processed, written });
+  const complete = !retryable && !blockedReason;
+  const status = blockedReason === "prompt_too_large" ? 413 : blockedReason === "monthly_limit" ? 429 : retryable ? 503 : 200;
+  return json({ complete, retryable, ...(blockedReason ? { reason: blockedReason } : {}), processed, written }, status);
 }
 
 export async function handleCoachRequest(req: Request): Promise<Response> {

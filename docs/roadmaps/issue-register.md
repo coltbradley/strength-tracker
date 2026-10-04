@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-198 consequences are completed in code, 8 are current open defects, 24 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+202 consequences are completed in code, 5 are current open defects, 23 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -89,7 +89,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | RECORD-LOG-SET-COUNT | Session counts silently cap large results | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-log-set-count) |
 | [x] | RECORD-CHECKIN-GRID | Queued check-ins appear in details but not energy grid | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-checkin-grid) |
 | [ ] | HEALTH-PROMPT-PRODUCT | Subjective prompt arm/respond flow has no production caller | deferred | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-prompt-product) |
-| [ ] | HEALTH-CHECKIN-MEMORY-RETRY | Check-in memory ignores HTTP failure and has no durable retry | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-memory-retry) |
+| [x] | HEALTH-CHECKIN-MEMORY-RETRY | Check-in memory ignores HTTP failure and has no durable retry | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-memory-retry) |
 | [x] | UI-TOAST-ANNOUNCEMENTS | Toasts now expose status and alert roles | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-toast-announcements) |
 | [x] | UI-ROUTE-FOCUS | Route title and focus policy still absent | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-route-focus) |
 | [x] | UI-GLOBAL-MODAL-ROUTE | Browser navigation keeps global sheet over changed route | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-global-modal-route) |
@@ -212,8 +212,8 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-046 | Stop makes partial answer no longer recoverable in UI | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-046) |
 | [x] | BE-047 | Clean stream EOF leaves coach busy | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-047) |
 | [x] | BE-048 | Failed generation usage estimate and daily cap | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-048) |
-| [ ] | BE-049 | Check-in extraction quota has no atomic reservation | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-049) |
-| [ ] | BE-050 | Extraction claim timestamp strands worker-death sources | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-050) |
+| [x] | BE-049 | Check-in extraction quota has no atomic reservation | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-049) |
+| [x] | BE-050 | Extraction claim timestamp strands worker-death sources | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-050) |
 | [x] | BE-051 | Mint failure and prior-read error are still unhandled state boundaries | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-051) |
 | [x] | BE-052 | Standing-memory failure represented as no facts | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-052) |
 | [x] | BE-053 | Coach retry requires reattachment after reload | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-053) |
@@ -272,7 +272,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-108 | Direct client can forge exercise editor audit stamp | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-108) |
 | [ ] | BE-109 | Push and prompt retention needs product policy | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-109) |
 | [x] | BE-110 | Deployment and login documentation still inconsistent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-110) |
-| [ ] | BE-111 | Extraction fact insert and processed stamp remain separate commits | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-111) |
+| [x] | BE-111 | Extraction fact insert and processed stamp remain separate commits | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-111) |
 | [ ] | BE-112 | Set ordinal uniqueness conflicts with append-only corrections | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-112) |
 | [ ] | BE-113 | Activity measurement cross-field consistency | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-113) |
 | [ ] | BE-114 | Referral timestamp chronology | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-114) |
