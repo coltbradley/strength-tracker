@@ -10,13 +10,13 @@
 // guess, and a guess in `session_rpe` is worse than the null it replaces:
 // every read downstream treats that column as measured.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getUnratedSession,
   rateSession,
   type UnratedSessionRow,
 } from "../lib/data";
-import { cacheGet, cacheKeys, cacheSet } from "../lib/db";
+import { cacheEpochFor, cacheGet, cacheKeys, cacheSet } from "../lib/db";
 import { outbox } from "../lib/sync";
 import { reportError } from "../lib/errors";
 import { SESSION_RPE_CHOICES } from "../lib/rpe";
@@ -38,8 +38,13 @@ export function whenLabel(endedAt: string, now: number): string {
 
 export function RateSessionCard() {
   const [row, setRow] = useState<UnratedSessionRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saving = useRef(false);
+  const mounted = useRef(true);
 
   useEffect(() => {
+    mounted.current = true;
     let cancelled = false;
     void (async () => {
       try {
@@ -65,35 +70,43 @@ export function RateSessionCard() {
     })();
     return () => {
       cancelled = true;
+      mounted.current = false;
     };
   }, []);
 
-  const rate = useCallback(
-    (n: number) => {
-      if (row === null) return;
-      // Gone from the screen the moment it is tapped: the outbox owns the
-      // write now, it replays on its own, and leaving the card up would read
-      // as if the tap had not registered.
-      setRow(null);
-      void rateSession(row.id, n).catch((e: unknown) =>
-        reportError(e, "rate session"),
-      );
+  const commit = useCallback(
+    async (rating: number | null) => {
+      if (row === null || saving.current) return;
+      saving.current = true;
+      setBusy(true);
+      setError(null);
+      try {
+        if (rating !== null) {
+          await rateSession(row.id, rating);
+        } else {
+          const key = cacheKeys.rateSkipped(row.id);
+          const epoch = cacheEpochFor(key);
+          const isCurrent = () => cacheEpochFor(key) === epoch;
+          await cacheSet(key, true, isCurrent);
+          if (!isCurrent()) throw new Error("Session cache changed during save");
+        }
+        // Admission, not the tap, proves that the answer survives a remount.
+        if (mounted.current) setRow(null);
+      } catch (e) {
+        reportError(e, rating === null ? "skip session rating" : "rate session");
+        if (mounted.current) setError("Couldn't save your answer. Please try again.");
+      } finally {
+        saving.current = false;
+        if (mounted.current) setBusy(false);
+      }
     },
     [row],
   );
 
-  const skip = useCallback(() => {
-    if (row === null) return;
-    setRow(null);
-    void cacheSet(cacheKeys.rateSkipped(row.id), true).catch((e: unknown) =>
-      reportError(e, "skip session rating"),
-    );
-  }, [row]);
-
   if (row === null) return null;
 
   return (
-    <section className="rule-section rate-card">
+    <section className="rule-section rate-card" aria-busy={busy}>
       <div className="section-head">
         <span className="field-label">
           RATE {whenLabel(row.ended_at, Date.now())}
@@ -113,15 +126,18 @@ export function RateSessionCard() {
             type="button"
             className="seg-btn rpe-btn"
             aria-label={`session rpe ${n}`}
-            onClick={() => rate(n)}
+            disabled={busy}
+            onClick={() => void commit(n)}
           >
             {n}
           </button>
         ))}
       </div>
-      <button type="button" className="btn btn-ghost" onClick={skip}>
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void commit(null)}>
         Not now
       </button>
+      {busy && <p role="status" className="microcopy">Saving your answer...</p>}
+      {error && <p role="alert" className="microcopy microcopy-warn">{error}</p>}
     </section>
   );
 }

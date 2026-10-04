@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-168 consequences are completed in code, 36 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+169 consequences are completed in code, 35 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -119,7 +119,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | UI-CHART-NONVISUAL-DATA | Historical chart points still have no accessible data equivalent | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-chart-nonvisual-data) |
 | [x] | PLATFORM-SENTRY-CONTEXT | Operation context is not attached to reportError Sentry exception | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-sentry-context) |
 | [x] | PLATFORM-BUG-REPORT-DISCLOSURE | Diagnostic privacy copy still understates workout identifiers and free-text errors | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-bug-report-disclosure) |
-| [ ] | UI-RATING-BEFORE-COMMIT | Rating/skip card still disappears before durable write completes | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-rating-before-commit) |
+| [x] | UI-RATING-BEFORE-COMMIT | Rating/skip card still disappears before durable write completes | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-rating-before-commit) |
 | [x] | PL-COPY-FIELDS | Day and template copies preserve prescription meaning | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-copy-fields) |
 | [x] | PL-TEMPLATE-FIRST | First template use creates only its intended dated day | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-template-first) |
 | [ ] | PL-TEMPLATE-WARMUP | Template warmup scaling has conflicting documentation | decision | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-template-warmup) |

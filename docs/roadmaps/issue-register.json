@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 168,
+    "completed_code": 169,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 36,
+    "open": 35,
     "deferred": 19
   },
   "status_contract": {
@@ -6155,16 +6155,17 @@
       "source_ids": [
         "A-181"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/RateSessionCard.tsx:77 setRow(null) before awaited/void rateSession; :87 removes before cacheSet skip; catches report only without restoring row",
         "pwa/src/lib/data.ts rateSession uses outbox enqueue"
       ],
       "test_evidence": [
-        "RateSessionCard.test.tsx 9 PASS current success/hide-on-tap; lacks enqueue/cache failure restoration; follow-up total3files/23testsPASS"
+        "RateSessionCard.test.tsx 9 PASS current success/hide-on-tap; lacks enqueue/cache failure restoration; follow-up total3files/23testsPASS",
+        "RED9pass2fail for duplicate pending rating and disappearance on skip failure; GREEN13/13. Independent Luna source review approved and reran11/11 before root added2pending-skip/owner-invalidation tests; root13/13 passed. Isolated exactNode22typecheckpassed. rateSession alreadyawaitsoutbox admission, noDataedit needed."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Retain/restore actionable card on pre-commit failure, distinguish post-commit best-effort counts already fixed.",
+      "next_action": "Installedphone and failure-injection/human acceptance remain pending. No real rating/decline was written; current proof is controlled component/IndexedDB tests.",
       "files": [
         "pwa/src/components/RateSessionCard.tsx",
         "pwa/src/lib/data.ts",
@@ -6175,9 +6176,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Retain/restore actionable card on pre-commit failure, distinguish post-commit best-effort counts already fixed.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 043ec07, commit subject: Keep rating prompts until the answer is durably saved",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -6185,6 +6186,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Rating and Not now actions retain the card until durable queue/cache admission succeeds. A synchronous busy guard prevents repeat writes, and failed admission leaves an actionable retry with visible status. Delayed local declines are fenced against cache owner invalidation."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#ui-rating-before-commit",
@@ -6197,7 +6203,8 @@
           "captured_date": "2026-09-19",
           "title": "The session-rating prompt disappears before the rating is durable"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Keep rating prompts until the answer is durably saved"
     },
     {
       "canonical_id": "PL-COPY-FIELDS",

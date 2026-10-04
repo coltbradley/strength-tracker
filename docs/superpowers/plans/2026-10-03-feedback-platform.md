@@ -1248,7 +1248,7 @@ Implementation receipt: Actual Node22 new disclosure regression failed, GREEN3Re
 
 ### UI-RATING-BEFORE-COMMIT: Rating/skip card still disappears before durable write completes
 
-Status: `open`. Sources: `A-181`.
+Status: `completed_code`. Sources: `A-181`.
 
 Files:
 
@@ -1264,9 +1264,10 @@ Acceptance assertions:
 
 Implementation boundary: Retain/restore actionable card on pre-commit failure, distinguish post-commit best-effort counts already fixed.
 
-- [ ] Add regression `UI-RATING-BEFORE-COMMIT: Rating/skip card still disappears before durable write completes` to `pwa/src/components/RateSessionCard.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/components/RateSessionCard.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/components/RateSessionCard.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `UI-RATING-BEFORE-COMMIT: Rating/skip card still disappears before durable write completes` to `pwa/src/components/RateSessionCard.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/components/RateSessionCard.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/components/RateSessionCard.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+Implementation receipt: RED9pass2fail for duplicate pending rating and disappearance on skip failure; GREEN13/13. Independent Luna source review approved and reran11/11 before root added2pending-skip/owner-invalidation tests; root13/13 passed. Isolated exactNode22typecheckpassed. rateSession alreadyawaitsoutbox admission, noDataedit needed. Pending: Installedphone and failure-injection/human acceptance remain pending. No real rating/decline was written; current proof is controlled component/IndexedDB tests.

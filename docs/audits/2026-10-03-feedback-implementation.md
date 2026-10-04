@@ -536,3 +536,11 @@ Pending: Paid/live coach response acceptance remains pending, including model ad
 ## Integrated test follow-up (2026-10-04)
 
 4f9988c repairs faithful service-start mocks, holds all server-count requests until confirmation, and fixes week-strip fixtures to a stable local Thursday. Independent review and exact Node22 focused run49/49 passed. Full isolated snapshot after feedback fix:2102 passed,1 failed (offline useAuth fixture loading timing); typecheck and production build passed. This remaining failure is being investigated and full-suite completion is not claimed. Snapshot includes tracked old-queue fixture.
+
+## UI-RATING-BEFORE-COMMIT
+
+Rating and Not now actions retain the card until durable queue/cache admission succeeds. A synchronous busy guard prevents repeat writes, and failed admission leaves an actionable retry with visible status. Delayed local declines are fenced against cache owner invalidation.
+
+RED9pass2fail for duplicate pending rating and disappearance on skip failure; GREEN13/13. Independent Luna source review approved and reran11/11 before root added2pending-skip/owner-invalidation tests; root13/13 passed. Isolated exactNode22typecheckpassed. rateSession alreadyawaitsoutbox admission, noDataedit needed.
+
+Pending: Installedphone and failure-injection/human acceptance remain pending. No real rating/decline was written; current proof is controlled component/IndexedDB tests.
