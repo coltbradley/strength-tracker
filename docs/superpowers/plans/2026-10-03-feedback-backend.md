@@ -367,7 +367,7 @@ Implementation receipt: Actual Node 22 subprocess regression writes a marker plu
 
 ### BE-014: Relay disconnect does not cancel upstream request
 
-Status: `open`. Sources: `G07-F04, A-32`.
+Status: `completed_code`. Sources: `G07-F04, A-32`.
 
 Files:
 
@@ -382,12 +382,14 @@ Acceptance assertions:
 
 Implementation boundary: Bind downstream request aborted/response close to the upstream AbortController and streamed body cancellation. Remove listeners after completion. Local loopback fixture covers disconnect before headers, during stream and completed request.
 
-- [ ] Add regression `BE-014: Relay disconnect does not cancel upstream request` to `scripts/strength-mcp-relay.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node --test scripts/strength-mcp-relay.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node --test scripts/strength-mcp-relay.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-014: Relay disconnect does not cancel upstream request` to `scripts/strength-mcp-relay.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node --test scripts/strength-mcp-relay.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node --test scripts/strength-mcp-relay.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 loopback RED6passed2failed: pre-header disconnect did not abort and rawPOST // caused unhandled InvalidURL. GREEN8relay tests pass, including streamed-body cancellation, normal completion and valid request after malformed target. Independent reviewer reran8/8 with authorized loopback. Pending: Installed tunnel relay and hosted MCP service acceptance remain pending; no runtime configuration or deployment changed.
 
 <a id="be-015"></a>
 
@@ -1608,7 +1610,7 @@ Decision boundary: Inspect actual billing/rules and choose deploy validation gat
 
 ### BE-086: Malformed relay target still outside catch
 
-Status: `open`. Sources: `INFRA-4`.
+Status: `completed_code`. Sources: `INFRA-4`.
 
 Files:
 
@@ -1623,12 +1625,14 @@ Acceptance assertions:
 
 Implementation boundary: Catch malformed raw relay request target before constructing URL/dispatch; return400 and keep server alive. Raw-socket fixture POST // followed by valid request must work.
 
-- [ ] Add regression `BE-086: Malformed relay target still outside catch` to `scripts/strength-mcp-relay.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node --test scripts/strength-mcp-relay.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node --test scripts/strength-mcp-relay.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-086: Malformed relay target still outside catch` to `scripts/strength-mcp-relay.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node --test scripts/strength-mcp-relay.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node --test scripts/strength-mcp-relay.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 loopback RED6passed2failed: pre-header disconnect did not abort and rawPOST // caused unhandled InvalidURL. GREEN8relay tests pass, including streamed-body cancellation, normal completion and valid request after malformed target. Independent reviewer reran8/8 with authorized loopback. Pending: Installed tunnel relay and hosted MCP service acceptance remain pending; no runtime configuration or deployment changed.
 
 <a id="be-087"></a>
 

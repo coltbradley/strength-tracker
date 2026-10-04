@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-126 consequences are completed in code, 78 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+128 consequences are completed in code, 76 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -177,7 +177,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-011 | Public MCP request body has no streamed limit | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-011) |
 | [ ] | BE-012 | OAuth resource and permission binding missing locally | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-012) |
 | [x] | BE-013 | Tunnel child stderr is never drained | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-013) |
-| [ ] | BE-014 | Relay disconnect does not cancel upstream request | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-014) |
+| [x] | BE-014 | Relay disconnect does not cancel upstream request | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-014) |
 | [ ] | BE-015 | MCP early-route request telemetry absent | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-015) |
 | [ ] | BE-016 | Tunnel runtime credentials travel in child environments | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-016) |
 | [x] | BE-017 | Atomic planned-day replacement and preserved structure | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-017) |
@@ -248,7 +248,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-083 | Deploy still does not require backend CI | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-083) |
 | [x] | BE-084 | Served PWA SHA comparison is implemented | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-084) |
 | [x] | BE-085 | OAuth README contradiction corrected | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-085) |
-| [ ] | BE-086 | Malformed relay target still outside catch | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-086) |
+| [x] | BE-086 | Malformed relay target still outside catch | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-086) |
 | [ ] | BE-087 | Workflow action/CLI and permissions hygiene | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-087) |
 | [ ] | BE-088 | Build version/time metadata still misleading | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-088) |
 | [ ] | BE-089 | CI dependency freeze and eval-suite coverage gaps | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-089) |

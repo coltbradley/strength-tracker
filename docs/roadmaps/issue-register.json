@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 126,
-    "open": 78,
+    "completed_code": 128,
+    "open": 76,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -359,7 +359,7 @@
       "area": "session",
       "implementation_boundary": "Keep normal portrait three-band layout. For short-height/keyboard, use one outer scroll with dock in normal flow or a verified compact dock; never collapse middle under minimum-height controls. Place MORE outside interactive content or reserve its own space. Measure rectangles after scrolling, viewport resize and sheet close; add browser geometry assertions to existing demo/e2e harness without asserting jsdom geometry.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 73a0913, commit subject: Keep the workout dock below reachable session content",
+      "verified_revision": "154cb49",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -458,7 +458,8 @@
           "title": "Focus-mode actions can sit behind the iPhone home indicator"
         }
       ],
-      "implementation_commit_subject": "Keep the workout dock below reachable session content"
+      "implementation_commit_subject": "Keep the workout dock below reachable session content",
+      "implementation_commit": "154cb49"
     },
     {
       "canonical_id": "SS-ICONS",
@@ -9380,15 +9381,16 @@
         "G07-F04",
         "A-32"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "scripts/strength-mcp-relay.mjs:133 abort controller bounds header wait only; no client close listener or response-body cancellation."
       ],
       "test_evidence": [
-        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03)."
+        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03).",
+        "Actual Node22 loopback RED6passed2failed: pre-header disconnect did not abort and rawPOST // caused unhandled InvalidURL. GREEN8relay tests pass, including streamed-body cancellation, normal completion and valid request after malformed target. Independent reviewer reran8/8 with authorized loopback."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Bind downstream disconnect and teardown to upstream abort/body cancellation.",
+      "next_action": "Installed tunnel relay and hosted MCP service acceptance remain pending; no runtime configuration or deployment changed.",
       "files": [
         "scripts/strength-mcp-relay.mjs"
       ],
@@ -9418,8 +9420,8 @@
       "area": "backend",
       "implementation_boundary": "Bind downstream request aborted/response close to the upstream AbortController and streamed body cancellation. Remove listeners after completion. Local loopback fixture covers disconnect before headers, during stream and completed request.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 154cb49, commit subject: Cancel disconnected relay requests and reject bad targets",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -9427,9 +9429,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "The relay cancels upstream header waits and response streams when its caller disconnects, removes lifecycle listeners on completion, and catches malformed request targets before dispatch. Independent Luna review approved both linked consequences."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-014"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-014",
+      "implementation_commit_subject": "Cancel disconnected relay requests and reject bad targets"
     },
     {
       "canonical_id": "BE-015",
@@ -13906,15 +13914,16 @@
       "source_ids": [
         "INFRA-4"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "scripts/strength-mcp-relay.mjs:110 new URL executes outside try and before host/origin validation."
       ],
       "test_evidence": [
-        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03)."
+        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03).",
+        "Actual Node22 loopback RED6passed2failed: pre-header disconnect did not abort and rawPOST // caused unhandled InvalidURL. GREEN8relay tests pass, including streamed-body cancellation, normal completion and valid request after malformed target. Independent reviewer reran8/8 with authorized loopback."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Catch invalid target before routing and return 400; include raw socket fixture.",
+      "next_action": "Installed tunnel relay and hosted MCP service acceptance remain pending; no runtime configuration or deployment changed.",
       "files": [
         "scripts/strength-mcp-relay.mjs"
       ],
@@ -13936,8 +13945,8 @@
       "area": "backend",
       "implementation_boundary": "Catch malformed raw relay request target before constructing URL/dispatch; return400 and keep server alive. Raw-socket fixture POST // followed by valid request must work.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 154cb49, commit subject: Cancel disconnected relay requests and reject bad targets",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -13945,9 +13954,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "The relay cancels upstream header waits and response streams when its caller disconnects, removes lifecycle listeners on completion, and catches malformed request targets before dispatch. Independent Luna review approved both linked consequences."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-086"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-086",
+      "implementation_commit_subject": "Cancel disconnected relay requests and reject bad targets"
     },
     {
       "canonical_id": "BE-087",

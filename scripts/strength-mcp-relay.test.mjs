@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import http from "node:http";
+import net from "node:net";
 import { test } from "node:test";
 
 import { createRelayServer, validateRelayConfig } from "./strength-mcp-relay.mjs";
@@ -143,6 +144,108 @@ test("fails closed for an HTTP upstream and an upstream redirect", async () => {
   try {
     assert.equal((await fetch(relay.url, { method: "POST", body: "{}" })).status, 502);
   } finally {
+    await relay.stop();
+  }
+});
+
+test("BE-014: downstream disconnect cancels upstream headers and streamed bodies", async () => {
+  let headersCancelled = false;
+  let startedResolve;
+  const upstreamStarted = new Promise((resolve) => { startedResolve = resolve; });
+  const relay = await startRelay({
+    fetchImpl: (_url, init) => new Promise((_resolve, reject) => {
+      const fallback = setTimeout(() => reject(new Error("fixture timeout")), 1_000);
+      startedResolve();
+      init.signal.addEventListener("abort", () => {
+        headersCancelled = true;
+        clearTimeout(fallback);
+        reject(new Error("fixture aborted"));
+      }, { once: true });
+    }),
+  });
+  const request = http.request(relay.url, { method: "POST" });
+  request.on("error", () => {});
+  request.end("{}");
+
+  try {
+    await upstreamStarted;
+    request.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(headersCancelled, true, "disconnect before headers should abort fetch promptly");
+  } finally {
+    request.destroy();
+    await relay.stop();
+  }
+
+  let streamCancelledResolve;
+  const streamCancelled = new Promise((resolve) => { streamCancelledResolve = resolve; });
+  let streamAborted = false;
+  const streamRelay = await startRelay({
+    fetchImpl: async (_url, init) => {
+      init.signal.addEventListener("abort", () => { streamAborted = true; }, { once: true });
+      const body = new ReadableStream({
+        start(stream) { stream.enqueue(new TextEncoder().encode("event: ping\n\n")); },
+        cancel() { streamCancelledResolve(); },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  const streamingRequest = http.request(streamRelay.url, { method: "POST" });
+  streamingRequest.on("error", () => {});
+  streamingRequest.on("response", (response) => {
+    response.once("data", () => streamingRequest.destroy());
+    response.on("error", () => {});
+  });
+  streamingRequest.end("{}");
+  let streamTimeout;
+
+  try {
+    await Promise.race([
+      streamCancelled,
+      new Promise((_, reject) => {
+        streamTimeout = setTimeout(() => reject(new Error("upstream stream was not cancelled")), 500);
+      }),
+    ]);
+    assert.equal(streamAborted, true, "disconnect during streaming should abort the upstream signal");
+  } finally {
+    clearTimeout(streamTimeout);
+    streamingRequest.destroy();
+    await streamRelay.stop();
+  }
+});
+
+test("BE-086: malformed raw request target returns 400 and relay remains usable", async () => {
+  const relay = await startRelay();
+  const { port } = new URL(relay.url);
+  const unhandled = [];
+  const onUnhandled = (error) => unhandled.push(error);
+  process.on("unhandledRejection", onUnhandled);
+  let rawResponse = "";
+
+  try {
+    rawResponse = await new Promise((resolve, reject) => {
+      const socket = net.createConnection({ host: "127.0.0.1", port });
+      const timeout = setTimeout(() => {
+        socket.destroy();
+        resolve(rawResponse);
+      }, 300);
+      socket.setEncoding("utf8");
+      socket.on("connect", () => socket.write(
+        `POST // HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+      ));
+      socket.on("data", (chunk) => { rawResponse += chunk; });
+      socket.on("end", () => { clearTimeout(timeout); resolve(rawResponse); });
+      socket.on("error", (error) => { clearTimeout(timeout); reject(error); });
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.match(rawResponse, /^HTTP\/1\.1 400 /, "invalid request target should receive 400");
+    assert.deepEqual(unhandled, [], "invalid target must not reject the async request handler");
+    const valid = await fetch(relay.url, { method: "POST", body: "{}" });
+    assert.equal(valid.status, 200, "relay should serve a valid call after the malformed request");
+    assert.equal(await valid.text(), '{"jsonrpc":"2.0","result":{}}');
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
     await relay.stop();
   }
 });

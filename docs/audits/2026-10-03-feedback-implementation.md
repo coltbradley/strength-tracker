@@ -181,3 +181,19 @@ Focus uses its normal three bands when space permits and the existing outer scro
 ActualChromeRED812x402middle16px with dock overlap. Component adaptive-mode RED1thenGREEN26; combinedSession/FocusDeck185tests and PWA typecheck pass. Browser geometry probe zero violations at402x812,812x402,320x568; long-name landscape and130percent text observed. Numeric sheet survived resize and Cancel restored focus.130percent rest MORE occupies495-518 above dock522; scrolling to working reveals47px control460.7-507.7 and removes MORE. Geometry JSON and responsive-rest screenshot saved under docs/audits/artifacts.
 
 Pending: Native iPhone keyboard, home-indicator safe area, service-worker update and human acceptance remain pending. Desktop viewport resize/text emulation do not close those gates.
+
+## BE-014
+
+The relay cancels upstream header waits and response streams when its caller disconnects, removes lifecycle listeners on completion, and catches malformed request targets before dispatch. Independent Luna review approved both linked consequences.
+
+Actual Node22 loopback RED6passed2failed: pre-header disconnect did not abort and rawPOST // caused unhandled InvalidURL. GREEN8relay tests pass, including streamed-body cancellation, normal completion and valid request after malformed target. Independent reviewer reran8/8 with authorized loopback.
+
+Pending: Installed tunnel relay and hosted MCP service acceptance remain pending; no runtime configuration or deployment changed.
+
+## BE-086
+
+The relay cancels upstream header waits and response streams when its caller disconnects, removes lifecycle listeners on completion, and catches malformed request targets before dispatch. Independent Luna review approved both linked consequences.
+
+Actual Node22 loopback RED6passed2failed: pre-header disconnect did not abort and rawPOST // caused unhandled InvalidURL. GREEN8relay tests pass, including streamed-body cancellation, normal completion and valid request after malformed target. Independent reviewer reran8/8 with authorized loopback.
+
+Pending: Installed tunnel relay and hosted MCP service acceptance remain pending; no runtime configuration or deployment changed.
