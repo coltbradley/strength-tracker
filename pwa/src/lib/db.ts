@@ -152,9 +152,11 @@ export interface OutboxItem {
     replacement_id: string;
     original_id: string;
   };
+  /** Incremented by conditional queue mutations to reject stale flusher writes. */
+  revision?: number;
 }
 
-interface StrengthDB extends DBSchema {
+export interface StrengthDB extends DBSchema {
   outbox: { key: number; value: OutboxItem };
   kv: { key: string; value: unknown };
 }
@@ -298,7 +300,17 @@ export async function cacheClearAll(): Promise<void> {
   epochTick += 1;
   clearEpoch = epochTick;
   const db = await getDb();
-  await db.clear("kv");
+  // The outbox lease is coordination state, not user cache. Preserve a live
+  // lease across sign-out so another tab cannot start a concurrent flush in
+  // the middle of cache clearing; expired crash residue is cleared normally.
+  const tx = db.transaction("kv", "readwrite");
+  const leaseKey = "__outbox_flush_lease__";
+  const lease = await tx.store.get(leaseKey) as
+    | { owner: string; expiresAt: number }
+    | undefined;
+  await tx.store.clear();
+  if (lease && lease.expiresAt > Date.now()) await tx.store.put(lease, leaseKey);
+  await tx.done;
   for (const key of LOCAL_CACHE_KEYS) {
     try {
       storage()?.removeItem(key);

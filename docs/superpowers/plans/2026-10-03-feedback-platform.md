@@ -189,6 +189,8 @@ Implementation boundary: Coordinate flush ownership across same-origin contexts 
 - [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
 - [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
 
+Partial implementation receipt: Reviewed partial implementation: transactional revision/existence guards prevent stale ACK/failure writes; Web Locks and expiring IndexedDB leases serialize same-origin flushes; cache clearing preserves a live lease. Notes carry immutable enqueue stamps and an additive SQL trigger refuses older/equal timestamps. Node22 outbox/db101tests, PWA typecheck, actual migration-chain replay and568selects pass. Lease-expiry late-note regression and SQL older/equal/finite/future checks pass. Session patches still need field-level server ordering before this canonical consequence can close. No migration was deployed. Native Web Locks and deployed PostgreSQL/PostgREST acceptance remain pending.
+
 <a id="platform-ownerless-recovery"></a>
 
 ### PLATFORM-OWNERLESS-RECOVERY: Unknown-owner rows are intentionally held, without automatic reassignment

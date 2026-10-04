@@ -205,3 +205,9 @@ Settings and OAuth consent inspect resolved SDK errors as well as thrown failure
 RED Settings resolvederror incorrectlycalledclose; OAuth resolved/thrownerrorswereunreported. GREEN20Settings/consent tests, independent review rerun20/20, PWA typecheck. Tests assert failed consent logout never grants/denies/redirects and Settings successful retry closes. Existing Settings harness gained the identity mock required by current outbox imports.
 
 Pending: Real SDK sign-out failure/success and installed-phone account/cache/held-queue acceptance remain pending; tests do not simulate full auth events.
+
+## PLATFORM-MULTI-FLUSH-RESURRECT partial implementation
+
+Reviewed partial implementation: transactional revision/existence guards prevent stale ACK/failure writes; Web Locks and expiring IndexedDB leases serialize same-origin flushes; cache clearing preserves a live lease. Notes carry immutable enqueue stamps and an additive SQL trigger refuses older/equal timestamps. Node22 outbox/db101tests, PWA typecheck, actual migration-chain replay and568selects pass. Lease-expiry late-note regression and SQL older/equal/finite/future checks pass. Session patches still need field-level server ordering before this canonical consequence can close.
+
+No migration was deployed. Native Web Locks and deployed PostgreSQL/PostgREST acceptance remain pending.

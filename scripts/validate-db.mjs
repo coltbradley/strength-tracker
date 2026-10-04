@@ -1102,7 +1102,7 @@ await check("set_notes: upsert own, reject cross-user, view exposes superset", a
   );
   const upd = await asUser(
     OWNER,
-    `update set_notes set note = 'bar speed fine actually' where set_id = '55555555-0000-4000-8000-000000000002'`,
+    `update set_notes set note = 'bar speed fine actually', updated_at = now() where set_id = '55555555-0000-4000-8000-000000000002'`,
   );
   assertEq(upd.affectedRows ?? 0, 1, "note editable");
   let rejected = false;
@@ -1120,6 +1120,37 @@ await check("set_notes: upsert own, reject cross-user, view exposes superset", a
   );
   if (!("superset_group" in col.rows[0]))
     throw new Error("superset_group missing from v_resolved_prescriptions");
+});
+
+await check("set_notes: server rejects stale and equal timestamp edits", async () => {
+  const setId = "55555555-0000-4000-8000-000000000004";
+  const newerStamp = new Date(Date.now() - 10_000).toISOString();
+  const olderStamp = new Date(Date.now() - 20_000).toISOString();
+  await asUser(OWNER, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ('${setId}', '${OWNER}', 'newer note', '${newerStamp}')
+    on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`);
+  await asUser(OWNER, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ('${setId}', '${OWNER}', 'newer note', '${newerStamp}')
+    on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`);
+  await asUser(OWNER, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ('${setId}', '${OWNER}', 'late older note', '${olderStamp}')
+    on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`);
+  await asUser(OWNER, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ('${setId}', '${OWNER}', 'equal-time competing note', '${newerStamp}')
+    on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`);
+  const current = await asUser(OWNER, `select note, updated_at = '${newerStamp}'::timestamptz as preserved from set_notes where set_id = '${setId}'`);
+  assertEq(current.rows[0].note, "newer note", "first accepted equal-time value wins");
+  assertEq(current.rows[0].preserved, true, "stale writes preserve the accepted timestamp");
+  for (const badStamp of ["infinity", "-infinity", new Date(Date.now() + 2 * 86_400_000).toISOString()]) {
+    let refused = false;
+    try {
+      await asUser(OWNER, `update set_notes set note = 'invalid timestamp', updated_at = '${badStamp}' where set_id = '${setId}'`);
+    } catch (error) {
+      refused = error.code === "23514";
+      if (!refused) throw error;
+    }
+    if (!refused) throw new Error(`accepted invalid set_notes.updated_at ${badStamp}`);
+  }
 });
 
 await check("auth.uid() default stamps user_id on insert", async () => {

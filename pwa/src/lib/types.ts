@@ -203,6 +203,8 @@ export interface SessionSkipInsert {
 export interface SetNoteUpsert {
   set_id: string;
   note: string;
+  /** Client enqueue timestamp, held fixed across retries for last-write-wins. */
+  updated_at?: string;
 }
 
 /**

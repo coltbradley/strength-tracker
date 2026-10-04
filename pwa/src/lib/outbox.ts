@@ -28,7 +28,8 @@
 // The outbox knows nothing about screens; screens know nothing about sync.
 
 import { assertAcceptedAuthoredLoad, LOAD_MISMATCH_MESSAGE, repairAuthoredLoad } from "./setLoad";
-import { cacheKeys, type Database, type OutboxItem, type OutboxOp } from "./db";
+import type { IDBPTransaction } from "idb";
+import { cacheKeys, type Database, type OutboxItem, type OutboxOp, type StrengthDB } from "./db";
 import type { SetInsert } from "./types";
 
 export type SyncState = "idle" | "syncing" | "error";
@@ -85,6 +86,7 @@ export interface OutboxTransport {
       | "session_skips"
       | "exercise_prefs",
     payload: unknown,
+    context?: { createdAt: string },
   ): Promise<TransportError | null>;
   update(
     table: "sessions" | "symptom_episodes",
@@ -532,6 +534,100 @@ export function createOutbox({
       : { ...item, status: "pending" };
   }
 
+  const flushLockName = "strength-log-outbox-flush";
+  const flushLeaseKey = "__outbox_flush_lease__";
+  const leaseMs = 30_000;
+
+  async function withFlushOwnership(run: (leaseOwner?: string) => Promise<void>): Promise<void> {
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    if (locks) {
+      await locks.request(flushLockName, { mode: "exclusive" }, () => run());
+      return;
+    }
+    // IndexedDB transactions provide the cross-context atomic compare-and-set
+    // fallback on browsers without Web Locks. The expiry recovers a crashed tab.
+    const db = await getDb();
+    const leaseOwner = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const tx = db.transaction("kv", "readwrite");
+    const existing = await tx.store.get(flushLeaseKey) as
+      | { owner: string; expiresAt: number }
+      | undefined;
+    if (existing && existing.expiresAt > Date.now()) {
+      await tx.done;
+      return;
+    }
+    await tx.store.put({ owner: leaseOwner, expiresAt: Date.now() + leaseMs }, flushLeaseKey);
+    await tx.done;
+    const heartbeat = setInterval(() => {
+      void (async () => {
+        try {
+          const renew = db.transaction("kv", "readwrite");
+          const current = await renew.store.get(flushLeaseKey) as
+            | { owner: string; expiresAt: number }
+            | undefined;
+          if (current?.owner !== leaseOwner) return;
+          else await renew.store.put({ owner: leaseOwner, expiresAt: Date.now() + leaseMs }, flushLeaseKey);
+          await renew.done;
+        } catch {
+          // Expiry lets another context recover if the connection is gone.
+        }
+      })();
+    }, 8_000);
+    try {
+      await run(leaseOwner);
+    } finally {
+      clearInterval(heartbeat);
+      try {
+        const release = db.transaction("kv", "readwrite");
+        const current = await release.store.get(flushLeaseKey) as
+          | { owner: string; expiresAt: number }
+          | undefined;
+        if (current?.owner === leaseOwner) await release.store.delete(flushLeaseKey);
+        await release.done;
+      } catch {
+        // A closed IndexedDB connection releases its lease by expiry.
+      }
+    }
+  }
+
+  /** Apply a queue mutation only while the row is still the version read. */
+  async function mutateCurrent(
+    db: Database,
+    key: number,
+    expected: OutboxItem,
+    next: OutboxItem | null,
+    leaseOwner?: string,
+  ): Promise<boolean> {
+    const tx = db.transaction(["outbox", "kv"], "readwrite");
+    const current = await tx.objectStore("outbox").get(key);
+    if (leaseOwner) {
+      const lease = await tx.objectStore("kv").get(flushLeaseKey) as
+        | { owner: string; expiresAt: number }
+        | undefined;
+      if (lease?.owner !== leaseOwner || lease.expiresAt <= Date.now()) {
+        await tx.done;
+        return false;
+      }
+    }
+    const expectedRevision = expected.revision ?? 0;
+    if (!current || (current.revision ?? 0) !== expectedRevision) {
+      await tx.done;
+      return false;
+    }
+    if (next === null) await tx.objectStore("outbox").delete(key);
+    else await tx.objectStore("outbox").put({ ...next, revision: expectedRevision + 1 }, key);
+    await tx.done;
+    if (next !== null) next.revision = expectedRevision + 1;
+    return true;
+  }
+
+  async function ownsLease(db: Database, owner: string): Promise<boolean> {
+    const lease = await db.get("kv", flushLeaseKey) as
+      | { owner: string; expiresAt: number }
+      | undefined;
+    return lease?.owner === owner && lease.expiresAt > Date.now();
+  }
+
   async function readAll(db: Database): Promise<Row[]> {
     const out: Row[] = [];
     let cursor = await db.transaction("outbox").store.openCursor();
@@ -612,6 +708,7 @@ export function createOutbox({
     return {
       op,
       created_at: new Date().toISOString(),
+      revision: 0,
       retries: 0,
       last_error: null,
       status: "pending",
@@ -620,6 +717,37 @@ export function createOutbox({
       // (A-90). Only an outbox with no identity source leaves it off.
       ...(owner === undefined ? {} : { user_id: owner }),
     };
+  }
+
+  async function makeEnqueuedItem(
+    op: OutboxOp,
+    owner: string | null | undefined,
+    tx: IDBPTransaction<StrengthDB, ArrayLike<"outbox" | "kv">, "readwrite">,
+  ): Promise<OutboxItem> {
+    const item = makePendingItem(op, owner);
+    if (op.kind !== "insert" || op.table !== "set_notes") return item;
+    const setId = op.payload.set_id;
+    const clockKey = `__outbox_note_clock__:${setId}`;
+    const outbox = tx.objectStore("outbox");
+    const queued = await outbox.getAll();
+    let lastQueuedAt = 0;
+    for (const candidate of queued) {
+      if (candidate.op.kind !== "insert" || candidate.op.table !== "set_notes" ||
+          candidate.op.payload.set_id !== setId) continue;
+      const saved = candidate.op.payload.updated_at ?? candidate.created_at;
+      const timestamp = Date.parse(saved);
+      if (Number.isFinite(timestamp)) lastQueuedAt = Math.max(lastQueuedAt, timestamp);
+    }
+    const kv = tx.objectStore("kv");
+    const clockValue = Number(await kv.get(clockKey) ?? 0);
+    const savedClock = Number.isFinite(clockValue) ? clockValue : 0;
+    const authored = op.payload.updated_at ? Date.parse(op.payload.updated_at) : 0;
+    const stampMs = Math.max(Date.now(), lastQueuedAt + 1, savedClock + 1,
+      Number.isFinite(authored) ? authored : 0);
+    const updatedAt = new Date(stampMs).toISOString();
+    item.op = { ...op, payload: { ...op.payload, updated_at: updatedAt } };
+    await kv.put(stampMs, clockKey);
+    return item;
   }
 
   async function refreshCounts(): Promise<void> {
@@ -671,7 +799,11 @@ export function createOutbox({
     retryTimer = null;
   }
 
-  async function doFlush(): Promise<void> {
+  function doFlush(): Promise<void> {
+    return withFlushOwnership(runFlush);
+  }
+
+  async function runFlush(leaseOwner?: string): Promise<void> {
     try {
       const db = await getDb();
       const rows = await readAll(db);
@@ -700,6 +832,7 @@ export function createOutbox({
         // Someone else's queued work: leave it exactly where it is.
         if (!replayable(row.item)) continue;
         let item = row.item;
+        let expectedItem = row.item;
         if (
           item.op.kind === "insert" && item.op.table === "set_voids" &&
           item.correction_link && await correctionReplacementQueued(db, item)
@@ -716,7 +849,8 @@ export function createOutbox({
           const requestOwner = whoAmI();
           if (item.user_id !== undefined && item.user_id !== requestOwner) break attempt;
           const operationOwner = item.user_id ?? requestOwner;
-          const err = await applyOp(item.op);
+          if (leaseOwner && !await ownsLease(db, leaseOwner)) break attempt;
+          const err = await applyOp(item.op, item.created_at);
           if (err === null) {
             let linkedCorrection: OutboxItem["correction_link"];
             if (item.op.kind === "insert" && item.op.table === "sets" && typeof operationOwner === "string") {
@@ -735,9 +869,11 @@ export function createOutbox({
               // Keep only the owner-bound relation after the append-only void
               // is acknowledged. Queue readers exclude status=receipt; exact
               // server readback is still required before calling it Synced.
-              await db.put("outbox", { ...item, status: "receipt" }, row.key);
+              const receipt = { ...item, status: "receipt" as const };
+              if (!await mutateCurrent(db, row.key, expectedItem, receipt, leaseOwner)) break attempt;
+              expectedItem = receipt;
             } else {
-              await db.delete("outbox", row.key);
+              if (!await mutateCurrent(db, row.key, expectedItem, null, leaseOwner)) break attempt;
             }
             setStatus({
               ...counts(await readAll(db)),
@@ -777,7 +913,7 @@ export function createOutbox({
           }
 
           if (kind === "discard") {
-            await db.delete("outbox", row.key);
+            if (!await mutateCurrent(db, row.key, expectedItem, null, leaseOwner)) break attempt;
             setStatus({ ...counts(await readAll(db)), lastError: null });
             try {
               onDiscarded?.(item.op);
@@ -797,7 +933,8 @@ export function createOutbox({
               ...withFailure(item, err),
               op: { ...op, payload: { ...op.payload, prescription_id: null } },
             };
-            await db.put("outbox", item, row.key);
+            if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
+            expectedItem = item;
             continue attempt; // retry once; a second 23503 classifies as dead
           }
 
@@ -822,14 +959,16 @@ export function createOutbox({
             }
             if (refreshed) {
               item = withFailure(item, err);
-              await db.put("outbox", item, row.key);
+              if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
+              expectedItem = item;
               continue attempt;
             }
             if (unreachable) {
               // fall through to the retryable path: stay pending, stop the
               // flush, try again on the next trigger
               item = withFailure(item, err);
-              await db.put("outbox", item, row.key);
+              if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
+              expectedItem = item;
               setStatus({
                 ...counts(await readAll(db)),
                 state: "error",
@@ -843,7 +982,8 @@ export function createOutbox({
 
           if (kind === "dead" || kind === "auth") {
             item = { ...withFailure(item, err), status: "dead" };
-            await db.put("outbox", item, row.key);
+            if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
+            expectedItem = item;
             setStatus({
               ...counts(await readAll(db)),
               lastError: err.message,
@@ -853,7 +993,7 @@ export function createOutbox({
 
           // retryable: record the failure and stop the whole flush
           item = withFailure(item, err);
-          await db.put("outbox", item, row.key);
+          if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
           setStatus({
             ...counts(await readAll(db)),
             state: "error",
@@ -908,10 +1048,10 @@ export function createOutbox({
     }
   }
 
-  async function applyOp(op: OutboxOp): Promise<TransportError | null> {
+  async function applyOp(op: OutboxOp, createdAt: string): Promise<TransportError | null> {
     try {
       if (op.kind === "insert")
-        return await transport.insert(op.table, op.payload);
+        return await transport.insert(op.table, op.payload, { createdAt });
       return await transport.update(op.table, op.id, op.patch);
     } catch (e) {
       return {
@@ -927,7 +1067,9 @@ export function createOutbox({
       admit(op);
       const owner = stampOwner();
       const db = await getDb();
-      await db.add("outbox", makePendingItem(op, owner));
+      const tx = db.transaction(["outbox", "kv"], "readwrite");
+      await tx.objectStore("outbox").add(await makeEnqueuedItem(op, owner, tx));
+      await tx.done;
       await refreshCountsAfterCommit();
       void flush();
     },
@@ -939,11 +1081,17 @@ export function createOutbox({
       const owner = stampOwner();
       if (ops.length === 0) return;
       const db = await getDb();
-      const tx = db.transaction("outbox", "readwrite");
-      for (const op of ops) {
-        await tx.store.add(makePendingItem(op, owner));
+      if (ops.some((op) => op.kind === "insert" && op.table === "set_notes")) {
+        const tx = db.transaction(["outbox", "kv"], "readwrite");
+        for (const op of ops) {
+          await tx.objectStore("outbox").add(await makeEnqueuedItem(op, owner, tx));
+        }
+        await tx.done;
+      } else {
+        const tx = db.transaction("outbox", "readwrite");
+        for (const op of ops) await tx.store.add(makePendingItem(op, owner));
+        await tx.done;
       }
-      await tx.done;
       await refreshCountsAfterCommit();
       void flush();
     },
@@ -979,9 +1127,10 @@ export function createOutbox({
         const links = (await kvStore.get(linkKey) as Record<string, string> | undefined) ?? {};
         await kvStore.put({ ...links, [replacement.id]: originalId }, linkKey);
         if (note !== undefined) {
-          await outboxStore.add(makePendingItem(
+          await outboxStore.add(await makeEnqueuedItem(
             { kind: "insert", table: "set_notes", payload: { set_id: replacement.id, note } },
             owner,
+            tx,
           ));
           // KV session notes share the existing account-scoped cache marker.
           // A correction started by A may finish opening IndexedDB after the
@@ -1053,7 +1202,11 @@ export function createOutbox({
           continue;
         }
         if (!identityStillMatches(owner)) return { requeued, stuck };
-        await db.put("outbox", { ...row.item, status: "pending" }, row.key);
+        await db.put("outbox", {
+          ...row.item,
+          status: "pending",
+          revision: (row.item.revision ?? 0) + 1,
+        }, row.key);
         requeued++;
       }
       await refreshCounts();
@@ -1093,6 +1246,7 @@ export function createOutbox({
           last_error: null,
           last_code: null,
           last_status: null,
+          revision: (item.revision ?? 0) + 1,
         },
         key,
       );
@@ -1145,6 +1299,7 @@ export function createOutbox({
           last_error: null,
           last_code: null,
           last_status: null,
+          revision: (item.revision ?? 0) + 1,
         }, key);
       }
       await tx.done;

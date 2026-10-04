@@ -28,7 +28,7 @@ function toTransportError(
 }
 
 const transport: OutboxTransport = {
-  async insert(table, payload) {
+  async insert(table, payload, context) {
     const onConflict =
       table === "set_voids" || table === "set_notes"
         ? "set_id"
@@ -37,12 +37,23 @@ const transport: OutboxTransport = {
           : "id";
     // set_notes MERGES on replay rather than ignoring the duplicate: a set
     // note is a last-write-wins edit, not an append-only training record.
+    // The outbox lease serializes same-origin work while held. set_notes also
+    // carries an enqueue-time stamp, and its trigger rejects a late older
+    // request after a lease expires. exercise_prefs has its own equivalent
+    // server-side guard.
     // exercise_prefs merges for the same reason; the `exercise_prefs_lww`
     // trigger drops a replay older than what the server already holds.
     const merges = table === "set_notes" || table === "exercise_prefs";
+    const row = payload as Record<string, unknown>;
+    // New note stamps are persisted at enqueue and survive retries. Legacy
+    // rows have no payload stamp, so use their original queue creation time,
+    // never the time this replay happens to reach the server.
+    const stampedPayload = table === "set_notes"
+      ? { ...row, updated_at: row.updated_at ?? context?.createdAt }
+      : row;
     const { error, status } = await supabase
       .from(table)
-      .upsert(payload as Record<string, unknown>, {
+      .upsert(stampedPayload, {
         onConflict,
         ignoreDuplicates: !merges,
       });

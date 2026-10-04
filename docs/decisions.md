@@ -4080,3 +4080,22 @@ Ids refer to `docs/audits/2026-10-01-repository-audit.md`; the plan is
 - **Steppers keep a stable accessible name** and carry the value through
   `aria-describedby` (UI-06). Only the top sheet is exposed to assistive tech
   (UI-11).
+
+## 2026-10-03 Concurrent queue flush and note ordering
+
+The queue uses Web Locks when available, with an expiring IndexedDB lease as
+a fallback. Crash recovery can take over an expired lease while an older
+HTTP request remains in flight, so client locking cannot determine which
+editable note survives. An additive `set_notes` trigger compares immutable
+client enqueue timestamps and refuses older or equal updates. The first
+accepted value wins an equal timestamp tie. Same-database enqueues advance
+a per-set clock by at least one millisecond; legacy queue rows retain their
+original creation time when replayed. No set row is changed.
+
+This follows the exercise-preference offline clock policy. A device clock
+that is behind can lose to another device's newer timestamp. More than a day
+in the future is refused, and nonfinite timestamps are refused. Clock skew
+and deployed acceptance remain explicit limits. Session patches require
+field-level ordering before PLATFORM-MULTI-FLUSH-RESURRECT is complete; a
+whole-session timestamp could discard an independent Finish when a later
+rating arrives first.
