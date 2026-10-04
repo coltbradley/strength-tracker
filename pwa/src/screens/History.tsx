@@ -78,9 +78,10 @@ import {
   formatSessionDate,
 } from "../lib/format";
 import { cacheGet, cacheKeys } from "../lib/db";
-import { getCurrentUserId } from "../lib/currentUser";
+import { getCurrentUserId, onUserChange } from "../lib/currentUser";
 import { outbox } from "../lib/sync";
 import type { OutboxEntry } from "../lib/outbox";
+import { mergeSetNotes, pendingSetNotes } from "../lib/setNotes";
 import { useUnit } from "../hooks/useUnit";
 import { type Unit } from "../lib/units";
 import { convertedLoadValue, formatLoad } from "../lib/displayLoad";
@@ -222,6 +223,11 @@ export function History({ userId }: { userId: string }) {
   /** session_id -> what each prescription in it asked for */
   const [planned, setPlanned] = useState<Map<string, RxOutcome[]>>(new Map());
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [pendingNoteIds, setPendingNoteIds] = useState<Set<string>>(new Set());
+  const [notesStale, setNotesStale] = useState(false);
+  const [notesUnknown, setNotesUnknown] = useState(false);
+  const [notesOwner, setNotesOwner] = useState<string | null>(getCurrentUserId());
+  const historyOwnerEpoch = useRef(0);
   const [stale, setStale] = useState<StaleReason | null>(null);
   const [discardArm, setDiscardArm] = useArmed();
   const [voidArm, setVoidArm] = useArmed();
@@ -452,6 +458,31 @@ export function History({ userId }: { userId: string }) {
 
   useEffect(() => {
     if (!selected) return;
+    const refresh = () => {
+      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      setReloadTick((tick) => tick + 1);
+    };
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [selected]);
+
+  useEffect(() => onUserChange((ownerId) => {
+    historyOwnerEpoch.current += 1;
+    setMeta({});
+    setNotes({});
+    setPendingNoteIds(new Set());
+    setNotesOwner(ownerId);
+    setNotesStale(false);
+    setNotesUnknown(true);
+    setReloadTick((tick) => tick + 1);
+  }), []);
+
+  useEffect(() => {
+    if (!selected) return;
     let cancelled = false;
     // switching exercise: drop the previous lift's data rather than leaving
     // it on screen under the new lift's name. A reloadTick refetch keeps it,
@@ -462,9 +493,25 @@ export function History({ userId }: { userId: string }) {
       setRecent([]);
       setMeta({});
       setNotes({});
+      setPendingNoteIds(new Set());
+      setNotesStale(false);
+      setNotesUnknown(false);
       setPlanned(new Map());
     }
     shownFor.current = selected;
+    const ownerAtRead = getCurrentUserId();
+    const ownerEpochAtRead = historyOwnerEpoch.current;
+    const isCurrentOwnerRead = () =>
+      !cancelled &&
+      historyOwnerEpoch.current === ownerEpochAtRead &&
+      getCurrentUserId() === ownerAtRead;
+    if (notesOwner !== ownerAtRead) {
+      setMeta({});
+      setNotes({});
+      setPendingNoteIds(new Set());
+      setNotesOwner(ownerAtRead);
+      setNotesUnknown(true);
+    }
     setDetailLoading(true);
     setDetailFailed(false);
     void (async () => {
@@ -513,13 +560,13 @@ export function History({ userId }: { userId: string }) {
         // post-workout notes + sRPE for the visible sessions; cached so
         // notes read back offline too
         const ids = [...new Set(live.map((s) => s.session_id))];
-        getSessionMeta(selected, ids)
+        (ownerAtRead ? getSessionMeta(selected, ids) : Promise.reject(new Error("history owner is unknown")))
           .then((m) => {
-            if (!cancelled) setMeta(m.data);
+            if (isCurrentOwnerRead()) setMeta(m.data);
           })
           .catch((e: unknown) => {
             // a swallowed failure here silently loses the post-workout note
-            if (!cancelled) reportError(e, "load session notes");
+            if (isCurrentOwnerRead()) reportError(e, "load session notes");
           });
         // prescribed-vs-achieved for the sessions on screen; best effort,
         // because an unreachable v_adherence must not blank the set list
@@ -530,16 +577,33 @@ export function History({ userId }: { userId: string }) {
           .catch((e: unknown) => {
             if (!cancelled) reportError(e, "load adherence");
           });
-        getSetNotesForExercise(
-          selected,
-          live.map((s) => s.id),
-        )
-          .then((n) => {
-            if (!cancelled) setNotes(n.data);
-          })
-          .catch((e: unknown) => {
-            if (!cancelled) reportError(e, "load set notes");
-          });
+        try {
+          const noteIds = live.map((s) => s.id);
+          if (!ownerAtRead) {
+            setNotesUnknown(true);
+            return;
+          }
+          const n = await getSetNotesForExercise(selected, noteIds);
+          const queue = await outbox.inspect();
+          if (!isCurrentOwnerRead()) return;
+          const queuedNotes = ownerAtRead
+            ? pendingSetNotes(queue, ownerAtRead)
+            : null;
+          if (queuedNotes === null) {
+            setNotesUnknown(true);
+            return;
+          }
+          setNotes(mergeSetNotes(n.data, queuedNotes, {}));
+          setNotesOwner(ownerAtRead);
+          setPendingNoteIds(new Set(Object.keys(queuedNotes)));
+          setNotesStale(n.fromCache || n.stale !== null);
+          setNotesUnknown(false);
+        } catch (e) {
+          if (isCurrentOwnerRead()) {
+            setNotesUnknown(true);
+            reportError(e, "load set notes or pending queue");
+          }
+        }
       } catch (e) {
         // state is left untouched on failure, so a refetch that cannot reach
         // the server keeps showing what was already on screen
@@ -554,12 +618,14 @@ export function History({ userId }: { userId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [selected, reloadTick]);
+  }, [selected, reloadTick, notesOwner]);
 
   const selectedName = useMemo(
     () => nameOf(exercises, selected ?? ""),
     [exercises, selected],
   );
+  const historyDataBelongsToCurrentOwner =
+    notesOwner !== null && notesOwner === getCurrentUserId();
 
   const goal = useMemo(
     () => goals.find((g) => g.exercise_id === selected) ?? null,
@@ -1138,6 +1204,19 @@ export function History({ userId }: { userId: string }) {
             )}
           </section>
           {armedNote(selected)}
+          {notesUnknown && (
+            <div className="microcopy" role="status">
+              <span>Set notes or their pending status could not be checked. Shown notes may be out of date.</span>{" "}
+              <button type="button" className="btn" onClick={() => setReloadTick((tick) => tick + 1)}>
+                Retry notes
+              </button>
+            </div>
+          )}
+          {notesStale && !notesUnknown && (
+            <p className="microcopy" role="status">
+              Showing saved set notes. Reconnect to check for newer notes.
+            </p>
+          )}
           {!goal &&
             detailE1 === null &&
             !detailLoading &&
@@ -1260,7 +1339,7 @@ export function History({ userId }: { userId: string }) {
                             .join(" · ")}
                         </div>
                       )}
-                      {meta[sessionId]?.notes && (
+                      {historyDataBelongsToCurrentOwner && meta[sessionId]?.notes && (
                         <div className="detail-note">
                           <span className="detail-note-label">NOTE</span>
                           {meta[sessionId].notes}
@@ -1298,9 +1377,10 @@ export function History({ userId }: { userId: string }) {
                               voidArmed={voidArm === s.id}
                               onArmVoid={() => setVoidArm(s.id)}
                             />
-                            {notes[s.id] && (
+                            {historyDataBelongsToCurrentOwner && notes[s.id] && (
                               <div className="set-note-preview">
                                 {notes[s.id]}
+                                {pendingNoteIds.has(s.id) && " · Pending on this phone"}
                               </div>
                             )}
                           </div>

@@ -705,3 +705,35 @@ Last-time reads now use a descending timestamp/UUID keyset, UUID deduplication a
 Author RED reproduced three old timestamp/cap failures. Root reviewed composite PostgREST filter and scanner, and final data/data.lastActuals/db tests90/90 passed. New integration calls actual getLastActuals with 1,001 tied rows and asserts exact cursor/order/cache key; tests cover20k full-tail rejection and incomplete-error cache bypass. PWA typecheck passed in author and root notes batch. Log /private/tmp/strength-lastactual-final.log.
 
 Pending: Hosted PostgREST composite-filter and phone prefill acceptance remain pending. Concurrent appends/voids are not a frozen history snapshot. The 20,000-row cap now follows the existing explicit failure path rather than silently using an incomplete result.
+
+## SS-NOTES-MOUNT
+
+Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown.
+
+Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log.
+
+Pending: Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.
+
+## RECORD-UNSENT-NOTES
+
+Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown.
+
+Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log.
+
+Pending: Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.
+
+## RECORD-CACHE-SCOPE
+
+Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown.
+
+Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log.
+
+Pending: Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.
+
+## PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY
+
+Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown.
+
+Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log.
+
+Pending: Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.

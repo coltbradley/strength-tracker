@@ -137,7 +137,7 @@ import {
 } from "../lib/entries";
 import { SetSchemeSheet, type SetGroup } from "../components/SetSchemeSheet";
 import { outbox } from "../lib/sync";
-import { mergeSetNotes, pendingNoteSetIds } from "../lib/setNotes";
+import { mergeSetNotes, pendingSetNotes } from "../lib/setNotes";
 import { getCurrentUserId, onUserChange } from "../lib/currentUser";
 import { readPersistedUserId } from "../lib/persistedSession";
 import {
@@ -552,9 +552,12 @@ export function Session() {
 
   // per-set notes (set_id -> note); "" = cleared
   const [setNotes, setSetNotes] = useState<Record<string, string>>({});
-  // Set ids whose note was written on this screen: a fresh server read that
-  // lands mid-save must not undo them before the queue shows the write.
-  const notesTouchedRef = useRef<Set<string>>(new Set());
+  const [notesReadUnknown, setNotesReadUnknown] = useState(false);
+  const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
+  const noteRevisionRef = useRef(0);
+  const localNoteEditsRef = useRef(new Map<string, { note: string; revision: number }>());
+  const noteReadGenerationRef = useRef(0);
+  const refreshSetNotesRef = useRef<((id: string, setIds: string[], ownerId: string | null) => Promise<void>) | null>(null);
   /** the set the Note sheet is open on; always a live row */
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [rpeSheetOpen, setRpeSheetOpen] = useState(false);
@@ -617,6 +620,8 @@ export function Session() {
     "This workout belongs to another account, so nothing can be logged here. Go Home and open your own workout, or sign back in as the account that started this one. Nothing already logged is lost.";
   const identityOwnerRef = useRef(identityOwner);
   const identityEpochRef = useRef(0);
+  const mountedEpochRef = useRef(0);
+  const mountedRef = useRef(false);
   const [identityRevision, setIdentityRevision] = useState(0);
   const applyIdentity = useCallback((id: string | null) => {
     if (identityOwnerRef.current === id) return;
@@ -870,7 +875,11 @@ export function Session() {
     const refresh = () => { void refreshReceiptSnapshot(); };
     const stopQueue = outbox.subscribe(refresh);
     const stopSynced = outbox.subscribeSynced((op: OutboxOp, ownerId, correctionLink) => {
-      if (!ownerId || ownerId !== knownOwner() || receiptSessionRef.current !== sessionId) return;
+      if (!ownerId || ownerId !== knownOwner()) return;
+      if (op.kind === "insert" && op.table === "set_notes") {
+        void refreshSetNotesRef.current?.(sessionId, setsRef.current.map((set) => set.id), ownerId);
+      }
+      if (receiptSessionRef.current !== sessionId) return;
       let setId: string | null = null;
       let isVoid = false;
       if (op.kind === "insert" && op.table === "sets" && op.payload.session_id === sessionId) {
@@ -952,6 +961,63 @@ export function Session() {
     [],
   );
 
+  const refreshSetNotes = useCallback(async (
+    id: string,
+    setIds: string[],
+    ownerId: string | null,
+  ) => {
+    const generation = ++noteReadGenerationRef.current;
+    const revisionAtStart = noteRevisionRef.current;
+    const identityEpoch = identityEpochRef.current;
+    const isCurrent = () =>
+      noteReadGenerationRef.current === generation &&
+      identityEpochRef.current === identityEpoch &&
+      sessionIdRef.current === id && knownOwner() === ownerId;
+    if (!ownerId) {
+      if (isCurrent()) setNotesReadUnknown(true);
+      return;
+    }
+    try {
+      const [fresh, entries] = await Promise.all([
+        getSetNotesByIds(setIds),
+        outbox.inspect(),
+      ]);
+      if (!isCurrent()) return;
+      const queued = pendingSetNotes(entries, ownerId);
+      const editedAfterRead = Object.fromEntries(
+        [...localNoteEditsRef.current.entries()]
+          .filter(([, edit]) => edit.revision > revisionAtStart)
+          .map(([setId, edit]) => [setId, edit.note]),
+      );
+      const next = mergeSetNotes(fresh, queued, editedAfterRead);
+      if (!isCurrent()) return;
+      setPendingNotes(queued);
+      setSetNotes(next);
+      void cacheSet(cacheKeys.sessionSetNotes(id), next, isCurrent).catch(
+        (e: unknown) => reportError(e, "cache set notes"),
+      );
+      setNotesReadUnknown(false);
+    } catch (e) {
+      if (!isCurrent()) return;
+      setNotesReadUnknown(true);
+      reportError(e, "refresh session set notes");
+    }
+  }, []);
+  refreshSetNotesRef.current = refreshSetNotes;
+
+  // Invalidate outstanding note reads after unmount. StrictMode may run this
+  // cleanup and set up the component again; every new read advances its own
+  // generation, so the fence remains usable after the replay.
+  useEffect(() => {
+    mountedRef.current = true;
+    mountedEpochRef.current += 1;
+    return () => {
+      mountedRef.current = false;
+      mountedEpochRef.current += 1;
+      noteReadGenerationRef.current += 1;
+    };
+  }, []);
+
   const cacheSessionSetSnapshot = useCallback((id: string, rows: SetInsert[], isCurrent?: () => boolean) => {
     const ownerId = knownOwner();
     if (sessionOwnerHeld()) return Promise.resolve();
@@ -995,6 +1061,8 @@ export function Session() {
 
   useEffect(() => {
     let cancelled = false;
+    setNotesReadUnknown(false);
+    setPendingNotes({});
     const bootstrapOwner = knownOwner();
     const bootstrapIdentityEpoch = identityEpochRef.current;
     const localSetRevisionAtStart = localSetMutationRevisionRef.current;
@@ -1145,31 +1213,7 @@ export function Session() {
         );
         // re-cache the repaired list; the server read just clobbered it
         void cacheSessionSetSnapshot(a.id, merged, isCurrent);
-        // notes may have been written on another device — best-effort merge
-        getSetNotesByIds(merged.map((s) => s.id))
-          .then(async (fresh) => {
-            if (!isCurrent() || Object.keys(fresh).length === 0) return;
-            // Only a note still OWED to the server beats the fresh read; an
-            // acknowledged cached copy is stale by definition (UI-21). If the
-            // queue can't be read we can't tell, so every local note is kept.
-            let owed: Set<string> | null = null;
-            try {
-              owed = pendingNoteSetIds(await outbox.inspect());
-            } catch (e) {
-              reportError(e, "read pending set notes");
-            }
-            if (!isCurrent()) return;
-            setSetNotes((prev) => {
-              const keep = owed ?? new Set(Object.keys(prev));
-              for (const id of notesTouchedRef.current) keep.add(id);
-              const next = mergeSetNotes(fresh, prev, keep);
-              cacheSet(cacheKeys.sessionSetNotes(a.id), next, isCurrent).catch(
-                (e: unknown) => reportError(e, "cache set notes"),
-              );
-              return next;
-            });
-          })
-          .catch(() => undefined);
+        void refreshSetNotes(a.id, merged.map((s) => s.id), bootstrapOwner);
       } catch (e) {
         reportError(e, "load session");
         // The merge never ran, so `setsRef` is empty and untrustworthy. The
@@ -1184,7 +1228,23 @@ export function Session() {
     return () => {
       cancelled = true;
     };
-  }, [applySets, cacheSessionSetSnapshot, identityRevision, recordLocalSetChange]);
+  }, [applySets, cacheSessionSetSnapshot, identityRevision, recordLocalSetChange, refreshSetNotes]);
+
+  // A note may be changed on another device while this workout stays open.
+  // Re-read when the app returns to the foreground or connectivity comes back.
+  useEffect(() => {
+    if (!sessionId) return;
+    const refresh = () => {
+      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      void refreshSetNotes(sessionId, setsRef.current.map((set) => set.id), knownOwner());
+    };
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [identityRevision, refreshSetNotes, sessionId]);
 
   useEffect(() => {
     if (active === null) navigate("/", { replace: true });
@@ -2621,6 +2681,17 @@ export function Session() {
     successToast?: string,
   ): Promise<boolean> => {
     if (!sessionId) return false;
+    const requestedSessionId = sessionId;
+    const ownerId = knownOwner();
+    const identityEpoch = identityEpochRef.current;
+    const mountedEpoch = mountedEpochRef.current;
+    const isCurrent = () =>
+      mountedRef.current &&
+      mountedEpochRef.current === mountedEpoch &&
+      sessionIdRef.current === requestedSessionId &&
+      identityEpochRef.current === identityEpoch &&
+      knownOwner() === ownerId &&
+      !sessionOwnerHeld();
     if (isNoopCorrection(old, correction)) return true;
     if (pendingSetMutationIdsRef.current.has(old.id)) return false;
     const next = correctedSet(old, correction);
@@ -2628,24 +2699,29 @@ export function Session() {
     pendingSetMutationIdsRef.current.add(old.id);
     setPendingEntryWrites((count) => count + 1);
     try {
-      await outbox.enqueueCorrection(sessionId, next, old.id, note);
-      recordLocalSetChange(sessionId, old.id, null);
-      recordLocalSetChange(sessionId, next.id, next);
+      await outbox.enqueueCorrection(requestedSessionId, next, old.id, note);
+      if (!isCurrent()) return false;
+      recordLocalSetChange(requestedSessionId, old.id, null);
+      recordLocalSetChange(requestedSessionId, next.id, next);
       const nextVoids = new Set(voids);
       nextVoids.add(old.id);
       setVoids(nextVoids);
-      cacheSet(cacheKeys.sessionVoids(sessionId), [...nextVoids]).catch(
+      cacheSet(cacheKeys.sessionVoids(requestedSessionId), [...nextVoids], isCurrent).catch(
         (e: unknown) => reportError(e, "cache voids"),
       );
       const nextSets = applySets((prev) =>
         prev.map((x) => (x.id === old.id ? next : x)),
       );
-      void cacheSessionSetSnapshot(sessionId, nextSets);
+      void cacheSessionSetSnapshot(requestedSessionId, nextSets, isCurrent);
       if (note) {
-        notesTouchedRef.current.add(next.id);
+        const revision = ++noteRevisionRef.current;
+        localNoteEditsRef.current.set(next.id, { note, revision });
         const nextNotes = { ...setNotes, [next.id]: note };
         delete nextNotes[old.id];
         setSetNotes(nextNotes);
+        void cacheSet(cacheKeys.sessionSetNotes(requestedSessionId), nextNotes, isCurrent).catch(
+          (e: unknown) => reportError(e, "cache corrected set note"),
+        );
       }
       if (successToast) toast(successToast);
       return true;
@@ -3037,6 +3113,17 @@ export function Session() {
    *  durable; a failure keeps the sheet (and what was typed) open. */
   const saveNote = async (setId: string, note: string): Promise<boolean> => {
     if (!sessionId) return false;
+    const requestedSessionId = sessionId;
+    const ownerId = knownOwner();
+    const identityEpoch = identityEpochRef.current;
+    const mountedEpoch = mountedEpochRef.current;
+    const isCurrent = () =>
+      mountedRef.current &&
+      mountedEpochRef.current === mountedEpoch &&
+      sessionIdRef.current === requestedSessionId &&
+      identityEpochRef.current === identityEpoch &&
+      knownOwner() === ownerId &&
+      !sessionOwnerHeld();
     if (sessionOwnerHeld()) {
       toast("This workout belongs to another account, so a note cannot be saved here");
       return false;
@@ -3053,10 +3140,13 @@ export function Session() {
       reportError(e, "save set note");
       return false;
     }
-    notesTouchedRef.current.add(setId);
+    if (!isCurrent()) return false;
+    const revision = ++noteRevisionRef.current;
+    localNoteEditsRef.current.set(setId, { note, revision });
+    setPendingNotes((prev) => ({ ...prev, [setId]: note }));
     const next = { ...setNotes, [setId]: note };
     setSetNotes(next);
-    cacheSet(cacheKeys.sessionSetNotes(sessionId), next).catch((e: unknown) =>
+    cacheSet(cacheKeys.sessionSetNotes(requestedSessionId), next, isCurrent).catch((e: unknown) =>
       reportError(e, "cache set notes"),
     );
     return true;
@@ -3683,7 +3773,9 @@ export function Session() {
               position={position.text}
               text={lineForSet(set)}
               meta={meta || undefined}
-              note={setNotes[set.id] || undefined}
+              note={setNotes[set.id]
+                ? `${setNotes[set.id]}${pendingNotes[set.id] !== undefined ? " · Pending sync" : ""}`
+                : undefined}
               receipt={receiptFor(set.id, false, true)}
               pairNote={pairNoteFor(set.id)}
               // a tick has no numbers to correct
@@ -4600,6 +4692,19 @@ export function Session() {
 
   return (
     <div className="session-shell">
+      {notesReadUnknown && (
+        <div className="microcopy session-error" role="status">
+          <span>Set notes could not be refreshed or their pending status checked. Saved text is shown.</span>
+          <button
+            type="button"
+            className="btn btn-outline-ink"
+            disabled={!sessionId || !knownOwner()}
+            onClick={() => sessionId && void refreshSetNotes(sessionId, setsRef.current.map((set) => set.id), knownOwner())}
+          >
+            Retry notes
+          </button>
+        </div>
+      )}
       <SessionHeaderPortal>
         <SessionHeaderControls
           done={headerDone}

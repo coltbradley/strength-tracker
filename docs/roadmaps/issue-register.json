@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 187,
+    "completed_code": 191,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 17,
+    "open": 13,
     "deferred": 19
   },
   "status_contract": {
@@ -1194,18 +1194,19 @@
       "source_ids": [
         "FOLLOWUP-NOTE-MOUNT"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "Session.tsx:533/1058 notesTouchedRef nevercleared"
       ],
       "test_evidence": [
-        "Existing UI21 test covers pre-mount cachednote, not acknowledgedsame-mountedit"
+        "Existing UI21 test covers pre-mount cachednote, not acknowledgedsame-mountedit",
+        "Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log."
       ],
       "files": [
         "pwa/src/screens/Session.tsx",
         "pwa/src/screens/Session.focus.test.tsx"
       ],
-      "next_action": "Clear local precedence only after matching acknowledged note and version readback",
+      "next_action": "Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.",
       "acceptance": [
         "Pending localnote preserved; confirmed localnote no longer hides newerotherphone note",
         "Concurrent same-setedit conflict does not silently overwrite newerread"
@@ -1214,9 +1215,9 @@
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
       "area": "session",
       "implementation_boundary": "Use existing queued note operations/receipt plus exact note text/version, not a permanent touched-ID set; add two-device ordered re-read fixture.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on a59cdf3, commit subject: Refresh set notes with durable owner-scoped provenance",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -1224,6 +1225,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-notes-mount",
@@ -1236,7 +1242,8 @@
           "captured_date": "2026-10-03",
           "title": "Local note wins forever after edit during same mount"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance"
     },
     {
       "canonical_id": "SS-SESSION-PAGINATION",
@@ -4946,15 +4953,16 @@
       "source_ids": [
         "A-113"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/screens/History.tsx:522 getSetNotesForExercise then :527 setNotes only returned server/exercise cache; pwa/src/lib/data.ts:1892 note helper uses server read/cache without outbox note merge"
       ],
       "test_evidence": [
-        "Current Record tests pass but no end-session/offline-note history roundtrip"
+        "Current Record tests pass but no end-session/offline-note history roundtrip",
+        "Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Merge only this owner unsent note writes over correct server/cache baseline; test close and reopen offline.",
+      "next_action": "Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.",
       "files": [
         "pwa/src/screens/History.tsx",
         "pwa/src/lib/data.ts",
@@ -4966,9 +4974,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Merge owner-filtered pending set_notes over fresh/cached server baseline for Record reads. Once acknowledged, fresh server wins unless a newer local operation exists. Test offline Finish->Record->reopen and account switch.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on a59cdf3, commit subject: Refresh set notes with durable owner-scoped provenance",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4976,6 +4984,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-notes",
@@ -4988,7 +5001,8 @@
           "captured_date": "2026-09-19",
           "title": "Offline per-set notes disappear from History after session close"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance"
     },
     {
       "canonical_id": "RECORD-CACHE-SCOPE",
@@ -4996,15 +5010,16 @@
       "source_ids": [
         "A-115"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/data.ts:1843 getSessionMeta uses exercise-level cache key independent of ids; :1892 setNotes(exerciseId) likewise independent of ids"
       ],
       "test_evidence": [
-        "No scoped-read interleaving/offline regression was run; existing cache suite does not establish scope completeness"
+        "No scoped-read interleaving/offline regression was run; existing cache suite does not establish scope completeness",
+        "Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Include represented IDs/scope in cache contract or merge broader cache entries with explicit completeness.",
+      "next_action": "Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.",
       "files": [
         "pwa/src/lib/data.ts",
         "pwa/src/lib/db.ts",
@@ -5015,9 +5030,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Include stable requested session/set ID scope in note/metadata cache keys, or maintain a complete keyed collection with coverage metadata. A narrow read cannot overwrite broader coverage. Add narrow-online then broad-offline regression.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on a59cdf3, commit subject: Refresh set notes with durable owner-scoped provenance",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5025,6 +5040,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#record-cache-scope",
@@ -5037,7 +5057,8 @@
           "captured_date": "2026-09-19",
           "title": "History cache keys omit the session-id scope they represent"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance"
     },
     {
       "canonical_id": "PLATFORM-SIGNOUT-ERROR",
@@ -5880,16 +5901,17 @@
       "source_ids": [
         "A-68"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/screens/Session.tsx:1043 getSetNotesByIds fresh fetch; :1066 catch(()=>undefined) suppresses rejection",
         "pwa/src/lib/data.ts:1878 throws query errors; inner cache/queue read errors now report, original outer fetch still does not"
       ],
       "test_evidence": [
-        "Session focus tests root-run; no fresh note fetch failure telemetry regression in this lane"
+        "Session focus tests root-run; no fresh note fetch failure telemetry regression in this lane",
+        "Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Report original fresh-fetch rejection and retain stale/unknown note state without overwriting local pending text.",
+      "next_action": "Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.",
       "files": [
         "pwa/src/screens/Session.tsx",
         "pwa/src/lib/data.ts",
@@ -5900,9 +5922,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Report original fresh-fetch rejection and retain stale/unknown note state without overwriting local pending text.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on a59cdf3, commit subject: Refresh set notes with durable owner-scoped provenance",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5910,6 +5932,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-cross-device-note-telemetry",
@@ -5922,7 +5949,8 @@
           "captured_date": "2026-09-19",
           "title": "A failed cross-device set-note read disappears without telemetry"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance"
     },
     {
       "canonical_id": "UI-PRIMARY-FIELD-LABELS",
@@ -16208,7 +16236,7 @@
       "area": "backend",
       "implementation_boundary": "Coordinate PWA data owner, use stable timestamp+ID pagination with bounded explicit completeness and synthetic tied/capped fixtures.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on a0d3360, commit subject: Page last-time sets without skipping timestamp ties",
+      "verified_revision": "a59cdf3",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -16225,7 +16253,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-116",
-      "implementation_commit_subject": "Page last-time sets without skipping timestamp ties"
+      "implementation_commit_subject": "Page last-time sets without skipping timestamp ties",
+      "implementation_commit": "a59cdf3"
     },
     {
       "canonical_id": "BE-117",

@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-187 consequences are completed in code, 17 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+191 consequences are completed in code, 13 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -36,7 +36,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | SS-BODYWEIGHT | Finish bodyweight preserves typed provenance | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-bodyweight) |
 | [x] | SS-FINISH-IDEMPOTENCY | Finish retry allocates new skip UUIDs | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-finish-idempotency) |
 | [x] | SS-WAKELOCK-RACE | Wake lock pending requests can overwrite sentinels | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-wakelock-race) |
-| [ ] | SS-NOTES-MOUNT | Local note wins forever after edit during same mount | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-notes-mount) |
+| [x] | SS-NOTES-MOUNT | Local note wins forever after edit during same mount | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-notes-mount) |
 | [x] | SS-SESSION-PAGINATION | Session set read has implicit PostgREST row cap | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-session-pagination) |
 | [ ] | SS-TEST-ISOLATION | End offline-once test fails only in combined run | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-test-isolation) |
 | [x] | SS-NODE-PIN | Documented Node22 test runtime is not pinned | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-node-pin) |
@@ -97,8 +97,8 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | UI-SUBPATH-ICONS | Build output honors configured base for icon links | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-subpath-icons) |
 | [x] | PLATFORM-SETTINGS-PERSIST-RESULT | Settings success result does not mean durable storage | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-settings-persist-result) |
 | [x] | RECORD-UNSENT-SETS | Record includes unsynced sets with phone provenance | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-sets) |
-| [ ] | RECORD-UNSENT-NOTES | Queued set notes still not merged into Record note reads | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-notes) |
-| [ ] | RECORD-CACHE-SCOPE | History cache keys omit represented session/set IDs | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-cache-scope) |
+| [x] | RECORD-UNSENT-NOTES | Queued set notes still not merged into Record note reads | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-notes) |
+| [x] | RECORD-CACHE-SCOPE | History cache keys omit represented session/set IDs | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-cache-scope) |
 | [x] | PLATFORM-SIGNOUT-ERROR | Resolved sign-out errors still look successful | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-signout-error) |
 | [x] | HEALTH-REDESIGN-SUPERSEDES-READINESS | Old daily-readiness bugs no longer describe current capture UI | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-redesign-supersedes-readiness) |
 | [x] | HEALTH-CHECKIN-SUBMIT | Ordinary duplicate check-in submit is guarded during save | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-submit) |
@@ -113,7 +113,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PLATFORM-SESSION-CACHE-RETENTION | Manual and automatic close still leave some session-scoped cache records | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-session-cache-retention) |
 | [x] | UI-NOTIFICATION-PERMISSION | Settings can retain old permission value after outside browser change | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-notification-permission) |
 | [x] | UI-UNIVERSAL-INJURY-CHIP | Session note suggestions still include literal Left shoulder | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-universal-injury-chip) |
-| [ ] | PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY | Failed cross-device set-note fetch is still swallowed | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cross-device-note-telemetry) |
+| [x] | PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY | Failed cross-device set-note fetch is still swallowed | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cross-device-note-telemetry) |
 | [x] | UI-PRIMARY-FIELD-LABELS | Originally cited report, End, Plan and Coach fields now have accessible names | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-primary-field-labels) |
 | [x] | UI-NUMBERPAD-DISABLED-DECIMAL | Unavailable decimal key remains only cosmetically disabled | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-numberpad-disabled-decimal) |
 | [x] | UI-CHART-NONVISUAL-DATA | Historical chart points still have no accessible data equivalent | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-chart-nonvisual-data) |

@@ -8,6 +8,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -21,10 +22,13 @@ vi.mock("../hooks/useLocalToday", () => ({
 }));
 vi.mock("../hooks/useUnit", () => ({ useUnit: () => "kg" }));
 vi.mock("../lib/errors", () => ({ reportError: vi.fn(), toast: vi.fn() }));
-const liveUser = vi.hoisted(() => ({ id: null as string | null }));
+const liveUser = vi.hoisted(() => ({ id: null as string | null, listeners: new Set<(id: string | null) => void>() }));
 vi.mock("../lib/currentUser", () => ({
   getCurrentUserId: () => liveUser.id,
-  onUserChange: () => () => undefined,
+  onUserChange: (fn: (id: string | null) => void) => {
+    liveUser.listeners.add(fn);
+    return () => liveUser.listeners.delete(fn);
+  },
 }));
 vi.mock("../lib/sync", () => ({
   outbox: {
@@ -108,6 +112,7 @@ vi.mock("../lib/sessionHistory", async () => {
 });
 
 import { History } from "./History";
+import * as data from "../lib/data";
 import { resetDbForTests } from "../lib/db";
 import { getSessionLog } from "../lib/sessionHistory";
 
@@ -160,6 +165,7 @@ beforeEach(() => {
   resetDbForTests();
   vi.clearAllMocks();
   liveUser.id = "11111111-1111-4111-8111-111111111111";
+  liveUser.listeners.clear();
   vi.mocked(outboxMock.inspect).mockResolvedValue([]);
   setGoal.mockReset();
   removeGoal.mockReset();
@@ -192,6 +198,46 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Record list", () => {
+  it("clears another account's note preview synchronously and fences its late read", async () => {
+    vi.mocked(data.getRecentSets).mockResolvedValue({
+      data: [{ id: "set-1", session_id: "session-1", exercise_id: "sq", prescription_id: null, set_index: 0, set_type: "working", load_kg: 60, reps: 5, performed_at: "2026-09-30T12:00:00.000Z", rest_seconds_actual: null, load_entry: "total", rpe: null }],
+      fromCache: false, stale: null,
+    });
+    vi.mocked(data.getSetNotesForExercise).mockResolvedValue({
+      data: { "set-1": "Private note from A" }, fromCache: false, stale: null,
+    });
+    render_();
+    fireEvent.click((await screen.findByRole("region", { name: "Recent" })).querySelectorAll<HTMLButtonElement>(".rec-open")[1]!);
+    await screen.findByText("Private note from A");
+
+    let resolveB!: (value: { data: Record<string, string>; fromCache: false; stale: null }) => void;
+    vi.mocked(data.getSetNotesForExercise).mockImplementationOnce(() => new Promise((resolve) => { resolveB = resolve; }));
+    liveUser.id = "22222222-2222-4222-8222-222222222222";
+    await act(async () => { for (const listener of liveUser.listeners) listener(liveUser.id); });
+    expect(screen.queryByText("Private note from A")).toBeNull();
+    await waitFor(() => expect(resolveB).toBeTypeOf("function"));
+    liveUser.id = "11111111-1111-4111-8111-111111111111";
+    await act(async () => {
+      for (const listener of liveUser.listeners) listener(liveUser.id);
+      resolveB({ data: { "set-1": "Late note from B" }, fromCache: false, stale: null });
+    });
+    await waitFor(() => expect(screen.queryByText("Late note from B")).toBeNull());
+  });
+
+  it("lets the lifter retry an unknown set-note read", async () => {
+    vi.mocked(data.getRecentSets).mockResolvedValue({
+      data: [{ id: "set-retry", session_id: "session-retry", exercise_id: "sq", prescription_id: null, set_index: 0, set_type: "working", load_kg: 60, reps: 5, performed_at: "2026-09-30T12:00:00.000Z", rest_seconds_actual: null, load_entry: "total", rpe: null }],
+      fromCache: false, stale: null,
+    });
+    vi.mocked(data.getSetNotesForExercise)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ data: { "set-retry": "Recovered note" }, fromCache: false, stale: null });
+    render_();
+    fireEvent.click((await screen.findByRole("region", { name: "Recent" })).querySelectorAll<HTMLButtonElement>(".rec-open")[1]!);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry notes" }));
+    await screen.findByText("Recovered note");
+  });
+
   it("lists RECENT most recent day first, sessions in the window break the tie", async () => {
     render_();
     const recent = await screen.findByRole("region", { name: "Recent" });
@@ -492,6 +538,39 @@ describe("Record list", () => {
     expect(recent.textContent).toMatch(/on phone, not sent yet/);
     // the unsent set made Deadlift the most recent day
     expect(names(recent)[0]).toBe("Deadlift");
+  });
+
+  it("RECORD-UNSENT-NOTES: overlays only this owner's pending note and labels its provenance", async () => {
+    const data = await import("../lib/data");
+    const set = {
+      id: "record-note-set", session_id: "record-note-session", exercise_id: "sq",
+      prescription_id: null, set_index: 0, set_type: "working", load_kg: 100,
+      reps: 5, performed_at: "2026-10-01T10:00:00.000Z", rest_seconds_actual: null,
+      load_entry: "total", rpe: null,
+    };
+    vi.mocked(data.getRecentSets).mockResolvedValue({ data: [set] as never, fromCache: false, stale: null });
+    vi.mocked(data.getSetNotesForExercise).mockResolvedValue({
+      data: { [set.id]: "Older acknowledged note" }, fromCache: false, stale: null,
+    });
+    vi.mocked(outboxMock.inspect).mockResolvedValue([
+      {
+        user_id: liveUser.id,
+        state: "waiting",
+        table: "set_notes",
+        op: { kind: "insert", table: "set_notes", payload: { set_id: set.id, note: "Saved offline" } },
+      },
+      {
+        user_id: "22222222-2222-4222-8222-222222222222",
+        state: "held",
+        table: "set_notes",
+        op: null,
+      },
+    ] as never);
+    render_();
+    const recent = await screen.findByRole("region", { name: "Recent" });
+    fireEvent.click(within(recent).getAllByRole("button", { name: /Back Squat/ })[0]!);
+    expect(await screen.findByText(/Saved offline · Pending on this phone/)).toBeTruthy();
+    expect(screen.queryByText(/Older acknowledged note/)).toBeNull();
   });
 
   it("R4/R9: 'Nothing matches' only for a real search; words match in any order", async () => {

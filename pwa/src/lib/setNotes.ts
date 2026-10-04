@@ -7,19 +7,22 @@
 
 import type { OutboxEntry } from "./outbox";
 
-/** Set ids with a set_notes write still in the queue, dead ones included: the
- *  lifter typed it and the server has not heard it. */
-export function pendingNoteSetIds(
+/** Current owner's set_notes writes still in the queue, dead ones included. */
+export function pendingSetNotes(
   entries: readonly OutboxEntry[],
-): Set<string> {
-  const ids = new Set<string>();
+  ownerId: string,
+): Record<string, string> {
+  const notes: Record<string, string> = {};
   for (const e of entries) {
     if (e.op === null) continue;
-    if (e.op.kind === "insert" && e.op.table === "set_notes") {
-      ids.add(e.op.payload.set_id);
+    if (
+      e.user_id === ownerId &&
+      e.op.kind === "insert" && e.op.table === "set_notes"
+    ) {
+      notes[e.op.payload.set_id] = e.op.payload.note;
     }
   }
-  return ids;
+  return notes;
 }
 
 /**
@@ -29,12 +32,10 @@ export function pendingNoteSetIds(
  */
 export function mergeSetNotes(
   fresh: Record<string, string>,
-  prev: Record<string, string>,
-  owed: ReadonlySet<string>,
+  pending: Record<string, string>,
+  editedAfterRead: Record<string, string>,
 ): Record<string, string> {
   const next: Record<string, string> = { ...fresh };
-  for (const [id, note] of Object.entries(prev)) {
-    if (owed.has(id) || !(id in fresh)) next[id] = note;
-  }
+  Object.assign(next, pending, editedAfterRead);
   return next;
 }

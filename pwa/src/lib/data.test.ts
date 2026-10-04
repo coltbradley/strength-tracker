@@ -7,6 +7,7 @@ import {
   REPORT_WINDOW_MS,
   applyObservationDelete,
   makeFetchWithCache,
+  historyReadCacheKey,
   staleReason,
   worstStale,
   currentTrainingMax,
@@ -31,6 +32,17 @@ const row = (over: Partial<ActualsRow>): ActualsRow => ({
   performed_at: "2026-08-24T10:00:00.000Z",
   session_id: "s1",
   ...over,
+});
+
+describe("History metadata cache scope", () => {
+  it("keeps narrow and broad reads in separate stable cache slots", () => {
+    const narrow = historyReadCacheKey("setNotes", "owner-a", "squat", ["b"]);
+    const broad = historyReadCacheKey("setNotes", "owner-a", "squat", ["a", "b"]);
+    expect(narrow).not.toBe(broad);
+    expect(historyReadCacheKey("setNotes", "owner-a", "squat", ["b", "a", "b"])).toBe(broad);
+    expect(historyReadCacheKey("setNotes", "owner-b", "squat", ["a", "b"])).not.toBe(broad);
+    expect(historyReadCacheKey("sessionMeta", "owner-a", "squat", ["a", "b"])).not.toBe(broad);
+  });
 });
 
 /** desc-ordered rows, newest first, one second apart */

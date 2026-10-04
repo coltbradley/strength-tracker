@@ -1918,19 +1918,69 @@ export interface SessionMetaRow {
   bodyweight_kg?: number | null;
 }
 
+/** Scope overlapping History reads independently while retaining each cache
+ * family prefix for invalidation. */
+export function historyReadCacheKey(
+  prefix: "sessionMeta" | "setNotes",
+  ownerId: string,
+  exerciseId: string,
+  ids: readonly string[],
+): string {
+  return `${prefix}:${ownerId}:${exerciseId}:${[...new Set(ids)].sort().join(",")}`;
+}
+
+function historyReadOwner(): string | null {
+  return getCurrentUserId() ?? readPersistedUserId();
+}
+
+/** Recheck ownership before serving cache and inside delayed cache writes. */
+async function readOwnerHistory<T>(key: string, ownerId: string, read: () => Promise<T>): Promise<CacheRead<T>> {
+  const fence = captureSessionCleanupFence(ownerId);
+  const assertOwner = () => {
+    if (!fence.isCurrent()) throw new Error("The account changed while reading history notes");
+  };
+  try {
+    assertOwner();
+    const scopedRead = makeFetchWithCache({
+      cacheGet: async <R>(cacheKey: string) => {
+        assertOwner();
+        const cached = await cacheGet<R>(cacheKey);
+        assertOwner();
+        return cached;
+      },
+      cacheSet: (cacheKey, value, shouldWrite) =>
+        cacheSet(cacheKey, value, () => fence.isCurrent() && shouldWrite?.() !== false),
+      epoch: cacheEpochFor,
+      sessionLive: hasLiveSessionForReads,
+      report: reportError,
+    });
+    const result = await scopedRead(key, async () => {
+      const result = await read();
+      assertOwner();
+      return result;
+    });
+    assertOwner();
+    return result;
+  } finally { fence.release(); }
+}
+
 /** Notes/sRPE/bodyweight for the sessions behind one exercise's history,
  *  cached under `sessionMeta:<exerciseId>` so they read back offline too. */
 export async function getSessionMeta(
   exerciseId: string,
   ids: string[],
 ): Promise<CacheRead<Record<string, SessionMetaRow>>> {
-  return fetchWithCache(cacheKeys.sessionMeta(exerciseId), async () => {
+  const ownerId = historyReadOwner();
+  if (!ownerId) throw new Error("cannot read history metadata without a known owner");
+  return readOwnerHistory(historyReadCacheKey("sessionMeta", ownerId, exerciseId, ids), ownerId, async () => {
     if (ids.length === 0) return {};
     const { data, error } = await supabase
       .from("sessions")
       .select("id,session_rpe,notes,bodyweight_kg")
       .in("id", ids);
     throwIf(error);
+    if (data === null || (data.length === 0 && !hasLiveSessionForReads()))
+      throw new QueryError("Session notes could not be authenticated", null);
     return Object.fromEntries(
       ((data ?? []) as SessionMetaRow[]).map((r) => [
         r.id,
@@ -1956,6 +2006,8 @@ export async function getSetNotesByIds(
     .select("set_id,note")
     .in("set_id", ids);
   throwIf(error);
+  if (data === null || (data.length === 0 && !hasLiveSessionForReads()))
+    throw new QueryError("Set notes could not be authenticated", null);
   return Object.fromEntries(
     ((data ?? []) as { set_id: string; note: string }[]).map((r) => [
       r.set_id,
@@ -1964,12 +2016,14 @@ export async function getSetNotesByIds(
   );
 }
 
-/** History variant, cached under `setNotes:<exerciseId>` for offline. */
+/** History variant, cached by exercise and stable requested set-id scope. */
 export async function getSetNotesForExercise(
   exerciseId: string,
   ids: string[],
 ): Promise<CacheRead<Record<string, string>>> {
-  return fetchWithCache(cacheKeys.setNotes(exerciseId), () =>
+  const ownerId = historyReadOwner();
+  if (!ownerId) throw new Error("cannot read history notes without a known owner");
+  return readOwnerHistory(historyReadCacheKey("setNotes", ownerId, exerciseId, ids), ownerId, () =>
     getSetNotesByIds(ids),
   );
 }
