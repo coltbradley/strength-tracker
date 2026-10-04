@@ -4249,6 +4249,8 @@
   }
 
   .rest-dock-tag-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--focus-set-current);
     font-family: var(--font-mono);
     font-size: calc(var(--demo-text-scale, 1) * var(--fs-meta));
@@ -4257,6 +4259,7 @@
   }
 
   .rest-dock-tag .text-link {
+    flex: none;
     align-self: center;
   }
 

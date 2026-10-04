@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-129 consequences are completed in code, 75 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+130 consequences are completed in code, 74 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -23,7 +23,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | SS-WARMUP | Already warm returns to warmup after logging | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-warmup) |
 | [x] | SS-FINAL-REST | Final paired/circuit member counts round work as rest | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-final-rest) |
 | [x] | SS-SAVED-QUOTE | Done superset card shows next draft after saved correction | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-saved-quote) |
-| [ ] | SS-ACTIVE-NAME | Rest dock names A1 but not the next exercise | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-active-name) |
+| [x] | SS-ACTIVE-NAME | Rest dock names A1 but not the next exercise | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-active-name) |
 | [x] | SS-SHORT-LAYOUT | Rest region collapses under dock in landscape | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-short-layout) |
 | [ ] | SS-ICONS | Header settings/report icon style mismatch | decision | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-icons) |
 | [ ] | SS-CORRECTION-INCIDENT | Today reported lost corrections lack intended values | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-correction-incident) |

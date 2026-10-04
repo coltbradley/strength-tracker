@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 129,
-    "open": 75,
+    "completed_code": 130,
     "decision": 19,
     "needs_reproduction": 26,
+    "open": 74,
     "deferred": 19
   },
   "status_contract": {
@@ -256,20 +256,21 @@
         "de2bb575-acc1-41ea-b19e-5ec420d99c47",
         "8d6387c9-d6da-4149-a14d-d11ed99ac9df"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "Browser: SupersetArest ->LOADNEXT A1Pin25kg,LogA1; noFacePull name visible",
         "Session.tsx:3809 nextSetTag"
       ],
       "test_evidence": [
-        "Phone-sized local demo inspected"
+        "Phone-sized local demo inspected",
+        "Actual Node22 RED regressions witnessed missing member names; GREEN19 FocusD tests, root integrated34 FocusD/End tests. Earlier task-scoped PWA typecheck passed; current in-flight queue typecheck is being repaired separately. Browser402x812 verified NOW A1 Face Pull, NOW A2 Triceps Pushdown, then NEXT A1 Face Pull set2of3. An80-character unbroken disposable fixture wraps54px without overflow (tag scrollWidth==clientWidth378), End rest44px, geometry probe zero violations. Fixture restored exactly; two screenshots saved under docs/audits/artifacts."
       ],
       "files": [
         "pwa/src/screens/Session.tsx",
         "pwa/src/components/RestTimer.tsx",
         "pwa/src/screens/Session.focusD.test.tsx"
       ],
-      "next_action": "Put member name beside tag in visible dock",
+      "next_action": "Installed-phone superset switching, VoiceOver and native keyboard/safe-area acceptance remain pending. Demo Saved receipts are mocked, not service proof.",
       "acceptance": [
         "Rest and working dock say A1FacePull/A2TricepsPushdown; NOW is clear withoutcolor",
         "Long names wrap without obscuring actions"
@@ -279,8 +280,8 @@
       "area": "session",
       "implementation_boundary": "Build nextSetTag from nowEntry.name and existing round/member tag plus position; retain accessible editor exercise name. Do not add another editor or change member-by-member logging.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on fc01263, commit subject: Name the superset exercise beside its load controls",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -288,6 +289,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Working and rest dock labels derive the active member name and set position from the existing round projection. Completed and skipped entries do not advertise another set. Independent review approved the source and long-name wrapping."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-active-name",
@@ -316,7 +322,8 @@
           "captured_date": "2026-09-30 13:57:46.168312+00",
           "title": "Do workout sets not track against the rest of the sets?"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Name the superset exercise beside its load controls"
     },
     {
       "canonical_id": "SS-SHORT-LAYOUT",
@@ -4906,7 +4913,7 @@
       "area": "platform",
       "implementation_boundary": "Inspect resolved Supabase signOut result.error, as well as throws, before success/closing. Keep local owner/cache truthful and pending rows held. Do not invent a signed-out state when request failed. Cover Settings and consent paths.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 7c954ea, commit subject: Report failed sign-out without closing its screen",
+      "verified_revision": "305e141",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4933,7 +4940,8 @@
           "title": "Failed sign-out is presented as successful"
         }
       ],
-      "implementation_commit_subject": "Report failed sign-out without closing its screen"
+      "implementation_commit_subject": "Report failed sign-out without closing its screen",
+      "implementation_commit": "305e141"
     },
     {
       "canonical_id": "HEALTH-REDESIGN-SUPERSEDES-READINESS",

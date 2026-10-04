@@ -3948,13 +3948,30 @@ export function Session() {
   ) : null;
 
   const nextSetTag = (() => {
-    if (focusRoundHeading) return `NEXT SET · ${focusRoundHeading.subtitle.toUpperCase()}`;
     if (!nowEntry || !nowDraft) return "NEXT SET";
     // a finished or skipped exercise has no next set: the tag must not claim one
     if (entryDone(nowEntry)) return "RESTING";
     const position = nextPositionText(nowEntry, nowDraft);
+    if (focusSupersetPair) {
+      const member = supersetInfo.get(nowEntry.key)?.tag ?? "";
+      return `NEXT SET · ${member} · ${nowEntry.name}${position ? ` · ${position}` : ""}`;
+    }
     return position === null ? "NEXT SET" : `NEXT SET · ${position.toUpperCase()}`;
   })();
+  const workingDockTag = focusSupersetPair && nowEntry && nowDraft &&
+      !entryDone(nowEntry) && !workoutDone
+    ? (() => {
+        const member = supersetInfo.get(nowEntry.key)?.tag ?? "";
+        const position = nextPositionText(nowEntry, nowDraft);
+        return (
+          <div className="rest-dock-tag">
+            <span className="rest-dock-tag-label">
+              NOW · {member} · {nowEntry.name}{position ? ` · ${position}` : ""}
+            </span>
+          </div>
+        );
+      })()
+    : null;
   const focusDockTag =
     rest && !workoutDone ? (
       <RestDockTag
@@ -3970,7 +3987,7 @@ export function Session() {
           disarmRestAlert();
         }}
       />
-    ) : null;
+    ) : workingDockTag;
 
   // ---- the middle band -----------------------------------------------------
 

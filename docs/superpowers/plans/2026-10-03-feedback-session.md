@@ -186,7 +186,7 @@ Implementation receipt: Actual Node22 RED showed DONE25kg after correction27.5kg
 
 ### SS-ACTIVE-NAME: Rest dock names A1 but not the next exercise
 
-Status: `open`. Sources: `59bd6fd3-0436-4eca-b90e-47b96def21f6, de2bb575-acc1-41ea-b19e-5ec420d99c47, 8d6387c9-d6da-4149-a14d-d11ed99ac9df`.
+Status: `completed_code`. Sources: `59bd6fd3-0436-4eca-b90e-47b96def21f6, de2bb575-acc1-41ea-b19e-5ec420d99c47, 8d6387c9-d6da-4149-a14d-d11ed99ac9df`.
 
 Files:
 
@@ -203,12 +203,14 @@ Acceptance assertions:
 
 Implementation boundary: Build nextSetTag from nowEntry.name and existing round/member tag plus position; retain accessible editor exercise name. Do not add another editor or change member-by-member logging.
 
-- [ ] Add regression `SS-ACTIVE-NAME: Rest dock names A1 but not the next exercise` to `pwa/src/screens/Session.focusD.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focusD.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focusD.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `SS-ACTIVE-NAME: Rest dock names A1 but not the next exercise` to `pwa/src/screens/Session.focusD.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/Session.focusD.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/Session.focusD.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED regressions witnessed missing member names; GREEN19 FocusD tests, root integrated34 FocusD/End tests. Earlier task-scoped PWA typecheck passed; current in-flight queue typecheck is being repaired separately. Browser402x812 verified NOW A1 Face Pull, NOW A2 Triceps Pushdown, then NEXT A1 Face Pull set2of3. An80-character unbroken disposable fixture wraps54px without overflow (tag scrollWidth==clientWidth378), End rest44px, geometry probe zero violations. Fixture restored exactly; two screenshots saved under docs/audits/artifacts. Pending: Installed-phone superset switching, VoiceOver and native keyboard/safe-area acceptance remain pending. Demo Saved receipts are mocked, not service proof.
 
 <a id="ss-short-layout"></a>
 

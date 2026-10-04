@@ -211,3 +211,11 @@ Pending: Real SDK sign-out failure/success and installed-phone account/cache/hel
 Reviewed partial implementation: transactional revision/existence guards prevent stale ACK/failure writes; Web Locks and expiring IndexedDB leases serialize same-origin flushes; cache clearing preserves a live lease. Notes carry immutable enqueue stamps and an additive SQL trigger refuses older/equal timestamps. Node22 outbox/db101tests, PWA typecheck, actual migration-chain replay and568selects pass. Lease-expiry late-note regression and SQL older/equal/finite/future checks pass. Session patches still need field-level server ordering before this canonical consequence can close.
 
 No migration was deployed. Native Web Locks and deployed PostgreSQL/PostgREST acceptance remain pending.
+
+## SS-ACTIVE-NAME
+
+Working and rest dock labels derive the active member name and set position from the existing round projection. Completed and skipped entries do not advertise another set. Independent review approved the source and long-name wrapping.
+
+Actual Node22 RED regressions witnessed missing member names; GREEN19 FocusD tests, root integrated34 FocusD/End tests. Earlier task-scoped PWA typecheck passed; current in-flight queue typecheck is being repaired separately. Browser402x812 verified NOW A1 Face Pull, NOW A2 Triceps Pushdown, then NEXT A1 Face Pull set2of3. An80-character unbroken disposable fixture wraps54px without overflow (tag scrollWidth==clientWidth378), End rest44px, geometry probe zero violations. Fixture restored exactly; two screenshots saved under docs/audits/artifacts.
+
+Pending: Installed-phone superset switching, VoiceOver and native keyboard/safe-area acceptance remain pending. Demo Saved receipts are mocked, not service proof.
