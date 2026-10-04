@@ -35,7 +35,7 @@ supabase db query < supabase/seed/exercises.curated.sql
 If `supabase db query` isn't in your CLI version, paste the files into the
 dashboard SQL editor. Each is a single idempotent statement.
 
-5. Set your home timezone for calendar bucketing (dates and ISO weeks;
+5. Set the deployment's default timezone for calendar bucketing (dates and ISO weeks;
    without this, evening workouts land on the next UTC day). Dashboard SQL
    editor:
 
@@ -46,26 +46,29 @@ update app_config set value = 'America/Los_Angeles' where key = 'tz';
 (`alter database ... set` is superuser-only on managed Postgres — that path
 doesn't work; the config table is the supported one.)
 
-This one row is the only definition of "today" the server side has: the
-derived-metric views read it through `app_tz()`, and the MCP server reads the
-same row when it stamps `training_maxes.effective_date` (see
-docs/decisions.md). Set it before recording any training max, or an evening TM
-lands on tomorrow and stays invisible. The MCP server caches the value for the
-life of an edge isolate, so after changing it, redeploy the function (or just
-wait: idle isolates recycle within minutes).
+This row is the fallback. Each person's `user_config.tz` overrides it;
+`app_tz(user_id)` falls back to this default and then UTC. SQL views use the
+owner of each row, and MCP `lib/dates.ts` resolves the caller's timezone when
+it supplies dates such as `training_maxes.effective_date`.
+Set the user's timezone before recording a training max. The current MCP
+implementation caches timezone values by owner for the life of an isolate;
+a changed timezone takes effect on cold start or function redeployment.
+The cache-lifetime consequence remains tracked as `BE-037` in the issue register.
 
 ## 2. Your user
 
-1. Authentication → Users → Add user (your email, or invite + magic link).
-2. Copy the user's UUID. This is `OWNER_USER_ID`.
+1. Create an account using the app's email-code sign-in, or pre-create it in
+   Authentication → Users → Add user with your email.
+2. Copy the user's UUID for per-user MCP tokens and timezone configuration.
+   The MCP server does not accept the legacy `OWNER_USER_ID` environment setting.
 3. Authentication → URL Configuration: set the Site URL to your deployed PWA
    origin and add it (plus `http://localhost:5173` for dev) to the redirect
    allowlist. Magic links silently fall back to the Site URL for origins not
    on this list.
 4. Authentication → Email Templates → Magic Link: make sure the template
-   includes the `{{ .Token }}` 6-digit code as well as the link. The
-   installed iOS app signs in with the code (the link opens in Safari, whose
-   storage the installed app can't see).
+   includes the `{{ .Token }}` 6-digit code, matching the checked-in email
+   template. The installed iOS app signs in with the code. A legacy template
+   may also include a link, which opens in Safari with separate storage.
 
 ## 3. MCP server
 
@@ -347,7 +350,9 @@ threads through the router and the service worker scope, and the
 migrations-before-publish ordering lives in that workflow. Moving hosts means
 redoing both, not changing a deploy target.)
 
-Then open it on the phone, sign in with the magic link, and add to home screen.
+Then open it on the phone, enter your email, type the six-digit code from the
+newest sign-in email, and add to home screen. The UI offers email-code sign-in;
+it also accepts a pasted legacy sign-in URL to recover an older email.
 
 ## Adding another user
 

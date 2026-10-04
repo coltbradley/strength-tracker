@@ -283,3 +283,27 @@ Fence callbacks to their exact active turn and generation; Stop and unexpected s
 Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed.
 
 Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
+
+## DOCS-CURRENT-CONTRACT-DRIFT
+
+Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence.
+
+Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly.
+
+Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
+
+## BE-110
+
+Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence.
+
+Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly.
+
+Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
+
+## BE-059
+
+Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence.
+
+Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly.
+
+Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.

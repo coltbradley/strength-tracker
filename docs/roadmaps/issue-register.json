@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 138,
+    "completed_code": 141,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 66,
+    "open": 63,
     "deferred": 19
   },
   "status_contract": {
@@ -5452,16 +5452,17 @@
       "source_ids": [
         "A-36"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "README.md:4 says Multi-user and :43 OAuth shipped; docs/architecture.md:3 still Single-user, :30 still email magic link though current Login is code flow; :128 tool count now updated to42",
         "docs/plan.md is historical log and should not be treated as active incomplete-feature list"
       ],
       "test_evidence": [
-        "Source/docs comparison only; no full current documentation audit"
+        "Source/docs comparison only; no full current documentation audit",
+        "Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Mark specifically corrected README/OAuth/tool inventory partial completion; correct remaining current-doc contradictions rather than declaring all docs fixed.",
+      "next_action": "Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.",
       "files": [
         "README.md",
         "docs/architecture.md",
@@ -5474,8 +5475,8 @@
       "area": "platform",
       "implementation_boundary": "Mark specifically corrected README/OAuth/tool inventory partial completion; correct remaining current-doc contradictions rather than declaring all docs fixed.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on b7ae4e5, commit subject: Align operator docs with the current app contract",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5483,6 +5484,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#docs-current-contract-drift",
@@ -5495,7 +5501,8 @@
           "captured_date": "2026-09-19",
           "title": "Documentation is materially inconsistent with the implementation"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Align operator docs with the current app contract"
     },
     {
       "canonical_id": "PLATFORM-CONSENT-DISCLOSURE",
@@ -11437,7 +11444,7 @@
       "area": "backend",
       "implementation_boundary": "Persist stopped/interrupted recovery state with original turnId and a Fetch completed answer action. User stop cancels presentation, not server receipt. Recovery cannot issue a new paid turn; coordinate request ownership and EOF task.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on d0bd225, commit subject: Keep interrupted coach turns recoverable",
+      "verified_revision": "b7ae4e5",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -11454,7 +11461,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-046",
-      "implementation_commit_subject": "Keep interrupted coach turns recoverable"
+      "implementation_commit_subject": "Keep interrupted coach turns recoverable",
+      "implementation_commit": "b7ae4e5"
     },
     {
       "canonical_id": "BE-047",
@@ -11504,7 +11512,7 @@
       "area": "backend",
       "implementation_boundary": "Track terminal SSE done/error receipt separately from socket EOF. EOF without terminal event transitions same turn to interrupted/recoverable, releases busy once and offers recovery. Preserve partial text and do not falsely mark server done.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on d0bd225, commit subject: Keep interrupted coach turns recoverable",
+      "verified_revision": "b7ae4e5",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -11521,7 +11529,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-047",
-      "implementation_commit_subject": "Keep interrupted coach turns recoverable"
+      "implementation_commit_subject": "Keep interrupted coach turns recoverable",
+      "implementation_commit": "b7ae4e5"
     },
     {
       "canonical_id": "BE-048",
@@ -11958,7 +11967,7 @@
       "area": "backend",
       "implementation_boundary": "Add one concise live region for thinking/tool wait/completion/error transitions. Do not announce every token; keep readable transcript semantics and focus. Add DOM accessibility tests plus real VoiceOver acceptance.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on d0bd225, commit subject: Keep interrupted coach turns recoverable",
+      "verified_revision": "b7ae4e5",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -11975,7 +11984,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-054",
-      "implementation_commit_subject": "Keep interrupted coach turns recoverable"
+      "implementation_commit_subject": "Keep interrupted coach turns recoverable",
+      "implementation_commit": "b7ae4e5"
     },
     {
       "canonical_id": "BE-055",
@@ -12225,16 +12235,17 @@
       "source_ids": [
         "EDGE-15"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/coach/index.ts:33 header says minus five tools; configs at 1181 disable six.",
         "AGENTS.md:852 accurately lists six now."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
+        "Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Correct remaining header and derive/pin inventory count in test if useful.",
+      "next_action": "Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.",
       "files": [
         "AGENTS.md",
         "supabase/functions/coach/index.ts"
@@ -12257,8 +12268,8 @@
       "area": "backend",
       "implementation_boundary": "Correct remaining header and derive/pin inventory count in test if useful.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on b7ae4e5, commit subject: Align operator docs with the current app contract",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12266,9 +12277,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-059"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-059",
+      "implementation_commit_subject": "Align operator docs with the current app contract"
     },
     {
       "canonical_id": "BE-060",
@@ -15405,17 +15422,18 @@
         "A-56",
         "A-57"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "docs/deploy.md:572 settings list omits VITE runtime variables; at 597 falsely infers no destructive statements from append-only migration files.",
         "docs/setup.md:350 says magic link despite deployed email-code UI.",
         "docs/security.md:18 claims no project refs/IDs/emails."
       ],
       "test_evidence": [
-        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03)."
+        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03).",
+        "Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Update active operator docs to validated variables, code-only sign-in, actual migration review and public identifier policy.",
+      "next_action": "Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.",
       "files": [
         "docs/deploy.md",
         "docs/security.md",
@@ -15463,8 +15481,8 @@
       "area": "backend",
       "implementation_boundary": "Update active operator docs to validated variables, code-only sign-in, actual migration review and public identifier policy.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on b7ae4e5, commit subject: Align operator docs with the current app contract",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -15472,9 +15490,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-110"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-110",
+      "implementation_commit_subject": "Align operator docs with the current app contract"
     },
     {
       "canonical_id": "BE-111",
@@ -16306,7 +16330,7 @@
       "area": "backend",
       "implementation_boundary": "Replace patchLast with patchTurn(turnId, transform) and keep active request generation; callbacks from stale request cannot change busy, planWrite or PlanReady. Check abort before decoding each buffered block and cancel/release reader on abort. Reuse original turnId for recovery. Test stop/new-send with deferred mocked events and final buffered data.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on d0bd225, commit subject: Keep interrupted coach turns recoverable",
+      "verified_revision": "b7ae4e5",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -16333,7 +16357,8 @@
           "title": "A stopped coach stream can corrupt the next turn"
         }
       ],
-      "implementation_commit_subject": "Keep interrupted coach turns recoverable"
+      "implementation_commit_subject": "Keep interrupted coach turns recoverable",
+      "implementation_commit": "b7ae4e5"
     }
   ]
 }

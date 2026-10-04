@@ -942,7 +942,7 @@ Investigation boundary: Map each actual boundary to a dated check; do not global
 
 ### DOCS-CURRENT-CONTRACT-DRIFT: OAuth docs improved but authoritative architecture still claims single-user
 
-Status: `open`. Sources: `A-36`.
+Status: `completed_code`. Sources: `A-36`.
 
 Files:
 
@@ -960,12 +960,14 @@ Acceptance assertions:
 
 Implementation boundary: Mark specifically corrected README/OAuth/tool inventory partial completion; correct remaining current-doc contradictions rather than declaring all docs fixed.
 
-- [ ] Add regression `DOCS-CURRENT-CONTRACT-DRIFT: OAuth docs improved but authoritative architecture still claims single-user` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Inspect the current source contracts and identify the specific documentation contradictions. No implementation-mirroring test was added for copy changes.
+- [x] Record the source mismatch and current tool/workflow/auth inventory before editing.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Re-check corrected claims against source and run the applicable existing protocol, OAuth, environment and deployment checks cited below.
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly. Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
 
 <a id="platform-consent-disclosure"></a>
 

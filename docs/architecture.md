@@ -1,11 +1,11 @@
 # Architecture
 
-Single-user strength log with a Claude programming layer. The coach programs,
+Multi-user strength log with a Claude programming layer. The coach programs,
 Claude parses and analyzes, the app captures. Full technical direction is in
 [spec.md](spec.md); deviations are logged in [decisions.md](decisions.md).
-What to build next is
+Use
 [roadmaps/2026-09-19-consolidated-roadmap.md](roadmaps/2026-09-19-consolidated-roadmap.md)
-(Phase 0 merged; Phase 1 is next).
+for priorities and [release-ledger.md](roadmaps/release-ledger.md) for current release gates.
 
 ```
 Coach screenshot ──► Claude Desktop ──► mcp-remote (bearer) or OAuth sign-in
@@ -24,9 +24,9 @@ Phone (PWA, offline-first) ──► Supabase Postgres (Auth + RLS + views)
 | Piece           | Where                                                                            | Auth                                                |
 | --------------- | -------------------------------------------------------------------------------- | --------------------------------------------------- |
 | Postgres + Auth | Supabase project                                                                 | RLS, `user_id = auth.uid()`                         |
-| MCP server      | Supabase Edge Function `mcp-server`, streamable HTTP, deployed `--no-verify-jwt` | Per-user bearer token (`mcp_tokens`, SHA-256)       |
+| MCP server      | Supabase Edge Function `mcp-server`, streamable HTTP, deployed `--no-verify-jwt` | Per-user bearer token (`mcp_tokens`, SHA-256) or verified Supabase OAuth access token with `client_id` |
 | endurance-sync  | Supabase Edge Function, polls intervals.icu / Strava                              | Supabase session; per-user creds in `integration_credentials` |
-| PWA             | React + Vite, any static host                                                    | Supabase Auth (email magic link), session persisted |
+| PWA             | React + Vite, any static host                                                    | Supabase Auth (email code), session persisted |
 
 ## Data model in one paragraph
 
@@ -107,7 +107,9 @@ SQL views only, all `security_invoker`: `v_live_sets` (the one definition
 of "sets that count"), `v_current_tm`, `v_resolved_prescriptions`, `v_e1rm`
 (Epley, working sets, 1-8 reps), `v_session_best_e1rm`, `v_weekly_volume`,
 `v_adherence`, `v_rest`, `v_goal_progress`, `v_trend_digest`. Nothing
-derived is ever stored. `v_trend_digest` reads the views already built on
+derived is stored as a current metric. `coach_observations.evidence` is a
+historical snapshot of numbers seen when an observation was written, never a
+source for current metrics. `v_trend_digest` reads the views already built on
 `v_live_sets` (`v_weekly_volume`, `v_session_best_e1rm`) rather than `sets`
 directly, buckets its weekly figures by `app_tz(user_id)` of the row it is
 computing for, carries every rolling mean with its own count, and returns
@@ -260,6 +262,9 @@ Write:
   constraint, preference, context). The in-app coach mostly does not call
   this itself in practice — a Haiku pass after each turn extracts facts off
   the response path instead (see the coach section below)
+- `update_memory(id, fact, kind?)`: replaces one caller-owned standing fact
+  in place when reality changes. Use `get_memory` first to identify it;
+  training records remain append-only.
 - `forget(id)`: removes a standing fact that has stopped being true
 - `submit_feedback(kind, title, detail?, context?)`: files a gap in the
   tools or schema against the app itself — a screenshot shape that could not
@@ -290,8 +295,13 @@ per-exercise overrides are stored server-side (`exercise_prefs`); everything
 else there stays on the device.
 
 Offline is a hard requirement. Writes go to an IndexedDB outbox and flush on
-reconnect; client-generated UUIDs + `on conflict do nothing` make replay
-idempotent with zero merge logic.
+reconnect. Append-only records replay idempotently using client-generated
+UUIDs and `on conflict do nothing`. Mutable notes and account exercise
+preferences use enqueue-time stamps to reject older replays. Session patches
+use the owner-scoped `apply_session_patch` RPC and compare stamps per field,
+so an older rating cannot overwrite a newer one while unrelated Finish
+fields can still land. These client timestamps cannot resolve clock skew
+between offline devices; equal timestamps keep the first accepted value.
 
 ## Error tracking
 

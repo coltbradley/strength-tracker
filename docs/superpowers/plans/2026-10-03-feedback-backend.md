@@ -1158,7 +1158,7 @@ Investigation boundary: Reproduce worst supported history with mocked request an
 
 ### BE-059: Coach disabled-tool header still stale
 
-Status: `open`. Sources: `EDGE-15`.
+Status: `completed_code`. Sources: `EDGE-15`.
 
 Files:
 
@@ -1174,12 +1174,14 @@ Acceptance assertions:
 
 Implementation boundary: Correct remaining header and derive/pin inventory count in test if useful.
 
-- [ ] Add regression `BE-059: Coach disabled-tool header still stale` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Inspect the current source contracts and identify the specific documentation contradictions. No implementation-mirroring test was added for copy changes.
+- [x] Record the source mismatch and current tool/workflow/auth inventory before editing.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Re-check corrected claims against source and run the applicable existing protocol, OAuth, environment and deployment checks cited below.
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly. Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
 
 <a id="be-061"></a>
 
@@ -2000,7 +2002,7 @@ Decision boundary: Choose retention, deletion and support evidence needs; inspec
 
 ### BE-110: Deployment and login documentation still inconsistent
 
-Status: `open`. Sources: `A-53, A-54, A-56, A-57`.
+Status: `completed_code`. Sources: `A-53, A-54, A-56, A-57`.
 
 Files:
 
@@ -2017,12 +2019,14 @@ Acceptance assertions:
 
 Implementation boundary: Update active operator docs to validated variables, code-only sign-in, actual migration review and public identifier policy.
 
-- [ ] Add regression `BE-110: Deployment and login documentation still inconsistent` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Inspect the current source contracts and identify the specific documentation contradictions. No implementation-mirroring test was added for copy changes.
+- [x] Record the source mismatch and current tool/workflow/auth inventory before editing.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Re-check corrected claims against source and run the applicable existing protocol, OAuth, environment and deployment checks cited below.
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly. Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
 
 <a id="be-111"></a>
 

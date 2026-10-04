@@ -30,8 +30,8 @@
 //     going, and with sign-up open a stranger must not be able to become an
 //     authenticated user with a quota of their own (COACH_ALLOWED_USERS).
 //
-//  5. The tool surface is the full MCP surface minus five tools, and the
-//     three are named at the connector rather than in the prompt (see the
+//  5. The tool surface is the full MCP surface minus six tools, and those
+//     tools are named at the connector rather than in the prompt (see the
 //     `configs` block). It is otherwise the same boundary Claude Desktop
 //     already has, and that boundary forbids what matters most: no tool
 //     writes `sets` or `sessions`, and a program Claude writes lands

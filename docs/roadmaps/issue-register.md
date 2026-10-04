@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-138 consequences are completed in code, 66 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+141 consequences are completed in code, 63 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -108,7 +108,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | UI-READ-ORDER | Older Today and Record reads are guarded from replacing newer state | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-read-order) |
 | [ ] | PLATFORM-BUNDLE-BUDGET | Current initial bundle remains large; user latency effect unmeasured | needs_reproduction | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-bundle-budget) |
 | [ ] | PLATFORM-INTEGRATION-COVERAGE | Browser E2E now exists; broader managed failure acceptance remains unverified | needs_reproduction | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-integration-coverage) |
-| [ ] | DOCS-CURRENT-CONTRACT-DRIFT | OAuth docs improved but authoritative architecture still claims single-user | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#docs-current-contract-drift) |
+| [x] | DOCS-CURRENT-CONTRACT-DRIFT | OAuth docs improved but authoritative architecture still claims single-user | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#docs-current-contract-drift) |
 | [x] | PLATFORM-CONSENT-DISCLOSURE | Consent copy still omits confirmed-program deletion and exercise mutation | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-consent-disclosure) |
 | [ ] | PLATFORM-SESSION-CACHE-RETENTION | Manual and automatic close still leave some session-scoped cache records | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-session-cache-retention) |
 | [ ] | UI-NOTIFICATION-PERMISSION | Settings can retain old permission value after outside browser change | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-notification-permission) |
@@ -222,7 +222,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-056 | Eval transcript user ID interpolated into SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-056) |
 | [x] | BE-057 | Stored coach context replay removed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-057) |
 | [ ] | BE-058 | Stored conversation has no token budget | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-058) |
-| [ ] | BE-059 | Coach disabled-tool header still stale | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-059) |
+| [x] | BE-059 | Coach disabled-tool header still stale | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-059) |
 | [x] | BE-060 | Push SSRF endpoint allowlist | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-060) |
 | [ ] | BE-061 | Push subscription fanout remains unbounded | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-061) |
 | [ ] | BE-062 | Rest alert failure has no retry | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-062) |
@@ -271,7 +271,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-107 | Cross-source activity duplicate detection is not serialized | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-107) |
 | [ ] | BE-108 | Direct client can forge exercise editor audit stamp | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-108) |
 | [ ] | BE-109 | Push and prompt retention needs product policy | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-109) |
-| [ ] | BE-110 | Deployment and login documentation still inconsistent | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-110) |
+| [x] | BE-110 | Deployment and login documentation still inconsistent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-110) |
 | [ ] | BE-111 | Extraction fact insert and processed stamp remain separate commits | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-111) |
 | [ ] | BE-112 | Set ordinal uniqueness conflicts with append-only corrections | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-112) |
 | [ ] | BE-113 | Activity measurement cross-field consistency | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-113) |
