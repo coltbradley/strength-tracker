@@ -656,3 +656,11 @@ Coach memory now has validated explicit live pages and page-end metadata separat
 Author witnessed missing page schema and unbounded context RED regressions. Independent review reproduced anonymous-empty context failure (20 pass/1 fail) and repaired it; arbitrary-offset empty pages cannot claim full coverage. Root final Deno memory suite 9/9, PWA coachContext 21/21, MCP index typecheck passed. Whole PWA typecheck passed before concurrent cleanup test edits. Independent Luna review approved BE023/024/039. Logs /private/tmp/strength-memory-final.log, /private/tmp/strength-memory-pwa-final.log, /private/tmp/strength-memory-type.log.
 
 Pending: Hosted PostgREST paging and actual coach/model adherence remain pending. Offset pages are live, not a frozen snapshot. Persistent memory retention or quota requires its own policy and is not silently imposed.
+
+## RECORD-CHECKIN-GRID
+
+History grid, counts and details now use one UUID-deduplicated owner-filtered server-plus-outbox read. The energy display uses visibly disclosed device-local provisional buckets, while SQL remains the coach metric authority. Queue inspection failures are unknown with Retry, preserving known local pending rows without replacing fresh server data. Owner-specific caches, epoch fences and paged raw reads prevent cross-account exposure and truncation.
+
+Author initial regression witnessed missing provisional grid path against old code (1 fail/9 pass). Root source review requested queue-error, owner cache, anonymous-empty, visible-copy and pagination repairs; final root focused checkinHistory.owner/checkinWeek/CheckinWeek suite passed 24/24. Independent follow-up batch with coachContext passed 45/45. Root reviewed owner transitions, atomic cache predicates, page UUID dedup and server-first merge. Whole PWA typecheck passed before adjacent cleanup test edits. Log /private/tmp/strength-checkin-grid-final.log.
+
+Pending: Installed-phone offline/acknowledgment and timezone travel acceptance remain pending. Offset pages are not a frozen snapshot. The screen display is provisional and is never written or used as an authoritative coach metric.

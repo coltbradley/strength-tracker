@@ -4150,3 +4150,13 @@ relevant current constraints before advice. Failed or unauthenticated empty read
 remain unknown. These limits bound reads and model context, not stored memory.
 Offset paging does not freeze concurrent edits. No retention or deletion policy
 was introduced.
+
+## 2026-10-04: Keep queued check-ins visible in the History grid
+
+RECORD-CHECKIN-GRID derives the provisional energy display from the same
+owner-filtered, UUID-deduplicated raw server and pending rows used by its day
+counts and details. The PWA calendar uses the device's local day, so this
+presentation also uses the device's time buckets and says so visibly. SQL
+`v_checkin_buckets` remains the account-local coach metric authority. No derived
+value is stored or supplied as a replacement coach metric. Failed queue inspection
+is unknown with Retry, rather than a claim that there are no check-ins.

@@ -1,17 +1,15 @@
 // Check-ins in History: a week of energy by time of day, a Monday-to-Sunday
 // row beneath it, and the chosen day's check-ins in full.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addDaysIso,
   getInjuries,
-  getWeekBuckets,
-  getWeekCheckins,
+  getOwnerWeekCheckins,
   localDateOf,
-  type BucketRow,
 } from "../lib/checkinHistory";
 import {
   BUCKETS,
-  buildGrid,
+  buildGridFromCheckins,
   dayCounts,
   defaultDayIndex,
 } from "../lib/checkinWeek";
@@ -37,32 +35,54 @@ export function CheckinWeek({
   today: string;
   userId: string;
 }) {
+  return <CheckinWeekForOwner key={userId} today={today} userId={userId} />;
+}
+
+function CheckinWeekForOwner({ today, userId }: { today: string; userId: string }) {
   const currentWeek = weekStartIso(today);
   const [weekStart, setWeekStart] = useState(currentWeek);
-  const [buckets, setBuckets] = useState<BucketRow[]>([]);
   const [checkins, setCheckins] = useState<CheckinRow[]>([]);
+  const lastPendingRows = useRef<CheckinRow[]>([]);
   const [injuries, setInjuries] = useState<InjuryState[]>([]);
   const [day, setDay] = useState(() => defaultDayIndex(currentWeek, today));
   const [loading, setLoading] = useState(true);
+  const [readError, setReadError] = useState(false);
+  const [stale, setStale] = useState<"offline" | "error" | null>(null);
+  const [queueError, setQueueError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let live = true;
     setLoading(true);
+    setReadError(false);
+    setQueueError(false);
+    setStale(null);
     setDay(defaultDayIndex(weekStart, today));
     void (async () => {
       try {
-        const [b, c, i, queue] = await Promise.all([
-          getWeekBuckets(weekStart),
-          getWeekCheckins(weekStart),
-          getInjuries(),
-          outbox.inspect().catch(() => []),
+        const [c, i, queueResult] = await Promise.all([
+          getOwnerWeekCheckins(weekStart, userId),
+          getInjuries(userId),
+          outbox.inspect().then((queue) => ({ queue, error: false }), (error) => ({ queue: [], error: true, cause: error })),
         ]);
         if (!live) return;
-        setBuckets(b.data);
-        setCheckins(mergeCheckins(c.data, pendingCheckins(queue, userId)));
+        if (queueResult.error) {
+          setCheckins(mergeCheckins(c.data, lastPendingRows.current));
+        } else {
+          lastPendingRows.current = pendingCheckins(queueResult.queue, userId);
+          setCheckins(mergeCheckins(c.data, lastPendingRows.current));
+        }
         setInjuries(i.data);
+        setStale(c.stale);
+        setQueueError(queueResult.error);
+        if (queueResult.error) reportError(new Error("pending check-in queue could not be read"), "read pending check-ins");
       } catch (e) {
-        if (live) reportError(e, "load check-ins");
+        if (live) {
+          setReadError(true);
+          setCheckins([]);
+          setInjuries([]);
+          reportError(e, "load check-ins");
+        }
       } finally {
         if (live) setLoading(false);
       }
@@ -70,11 +90,11 @@ export function CheckinWeek({
     return () => {
       live = false;
     };
-  }, [weekStart, today, userId]);
+  }, [weekStart, today, userId, retry]);
 
   const grid = useMemo(
-    () => buildGrid(buckets, weekStart),
-    [buckets, weekStart],
+    () => buildGridFromCheckins(checkins, weekStart, localDateOf),
+    [checkins, weekStart],
   );
   const counts = useMemo(
     () => dayCounts(checkins, weekStart, localDateOf),
@@ -114,6 +134,7 @@ export function CheckinWeek({
       </div>
 
       <table className="checkin-grid">
+        <caption className="sr-only">Device-local energy by time of day, provisional display; coach metrics use server buckets</caption>
         {/* table-layout: fixed sizes columns from a <col>/<colgroup> width, or
             failing that from the FIRST row's cells — never from a later
             row's, per the fixed-table-layout algorithm. The label column's
@@ -185,6 +206,9 @@ export function CheckinWeek({
           ))}
         </tbody>
       </table>
+      <p className="microcopy" role="note">
+        Energy buckets use this device&apos;s local time and may include check-ins waiting to sync.
+      </p>
 
       <div className="checkin-days" role="group" aria-label="Day">
         {DAY_NAMES.map((d, i) => (
@@ -205,9 +229,22 @@ export function CheckinWeek({
         <span className="field-label">{formatSessionDate(selectedDate)}</span>
         {loading ? (
           <p className="muted">Loading…</p>
-        ) : dayRows.length === 0 ? (
-          <p className="muted">No check-ins.</p>
+        ) : readError ? (
+          <div className="muted" role="alert">
+            <p>Check-ins couldn&apos;t be loaded.</p>
+            <button type="button" onClick={() => setRetry((n) => n + 1)}>Retry</button>
+          </div>
         ) : (
+          <>
+            {queueError && (
+          <div className="muted" role="alert">
+            <p>Pending check-ins couldn&apos;t be checked, so this list may be incomplete.</p>
+            <button type="button" onClick={() => setRetry((n) => n + 1)}>Retry</button>
+          </div>
+            )}
+            {dayRows.length === 0 && !queueError ? (
+          <p className="muted">No check-ins.</p>
+            ) : (
           dayRows.map((r) => {
             const ep = r.episode_id ? byEpisode.get(r.episode_id) : undefined;
             const bits = [
@@ -239,8 +276,15 @@ export function CheckinWeek({
               </div>
             );
           })
+            )}
+          </>
         )}
       </div>
+      {!loading && !readError && stale && (
+        <p className="microcopy" role="status">
+          Showing {stale === "offline" ? "offline" : "cached"} check-ins; energy buckets use this device&apos;s local time.
+        </p>
+      )}
     </div>
   );
 }

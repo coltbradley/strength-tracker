@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-183 consequences are completed in code, 21 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+184 consequences are completed in code, 20 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -87,7 +87,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | RECORD-BODYWEIGHT-CORRECTION | Standalone weigh-ins still have no edit/remove UI | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-bodyweight-correction) |
 | [x] | RECORD-LOG-DISCARD-FILL | Pending discards consume limited session-log slots | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-log-discard-fill) |
 | [x] | RECORD-LOG-SET-COUNT | Session counts silently cap large results | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-log-set-count) |
-| [ ] | RECORD-CHECKIN-GRID | Queued check-ins appear in details but not energy grid | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-checkin-grid) |
+| [x] | RECORD-CHECKIN-GRID | Queued check-ins appear in details but not energy grid | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-checkin-grid) |
 | [ ] | HEALTH-PROMPT-PRODUCT | Subjective prompt arm/respond flow has no production caller | deferred | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-prompt-product) |
 | [ ] | HEALTH-CHECKIN-MEMORY-RETRY | Check-in memory ignores HTTP failure and has no durable retry | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-memory-retry) |
 | [x] | UI-TOAST-ANNOUNCEMENTS | Toasts now expose status and alert roles | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-toast-announcements) |

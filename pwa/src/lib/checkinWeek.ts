@@ -4,6 +4,7 @@
 // one fixed clock bucket on one day, never a whole-day average. Every cell
 // that shows a mean also shows how many check-ins it rests on.
 import { addDaysIso, type BucketRow } from "./checkinHistory";
+import type { CheckinRow } from "./types";
 
 export const BUCKETS: readonly { value: BucketRow["bucket"]; label: string }[] =
   [
@@ -72,6 +73,44 @@ export function buildGrid(
       };
     }),
   );
+}
+
+/**
+ * Provisional grid for History: derive device-local calendar/time buckets from
+ * the same deduplicated server-plus-outbox rows used by the day count/details.
+ * This is presentation only; SQL remains the authority for coach metrics.
+ */
+export function buildGridFromCheckins(
+  rows: readonly CheckinRow[],
+  weekStart: string,
+  localDateOf: (iso: string) => string,
+): Cell[][] {
+  const days = Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i));
+  const aggregates = new Map<string, { count: number; energy: number[] }>();
+  for (const row of rows) {
+    const date = localDateOf(row.recorded_at);
+    if (!days.includes(date)) continue;
+    const hour = new Date(row.recorded_at).getHours();
+    const bucket = hour < 11 ? "morning" : hour < 16 ? "midday" : "evening";
+    const key = `${date}:${bucket}`;
+    const aggregate = aggregates.get(key) ?? { count: 0, energy: [] };
+    aggregate.count++;
+    if (row.energy !== null) aggregate.energy.push(row.energy);
+    aggregates.set(key, aggregate);
+  }
+  return BUCKETS.map(({ value }) => days.map((date): Cell => {
+    const aggregate = aggregates.get(`${date}:${value}`);
+    if (!aggregate) return { kind: "empty" };
+    if (aggregate.energy.length === 0) return { kind: "noEnergy", n: aggregate.count };
+    const mean = aggregate.energy.reduce((sum, energy) => sum + energy, 0) / aggregate.energy.length;
+    return {
+      kind: "energy",
+      mean,
+      label: formatMean(mean),
+      n: aggregate.count,
+      ...energyShade(mean),
+    };
+  }));
 }
 
 export function dayCounts(

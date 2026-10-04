@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 183,
+    "completed_code": 184,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 21,
+    "open": 20,
     "deferred": 19
   },
   "status_contract": {
@@ -4300,15 +4300,16 @@
       "source_ids": [
         "G05-F05"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/CheckinWeek.tsx:61 buckets server-only; :62 detail merge pending rows; :76 grid from buckets; :80 counts from merged checkins"
       ],
       "test_evidence": [
-        "checkinWeek.test.ts 9 PASS pure grid and day counts; no pending-energy integration test"
+        "checkinWeek.test.ts 9 PASS pure grid and day counts; no pending-energy integration test",
+        "Author initial regression witnessed missing provisional grid path against old code (1 fail/9 pass). Root source review requested queue-error, owner cache, anonymous-empty, visible-copy and pagination repairs; final root focused checkinHistory.owner/checkinWeek/CheckinWeek suite passed 24/24. Independent follow-up batch with coachContext passed 45/45. Root reviewed owner transitions, atomic cache predicates, page UUID dedup and server-first merge. Whole PWA typecheck passed before adjacent cleanup test edits. Log /private/tmp/strength-checkin-grid-final.log."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Derive grid/count/details from one owner-filtered merged set with defined timezone buckets.",
+      "next_action": "Installed-phone offline/acknowledgment and timezone travel acceptance remain pending. Offset pages are not a frozen snapshot. The screen display is provisional and is never written or used as an authoritative coach metric.",
       "files": [
         "pwa/src/components/CheckinWeek.tsx",
         "pwa/src/lib/checkinWeek.ts",
@@ -4320,9 +4321,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Derive detail, day count and energy buckets from one UUID-deduplicated owner-filtered server-plus-outbox set. Preserve account/device day contract and omit absent energy from averaging. Test all three day buckets before and after ACK.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on a31290f, commit subject: Keep the check-in grid consistent with queued rows",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4330,6 +4331,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "History grid, counts and details now use one UUID-deduplicated owner-filtered server-plus-outbox read. The energy display uses visibly disclosed device-local provisional buckets, while SQL remains the coach metric authority. Queue inspection failures are unknown with Retry, preserving known local pending rows without replacing fresh server data. Owner-specific caches, epoch fences and paged raw reads prevent cross-account exposure and truncation."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#record-checkin-grid",
@@ -4342,7 +4348,8 @@
           "captured_date": "05-record.",
           "title": "Check-in detail and energy grid disagree while check-ins are queued offline"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Keep the check-in grid consistent with queued rows"
     },
     {
       "canonical_id": "HEALTH-PROMPT-PRODUCT",
@@ -11319,7 +11326,7 @@
       "area": "backend",
       "implementation_boundary": "Define bounded complete-memory navigation and model-context selection without silently dropping injuries/constraints.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 3c34406, commit subject: Bound standing memory reads and disclose missing coverage",
+      "verified_revision": "a31290f",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -11336,7 +11343,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-039",
-      "implementation_commit_subject": "Bound standing memory reads and disclose missing coverage"
+      "implementation_commit_subject": "Bound standing memory reads and disclose missing coverage",
+      "implementation_commit": "a31290f"
     },
     {
       "canonical_id": "BE-040",
