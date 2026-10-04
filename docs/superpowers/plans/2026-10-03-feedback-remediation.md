@@ -38,9 +38,9 @@ Planning commit: `72c26d0` on `docs/feedback-remediation`, base `260fc91`. Execu
 
 | State | Canonical consequences |
 | --- | ---: |
-| Completed in code | 207 |
+| Completed in code | 208 |
 | Current open defects | 2 |
-| Need reproduction or operating proof | 21 |
+| Need reproduction or operating proof | 20 |
 | Need a product/policy decision | 19 |
 | Explicit later activation gate | 19 |
 

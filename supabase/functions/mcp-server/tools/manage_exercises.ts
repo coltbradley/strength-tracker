@@ -3,9 +3,10 @@
 // belongs to the person who made it, via the exercise_owners side table. These
 // are the only MCP write tools touching a table that is not itself user-scoped,
 // so three rules keep it safe:
-//  - add_exercise writes source='custom' so re-running the free-exercise-db
-//    seed can never clobber it (that seed only updates its own rows), and
-//    claims the row for the caller.
+//  - add_exercise writes source='custom' in one service-only database
+//    transaction that also claims the row for the caller. Re-running the
+//    free-exercise-db seed can never clobber it (that seed only updates its
+//    own rows), and another authenticated caller cannot claim it in between.
 //  - update_exercise flips a seeded row to 'edited' on edit for the same
 //    reason: an edited row must survive upstream re-seeds. 'edited' is still
 //    a SHARED row — only 'custom' is private — so fixing a typo in the shared
@@ -22,8 +23,8 @@ import {
   guard,
   jsonResult,
   refuseIfEphemeral,
-  ToolError,
   type RequestContext,
+  ToolError,
 } from "../lib/errors.ts";
 import { trimmedSingleLineName } from "../lib/writeValidation.ts";
 
@@ -101,7 +102,9 @@ const CATEGORIES = [
 ] as const;
 
 const fieldSchemas = {
-  name: trimmedSingleLineName(80, "name").describe("Display name, e.g. 'Pallof Press'."),
+  name: trimmedSingleLineName(80, "name").describe(
+    "Display name, e.g. 'Pallof Press'.",
+  ),
   primary_muscles: z
     .array(z.enum(MUSCLES))
     .min(1)
@@ -200,18 +203,18 @@ export function registerManageExercises(
             `Derived id '${id}' is not a valid slug; pass id explicitly.`,
           );
         }
-        const { error } = await db.client.from("exercises").insert({
-          id,
-          name: args.name,
-          primary_muscles: args.primary_muscles,
-          secondary_muscles: args.secondary_muscles,
-          equipment: args.equipment,
-          mechanic: args.mechanic ?? null,
-          force: args.force ?? null,
-          category: args.category,
-          level: args.level,
-          instructions: args.instructions ?? [],
-          source: "custom",
+        const { error } = await db.client.rpc("add_custom_exercise", {
+          p_owner_id: db.ownerId,
+          p_id: id,
+          p_name: args.name,
+          p_primary_muscles: args.primary_muscles,
+          p_secondary_muscles: args.secondary_muscles,
+          p_equipment: args.equipment,
+          p_mechanic: args.mechanic ?? null,
+          p_force: args.force ?? null,
+          p_category: args.category,
+          p_level: args.level,
+          p_instructions: args.instructions ?? [],
         });
         if (error) {
           if (error.code === "23505") {
@@ -223,20 +226,7 @@ export function registerManageExercises(
                 "(or search_exercises if you meant an existing exercise).",
             );
           }
-          throw new Error(`insert exercise: ${error.message}`);
-        }
-        // The database trigger claims a custom exercise for auth.uid(), but
-        // this path is the SERVICE ROLE and has no auth.uid(), so the owner row
-        // is written here. Without it the exercise belongs to nobody and the
-        // read policy hides it from everyone, including the person who just
-        // asked for it.
-        const claim = await db.client
-          .from("exercise_owners")
-          .insert({ exercise_id: id, user_id: db.ownerId });
-        if (claim.error) {
-          // Leaving an unowned row behind would be invisible and confusing.
-          await db.client.from("exercises").delete().eq("id", id);
-          throw new Error(`claim exercise: ${claim.error.message}`);
+          throw new Error(`add custom exercise: ${error.message}`);
         }
         return jsonResult({ id, name: args.name, source: "custom" });
       }),
@@ -296,16 +286,18 @@ export function registerManageExercises(
         assertVisible(existing[0], db.ownerId, args.id);
 
         const patch: Record<string, unknown> = {};
-        for (const key of [
-          "name",
-          "primary_muscles",
-          "secondary_muscles",
-          "equipment",
-          "mechanic",
-          "force",
-          "category",
-          "level",
-        ] as const) {
+        for (
+          const key of [
+            "name",
+            "primary_muscles",
+            "secondary_muscles",
+            "equipment",
+            "mechanic",
+            "force",
+            "category",
+            "level",
+          ] as const
+        ) {
           if (args[key] !== undefined) patch[key] = args[key];
         }
         if (args.instructions !== undefined) {

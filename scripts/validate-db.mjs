@@ -5409,5 +5409,25 @@ await check("BE-050: authenticated clients cannot forge extraction markers or pi
   assertEq((await asUser(FB_A,`update checkins set note='Legitimate owner edit' where id='${note}' returning note`)).rows[0].note,'Legitimate owner edit',"owner source edit preserved");
 });
 
+await check("BE-008: custom exercise and owner are one service-only invoker transaction", async () => {
+  const r=(await db.query(`select prosecdef,
+    has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('authenticated',oid,'execute') as authed,
+    has_function_privilege('service_role',oid,'execute') as svc
+    from pg_proc where proname='add_custom_exercise'`)).rows[0];
+  assertEq(r,{prosecdef:false,anon:false,authed:false,svc:true},"ordinary invoker service-only");
+  const id=`be008-${await freshId()}`,bad=`be008-${await freshId()}`,missing=await freshId();
+  const call=(exercise,owner)=>db.query(`select add_custom_exercise($1,$2,'Private test',array['chest'],array[]::text[],'barbell',null,null,'strength','beginner',array['Test step']) as id`,[owner,exercise]);
+  await db.exec("set role service_role");
+  try {
+    assertEq((await call(id,FB_A)).rows[0].id,id,"exercise created and owned together");
+    assertEq(await attemptCode(()=>call(bad,missing)),'23503',"invalid owner rolls complete transaction back");
+  } finally { await db.exec("reset role"); }
+  assertEq(await attemptCode(()=>asUser(FB_B,`insert into exercise_owners(exercise_id,user_id) values ('${id}','${FB_B}')`)),'23505',"competing account cannot steal post-commit row");
+  assertEq((await asUser(FB_B,`select id from exercises where id='${id}'`)).rows.length,0,"foreign exercise remains invisible");
+  assertEq((await db.query(`select user_id from exercise_owners where exercise_id='${id}'`)).rows[0].user_id,FB_A,"intended owner persists");
+  assertEq((await db.query(`select count(*)::int as n from exercises where id='${bad}'`)).rows[0].n,0,"no unowned fragment after failure");
+});
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

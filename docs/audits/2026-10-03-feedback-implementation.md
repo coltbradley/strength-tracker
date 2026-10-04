@@ -865,3 +865,11 @@ The current Record design retains an explicitly selected exercise after its fina
 Current Node22 History.record.test.tsx31/31 pass, including two new final-set-void cases asserting durable void admission,pending void filtering,selected Back Squat heading,Nothing logged yet and return to Record online/offline. Real IndexedDB bodyweight cache replacement regression1/1 also passes and now permanently tracks the corrected same-source-id replacement behavior from7deccb8. Log /private/tmp/strength-history-selection-green.log.
 
 Pending: Installed-phone usability acceptance remains separate; reopen this ID only if current explicit detail/empty state or return control fails. This is not evidence of other historical queue incidents.
+
+## BE-008
+
+Reproduced the two-write ownership race by interleaving an authenticated competing claim before the MCP owner insert. Replaced the split writes with a service-only ordinary invoker transaction; independent review found no blocker.
+
+Local PGlite red interleaving allowed the competing owner; green RPC rolls invalid-owner inserts back and refuses competing claims with foreign SELECT empty. Permanent validate-db assertion passes. MCP 272/272 tests and deno check pass. Sequential SQL evidence does not claim overlapping Postgres backend validation.
+
+Pending: Hosted migration rollout and disposable real-service acceptance remain pending.

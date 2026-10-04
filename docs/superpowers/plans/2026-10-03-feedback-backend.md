@@ -241,7 +241,7 @@ Implementation receipt: Author RED accepted NaN on the prior chain. Author and i
 
 ### BE-008: Custom exercise creation has a two-request ownership gap
 
-Status: `needs_reproduction`. Sources: `DB-12`.
+Status: `completed_code`. Sources: `DB-12`.
 
 Files:
 
@@ -257,10 +257,12 @@ Acceptance assertions:
 
 Investigation boundary: Run synchronized claim-race probe in disposable DB; if reachable, make exercise-plus-owner atomic.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: Local PGlite red interleaving allowed the competing owner; green RPC rolls invalid-owner inserts back and refuses competing claims with foreign SELECT empty. Permanent validate-db assertion passes. MCP 272/272 tests and deno check pass. Sequential SQL evidence does not claim overlapping Postgres backend validation. Pending: Hosted migration rollout and disposable real-service acceptance remain pending.
 
 <a id="be-010"></a>
 

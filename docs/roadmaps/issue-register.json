@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 207,
+    "completed_code": 208,
     "decision": 19,
-    "needs_reproduction": 21,
+    "needs_reproduction": 20,
     "deferred": 19,
     "open": 2
   },
@@ -8700,7 +8700,7 @@
       "area": "planning",
       "implementation_boundary": "Reproduce final-set void while selected under online and offline conditions. Do not automatically select a different exercise from an explicit library detail.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 5ee1149, commit subject: Verify Record behavior after removing its last set",
+      "verified_revision": "20a6742",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -8727,7 +8727,8 @@
           "title": "History can retain a selection for an exercise with no remaining data"
         }
       ],
-      "implementation_commit_subject": "Verify Record behavior after removing its last set"
+      "implementation_commit_subject": "Verify Record behavior after removing its last set",
+      "implementation_commit": "20a6742"
     },
     {
       "canonical_id": "PL-OPEN-ACTUALS",
@@ -9387,16 +9388,17 @@
       "source_ids": [
         "DB-12"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/manage_exercises.ts:227 service-role exercise insert is followed by separate exercise_owners insert.",
         "supabase/migrations/20260827180000_multi_user.sql:185 owner insert policy accepts own user_id."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Local PGlite red interleaving allowed the competing owner; green RPC rolls invalid-owner inserts back and refuses competing claims with foreign SELECT empty. Permanent validate-db assertion passes. MCP 272/272 tests and deno check pass. Sequential SQL evidence does not claim overlapping Postgres backend validation."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Run synchronized claim-race probe in disposable DB; if reachable, make exercise-plus-owner atomic.",
+      "next_action": "Hosted migration rollout and disposable real-service acceptance remain pending.",
       "files": [
         "supabase/functions/mcp-server/tools/manage_exercises.ts",
         "supabase/migrations/20260827180000_multi_user.sql"
@@ -9418,9 +9420,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Run synchronized claim-race probe in disposable DB; if reachable, make exercise-plus-owner atomic.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 20a6742, commit subject: Create custom exercises with their owner atomically",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -9428,9 +9430,15 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Reproduced the two-write ownership race by interleaving an authenticated competing claim before the MCP owner insert. Replaced the split writes with a service-only ordinary invoker transaction; independent review found no blocker."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-008"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-008",
+      "implementation_commit_subject": "Create custom exercises with their owner atomically"
     },
     {
       "canonical_id": "BE-009",
