@@ -57,21 +57,16 @@ jobs:
       # discovered by a person waiting on an answer that never comes.
       - run: deno check index.ts
         working-directory: supabase/functions/coach
-      # prompt.test.ts and memory-extract.test.ts existed and grew during the
-      # live-session-adaptation work while nothing ran them: 31 tests pinning
-      # the observation prompt rules and the memory-extraction heuristics sat
-      # in the diff of a green CI. Bare `deno test` passes locally with no
-      # flags -- none of the three files touch the network or the filesystem
-      # outside what Deno permits by default -- so none are added here.
-      - run: deno test
+      # Route tests set fake key/config environment values and replace fetch.
+      # Run the full suite with env access; no network permission is granted.
+      - run: deno test --allow-env
         working-directory: supabase/functions/coach
       # push-alerts and its web-push implementation. webpush_test.ts existed and
-      # nothing ran it: the crypto that signs every notification was covered by
-      # a test file CI never opened. No flags -- it is pure computation over
-      # fixed vectors and makes no request.
+      # nothing ran it. Include route tests as well as lib/; they set fake
+      # configuration and mock requests, so only env permission is needed.
       - run: deno check index.ts
         working-directory: supabase/functions/push-alerts
-      - run: deno test lib/
+      - run: deno test --allow-env
         working-directory: supabase/functions/push-alerts
       # The endurance sync. normalize.test.ts pins the rule the whole endurance
       # schema rests on -- absent is null and ZERO IS ZERO -- and an impossible
