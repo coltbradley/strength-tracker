@@ -21,6 +21,10 @@ import {
   resolveTrainingMaxes,
 } from "../lib/prescriptions.ts";
 
+export const MAX_PROGRAM_WRITE_DAYS = 366;
+export const MAX_PROGRAM_WRITE_PRESCRIPTIONS_PER_DAY = 100;
+export const MAX_PROGRAM_WRITE_PRESCRIPTIONS_TOTAL = 10_000;
+
 const workoutSchema = z.object({
   day_index: z
     .number()
@@ -60,10 +64,13 @@ const workoutSchema = z.object({
   prescriptions: z
     .array(prescriptionSchema)
     .min(1)
-    .describe("Ordered prescriptions for this day."),
+    .max(MAX_PROGRAM_WRITE_PRESCRIPTIONS_PER_DAY)
+    .describe(
+      `Ordered prescriptions for this day (maximum ${MAX_PROGRAM_WRITE_PRESCRIPTIONS_PER_DAY}).`,
+    ),
 });
 
-const programSchema = z.object({
+export const programSchema = z.object({
   name: z
     .string()
     .min(1)
@@ -84,10 +91,27 @@ const programSchema = z.object({
   workouts: z
     .array(workoutSchema)
     .min(1)
-    .describe("The program's training days."),
+    .max(MAX_PROGRAM_WRITE_DAYS)
+    .describe(
+      `The program's training days (maximum ${MAX_PROGRAM_WRITE_DAYS} per submitted payload).`,
+    ),
+}).superRefine((program, refinement) => {
+  const count = program.workouts.reduce(
+    (total, workout) => total + workout.prescriptions.length,
+    0,
+  );
+  if (count > MAX_PROGRAM_WRITE_PRESCRIPTIONS_TOTAL) {
+    refinement.addIssue({
+      code: "custom",
+      path: ["workouts"],
+      message:
+        `The submitted program has ${count} prescriptions; the maximum is ` +
+        `${MAX_PROGRAM_WRITE_PRESCRIPTIONS_TOTAL} total.`,
+    });
+  }
 });
 
-type Program = z.infer<typeof programSchema>;
+export type Program = z.infer<typeof programSchema>;
 
 // Loads are stored as totals; the summary echoes the per-side number too, so
 // the user reviewing the parse sees the figure their coach actually wrote.
@@ -209,8 +233,13 @@ export function registerUpsertProgram(
         "under that phase, the days are ADDED to it instead of a second " +
         "program being created — one program per phase, not one per " +
         "screenshot. Adding days to a CONFIRMED program is live on the " +
-        "calendar at once and needs confirm_change=true after the user's " +
-        "approval in chat, like editing a day.",
+              "calendar at once and needs confirm_change=true after the user's " +
+              "approval in chat, like editing a day.\n\n" +
+        `Each submitted payload is limited to ${MAX_PROGRAM_WRITE_DAYS} days, ` +
+        `${MAX_PROGRAM_WRITE_PRESCRIPTIONS_PER_DAY} prescriptions per day, ` +
+        `and ${MAX_PROGRAM_WRITE_PRESCRIPTIONS_TOTAL} prescriptions total. ` +
+        "This bounds a single write request; get_program still pages and " +
+        "returns existing longer programs.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,

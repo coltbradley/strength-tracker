@@ -4128,3 +4128,13 @@ The ordinary-invoker trigger uses a service-only UPDATE OF marker, cleared per
 row, to distinguish an explicit repeated actor from an omitted actor. Full local
 migration replay passes; hosted migration and disposable write acceptance remain
 pending.
+
+## 2026-10-04: Bound a submitted program before any database work
+
+BE-024 establishes an operational write contract: one submitted program may
+contain at most 366 workouts, 100 prescriptions per workout, and 10,000
+prescriptions total. Every nested count is validated before reads or writes.
+The limits bound bulk mutation and rollback work separately from the existing
+24 MiB transport limit. They apply to one payload, not stored programs.
+`get_program` continues reading larger existing plans in pages; its 130-day,
+1,040-prescription regression remains green. No plan was changed or deleted.

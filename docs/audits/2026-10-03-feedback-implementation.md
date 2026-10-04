@@ -632,3 +632,11 @@ Shared admission now trims and bounds multilingual names/text using PostgreSQL c
 Root replayed new tests against archived52545e8 tool source with the new helper available only for direct test imports:42passed5failed (exercise/phase names, goal range/precision, observation blank text/date). Current exact Deno47/47 across four tools, four-tool deno check passed; combined with program bounds/long reads52/52. Existing goal/training calendar guards already passed and were preserved.
 
 Pending: Hosted invalid-input responses and disposable valid multilingual/goal writes remain pending. No live tool mutation or migration was performed. A tighter evidence storage quota would require a separate product policy.
+
+## BE-024
+
+The published write contract now allows up to366 workouts,100 prescriptions per workout and10000 prescriptions per submitted program. Schema validation checks every nested count, including the total, before database access. These are per-request limits; existing larger programs remain readable with the established pagination. Root reviewed schema/handler ordering and replayed oversized requests against the old source.
+
+Root isolated52545e8 callback harness RED0pass3fail: old schema admitted each over-limit payload to DB. GREEN exact Deno upsert_program+get_program5/5, combined six suites52/52, tool deno check passed; exact-max payload accepted and existing130-day1040-prescription read remained complete.
+
+Pending: Hosted schema rejection and an authorized maximum-size rehearsal remain pending. No live program was written; this is not a limit on stored program size or a fix for concurrent program creation.

@@ -558,13 +558,13 @@ Implementation receipt: Root replayed new tests against archived52545e8 tool sou
 
 ### BE-024: Plan read pagination fixed; nested write size unbounded
 
-Status: `open`. Sources: `G08-F09, A-173`.
+Status: `completed_code`. Sources: `G08-F09, A-173`.
 
 Files:
 
 - Modify: `supabase/functions/mcp-server/tools/get_program.ts`.
 - Modify: `supabase/functions/mcp-server/tools/upsert_program.ts`.
-- Extend test: `supabase/functions/mcp-server/tools/get_program.test.ts`.
+- Create test: `supabase/functions/mcp-server/tools/upsert_program.test.ts`; preserve `get_program.test.ts` long reads.
 
 Evidence: supabase/functions/mcp-server/tools/upsert_program.ts:60 prescriptions array min(1) no max, workouts at 84 same. supabase/functions/mcp-server/tools/get_program.ts:204 prescription reads now chunked and paged.
 
@@ -574,12 +574,14 @@ Acceptance assertions:
 
 Implementation boundary: Set and document supported maximum days, entries/day and total prescription rows before schema tests. Validate the full nested payload before any DB call; request-byte limit is separate. Reject oversize with specific ToolError; long allowed programs still page fully.
 
-- [ ] Add regression `BE-024: Plan read pagination fixed; nested write size unbounded` to `supabase/functions/mcp-server/tools/get_program.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net get_program.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net get_program.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-024: Plan read pagination fixed; nested write size unbounded` to `supabase/functions/mcp-server/tools/upsert_program.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net upsert_program.test.ts get_program.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net get_program.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Root isolated52545e8 callback harness RED0pass3fail: old schema admitted each over-limit payload to DB. GREEN exact Deno upsert_program+get_program5/5, combined six suites52/52, tool deno check passed; exact-max payload accepted and existing130-day1040-prescription read remained complete. Pending: Hosted schema rejection and an authorized maximum-size rehearsal remain pending. No live program was written; this is not a limit on stored program size or a fix for concurrent program creation.
 
 <a id="be-025"></a>
 
