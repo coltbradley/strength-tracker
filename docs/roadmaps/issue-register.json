@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "open": 97,
+    "open": 96,
     "decision": 19,
     "needs_reproduction": 26,
-    "completed_code": 107,
+    "completed_code": 108,
     "deferred": 19
   },
   "status_contract": {
@@ -1074,18 +1074,22 @@
         "SESS-10",
         "A-61"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
-        "useWakeLock.ts:73 sentinel set onlyonresolution; duplicatevisible canrequesttwice"
+        "useWakeLock.ts:73 sentinel set onlyonresolution; duplicatevisible canrequesttwice",
+        "useWakeLock.ts: one in-flight request per generation; hide/cleanup invalidate request and release stale sentinel before visible reacquisition."
       ],
       "test_evidence": [
-        "8baselinehooktests pass; deferredrequest race absent"
+        "8baselinehooktests pass; deferredrequest race absent",
+        "Actual Node22 regression RED:3failed/9passed before patch; GREEN12/12 passed in useWakeLock.test.ts.",
+        "PWA typecheck/production build pass; shared DB/Deno/infra matrix passes. Integrated warmup timing assertions are separately under repair.",
+        "Independent Luna review approved; docs/audits/2026-10-03-feedback-implementation.md#ss-wakelock-race"
       ],
       "files": [
         "pwa/src/hooks/useWakeLock.ts",
         "pwa/src/hooks/useWakeLock.test.ts"
       ],
-      "next_action": "Serialize acquisition and release stale generation results",
+      "next_action": "Run installed-phone hide/resume acceptance; code regression and independent review complete.",
       "acceptance": [
         "Two visibilityevents while pending issue onecurrent request",
         "Hidden/unmountbefore resolution releasesresult; futurevisible canacquire",
@@ -1096,8 +1100,8 @@
       "area": "session",
       "implementation_boundary": "Keep useWakeLock(enabled:boolean):void. Track inFlight plus acquisition generation; release stale resolutions and clear pending on resolve/reject. Test deferred promise across hidden/visible/unmount.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 5389c1a, commit subject: Release stale pending wake locks",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -1105,6 +1109,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Pending lock requests deduplicate and stale results release after hide/disable/unmount. Three witnessed regression failures now pass; independent review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-wakelock-race",
@@ -1125,7 +1134,8 @@
           "captured_date": "2026-10-01",
           "title": "Wake lock can leak a sentinel on rapid visible/hidden/visible"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Release stale pending wake locks"
     },
     {
       "canonical_id": "SS-NOTES-MOUNT",
@@ -1314,7 +1324,7 @@
         ".nvmrc"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 72c26d0, commit subject: Pin Node 22 for local and CI checks",
+      "verified_revision": "5389c1a",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -1341,7 +1351,8 @@
           "title": "Documented Node22 test runtime is not pinned"
         }
       ],
-      "implementation_commit_subject": "Pin Node 22 for local and CI checks"
+      "implementation_commit_subject": "Pin Node 22 for local and CI checks",
+      "implementation_commit": "5389c1a"
     },
     {
       "canonical_id": "SS-TERMINAL-LOCK",

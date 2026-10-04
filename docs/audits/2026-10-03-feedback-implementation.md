@@ -21,3 +21,11 @@ Actual Node22.23.3 verified; 17 config/deploy contract tests passed. PWA typeche
 ## Shared validation
 
 Full PGlite replay passed; all568selected columns exist. Deno checks and MCP220, coach47, push14 and endurance9tests passed. Node infra36tests passed in sandbox; the6relay cases initially failed with loopback `listen EPERM`, then all6passed when run with approved loopback access. Release-ledger checker passed.
+
+## SS-WAKELOCK-RACE
+
+Deduplicates unresolved wake-lock requests and invalidates them on hide/cleanup. A stale returned sentinel is released; a new request is allowed for the current visible generation. A normal refusal never triggers a tight retry loop.
+
+Actual Node22 RED was3new failures and9passes, duplicate request count and hidden-lock release assertions failed before the patch. GREEN passed all12hook tests. PWA typecheck and build passed. Independent Luna review approved. Installed iPhone lifecycle acceptance remains pending.
+
+Implementation commits so far: `5389c1a` pins Node22. Each following change retains its own register history and pending acceptance.

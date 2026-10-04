@@ -318,7 +318,7 @@ Implementation boundary: Persist session-specific Finish operation rows and IDs 
 
 ### SS-WAKELOCK-RACE: Wake lock pending requests can overwrite sentinels
 
-Status: `open`. Sources: `SESS-10, A-61`.
+Status: `completed_code`. Sources: `SESS-10, A-61`.
 
 Files:
 
@@ -335,12 +335,12 @@ Acceptance assertions:
 
 Implementation boundary: Keep useWakeLock(enabled:boolean):void. Track inFlight plus acquisition generation; release stale resolutions and clear pending on resolve/reject. Test deferred promise across hidden/visible/unmount.
 
-- [ ] Add regression `SS-WAKELOCK-RACE: Wake lock pending requests can overwrite sentinels` to `pwa/src/hooks/useWakeLock.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/hooks/useWakeLock.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/hooks/useWakeLock.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `SS-WAKELOCK-RACE: Wake lock pending requests can overwrite sentinels` to `pwa/src/hooks/useWakeLock.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/hooks/useWakeLock.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/hooks/useWakeLock.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
 
 <a id="ss-notes-mount"></a>
 

@@ -61,6 +61,8 @@ export function useWakeLock(enabled: boolean): void {
     // and nothing would ever release it.
     let cancelled = false;
     let sentinel: Sentinel | null = null;
+    let requesting = false;
+    let generation = 0;
 
     const release = (s: Sentinel | null): void => {
       if (s === null) return;
@@ -72,7 +74,7 @@ export function useWakeLock(enabled: boolean): void {
     };
 
     const acquire = (): void => {
-      if (cancelled || sentinel !== null) return;
+      if (cancelled || sentinel !== null || requesting) return;
       // A request made while hidden is rejected by spec. Skipping it keeps the
       // console clean and costs nothing: the visibilitychange below will ask
       // again the moment the page is back.
@@ -82,17 +84,31 @@ export function useWakeLock(enabled: boolean): void {
       ) {
         return;
       }
+      const requestedGeneration = generation;
+      requesting = true;
       try {
         void Promise.resolve(wl.request("screen"))
           .then((s) => {
-            if (cancelled) {
+            if (
+              cancelled ||
+              requestedGeneration !== generation ||
+              document.visibilityState !== "visible"
+            ) {
               release(s);
               return;
             }
             sentinel = s;
           })
-          .catch(() => undefined);
+          .catch(() => undefined)
+          .finally(() => {
+            requesting = false;
+            // A hide invalidated this request while it was pending. If the
+            // page has since returned, acquire for its current visible life.
+            // Ordinary refusal does not retry in a tight promise loop.
+            if (requestedGeneration !== generation) acquire();
+          });
       } catch {
+        requesting = false;
         // a synchronous throw from a partial implementation
       }
     };
@@ -107,6 +123,7 @@ export function useWakeLock(enabled: boolean): void {
       // instead of deciding it already holds one. Releasing the stale sentinel
       // too is belt and braces for implementations that hold on a little
       // longer than the spec requires.
+      generation++;
       const stale = sentinel;
       sentinel = null;
       release(stale);
@@ -117,6 +134,7 @@ export function useWakeLock(enabled: boolean): void {
 
     return () => {
       cancelled = true;
+      generation++;
       document.removeEventListener("visibilitychange", onVisibility);
       const held = sentinel;
       sentinel = null;
