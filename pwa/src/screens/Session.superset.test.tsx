@@ -466,6 +466,42 @@ describe("Session supersets", () => {
     expect(screen.queryByRole("button", { name: "Log A2" })).toBeNull();
     await logMember("A1", 3);
     expect(queuedSets()[2]).toMatchObject({ exercise_id: "bench-press", set_index: 1 });
+    expect(queuedSets()[2]!.rest_seconds_actual).toBeTypeOf("number");
+  });
+
+  it("SS-FINAL-REST: keeps the last equal-target pair together and records the second gap as null", async () => {
+    const prior = (exerciseId: string, index: number): SetInsert => ({
+      id: `${exerciseId}-${index}`,
+      session_id: active.id,
+      exercise_id: exerciseId,
+      prescription_id: exerciseId === "bench-press" ? "bench" : "row",
+      set_index: index,
+      set_type: "working",
+      load_kg: 20,
+      reps: 5,
+      performed_at: `2026-09-12T12:0${index}:00.000Z`,
+      rest_seconds_actual: null,
+      load_entry: "total",
+      rpe: null,
+    });
+    await seed(pair(3), [
+      prior("bench-press", 0),
+      prior("bench-press", 1),
+      prior("barbell-row", 0),
+      prior("barbell-row", 1),
+      prior("barbell-row", 2),
+    ]);
+    await cacheSet(cacheKeys.sessionRest(active.id), {
+      startedAt: Date.now() - 60_000,
+      targetSeconds: 90,
+      forLabel: "Barbell Row set 3",
+    });
+    renderSession();
+    expect(await screen.findByText("round 3 of 3")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Log A1" })).toBeTruthy();
+    await logMember("A1", 1);
+
+    expect(queuedSets()[0]!.rest_seconds_actual).toBeNull();
   });
 
   it("un-skips a member from its card, and logging it counts again", async () => {

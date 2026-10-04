@@ -191,7 +191,16 @@ export function supersetRoundView(
   const members = [a, b] as const;
   const finished = [memberFinished(a), memberFinished(b)] as const;
   if (finished[0] && finished[1]) return null;
-  const tail = finished[0] !== finished[1];
+  const finishedIndex: 0 | 1 | null = finished[0]
+    ? 0
+    : finished[1]
+      ? 1
+      : null;
+  const unfinishedIndex: 0 | 1 = finishedIndex === 0 ? 1 : 0;
+  const tail =
+    finishedIndex !== null &&
+    (members[finishedIndex].skipped ||
+      members[finishedIndex].progress <= members[unfinishedIndex].progress);
 
   let nowIndex: 0 | 1;
   if (tail) nowIndex = finished[0] ? 1 : 0;
@@ -246,11 +255,11 @@ export function roundPlacement(
   mine: Pick<RoundCount, "progress">,
   partner: RoundCount | null,
 ): RoundPlacement {
-  if (partner === null || partner.finished)
+  if (partner === null)
     return { secondOfRound: false, roundOpenAfter: false };
   return {
-    secondOfRound: partner.progress > mine.progress,
-    roundOpenAfter: partner.progress <= mine.progress,
+    secondOfRound: !partner.skipped && partner.progress > mine.progress,
+    roundOpenAfter: !partner.finished && partner.progress <= mine.progress,
   };
 }
 
@@ -266,9 +275,12 @@ export function circuitPlacement(
   mine: Pick<RoundCount, "progress">,
   others: readonly RoundCount[],
 ): RoundPlacement {
-  const live = others.filter((o) => !o.finished);
   return {
-    secondOfRound: live.some((o) => o.progress > mine.progress),
-    roundOpenAfter: live.some((o) => o.progress <= mine.progress),
+    secondOfRound: others.some(
+      (o) => !o.skipped && o.progress > mine.progress,
+    ),
+    roundOpenAfter: others.some(
+      (o) => !o.finished && o.progress <= mine.progress,
+    ),
   };
 }

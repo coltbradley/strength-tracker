@@ -3,6 +3,7 @@ import type { ExerciseEntry } from "./entries";
 import type { ResolvedPrescriptionRow } from "./types";
 import {
   focusEntryKey,
+  circuitPlacement,
   isFocusEligible,
   pinnedOverviewEntryKey,
   memberFinished,
@@ -240,6 +241,17 @@ describe("supersetRoundView — member by member", () => {
     expect(view.roundTotal).toBe(4);
   });
 
+  it("keeps a completed but ahead member paired with the unfinished final member", () => {
+    const view = supersetRoundView(m(2), m(3))!;
+    expect(view).toEqual({
+      nowIndex: 0,
+      tail: false,
+      states: ["now", "done"],
+      roundIndex: 3,
+      roundTotal: 3,
+    });
+  });
+
   it("a level pair is not a finished pair just because progress is equal", () => {
     const view = supersetRoundView(m(3, 3), m(3, 4))!;
     expect(view.tail).toBe(true);
@@ -283,14 +295,47 @@ describe("roundPlacement — what a member log means for rest", () => {
     });
   });
 
-  it("a finished or absent partner means every set is its own round: rest after each", () => {
+  it("uses a finished partner's count, while an absent partner is independent", () => {
     expect(roundPlacement({ progress: 2 }, count(3, true))).toEqual({
-      secondOfRound: false,
+      secondOfRound: true,
       roundOpenAfter: false,
     });
     expect(roundPlacement({ progress: 0 }, null)).toEqual({
       secondOfRound: false,
       roundOpenAfter: false,
+    });
+  });
+
+  it("SS-FINAL-REST: the final equal-target member logs second after the partner finishes", () => {
+    // The witnessed state: partner has all 3 sets, this member has 2 of 3.
+    expect(roundPlacement({ progress: 2 }, count(3, true))).toEqual({
+      secondOfRound: true,
+      roundOpenAfter: false,
+    });
+  });
+
+  it("keeps an unequal completed tail independent when it has no set ahead", () => {
+    expect(roundPlacement({ progress: 3 }, count(2, true))).toEqual({
+      secondOfRound: false,
+      roundOpenAfter: false,
+    });
+  });
+
+  it("treats a skipped partner as an independent tail even when its count is ahead", () => {
+    expect(roundPlacement({ progress: 2 }, { progress: 3, finished: true, skipped: true })).toEqual({
+      secondOfRound: false,
+      roundOpenAfter: false,
+    });
+  });
+
+  it("uses unfinished circuit members only to decide whether the round stays open", () => {
+    expect(circuitPlacement({ progress: 2 }, [count(3, true), count(2)])).toEqual({
+      secondOfRound: true,
+      roundOpenAfter: true,
+    });
+    expect(circuitPlacement({ progress: 2 }, [count(3, true), count(1)])).toEqual({
+      secondOfRound: true,
+      roundOpenAfter: true,
     });
   });
 

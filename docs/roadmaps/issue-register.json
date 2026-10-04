@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 110,
-    "open": 94,
+    "completed_code": 111,
+    "open": 93,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -53,7 +53,7 @@
       "area": "session",
       "implementation_boundary": "Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Alreadywarm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on d1ace20, commit subject: Keep warmup skips through working sets",
+      "verified_revision": "30a577d",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -96,7 +96,8 @@
           "title": "Focus mode should always default to the next set in the row vs previous or future sets. This is fine if we have a skip set function or a way to skip warmup, etc. we need a way to visualize warmups too"
         }
       ],
-      "implementation_commit_subject": "Keep warmup skips through working sets"
+      "implementation_commit_subject": "Keep warmup skips through working sets",
+      "implementation_commit": "30a577d"
     },
     {
       "canonical_id": "SS-FINAL-REST",
@@ -104,12 +105,13 @@
       "source_ids": [
         "06338313-6b19-4d5c-bcf7-e0e6481e5c09"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "sessionFocus.ts:243 earlypartnerfinished return;263 finishedfilter; current session finalATG rest253seconds confirmed liveSQL"
       ],
       "test_evidence": [
-        "Existing helper test expects faulty finished-partner result; actual-module probe reproduced"
+        "Existing helper test expects faulty finished-partner result; actual-module probe reproduced",
+        "Actual Node22 RED3 new helper regressions failed; GREEN34 helper tests. Equal final-pair screen regression records rest_seconds_actual null, unequal-tail existing regression retains numeric rest. Integrated183 tests and full PWA typecheck passed."
       ],
       "files": [
         "pwa/src/lib/sessionFocus.ts",
@@ -117,7 +119,7 @@
         "pwa/src/screens/Session.tsx",
         "pwa/src/screens/Session.superset.test.tsx"
       ],
-      "next_action": "Separate already-performed round membership from future work",
+      "next_action": "Installed-phone final paired/circuit and unequal-tail timing acceptance remains pending. Circuit helper proof does not establish all native payload timings.",
       "acceptance": [
         "Equal3round finalA3/B2 yields Bsecond=true,roundOpen=false,restnull",
         "Unequal3/2 laterA3 has actualrest; reversed members, skipped/absent and3membercircuits obey same rule",
@@ -128,8 +130,8 @@
       "area": "session",
       "implementation_boundary": "Keep roundPlacement(mine:Pick<RoundCount,\"progress\">,partner:RoundCount|null):RoundPlacement and circuitPlacement(mine,others). Determine secondOfRound from all actual counts ahead, including just-finished members; determine roundOpenAfter only from unfinished members not ahead. In supersetRoundView, a completed target still ahead of unfinished member belongs to the pending paired round, not tail; skipped partners are independent tails. Update final-round tests and integration payload assertions. Do not rewrite historical rest.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 30a577d, commit subject: Exclude final round work from recorded rest",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -137,6 +139,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "A finished partner that is ahead still proves an intra-round gap; skipped or genuinely completed unequal tails remain ordinary rest. Round cards keep the final pair together. Independent Luna review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-final-rest",
@@ -149,7 +156,8 @@
           "captured_date": "2026-10-03 16:12:51.31512+00",
           "title": "The rest sequencing is a bit strange? I think it’s unclear and seems like it could be double counting"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Exclude final round work from recorded rest"
     },
     {
       "canonical_id": "SS-SAVED-QUOTE",

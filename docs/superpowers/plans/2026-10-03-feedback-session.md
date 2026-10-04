@@ -123,7 +123,7 @@ Implementation receipt: Actual Node22 RED witnessed warmups returning after the 
 
 ### SS-FINAL-REST: Final paired/circuit member counts round work as rest
 
-Status: `open`. Sources: `06338313-6b19-4d5c-bcf7-e0e6481e5c09`.
+Status: `completed_code`. Sources: `06338313-6b19-4d5c-bcf7-e0e6481e5c09`.
 
 Files:
 
@@ -142,12 +142,14 @@ Acceptance assertions:
 
 Implementation boundary: Keep roundPlacement(mine:Pick<RoundCount,"progress">,partner:RoundCount|null):RoundPlacement and circuitPlacement(mine,others). Determine secondOfRound from all actual counts ahead, including just-finished members; determine roundOpenAfter only from unfinished members not ahead. In supersetRoundView, a completed target still ahead of unfinished member belongs to the pending paired round, not tail; skipped partners are independent tails. Update final-round tests and integration payload assertions. Do not rewrite historical rest.
 
-- [ ] Add regression `SS-FINAL-REST: Final paired/circuit member counts round work as rest` to `pwa/src/lib/sessionFocus.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/sessionFocus.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/sessionFocus.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `SS-FINAL-REST: Final paired/circuit member counts round work as rest` to `pwa/src/lib/sessionFocus.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/sessionFocus.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/sessionFocus.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED3 new helper regressions failed; GREEN34 helper tests. Equal final-pair screen regression records rest_seconds_actual null, unequal-tail existing regression retains numeric rest. Integrated183 tests and full PWA typecheck passed. Pending: Installed-phone final paired/circuit and unequal-tail timing acceptance remains pending. Circuit helper proof does not establish all native payload timings.
 
 <a id="ss-saved-quote"></a>
 

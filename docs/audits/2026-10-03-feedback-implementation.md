@@ -45,3 +45,11 @@ Scope-aware skips survive working logs and do not mark the exercise skipped. Dur
 Actual Node22 RED witnessed warmups returning after the first working log and a deferred-cache rollback race. GREEN119 focused tests; integrated183 tests and full PWA typecheck passed. Disposable browser VersionD at402x812 logged two100kgx5 working sets after Already warm and advanced to Farmers Walk instead of returning to warmups.
 
 Pending: Installed-phone reload/suspend and actual service Finish skip receipts remain pending; mock browser service labels are not remote receipts.
+
+## SS-FINAL-REST
+
+A finished partner that is ahead still proves an intra-round gap; skipped or genuinely completed unequal tails remain ordinary rest. Round cards keep the final pair together. Independent Luna review approved.
+
+Actual Node22 RED3 new helper regressions failed; GREEN34 helper tests. Equal final-pair screen regression records rest_seconds_actual null, unequal-tail existing regression retains numeric rest. Integrated183 tests and full PWA typecheck passed.
+
+Pending: Installed-phone final paired/circuit and unequal-tail timing acceptance remains pending. Circuit helper proof does not establish all native payload timings.
