@@ -401,7 +401,7 @@ Implementation receipt: Actual Node22 loopback RED6passed2failed: pre-header dis
 
 ### BE-015: MCP early-route request telemetry absent
 
-Status: `open`. Sources: `G07-F05, A-147`.
+Status: `completed_code`. Sources: `G07-F05, A-147`.
 
 Files:
 
@@ -417,12 +417,14 @@ Acceptance assertions:
 
 Implementation boundary: Route public early returns through structured route/status/duration/request-ID logging without credentials.
 
-- [ ] Add regression `BE-015: MCP early-route request telemetry absent` to `supabase/functions/mcp-server/lib/handler.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net handler.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net handler.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-015: MCP early-route request telemetry absent` to `supabase/functions/mcp-server/lib/handler.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net handler.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net handler.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED four new public-route tests: 0 passed/4 failed because request events were absent. GREEN Deno handler/health/protocol 26/26 including original streamed body-limit regression. Independent Luna review approved and reran26/26; diff check passed. Header/query/ping-error sentinels absent from logs; public requests never resolve credentials. Pending: Deploy and verify hosted Supabase request events and uptime probes at release; current proof is direct-handler tests, no hosted traffic or deployment performed.
 
 <a id="be-016"></a>
 

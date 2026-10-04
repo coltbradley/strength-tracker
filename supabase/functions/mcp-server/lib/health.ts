@@ -33,7 +33,8 @@ export async function mcpHealthStatus(
     await ping();
     return 200;
   } catch {
-    console.error(JSON.stringify({ msg: "health ping failed" }));
+    // The handler records the unavailable result with its request id. Avoid an
+    // uncorrelated duplicate event here, and never print the ping's error.
     return 503;
   }
 }

@@ -24,7 +24,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { type Caller, resolveCaller } from "./auth.ts";
 import { dbFor } from "./db.ts";
-import { HEALTH_DOWN, HEALTH_OK, mcpHealthStatus } from "./health.ts";
+import {
+  HEALTH_DOWN,
+  HEALTH_OK,
+  type HealthPing,
+  mcpHealthStatus,
+} from "./health.ts";
 import type { RequestContext } from "./errors.ts";
 import { log } from "./log.ts";
 import { protectedResourceMetadata } from "./oauth.ts";
@@ -171,6 +176,7 @@ export type CallerResolver = (
 export async function handleRequestWithCaller(
   req: Request,
   resolve: CallerResolver,
+  options: { healthPing?: HealthPing } = {},
 ): Promise<Response> {
   const requestId = crypto.randomUUID();
   const started = performance.now();
@@ -184,6 +190,8 @@ export async function handleRequestWithCaller(
   // label is a person's name and a client's name; Sentry gets the id instead,
   // because "enough to act on" there means "which log", not "which human".
   let userId: string | undefined;
+  let publicRoute: "preflight" | "health" | "oauth_discovery" | undefined;
+  let httpStatus: number | undefined;
 
   const finish = (outcome: "ok" | "error", error?: string): void => {
     log(outcome === "ok" ? "info" : "error", "request", {
@@ -193,6 +201,13 @@ export async function handleRequestWithCaller(
       caller: userLabel,
       duration_ms: Math.round(performance.now() - started),
       outcome,
+      ...(publicRoute
+        ? {
+          route: publicRoute,
+          http_method: req.method,
+          http_status: httpStatus,
+        }
+        : {}),
       ...(error ? { error } : {}),
     });
   };
@@ -201,6 +216,9 @@ export async function handleRequestWithCaller(
     // Preflight, before auth: a browser sends OPTIONS with no Authorization
     // header by design, so answering it with 401 breaks every browser client.
     if (req.method === "OPTIONS") {
+      publicRoute = "preflight";
+      httpStatus = 204;
+      finish("ok");
       return new Response(null, { status: 204, headers: CORS });
     }
 
@@ -209,7 +227,13 @@ export async function handleRequestWithCaller(
     // "is this URL an MCP server" question do not need a credential.
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname.endsWith("/health")) {
-      const code = await mcpHealthStatus();
+      publicRoute = "health";
+      const code = await mcpHealthStatus(options.healthPing);
+      httpStatus = code;
+      finish(
+        code === 200 ? "ok" : "error",
+        code === 503 ? "health unavailable" : undefined,
+      );
       return json(code, code === 200 ? HEALTH_OK : HEALTH_DOWN);
     }
 
@@ -219,7 +243,11 @@ export async function handleRequestWithCaller(
       req.method === "GET" &&
       url.pathname.endsWith("/.well-known/oauth-protected-resource")
     ) {
-      return json(200, protectedResourceMetadata());
+      publicRoute = "oauth_discovery";
+      const metadata = protectedResourceMetadata();
+      httpStatus = 200;
+      finish("ok");
+      return json(200, metadata);
     }
 
     // Auth before anything else.
@@ -289,6 +317,7 @@ export async function handleRequestWithCaller(
     finish(ctx.toolError ? "error" : "ok", ctx.toolError);
     return withCors(response);
   } catch (err) {
+    httpStatus = 500;
     const message = err instanceof Error ? err.message : String(err);
     log("error", "request_unhandled_error", {
       request_id: requestId,

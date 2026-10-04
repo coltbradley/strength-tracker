@@ -492,3 +492,11 @@ Reviewed feedback API, PWA queue admission and additive database contract now re
 Task32 author and independent review approved. RED MCP 2 passed/3 failed; GREEN MCP 6/6. Exact Node22 focused PWA 160/160 and typecheck passed. Independent PWA 21/21, local DB replay passed, selected columns 573 passed. Read-only live aggregate: 54 rows, zero beyond new limits. API/PWA count UTF-16 code units, DB char_length counts codepoints, so clients are stricter for astral characters.
 
 Pending: Recheck existing device outboxes for oversized historical reports before applying migration; export/edit recovery may be needed. Recheck live data at release, deploy schema before functions/app, and verify connected submissions and phone UI. No live migration or submission performed.
+
+## BE-015
+
+Public preflight, health and OAuth discovery now finish structured request telemetry with fixed route, HTTP status, duration and request ID. Health failures emit the correlated handler event without raw ping errors.
+
+RED four new public-route tests: 0 passed/4 failed because request events were absent. GREEN Deno handler/health/protocol 26/26 including original streamed body-limit regression. Independent Luna review approved and reran26/26; diff check passed. Header/query/ping-error sentinels absent from logs; public requests never resolve credentials.
+
+Pending: Deploy and verify hosted Supabase request events and uptime probes at release; current proof is direct-handler tests, no hosted traffic or deployment performed.
