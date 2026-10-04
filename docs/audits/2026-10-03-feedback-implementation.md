@@ -173,3 +173,11 @@ Bootstrap combines the cached void mirror with owner-filtered durable void inten
 Regression-first three failures reproduced missing-void recovery, unreadable queue and changed identity. Delayed-cache account-switch regression added after review. GREEN85Session focus tests,185combined Session/FocusDeck tests across7files, PWA typecheck. Root added pendingVoidIds to five other Session test harnesses.
 
 Pending: Real IndexedDB reload recovery with refused/witness voids and phone account switching remain pending; owner/refused/witness helper behavior remains covered by existing outbox tests.
+
+## SS-SHORT-LAYOUT
+
+Focus uses its normal three bands when space permits and the existing outer scroller when fixed bands leave less than140px. MORE occupies its own row. Narrow numeric controls keep44px targets. Independent Luna review approved the layout and reusable browser geometry probe. The stale38-day responsive branch predates FocusDeck and does not supply this fix.
+
+ActualChromeRED812x402middle16px with dock overlap. Component adaptive-mode RED1thenGREEN26; combinedSession/FocusDeck185tests and PWA typecheck pass. Browser geometry probe zero violations at402x812,812x402,320x568; long-name landscape and130percent text observed. Numeric sheet survived resize and Cancel restored focus.130percent rest MORE occupies495-518 above dock522; scrolling to working reveals47px control460.7-507.7 and removes MORE. Geometry JSON and responsive-rest screenshot saved under docs/audits/artifacts.
+
+Pending: Native iPhone keyboard, home-indicator safe area, service-worker update and human acceptance remain pending. Desktop viewport resize/text emulation do not close those gates.

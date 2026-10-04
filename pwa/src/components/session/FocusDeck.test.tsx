@@ -136,6 +136,31 @@ describe("FocusDeck", () => {
     }
   });
 
+  it("uses one scrolling flow when fixed bands leave too little room, then restores the dock", () => {
+    let availableHeight = 400;
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("session-scroll") ? availableHeight : 0;
+    });
+    const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const h = this.classList.contains("focus-deck-status") ? 100 : this.classList.contains("focus-dock") ? 220 : 0;
+      return { x: 0, y: 0, top: 0, left: 0, right: 400, bottom: h, width: 400, height: h, toJSON() {} };
+    });
+    try {
+      const { container } = render(<div className="session-scroll"><div className="focus-shell"><FocusDeck {...props()} /></div></div>);
+      expect(container.querySelector(".focus-deck--flow")).not.toBeNull();
+      availableHeight = 800;
+      fireEvent(window, new Event("resize"));
+      expect(container.querySelector(".focus-deck--flow")).toBeNull();
+      availableHeight = 400;
+      fireEvent(window, new Event("resize"));
+      expect(container.querySelector(".focus-deck--flow")).not.toBeNull();
+      expect(screen.getAllByRole("button", { name: "DONE 1 OF 3" })).toHaveLength(1);
+    } finally {
+      height.mockRestore();
+      bounds.mockRestore();
+    }
+  });
+
   it("marks completed, current, and future sets in order without another spoken status", () => {
     const { container } = render(
       <FocusDeck

@@ -1,0 +1,254 @@
+{
+  "environment": "Local disposable Version D demo in Chrome; desktop safe-area zero; native keyboard and iPhone acceptance pending",
+  "checks": [
+    {
+      "bounds": {
+        ".focus-deck-status": {
+          "bottom": 189.1953125,
+          "height": 105.1953125,
+          "top": 84
+        },
+        ".focus-dock": {
+          "bottom": 637.484375,
+          "height": 216,
+          "top": 421.484375
+        },
+        ".focus-middle": {
+          "bottom": 421.484375,
+          "height": 232.2890625,
+          "top": 189.1953125
+        },
+        ".focus-more-cue": null
+      },
+      "controls": [
+        {
+          "height": 68,
+          "name": "decrease load by 2.5 kg",
+          "width": 44
+        },
+        {
+          "height": 44,
+          "name": "load value — tap to type",
+          "width": 239.4453125
+        },
+        {
+          "height": 68,
+          "name": "increase load by 2.5 kg",
+          "width": 44
+        },
+        {
+          "height": 68,
+          "name": "decrease reps by 1",
+          "width": 44
+        },
+        {
+          "height": 44,
+          "name": "reps value — tap to type",
+          "width": 154.5546875
+        },
+        {
+          "height": 68,
+          "name": "increase reps by 1",
+          "width": 44
+        },
+        {
+          "height": 44,
+          "name": "RPE",
+          "width": 139.5
+        },
+        {
+          "height": 44,
+          "name": "Note",
+          "width": 139.5
+        },
+        {
+          "height": 44,
+          "name": "Skip",
+          "width": 139.5
+        },
+        {
+          "height": 44,
+          "name": "Swap",
+          "width": 139.5
+        },
+        {
+          "height": 68,
+          "name": "LOG WARMUP",
+          "width": 576
+        }
+      ],
+      "flow": true,
+      "viewport": [
+        812,
+        402
+      ],
+      "violations": []
+    },
+    {
+      "bounds": {
+        ".focus-deck-status": {
+          "bottom": 220.796875,
+          "height": 100.796875,
+          "top": 120
+        },
+        ".focus-dock": {
+          "bottom": 669.0859375,
+          "height": 216,
+          "top": 453.0859375
+        },
+        ".focus-middle": {
+          "bottom": 453.0859375,
+          "height": 232.2890625,
+          "top": 220.796875
+        },
+        ".focus-more-cue": null
+      },
+      "controls": [
+        {
+          "height": 68,
+          "name": "decrease load by 2.5 kg",
+          "width": 44
+        },
+        {
+          "height": 44,
+          "name": "load value — tap to type",
+          "width": 61
+        },
+        {
+          "height": 68,
+          "name": "increase load by 2.5 kg",
+          "width": 44
+        },
+        {
+          "height": 68,
+          "name": "decrease reps by 1",
+          "width": 44
+        },
+        {
+          "height": 44,
+          "name": "reps value — tap to type",
+          "width": 61
+        },
+        {
+          "height": 68,
+          "name": "increase reps by 1",
+          "width": 44
+        },
+        {
+          "height": 44,
+          "name": "RPE",
+          "width": 71.5
+        },
+        {
+          "height": 44,
+          "name": "Note",
+          "width": 71.5
+        },
+        {
+          "height": 44,
+          "name": "Skip",
+          "width": 71.5
+        },
+        {
+          "height": 44,
+          "name": "Swap",
+          "width": 71.5
+        },
+        {
+          "height": 68,
+          "name": "LOG WARMUP",
+          "width": 304
+        }
+      ],
+      "flow": true,
+      "viewport": [
+        320,
+        568
+      ],
+      "violations": []
+    },
+    {
+      "bounds": {
+        ".focus-deck-status": {
+          "bottom": 189.1953125,
+          "height": 105.1953125,
+          "top": 84
+        },
+        ".focus-dock": {
+          "bottom": 812,
+          "height": 238,
+          "top": 574
+        },
+        ".focus-middle": {
+          "bottom": 574,
+          "height": 384.8046875,
+          "top": 189.1953125
+        },
+        ".focus-more-cue": null
+      },
+      "controls": [
+        {
+          "height": 84,
+          "name": "decrease load by 2.5 kg",
+          "width": 44
+        },
+        {
+          "height": 49.5,
+          "name": "load value — tap to type",
+          "width": 125.6953125
+        },
+        {
+          "height": 84,
+          "name": "increase load by 2.5 kg",
+          "width": 44
+        },
+        {
+          "height": 84,
+          "name": "decrease reps by 1",
+          "width": 44
+        },
+        {
+          "height": 49.5,
+          "name": "reps value — tap to type",
+          "width": 70.3046875
+        },
+        {
+          "height": 84,
+          "name": "increase reps by 1",
+          "width": 44
+        },
+        {
+          "height": 48,
+          "name": "RPE",
+          "width": 90
+        },
+        {
+          "height": 48,
+          "name": "Note",
+          "width": 90
+        },
+        {
+          "height": 48,
+          "name": "Skip",
+          "width": 90
+        },
+        {
+          "height": 48,
+          "name": "Swap",
+          "width": 90
+        },
+        {
+          "height": 68,
+          "name": "LOG WARMUP",
+          "width": 378
+        }
+      ],
+      "flow": false,
+      "viewport": [
+        402,
+        812
+      ],
+      "violations": []
+    }
+  ]
+}

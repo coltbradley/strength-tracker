@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 125,
-    "open": 79,
+    "completed_code": 126,
+    "open": 78,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -333,21 +333,22 @@
         "08815e37-9429-405d-8c15-55580f8757f0",
         "A-128"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "styles.css:3392/3517/3541/3703; browser812x402 middle16px anddocktop136overlapmiddle189",
         "402x812 MOREy529 overlayswarmuprow507-554"
       ],
       "test_evidence": [
-        "DOM geometry and screenshots inspected in Chrome at402x812and812x402"
+        "DOM geometry and screenshots inspected in Chrome at402x812and812x402",
+        "ActualChromeRED812x402middle16px with dock overlap. Component adaptive-mode RED1thenGREEN26; combinedSession/FocusDeck185tests and PWA typecheck pass. Browser geometry probe zero violations at402x812,812x402,320x568; long-name landscape and130percent text observed. Numeric sheet survived resize and Cancel restored focus.130percent rest MORE occupies495-518 above dock522; scrolling to working reveals47px control460.7-507.7 and removes MORE. Geometry JSON and responsive-rest screenshot saved under docs/audits/artifacts."
       ],
       "files": [
         "pwa/src/styles.css",
         "pwa/src/components/session/FocusDeck.tsx",
-        "pwa/src/components/RestTimer.tsx",
-        "pwa/src/screens/Session.focusD.test.tsx"
+        "pwa/src/components/session/FocusDeck.test.tsx",
+        "pwa/e2e/focus-layout.mjs"
       ],
-      "next_action": "Give short-height Focus one reachable content scroll; reserve dock height",
+      "next_action": "Native iPhone keyboard, home-indicator safe area, service-worker update and human acceptance remain pending. Desktop viewport resize/text emulation do not close those gates.",
       "acceptance": [
         "No MORE-control collision; no dock over status/rest/receipt",
         "402x812,812x402,320x568,longname,enlargedtext,keyboard,safearea: every action and receipt reachable",
@@ -358,8 +359,8 @@
       "area": "session",
       "implementation_boundary": "Keep normal portrait three-band layout. For short-height/keyboard, use one outer scroll with dock in normal flow or a verified compact dock; never collapse middle under minimum-height controls. Place MORE outside interactive content or reserve its own space. Measure rectangles after scrolling, viewport resize and sheet close; add browser geometry assertions to existing demo/e2e harness without asserting jsdom geometry.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 73a0913, commit subject: Keep the workout dock below reachable session content",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -367,6 +368,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Focus uses its normal three bands when space permits and the existing outer scroller when fixed bands leave less than140px. MORE occupies its own row. Narrow numeric controls keep44px targets. Independent Luna review approved the layout and reusable browser geometry probe. The stale38-day responsive branch predates FocusDeck and does not supply this fix."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-short-layout",
@@ -451,7 +457,8 @@
           "captured_date": "2026-09-19",
           "title": "Focus-mode actions can sit behind the iPhone home indicator"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Keep the workout dock below reachable session content"
     },
     {
       "canonical_id": "SS-ICONS",
@@ -1533,7 +1540,7 @@
       "area": "session",
       "implementation_boundary": "Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cachedvoidsmissing and queuedreplacement/void, queue rejection/read error, and accountchange.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 998c2c3, commit subject: Recover queued voids before publishing session sets",
+      "verified_revision": "73a0913",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -1568,7 +1575,8 @@
           "title": "Session recovery does not merge queued voids when its cache mirror is missing"
         }
       ],
-      "implementation_commit_subject": "Recover queued voids before publishing session sets"
+      "implementation_commit_subject": "Recover queued voids before publishing session sets",
+      "implementation_commit": "73a0913"
     },
     {
       "canonical_id": "SS-REST-SILENT",

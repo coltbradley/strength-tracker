@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   targetSets,
   warmupSets,
@@ -258,8 +258,8 @@ function CoachIcon() {
  * controlled editor and receives all navigation intent.
  *
  * The middle band is the one that scrolls. The status band and the dock keep
- * their height, so at 320 px wide or with large text the middle gives way and
- * scrolls ABOVE the dock — nothing in it can end up under the Log button.
+ * their height while there is room for the middle. When the fixed bands
+ * leave too little room, the whole deck scrolls in normal flow.
  *
  * Session mounts this with `key={entry.key}`: the skip prompt and the segment
  * animation belong to ONE exercise, so a prompt opened on exercise A must not
@@ -295,6 +295,37 @@ export function FocusDeck({
   onUnskip,
 }: FocusDeckProps) {
   const [skipPromptOpen, setSkipPromptOpen] = useState(false);
+  const deckRef = useRef<HTMLElement>(null);
+  const [flowLayout, setFlowLayout] = useState(false);
+  // Measure the fixed viewport host, not the deck: in flow mode the deck
+  // grows with its content, which must not make it switch back and forth.
+  useLayoutEffect(() => {
+    const deck = deckRef.current;
+    const host = deck?.closest<HTMLElement>(".session-scroll");
+    const status = deck?.querySelector<HTMLElement>(".focus-deck-status");
+    const dock = deck?.querySelector<HTMLElement>(".focus-dock");
+    if (!host || !status || !dock) return;
+    const measure = () => {
+      const style = getComputedStyle(host);
+      const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      const viewport = window.visualViewport;
+      const visibleHeight = viewport
+        ? viewport.height - Math.max(0, host.getBoundingClientRect().top - viewport.offsetTop)
+        : host.clientHeight;
+      const available = Math.min(host.clientHeight, visibleHeight) - padding;
+      setFlowLayout(available - status.getBoundingClientRect().height - dock.getBoundingClientRect().height < 140);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    [host, status, dock].forEach((element) => observer?.observe(element));
+    window.addEventListener("resize", measure);
+    window.visualViewport?.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+      window.visualViewport?.removeEventListener("resize", measure);
+    };
+  });
   // The reasons open at the TOP of the middle band and take focus: appended
   // below the rest card they sat under the dock where nothing showed that
   // Skip had done anything (D1).
@@ -315,7 +346,7 @@ export function FocusDeck({
     const el = middleRef.current;
     if (!el) return;
     const measure = () =>
-      setMoreBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
+      setMoreBelow(!flowLayout && el.scrollHeight - el.clientHeight - el.scrollTop > 4);
     measure();
     el.addEventListener("scroll", measure, { passive: true });
     window.addEventListener("resize", measure);
@@ -363,7 +394,7 @@ export function FocusDeck({
   const keyRow = <DockKeys keys={keys} skip={skipKey} />;
 
   return (
-    <section className="focus-deck">
+    <section ref={deckRef} className={`focus-deck${flowLayout ? " focus-deck--flow" : ""}`}>
       <div className="focus-deck-status" aria-live="polite">
         <h1 className="focus-deck-name" tabIndex={-1}>
           {supersetHeading ? supersetHeading.title : entry.name}

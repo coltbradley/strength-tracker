@@ -214,14 +214,14 @@ Implementation boundary: Build nextSetTag from nowEntry.name and existing round/
 
 ### SS-SHORT-LAYOUT: Rest region collapses under dock in landscape
 
-Status: `open`. Sources: `daeafae1-2ba9-48b6-81fc-9c9b569dd5a4, 344a9017-ebc1-41cd-8a7d-f1e891da548f, c41ae185-2afd-4007-bf4a-64c2d9d4503b, 1ae06abf-d6d9-420a-8400-22d6543aeeed, 7503c79a-442a-443c-8f8c-bd08e1b49335, 9e2fbdba-0b3c-49e0-a3ed-a583b44464bc, fc9ec7c1-3f22-4cfd-9dbd-dd02436d30fc, 76fb4055-8dd5-46ad-ae11-a1a1039c6b3c, 08815e37-9429-405d-8c15-55580f8757f0, A-128`.
+Status: `completed_code`. Sources: `daeafae1-2ba9-48b6-81fc-9c9b569dd5a4, 344a9017-ebc1-41cd-8a7d-f1e891da548f, c41ae185-2afd-4007-bf4a-64c2d9d4503b, 1ae06abf-d6d9-420a-8400-22d6543aeeed, 7503c79a-442a-443c-8f8c-bd08e1b49335, 9e2fbdba-0b3c-49e0-a3ed-a583b44464bc, fc9ec7c1-3f22-4cfd-9dbd-dd02436d30fc, 76fb4055-8dd5-46ad-ae11-a1a1039c6b3c, 08815e37-9429-405d-8c15-55580f8757f0, A-128`.
 
 Files:
 
 - Modify: `pwa/src/styles.css`.
 - Modify: `pwa/src/components/session/FocusDeck.tsx`.
-- Modify: `pwa/src/components/RestTimer.tsx`.
-- Test: `pwa/src/screens/Session.focusD.test.tsx`.
+- Browser probe: `pwa/e2e/focus-layout.mjs`.
+- Test: `pwa/src/components/session/FocusDeck.test.tsx`.
 
 Evidence: styles.css:3392/3517/3541/3703; browser812x402 middle16px anddocktop136overlapmiddle189 402x812 MOREy529 overlayswarmuprow507-554
 
@@ -233,12 +233,14 @@ Acceptance assertions:
 
 Implementation boundary: Keep normal portrait three-band layout. For short-height/keyboard, use one outer scroll with dock in normal flow or a verified compact dock; never collapse middle under minimum-height controls. Place MORE outside interactive content or reserve its own space. Measure rectangles after scrolling, viewport resize and sheet close; add browser geometry assertions to existing demo/e2e harness without asserting jsdom geometry.
 
-- [ ] Add regression `SS-SHORT-LAYOUT: Rest region collapses under dock in landscape` to `pwa/src/screens/Session.focusD.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focusD.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focusD.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `SS-SHORT-LAYOUT: Rest region collapses under dock in landscape` to `pwa/src/components/session/FocusDeck.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/components/session/FocusDeck.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/components/session/FocusDeck.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: ActualChromeRED812x402middle16px with dock overlap. Component adaptive-mode RED1thenGREEN26; combinedSession/FocusDeck185tests and PWA typecheck pass. Browser geometry probe zero violations at402x812,812x402,320x568; long-name landscape and130percent text observed. Numeric sheet survived resize and Cancel restored focus.130percent rest MORE occupies495-518 above dock522; scrolling to working reveals47px control460.7-507.7 and removes MORE. Geometry JSON and responsive-rest screenshot saved under docs/audits/artifacts. Pending: Native iPhone keyboard, home-indicator safe area, service-worker update and human acceptance remain pending. Desktop viewport resize/text emulation do not close those gates.
 
 <a id="ss-icons"></a>
 
