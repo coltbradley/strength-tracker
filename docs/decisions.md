@@ -4114,3 +4114,17 @@ a public definer function. Clock skew can affect the newer-time policy; timestam
 more than one day ahead are refused. Deploy both additive ordering migrations
 before the client. Local migration replay and the disposable demo passed; live
 PostgREST, multiple real contexts and phone acceptance remain pending.
+
+## 2026-10-04: Exercise audit attribution follows the authenticated caller
+
+BE-108 exposed that a direct authenticated edit could supply another UUID as
+`updated_by`. The additive audit trigger now always uses `auth.uid()` when
+present. Only a service-role edit with no live authenticated identity may
+explicitly name its MCP token owner. An omitted service actor clears attribution;
+it does not inherit a prior editor. Metadata-only writes preserve the old audit
+fields. Audit metadata remains independent of exercise ownership and policies.
+
+The ordinary-invoker trigger uses a service-only UPDATE OF marker, cleared per
+row, to distinguish an explicit repeated actor from an omitted actor. Full local
+migration replay passes; hosted migration and disposable write acceptance remain
+pending.

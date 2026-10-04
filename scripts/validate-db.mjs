@@ -1727,6 +1727,61 @@ await check("a custom exercise can only be edited or deleted by its owner", asyn
   assertEq(seededUpd.affectedRows ?? 0, 0, "the shared library is not editable");
 });
 
+await check("BE-108: authenticated exercise edits cannot forge or metadata-only change the actor stamp", async () => {
+  await db.exec(`insert into exercises (id, name, primary_muscles, source)
+                 values ('Audit_Actor_Probe', 'Audit Actor Probe', array['quadriceps'], 'custom');
+                 insert into exercise_owners (exercise_id, user_id) values ('Audit_Actor_Probe', '${OWNER}');`);
+  try {
+    const metadataOnly = await asUser(
+      OWNER,
+      `update exercises set updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+    );
+    assertEq(metadataOnly.affectedRows ?? 0, 1, "owner can submit metadata-only update for trigger defense");
+    let row = await db.query(`select updated_at, updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0], { updated_at: null, updated_by: null }, "metadata-only actor forgery is ignored and does not stamp");
+
+    await asUser(
+      OWNER,
+      `update exercises set name = 'Audit Actor Probe Edited', updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+    );
+    row = await db.query(`select updated_at, updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, OWNER, "authenticated identity wins over supplied foreign actor");
+    assert(row.rows[0].updated_at !== null, "real edit receives a timestamp");
+
+    await asService(
+      `update exercises set name = 'Audit Actor Probe MCP', updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+    );
+    row = await db.query(`select updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, OTHER, "service role may preserve its explicit token actor");
+
+    await asService(
+      `update exercises set name = 'Audit Actor Probe MCP Repeat', updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+    );
+    row = await db.query(`select updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, OTHER, "explicit actor remains correct when the same token edits again");
+
+    await asService(
+      `update exercises set name = 'Audit Actor Probe Unattributed' where id = 'Audit_Actor_Probe'`,
+    );
+    row = await db.query(`select updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, null, "service edit without an explicit actor does not inherit stale attribution");
+
+    await db.exec(`set role service_role; select set_config('app.user_id', '${OWNER}', false);`);
+    try {
+      await db.query(
+        `update exercises set name = 'Audit Actor Probe Authenticated Service', updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+      );
+    } finally {
+      await db.exec(`reset role; select set_config('app.user_id', '', false);`);
+    }
+    row = await db.query(`select updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, OWNER, "live auth identity takes precedence even under service role");
+  } finally {
+    await db.exec(`delete from exercise_owners where exercise_id = 'Audit_Actor_Probe';
+                   delete from exercises where id = 'Audit_Actor_Probe';`);
+  }
+});
+
 await check("mcp_tokens is invisible to authenticated users entirely", async () => {
   await db.exec(
     `insert into mcp_tokens (token_sha256, user_id, label)

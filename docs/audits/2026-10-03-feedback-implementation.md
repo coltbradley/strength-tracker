@@ -552,3 +552,11 @@ The owner timezone write boundary now rejects unrecognized zones. Legacy invalid
 RED: invalid timezone persisted and legacy value broke AT TIME ZONE. GREEN: exact Node 22 scripts/validate-db.mjs passed the full migration chain, including owner-local date and invalid-default UTC fallback; scripts/check-selects.mjs passed 569 column checks. Read-only live preflight found zero invalid override/default rows.
 
 Pending: Migration deployment, hosted owner-local date readback, and any explicitly reviewed legacy repair remain pending. No live DDL or row repair was performed.
+
+## BE-108
+
+Authenticated exercise edits now stamp the actual caller, and metadata-only updates preserve the prior audit fields. The trusted MCP service path retains explicitly supplied actors, including repeated edits by the same actor, while omitted actors no longer inherit old attribution. Root independently reviewed the trigger ordering and reran the database replay.
+
+RED: authenticated metadata-only update forged another actor and timestamp. GREEN: exact Node 22 scripts/validate-db.mjs passed full replay with metadata-only, authenticated content edit, service explicit/repeated/omitted actor, and authenticated service cases; scripts/check-selects.mjs passed 569 checks. Read-only live preflight found zero stamped exercise rows.
+
+Pending: Deploy the additive migration and verify direct authenticated and MCP exercise edits in an authorized disposable account. No hosted DDL or exercise write was performed.

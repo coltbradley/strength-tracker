@@ -1982,9 +1982,11 @@ Investigation boundary: Reproduce synchronized same-activity provider inserts in
 
 ### BE-108: Direct client can forge exercise editor audit stamp
 
-Status: `open`. Sources: `A-47`.
+Status: `completed_code`. Sources: `A-47`.
 
 Files:
+
+- Create: `supabase/migrations/20261004020000_guard_exercise_editor_actor.sql`.
 
 - Reference: `supabase/migrations/20260905020000_exercise_name_bounds.sql`.
 - Extend test: `scripts/validate-db.mjs`.
@@ -1997,12 +1999,14 @@ Acceptance assertions:
 
 Implementation boundary: Force caller identity for authenticated direct writes, permit explicit service-role actor stamping only through trusted path.
 
-- [ ] Add regression `BE-108: Direct client can forge exercise editor audit stamp` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-108: Direct client can forge exercise editor audit stamp` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED: authenticated metadata-only update forged another actor and timestamp. GREEN: exact Node 22 scripts/validate-db.mjs passed full replay with metadata-only, authenticated content edit, service explicit/repeated/omitted actor, and authenticated service cases; scripts/check-selects.mjs passed 569 checks. Read-only live preflight found zero stamped exercise rows. Pending: Deploy the additive migration and verify direct authenticated and MCP exercise edits in an authorized disposable account. No hosted DDL or exercise write was performed.
 
 <a id="be-109"></a>
 

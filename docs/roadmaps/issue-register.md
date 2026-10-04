@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-170 consequences are completed in code, 34 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+171 consequences are completed in code, 33 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -269,7 +269,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-105 | Seed input remains mutable and required by CI | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-105) |
 | [ ] | BE-106 | Test dependency vulnerability claim requires fresh advisory check | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-106) |
 | [ ] | BE-107 | Cross-source activity duplicate detection is not serialized | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-107) |
-| [ ] | BE-108 | Direct client can forge exercise editor audit stamp | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-108) |
+| [x] | BE-108 | Direct client can forge exercise editor audit stamp | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-108) |
 | [ ] | BE-109 | Push and prompt retention needs product policy | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-109) |
 | [x] | BE-110 | Deployment and login documentation still inconsistent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-110) |
 | [ ] | BE-111 | Extraction fact insert and processed stamp remain separate commits | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-111) |
