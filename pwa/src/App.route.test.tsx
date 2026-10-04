@@ -2,11 +2,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { App } from "./App";
 
 const h = vi.hoisted(() => ({
-  auth: { loading: false, session: { user: { id: "member-1" } } },
+  auth: { loading: false, session: null as null | { user: { id: string } } },
   getCoachAccess: vi.fn(async () => ({ enabled: true, reason: null })),
+  outboxStart: vi.fn(),
+  prefsStart: vi.fn(),
 }));
 
 vi.mock("./hooks/useAuth", () => ({ useAuth: () => h.auth }));
@@ -17,7 +20,8 @@ vi.mock("./hooks/useOutboxStatus", () => ({
 vi.mock("./hooks/useFabDrag", () => ({ useOnline: () => true }));
 vi.mock("./lib/coachAccess", () => ({ getCoachAccess: h.getCoachAccess }));
 vi.mock("./lib/errors", () => ({ reportError: vi.fn(), setSentryUser: vi.fn(), toast: vi.fn() }));
-vi.mock("./lib/sync", () => ({ outbox: { flush: vi.fn() } }));
+vi.mock("./lib/sync", () => ({ outbox: { flush: vi.fn(), start: h.outboxStart } }));
+vi.mock("./lib/exercisePrefsSyncApp", () => ({ exercisePrefsSync: { start: h.prefsStart } }));
 vi.mock("./screens/Login", () => ({ Login: () => <div>Login</div> }));
 vi.mock("./screens/Today", async () => {
   const { useNavigate } = await import("react-router-dom");
@@ -54,9 +58,37 @@ beforeEach(() => {
   window.history.replaceState({}, "", "/");
   document.title = "Strength Log";
   h.auth = { loading: false, session: { user: { id: "member-1" } } };
+  h.outboxStart.mockClear();
+  h.prefsStart.mockClear();
 });
 
 describe("App route context", () => {
+  it.each([
+    [{ loading: true, session: null }, "STRENGTH LOG"],
+    [{ loading: false, session: null }, "Login"],
+  ])("does not start background services before identity is available: %s", (auth, expected) => {
+    h.auth = auth;
+    render(<App />);
+    expect(screen.getByText(expected)).toBeTruthy();
+    expect(h.outboxStart).not.toHaveBeenCalled();
+    expect(h.prefsStart).not.toHaveBeenCalled();
+  });
+
+  it("keeps consent side-effect free, then starts services once on the authenticated app route", async () => {
+    window.history.replaceState({}, "", "/oauth/consent?authorization_id=auth-1");
+    const view = render(<StrictMode><App /></StrictMode>);
+    expect(h.outboxStart).not.toHaveBeenCalled();
+    expect(h.prefsStart).not.toHaveBeenCalled();
+
+    // OAuth approval returns through a full navigation in production. This
+    // rerender models only the next app mount, not browser Back behavior.
+    window.history.replaceState({}, "", "/");
+    view.rerender(<StrictMode><App /></StrictMode>);
+    await screen.findByRole("heading", { name: "Train" });
+    expect(h.outboxStart).toHaveBeenCalledTimes(1);
+    expect(h.prefsStart).toHaveBeenCalledTimes(1);
+  });
+
   it("updates the page title while the persistent tab keeps focus", async () => {
     render(<App />);
     const program = screen.getByRole("link", { name: "Program" });

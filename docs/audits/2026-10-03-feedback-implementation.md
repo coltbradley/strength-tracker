@@ -420,3 +420,11 @@ Match titles and accessible main names to router paths, move focus when navigati
 Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved.
 
 Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.
+
+## PLATFORM-CONSENT-START
+
+Move outbox and exercise preference startup from unconditional entrypoint execution into the ordinary authenticated shell. Start each once across StrictMode and account remounts; direct consent entry has no background queue/pref startup.
+
+RED consent entry called startup once and App did not own ordinary startup. Author and independent12route/entrytests plus133outbox/prefsync tests and Node22typecheck pass. Unresolved and signed-out identity do not start the services; authenticated ordinary entry starts once.
+
+Pending: Production OAuth and installed-PWA acceptance pending. Services already started by an ordinary app entry remain active for that page lifetime; later consent navigation does not pause them.

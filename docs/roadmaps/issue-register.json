@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 154,
+    "completed_code": 155,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 50,
+    "open": 49,
     "deferred": 19
   },
   "status_contract": {
@@ -3948,20 +3948,23 @@
         "G02-F14",
         "A-15"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/main.tsx:19 unconditional outbox.start before App route; pwa/src/App.tsx:207 comment promises consent no outbox flush; :210 route guard happens after startup"
       ],
       "test_evidence": [
-        "Source confirmed; no main-entry route-level side-effect test"
+        "Source confirmed; no main-entry route-level side-effect test",
+        "RED consent entry called startup once and App did not own ordinary startup. Author and independent12route/entrytests plus133outbox/prefsync tests and Node22typecheck pass. Unresolved and signed-out identity do not start the services; authenticated ordinary entry starts once."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Resolve documented consent side-effect contract, then route-gate startup and test normal-route startup if side-effect-free behavior remains promised.",
+      "next_action": "Production OAuth and installed-PWA acceptance pending. Services already started by an ordinary app entry remain active for that page lifetime; later consent navigation does not pause them.",
       "files": [
         "pwa/src/main.tsx",
         "pwa/src/App.tsx",
         "pwa/src/lib/oauthConsent.ts",
-        "pwa/src/lib/outbox.ts"
+        "pwa/src/lib/outbox.ts",
+        "pwa/src/main.consent.test.tsx",
+        "pwa/src/App.route.test.tsx"
       ],
       "acceptance": [
         "Direct consent navigation with pending rows follows stated contract; ordinary app routes flush; no claim that this grants MCP permission."
@@ -3969,8 +3972,8 @@
       "area": "platform",
       "implementation_boundary": "First pin the documented side-effect-free consent contract in a route-level test. If retained, do not start global outbox on direct consent entry; initialize it when entering ordinary authenticated app routes. Preserve local queued data and normal startup.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on e224202, commit subject: Start background syncing after ordinary app entry",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -3978,6 +3981,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Move outbox and exercise preference startup from unconditional entrypoint execution into the ordinary authenticated shell. Start each once across StrictMode and account remounts; direct consent entry has no background queue/pref startup."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-consent-start",
@@ -3998,7 +4006,8 @@
           "captured_date": "02-pwa-pla",
           "title": "OAuth consent route starts a global outbox flush before consent is shown"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Start background syncing after ordinary app entry"
     },
     {
       "canonical_id": "PLATFORM-BODYWEIGHT-CACHE-COMMIT",
@@ -4526,7 +4535,7 @@
       "area": "platform",
       "implementation_boundary": "On primary route transition set document.title and focus the route heading/main only after navigation from a removed initiating control. Never steal focus during live session typing, same-route data updates or sheet close. Add router-level active-entry and Back tests.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on ffe00bc, commit subject: Close route dialogs and preserve coach drafts",
+      "verified_revision": "e224202",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4561,7 +4570,8 @@
           "title": "Route changes do not update the document title or move focus"
         }
       ],
-      "implementation_commit_subject": "Close route dialogs and preserve coach drafts"
+      "implementation_commit_subject": "Close route dialogs and preserve coach drafts",
+      "implementation_commit": "e224202"
     },
     {
       "canonical_id": "UI-GLOBAL-MODAL-ROUTE",
@@ -4595,7 +4605,7 @@
       "area": "platform",
       "implementation_boundary": "Choose deterministic close-on-route-change for Settings/Report; preserve Coach transcript and unsent compose content before closing. Use route location key, restore focus only to an existing control on the new route, and test Back/Forward. If a sheet intentionally owns a history entry, encode that explicitly before implementation.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on ffe00bc, commit subject: Close route dialogs and preserve coach drafts",
+      "verified_revision": "e224202",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4630,7 +4640,8 @@
           "title": "Browser navigation leaves global sheets open over the new route"
         }
       ],
-      "implementation_commit_subject": "Close route dialogs and preserve coach drafts"
+      "implementation_commit_subject": "Close route dialogs and preserve coach drafts",
+      "implementation_commit": "e224202"
     },
     {
       "canonical_id": "UI-UNKNOWN-ROUTE",
@@ -4662,7 +4673,7 @@
       "area": "platform",
       "implementation_boundary": "Add a visible not-found route with links to Train/Program/Record and preserve URL for diagnosis. Do not render Train under an invalid address. Test unknown direct URL and Back/Forward; use existing route layout.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on ffe00bc, commit subject: Close route dialogs and preserve coach drafts",
+      "verified_revision": "e224202",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4697,7 +4708,8 @@
           "title": "Unknown deep links render the Train screen under an invalid URL"
         }
       ],
-      "implementation_commit_subject": "Close route dialogs and preserve coach drafts"
+      "implementation_commit_subject": "Close route dialogs and preserve coach drafts",
+      "implementation_commit": "e224202"
     },
     {
       "canonical_id": "UI-SUBPATH-ICONS",

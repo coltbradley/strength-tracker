@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-154 consequences are completed in code, 50 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+155 consequences are completed in code, 49 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -82,7 +82,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PLATFORM-ENQUEUE-POST-COMMIT | Committed enqueue cannot reject from count refresh failure | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-enqueue-post-commit) |
 | [x] | PLATFORM-RECONCILE-DISCARD | Reconciliation cannot discard a now-completed session | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-reconcile-discard) |
 | [x] | PLATFORM-OUTBOX-BACKOFF | Foreground transient failures receive bounded retry schedule | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-outbox-backoff) |
-| [ ] | PLATFORM-CONSENT-START | Consent route still triggers global outbox startup | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-consent-start) |
+| [x] | PLATFORM-CONSENT-START | Consent route still triggers global outbox startup | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-consent-start) |
 | [x] | PLATFORM-BODYWEIGHT-CACHE-COMMIT | Durable weigh-in can still look rejected if cache patch fails | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-bodyweight-cache-commit) |
 | [ ] | RECORD-BODYWEIGHT-CORRECTION | Standalone weigh-ins still have no edit/remove UI | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-bodyweight-correction) |
 | [ ] | RECORD-LOG-DISCARD-FILL | Pending discards consume limited session-log slots | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-log-discard-fill) |

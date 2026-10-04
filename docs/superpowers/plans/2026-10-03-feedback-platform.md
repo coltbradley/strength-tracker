@@ -451,7 +451,7 @@ Implementation boundary: Introduce explicit freshness/completeness metadata at t
 
 ### PLATFORM-CONSENT-START: Consent route still triggers global outbox startup
 
-Status: `open`. Sources: `G02-F14, A-15`.
+Status: `completed_code`. Sources: `G02-F14, A-15`.
 
 Files:
 
@@ -459,7 +459,7 @@ Files:
 - Modify: `pwa/src/App.tsx`.
 - Modify: `pwa/src/lib/oauthConsent.ts`.
 - Modify: `pwa/src/lib/outbox.ts`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Extend test: `pwa/src/main.consent.test.tsx`.
 
 Evidence: pwa/src/main.tsx:19 unconditional outbox.start before App route; pwa/src/App.tsx:207 comment promises consent no outbox flush; :210 route guard happens after startup
 
@@ -469,12 +469,14 @@ Acceptance assertions:
 
 Implementation boundary: First pin the documented side-effect-free consent contract in a route-level test. If retained, do not start global outbox on direct consent entry; initialize it when entering ordinary authenticated app routes. Preserve local queued data and normal startup.
 
-- [ ] Add regression `PLATFORM-CONSENT-START: Consent route still triggers global outbox startup` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-CONSENT-START: Consent route still triggers global outbox startup` to `pwa/src/main.consent.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED consent entry called startup once and App did not own ordinary startup. Author and independent12route/entrytests plus133outbox/prefsync tests and Node22typecheck pass. Unresolved and signed-out identity do not start the services; authenticated ordinary entry starts once. Pending: Production OAuth and installed-PWA acceptance pending. Services already started by an ordinary app entry remain active for that page lifetime; later consent navigation does not pause them.
 
 <a id="platform-bodyweight-cache-commit"></a>
 

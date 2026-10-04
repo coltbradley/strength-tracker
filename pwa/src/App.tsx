@@ -23,6 +23,20 @@ import { setSentryUser } from "./lib/errors";
 import { OAuthConsent } from "./screens/OAuthConsent";
 import { isConsentPath } from "./lib/oauthConsent";
 import { SessionHeaderSlotContext } from "./components/session/SessionHeader";
+import { outbox } from "./lib/sync";
+import { exercisePrefsSync } from "./lib/exercisePrefsSyncApp";
+
+let backgroundServicesStarted = false;
+
+function startBackgroundServicesOnce(): void {
+  if (backgroundServicesStarted) return;
+  // Set the guard before starting either service. React StrictMode replays
+  // effects in development, and outbox.start intentionally has no public
+  // stop/restart contract; adding listeners twice would flush twice.
+  backgroundServicesStarted = true;
+  outbox.start();
+  exercisePrefsSync.start();
+}
 
 function Shell({ userId }: { userId: string }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -36,6 +50,10 @@ function Shell({ userId }: { userId: string }) {
   const main = useRef<HTMLElement>(null);
   const lastMainFocus = useRef<Element | null>(null);
   const priorLocation = useRef(location);
+
+  useEffect(() => {
+    startBackgroundServicesOnce();
+  }, []);
 
   const title = routeTitle(location.pathname);
   useLayoutEffect(() => {
