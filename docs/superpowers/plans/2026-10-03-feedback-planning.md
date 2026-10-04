@@ -281,7 +281,7 @@ Implementation receipt: RED: same-sheet Pain reused the cleared episode; failed 
 
 ### PL-COACH-INVALIDATION: Coach TM and goal writes leave mounted PWA reads stale
 
-Status: `open`. Sources: `G04-F05, A-164`.
+Status: `completed_code`. Sources: `G04-F05, A-164`.
 
 Files:
 
@@ -304,12 +304,14 @@ Acceptance assertions:
 
 Implementation boundary: Define a typed coach write-to-cache invalidation map and events, for TM and goal writes separately from program schedule writes. On completed turn containing these mutations, invalidate their own cached reads and notify mounted consumers to refetch with normal generation guards. Do not reload the page or revise a live session start snapshot. Add integrated CoachSheet-to-mounted-consumer tests and retain current plan-only tests.
 
-- [ ] Add regression `PL-COACH-INVALIDATION: Coach TM and goal writes leave mounted PWA reads stale` to `pwa/src/screens/Plan.navigation.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PL-COACH-INVALIDATION: Coach TM and goal writes leave mounted PWA reads stale` to `pwa/src/screens/Plan.navigation.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/Plan.navigation.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: 2026-10-04: root regression against751b80c failed on ignored SSE result metadata. Root focused PWA suite11files206tests passed (including mounted goal/TM refresh and delayed owner-fenced invalidation); author96focusedtests and root isolated Deno coach index/lib53tests passed. PWA fulltypecheck passed alongside current source. Pending: Paired coach edge/PWA deployment and real authorized MCP program/TM/goal write readback; legacy edge tool-start frames alone never imply write success. Live session snapshot behavior needs phone acceptance.
 
 <a id="pl-exercise-equipment"></a>
 

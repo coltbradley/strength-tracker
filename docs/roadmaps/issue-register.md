@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-193 consequences are completed in code, 11 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+194 consequences are completed in code, 10 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -136,7 +136,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PL-CHECKIN-CLOSED | Same-sheet pain can attach to an episode just cleared | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-checkin-closed) |
 | [x] | PL-ROUTE-RACE | Plan route changes reject late rows from another day | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-route-race) |
 | [x] | PL-SECTION-ATOMIC | Plan section and order mutations share a transaction | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-section-atomic) |
-| [ ] | PL-COACH-INVALIDATION | Coach TM and goal writes leave mounted PWA reads stale | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-invalidation) |
+| [x] | PL-COACH-INVALIDATION | Coach TM and goal writes leave mounted PWA reads stale | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-invalidation) |
 | [x] | PL-EXERCISE-EQUIPMENT | Custom exercise defaults to consequential dumbbell semantics | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-exercise-equipment) |
 | [x] | PL-EXIT-ROUTE | Plan completion switches Program users to Train and leaves editor in Back | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-exit-route) |
 | [x] | UI-PLAN-DRAFT | Done planning saves the open prescription draft | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#ui-plan-draft) |

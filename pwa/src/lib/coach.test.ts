@@ -127,6 +127,7 @@ function sseResponse(text: string, chunkSize = 7): Response {
 function collector() {
   const text: string[] = [];
   const tools: string[] = [];
+  const toolResults: { name: string; isError: boolean }[] = [];
   let thinking = 0;
   let done = 0;
   let interrupted = 0;
@@ -135,6 +136,7 @@ function collector() {
     events: {
       onText: (c: string) => text.push(c),
       onTool: (n: string) => tools.push(n),
+      onToolResult: (name: string, isError: boolean) => toolResults.push({ name, isError }),
       onThinking: () => (thinking += 1),
       onDone: () => (done += 1),
       onError: (m: string) => errors.push(m),
@@ -145,6 +147,9 @@ function collector() {
     },
     get tools() {
       return tools;
+    },
+    get toolResults() {
+      return toolResults;
     },
     get thinking() {
       return thinking;
@@ -178,6 +183,23 @@ describe("askCoach SSE handling", () => {
     expect(c.text).toBe("Drop the last set.");
     expect(c.done).toBe(1);
     expect(c.errors).toEqual([]);
+  });
+
+  it("reports explicit MCP results separately from tool starts", async () => {
+    vi.mocked(fetch).mockResolvedValue(sseResponse(
+      'event: tool\ndata: {"name":"set_goal"}\n\n' +
+      'event: tool_result\ndata: {"name":"set_goal","is_error":false}\n\n' +
+      'event: tool\ndata: {"name":"set_training_max"}\n\n' +
+      'event: tool_result\ndata: {"name":"set_training_max","is_error":true}\n\n' +
+      'event: done\ndata: {}\n\n',
+    ));
+    const c = collector();
+    await askCoach([{ role: "user", text: "set my goal" }], c.events);
+    expect(c.tools).toEqual(["set_goal", "set_training_max"]);
+    expect(c.toolResults).toEqual([
+      { name: "set_goal", isError: false },
+      { name: "set_training_max", isError: true },
+    ]);
   });
 
   it("keeps partial text and marks a clean EOF without done as interrupted", async () => {

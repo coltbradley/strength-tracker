@@ -113,6 +113,7 @@ vi.mock("../lib/sessionHistory", async () => {
 
 import { History } from "./History";
 import * as data from "../lib/data";
+import { notifyCoachDataChanged } from "../lib/coachChanges";
 import { resetDbForTests } from "../lib/db";
 import { getSessionLog } from "../lib/sessionHistory";
 
@@ -269,6 +270,18 @@ describe("Record list", () => {
     render_();
     await screen.findByRole("region", { name: "Recent" });
     expect(screen.queryByRole("region", { name: "Pinned goals" })).toBeNull();
+  });
+
+  it("refreshes pinned goals after a confirmed coach goal write", async () => {
+    render_();
+    await screen.findByRole("region", { name: "Recent" });
+    expect(screen.queryByRole("region", { name: "Pinned goals" })).toBeNull();
+
+    goalsNow.rows = [goalRow("sq", "Back Squat", 160, 87.5)];
+    await act(async () => notifyCoachDataChanged(["goals"]));
+
+    expect(await screen.findByRole("region", { name: "Pinned goals" })).toBeTruthy();
+    expect(screen.getByText(/160 kg · 88%/)).toBeTruthy();
   });
 
   it("pins with a default target above the current e1RM and moves the row up", async () => {

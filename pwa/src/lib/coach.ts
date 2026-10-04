@@ -29,6 +29,8 @@ export interface CoachEvents {
   onText: (chunk: string) => void;
   /** a tool round trip started, so the UI can say what it is doing */
   onTool: (name: string) => void;
+  /** A server-confirmed MCP result. Tool-start events alone do not prove a write landed. */
+  onToolResult?: (name: string, isError: boolean) => void;
   /** adaptive thinking is running; nothing is written yet */
   onThinking: () => void;
   onDone: () => void;
@@ -171,10 +173,11 @@ export async function askCoach(
     } catch {
       return;
     }
-    const p = parsed as { text?: string; name?: string; message?: string };
+    const p = parsed as { text?: string; name?: string; message?: string; is_error?: boolean };
     if (name === "text" && p.text) events.onText(p.text);
     else if (name === "thinking") events.onThinking();
     else if (name === "tool") events.onTool(p.name ?? "tool");
+    else if (name === "tool_result") events.onToolResult?.(p.name ?? "tool", p.is_error !== false);
     else if (name === "done" && !terminal) {
       terminal = true;
       events.onDone();

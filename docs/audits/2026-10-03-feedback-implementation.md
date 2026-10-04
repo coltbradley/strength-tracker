@@ -753,3 +753,11 @@ Alert replacement now uses one service-only transaction and exact request identi
 2026-10-04: author red regressions 0/4 against prior source; root Deno 21/21 push-alert tests passed, author Deno typecheck passed. Root full PostgreSQL-in-WASM migration replay passed including three service privilege, rollback/replay, and failed-revoke recovery assertions. Real concurrent hosted transactions and provider delivery remain pending.
 
 Pending: Apply additive migration and paired edge release in an authorized environment; validate concurrent arm/schedule and real 404/410 recovery. Existing PWA calls omit stable request_id, so HTTP replay identity is not claimed. Total database outage cannot guarantee durable revoke admission.
+
+## PL-COACH-INVALIDATION
+
+The edge stream now identifies completed MCP tool outcomes; successful program, training-max and goal writes invalidate only their matching future-read caches and refresh mounted consumers with owner/turn fences. Tool starts and failed writes cannot imply completion, and live Session prescriptions remain snapshots.
+
+2026-10-04: root regression against751b80c failed on ignored SSE result metadata. Root focused PWA suite11files206tests passed (including mounted goal/TM refresh and delayed owner-fenced invalidation); author96focusedtests and root isolated Deno coach index/lib53tests passed. PWA fulltypecheck passed alongside current source.
+
+Pending: Paired coach edge/PWA deployment and real authorized MCP program/TM/goal write readback; legacy edge tool-start frames alone never imply write success. Live session snapshot behavior needs phone acceptance.

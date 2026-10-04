@@ -135,6 +135,19 @@ const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 // 20 MiB of decoded attachments becomes about 26.7 MiB of base64. Allow
 // another 5.3 MiB for up to 40 turns of 20,000 characters plus JSON overhead.
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
+
+/** Match a completed MCP result to its streamed tool-use block without exposing
+ * result content. Unknown/malformed results are omitted, never assumed success. */
+export function completedCoachToolResult(
+  toolNamesById: Map<string, string>,
+  block: { type: string; tool_use_id?: string; is_error?: unknown },
+): { name: string; is_error: boolean } | null {
+  if (block.type !== "mcp_tool_result" || !block.tool_use_id) return null;
+  const name = toolNamesById.get(block.tool_use_id);
+  if (!name) return null;
+  toolNamesById.delete(block.tool_use_id);
+  return { name, is_error: block.is_error !== false };
+}
 const MAX_TURNS = 40;
 const MAX_TURN_CHARS = 20_000;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -1153,6 +1166,7 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
   const startedAt = Date.now();
   let answer = "";
   const tools: string[] = [];
+  const toolNamesById = new Map<string, string>();
   let usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let stop: string | null = null;
   let failed: string | null = null;
@@ -1298,10 +1312,23 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
           } else if (event.type === "content_block_start") {
             // Surface tool use so the UI can say "checking your log" rather
             // than sitting silent for the seconds a tool round trip takes.
-            const b = event.content_block as { type: string; name?: string };
+            const b = event.content_block as {
+              type: string;
+              name?: string;
+              id?: string;
+              tool_use_id?: string;
+              is_error?: unknown;
+            };
             if (b.type === "mcp_tool_use" || b.type === "tool_use") {
-              tools.push(b.name ?? "tool");
-              send("tool", { name: b.name ?? "tool" });
+              const toolName = b.name ?? "tool";
+              tools.push(toolName);
+              if (b.type === "mcp_tool_use" && b.id) {
+                toolNamesById.set(b.id, toolName);
+              }
+              send("tool", { name: toolName });
+            } else if (b.type === "mcp_tool_result") {
+              const result = completedCoachToolResult(toolNamesById, b);
+              if (result) send("tool_result", result);
             }
           }
         }

@@ -82,6 +82,7 @@ import { getCurrentUserId, onUserChange } from "../lib/currentUser";
 import { outbox } from "../lib/sync";
 import type { OutboxEntry } from "../lib/outbox";
 import { mergeSetNotes, pendingSetNotes } from "../lib/setNotes";
+import { onCoachDataChanged } from "../lib/coachChanges";
 import { useUnit } from "../hooks/useUnit";
 import { type Unit } from "../lib/units";
 import { convertedLoadValue, formatLoad } from "../lib/displayLoad";
@@ -478,6 +479,12 @@ export function History({ userId }: { userId: string }) {
     setNotesOwner(ownerId);
     setNotesStale(false);
     setNotesUnknown(true);
+    setReloadTick((tick) => tick + 1);
+  }), []);
+
+  useEffect(() => onCoachDataChanged((domains) => {
+    if (!domains.includes("goals")) return;
+    goalsGen.current += 1;
     setReloadTick((tick) => tick + 1);
   }), []);
 

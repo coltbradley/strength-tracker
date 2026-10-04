@@ -438,12 +438,21 @@ export async function cacheSet(
   await db.put("kv", value, key);
 }
 
-export async function cacheDelete(key: string): Promise<void> {
-  bumpPrefixes([key]);
+export async function cacheDelete(
+  key: string,
+  shouldDelete: () => boolean = () => true,
+): Promise<void> {
+  if (!shouldDelete()) return;
   const db = await getDb();
+  if (!shouldDelete()) return;
+  bumpPrefixes([key]);
   const sessionId = sessionIdFromSetCacheKey(key);
   if (sessionId !== null) {
     const tx = db.transaction("kv", "readwrite");
+    if (!shouldDelete()) {
+      await tx.done;
+      return;
+    }
     await Promise.all([
       tx.store.delete(key),
       tx.store.delete(sessionSetsReceiptKey(sessionId)),
@@ -451,7 +460,13 @@ export async function cacheDelete(key: string): Promise<void> {
     await tx.done;
     return;
   }
-  await db.delete("kv", key);
+  const tx = db.transaction("kv", "readwrite");
+  if (!shouldDelete()) {
+    await tx.done;
+    return;
+  }
+  await tx.store.delete(key);
+  await tx.done;
 }
 
 /** Drop every cache entry whose key starts with one of the prefixes.
@@ -459,17 +474,30 @@ export async function cacheDelete(key: string): Promise<void> {
  *  touches every exercise's history caches). */
 export async function cacheDeleteByPrefix(
   prefixes: readonly string[],
+  shouldDelete: () => boolean = () => true,
 ): Promise<void> {
-  bumpPrefixes(prefixes);
+  if (!shouldDelete()) return;
   const db = await getDb();
-  const keys = await db.getAllKeys("kv");
+  if (!shouldDelete()) return;
+  const tx = db.transaction("kv", "readwrite");
+  const keys = await tx.store.getAllKeys();
+  if (!shouldDelete()) {
+    await tx.done;
+    return;
+  }
+  bumpPrefixes(prefixes);
   for (const key of keys) {
+    if (!shouldDelete()) {
+      await tx.done;
+      return;
+    }
     if (typeof key === "string" && prefixes.some((p) => key.startsWith(p))) {
-      await db.delete("kv", key);
+      void tx.store.delete(key);
       const sessionId = sessionIdFromSetCacheKey(key);
-      if (sessionId !== null) await db.delete("kv", sessionSetsReceiptKey(sessionId));
+      if (sessionId !== null) void tx.store.delete(sessionSetsReceiptKey(sessionId));
     }
   }
+  await tx.done;
 }
 
 export interface SessionCacheCloseMutation {
@@ -826,6 +854,8 @@ export const cacheKeys = {
  * `db.test.ts` fails if it joins none, because it pins the exact survivors.
  */
 export const cacheFamilies = {
+  /** Future planned prescription reads, excluding a live session's start snapshot. */
+  futurePlanPrescriptions: [P.prescriptions],
   /** derived from a session's SETS: changes whenever a set is logged,
    *  voided, or leaves via a discard */
   sessionDerived: [
@@ -856,6 +886,6 @@ export const cacheFamilies = {
    * the same reason.
    */
   sessionClosed: [P.doneWorkouts, P.bodyweight],
-  /** carries a resolved training max, so any TM write invalidates it */
-  planResolved: [P.prescriptions, P.sessionRx],
+  /** live-session snapshot, invalidated only by its session lifecycle */
+  planResolved: [P.sessionRx],
 } as const;

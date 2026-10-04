@@ -29,7 +29,7 @@ import {
 } from "../lib/coach";
 import { reportError, toast } from "../lib/errors";
 import { COACH_THREAD_KEY } from "../lib/db";
-import { isWorkoutWritingTool, notifyPlanChanged } from "../lib/planChanges";
+import { coachWriteDomainsForTool, notifyCoachDataChanged } from "../lib/coachChanges";
 import { useNavigate } from "react-router-dom";
 
 /** The thread key lives in lib/db.ts, beside the cache-clearing path that has
@@ -328,9 +328,17 @@ export function CoachSheet({ onClose, prefill, compose, onComposeChange }: Coach
         },
         onTool: (name) => {
           if (!isCurrent()) return;
-          if (isWorkoutWritingTool(name)) planWrite.current = true;
           setLiveStatus(`Checking your ${label(name)}`);
           patchTurn((m) => ({ ...m, tool: name, thinking: false }));
+        },
+        onToolResult: (name, isError) => {
+          if (!isCurrent() || isError) return;
+          const domains = coachWriteDomainsForTool(name);
+          if (domains.length === 0) return;
+          if (domains.includes("program")) planWrite.current = true;
+          void notifyCoachDataChanged(domains, window, isCurrent).catch((e: unknown) =>
+            reportError(e, "refresh coach-written data"),
+          );
         },
         onDone: () => {
           if (!isCurrent()) return;
@@ -342,7 +350,6 @@ export function CoachSheet({ onClose, prefill, compose, onComposeChange }: Coach
             thinking: false,
           }));
           if (planWrite.current) {
-            notifyPlanChanged();
             setPlanReady(true);
           }
           setLiveStatus("Answer complete");

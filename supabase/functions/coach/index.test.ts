@@ -1,5 +1,28 @@
 import { assertEquals } from "jsr:@std/assert@1";
 
+Deno.test("coach SSE result metadata is matched by use ID and omits result content", async () => {
+  configureCoachEnv();
+  const { completedCoachToolResult } = await import("./index.ts");
+  const names = new Map([
+    ["use-1", "set_goal"],
+    ["use-2", "set_training_max"],
+    ["use-3", "upsert_program"],
+  ]);
+  assertEquals(completedCoachToolResult(names, {
+    type: "mcp_tool_result", tool_use_id: "use-1", is_error: false,
+  }), { name: "set_goal", is_error: false });
+  assertEquals(completedCoachToolResult(names, {
+    type: "mcp_tool_result", tool_use_id: "use-2", is_error: true,
+  }), { name: "set_training_max", is_error: true });
+  assertEquals(completedCoachToolResult(names, {
+    type: "mcp_tool_result", tool_use_id: "unknown", is_error: false,
+  }), null);
+  assertEquals(completedCoachToolResult(names, {
+    type: "mcp_tool_result", tool_use_id: "use-3",
+  }), { name: "upsert_program", is_error: true });
+  assertEquals(names.size, 0);
+});
+
 const TEST_USER = "00000000-0000-4000-8000-000000000117";
 const TURN_ID = "00000000-0000-4000-8000-000000000151";
 function configureCoachEnv() {

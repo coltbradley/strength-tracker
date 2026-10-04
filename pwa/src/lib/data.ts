@@ -1296,6 +1296,7 @@ export async function deleteTrainingMax(id: string): Promise<void> {
 async function invalidateTmCaches(): Promise<void> {
   await cacheDelete(cacheKeys.trainingMaxes);
   await cacheDeleteByPrefix(cacheFamilies.planResolved);
+  await cacheDeleteByPrefix(cacheFamilies.futurePlanPrescriptions);
 }
 
 // ---- exercises -------------------------------------------------------------

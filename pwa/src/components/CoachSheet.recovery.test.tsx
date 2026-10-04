@@ -25,6 +25,11 @@ vi.mock("../lib/coach", async (orig) => {
   };
 });
 vi.mock("../lib/errors", () => ({ reportError: vi.fn(), toast: vi.fn() }));
+const coachChangeMocks = vi.hoisted(() => ({ publish: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("../lib/coachChanges", async (orig) => ({
+  ...(await orig<typeof import("../lib/coachChanges")>()),
+  notifyCoachDataChanged: coachChangeMocks.publish,
+}));
 
 import { CoachSheet } from "./CoachSheet";
 import { COACH_THREAD_KEY } from "../lib/db";
@@ -86,6 +91,7 @@ describe("CoachSheet recovery", () => {
     act(() => {
       firstEvents.onText("late A");
       firstEvents.onTool("update_planned_workout");
+      firstEvents.onToolResult?.("update_planned_workout", false);
       firstEvents.onDone();
     });
 
@@ -97,6 +103,37 @@ describe("CoachSheet recovery", () => {
     expect(saved.some((m: { text?: string }) => m.text === "late A")).toBe(false);
     expect(a.streaming).toBe(true);
     expect(b.streaming).toBe(true);
+    expect(coachChangeMocks.publish).not.toHaveBeenCalled();
+  });
+
+  it("invalidates only after a successful completed MCP write result", async () => {
+    localStorage.setItem(COACH_THREAD_KEY, "[]");
+    render(<MemoryRouter><CoachSheet onClose={() => {}} /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "set a goal" } });
+    fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+    const events = vi.mocked(askCoach).mock.calls.at(-1)![1];
+    act(() => {
+      events.onTool("set_goal");
+      events.onDone();
+    });
+    expect(coachChangeMocks.publish).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "try again" } });
+    fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+    const retryEvents = vi.mocked(askCoach).mock.calls.at(-1)![1];
+    act(() => {
+      retryEvents.onTool("set_goal");
+      retryEvents.onToolResult?.("set_goal", true);
+      retryEvents.onTool("set_goal");
+      retryEvents.onToolResult?.("set_goal", false);
+      retryEvents.onError("A later response frame failed");
+    });
+    expect(coachChangeMocks.publish).toHaveBeenCalledTimes(1);
+    expect(coachChangeMocks.publish).toHaveBeenCalledWith(
+      ["goals"],
+      window,
+      expect.any(Function),
+    );
   });
 
   it("fetches a stopped answer by its original turn ID without asking again", async () => {

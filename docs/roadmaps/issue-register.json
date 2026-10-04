@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 193,
+    "completed_code": 194,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 11,
+    "open": 10,
     "deferred": 19
   },
   "status_contract": {
@@ -7272,7 +7272,7 @@
         "G04-F05",
         "A-164"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/planChanges.ts:8-14 recognizes only four program tools, excludes set_training_max and set_goal",
         "pwa/src/components/CoachSheet.tsx:280-298 emits change only for that classifier",
@@ -7280,10 +7280,11 @@
         "pwa/src/components/TrainingMaxSheet.tsx:106-110 documents intentional active-session snapshot"
       ],
       "test_evidence": [
-        "pwa/src/lib/planChanges.test.ts:2 tests pass for current narrow program classifier, no TM/goal integration regression"
+        "pwa/src/lib/planChanges.test.ts:2 tests pass for current narrow program classifier, no TM/goal integration regression",
+        "2026-10-04: root regression against751b80c failed on ignored SSE result metadata. Root focused PWA suite11files206tests passed (including mounted goal/TM refresh and delayed owner-fenced invalidation); author96focusedtests and root isolated Deno coach index/lib53tests passed. PWA fulltypecheck passed alongside current source."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
-      "next_action": "Add scoped coach-data invalidation for TM/resolved plan and goals; keep live session snapshot.",
+      "next_action": "Paired coach edge/PWA deployment and real authorized MCP program/TM/goal write readback; legacy edge tool-start frames alone never imply write success. Live session snapshot behavior needs phone acceptance.",
       "files": [
         "pwa/src/lib/planChanges.ts",
         "pwa/src/components/CoachSheet.tsx",
@@ -7301,9 +7302,9 @@
       "ready_spec": "Define a typed coach write-to-cache invalidation map and events, for TM and goal writes separately from program schedule writes. On completed turn containing these mutations, invalidate their own cached reads and notify mounted consumers to refetch with normal generation guards. Do not reload the page or revise a live session start snapshot. Add integrated CoachSheet-to-mounted-consumer tests and retain current plan-only tests.",
       "area": "planning",
       "implementation_boundary": "Define a typed coach write-to-cache invalidation map and events, for TM and goal writes separately from program schedule writes. On completed turn containing these mutations, invalidate their own cached reads and notify mounted consumers to refetch with normal generation guards. Do not reload the page or revise a live session start snapshot. Add integrated CoachSheet-to-mounted-consumer tests and retain current plan-only tests.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 4365cf1, commit subject: Refresh mounted data after confirmed coach writes",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -7311,6 +7312,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "The edge stream now identifies completed MCP tool outcomes; successful program, training-max and goal writes invalidate only their matching future-read caches and refresh mounted consumers with owner/turn fences. Tool starts and failed writes cannot imply completion, and live Session prescriptions remain snapshots."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-invalidation",
@@ -7331,7 +7337,8 @@
           "captured_date": "04-plannin",
           "title": "MCP training-max writes do not refresh mounted PWA reads"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Refresh mounted data after confirmed coach writes"
     },
     {
       "canonical_id": "PL-EXERCISE-EQUIPMENT",
@@ -13197,7 +13204,7 @@
         "supabase/migrations/20261003100000_atomic_alert_replacement.sql"
       ],
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 751b80c, commit subject: Replace pending alerts atomically and retain revoke retries",
+      "verified_revision": "4365cf1",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -13214,7 +13221,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-066",
-      "implementation_commit_subject": "Replace pending alerts atomically and retain revoke retries"
+      "implementation_commit_subject": "Replace pending alerts atomically and retain revoke retries",
+      "implementation_commit": "4365cf1"
     },
     {
       "canonical_id": "BE-068",
@@ -13262,7 +13270,7 @@
       "area": "backend",
       "implementation_boundary": "Check expired subscription revoke result and record bounded retry repair. Avoid repeated sends to known invalid endpoint; failure is observable without leaking endpoint secrets.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 751b80c, commit subject: Replace pending alerts atomically and retain revoke retries",
+      "verified_revision": "4365cf1",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -13279,7 +13287,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-068",
-      "implementation_commit_subject": "Replace pending alerts atomically and retain revoke retries"
+      "implementation_commit_subject": "Replace pending alerts atomically and retain revoke retries",
+      "implementation_commit": "4365cf1"
     },
     {
       "canonical_id": "BE-069",
