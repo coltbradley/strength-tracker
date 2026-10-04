@@ -568,3 +568,11 @@ Closing an injury updates the sheet only after durable enqueue, and a subsequent
 RED: same-sheet Pain reused the cleared episode; failed close hid the question; rapid close admitted twice. Follow-up RED: account switch retained the private draft and blocked the new owner behind the old action. GREEN: exact Node22 CheckInSheet.render.test.tsx + checkins.test.ts 39/39, full PWA tsc -b --force passed.
 
 Pending: Installed phone check-in, forced storage failure/retry, account switch and clinical wording acceptance remain pending. No live check-in or injury was written.
+
+## PL-COACH-SPEND-DAY
+
+The PWA reads a one-row security-invoker account clock using app_tz(auth.uid()), matching the SQL daily-spend bucket. Missing clock/authentication returns unknown rather than zero. Reads are owner-scoped and rechecked before publishing after an account change; the since window and server billing caps remain unchanged. Independent Luna review approved source and reran the focused test and full database replay.
+
+RED4/4: Pacific evening showed next UTC day, differing device/account date showed wrong row, missing clock and foreign account still produced totals. GREEN: exact Node22 coach.spend.test.ts 5/5; coach.test.ts + CoachSheet.recovery.test.tsx combined40/40; full PWA tsc -b --force passed; full migration replay and 571 selected-column checks passed; independent review repeated 5/5 and DB replay.
+
+Pending: Deploy schema before client and verify Pacific evening and differing account/device timezone with hosted coach spend. No live DDL, paid coach request, or billing change was performed.

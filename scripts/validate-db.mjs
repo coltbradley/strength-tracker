@@ -1529,6 +1529,19 @@ await check("BE-098: legacy invalid overrides and defaults fall back without cha
   }
 });
 
+await check("PL-COACH-SPEND-DAY: account clock matches SQL owner bucketing and exposes one owner", async () => {
+  const row = await asUser(OTHER, `select user_id, day::text,
+    day = (now() at time zone app_tz('${OTHER}'::uuid))::date as matches
+    from v_coach_spend_clock`);
+  assertEq(row.rows.length, 1, "one authenticated clock row");
+  assertEq(row.rows[0].user_id, OTHER, "clock belongs to caller");
+  assertEq(row.rows[0].matches, true, "clock uses row owner's SQL timezone");
+  const foreign = await asUser(OWNER, `select * from v_coach_spend_clock where user_id = '${OTHER}'`);
+  assertEq(foreign.rows.length, 0, "caller cannot request another owner's clock");
+  const anonymous = await db.query(`select * from v_coach_spend_clock`);
+  assertEq(anonymous.rows.length, 0, "no known auth owner means no clock row");
+});
+
 await check("user_config is private: no reading or writing another user's zone", async () => {
   const read = await asUser(OWNER, `select count(*)::int as n from user_config`);
   assertEq(read.rows[0].n, 0, "owner cannot see other's row");

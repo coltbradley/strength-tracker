@@ -355,21 +355,40 @@ export interface CoachSpend {
  * page every turn it has ever taken to add up a number.
  */
 export async function getCoachSpend(): Promise<CoachSpend | null> {
-  const since = new Date(Date.now() - 30 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  const { data, error } = await supabase
-    .from("v_coach_spend_daily")
-    .select("day, turns, cost_usd")
-    .gte("day", since);
-  if (error || !data) return null;
-  const rows = data as { day: string; turns: number; cost_usd: number }[];
-  const today = new Date().toISOString().slice(0, 10);
-  return {
-    turnsToday: rows.find((r) => r.day === today)?.turns ?? 0,
-    costToday: rows.find((r) => r.day === today)?.cost_usd ?? 0,
-    costMonth: rows.reduce((n, r) => n + Number(r.cost_usd ?? 0), 0),
-  };
+  try {
+    const { data: auth, error: authError } = await supabase.auth.getSession();
+    const ownerId = auth.session?.user.id;
+    if (authError || !ownerId) return null;
+    // The spend view buckets by app_tz(user_id), which may differ from both
+    // UTC and this device. Ask the database for that same account's date.
+    const { data: clock, error: clockError } = await supabase
+      .from("v_coach_spend_clock")
+      .select("user_id,day")
+      .eq("user_id", ownerId)
+      .maybeSingle();
+    if (clockError || !clock || clock.user_id !== ownerId) return null;
+    const since = new Date(Date.now() - 30 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const { data, error } = await supabase
+      .from("v_coach_spend_daily")
+      .select("day, turns, cost_usd")
+      .eq("user_id", ownerId)
+      .gte("day", since);
+    if (error || !data) return null;
+    const { data: after, error: afterError } = await supabase.auth.getSession();
+    if (afterError || after.session?.user.id !== ownerId) return null;
+    const rows = data as { day: string; turns: number; cost_usd: number }[];
+    const today = clock.day as string;
+    return {
+      turnsToday: rows.find((r) => r.day === today)?.turns ?? 0,
+      costToday: rows.find((r) => r.day === today)?.cost_usd ?? 0,
+      costMonth: rows.reduce((n, r) => n + Number(r.cost_usd ?? 0), 0),
+    };
+  } catch (error) {
+    reportError(error, "read coach spend");
+    return null;
+  }
 }
 
 /** What the file picker accepts, and what each type becomes on the wire. */

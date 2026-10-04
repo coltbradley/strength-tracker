@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-172 consequences are completed in code, 32 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+173 consequences are completed in code, 31 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -126,7 +126,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PL-TM-CLOSE | Training-max sheet closes without a page reload | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-tm-close) |
 | [x] | PL-COACH-RETRY | Retry removes the failed question before refilling it | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-retry) |
 | [x] | PL-COACH-RECOVERY | Pending coach answers remain recoverable | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-recovery) |
-| [ ] | PL-COACH-SPEND-DAY | Coach spend today compares UTC to user-local SQL dates | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-spend-day) |
+| [x] | PL-COACH-SPEND-DAY | Coach spend today compares UTC to user-local SQL dates | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-spend-day) |
 | [x] | PL-ALL-PROGRAMS | Confirmed dated programs remain reachable | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-all-programs) |
 | [x] | PL-HISTORY-CACHE | History cached reads report server refusals | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-cache) |
 | [x] | PL-HISTORY-FAIL | Expanded and detail history failures show unavailable | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-fail) |

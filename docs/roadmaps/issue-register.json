@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 172,
+    "completed_code": 173,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 32,
+    "open": 31,
     "deferred": 19
   },
   "status_contract": {
@@ -6555,16 +6555,17 @@
         "PLAN-8",
         "A-171"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/coach.ts:335 uses toISOString().slice(0,10)",
         "supabase/migrations/20260907010000_coach_unpriced_turns.sql:40 buckets by app_tz(user_id)"
       ],
       "test_evidence": [
-        "Isolated actual getCoachSpend probe: at2026-10-03T01:00Z a Pacific2026-10-02 row with3 turns displays0. /private/tmp/strength-planning-probes/spend-probe.test.ts passed as defect witness."
+        "Isolated actual getCoachSpend probe: at2026-10-03T01:00Z a Pacific2026-10-02 row with3 turns displays0. /private/tmp/strength-planning-probes/spend-probe.test.ts passed as defect witness.",
+        "RED4/4: Pacific evening showed next UTC day, differing device/account date showed wrong row, missing clock and foreign account still produced totals. GREEN: exact Node22 coach.spend.test.ts 5/5; coach.test.ts + CoachSheet.recovery.test.tsx combined40/40; full PWA tsc -b --force passed; full migration replay and 571 selected-column checks passed; independent review repeated 5/5 and DB replay."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
-      "next_action": "Implement timezone-aligned day selection.",
+      "next_action": "Deploy schema before client and verify Pacific evening and differing account/device timezone with hosted coach spend. No live DDL, paid coach request, or billing change was performed.",
       "files": [
         "pwa/src/lib/coach.ts",
         "pwa/src/lib/coach.test.ts",
@@ -6580,9 +6581,9 @@
       "new_files": [
         "supabase/migrations/20261003060000_owner_local_coach_spend_day.sql"
       ],
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 4328d23, commit subject: Read coach spend using the account local day",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -6590,6 +6591,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "The PWA reads a one-row security-invoker account clock using app_tz(auth.uid()), matching the SQL daily-spend bucket. Missing clock/authentication returns unknown rather than zero. Reads are owner-scoped and rechecked before publishing after an account change; the since window and server billing caps remain unchanged. Independent Luna review approved source and reran the focused test and full database replay."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-coach-spend-day",
@@ -6610,7 +6616,8 @@
           "captured_date": "2026-10-01",
           "title": "Coach spend \"today\" uses the UTC date, the view buckets by user timezone"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Read coach spend using the account local day"
     },
     {
       "canonical_id": "PL-ALL-PROGRAMS",
@@ -7013,7 +7020,7 @@
       "area": "planning",
       "implementation_boundary": "After outbox.enqueue(closeEpisodeOp) succeeds, mark the matched local injuries entry closed_on=localDate before subsequent match/build operations. Move or roll back answered-state suppression so a failed enqueue keeps the close question actionable. Disable or serialize dependent submission while a close enqueue is in flight so a same-sheet report cannot race the local closure. Add component tests for success, failure and in-flight close followed by same-side pain.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 77e9718, commit subject: Keep injury check-in changes durable and owner scoped",
+      "verified_revision": "4328d23",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -7040,7 +7047,8 @@
           "title": "Check-in sheet keeps a just-cleared episode matchable"
         }
       ],
-      "implementation_commit_subject": "Keep injury check-in changes durable and owner scoped"
+      "implementation_commit_subject": "Keep injury check-in changes durable and owner scoped",
+      "implementation_commit": "4328d23"
     },
     {
       "canonical_id": "PL-ROUTE-RACE",

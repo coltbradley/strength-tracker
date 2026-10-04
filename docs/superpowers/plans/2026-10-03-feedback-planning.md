@@ -158,13 +158,13 @@ Decision boundary: Keep existing ramp rule unless Colt chooses otherwise; update
 
 ### PL-COACH-SPEND-DAY: Coach spend today compares UTC to user-local SQL dates
 
-Status: `open`. Sources: `PLAN-8, A-171`.
+Status: `completed_code`. Sources: `PLAN-8, A-171`.
 
 Files:
 
-- Create: `supabase/migrations/20261003060000_owner_local_coach_spend_day.sql`.
+- Create: `supabase/migrations/20261004030000_owner_local_coach_spend_day.sql`.
 - Modify: `pwa/src/lib/coach.ts`.
-- Test: `pwa/src/lib/coach.test.ts`.
+- Test: `pwa/src/lib/coach.spend.test.ts`.
 - Modify: `supabase/migrations`.
 
 Evidence: pwa/src/lib/coach.ts:335 uses toISOString().slice(0,10) supabase/migrations/20260907010000_coach_unpriced_turns.sql:40 buckets by app_tz(user_id)
@@ -176,12 +176,14 @@ Acceptance assertions:
 
 Implementation boundary: Replace the UTC lookup with a date derived from the same account timezone as v_coach_spend_daily. If the client has no authoritative app_tz, expose the current account-local date from an owner-readable backend read in a new additive migration. Device-local date alone is insufficient when device and account timezone differ. Add fake-clock tests around UTC midnight and differing account/device zones. Keep since-window and token caps separate.
 
-- [ ] Add regression `PL-COACH-SPEND-DAY: Coach spend today compares UTC to user-local SQL dates` to `pwa/src/lib/coach.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/coach.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/coach.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PL-COACH-SPEND-DAY: Coach spend today compares UTC to user-local SQL dates` to `pwa/src/lib/coach.spend.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/coach.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/coach.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED4/4: Pacific evening showed next UTC day, differing device/account date showed wrong row, missing clock and foreign account still produced totals. GREEN: exact Node22 coach.spend.test.ts 5/5; coach.test.ts + CoachSheet.recovery.test.tsx combined40/40; full PWA tsc -b --force passed; full migration replay and 571 selected-column checks passed; independent review repeated 5/5 and DB replay. Pending: Deploy schema before client and verify Pacific evening and differing account/device timezone with hosted coach spend. No live DDL, paid coach request, or billing change was performed.
 
 <a id="pl-create-atomic"></a>
 
