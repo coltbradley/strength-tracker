@@ -26,6 +26,9 @@ import { SessionHeaderSlotContext } from "./components/session/SessionHeader";
 import { outbox } from "./lib/sync";
 import { exercisePrefsSync } from "./lib/exercisePrefsSyncApp";
 
+import { CheckInSheet } from "./components/CheckInSheet";
+import { useLocalToday } from "./hooks/useLocalToday";
+
 let backgroundServicesStarted = false;
 
 function startBackgroundServicesOnce(): void {
@@ -40,6 +43,8 @@ function startBackgroundServicesOnce(): void {
 
 function Shell({ userId }: { userId: string }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
+  const today = useLocalToday();
   // The topbar's session slot (see SessionHeader.tsx). A state, not a ref, so
   // Session re-renders once the node exists and can portal into it.
   const [sessionSlot, setSessionSlot] = useState<HTMLElement | null>(null);
@@ -54,6 +59,33 @@ function Shell({ userId }: { userId: string }) {
   useEffect(() => {
     startBackgroundServicesOnce();
   }, []);
+
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.source !== navigator.serviceWorker?.controller) return;
+      if (
+        event.data?.type === "OPEN_HEALTH_CHECKIN" &&
+        ["ostrc_weekly", "next_morning_pain"].includes(event.data.kind)
+      ) setHealthOpen(true);
+    };
+    navigator.serviceWorker?.addEventListener("message", receive);
+    return () =>
+      navigator.serviceWorker?.removeEventListener("message", receive);
+  }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (
+      ["ostrc_weekly", "next_morning_pain"].includes(
+        params.get("checkin") ?? "",
+      )
+    ) {
+      setHealthOpen(true);
+      params.delete("checkin");
+      navigate({ pathname: location.pathname, search: params.toString() }, {
+        replace: true,
+      });
+    }
+  }, [location.pathname, location.search, navigate]);
 
   const title = routeTitle(location.pathname);
   useLayoutEffect(() => {
@@ -135,27 +167,33 @@ function Shell({ userId }: { userId: string }) {
   return (
     <div className="shell">
       <header className="topbar" ref={topbar}>
-        {inSession ? (
-          // Session's own controls (☰ count, Focus | List) take the wordmark's
-          // place; Home stays reachable through Session's own leave flow.
-          <div className="topbar-session" ref={setSessionSlot} />
-        ) : (
-          <button
-            type="button"
-            className="topbar-title"
-            aria-label="go to Train"
-            onClick={() => navigate("/")}
-          >
-            SET
-          </button>
-        )}
+        {inSession
+          ? (
+            // Session's own controls (☰ count, Focus | List) take the wordmark's
+            // place; Home stays reachable through Session's own leave flow.
+            <div className="topbar-session" ref={setSessionSlot} />
+          )
+          : (
+            <button
+              type="button"
+              className="topbar-title"
+              aria-label="go to Train"
+              onClick={() => navigate("/")}
+            >
+              SET
+            </button>
+          )}
         <div
           className="topbar-right"
           role="group"
           aria-label="Support and recovery"
         >
           <SyncStatus />
-          <FabDock userId={userId} route={location.pathname} routeKey={location.key} />
+          <FabDock
+            userId={userId}
+            route={location.pathname}
+            routeKey={location.key}
+          />
           <button
             type="button"
             className="gear-btn"
@@ -166,6 +204,15 @@ function Shell({ userId }: { userId: string }) {
           </button>
         </div>
       </header>
+
+      {healthOpen && (
+        <CheckInSheet
+          key={userId}
+          userId={userId}
+          localDate={today}
+          onClose={() => setHealthOpen(false)}
+        />
+      )}
 
       <main
         ref={main}
@@ -202,20 +249,23 @@ function Shell({ userId }: { userId: string }) {
           <NavLink
             to="/"
             end
-            className={({ isActive }) => `tab ${isActive ? "tab-on" : ""}`}
+            className={({ isActive }) =>
+              `tab ${isActive ? "tab-on" : ""}`}
           >
             Train
           </NavLink>
           <NavLink
             to="/program"
             end
-            className={({ isActive }) => `tab ${isActive ? "tab-on" : ""}`}
+            className={({ isActive }) =>
+              `tab ${isActive ? "tab-on" : ""}`}
           >
             Program
           </NavLink>
           <NavLink
             to="/history"
-            className={({ isActive }) => `tab ${isActive ? "tab-on" : ""}`}
+            className={({ isActive }) =>
+              `tab ${isActive ? "tab-on" : ""}`}
           >
             Record
           </NavLink>
@@ -236,7 +286,9 @@ function routeTitle(pathname: string): string {
   if (matchPath({ path: "/program", end: true }, pathname)) return "Program";
   if (matchPath({ path: "/history", end: true }, pathname)) return "Record";
   if (matchPath({ path: "/session", end: true }, pathname)) return "Session";
-  if (matchPath({ path: "/end", end: true }, pathname)) return "Workout complete";
+  if (matchPath({ path: "/end", end: true }, pathname)) {
+    return "Workout complete";
+  }
   if (matchPath({ path: "/plan/:id", end: true }, pathname)) return "Plan";
   return "Page not found";
 }
@@ -297,14 +349,16 @@ export function App() {
 
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
-      {/* Keyed by user, so a change of person REMOUNTS the whole shell.
+      {
+        /* Keyed by user, so a change of person REMOUNTS the whole shell.
           Supabase does not always emit SIGNED_OUT between two people on one
           phone — a token can simply expire and the next sign-in be somebody
           else (db.ts names this exact case when it clears the device cache).
           Without the key, React keeps every screen's state across that
           boundary: Today's program, week strip, DONE marks, RESUME banner and
           the coach's notes would all still be the previous person's, sitting
-          under the new person's name. */}
+          under the new person's name. */
+      }
       <Shell key={session.user.id} userId={session.user.id} />
     </BrowserRouter>
   );

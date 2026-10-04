@@ -769,3 +769,11 @@ Record now offers a bounded weigh-in list and online-only correction/removal for
 2026-10-04: author management UI regressions failed3cases, missing dataAPI failed5cases; independent real IndexedDB deduplication regression failed1case and failed-read UI regression failed1case before repair. Root57/57focused PWA tests and full PWA typecheck passed; local402x812demo list inspected, session-source row has no edit/remove controls. Screenshot docs/audits/artifacts/2026-10-04-weigh-ins-local.jpg.
 
 Pending: Authorized Supabase standalone correction/removal readback, real phone controls, and two-account/two-device acceptance. Changes require a connection; a server write followed by failed confirmation remains unconfirmed, with Refresh weigh-ins to recover visible state. No live data was changed.
+
+## BE-122
+
+Validated health kinds now open the check-in sheet on cold launch or over a mounted workout. Badge semantics are explicitly displayed unread notifications: a click reads one; foreground reads all. Unknown payload kinds fall back to rest and supplied URL/badge guesses are ignored.
+
+Node 22 local worker/browser regression tests: sw.test.ts 4/4 and App.route.test.tsx 13/13 pass; old worker baseline failed all four new worker assertions. Full PWA TypeScript build passes. Local 402x812 demo cold URL opened Check in and removed the one-shot query; screenshot docs/audits/artifacts/2026-10-04-health-notification-local.jpg. No notification permission/provider/installed-phone test.
+
+Pending: Deploy matching worker/PWA and test real health push, click with an active staged workout, unread badge replacement and foreground read-all on installed iPhone.

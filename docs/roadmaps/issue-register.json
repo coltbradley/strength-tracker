@@ -6,11 +6,11 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 195,
+    "completed_code": 196,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19,
-    "open": 9
+    "open": 8
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -4140,7 +4140,7 @@
       "area": "platform",
       "implementation_boundary": "Add owner-scoped correction/removal for log source with row identity and cache readback; preserve session measurements.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on b8762d6, commit subject: Correct standalone weigh-ins with verified row identity",
+      "verified_revision": "7deccb8",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4175,7 +4175,8 @@
           "title": "Standalone bodyweight entries have no correction or removal path in the PWA"
         }
       ],
-      "implementation_commit_subject": "Correct standalone weigh-ins with verified row identity"
+      "implementation_commit_subject": "Correct standalone weigh-ins with verified row identity",
+      "implementation_commit": "7deccb8"
     },
     {
       "canonical_id": "RECORD-LOG-DISCARD-FILL",
@@ -16571,20 +16572,21 @@
         "A-191",
         "A-192"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/sw.ts:161 click focuses/opens root instead of target health action; badge at 140 defaults to one when server count absent."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03).",
+        "Node 22 local worker/browser regression tests: sw.test.ts 4/4 and App.route.test.tsx 13/13 pass; old worker baseline failed all four new worker assertions. Full PWA TypeScript build passes. Local 402x812 demo cold URL opened Check in and removed the one-shot query; screenshot docs/audits/artifacts/2026-10-04-health-notification-local.jpg. No notification permission/provider/installed-phone test."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Use validated kind-specific destination and canonical pending count, test push/click payload contract and phone acceptance.",
+      "next_action": "Deploy matching worker/PWA and test real health push, click with an active staged workout, unread badge replacement and foreground read-all on installed iPhone.",
       "files": [
         "pwa/src/sw.ts"
       ],
       "acceptance": [
-        "Health alert opens intended action, badge matches waiting count and clears only under chosen read/answer semantics."
+        "Health alert opens the check-in sheet without losing a workout draft. Badge equals displayed unread notifications; click reads one, foreground reads all. Verify supported installed-phone behavior."
       ],
       "source_records": [
         {
@@ -16607,10 +16609,10 @@
       "notes": "No installed phone notification acceptance; rest routing may intentionally go Today, keep separate from health.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Use validated kind-specific destination and canonical pending count, test push/click payload contract and phone acceptance.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_boundary": "Validate health kind and open the check-in overlay or scoped cold URL. Count unread displayed notifications, click reads one and foreground reads all; no guessed server waiting count.",
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 7deccb8, commit subject: Open health alerts and count unread notifications",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16618,9 +16620,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Validated health kinds now open the check-in sheet on cold launch or over a mounted workout. Badge semantics are explicitly displayed unread notifications: a click reads one; foreground reads all. Unknown payload kinds fall back to rest and supplied URL/badge guesses are ignored."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-122"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-122",
+      "implementation_commit_subject": "Open health alerts and count unread notifications"
     },
     {
       "canonical_id": "BE-123",

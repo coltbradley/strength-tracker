@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
 import { App } from "./App";
 import { cacheGet, cacheKeys } from "./lib/db";
-import { installGlobalHandlers, initSentry } from "./lib/errors";
+import { initSentry, installGlobalHandlers } from "./lib/errors";
 import { startTheme } from "./lib/theme";
 import { createUpdateGate } from "./lib/swUpdate";
 import "./styles.css";
@@ -30,7 +30,13 @@ void initSentry();
 function clearBadge(): void {
   try {
     const n = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
-    void n.clearAppBadge?.().catch(() => {});
+    void (async () => {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      for (const notification of await registration?.getNotifications() ?? []) {
+        notification.close();
+      }
+      await n.clearAppBadge?.();
+    })().catch(() => {});
   } catch {
     // Decoration.
   }
