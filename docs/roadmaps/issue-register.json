@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 130,
+    "completed_code": 131,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 74,
+    "open": 73,
     "deferred": 19
   },
   "status_contract": {
@@ -280,7 +280,7 @@
       "area": "session",
       "implementation_boundary": "Build nextSetTag from nowEntry.name and existing round/member tag plus position; retain accessible editor exercise name. Do not add another editor or change member-by-member logging.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on fc01263, commit subject: Name the superset exercise beside its load controls",
+      "verified_revision": "25d3883",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -323,7 +323,8 @@
           "title": "Do workout sets not track against the rest of the sets?"
         }
       ],
-      "implementation_commit_subject": "Name the superset exercise beside its load controls"
+      "implementation_commit_subject": "Name the superset exercise beside its load controls",
+      "implementation_commit": "25d3883"
     },
     {
       "canonical_id": "SS-SHORT-LAYOUT",
@@ -5648,15 +5649,16 @@
       "source_ids": [
         "A-67"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/screens/End.tsx:74 NOTE_CHIPS includes Left shoulder for every user"
       ],
       "test_evidence": [
-        "Source confirmed; no second-user note-suggestion acceptance"
+        "Source confirmed; no second-user note-suggestion acceptance",
+        "Actual Node22 RED witnessed the Left shoulder button; GREEN15 End tests, integrated34 End/FocusD tests and current PWA typecheck pass. Browser VersionD Finish note opens blank with Felt strong, Sleep was short and Bar speed good only; screenshot saved under docs/audits/artifacts/2026-10-03-generic-finish-note.jpg. No Finish write submitted."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Remove personal default or derive consenting user-specific context under defined source; keep note fully optional.",
+      "next_action": "Installed-phone and human note-suggestion acceptance remain pending; no existing personal notes or health history were changed.",
       "files": [
         "pwa/src/screens/End.tsx",
         "pwa/src/screens/End.test.tsx"
@@ -5667,8 +5669,8 @@
       "area": "platform",
       "implementation_boundary": "Remove personal default or derive consenting user-specific context under defined source; keep note fully optional.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 25d3883, commit subject: Keep Finish note suggestions generic",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5676,6 +5678,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Removed the deployment owner personal injury suggestion. Generic suggestions and blank optional free text remain unchanged. Root reviewed the component diff and its regression."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#ui-universal-injury-chip",
@@ -5688,7 +5695,8 @@
           "captured_date": "2026-09-19",
           "title": "The session-ending UI presents one person's injury as a universal prompt"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Keep Finish note suggestions generic"
     },
     {
       "canonical_id": "PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY",

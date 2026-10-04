@@ -137,6 +137,21 @@ describe("formatDuration", () => {
 });
 
 describe("End: session_skips at Finish", () => {
+  it("UI-UNIVERSAL-INJURY-CHIP: keeps note suggestions generic and the note optional", async () => {
+    render(
+      <MemoryRouter>
+        <End />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "+ Note" }));
+    expect((screen.getByRole("textbox", { name: "Session note" }) as HTMLTextAreaElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Felt strong" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sleep was short" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bar speed good" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Left shoulder" })).toBeNull();
+  });
+
   it("exposes the session summary as a named region before the finish choices", async () => {
     render(
       <MemoryRouter>

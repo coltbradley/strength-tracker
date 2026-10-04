@@ -79,7 +79,6 @@ export interface DoneSummary {
 const NOTE_CHIPS = [
   "Felt strong",
   "Sleep was short",
-  "Left shoulder",
   "Bar speed good",
 ];
 /** the summary's elapsed figure is minute-resolution, so a minute is as

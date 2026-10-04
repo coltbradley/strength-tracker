@@ -1055,7 +1055,7 @@ Implementation boundary: Refresh actual permission on open/foreground and reconc
 
 ### UI-UNIVERSAL-INJURY-CHIP: Session note suggestions still include literal Left shoulder
 
-Status: `open`. Sources: `A-67`.
+Status: `completed_code`. Sources: `A-67`.
 
 Files:
 
@@ -1070,12 +1070,14 @@ Acceptance assertions:
 
 Implementation boundary: Remove personal default or derive consenting user-specific context under defined source; keep note fully optional.
 
-- [ ] Add regression `UI-UNIVERSAL-INJURY-CHIP: Session note suggestions still include literal Left shoulder` to `pwa/src/screens/End.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/End.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/End.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `UI-UNIVERSAL-INJURY-CHIP: Session note suggestions still include literal Left shoulder` to `pwa/src/screens/End.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/End.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/End.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED witnessed the Left shoulder button; GREEN15 End tests, integrated34 End/FocusD tests and current PWA typecheck pass. Browser VersionD Finish note opens blank with Felt strong, Sleep was short and Bar speed good only; screenshot saved under docs/audits/artifacts/2026-10-03-generic-finish-note.jpg. No Finish write submitted. Pending: Installed-phone and human note-suggestion acceptance remain pending; no existing personal notes or health history were changed.
 
 <a id="platform-cross-device-note-telemetry"></a>
 

@@ -219,3 +219,11 @@ Working and rest dock labels derive the active member name and set position from
 Actual Node22 RED regressions witnessed missing member names; GREEN19 FocusD tests, root integrated34 FocusD/End tests. Earlier task-scoped PWA typecheck passed; current in-flight queue typecheck is being repaired separately. Browser402x812 verified NOW A1 Face Pull, NOW A2 Triceps Pushdown, then NEXT A1 Face Pull set2of3. An80-character unbroken disposable fixture wraps54px without overflow (tag scrollWidth==clientWidth378), End rest44px, geometry probe zero violations. Fixture restored exactly; two screenshots saved under docs/audits/artifacts.
 
 Pending: Installed-phone superset switching, VoiceOver and native keyboard/safe-area acceptance remain pending. Demo Saved receipts are mocked, not service proof.
+
+## UI-UNIVERSAL-INJURY-CHIP
+
+Removed the deployment owner personal injury suggestion. Generic suggestions and blank optional free text remain unchanged. Root reviewed the component diff and its regression.
+
+Actual Node22 RED witnessed the Left shoulder button; GREEN15 End tests, integrated34 End/FocusD tests and current PWA typecheck pass. Browser VersionD Finish note opens blank with Felt strong, Sleep was short and Bar speed good only; screenshot saved under docs/audits/artifacts/2026-10-03-generic-finish-note.jpg. No Finish write submitted.
+
+Pending: Installed-phone and human note-suggestion acceptance remain pending; no existing personal notes or health history were changed.
