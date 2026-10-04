@@ -92,6 +92,7 @@ import {
   cacheDelete as rawCacheDelete,
   cacheGet,
   cacheSet as rawCacheSet,
+  cacheEpochFor,
   cacheKeys,
 } from "../lib/db";
 import { readSessionPrefs, writeSessionPrefs } from "../lib/sessionPrefs";
@@ -311,6 +312,8 @@ export function Session() {
   );
   const [rx, setRx] = useState<ResolvedPrescriptionRow[]>([]);
   const [extras, setExtras] = useState<ExtraExercise[]>([]);
+  const extrasRef = useRef(extras);
+  extrasRef.current = extras;
   /**
    * Exercises being done in place of the ones the plan named, entry key ->
    * substitution. Device-local and session-scoped, the same class of fact as
@@ -326,6 +329,10 @@ export function Session() {
   const [subs, setSubs] = useState<Substitutions>({});
   /** exercise chosen mid-session, awaiting its declared scheme */
   const [declaring, setDeclaring] = useState<ExerciseRow | null>(null);
+  const declaringRef = useRef(declaring);
+  declaringRef.current = declaring;
+  const declarationSavingRef = useRef(false);
+  const [declarationSaving, setDeclarationSaving] = useState(false);
   /** name typed in the picker that matched nothing they wanted */
   const [newName, setNewName] = useState<string | null>(null);
   /** what the picker (and the create sheet behind it) is FOR: adding an
@@ -2392,18 +2399,42 @@ export function Session() {
   };
 
   const saveDeclared = async (ex: ExerciseRow, groups: SetGroup[]) => {
-    if (!sessionId) return;
+    if (!sessionId || declarationSavingRef.current || sessionOwnerHeld()) return;
+    const requestedSession = sessionId;
+    const ownerId = knownOwner();
+    const identityEpoch = identityEpochRef.current;
+    const cacheKey = cacheKeys.sessionExtras(requestedSession);
+    const cacheEpoch = cacheEpochFor(cacheKey);
+    const isCurrent = () =>
+      sessionIdRef.current === requestedSession &&
+      identityEpochRef.current === identityEpoch &&
+      cacheEpochFor(cacheKey) === cacheEpoch &&
+      knownOwner() === ownerId && !sessionOwnerHeld();
+    declarationSavingRef.current = true;
+    setDeclarationSaving(true);
     const nextExtras: ExtraExercise[] = [
-      ...extras,
+      ...extrasRef.current.filter((entry) => entry.exercise_id !== ex.id),
       { exercise_id: ex.id, name: ex.name, scheme: groups },
     ];
-    setExtras(nextExtras);
-    await cacheSet(cacheKeys.sessionExtras(sessionId), nextExtras);
-    setDeclaring(null);
-    // the dock and Log follow the new exercise, in Focus as well as List
-    setFocusKey(`extra:${ex.id}`);
-    setOpenKey(`extra:${ex.id}`);
-    setSelectedEntryKey(`extra:${ex.id}`);
+    try {
+      await cacheSet(cacheKey, nextExtras, isCurrent);
+      if (!isCurrent()) return;
+      extrasRef.current = nextExtras;
+      setExtras(nextExtras);
+      // Closing the editor doesn't cancel an admission already submitted,
+      // but its delayed completion must not close another editor or steal focus.
+      if (declaringRef.current?.id !== ex.id) return;
+      setDeclaring(null);
+      // The dock follows only after the declaration is durable on this phone.
+      setFocusKey(`extra:${ex.id}`);
+      setOpenKey(`extra:${ex.id}`);
+      setSelectedEntryKey(`extra:${ex.id}`);
+    } catch (e) {
+      if (isCurrent()) reportError(e, "save added exercise");
+    } finally {
+      declarationSavingRef.current = false;
+      setDeclarationSaving(false);
+    }
   };
 
   // ---- corrections ---------------------------------------------------------
@@ -4734,7 +4765,7 @@ export function Session() {
           supersetMembers={supersetMembers}
           unit={unit}
           startKg={lastActuals[declaring.id]?.load_kg ?? getPrefillFallback().loadKg}
-          busy={false}
+          busy={declarationSaving}
           onCancel={() => setDeclaring(null)}
           onSave={(groups) => void saveDeclared(declaring, groups)}
         />

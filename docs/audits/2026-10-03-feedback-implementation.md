@@ -468,3 +468,11 @@ Refresh the latest durable envelope before edits, merge stamped exercise prefere
 Author and independent139tests across settings, sync, load conventions and SettingsSheet pass; Node22typecheck passes. Multiple review rounds reproduced stale whole-map overwrite, nonatomic owner adoption, failed A-write replay over B, foreign reset and false held state after first claim. Final guards cover unknown identity, unchanged-base retry, device settings while account work held, read/write failures and exact first-claim adoption.
 
 Pending: Installed-browser cross-tab/account and storage failure acceptance remains pending. localStorage does not offer compare-and-swap for truly simultaneous writes; sequential refresh, merge and owner-hold boundaries are covered by controlled tests.
+
+## SS-EXTRA-ADMISSION
+
+Hold duplicate declaration taps behind a synchronous guard, build from current deduplicated extras, and publish only after durable cache save. Failed saves stay retryable. Owner, identity, session and cache epochs prevent late publication; a submitted save may finish after dismissal without closing another editor or stealing focus.
+
+RED14tests1failed: repeated taps started two cache writes. GREEN115tests across portreview/focus/regressions; independent101portreview/focus tests pass after batched and post-render taps, failed retry, invalidation and newer-editor cases. An isolated HEAD88ce72d plus this two-file patch passes Node22typecheck. Full isolated suite2089pass5fail is under separate fixture/timing followup, plus one omitted fixture copied into snapshot.
+
+Pending: Installed-phone storage failure and user acceptance remain pending. Closing an editor does not cancel an already-submitted save. Full suite needs the separately tracked test followup; no real training was changed.

@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 160,
+    "completed_code": 161,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 44,
+    "open": 43,
     "deferred": 19
   },
   "status_contract": {
@@ -1469,18 +1469,19 @@
         "A-12",
         "G03-F05"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "Session.tsx:2343 publishesextras before awaitcache;4561 busy=false; still-open scheme canresubmit"
       ],
       "test_evidence": [
-        "Source flow traced; postcachefailure/doubletap probe pending"
+        "Source flow traced; postcachefailure/doubletap probe pending",
+        "RED14tests1failed: repeated taps started two cache writes. GREEN115tests across portreview/focus/regressions; independent101portreview/focus tests pass after batched and post-render taps, failed retry, invalidation and newer-editor cases. An isolated HEAD88ce72d plus this two-file patch passes Node22typecheck. Full isolated suite2089pass5fail is under separate fixture/timing followup, plus one omitted fixture copied into snapshot."
       ],
       "files": [
         "pwa/src/screens/Session.tsx",
         "pwa/src/screens/Session.portreview.test.tsx"
       ],
-      "next_action": "Serialize declaration and commit local cache before publishing",
+      "next_action": "Installed-phone storage failure and user acceptance remain pending. Closing an editor does not cancel an already-submitted save. Full suite needs the separately tracked test followup; no real training was changed.",
       "acceptance": [
         "Repeatedsave whilepending/failure addsoneextra; failedcache retains retryable declaration",
         "Jumping toexisting exercise creates no duplicate"
@@ -1489,9 +1490,9 @@
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
       "implementation_boundary": "Add declaration-saving ref plus rendered busy state; build candidate from current extras ref keyed by exercise_id, enforce owner/session epoch, await cache transaction before state. Keep declaration open on failure, no ghost entry. Test secondtap before and after React rerender while first cache promise pending.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 88ce72d, commit subject: Save added exercises before publishing them",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -1499,6 +1500,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Hold duplicate declaration taps behind a synchronous guard, build from current deduplicated extras, and publish only after durable cache save. Failed saves stay retryable. Owner, identity, session and cache epochs prevent late publication; a submitted save may finish after dismissal without closing another editor or stealing focus."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-extra-admission",
@@ -1519,7 +1525,8 @@
           "captured_date": "03-session",
           "title": "A quick double tap can append the same added exercise twice"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Save added exercises before publishing them"
     },
     {
       "canonical_id": "SS-PENDING-VOID-RECOVERY",
@@ -3016,7 +3023,7 @@
       "area": "platform",
       "implementation_boundary": "Use storage events to load and merge the latest preference envelope before applying a field patch. Preserve unrelated fields; for the same field use the accepted last-write-wins timestamp/version policy explicitly. Exercise synced prefs remain owner-scoped. Test two simulated contexts changing unit versus rest/inventory in either order.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 6d0453a, commit subject: Preserve settings changes across storage and owner changes",
+      "verified_revision": "88ce72d",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -3059,7 +3066,8 @@
           "title": "settings envelope lost-update across tabs"
         }
       ],
-      "implementation_commit_subject": "Preserve settings changes across storage and owner changes"
+      "implementation_commit_subject": "Preserve settings changes across storage and owner changes",
+      "implementation_commit": "88ce72d"
     },
     {
       "canonical_id": "PLATFORM-GETSESSION-REJECT",
@@ -4805,7 +4813,7 @@
       "area": "platform",
       "implementation_boundary": "Return a typed persistence result from set/reset/reset-all rather than converting exceptions to apparent success. Keep in-memory subscriber behavior explicit, render temporary-versus-saved copy and retain retry. Test all three failed storage writes and normal successful writes.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 6d0453a, commit subject: Preserve settings changes across storage and owner changes",
+      "verified_revision": "88ce72d",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4840,7 +4848,8 @@
           "title": "Settings writes report success after storage persistence fails"
         }
       ],
-      "implementation_commit_subject": "Preserve settings changes across storage and owner changes"
+      "implementation_commit_subject": "Preserve settings changes across storage and owner changes",
+      "implementation_commit": "88ce72d"
     },
     {
       "canonical_id": "RECORD-UNSENT-SETS",
