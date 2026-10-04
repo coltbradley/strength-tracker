@@ -388,3 +388,11 @@ Preserve successful server responses when cache persistence fails. Report the ca
 RED2failed61passed reproduced fresh data replaced by stale data or rejected without cache. GREEN64factorytests, combined79including weigh-in and UItests, plus Node22typecheck. Independent review approved delayed cache-storage epoch guard and existing live-session/invalidation behavior.
 
 Pending: Installed-phone storage fault acceptance remains pending; controlled cache fault and epoch tests do not establish device persistence.
+
+## PLATFORM-BODYWEIGHT-CACHE-COMMIT
+
+Return the durable measurement and its operation UUID when cache maintenance fails. Reuse the older branch admission boundary, adding epoch guards before and during cache publication so a delayed weigh-in cannot repopulate another account cache.
+
+RED2failed1passed reproduced cache read/write rejection after one admitted measurement. Review found an owner-change gap; delayed admission/read/write RED3failed3passed demonstrated it. GREEN6adaptertests and79combinedtests plus Node22typecheck passed. Independent review approved final owner/epoch predicates. Existing BodyweightRow9tests pass.
+
+Pending: Installed-phone storage failure and account-switch acceptance remains pending. No real measurements were recorded.

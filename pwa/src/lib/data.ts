@@ -2416,14 +2416,18 @@ export async function getBodyweight(): Promise<{
  */
 export async function cacheBodyweightPoint(
   point: BodyweightPoint,
+  epoch = cacheEpochFor(cacheKeys.bodyweight),
 ): Promise<void> {
+  const stillCurrent = () => cacheEpochFor(cacheKeys.bodyweight) === epoch;
+  if (!stillCurrent()) return;
   const cached = await cacheGet<BodyweightPoint[]>(cacheKeys.bodyweight);
-  if (cached === undefined) return; // nothing to patch; the next read fetches
+  if (cached === undefined || !stillCurrent()) return; // nothing current to patch
   await cacheSet(
     cacheKeys.bodyweight,
     [point, ...cached]
       .sort((a, b) => b.measured_at.localeCompare(a.measured_at))
       .slice(0, BODYWEIGHT_WINDOW),
+    stillCurrent,
   );
 }
 
@@ -2435,8 +2439,11 @@ export async function cacheBodyweightPoint(
 export async function recordBodyweight(
   weightKg: number,
   measuredAt: string = new Date().toISOString(),
-): Promise<BodyweightPoint> {
-  const point: BodyweightPoint = {
+): Promise<BodyweightPoint & { operationId: string }> {
+  const operationId = uuid();
+  const epoch = cacheEpochFor(cacheKeys.bodyweight);
+  const point: BodyweightPoint & { operationId: string } = {
+    operationId,
     measured_at: measuredAt,
     weight_kg: weightKg,
     source: "log",
@@ -2444,9 +2451,15 @@ export async function recordBodyweight(
   await outbox.enqueue({
     kind: "insert",
     table: "bodyweight_log",
-    payload: { id: uuid(), measured_at: measuredAt, weight_kg: weightKg },
+    payload: { id: operationId, measured_at: measuredAt, weight_kg: weightKg },
   });
-  await cacheBodyweightPoint(point);
+  try {
+    await cacheBodyweightPoint(point, epoch);
+  } catch (e) {
+    // The durable queue row is the measurement. Cache maintenance cannot
+    // turn it into a failed save that invites a new UUID on retry.
+    reportError(e, "cache bodyweight");
+  }
   return point;
 }
 

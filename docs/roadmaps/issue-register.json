@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 150,
+    "completed_code": 151,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 54,
+    "open": 53,
     "deferred": 19
   },
   "status_contract": {
@@ -3664,7 +3664,7 @@
       "area": "platform",
       "implementation_boundary": "Once a fetch succeeds, return that fresh result even if best-effort cache persistence fails. Report persistence separately; never take the stale-network fallback branch for a cache-only exception. Preserve epochs/owner guards. Fault-inject cacheSet rejection after fresh response and assert freshness/data.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 4bcfe73, commit subject: Keep fresh responses when cache storage fails",
+      "verified_revision": "2103b93",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -3699,7 +3699,8 @@
           "title": "Cache persistence failure can replace a successful server read with stale data"
         }
       ],
-      "implementation_commit_subject": "Keep fresh responses when cache storage fails"
+      "implementation_commit_subject": "Keep fresh responses when cache storage fails",
+      "implementation_commit": "2103b93"
     },
     {
       "canonical_id": "PLATFORM-SESSION-STALE-FALLBACK",
@@ -4005,21 +4006,23 @@
       "source_ids": [
         "G02-F15"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/data.ts:2436 enqueue commit precedes :2441 awaited cacheBodyweightPoint; :2412 cache read/:2414 cache write may reject",
         "pwa/src/components/BodyweightRow.tsx:99 treats any rejected recordBodyweight as failed"
       ],
       "test_evidence": [
-        "BodyweightRow.test.tsx 9 PASS ordinary/save-error cases; no post-enqueue cache fault regression"
+        "BodyweightRow.test.tsx 9 PASS ordinary/save-error cases; no post-enqueue cache fault regression",
+        "RED2failed1passed reproduced cache read/write rejection after one admitted measurement. Review found an owner-change gap; delayed admission/read/write RED3failed3passed demonstrated it. GREEN6adaptertests and79combinedtests plus Node22typecheck passed. Independent review approved final owner/epoch predicates. Existing BodyweightRow9tests pass."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Make cache maintenance best effort or return explicit committed result; fault-test no duplicate UUID retry.",
+      "next_action": "Installed-phone storage failure and account-switch acceptance remains pending. No real measurements were recorded.",
       "files": [
         "pwa/src/lib/data.ts",
         "pwa/src/components/BodyweightRow.tsx",
         "pwa/src/lib/data.test.ts",
-        "pwa/src/components/BodyweightRow.test.tsx"
+        "pwa/src/components/BodyweightRow.test.tsx",
+        "pwa/src/lib/data.bodyweightCommit.test.ts"
       ],
       "acceptance": [
         "Cache failure after enqueue reports one locally saved measurement, retains operation and prevents accidental duplicate re-entry."
@@ -4027,8 +4030,8 @@
       "area": "platform",
       "implementation_boundary": "Separate measurement admission from cache maintenance. Once enqueue commits, return a locally-saved outcome carrying that operation UUID; a cache patch failure reports separately. UI closes/updates from the committed result rather than encouraging a fresh UUID retry. Inject failure after admission and assert one operation.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 2103b93, commit subject: Preserve admitted weigh-ins after cache failures",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4036,6 +4039,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Return the durable measurement and its operation UUID when cache maintenance fails. Reuse the older branch admission boundary, adding epoch guards before and during cache publication so a delayed weigh-in cannot repopulate another account cache."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-bodyweight-cache-commit",
@@ -4048,7 +4056,8 @@
           "captured_date": "02-pwa-pla",
           "title": "Bodyweight cache failure makes a durable write look rejected"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Preserve admitted weigh-ins after cache failures"
     },
     {
       "canonical_id": "RECORD-BODYWEIGHT-CORRECTION",

@@ -480,13 +480,13 @@ Implementation boundary: First pin the documented side-effect-free consent contr
 
 ### PLATFORM-BODYWEIGHT-CACHE-COMMIT: Durable weigh-in can still look rejected if cache patch fails
 
-Status: `open`. Sources: `G02-F15`.
+Status: `completed_code`. Sources: `G02-F15`.
 
 Files:
 
 - Modify: `pwa/src/lib/data.ts`.
 - Modify: `pwa/src/components/BodyweightRow.tsx`.
-- Test: `pwa/src/lib/data.test.ts`.
+- Test: `pwa/src/lib/data.bodyweightCommit.test.ts`.
 - Test: `pwa/src/components/BodyweightRow.test.tsx`.
 
 Evidence: pwa/src/lib/data.ts:2436 enqueue commit precedes :2441 awaited cacheBodyweightPoint; :2412 cache read/:2414 cache write may reject pwa/src/components/BodyweightRow.tsx:99 treats any rejected recordBodyweight as failed
@@ -497,12 +497,14 @@ Acceptance assertions:
 
 Implementation boundary: Separate measurement admission from cache maintenance. Once enqueue commits, return a locally-saved outcome carrying that operation UUID; a cache patch failure reports separately. UI closes/updates from the committed result rather than encouraging a fresh UUID retry. Inject failure after admission and assert one operation.
 
-- [ ] Add regression `PLATFORM-BODYWEIGHT-CACHE-COMMIT: Durable weigh-in can still look rejected if cache patch fails` to `pwa/src/lib/data.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/data.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/data.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-BODYWEIGHT-CACHE-COMMIT: Durable weigh-in can still look rejected if cache patch fails` to `pwa/src/lib/data.bodyweightCommit.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/data.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/data.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED2failed1passed reproduced cache read/write rejection after one admitted measurement. Review found an owner-change gap; delayed admission/read/write RED3failed3passed demonstrated it. GREEN6adaptertests and79combinedtests plus Node22typecheck passed. Independent review approved final owner/epoch predicates. Existing BodyweightRow9tests pass. Pending: Installed-phone storage failure and account-switch acceptance remains pending. No real measurements were recorded.
 
 <a id="record-bodyweight-correction"></a>
 
