@@ -33,6 +33,8 @@ export interface CoachEvents {
   onThinking: () => void;
   onDone: () => void;
   onError: (message: string) => void;
+  /** clean EOF before a terminal frame leaves the server turn recoverable */
+  onInterrupted?: () => void;
 }
 
 function endpoint(): string {
@@ -67,6 +69,7 @@ export async function askCoach(
   turnId?: string,
 ): Promise<void> {
   const { data } = await supabase.auth.getSession();
+  if (signal?.aborted) return;
   const token = data.session?.access_token;
   if (!token) {
     events.onError("Sign in again to use the coach.");
@@ -80,6 +83,7 @@ export async function askCoach(
   let withContext = turns;
   try {
     const ctx = await buildCoachContext();
+    if (signal?.aborted) return;
     withContext = turns.map((t, i) =>
       i === turns.length - 1 && t.role === "user"
         ? { ...t, text: wrapCoachContext(ctx, t.text) }
@@ -115,6 +119,7 @@ export async function askCoach(
     );
     return;
   }
+  if (signal?.aborted) return;
 
   if (!res.ok || !res.body) {
     // The function answers errors as JSON, including the rate-limit message,
@@ -126,6 +131,7 @@ export async function askCoach(
     } catch {
       // non-JSON body; keep the status message
     }
+    if (signal?.aborted) return;
     // 429 is the rate limit doing its job and is not worth an alert; anything
     // else means the coach is broken and should show up in Sentry.
     if (res.status !== 429) {
@@ -138,10 +144,20 @@ export async function askCoach(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let terminal = false;
+  let aborted = Boolean(signal?.aborted);
+  const cancelReader = () => {
+    aborted = true;
+    // cancel() can reject if the stream has already closed. That must not
+    // replace the abort outcome with a late error callback.
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener("abort", cancelReader, { once: true });
 
   // Minimal SSE parse: events are separated by a blank line, and we only ever
   // emit single-line JSON payloads from the server.
   const handle = (block: string) => {
+    if (aborted || signal?.aborted || terminal) return;
     let name = "message";
     let payload = "";
     for (const line of block.split("\n")) {
@@ -159,13 +175,19 @@ export async function askCoach(
     if (name === "text" && p.text) events.onText(p.text);
     else if (name === "thinking") events.onThinking();
     else if (name === "tool") events.onTool(p.name ?? "tool");
-    else if (name === "done") events.onDone();
-    else if (name === "error") events.onError(p.message ?? "The coach failed.");
+    else if (name === "done" && !terminal) {
+      terminal = true;
+      events.onDone();
+    } else if (name === "error" && !terminal) {
+      terminal = true;
+      events.onError(p.message ?? "The coach failed.");
+    }
   };
 
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      if (aborted || signal?.aborted) break;
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let split = buffer.indexOf("\n\n");
@@ -175,13 +197,23 @@ export async function askCoach(
         split = buffer.indexOf("\n\n");
       }
     }
-    if (buffer.trim()) handle(buffer);
+    if (!aborted && !signal?.aborted && buffer.trim()) handle(buffer);
+    if (!aborted && !signal?.aborted && !terminal) events.onInterrupted?.();
   } catch (e) {
-    if (!signal?.aborted) {
+    if (!aborted && !signal?.aborted) {
       reportSilently(e, "coach stream");
-      events.onError(
-        e instanceof Error ? e.message : "The answer was cut off.",
-      );
+      // Once the request reached the stream, a dropped reader does not tell
+      // us whether the paid server turn finished. Preserve its partial text
+      // and let the caller recover by the same turn ID. A terminal server
+      // event (including its explicit error) remains authoritative.
+      if (!terminal) events.onInterrupted?.();
+    }
+  } finally {
+    signal?.removeEventListener("abort", cancelReader);
+    try {
+      reader.releaseLock();
+    } catch {
+      // A failed/cancelled stream may already have released its lock.
     }
   }
 }

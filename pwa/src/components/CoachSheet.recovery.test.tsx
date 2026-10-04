@@ -3,11 +3,11 @@
 // Ask stays enabled meanwhile, so a new question can land first; the recovered
 // answer must go to ITS turn, never onto the new placeholder that is now last.
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-let resolvePoll: (v: { kind: "answer"; text: string }) => void = () => {};
+let resolvePoll: (v: { kind: "answer"; text: string } | { kind: "pending" } | { kind: "unknown" }) => void = () => {};
 
 vi.mock("../lib/coach", async (orig) => {
   const real = await orig<typeof import("../lib/coach")>();
@@ -28,12 +28,15 @@ vi.mock("../lib/errors", () => ({ reportError: vi.fn(), toast: vi.fn() }));
 
 import { CoachSheet } from "./CoachSheet";
 import { COACH_THREAD_KEY } from "../lib/db";
+import { askCoach, pollForAnswer } from "../lib/coach";
 
 describe("CoachSheet recovery", () => {
+  afterEach(() => cleanup());
   beforeEach(() => {
     // jsdom has no layout; the sheet scrolls its last message into view.
     Element.prototype.scrollIntoView = vi.fn();
     localStorage.clear();
+    vi.clearAllMocks();
     localStorage.setItem(
       COACH_THREAD_KEY,
       JSON.stringify([
@@ -65,5 +68,101 @@ describe("CoachSheet recovery", () => {
     expect(old.streaming).toBeUndefined();
     expect(fresh.text).not.toContain("OLD ANSWER");
     expect(fresh.streaming).toBe(true);
+  });
+
+  it("ignores a stopped turn's late text, tool and done events after a new turn starts", async () => {
+    localStorage.setItem(COACH_THREAD_KEY, "[]");
+    const { newTurnId } = await import("../lib/coach");
+    vi.mocked(newTurnId).mockReturnValueOnce("turn-A").mockReturnValueOnce("turn-B");
+    render(<MemoryRouter><CoachSheet onClose={() => {}} /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "question A" } });
+    fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+    const first = vi.mocked(askCoach).mock.calls.at(-1)!;
+    const firstEvents = first[1];
+    fireEvent.click(screen.getByRole("button", { name: /^stop$/i }));
+
+    fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "question B" } });
+    fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+    act(() => {
+      firstEvents.onText("late A");
+      firstEvents.onTool("update_planned_workout");
+      firstEvents.onDone();
+    });
+
+    expect(screen.getByRole("button", { name: /^stop$/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /go to today/i })).toBeNull();
+    const saved = JSON.parse(localStorage.getItem(COACH_THREAD_KEY) ?? "[]");
+    const a = saved.find((m: { turnId?: string }) => m.turnId === "turn-A");
+    const b = saved.find((m: { turnId?: string }) => m.turnId === "turn-B");
+    expect(saved.some((m: { text?: string }) => m.text === "late A")).toBe(false);
+    expect(a.streaming).toBe(true);
+    expect(b.streaming).toBe(true);
+  });
+
+  it("fetches a stopped answer by its original turn ID without asking again", async () => {
+    localStorage.setItem(COACH_THREAD_KEY, JSON.stringify([
+      { role: "user", text: "question" },
+      { role: "assistant", text: "partial", turnId: "turn-stopped", streaming: true, recoverable: true },
+    ]));
+    render(<MemoryRouter><CoachSheet onClose={() => {}} /></MemoryRouter>);
+    // Resolve the automatic first recovery check as pending. The explicit
+    // button below then exercises a fresh read for the same persisted turn.
+    await act(async () => resolvePoll({ kind: "pending" }));
+    expect(screen.getByRole("button", { name: "Fetch completed answer" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Fetch completed answer" }));
+    await act(async () => resolvePoll({ kind: "answer", text: "completed answer" }));
+    expect(vi.mocked(askCoach)).not.toHaveBeenCalled();
+    expect(screen.getByText("completed answer")).toBeTruthy();
+    expect(vi.mocked(pollForAnswer).mock.calls.map((call) => call[0])).toEqual(["turn-stopped", "turn-stopped"]);
+  });
+
+  it("does not let recovery lookup A invalidate live turn B", async () => {
+    localStorage.setItem(COACH_THREAD_KEY, JSON.stringify([
+      { role: "user", text: "question A" },
+      { role: "assistant", text: "partial A", turnId: "turn-A", streaming: true, recoverable: true },
+    ]));
+    const { newTurnId } = await import("../lib/coach");
+    vi.mocked(newTurnId).mockReturnValueOnce("turn-B");
+    render(<MemoryRouter><CoachSheet onClose={() => {}} /></MemoryRouter>);
+    await act(async () => resolvePoll({ kind: "pending" }));
+    fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "question B" } });
+    fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+    const eventsB = vi.mocked(askCoach).mock.calls.at(-1)![1];
+    fireEvent.click(screen.getAllByRole("button", { name: "Fetch completed answer" })[0]!);
+    act(() => eventsB.onDone());
+    expect(screen.queryByRole("button", { name: /^stop$/i })).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Answer complete");
+  });
+
+  it("aborts the active request and ignores callbacks when unmounted", async () => {
+    localStorage.setItem(COACH_THREAD_KEY, "[]");
+    const view = render(<MemoryRouter><CoachSheet onClose={() => {}} /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "question" } });
+    fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+    const [turns, events, signal] = vi.mocked(askCoach).mock.calls.at(-1)!;
+    expect((turns[0] as { text: string }).text).toBe("question");
+    const before = localStorage.getItem(COACH_THREAD_KEY);
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
+    act(() => {
+      events.onText("late after close");
+      events.onDone();
+    });
+    expect(localStorage.getItem(COACH_THREAD_KEY)).toBe(before);
+  });
+
+  it("keeps one stable polite live region while streamed tokens change", async () => {
+    localStorage.setItem(COACH_THREAD_KEY, "[]");
+    render(<MemoryRouter><CoachSheet onClose={() => {}} /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "question" } });
+    fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+    const events = vi.mocked(askCoach).mock.calls.at(-1)![1];
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    const initial = status.textContent;
+    act(() => events.onText("first token"));
+    act(() => events.onText(" second token"));
+    expect(screen.getByRole("status").textContent).toBe(initial);
+    expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 });

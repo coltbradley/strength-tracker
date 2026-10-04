@@ -251,3 +251,35 @@ Complete the reviewed concurrency fix with independent immutable session field s
 Node22 second-phase author174 focused tests and independent94 tests passed. Full migration-chain replay and567 selected columns passed, covering older/equal ratings, independent Finish fields, malformed/future stamps, owner isolation and original open-session preconditions. Independent demo/Coach batch40 tests passed; running disposable demo logged one set and End session returned Session done, sRPE7. Screenshot docs/audits/artifacts/2026-10-03-session-patch-finish.jpg. PWA typecheck passed before separate Plan test work.
 
 Pending: Deploy the additive set-note and session-field migrations before this client; verify deployed PostgREST and real two-context/phone/offline behavior. Demo support is only an approximation; no migration was deployed.
+
+## COACH-STREAM-OWNER
+
+Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status.
+
+Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed.
+
+Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
+
+## BE-046
+
+Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status.
+
+Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed.
+
+Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
+
+## BE-047
+
+Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status.
+
+Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed.
+
+Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
+
+## BE-054
+
+Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status.
+
+Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed.
+
+Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.

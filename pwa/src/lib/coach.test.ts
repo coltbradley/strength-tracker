@@ -129,6 +129,7 @@ function collector() {
   const tools: string[] = [];
   let thinking = 0;
   let done = 0;
+  let interrupted = 0;
   const errors: string[] = [];
   return {
     events: {
@@ -137,6 +138,7 @@ function collector() {
       onThinking: () => (thinking += 1),
       onDone: () => (done += 1),
       onError: (m: string) => errors.push(m),
+      onInterrupted: () => (interrupted += 1),
     },
     get text() {
       return text.join("");
@@ -149,6 +151,9 @@ function collector() {
     },
     get done() {
       return done;
+    },
+    get interrupted() {
+      return interrupted;
     },
     get errors() {
       return errors;
@@ -173,6 +178,83 @@ describe("askCoach SSE handling", () => {
     expect(c.text).toBe("Drop the last set.");
     expect(c.done).toBe(1);
     expect(c.errors).toEqual([]);
+  });
+
+  it("keeps partial text and marks a clean EOF without done as interrupted", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse('event: text\ndata: {"text":"partial answer"}\n\n'),
+    );
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], c.events);
+    expect(c.text).toBe("partial answer");
+    expect(c.done).toBe(0);
+    expect(c.interrupted).toBe(1);
+    expect(c.errors).toEqual([]);
+  });
+
+  it("does not decode a buffered trailing frame after abort and cancels the reader", async () => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('event: text\ndata: {"text":"buffered"}'));
+      },
+      cancel() { cancelled = true; },
+    });
+    vi.mocked(fetch).mockResolvedValue(new Response(body, { status: 200 }));
+    const c = collector();
+    const pending = askCoach([{ role: "user", text: "hi" }], c.events, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    await pending;
+    expect(c.text).toBe("");
+    expect(c.interrupted).toBe(0);
+    expect(c.errors).toEqual([]);
+    expect(cancelled).toBe(true);
+  });
+
+  it("treats the first terminal frame as final", async () => {
+    vi.mocked(fetch).mockResolvedValue(sseResponse(
+      'event: done\ndata: {}\n\nevent: done\ndata: {}\n\n',
+    ));
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], c.events);
+    expect(c.done).toBe(1);
+    expect(c.interrupted).toBe(0);
+  });
+
+  it("preserves partial text and makes a read failure recoverable", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('event: text\ndata: {"text":"partial"}\n\n'));
+      },
+      pull(c) { c.error(new Error("connection reset")); },
+    });
+    vi.mocked(fetch).mockResolvedValue(new Response(body, { status: 200 }));
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], c.events);
+    expect(c.text).toBe("partial");
+    expect(c.errors).toEqual([]);
+    expect(c.interrupted).toBe(1);
+  });
+
+  it("ignores text, tools and later read errors after a terminal frame", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(
+          'event: done\ndata: {}\n\nevent: text\ndata: {"text":"late"}\n\nevent: tool\ndata: {"name":"update_planned_workout"}\n\n',
+        ));
+      },
+      pull(c) { c.error(new Error("late reset")); },
+    });
+    vi.mocked(fetch).mockResolvedValue(new Response(body, { status: 200 }));
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], c.events);
+    expect(c.done).toBe(1);
+    expect(c.text).toBe("");
+    expect(c.tools).toEqual([]);
+    expect(c.errors).toEqual([]);
+    expect(c.interrupted).toBe(0);
   });
 
   it("reports tools and thinking so the UI never sits silent", async () => {

@@ -50,6 +50,7 @@ interface Msg extends CoachTurn {
   /** the id this turn was asked under, so an answer this device did not stay
    *  connected for can be fetched back */
   turnId?: string;
+  recoverable?: boolean;
 }
 
 function loadThread(): Msg[] {
@@ -74,6 +75,7 @@ function saveThread(msgs: Msg[]): void {
       // Kept deliberately: on reopen this is how the app knows an answer was
       // still being written when the phone locked, and goes to fetch it.
       ...(m.streaming ? { streaming: true } : {}),
+      ...(m.recoverable ? { recoverable: true } : {}),
       ...(m.attachments?.length
         ? { attachments: m.attachments.map((a) => ({ ...a, data: "" })) }
         : {}),
@@ -100,12 +102,24 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
   const [draft, setDraft] = useState("");
   const [files, setFiles] = useState<CoachAttachment[]>([]);
   const [busy, setBusy] = useState(false);
+  const [liveStatus, setLiveStatus] = useState("");
   const [spend, setSpend] = useState<CoachSpend | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const generation = useRef(0);
+  const recoveryGeneration = useRef(0);
+  const activeTurn = useRef<string | null>(null);
   const planWrite = useRef(false);
   const [planReady, setPlanReady] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => {
+    ++generation.current;
+    ++recoveryGeneration.current;
+    activeTurn.current = null;
+    abort.current?.abort();
+    abort.current = null;
+  }, []);
 
   // Follow the stream only when already at the bottom. Scrolling someone back
   // down while they are reading an earlier answer is the single most annoying
@@ -160,6 +174,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
               return {
                 ...m,
                 streaming: false,
+                recoverable: false,
                 tool: null,
                 thinking: false,
                 text: outcome.text,
@@ -170,6 +185,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
             // stays set, so the next open looks again) and say what is known.
             return {
               ...m,
+              recoverable: true,
               tool: null,
               thinking: false,
               text:
@@ -241,6 +257,8 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
     // The placeholder assistant turn goes in immediately so the thread never
     // looks like it swallowed the question.
     const turnId = newTurnId();
+    const requestGeneration = ++generation.current;
+    activeTurn.current = turnId;
     const history = [...msgs, mine];
     setMsgs([
       ...history,
@@ -249,16 +267,19 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
     setDraft("");
     setFiles([]);
     setBusy(true);
+    setLiveStatus("Generating answer");
     planWrite.current = false;
     setPlanReady(false);
 
     const ctrl = new AbortController();
     abort.current = ctrl;
 
-    const patchLast = (fn: (m: Msg) => Msg) =>
-      setMsgs((prev) =>
-        prev.map((m, i) => (i === prev.length - 1 ? fn(m) : m)),
-      );
+    const isCurrent = () =>
+      generation.current === requestGeneration && activeTurn.current === turnId;
+    const patchTurn = (fn: (m: Msg) => Msg) => {
+      if (!isCurrent()) return;
+      setMsgs((prev) => prev.map((m) => m.turnId === turnId ? fn(m) : m));
+    };
 
     void askCoach(
       history.map(({ role, text: t, attachments }) => ({
@@ -268,21 +289,29 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
       })),
       {
         onText: (chunk) =>
-          patchLast((m) => ({
+          patchTurn((m) => ({
             ...m,
             text: m.text + chunk,
             tool: null,
             thinking: false,
           })),
-        onThinking: () => patchLast((m) => ({ ...m, thinking: true })),
+        onThinking: () => {
+          if (!isCurrent()) return;
+          setLiveStatus("Thinking through your question");
+          patchTurn((m) => ({ ...m, thinking: true }));
+        },
         onTool: (name) => {
+          if (!isCurrent()) return;
           if (isWorkoutWritingTool(name)) planWrite.current = true;
-          patchLast((m) => ({ ...m, tool: name, thinking: false }));
+          setLiveStatus(`Checking your ${label(name)}`);
+          patchTurn((m) => ({ ...m, tool: name, thinking: false }));
         },
         onDone: () => {
-          patchLast((m) => ({
+          if (!isCurrent()) return;
+          patchTurn((m) => ({
             ...m,
             streaming: false,
+            recoverable: false,
             tool: null,
             thinking: false,
           }));
@@ -290,16 +319,29 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
             notifyPlanChanged();
             setPlanReady(true);
           }
+          setLiveStatus("Answer complete");
+          activeTurn.current = null;
           setBusy(false);
         },
         onError: (message) => {
-          patchLast((m) => ({
+          if (!isCurrent()) return;
+          patchTurn((m) => ({
             ...m,
             streaming: false,
+            recoverable: false,
             tool: null,
             thinking: false,
             text: m.text ? `${m.text}\n\n(${message})` : message,
           }));
+          setLiveStatus("The coach couldn't finish that answer");
+          activeTurn.current = null;
+          setBusy(false);
+        },
+        onInterrupted: () => {
+          if (!isCurrent()) return;
+          patchTurn((m) => ({ ...m, streaming: true, recoverable: true }));
+          setLiveStatus("Answer interrupted. You can fetch the completed answer.");
+          activeTurn.current = null;
           setBusy(false);
         },
       },
@@ -335,14 +377,19 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
    *  is kept rather than thrown away — and the server finishes and records the
    *  turn regardless, so the full text is recoverable. */
   const stop = () => {
+    const stoppedTurn = activeTurn.current;
+    ++generation.current;
+    activeTurn.current = null;
     abort.current?.abort();
     setBusy(false);
+    setLiveStatus("Answer stopped. You can fetch the completed answer.");
     setMsgs((prev) =>
-      prev.map((m, i) =>
-        i === prev.length - 1
+      prev.map((m) =>
+        m.turnId === stoppedTurn
           ? {
               ...m,
-              streaming: false,
+              streaming: true,
+              recoverable: true,
               tool: null,
               thinking: false,
               text: m.text || "(stopped)",
@@ -350,6 +397,35 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
           : m,
       ),
     );
+  };
+
+  const fetchCompleted = async (turnId: string) => {
+    const lookupGeneration = ++recoveryGeneration.current;
+    setLiveStatus("Fetching completed answer");
+    const outcome = await pollForAnswer(turnId);
+    if (recoveryGeneration.current !== lookupGeneration) return;
+    setMsgs((prev) => prev.map((m) => {
+      if (m.turnId !== turnId) return m;
+      if (outcome.kind === "answer")
+        return { ...m, text: outcome.text, streaming: false, recoverable: false, tool: null, thinking: false };
+      return { ...m, recoverable: true };
+    }));
+    setLiveStatus(outcome.kind === "answer"
+      ? "Answer complete"
+      : outcome.kind === "pending"
+        ? "Answer is still being prepared. Fetch it again in a moment."
+        : "Could not check this answer. Try fetching it again.");
+  };
+
+  const discardRecoverable = (turnId: string) => {
+    ++recoveryGeneration.current;
+    setMsgs((prev) => {
+      const answerIndex = prev.findIndex((m) => m.turnId === turnId);
+      if (answerIndex < 0) return prev;
+      const questionIndex = answerIndex - 1;
+      return prev.filter((_, index) => index !== answerIndex && index !== questionIndex);
+    });
+    setLiveStatus("Interrupted answer discarded");
   };
 
   /** Ask the last question again: the failed answer AND the question leave the
@@ -370,6 +446,9 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
 
   const clear = () => {
     abort.current?.abort();
+    ++generation.current;
+    ++recoveryGeneration.current;
+    activeTurn.current = null;
     setMsgs([]);
     setBusy(false);
     try {
@@ -394,6 +473,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
       }
     >
       <div className="coach-thread" ref={threadRef}>
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</div>
         {msgs.length === 0 && (
           <>
             <div className="microcopy">
@@ -467,13 +547,19 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
                 )}
               </div>
             )}
-            {m.streaming && (
+            {m.streaming && !m.recoverable && (
               <div className="coach-status">
                 {m.tool
                   ? `checking your ${label(m.tool)}…`
                   : m.thinking
                     ? "thinking it through…"
                     : "…"}
+              </div>
+            )}
+            {m.recoverable && m.turnId && (
+              <div className="coach-msg-actions">
+                <button type="button" className="coach-msg-action" onClick={() => void fetchCompleted(m.turnId!)}>Fetch completed answer</button>
+                <button type="button" className="coach-msg-action" onClick={() => discardRecoverable(m.turnId!)}>Discard interrupted turn</button>
               </div>
             )}
           </div>

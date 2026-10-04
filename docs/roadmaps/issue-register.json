@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 134,
+    "completed_code": 138,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 70,
+    "open": 66,
     "deferred": 19
   },
   "status_contract": {
@@ -2761,7 +2761,7 @@
       "area": "platform",
       "implementation_boundary": "Coordinate flush ownership across same-origin contexts with an explicit lease or Web Lock and a fallback supported by existing browsers. Every failure/status update must conditionally update the current row/version inside a readwrite transaction, never put an old in-memory item after ACK deleted it. Inject A-read/B-ACK-delete/A-failure and older-note/newer-note interleavings. Retain UUID idempotency and crash recovery.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 84ab461, commit subject: Order mutable session fields across queue replay",
+      "verified_revision": "d0bd225",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -2793,7 +2793,8 @@
           "title": "two flushers (two tabs / PWA + browser tab) can resurrect a synced item"
         }
       ],
-      "implementation_commit_subject": "Order mutable session fields across queue replay"
+      "implementation_commit_subject": "Order mutable session fields across queue replay",
+      "implementation_commit": "d0bd225"
     },
     {
       "canonical_id": "PLATFORM-OWNERLESS-RECOVERY",
@@ -11397,15 +11398,16 @@
         "G10-F03",
         "A-175"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/CoachSheet.tsx:337 stop aborts client and sets streaming false; reopen recovery requires streaming true at 146, server continues."
       ],
       "test_evidence": [
-        "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03)."
+        "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03).",
+        "Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Distinguish user stop from final server completion and retain recoverable turn receipt/action.",
+      "next_action": "Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.",
       "files": [
         "pwa/src/components/CoachSheet.tsx"
       ],
@@ -11435,8 +11437,8 @@
       "area": "backend",
       "implementation_boundary": "Persist stopped/interrupted recovery state with original turnId and a Fetch completed answer action. User stop cancels presentation, not server receipt. Recovery cannot issue a new paid turn; coordinate request ownership and EOF task.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on d0bd225, commit subject: Keep interrupted coach turns recoverable",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11444,9 +11446,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-046"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-046",
+      "implementation_commit_subject": "Keep interrupted coach turns recoverable"
     },
     {
       "canonical_id": "BE-047",
@@ -11455,16 +11463,17 @@
         "G10-F04",
         "A-168"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/coach.ts:169 EOF exits loop without terminal done/error callback.",
         "pwa/src/components/CoachSheet.tsx:282 only done/error callbacks release busy."
       ],
       "test_evidence": [
-        "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03)."
+        "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03).",
+        "Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Track terminal event; unexpected clean EOF transitions to interrupted/recovery state and releases busy.",
+      "next_action": "Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.",
       "files": [
         "pwa/src/components/CoachSheet.tsx",
         "pwa/src/lib/coach.ts"
@@ -11495,8 +11504,8 @@
       "area": "backend",
       "implementation_boundary": "Track terminal SSE done/error receipt separately from socket EOF. EOF without terminal event transitions same turn to interrupted/recoverable, releases busy once and offers recovery. Preserve partial text and do not falsely mark server done.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on d0bd225, commit subject: Keep interrupted coach turns recoverable",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11504,9 +11513,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-047"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-047",
+      "implementation_commit_subject": "Keep interrupted coach turns recoverable"
     },
     {
       "canonical_id": "BE-048",
@@ -11904,15 +11919,16 @@
         "G10-F10",
         "A-124"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/CoachSheet.tsx:426 message divs; status at 471 lacks role=status/aria-live."
       ],
       "test_evidence": [
-        "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03)."
+        "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03).",
+        "Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Add concise terminal/status live region, avoid announcing every streamed token.",
+      "next_action": "Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.",
       "files": [
         "pwa/src/components/CoachSheet.tsx"
       ],
@@ -11942,8 +11958,8 @@
       "area": "backend",
       "implementation_boundary": "Add one concise live region for thinking/tool wait/completion/error transitions. Do not announce every token; keep readable transcript semantics and focus. Add DOM accessibility tests plus real VoiceOver acceptance.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on d0bd225, commit subject: Keep interrupted coach turns recoverable",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11951,9 +11967,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-054"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-054",
+      "implementation_commit_subject": "Keep interrupted coach turns recoverable"
     },
     {
       "canonical_id": "BE-055",
@@ -16261,12 +16283,13 @@
       "source_ids": [
         "A-62"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "CoachSheet.tsx:254 patchLast ignores turnId; coach.ts:148/170 buffered events do not test signal.aborted; Stop makes busy false immediately"
       ],
       "test_evidence": [
-        "Source traced; existing recovery test covers recovery fetch, not buffered stopped stream"
+        "Source traced; existing recovery test covers recovery fetch, not buffered stopped stream",
+        "Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed."
       ],
       "files": [
         "pwa/src/components/CoachSheet.tsx",
@@ -16274,7 +16297,7 @@
         "pwa/src/lib/coach.test.ts",
         "pwa/src/components/CoachSheet.recovery.test.tsx"
       ],
-      "next_action": "Gate callbacks by request generation and patch exact turn UUID; coordinate unexpected EOF/recovery states.",
+      "next_action": "Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.",
       "acceptance": [
         "Stop A, send B, deliver late A text/tool/done: only A may change and B stays busy/unchanged",
         "Unmount/abort drops buffered callbacks; valid stream completes once"
@@ -16283,8 +16306,8 @@
       "area": "backend",
       "implementation_boundary": "Replace patchLast with patchTurn(turnId, transform) and keep active request generation; callbacks from stale request cannot change busy, planWrite or PlanReady. Check abort before decoding each buffered block and cancel/release reader on abort. Reuse original turnId for recovery. Test stop/new-send with deferred mocked events and final buffered data.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on d0bd225, commit subject: Keep interrupted coach turns recoverable",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16292,6 +16315,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#coach-stream-owner",
@@ -16304,7 +16332,8 @@
           "captured_date": "2026-09-19",
           "title": "A stopped coach stream can corrupt the next turn"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Keep interrupted coach turns recoverable"
     }
   ]
 }
