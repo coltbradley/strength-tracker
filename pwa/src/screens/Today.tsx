@@ -43,6 +43,7 @@ import {
   getPlannedWorkouts,
   getResolvedPrescriptions,
   getServerSessionSets,
+  readServerSessionSets,
   invalidateForSessionClose,
   mergeSets,
   staleReason,
@@ -1498,15 +1499,16 @@ export function Today({
     void (async () => {
       try {
         const [server, pending, voided] = await Promise.all([
-          getServerSessionSets(activeId, { orNull: true }),
+          readServerSessionSets(activeId),
           outbox.pendingSets(activeId),
           outbox.pendingVoidIds(),
         ]);
         if (cancelled) return;
         setActiveSetCount(
-          server === null
+          !server.complete ||
+              (server.data.length === 0 && !server.emptyConfirmed)
             ? null
-            : mergeSets(server, pending).filter((r) => !voided.has(r.id))
+            : mergeSets(server.data, pending).filter((r) => !voided.has(r.id))
                 .length,
         );
       } catch {

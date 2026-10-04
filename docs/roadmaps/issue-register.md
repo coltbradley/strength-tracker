@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-175 consequences are completed in code, 29 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+179 consequences are completed in code, 25 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -37,7 +37,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | SS-FINISH-IDEMPOTENCY | Finish retry allocates new skip UUIDs | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-finish-idempotency) |
 | [x] | SS-WAKELOCK-RACE | Wake lock pending requests can overwrite sentinels | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-wakelock-race) |
 | [ ] | SS-NOTES-MOUNT | Local note wins forever after edit during same mount | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-notes-mount) |
-| [ ] | SS-SESSION-PAGINATION | Session set read has implicit PostgREST row cap | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-session-pagination) |
+| [x] | SS-SESSION-PAGINATION | Session set read has implicit PostgREST row cap | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-session-pagination) |
 | [ ] | SS-TEST-ISOLATION | End offline-once test fails only in combined run | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-test-isolation) |
 | [x] | SS-NODE-PIN | Documented Node22 test runtime is not pinned | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-node-pin) |
 | [x] | SS-TERMINAL-LOCK | End and discard share one synchronous action lock | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-terminal-lock) |
@@ -78,15 +78,15 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PLATFORM-FOREIGN-DEAD-PRIVACY | Foreign failed queue rows are exposed as ordinary dead entries | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-foreign-dead-privacy) |
 | [x] | PLATFORM-SESSION-ZERO-UPDATE | Session update requires matching returned server row | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-session-zero-update) |
 | [x] | PLATFORM-CACHE-POST-FETCH | Cache write failure can replace successful response with stale data | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cache-post-fetch) |
-| [ ] | PLATFORM-SESSION-STALE-FALLBACK | Session set fallback still omits stale/error metadata | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-session-stale-fallback) |
+| [x] | PLATFORM-SESSION-STALE-FALLBACK | Session set fallback still omits stale/error metadata | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-session-stale-fallback) |
 | [x] | PLATFORM-ENQUEUE-POST-COMMIT | Committed enqueue cannot reject from count refresh failure | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-enqueue-post-commit) |
 | [x] | PLATFORM-RECONCILE-DISCARD | Reconciliation cannot discard a now-completed session | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-reconcile-discard) |
 | [x] | PLATFORM-OUTBOX-BACKOFF | Foreground transient failures receive bounded retry schedule | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-outbox-backoff) |
 | [x] | PLATFORM-CONSENT-START | Consent route still triggers global outbox startup | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-consent-start) |
 | [x] | PLATFORM-BODYWEIGHT-CACHE-COMMIT | Durable weigh-in can still look rejected if cache patch fails | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-bodyweight-cache-commit) |
 | [ ] | RECORD-BODYWEIGHT-CORRECTION | Standalone weigh-ins still have no edit/remove UI | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-bodyweight-correction) |
-| [ ] | RECORD-LOG-DISCARD-FILL | Pending discards consume limited session-log slots | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-log-discard-fill) |
-| [ ] | RECORD-LOG-SET-COUNT | Session counts silently cap large results | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-log-set-count) |
+| [x] | RECORD-LOG-DISCARD-FILL | Pending discards consume limited session-log slots | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-log-discard-fill) |
+| [x] | RECORD-LOG-SET-COUNT | Session counts silently cap large results | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-log-set-count) |
 | [ ] | RECORD-CHECKIN-GRID | Queued check-ins appear in details but not energy grid | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-checkin-grid) |
 | [ ] | HEALTH-PROMPT-PRODUCT | Subjective prompt arm/respond flow has no production caller | deferred | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-prompt-product) |
 | [ ] | HEALTH-CHECKIN-MEMORY-RETRY | Check-in memory ignores HTTP failure and has no durable retry | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-memory-retry) |

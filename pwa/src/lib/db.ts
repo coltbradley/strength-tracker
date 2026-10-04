@@ -227,6 +227,143 @@ export async function cacheGet<T>(key: string): Promise<T | undefined> {
   return (await db.get("kv", key)) as T | undefined;
 }
 
+interface SessionSetsReceipt {
+  version: 1;
+  sessionId: string;
+  ownerId: string | null;
+  revision: number;
+  rowCount: number;
+  complete: boolean;
+}
+
+export interface SessionSetsCacheRead<T> {
+  rows: T[] | undefined;
+  complete: boolean;
+  revision: number;
+}
+
+const sessionSetsReceiptKey = (sessionId: string) =>
+  "sessionSetsReceipt:" + sessionId;
+
+function sessionIdFromSetCacheKey(key: string): string | null {
+  return key.startsWith("sessionSets:")
+    ? key.slice("sessionSets:".length)
+    : null;
+}
+
+function validSessionSetsReceipt(
+  value: unknown,
+  sessionId: string,
+): value is SessionSetsReceipt {
+  if (typeof value !== "object" || value === null) return false;
+  const receipt = value as Partial<SessionSetsReceipt>;
+  return receipt.version === 1 &&
+    receipt.sessionId === sessionId &&
+    typeof receipt.revision === "number" &&
+    Number.isInteger(receipt.revision) &&
+    receipt.revision >= 0 &&
+    typeof receipt.rowCount === "number" &&
+    Number.isInteger(receipt.rowCount) &&
+    receipt.rowCount >= 0 &&
+    typeof receipt.complete === "boolean" &&
+    (receipt.ownerId === null || typeof receipt.ownerId === "string");
+}
+
+/** Read the session's array and completeness receipt from one IDB snapshot.
+ * Legacy arrays remain displayable but never prove a complete baseline. */
+export async function cacheGetSessionSets<T>(
+  sessionId: string,
+  ownerId: string | null,
+): Promise<SessionSetsCacheRead<T>> {
+  const db = await getDb();
+  const tx = db.transaction("kv", "readonly");
+  const [rowsValue, receiptValue] = await Promise.all([
+    tx.store.get(cacheKeys.sessionSets(sessionId)),
+    tx.store.get(sessionSetsReceiptKey(sessionId)),
+  ]);
+  await tx.done;
+  const rows = Array.isArray(rowsValue) ? rowsValue as T[] : undefined;
+  const receipt = validSessionSetsReceipt(receiptValue, sessionId)
+    ? receiptValue
+    : null;
+  const coherent =
+    rows !== undefined &&
+    receipt !== null &&
+    receipt.ownerId === ownerId &&
+    receipt.rowCount === rows.length &&
+    rows.every((row) =>
+      typeof row === "object" &&
+      row !== null &&
+      (row as { session_id?: unknown }).session_id === sessionId
+    );
+  const ownerMismatch =
+    receipt !== null &&
+    receipt.ownerId !== null &&
+    receipt.ownerId !== ownerId;
+  return {
+    rows: ownerMismatch ? undefined : rows,
+    complete: coherent && receipt.complete,
+    revision: receipt?.revision ?? 0,
+  };
+}
+
+/** Atomically update the array and its read receipt. Server mode establishes a
+ * complete snapshot after a full paged read. Preserve mode is a CAS update
+ * from an already complete same-owner snapshot; generic writes invalidate it. */
+export async function cacheSetSessionSets<T>(
+  sessionId: string,
+  rows: readonly T[],
+  options: {
+    ownerId: string | null;
+    mode: "server" | "preserve";
+    expectedRevision: number;
+    shouldWrite?: () => boolean;
+  },
+): Promise<number | null> {
+  if (
+    !rows.every((row) =>
+      typeof row === "object" &&
+      row !== null &&
+      (row as { session_id?: unknown }).session_id === sessionId
+    )
+  ) {
+    throw new Error("session set cache contains a row for another session");
+  }
+  const db = await getDb();
+  const tx = db.transaction("kv", "readwrite");
+  const receiptKey = sessionSetsReceiptKey(sessionId);
+  const raw = await tx.store.get(receiptKey);
+  const prior = validSessionSetsReceipt(raw, sessionId) ? raw : null;
+  const revision = prior?.revision ?? 0;
+  const currentOwner = prior?.ownerId ?? null;
+  const canWrite =
+    options.shouldWrite?.() !== false &&
+    revision === options.expectedRevision &&
+    (options.mode === "server" ||
+      (prior?.complete === true && currentOwner === options.ownerId));
+  if (!canWrite) {
+    tx.abort();
+    try {
+      await tx.done;
+    } catch {
+      // An intentional CAS abort is represented by null.
+    }
+    return null;
+  }
+  const nextRevision = revision + 1;
+  await tx.store.put([...rows], cacheKeys.sessionSets(sessionId));
+  await tx.store.put({
+    version: 1,
+    sessionId,
+    ownerId: options.ownerId,
+    revision: nextRevision,
+    rowCount: rows.length,
+    complete: true,
+  } satisfies SessionSetsReceipt, receiptKey);
+  await tx.done;
+  return nextRevision;
+}
+
 /**
  * Invalidation epochs, so a read that was in flight when its key was dropped
  * can tell and decline to write its (now stale) answer back (CORE-3). A prefix
@@ -260,6 +397,43 @@ export async function cacheSet(
   shouldWrite: () => boolean = () => true,
 ): Promise<void> {
   const db = await getDb();
+  const sessionId = sessionIdFromSetCacheKey(key);
+  if (sessionId !== null) {
+    const tx = db.transaction("kv", "readwrite");
+    if (!shouldWrite()) {
+      tx.abort();
+      try {
+        await tx.done;
+      } catch {
+        // A stale guarded write is intentionally skipped.
+      }
+      return;
+    }
+    const receiptKey = sessionSetsReceiptKey(sessionId);
+    const raw = await tx.store.get(receiptKey);
+    if (!shouldWrite()) {
+      tx.abort();
+      try {
+        await tx.done;
+      } catch {
+        // The captured owner/epoch changed while the receipt was read.
+      }
+      return;
+    }
+    const prior = validSessionSetsReceipt(raw, sessionId) ? raw : null;
+    const array = Array.isArray(value) ? value : [];
+    await tx.store.put(value, key);
+    await tx.store.put({
+      version: 1,
+      sessionId,
+      ownerId: prior?.ownerId ?? null,
+      revision: (prior?.revision ?? 0) + 1,
+      rowCount: array.length,
+      complete: false,
+    } satisfies SessionSetsReceipt, receiptKey);
+    await tx.done;
+    return;
+  }
   if (!shouldWrite()) return;
   await db.put("kv", value, key);
 }
@@ -267,6 +441,16 @@ export async function cacheSet(
 export async function cacheDelete(key: string): Promise<void> {
   bumpPrefixes([key]);
   const db = await getDb();
+  const sessionId = sessionIdFromSetCacheKey(key);
+  if (sessionId !== null) {
+    const tx = db.transaction("kv", "readwrite");
+    await Promise.all([
+      tx.store.delete(key),
+      tx.store.delete(sessionSetsReceiptKey(sessionId)),
+    ]);
+    await tx.done;
+    return;
+  }
   await db.delete("kv", key);
 }
 
@@ -282,6 +466,8 @@ export async function cacheDeleteByPrefix(
   for (const key of keys) {
     if (typeof key === "string" && prefixes.some((p) => key.startsWith(p))) {
       await db.delete("kv", key);
+      const sessionId = sessionIdFromSetCacheKey(key);
+      if (sessionId !== null) await db.delete("kv", sessionSetsReceiptKey(sessionId));
     }
   }
 }

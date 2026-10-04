@@ -424,7 +424,7 @@ Implementation receipt: RED2failed61passed reproduced fresh data replaced by sta
 
 ### PLATFORM-SESSION-STALE-FALLBACK: Session set fallback still omits stale/error metadata
 
-Status: `open`. Sources: `G02-F10, A-14`.
+Status: `completed_code`. Sources: `G02-F10, A-14`.
 
 Files:
 
@@ -442,12 +442,14 @@ Acceptance assertions:
 
 Implementation boundary: Introduce explicit freshness/completeness metadata at the session-read boundary while preserving existing orNull callers until migrated. Adapt Session/Train/Record together. Cached network failure is offline; cached server refusal is reported refresh failure; failed uncached/partial reads are unknown. A cached zero alone must never become server-confirmed emptiness.
 
-- [ ] Add regression `PLATFORM-SESSION-STALE-FALLBACK: Session set fallback still omits stale/error metadata` to `pwa/src/lib/data.sessionSets.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/data.sessionSets.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/data.sessionSets.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-SESSION-STALE-FALLBACK: Session set fallback still omits stale/error metadata` to `pwa/src/lib/data.sessionSets.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/data.sessionSets.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/data.sessionSets.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness. Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
 
 <a id="platform-consent-start"></a>
 
@@ -542,7 +544,7 @@ Implementation boundary: Add owner-scoped correction/removal for log source with
 
 ### RECORD-LOG-DISCARD-FILL: Pending discards consume limited session-log slots
 
-Status: `open`. Sources: `G05-F03, A-182`.
+Status: `completed_code`. Sources: `G05-F03, A-182`.
 
 Files:
 
@@ -558,18 +560,20 @@ Acceptance assertions:
 
 Implementation boundary: Page the stable session ordering until 20 visible sessions survive this owner's pending discard filter, or the server is exhausted. Offline return known cached rows with explicit completeness. Do not suppress refused discards.
 
-- [ ] Add regression `RECORD-LOG-DISCARD-FILL: Pending discards consume limited session-log slots` to `pwa/src/lib/sessionHistory.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/sessionHistory.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/sessionHistory.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `RECORD-LOG-DISCARD-FILL: Pending discards consume limited session-log slots` to `pwa/src/lib/sessionHistory.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/sessionHistory.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/sessionHistory.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness. Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
 
 <a id="record-log-set-count"></a>
 
 ### RECORD-LOG-SET-COUNT: Session counts silently cap large results
 
-Status: `open`. Sources: `G05-F04, A-111`.
+Status: `completed_code`. Sources: `G05-F04, A-111`.
 
 Files:
 
@@ -585,12 +589,14 @@ Acceptance assertions:
 
 Implementation boundary: Use owner-scoped exact per-session aggregate or stable pagination, not an implicit PostgREST cap. Preserve SQL ownership/live-set semantics. Show unknown/incomplete on partial failure; counts must not silently look exact.
 
-- [ ] Add regression `RECORD-LOG-SET-COUNT: Session counts silently cap large results` to `pwa/src/lib/sessionHistory.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/sessionHistory.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/sessionHistory.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `RECORD-LOG-SET-COUNT: Session counts silently cap large results` to `pwa/src/lib/sessionHistory.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/sessionHistory.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/sessionHistory.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness. Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
 
 <a id="record-checkin-grid"></a>
 

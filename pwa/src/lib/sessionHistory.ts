@@ -16,7 +16,7 @@
 import { supabase } from "./supabase";
 // data.ts's throwIf keeps the PostgREST code on the error, which is what lets
 // the cache wrapper tell "the server said no" from "no answer at all".
-import { fetchWithCache, throwIf, type CacheRead } from "./data";
+import { fetchWithCache, hasLiveSessionForReads, throwIf, type CacheRead } from "./data";
 import {
   formatSessionDate,
   parseLocalDate,
@@ -44,9 +44,19 @@ const keyWeekSummary = (weekStart: string) => `weekSummary:${weekStart}`;
  *  archive: past this you want the export or the coach. */
 export const SESSION_LOG_LIMIT = 20;
 
-/** No twenty sessions hold this many sets between them; the cap only bounds
- *  a pathological read, the way `SESSION_SET_CAP` does in data.ts. */
-const SESSION_LOG_SET_CAP = 2000;
+/** Page size for the stable session-history scan. Paging continues until
+ *  twenty non-discarded sessions survive or the server is exhausted. */
+const SESSION_LOG_PAGE_SIZE = 100;
+
+interface SessionLogSnapshot {
+  rows: SessionLogEntry[];
+  exhausted: boolean;
+}
+
+export interface SessionLogRead extends CacheRead<SessionLogEntry[]> {
+  /** False means the visible 20 may hide newer/older rows on a failed page. */
+  complete: boolean;
+}
 
 // ---- the session log -------------------------------------------------------
 
@@ -178,26 +188,32 @@ export function sessionSeconds(row: {
  */
 export async function getSessionLog(
   pendingDiscards: ReadonlySet<string> = new Set(),
-): Promise<CacheRead<SessionLogEntry[]>> {
-  const res = await fetchWithCache(KEY_SESSION_LOG, async () => {
-    const { data: rows, error } = await supabase
-      .from("sessions")
-      .select(
-        "id,started_at,ended_at,discarded_at,session_rpe,planned_workout_id",
-      )
-      .is("discarded_at", null)
-      .not("ended_at", "is", null)
-      // started_at alone is not unique; id breaks the tie so the order is
-      // stable between reads and the list does not shuffle under a tap
-      .order("started_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(SESSION_LOG_LIMIT);
-    throwIf(error);
-    const sessions = liveFinishedSessions(
-      (rows ?? []) as RawSessionRow[],
-      pendingDiscards,
-    );
-    if (sessions.length === 0) return [];
+): Promise<SessionLogRead> {
+  const res = await fetchWithCache<SessionLogSnapshot>(KEY_SESSION_LOG, async () => {
+    const kept: FinishedSessionRow[] = [];
+    let exhausted = false;
+    for (let from = 0; kept.length < SESSION_LOG_LIMIT; from += SESSION_LOG_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("sessions")
+        .select("id,started_at,ended_at,discarded_at,session_rpe,planned_workout_id")
+        .is("discarded_at", null)
+        .not("ended_at", "is", null)
+        .order("started_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, from + SESSION_LOG_PAGE_SIZE - 1);
+      throwIf(error);
+      const page = (data ?? []) as RawSessionRow[];
+      if (page.length === 0 && from === 0 && !hasLiveSessionForReads()) {
+        throw new Error("session log unavailable without a live session");
+      }
+      kept.push(...liveFinishedSessions(page, pendingDiscards));
+      if (page.length < SESSION_LOG_PAGE_SIZE) {
+        exhausted = true;
+        break;
+      }
+    }
+    const sessions = kept.slice(0, SESSION_LOG_LIMIT);
+    if (sessions.length === 0) return { rows: [], exhausted };
 
     const ids = sessions.map((s) => s.id);
     const dayIds = [
@@ -225,19 +241,29 @@ export async function getSessionLog(
       })(),
       (async () => {
         const { data, error: cErr } = await supabase
-          .from("v_live_sets")
-          .select("session_id")
+          .from("v_session_set_counts")
+          .select("session_id,total_sets")
           .in("session_id", ids)
-          .limit(SESSION_LOG_SET_CAP);
+          .limit(SESSION_LOG_LIMIT);
         throwIf(cErr);
         const tally = new Map<string, number>();
-        for (const r of (data ?? []) as Array<{ session_id: string }>)
-          tally.set(r.session_id, (tally.get(r.session_id) ?? 0) + 1);
+        for (const r of (data ?? []) as Array<{ session_id: string; total_sets: number | string }>) {
+          const count = Number(r.total_sets);
+          if (!Number.isSafeInteger(count) || count < 0) throw new Error("invalid session set count");
+          tally.set(r.session_id, count);
+        }
         return tally;
       })(),
     ]);
 
-    return sessions.map((s) => ({
+    // Auth can disappear after the session page succeeds but before the
+    // aggregate page. RLS then returns an empty count view with HTTP 200.
+    // That is unknown, not an exact zero for every session.
+    if (!hasLiveSessionForReads()) {
+      throw new Error("session counts unavailable without a live session");
+    }
+
+    return { rows: sessions.map((s) => ({
       id: s.id,
       started_at: s.started_at,
       ended_at: s.ended_at,
@@ -247,11 +273,18 @@ export async function getSessionLog(
           ? null
           : (labels.get(s.planned_workout_id) ?? null),
       setCount: counts.get(s.id) ?? 0,
-    }));
+    })), exhausted };
   });
+  const snapshot = Array.isArray(res.data)
+    ? { rows: res.data as SessionLogEntry[], exhausted: false }
+    : res.data;
+  const visibleRows = snapshot.rows.filter((s) => !pendingDiscards.has(s.id));
   return {
     ...res,
-    data: res.data.filter((s) => !pendingDiscards.has(s.id)),
+    data: visibleRows,
+    // A cached capped snapshot can lose visible rows to a discard queued
+    // since it was written. Its old length no longer proves the visible cap.
+    complete: snapshot.exhausted || visibleRows.length >= SESSION_LOG_LIMIT,
   };
 }
 

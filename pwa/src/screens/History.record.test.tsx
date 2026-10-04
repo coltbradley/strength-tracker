@@ -77,6 +77,7 @@ vi.mock("../lib/data", async () => {
     getE1rmSeries: vi.fn().mockResolvedValue(empty),
     getRecentSets: vi.fn().mockResolvedValue(empty),
     getServerSessionSets: vi.fn().mockResolvedValue([]),
+    readServerSessionSets: vi.fn().mockResolvedValue({ data: [], complete: true, emptyConfirmed: true, fromCache: false, stale: null, cacheRevision: 1 }),
     getSessionMeta: vi.fn().mockResolvedValue({ data: {}, fromCache: false }),
     getSetNotesForExercise: vi
       .fn()
@@ -99,7 +100,7 @@ vi.mock("../lib/sessionHistory", async () => {
   );
   return {
     ...actual,
-    getSessionLog: vi.fn().mockResolvedValue({ data: [], fromCache: false }),
+    getSessionLog: vi.fn().mockResolvedValue({ data: [], fromCache: false, complete: true }),
     getWeeklySummary: vi
       .fn()
       .mockResolvedValue({ data: null, fromCache: false }),
@@ -108,6 +109,7 @@ vi.mock("../lib/sessionHistory", async () => {
 
 import { History } from "./History";
 import { resetDbForTests } from "../lib/db";
+import { getSessionLog } from "../lib/sessionHistory";
 
 const entry = (
   exerciseId: string,
@@ -547,5 +549,14 @@ describe("Record list", () => {
       "Your record starts with your first finished session.",
     );
     expect(screen.queryByRole("region", { name: "Recent" })).toBeNull();
+  });
+
+  it("does not call an incomplete cached empty log a confirmed empty history", async () => {
+    vi.mocked(getSessionLog).mockResolvedValue({
+      data: [], fromCache: true, stale: "offline", complete: false,
+    });
+    render_();
+    expect(await screen.findByText(/Couldn’t load your sessions/)).toBeTruthy();
+    expect(screen.queryByText("No finished sessions yet.")).toBeNull();
   });
 });

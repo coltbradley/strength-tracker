@@ -109,12 +109,13 @@ import {
   getExactSetReceiptIds,
   getLastActuals,
   getResolvedPrescriptions,
-  getServerSessionSets,
+  readServerSessionSets,
   getSetNotesByIds,
   mergeSets,
   type LastActuals,
   type LastActualSet,
 } from "../lib/data";
+import { cacheSetSessionSets } from "../lib/db";
 import {
   bracketFor,
   buildEntries,
@@ -352,6 +353,9 @@ export function Session() {
   // as `exercisesFailed` below — a failure the screen tells the user about
   // instead of quietly acting on bad data.
   const [setsFailed, setSetsFailed] = useState(false);
+  const [setsStale, setSetsStale] = useState(false);
+  const setCacheReceiptRef = useRef({ sessionId: null as string | null, revision: 0, complete: false, ownerId: null as string | null });
+  const setCacheWriteRef = useRef(Promise.resolve());
   const [lastActuals, setLastActuals] = useState<LastActuals>({});
   const [equipMap, setEquipMap] = useState<Record<string, string | null>>({});
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -929,6 +933,16 @@ export function Session() {
 
   // Synchronous source of truth for logged sets.
   const setsRef = useRef<SetInsert[]>([]);
+  const localSetMutationRevisionRef = useRef(0);
+  const localSetChangesRef = useRef(new Map<string, {
+    sessionId: string;
+    revision: number;
+    row: SetInsert | null;
+  }>());
+  const recordLocalSetChange = useCallback((sessionId: string, id: string, row: SetInsert | null) => {
+    const revision = ++localSetMutationRevisionRef.current;
+    localSetChangesRef.current.set(id, { sessionId, revision, row });
+  }, []);
   const applySets = useCallback(
     (updater: (prev: SetInsert[]) => SetInsert[]): SetInsert[] => {
       setsRef.current = updater(setsRef.current);
@@ -938,12 +952,52 @@ export function Session() {
     [],
   );
 
+  const cacheSessionSetSnapshot = useCallback((id: string, rows: SetInsert[], isCurrent?: () => boolean) => {
+    const ownerId = knownOwner();
+    if (sessionOwnerHeld()) return Promise.resolve();
+    const key = cacheKeys.sessionSets(id);
+    const epoch = cacheEpochFor(key);
+    const stillCurrent = () =>
+      !sessionOwnerHeld() &&
+      knownOwner() === ownerId &&
+      sessionIdRef.current === id &&
+      cacheEpochFor(key) === epoch &&
+      isCurrent?.() !== false;
+    const task = setCacheWriteRef.current.then(async () => {
+      if (!stillCurrent()) return;
+      const receipt = setCacheReceiptRef.current;
+      const canPreserve = receipt.sessionId === id && receipt.complete && receipt.ownerId === ownerId;
+      if (canPreserve) {
+        const revision = await cacheSetSessionSets(id, rows, {
+          ownerId,
+          mode: "preserve",
+          expectedRevision: receipt.revision,
+          shouldWrite: stillCurrent,
+        });
+        if (!stillCurrent()) return;
+        if (revision !== null) setCacheReceiptRef.current = { sessionId: id, revision, complete: true, ownerId };
+        else if (setCacheReceiptRef.current.sessionId === id && setCacheReceiptRef.current.ownerId === ownerId) {
+          setCacheReceiptRef.current = { ...setCacheReceiptRef.current, complete: false };
+        }
+      } else {
+        // Local rows remain useful for display, but cannot certify that this
+        // cache contains the full server history.
+        await cacheSet(key, rows, stillCurrent);
+        if (!stillCurrent()) return;
+        setCacheReceiptRef.current = { sessionId: id, revision: 0, complete: false, ownerId };
+      }
+    });
+    setCacheWriteRef.current = task.catch((e: unknown) => reportError(e, "cache session sets"));
+    return setCacheWriteRef.current;
+  }, []);
+
   // ---- bootstrap -----------------------------------------------------------
 
   useEffect(() => {
     let cancelled = false;
     const bootstrapOwner = knownOwner();
     const bootstrapIdentityEpoch = identityEpochRef.current;
+    const localSetRevisionAtStart = localSetMutationRevisionRef.current;
     const isCurrent = () => !cancelled &&
       identityEpochRef.current === bootstrapIdentityEpoch &&
       knownOwner() === bootstrapOwner;
@@ -1044,7 +1098,7 @@ export function Session() {
         const [server, pending, pendingVoidIds] = await Promise.all([
           // orNull: a failed read with no cache is NOT an empty log. Throwing
           // lands in the catch below, which disables LOG (SESS-4 / UI-19).
-          getServerSessionSets(a.id, { orNull: true }),
+          readServerSessionSets(a.id, { isCurrent }),
           outbox.pendingSets(a.id),
           // The cached mirror can disappear while the durable outbox still
           // holds the user's intent. This helper filters by the current owner
@@ -1053,14 +1107,35 @@ export function Session() {
           outbox.pendingVoidIds(),
         ]);
         if (!isCurrent()) return;
-        if (server === null) throw new Error("session sets could not be read");
-        const voided = new Set([...(voidsCached ?? []), ...pendingVoidIds]);
+        setCacheReceiptRef.current = {
+          sessionId: a.id,
+          revision: server.cacheRevision,
+          complete: server.complete,
+          ownerId: bootstrapOwner,
+        };
+        setSetsStale(server.stale !== null && server.fromCache);
+        setSetsFailed(!server.complete || (server.data.length === 0 && !server.emptyConfirmed));
+        const localChangesDuringRead = [...localSetChangesRef.current.entries()]
+          .filter(([, change]) =>
+            change.sessionId === a.id && change.revision > localSetRevisionAtStart
+          );
+        const localAddsDuringRead = localChangesDuringRead.flatMap(([, change]) =>
+          change.row === null ? [] : [change.row]
+        );
+        const localVoidsDuringRead = localChangesDuringRead.flatMap(([id, change]) =>
+          change.row === null ? [id] : []
+        );
+        const voided = new Set([
+          ...(voidsCached ?? []),
+          ...pendingVoidIds,
+          ...localVoidsDuringRead,
+        ]);
         setVoids(voided);
         const knownEntry = new Map<string, LoadEntry>();
-        for (const s of [...localSets, ...pending])
+        for (const s of [...localSets, ...pending, ...localAddsDuringRead])
           if (s.load_entry != null) knownEntry.set(s.id, s.load_entry);
-        const merged = applySets((prev) =>
-          mergeSets(mergeSets(server, pending), prev)
+        const merged = applySets(() =>
+          mergeSets(mergeSets(server.data, pending), localAddsDuringRead)
             .filter((s) => !voided.has(s.id))
             .map((s) =>
               s.load_entry != null
@@ -1069,9 +1144,7 @@ export function Session() {
             ),
         );
         // re-cache the repaired list; the server read just clobbered it
-        cacheSet(cacheKeys.sessionSets(a.id), merged, isCurrent).catch((e: unknown) =>
-          reportError(e, "cache session sets"),
-        );
+        void cacheSessionSetSnapshot(a.id, merged, isCurrent);
         // notes may have been written on another device — best-effort merge
         getSetNotesByIds(merged.map((s) => s.id))
           .then(async (fresh) => {
@@ -1111,7 +1184,7 @@ export function Session() {
     return () => {
       cancelled = true;
     };
-  }, [applySets, identityRevision]);
+  }, [applySets, cacheSessionSetSnapshot, identityRevision, recordLocalSetChange]);
 
   useEffect(() => {
     if (active === null) navigate("/", { replace: true });
@@ -2221,6 +2294,7 @@ export function Session() {
       // LOGGED state. Every set — each superset member included — is its own
       // durable write.
       await outbox.enqueue({ kind: "insert", table: "sets", payload: set });
+      recordLocalSetChange(sessionId, set.id, set);
 
       setVoidArm(null);
       const draftKey = `${entryToLog.key}:${entryToLog.exercise_id}`;
@@ -2236,9 +2310,7 @@ export function Session() {
       }
       const next = applySets((prev) => [...prev, set]);
       setLogError(null);
-      cacheSet(cacheKeys.sessionSets(sessionId), next).catch((e: unknown) =>
-        reportError(e, "cache session sets"),
-      );
+      void cacheSessionSetSnapshot(sessionId, next);
 
       // Done-ness read from the list that now INCLUDES this set: `sets` state
       // is a render behind, and both decisions below are about the workout as
@@ -2557,6 +2629,8 @@ export function Session() {
     setPendingEntryWrites((count) => count + 1);
     try {
       await outbox.enqueueCorrection(sessionId, next, old.id, note);
+      recordLocalSetChange(sessionId, old.id, null);
+      recordLocalSetChange(sessionId, next.id, next);
       const nextVoids = new Set(voids);
       nextVoids.add(old.id);
       setVoids(nextVoids);
@@ -2566,9 +2640,7 @@ export function Session() {
       const nextSets = applySets((prev) =>
         prev.map((x) => (x.id === old.id ? next : x)),
       );
-      cacheSet(cacheKeys.sessionSets(sessionId), nextSets).catch((e: unknown) =>
-        reportError(e, "cache session sets"),
-      );
+      void cacheSessionSetSnapshot(sessionId, nextSets);
       if (note) {
         notesTouchedRef.current.add(next.id);
         const nextNotes = { ...setNotes, [next.id]: note };
@@ -2680,6 +2752,7 @@ export function Session() {
       return;
     }
     pendingSetMutationIdsRef.current.delete(s.id);
+    recordLocalSetChange(sessionId, s.id, null);
     setPendingEntryWrites((count) => Math.max(0, count - 1));
     setVoidArm(null);
     if (editing?.set.id === s.id) setEditing(null);
@@ -2707,9 +2780,7 @@ export function Session() {
       (e: unknown) => reportError(e, "cache voids"),
     );
     const next = applySets((prev) => prev.filter((x) => x.id !== s.id));
-    cacheSet(cacheKeys.sessionSets(sessionId), next).catch((e: unknown) =>
-      reportError(e, "cache session sets"),
-    );
+    void cacheSessionSetSnapshot(sessionId, next);
     toast(`Set ${s.set_index + 1} removed`);
   };
 
@@ -3830,6 +3901,11 @@ export function Session() {
           This session’s logged sets could not be read from this device, so a
           new set would be numbered as if nothing had been logged. Reload to
           try again. Nothing already logged is lost.
+        </p>
+      )}
+      {setsStale && !setsFailed && (
+        <p className="microcopy session-error" role="status">
+          Showing saved sets. Newer sets from another device may be missing.
         </p>
       )}
       <SetEditor

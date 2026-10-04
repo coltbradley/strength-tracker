@@ -67,6 +67,7 @@ vi.mock("../lib/data", async () => {
     getE1rmSeries: vi.fn().mockResolvedValue(empty),
     getRecentSets: vi.fn().mockResolvedValue(empty),
     getServerSessionSets: vi.fn().mockResolvedValue([]),
+    readServerSessionSets: vi.fn().mockResolvedValue({ data: [], complete: true, emptyConfirmed: true, fromCache: false, stale: null, cacheRevision: 1 }),
     getSessionMeta: vi.fn().mockResolvedValue({ data: {}, fromCache: false }),
     getSetNotesForExercise: vi.fn().mockResolvedValue({ data: {}, fromCache: false }),
     getWeeklyVolume: vi.fn().mockResolvedValue(empty),
@@ -85,7 +86,7 @@ vi.mock("../lib/sessionHistory", async () => {
   const actual = await vi.importActual<typeof import("../lib/sessionHistory")>("../lib/sessionHistory");
   return {
     ...actual,
-    getSessionLog: vi.fn().mockResolvedValue({ data: [], fromCache: false }),
+    getSessionLog: vi.fn().mockResolvedValue({ data: [], fromCache: false, complete: true }),
     getWeeklySummary: vi.fn().mockResolvedValue({ data: null, fromCache: false }),
   };
 });

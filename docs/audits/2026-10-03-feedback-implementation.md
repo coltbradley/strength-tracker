@@ -592,3 +592,35 @@ Settings refreshes actual notification permission on open, focus and visible for
 Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 + SettingsSheet.test.tsx17, 44/44; fullPWA tsc -b --force passed. Tests cover reopen/focus/visibility permission, actual subscription under denied permission, browser read failure, server500, browserfalse, reload retry, storage failure and held/foreign cleanup.
 
 Pending: Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.
+
+## SS-SESSION-PAGINATION
+
+Session sets are paged deterministically and UUID-deduplicated, with owner-scoped atomic completeness receipts beside the legacy cache array. Session, Today and Record distinguish complete nonempty cache from unknown/legacy/cached-zero reads. The recent log fills slots past pending discards and uses SQL aggregate counts. Review found and fixed cache-write failures preferring old rows, delayed account changes, stale voided row resurrection, missing generic-write fences, and post-discard completeness. Independent Luna review approved the repaired source.
+
+RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness.
+
+Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
+
+## PLATFORM-SESSION-STALE-FALLBACK
+
+Session sets are paged deterministically and UUID-deduplicated, with owner-scoped atomic completeness receipts beside the legacy cache array. Session, Today and Record distinguish complete nonempty cache from unknown/legacy/cached-zero reads. The recent log fills slots past pending discards and uses SQL aggregate counts. Review found and fixed cache-write failures preferring old rows, delayed account changes, stale voided row resurrection, missing generic-write fences, and post-discard completeness. Independent Luna review approved the repaired source.
+
+RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness.
+
+Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
+
+## RECORD-LOG-DISCARD-FILL
+
+Session sets are paged deterministically and UUID-deduplicated, with owner-scoped atomic completeness receipts beside the legacy cache array. Session, Today and Record distinguish complete nonempty cache from unknown/legacy/cached-zero reads. The recent log fills slots past pending discards and uses SQL aggregate counts. Review found and fixed cache-write failures preferring old rows, delayed account changes, stale voided row resurrection, missing generic-write fences, and post-discard completeness. Independent Luna review approved the repaired source.
+
+RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness.
+
+Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
+
+## RECORD-LOG-SET-COUNT
+
+Session sets are paged deterministically and UUID-deduplicated, with owner-scoped atomic completeness receipts beside the legacy cache array. Session, Today and Record distinguish complete nonempty cache from unknown/legacy/cached-zero reads. The recent log fills slots past pending discards and uses SQL aggregate counts. Review found and fixed cache-write failures preferring old rows, delayed account changes, stale voided row resurrection, missing generic-write fences, and post-discard completeness. Independent Luna review approved the repaired source.
+
+RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness.
+
+Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.

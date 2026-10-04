@@ -46,7 +46,7 @@ import {
   setGoal,
   getObservations,
   getRecentSets,
-  getServerSessionSets,
+  readServerSessionSets,
   getSessionMeta,
   getSetNotesForExercise,
   getWeeklyVolume,
@@ -252,6 +252,9 @@ export function History({ userId }: { userId: string }) {
   const [openFailed, setOpenFailed] = useState(false);
   /** the session log could not be read and nothing is drawn */
   const [logFailed, setLogFailed] = useState(false);
+  const [logComplete, setLogComplete] = useState(true);
+  const [logStale, setLogStale] = useState<StaleReason | null>(null);
+  const [openStale, setOpenStale] = useState(false);
   /** the selected lift's detail reads failed: its empty charts mean
    *  "unavailable", not "never trained" (UI-15) */
   const [detailFailed, setDetailFailed] = useState(false);
@@ -343,13 +346,20 @@ export function History({ userId }: { userId: string }) {
     let cancelled = false;
     setLogLoading(true);
     setWeekLoading(true);
+    setLogStale(null);
+    setLogComplete(true);
     void (async () => {
       try {
         const discarded = await outbox.pendingDiscardIds();
         const log = await getSessionLog(discarded);
         if (cancelled) return;
         setSessions(log.data);
-        setLogFailed(false);
+        // An empty offline legacy array is not proof that the account has no
+        // finished sessions. Preserve the unavailable state instead of
+        // presenting the empty-history copy.
+        setLogFailed(!log.complete && log.data.length === 0);
+        setLogComplete(log.complete);
+        setLogStale(log.stale);
       } catch (e) {
         // leave whatever is on screen: a refetch that cannot reach the server
         // must not blank the log it already drew
@@ -398,23 +408,23 @@ export function History({ userId }: { userId: string }) {
   }, []);
 
   // The open session's sets. Loaded on demand rather than with the list: a
-  // day is only ever opened one at a time, and twenty days of sets is a read
-  // nobody asked for. `getServerSessionSets` is the existing helper and
-  // already caches per session and falls back to that cache offline.
+  // day is only ever opened one at a time. The detailed reader keeps stale
+  // cache rows distinct from a server-confirmed complete history.
   useEffect(() => {
     if (openId === null) return;
     let cancelled = false;
     setOpenSets(undefined);
     setOpenFailed(false);
+    setOpenStale(false);
     void (async () => {
       try {
         // orNull: a failed read with no cache is NOT an empty session
-        const [rows, voided] = await Promise.all([
-          getServerSessionSets(openId, { orNull: true }),
+        const [read, voided] = await Promise.all([
+          readServerSessionSets(openId),
           outbox.pendingVoidIds(),
         ]);
         if (cancelled) return;
-        if (rows === null) {
+        if (!read.complete && !read.fromCache) {
           setOpenFailed(true);
           reportError(
             new Error("session sets unavailable"),
@@ -424,7 +434,8 @@ export function History({ userId }: { userId: string }) {
         }
         // v_live_sets has already dropped voids that LANDED; this subtracts
         // the ones still in the outbox, exactly as the per-exercise list does
-        setOpenSets(liveSets(rows, voided));
+        setOpenSets(liveSets(read.data, voided));
+        setOpenStale(read.stale !== null || !read.complete);
       } catch (e) {
         if (cancelled) return;
         setOpenFailed(true);
@@ -1375,6 +1386,21 @@ export function History({ userId }: { userId: string }) {
             <div className="section-head">
               <span className="field-label">SESSIONS</span>
             </div>
+            {!logComplete && sessions.length > 0 && (
+              <p className="cache-note" role="status">
+                Showing the recent sessions available. Older sessions may be missing.
+              </p>
+            )}
+            {logStale !== null && sessions.length > 0 && (
+              <p className={`cache-note${logStale === "error" ? " cache-note-error" : ""}`} role="status">
+                {logStale === "offline" ? "Offline. Showing saved sessions." : "Couldn’t refresh sessions. Showing saved data."}
+              </p>
+            )}
+            {openStale && (
+              <p className="cache-note" role="status">
+                Showing saved sets. Newer sets may be missing.
+              </p>
+            )}
             <SessionList
               sessions={sessions}
               loading={logLoading}

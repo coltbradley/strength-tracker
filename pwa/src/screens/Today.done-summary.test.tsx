@@ -58,6 +58,7 @@ vi.mock("../lib/data", () => ({
     .fn()
     .mockResolvedValue({ data: [], fromCache: false, stale: null }),
   getServerSessionSets: vi.fn().mockResolvedValue([]),
+  readServerSessionSets: vi.fn().mockResolvedValue({ data: [], complete: true, emptyConfirmed: true, fromCache: false, stale: null, cacheRevision: 1 }),
   invalidateForSessionClose: vi.fn().mockResolvedValue(undefined),
   staleReason: () => "error",
   updatePlannedWorkout: vi.fn(),

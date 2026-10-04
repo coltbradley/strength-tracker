@@ -19,6 +19,7 @@ import {
   cacheGet,
   cacheKeys,
   cacheSet,
+  cacheSetSessionSets,
   getDb,
   resetDbForTests,
   type Database,
@@ -53,11 +54,17 @@ import type {
 vi.mock("../lib/data", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/data")>("../lib/data");
+  const serverSets = vi.fn(async (_sessionId: string) => [] as SetInsert[] | null);
+  const readSetSnapshot = vi.fn(async (sessionId: string) => {
+    const data = await serverSets(sessionId) as SetInsert[] | null;
+    return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+  });
   return {
     ...actual,
     getExercises: vi.fn(async () => ({ data: [] })),
     getLastActuals: vi.fn(async () => ({ data: {} })),
-    getServerSessionSets: vi.fn(async () => []),
+    getServerSessionSets: serverSets,
+    readServerSessionSets: readSetSnapshot,
     getSetNotesByIds: vi.fn(async () => ({})),
     getExactSetReceiptIds: vi.fn(async () => ({ setIds: new Set<string>(), voidIds: new Set<string>() })),
   };
@@ -107,7 +114,7 @@ vi.mock("../lib/sync", () => ({
 import { Session } from "./Session";
 import * as sessionPrefs from "../lib/sessionPrefs";
 import { outbox } from "../lib/sync";
-import { getExercises, getExactSetReceiptIds, getLastActuals, getServerSessionSets, getSetNotesByIds } from "../lib/data";
+import { getExercises, getExactSetReceiptIds, getLastActuals, getServerSessionSets, getSetNotesByIds, readServerSessionSets } from "../lib/data";
 
 const active: ActiveSession = {
   id: "session-focus-1",
@@ -295,6 +302,10 @@ beforeEach(async () => {
   vi.mocked(getExercises).mockReset();
   vi.mocked(getLastActuals).mockReset();
   vi.mocked(getServerSessionSets).mockReset();
+  vi.mocked(readServerSessionSets).mockReset().mockImplementation(async (sessionId) => {
+    const data = await vi.mocked(getServerSessionSets)(sessionId, { orNull: true });
+    return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+  });
   vi.mocked(getExactSetReceiptIds).mockReset();
   vi.mocked(getExactSetReceiptIds).mockResolvedValue({ setIds: new Set(), voidIds: new Set() });
   receiptIdentity.userId = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -1325,6 +1336,47 @@ describe("Session focus presentation", () => {
     }
   });
 
+  it("does not write an incomplete set-cache snapshot after the account changes while the write is queued", async () => {
+    const old: SetInsert = {
+      id: "bench-void-owner-switch", session_id: active.id, exercise_id: "bench-press",
+      prescription_id: "bench", set_index: 0, set_type: "working",
+      load_kg: 30, reps: 8, performed_at: "2026-09-12T12:05:00.000Z",
+      rest_seconds_actual: null, load_entry: "total", rpe: null,
+    };
+    await seed("reps", [prescription()], [old]);
+    vi.mocked(getServerSessionSets).mockResolvedValue([old]);
+    vi.mocked(readServerSessionSets).mockResolvedValue({
+      data: [old], complete: false, emptyConfirmed: false, fromCache: true, stale: "offline", cacheRevision: 0,
+    });
+    const actualCacheSet = dbModule.cacheSet;
+    const cacheWriteStarted = vi.fn();
+    let releaseCacheWrite!: () => void;
+    let firstSessionSetWrite = true;
+    vi.spyOn(dbModule, "cacheSet").mockImplementation(async (key, value, shouldWrite) => {
+      if (key === cacheKeys.sessionSets(active.id) && firstSessionSetWrite) {
+        firstSessionSetWrite = false;
+        cacheWriteStarted();
+        await new Promise<void>((resolve) => { releaseCacheWrite = resolve; });
+      }
+      return actualCacheSet(key, value, shouldWrite);
+    });
+
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "List" }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Void logged set 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm void logged set 1/ }));
+    await waitFor(() => expect(cacheWriteStarted).toHaveBeenCalled());
+
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    act(() => {
+      for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId);
+    });
+    await act(async () => { releaseCacheWrite(); });
+
+    expect(await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id))).toEqual([old]);
+  });
+
   it("keeps a corrected stepper load consistent after changing to pounds", async () => {
     resetDbForTests();
     const old: SetInsert = {
@@ -1523,20 +1575,78 @@ describe("Session focus presentation", () => {
   it("SESS-4: a session-set read that failed with no cache leaves LOG disabled", async () => {
     resetDbForTests();
     // null is the orNull signal for "could not read"; [] would be "no sets".
-    vi.mocked(getServerSessionSets).mockResolvedValue(null as never);
+    vi.mocked(readServerSessionSets).mockResolvedValue({ data: [], complete: false, emptyConfirmed: false, fromCache: false, stale: "offline", cacheRevision: 0 });
     await seed();
     render(<MemoryRouter><Session /></MemoryRouter>);
 
     await screen.findByText(/could not be read from this device/i);
-    expect(vi.mocked(getServerSessionSets)).toHaveBeenCalledWith(
-      expect.any(String),
-      { orNull: true },
-    );
+    expect(vi.mocked(readServerSessionSets)).toHaveBeenCalledWith(expect.any(String), expect.any(Object));
     const held = screen.getByRole("button", { name: /log unavailable/i }) as HTMLButtonElement;
     expect(held.disabled).toBe(true);
     fireEvent.click(held);
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(vi.mocked(outbox.enqueue)).not.toHaveBeenCalled();
+  });
+
+  it("SS-SESSION-PAGINATION: a complete cached nonempty history stays usable with a stale notice", async () => {
+    const saved = receiptSet();
+    await seedReceiptSets(saved);
+    vi.mocked(readServerSessionSets).mockResolvedValue({
+      data: [saved], complete: true, emptyConfirmed: false,
+      fromCache: true, stale: "offline", cacheRevision: 2,
+    });
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByText(/Showing saved sets\. Newer sets from another device may be missing\./)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "LOG SET" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("SS-SESSION-PAGINATION: cached zero sets never confirm an empty history", async () => {
+    await seed();
+    vi.mocked(readServerSessionSets).mockResolvedValue({
+      data: [], complete: true, emptyConfirmed: false,
+      fromCache: true, stale: "offline", cacheRevision: 1,
+    });
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "LOG UNAVAILABLE" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "LOG UNAVAILABLE" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("SS-SESSION-PAGINATION: a fresh server snapshot does not resurrect a stale cached row", async () => {
+    const old = receiptSet();
+    await seedReceiptSets(old);
+    await dbModule.cacheDelete(cacheKeys.sessionSets(active.id));
+    await cacheSetSessionSets(active.id, [old], {
+      ownerId: receiptOwner, mode: "server", expectedRevision: 0,
+    });
+    vi.mocked(readServerSessionSets).mockResolvedValue({
+      data: [], complete: true, emptyConfirmed: true,
+      fromCache: false, stale: null, cacheRevision: 1,
+    });
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await screen.findByRole("button", { name: "LOG SET" });
+    await waitFor(async () => expect(await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id))).toEqual([]));
+    expect(screen.queryByRole("button", { name: /^Correct logged set 1/ })).toBeNull();
+  });
+
+  it("SS-SESSION-PAGINATION: preserves a local set admitted while a fresh read is pending", async () => {
+    const old = receiptSet();
+    await seedReceiptSets(old);
+    let release!: (value: Awaited<ReturnType<typeof readServerSessionSets>>) => void;
+    vi.mocked(readServerSessionSets)
+      .mockResolvedValueOnce({ data: [old], complete: true, emptyConfirmed: false, fromCache: false, stale: null, cacheRevision: 1 })
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await screen.findByRole("button", { name: "LOG SET" });
+    await inList();
+    await screen.findByRole("button", { name: /^Correct logged set 1/ });
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    receiptIdentity.userId = null;
+    act(() => { for (const listener of receiptIdentity.listeners) listener(null); });
+    await waitFor(() => expect(readServerSessionSets).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(outbox.enqueue).toHaveBeenCalledTimes(1));
+    release({ data: [], complete: true, emptyConfirmed: true, fromCache: false, stale: null, cacheRevision: 2 });
+    expect(await screen.findByRole("button", { name: /2 of 2 sets done/ })).toBeTruthy();
   });
 
   it("keeps tick-only focus navigation and logging on the same entry", async () => {
@@ -1851,14 +1961,14 @@ describe("Session per-set receipts", () => {
     const writeReached = vi.fn();
     let releaseWrite!: () => void;
     let heldSessionSetsWrite = false;
-    const actualCacheSet = dbModule.cacheSet;
-    vi.spyOn(dbModule, "cacheSet").mockImplementation(async (key, value, shouldWrite) => {
-      if (key === cacheKeys.sessionSets(active.id) && !heldSessionSetsWrite) {
+    const actualCacheSet = dbModule.cacheSetSessionSets;
+    vi.spyOn(dbModule, "cacheSetSessionSets").mockImplementation(async (sessionId, rows, options) => {
+      if (sessionId === active.id && !heldSessionSetsWrite) {
         heldSessionSetsWrite = true;
         writeReached();
         await new Promise<void>((resolve) => { releaseWrite = resolve; });
       }
-      await actualCacheSet(key, value, shouldWrite);
+      return await actualCacheSet(sessionId, rows, options);
     });
     render(<MemoryRouter><Session /></MemoryRouter>);
     await waitFor(() => expect(writeReached).toHaveBeenCalled());

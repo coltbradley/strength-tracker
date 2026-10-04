@@ -10,12 +10,15 @@ import {
   cacheSet,
   cacheDelete,
   cacheDeleteByPrefix,
+  cacheGetSessionSets,
+  cacheSetSessionSets,
   cacheEpochFor,
   cacheFamilies,
   cacheKeys,
 } from "./db";
 import { reportError } from "./errors";
-import { storedSessionIsLive } from "./persistedSession";
+import { readPersistedUserId, storedSessionIsLive } from "./persistedSession";
+import { getCurrentUserId } from "./currentUser";
 import { outbox } from "./sync";
 import { uuid } from "./uuid";
 import { countRefreshed, refreshedLoads } from "./templateLoads";
@@ -221,6 +224,8 @@ export function makeFetchWithCache(deps: CacheDeps) {
 const demoMode = import.meta.env.VITE_DEMO === "1";
 
 const sessionLive = () => demoMode || storedSessionIsLive();
+/** Shared with sessionHistory for its enveloped, paged session-log read. */
+export const hasLiveSessionForReads = () => sessionLive();
 
 /** The configured wrapper (epoch + session-live guards). Shared with
  *  sessionHistory.ts so no read builds an unguarded copy. */
@@ -1904,8 +1909,8 @@ export async function getSetNotesForExercise(
 
 // ---- session sets (server + cache; caller merges outbox pending) -----------
 
-/** No session has this many sets; the cap only bounds a pathological read. */
-const SESSION_SET_CAP = 500;
+/** Each page stays below PostgREST's default response cap. */
+export const SESSION_SET_PAGE_SIZE = 500;
 
 /**
  * Authoritative count of a session's live (non-voided) sets, straight from
@@ -1917,18 +1922,23 @@ export async function countServerSessionSets(
   sessionId: string,
 ): Promise<number> {
   const { data, error } = await supabase
-    .from("v_live_sets")
-    .select("id")
+    .from("v_session_set_counts")
+    .select("session_id,total_sets")
     .eq("session_id", sessionId)
-    .limit(SESSION_SET_CAP);
+    .maybeSingle();
   throwIf(error);
   // An empty answer with no live session is RLS filtering an anon request,
   // not a confirmed zero (CORE-2). Unknown, so throw like an unreachable
   // server: End then does not lead with Discard.
-  if ((data ?? []).length === 0 && !sessionLive()) {
+  if (data === null && !sessionLive()) {
     throw new Error("empty session count without a live session");
   }
-  return (data ?? []).length;
+  const row = data as { session_id: string; total_sets: number | string } | null;
+  const count = row === null ? 0 : Number(row.total_sets);
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new Error("invalid session set count");
+  }
+  return count;
 }
 
 /**
@@ -1954,14 +1964,159 @@ export function resolveSessionSetCount(
   return { count: server, authoritative: true };
 }
 
+export interface SessionSetsRead extends CacheRead<SetInsert[]> {
+  /** The rows form a complete snapshot from the server or a verified receipt. */
+  complete: boolean;
+  /** True only for a complete authenticated server response containing zero rows. */
+  emptyConfirmed: boolean;
+  /** CAS token for the coherent session cache pair. */
+  cacheRevision: number;
+}
+
+function sessionCacheOwner(): string | null {
+  return getCurrentUserId() ?? readPersistedUserId();
+}
+
+function unknownSessionSets(
+  revision: number,
+  stale: StaleReason,
+): SessionSetsRead {
+  return {
+    data: [],
+    complete: false,
+    emptyConfirmed: false,
+    fromCache: false,
+    stale,
+    cacheRevision: revision,
+  };
+}
+
+/** A full owner-fenced paged read, with freshness and completeness preserved. */
+export async function readServerSessionSets(
+  sessionId: string,
+  options: { isCurrent?: () => boolean } = {},
+): Promise<SessionSetsRead> {
+  const key = cacheKeys.sessionSets(sessionId);
+  const epoch = cacheEpochFor(key);
+  const ownerId = sessionCacheOwner();
+  const stillCurrent = () =>
+    cacheEpochFor(key) === epoch &&
+    sessionCacheOwner() === ownerId &&
+    options.isCurrent?.() !== false;
+  const cached = await cacheGetSessionSets<SetInsert>(sessionId, ownerId);
+  if (!stillCurrent()) return unknownSessionSets(cached.revision, "error");
+  try {
+    const rows: SetInsert[] = [];
+    const seenSetIds = new Set<string>();
+    for (let from = 0; ; from += SESSION_SET_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("v_live_sets")
+        .select(SET_COLUMNS)
+        .eq("session_id", sessionId)
+        .order("performed_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + SESSION_SET_PAGE_SIZE - 1);
+      throwIf(error);
+      const page = (data ?? []) as SetInsert[];
+      // Offset pagination is not a frozen snapshot. A concurrent insert can
+      // shift a row across the page boundary, so one append-only set UUID may
+      // appear twice in the merged read. Preserve first-seen order and count
+      // each durable row once in both the returned data and its receipt.
+      for (const row of page) {
+        if (seenSetIds.has(row.id)) continue;
+        seenSetIds.add(row.id);
+        rows.push(row);
+      }
+      if (page.length < SESSION_SET_PAGE_SIZE) break;
+    }
+    // Empty with no live session is the anon-key RLS shape (CORE-2): a failed
+    // read, not "zero sets". Take the catch path; never overwrite the cache.
+    if (rows.length === 0 && !sessionLive()) {
+      throw new QueryError("empty session sets without a live session", null);
+    }
+    if (!stillCurrent()) return unknownSessionSets(cached.revision, "error");
+    let writtenRevision: number | null = null;
+    let cacheWriteFailed = false;
+    try {
+      writtenRevision = await cacheSetSessionSets(sessionId, rows, {
+        ownerId,
+        mode: "server",
+        expectedRevision: cached.revision,
+        shouldWrite: stillCurrent,
+      });
+    } catch (e) {
+      // A complete server read remains authoritative for this render even if
+      // IndexedDB is unavailable. Do not downgrade fresh rows to stale cache.
+      reportError(e, "cache fresh session sets");
+      cacheWriteFailed = true;
+    }
+    if (!stillCurrent()) return unknownSessionSets(cached.revision, "error");
+    if (cacheWriteFailed) {
+      return {
+        data: rows,
+        complete: true,
+        emptyConfirmed: rows.length === 0,
+        fromCache: false,
+        stale: null,
+        cacheRevision: cached.revision,
+      };
+    }
+    if (writtenRevision === null) {
+      // Another same-session writer won the CAS. Prefer its newer coherent
+      // cache if it has a receipt; otherwise the complete network result is
+      // still safe to render but will not be treated as a cache baseline.
+      const latest = await cacheGetSessionSets<SetInsert>(sessionId, ownerId);
+      if (!stillCurrent()) return unknownSessionSets(latest.revision, "error");
+      if (latest.complete && latest.rows !== undefined && stillCurrent()) {
+        return {
+          data: latest.rows,
+          complete: true,
+          emptyConfirmed: false,
+          fromCache: true,
+          stale: null,
+          cacheRevision: latest.revision,
+        };
+      }
+      return {
+        data: rows,
+        complete: true,
+        emptyConfirmed: rows.length === 0,
+        fromCache: false,
+        stale: null,
+        cacheRevision: latest.revision,
+      };
+    }
+    return {
+      data: rows,
+      complete: true,
+      emptyConfirmed: rows.length === 0,
+      fromCache: false,
+      stale: null,
+      cacheRevision: writtenRevision,
+    };
+  } catch (e) {
+    if (!stillCurrent()) return unknownSessionSets(cached.revision, staleReason(e));
+    const latest = await cacheGetSessionSets<SetInsert>(sessionId, ownerId);
+    if (!stillCurrent()) return unknownSessionSets(latest.revision, staleReason(e));
+    const stale = staleReason(e);
+    if (stale === "error") {
+      reportError(e, "couldn’t refresh session sets");
+    }
+    return {
+      data: latest.rows ?? [],
+      complete: latest.complete,
+      emptyConfirmed: false,
+      fromCache: latest.rows !== undefined,
+      stale,
+      cacheRevision: latest.revision,
+    };
+  }
+}
+
+/** Compatibility adapter. New write-enabling callers must use the metadata API. */
 export async function getServerSessionSets(
   sessionId: string,
 ): Promise<SetInsert[]>;
-/**
- * `orNull`: a caller that must not turn "could not read" into "zero sets"
- * (Train's in-progress count) gets `null` on a failed read with no cache, and
- * the failure is NOT toasted: that screen has nothing to retry.
- */
 export async function getServerSessionSets(
   sessionId: string,
   opts: { orNull: true },
@@ -1970,29 +2125,20 @@ export async function getServerSessionSets(
   sessionId: string,
   opts?: { orNull?: boolean },
 ): Promise<SetInsert[] | null> {
-  const key = cacheKeys.sessionSets(sessionId);
-  try {
-    const { data, error } = await supabase
-      .from("v_live_sets")
-      .select(SET_COLUMNS)
-      .eq("session_id", sessionId)
-      .order("performed_at");
-    throwIf(error);
-    const rows = (data ?? []) as SetInsert[];
-    // Empty with no live session is the anon-key RLS shape (CORE-2): a failed
-    // read, not "zero sets". Take the catch path; never overwrite the cache.
-    if (rows.length === 0 && !sessionLive()) {
-      throw new Error("empty session sets without a live session");
-    }
-    await cacheSet(key, rows);
-    return rows;
-  } catch (e) {
-    const cached = await cacheGet<SetInsert[]>(key);
-    if (cached) return cached;
-    if (opts?.orNull) return null;
-    reportError(e, "load session sets");
-    return [];
+  const result = await readServerSessionSets(sessionId);
+  if (!result.complete && !result.fromCache && opts?.orNull) return null;
+  if (result.data.length === 0 && !result.emptyConfirmed && opts?.orNull) {
+    return null;
   }
+  if (
+    result.stale !== null &&
+    result.data.length === 0 &&
+    !result.emptyConfirmed &&
+    !opts?.orNull
+  ) {
+    reportError(new Error("session sets unavailable"), "load session sets");
+  }
+  return result.data;
 }
 
 /** server/cached sets + locally queued sets, deduped by id, in time order. */
