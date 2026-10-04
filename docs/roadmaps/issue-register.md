@@ -1,6 +1,6 @@
 # Current issue register
 
-Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product source `c3df56e` and equivalent fetched base `260fc91`.
+Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source `c3df56e` and equivalent fetched base `260fc91`.
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 

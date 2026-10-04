@@ -245,6 +245,8 @@ Status: `completed_code`. Sources: `DB-12`.
 
 Files:
 
+- Implementation: `supabase/migrations/20261004130000_atomic_custom_exercise_creation.sql`.
+
 - Modify: `supabase/functions/mcp-server/tools/manage_exercises.ts`.
 - Reference: `supabase/migrations/20260827180000_multi_user.sql`.
 - Extend test: `scripts/validate-db.mjs`.
@@ -2417,6 +2419,8 @@ Implementation receipt: Node 22 local worker/browser regression tests: sw.test.t
 Status: `decision` (partial guards implemented). Sources: `A-200`.
 
 Files:
+
+- Implementation: `supabase/migrations/20261004140000_session_lifecycle_boundaries.sql`.
 
 - Reference: `supabase/migrations/20260825120001_schema.sql`.
 - Reference: `supabase/migrations/20260924045823_session_reference_integrity.sql`.

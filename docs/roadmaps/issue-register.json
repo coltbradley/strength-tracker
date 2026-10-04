@@ -6951,7 +6951,10 @@
         "pwa/src/lib/planCopy.test.ts",
         "supabase/migrations",
         "supabase/functions/mcp-server/tools/upsert_program.ts",
-        "supabase/functions/mcp-server/tools/repeat_planned_workout.ts"
+        "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
+        "supabase/migrations/20261004120000_atomic_plan_creation.sql",
+        "pwa/src/lib/planCreateOperation.ts",
+        "pwa/src/lib/planCreateOperation.test.ts"
       ],
       "acceptance": [
         "Fault after parent allocation leaves no visible empty copy.",
@@ -6963,7 +6966,9 @@
       "area": "planning",
       "implementation_boundary": "Add a new SECURITY INVOKER RPC for creating the parent and complete prescription payload in one transaction. Lock/allocate the program index at the database boundary, including the cooperating MCP creation paths or explicit conflict-safe retry. Pass stable client operation/day UUIDs through uncertain outcomes; retry must reuse those IDs. Apply authored-load checks before attempting the transaction. Cover duplicate, save-template, apply-template and plain manual create, with failure injection at each boundary and two concurrent callers. Existing used-day mutation locks must remain unchanged.",
       "new_files": [
-        "supabase/migrations/20261003050000_atomic_workout_creation.sql"
+        "supabase/migrations/20261004120000_atomic_plan_creation.sql",
+        "pwa/src/lib/planCreateOperation.ts",
+        "pwa/src/lib/planCreateOperation.test.ts"
       ],
       "verified_at": "2026-10-04",
       "verified_revision": "ce64d85",
@@ -9408,7 +9413,8 @@
       "next_action": "Hosted migration rollout and disposable real-service acceptance remain pending.",
       "files": [
         "supabase/functions/mcp-server/tools/manage_exercises.ts",
-        "supabase/migrations/20260827180000_multi_user.sql"
+        "supabase/migrations/20260827180000_multi_user.sql",
+        "supabase/migrations/20261004130000_atomic_custom_exercise_creation.sql"
       ],
       "acceptance": [
         "Two caller race cannot claim another creator's custom exercise; a failed owner insert leaves no visible orphan."
@@ -9423,7 +9429,7 @@
           "title": "Custom-exercise ownership is claimable in the gap between two MCP statements"
         }
       ],
-      "notes": "Source gap remains; no race or live exploit reproduced. Derived ID privacy/collision fixes do not close atomic creation.",
+      "notes": "Local SQL interleaving reproduced the split-write ownership gap; atomic service-only creation now rolls back or claims the row as one transaction. Hosted acceptance remains separate.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Run synchronized claim-race probe in disposable DB; if reachable, make exercise-plus-owner atomic.",
@@ -16780,7 +16786,8 @@
       "files": [
         "supabase/migrations/20260825120001_schema.sql",
         "supabase/migrations/20260924045823_session_reference_integrity.sql",
-        "supabase/migrations/20260924051114_restore_late_set_sessions.sql"
+        "supabase/migrations/20260924051114_restore_late_set_sessions.sql",
+        "supabase/migrations/20261004140000_session_lifecycle_boundaries.sql"
       ],
       "acceptance": [
         "Direct lifecycle edits cannot rewrite completed history; sanctioned late-set restore remains possible and repeated finish idempotent."
@@ -16795,12 +16802,12 @@
           "title": "Session terminal state is not enforced by the database"
         }
       ],
-      "notes": "Retarget subclaim fixed; broad terminal state not fully reproduced, do not blanket-close A-200.",
+      "notes": "Partial guards verified in 90ece18. Completed-empty History discard and ordered late Finish are valid; owner end+advanced-watermark mutation remains an explicit privilege decision.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Probe direct reopen/retimestamp/dual-terminal mutations and define immutable terminal fields with explicit late-set restore exception.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on f8b4e0f, commit subject: Guard terminal sessions while preserving ordered Finish",
+      "verified_revision": "90ece18",
       "implementation_complete": false,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -16817,7 +16824,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-123",
-      "implementation_commit_subject": "Guard terminal sessions while preserving ordered Finish"
+      "implementation_commit_subject": "Guard terminal sessions while preserving ordered Finish",
+      "implementation_commit": "90ece18"
     },
     {
       "canonical_id": "BE-124",

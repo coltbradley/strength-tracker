@@ -193,7 +193,7 @@ Status: `completed_code`. Sources: `PLAN-12, A-39`.
 
 Files:
 
-- Create: `supabase/migrations/20261003050000_atomic_workout_creation.sql`.
+- Create: `supabase/migrations/20261004120000_atomic_plan_creation.sql`.
 - Modify: `pwa/src/lib/data.ts`.
 - Test: `pwa/src/lib/planCopy.test.ts`.
 - Modify: `supabase/migrations`.

@@ -73,6 +73,8 @@ for (const row of rows) {
 }
 
 let summary = fs.readFileSync(summaryPath, "utf8");
+if (refresh) summary = summary.replace(/^Branch: `[^`]+`/m, `Branch: \`${register.branch}\``);
+else assert(summary.includes(`Branch: \`${register.branch}\``), "Stale register branch header");
 for (const item of items.values()) {
   const line = summary.split("\n").find((text) => text.includes(`| ${item.canonical_id} |`));
   assert(line, `Missing summary ${item.canonical_id}`);
