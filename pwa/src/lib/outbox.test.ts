@@ -994,6 +994,179 @@ describe("outbox", () => {
     });
   });
 
+  it("coalesces flush requests during a transient failure and drains newly committed work", async () => {
+    let releaseFirst!: (error: TransportError | null) => void;
+    let startedFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => { startedFirst = resolve; });
+    let first = true;
+    let keepFailing = true;
+    const calls: Call[] = [];
+    const transport: OutboxTransport = {
+      async insert(table, payload) {
+        calls.push({ kind: "insert", table, payload });
+        if (first) {
+          first = false;
+          startedFirst();
+          return new Promise<TransportError | null>((resolve) => { releaseFirst = resolve; });
+        }
+        if (keepFailing) return netErr();
+        return null;
+      },
+      async update(table, id, patch) {
+        calls.push({ kind: "update", table, payload: { id, patch } });
+        return null;
+      },
+    };
+    const outbox = createOutbox({ getDb, transport, isOnline: () => online, retryDelaysMs: [] });
+    await seed(outbox, [{ kind: "insert", table: "sets", payload: setA }]);
+    online = true;
+    let syncingWalks = 0;
+    let wasSyncing = false;
+    outbox.subscribe(() => {
+      const isSyncing = outbox.getStatus().state === "syncing";
+      if (isSyncing && !wasSyncing) syncingWalks += 1;
+      wasSyncing = isSyncing;
+    });
+
+    const waiters = [outbox.flush()];
+    await firstStarted;
+    const lateOps = Array.from({ length: 10 }, (_, index) => ({
+      kind: "insert" as const,
+      table: "sets" as const,
+      payload: makeSet(`44444444-4444-4444-8444-${String(index).padStart(12, "0")}`, index + 2),
+    }));
+    for (const op of lateOps) await outbox.enqueue(op);
+    for (let index = 0; index < 10; index++) waiters.push(outbox.flush());
+
+    releaseFirst(netErr());
+    await Promise.all(waiters);
+
+    expect(calls).toHaveLength(2); // failed head, then one coalesced retry of that head
+    expect(syncingWalks).toBe(2); // one initial pass and one coalesced follow-up
+    expect(outbox.getStatus().pending).toBe(11);
+    keepFailing = false;
+    await outbox.flush();
+    expect(calls).toHaveLength(13);
+    expect(outbox.getStatus().pending).toBe(0);
+  });
+
+  it("keeps a joined flush waiter pending until work admitted mid-pass is sent", async () => {
+    let releaseFirst!: (error: TransportError | null) => void;
+    let startedFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => { startedFirst = resolve; });
+    const calls: Call[] = [];
+    let first = true;
+    const transport: OutboxTransport = {
+      async insert(table, payload) {
+        calls.push({ kind: "insert", table, payload });
+        if (first) {
+          first = false;
+          startedFirst();
+          return new Promise<TransportError | null>((resolve) => { releaseFirst = resolve; });
+        }
+        return null;
+      },
+      async update(table, id, patch) {
+        calls.push({ kind: "update", table, payload: { id, patch } });
+        return null;
+      },
+    };
+    const outbox = createOutbox({ getDb, transport, isOnline: () => online, retryDelaysMs: [] });
+    await seed(outbox, [{ kind: "insert", table: "sets", payload: setA }]);
+    online = true;
+
+    const activeWaiter = outbox.flush();
+    await firstStarted;
+    await outbox.enqueue({ kind: "insert", table: "sets", payload: setB });
+    const joinedWaiter = outbox.flush();
+    let joinedSettled = false;
+    void joinedWaiter.then(() => { joinedSettled = true; });
+
+    releaseFirst(null);
+    await Promise.all([activeWaiter, joinedWaiter]);
+
+    expect(joinedSettled).toBe(true);
+    expect(calls.map((call) => (call.payload as SetInsert).id)).toEqual([setA.id, setB.id]);
+    expect(outbox.getStatus().pending).toBe(0);
+  });
+
+  it("does not lose a flush that joins between loop exit and promise cleanup", async () => {
+    const calls: Call[] = [];
+    const transport: OutboxTransport = {
+      async insert(table, payload) {
+        calls.push({ kind: "insert", table, payload });
+        return null;
+      },
+      async update(table, id, patch) {
+        calls.push({ kind: "update", table, payload: { id, patch } });
+        return null;
+      },
+    };
+    const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    let outbox!: ReturnType<typeof build>;
+    let lateWaiter: Promise<void> | null = null;
+    let resolveLateWaiter!: () => void;
+    const lateWaiterIssued = new Promise<void>((resolve) => { resolveLateWaiter = resolve; });
+    let injectLateCommit = false;
+
+    // Put one durable admission after the first pass has finished, but arrange
+    // its flush call after the coordinator's loop check and before the
+    // promise.finally cleanup runs. This is the narrow handoff race where a
+    // caller could otherwise join a promise that has no pass left to perform.
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        locks: {
+          request: (_name: string, _options: unknown, callback: () => Promise<void>) => {
+            const pass = callback();
+            if (!injectLateCommit) return pass;
+            return new Promise<void>((resolve, reject) => {
+              pass.then(async () => {
+                try {
+                  injectLateCommit = false;
+                  const db = await getDb();
+                  const tx = db.transaction("outbox", "readwrite");
+                  await tx.store.add({
+                    op: { kind: "insert", table: "sets", payload: setB },
+                    created_at: new Date().toISOString(),
+                    revision: 0,
+                    retries: 0,
+                    last_error: null,
+                    status: "pending",
+                  });
+                  await tx.done;
+                  resolve();
+                  queueMicrotask(() => queueMicrotask(() => {
+                    lateWaiter = outbox.flush();
+                    resolveLateWaiter();
+                  }));
+                } catch (error) {
+                  reject(error);
+                }
+              }, reject);
+            });
+          },
+        },
+      },
+    });
+
+    try {
+      outbox = build(transport);
+      await seed(outbox, [{ kind: "insert", table: "sets", payload: setA }]);
+      online = true;
+      injectLateCommit = true;
+      const activeWaiter = outbox.flush();
+      await lateWaiterIssued;
+      await Promise.all([activeWaiter, lateWaiter!]);
+
+      expect(calls.map((call) => (call.payload as SetInsert).id)).toEqual([setA.id, setB.id]);
+      expect(outbox.getStatus().pending).toBe(0);
+    } finally {
+      if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
+      else Reflect.deleteProperty(globalThis, "navigator");
+    }
+  });
+
   it("keeps a session close that matched no row visible and retryable (A-91)", async () => {
     // The update transport asks for the row back with .single(); PostgREST
     // answers a zero-row match with 406 / PGRST116. Treating that as success

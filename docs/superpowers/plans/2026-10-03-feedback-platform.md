@@ -140,7 +140,7 @@ Investigation boundary: Reproduce actual response shape before deciding a transp
 
 ### PLATFORM-FLUSH-COALESCE: Every flush call adds another full serial run
 
-Status: `open`. Sources: `CORE-7`.
+Status: `completed_code`. Sources: `CORE-7`.
 
 Files:
 
@@ -155,12 +155,14 @@ Acceptance assertions:
 
 Implementation boundary: Keep flush():Promise<void>. Replace one-chain-link-per-call with one active walk and a dirty/rerun flag. Awaiters must cover rows durably committed before their flush call; work committed during a walk gets at most one additional walk. Preserve parent-before-child ordering and one refresh per walk. Assert ten concurrent calls after a transient failure do not schedule ten full walks.
 
-- [ ] Add regression `PLATFORM-FLUSH-COALESCE: Every flush call adds another full serial run` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-FLUSH-COALESCE: Every flush call adds another full serial run` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Deferred RED showed21 old retry head attempts versus2coalesced attempts and covered a joined waiter with mid-pass work. Independent initialreview92outboxtests+typepassed. Root identified a finalization gap; deterministic WebLock/microtask RED proved late caller resolved with rowpending. Follow-up fixes ownership release insidecoordinatorfinally;93outboxtests andNode22typepassed. Root reviewed finaldiff/regression, existinglease/CAS/backoff/owner paths unchanged. Pending: Installed browser/phone multi-context acceptance remains pending. No deployed queue was manipulated; tests use controlled transport and IndexedDB.
 
 <a id="platform-multi-flush-resurrect"></a>
 

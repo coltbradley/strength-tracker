@@ -468,10 +468,11 @@ export function createOutbox({
     state: "idle",
     lastError: null,
   };
-  // Flush runs are serialized on a promise chain: overlapping calls each get
-  // their own full run (awaiting flush() always means "the queue was walked
-  // after I asked"), and two runs can never interleave.
-  let chain: Promise<void> = Promise.resolve();
+  // One active walk owns this context. Calls made during a walk join it and
+  // mark one follow-up pass, so a burst of enqueue/flush triggers cannot turn
+  // into a chain of redundant full queue scans.
+  let activeFlush: Promise<void> | null = null;
+  let flushRequested = false;
   const listeners = new Set<() => void>();
   const syncedListeners = new Set<(
     op: OutboxOp,
@@ -824,8 +825,29 @@ export function createOutbox({
   }
 
   function flush(): Promise<void> {
-    chain = chain.then(doFlush, doFlush);
-    return chain;
+    if (activeFlush) {
+      flushRequested = true;
+      return activeFlush;
+    }
+
+    let active!: Promise<void>;
+    active = (async () => {
+      try {
+        do {
+          // Only external requests/admissions during this pass request another
+          // snapshot. Status/count notifications do not touch this flag.
+          flushRequested = false;
+          await doFlush();
+        } while (flushRequested);
+      } finally {
+        // Clear ownership before this promise resolves. Attaching `.finally`
+        // to the completed run leaves a microtask-sized window where flush()
+        // can join it and mark a rerun after the loop has already exited.
+        if (activeFlush === active) activeFlush = null;
+      }
+    })();
+    activeFlush = active;
+    return active;
   }
 
   // Backoff after a retryable failure (A-143). One timer at a time; reset

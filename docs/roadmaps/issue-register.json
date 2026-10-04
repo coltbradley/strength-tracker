@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 144,
+    "completed_code": 145,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 60,
+    "open": 59,
     "deferred": 19
   },
   "status_contract": {
@@ -2680,15 +2680,16 @@
       "source_ids": [
         "CORE-7"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/outbox.ts:625 chain.then(doFlush,doFlush) per call; no queued-run coalescing; enqueue calls flush at :908/:924"
       ],
       "test_evidence": [
-        "Source-confirmed; existing outbox suite 75 PASS does not test many concurrent enqueue calls with slow retryable head"
+        "Source-confirmed; existing outbox suite 75 PASS does not test many concurrent enqueue calls with slow retryable head",
+        "Deferred RED showed21 old retry head attempts versus2coalesced attempts and covered a joined waiter with mid-pass work. Independent initialreview92outboxtests+typepassed. Root identified a finalization gap; deterministic WebLock/microtask RED proved late caller resolved with rowpending. Follow-up fixes ownership release insidecoordinatorfinally;93outboxtests andNode22typepassed. Root reviewed finaldiff/regression, existinglease/CAS/backoff/owner paths unchanged."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Define and test bounded coalescing while preserving await flush contract and enqueue ordering.",
+      "next_action": "Installed browser/phone multi-context acceptance remains pending. No deployed queue was manipulated; tests use controlled transport and IndexedDB.",
       "files": [
         "pwa/src/lib/outbox.ts",
         "pwa/src/lib/outbox.test.ts"
@@ -2699,8 +2700,8 @@
       "area": "platform",
       "implementation_boundary": "Keep flush():Promise<void>. Replace one-chain-link-per-call with one active walk and a dirty/rerun flag. Awaiters must cover rows durably committed before their flush call; work committed during a walk gets at most one additional walk. Preserve parent-before-child ordering and one refresh per walk. Assert ten concurrent calls after a transient failure do not schedule ten full walks.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 9e1a217, commit subject: Coalesce overlapping queue flush requests",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -2708,6 +2709,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Use one active queue walk and coalesced follow-up requests, preserving callers awaiting admission during the walk. Release ownership before the promise settles so a late join cannot strand a committed row."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-flush-coalesce",
@@ -2720,7 +2726,8 @@
           "captured_date": "2026-10-01",
           "title": "flush() re-walks the queue once per enqueue, hammering a failing head while retries inflate"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Coalesce overlapping queue flush requests"
     },
     {
       "canonical_id": "PLATFORM-MULTI-FLUSH-RESURRECT",
@@ -10269,7 +10276,7 @@
       "area": "backend",
       "implementation_boundary": "Correct each tool annotation according to existing effect: activation and confirmed live creation are consequential. Pin expected annotation inventory in protocol tests. An annotation never replaces approval gates or DB history locks.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 59b6b2f, commit subject: Disclose consequential plan activation in tool metadata",
+      "verified_revision": "9e1a217",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -10286,7 +10293,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-025",
-      "implementation_commit_subject": "Disclose consequential plan activation in tool metadata"
+      "implementation_commit_subject": "Disclose consequential plan activation in tool metadata",
+      "implementation_commit": "9e1a217"
     },
     {
       "canonical_id": "BE-026",

@@ -331,3 +331,11 @@ Mark one-way program/training-plan activation and potentially live repeats as co
 Actual authenticated in-process tools/list regression failed16pass1fail for understated confirm_program metadata. GREEN32protocol/repeat/trainingplan tests passed. Independent review approved3annotationchanges and reran17protocoltests. Full42-tool annotation inventory remains pinned; harmless draft/read effects also asserted. No service/model request was made.
 
 Pending: Client-specific confirmation behavior and deployed tool discovery need service acceptance; hints do not create authorization or replace approval gates.
+
+## PLATFORM-FLUSH-COALESCE
+
+Use one active queue walk and coalesced follow-up requests, preserving callers awaiting admission during the walk. Release ownership before the promise settles so a late join cannot strand a committed row.
+
+Deferred RED showed21 old retry head attempts versus2coalesced attempts and covered a joined waiter with mid-pass work. Independent initialreview92outboxtests+typepassed. Root identified a finalization gap; deterministic WebLock/microtask RED proved late caller resolved with rowpending. Follow-up fixes ownership release insidecoordinatorfinally;93outboxtests andNode22typepassed. Root reviewed finaldiff/regression, existinglease/CAS/backoff/owner paths unchanged.
+
+Pending: Installed browser/phone multi-context acceptance remains pending. No deployed queue was manipulated; tests use controlled transport and IndexedDB.
