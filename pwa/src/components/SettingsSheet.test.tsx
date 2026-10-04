@@ -12,7 +12,7 @@
 // something outstanding to say it about, and it never promises a deletion.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SettingsSheet } from "./SettingsSheet";
 import { getSetting, resetAllSettings } from "../lib/settings";
 
@@ -25,6 +25,13 @@ const h = vi.hoisted(() => ({
     lastError: null as string | null,
   },
   testRestAlert: vi.fn(),
+  signOut: vi.fn(async () => ({ error: null as Error | null })),
+  reportError: vi.fn(),
+}));
+
+vi.mock("../lib/currentUser", () => ({
+  getCurrentUserId: () => "settings-test-owner",
+  onUserChange: () => () => undefined,
 }));
 
 vi.mock("../lib/sync", () => ({
@@ -37,13 +44,18 @@ vi.mock("../lib/sync", () => ({
   },
 }));
 
+vi.mock("../lib/errors", async (original) => ({
+  ...(await original<typeof import("../lib/errors")>()),
+  reportError: h.reportError,
+}));
+
 const reconcile = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("../lib/exercisePrefsSyncApp", () => ({
   exercisePrefsSync: { reconcile },
 }));
 
 vi.mock("../lib/supabase", () => ({
-  supabase: { auth: { signOut: () => Promise.resolve({ error: null }) } },
+  supabase: { auth: { signOut: h.signOut } },
   supabaseConfigured: true,
 }));
 
@@ -78,6 +90,22 @@ function arm(queue: { pending: number; dead: number; held?: number }) {
 }
 
 describe("SettingsSheet sign-out", () => {
+  it.each(["resolved", "thrown"])("keeps Settings open after a %s sign-out error and permits retry", async (kind) => {
+    const error = new Error("Sign-out failed");
+    h.reportError.mockClear();
+    h.signOut.mockReset().mockResolvedValue({ error: null });
+    if (kind === "resolved") h.signOut.mockResolvedValueOnce({ error });
+    else h.signOut.mockRejectedValueOnce(error);
+    const close = vi.fn();
+    render(<SettingsSheet open onClose={close} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out?" })); });
+    expect(close).not.toHaveBeenCalled();
+    expect(h.reportError).toHaveBeenCalledWith(error, "sign out");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out?" })); });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("says nothing about unsynced work when there is none", () => {
     const { baseElement } = arm({ pending: 0, dead: 0 });
     expect(baseElement.querySelector(".settings-warn")).toBeNull();

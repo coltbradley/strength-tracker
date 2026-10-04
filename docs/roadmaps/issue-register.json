@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 128,
-    "open": 76,
+    "completed_code": 129,
+    "open": 75,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -4876,15 +4876,16 @@
       "source_ids": [
         "A-186"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/SettingsSheet.tsx:283 signOut.then ignores resolved error and closes sheet; pwa/src/screens/OAuthConsent.tsx:144 fire-and-forget local signOut ignores result"
       ],
       "test_evidence": [
-        "Source confirmed, no resolved-error signout regression run"
+        "Source confirmed, no resolved-error signout regression run",
+        "RED Settings resolvederror incorrectlycalledclose; OAuth resolved/thrownerrorswereunreported. GREEN20Settings/consent tests, independent review rerun20/20, PWA typecheck. Tests assert failed consent logout never grants/denies/redirects and Settings successful retry closes. Existing Settings harness gained the identity mock required by current outbox imports."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Inspect result.error before success/close and verify identity/cache boundary.",
+      "next_action": "Real SDK sign-out failure/success and installed-phone account/cache/held-queue acceptance remain pending; tests do not simulate full auth events.",
       "files": [
         "pwa/src/components/SettingsSheet.tsx",
         "pwa/src/screens/OAuthConsent.tsx"
@@ -4895,8 +4896,8 @@
       "area": "platform",
       "implementation_boundary": "Inspect resolved Supabase signOut result.error, as well as throws, before success/closing. Keep local owner/cache truthful and pending rows held. Do not invent a signed-out state when request failed. Cover Settings and consent paths.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 7c954ea, commit subject: Report failed sign-out without closing its screen",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4904,6 +4905,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Settings and OAuth consent inspect resolved SDK errors as well as thrown failures. Settings closes only after success; errors leave the current screen and retry available. Both use the existing fixed sign-out error operation. Independent Luna review approved the bounded change."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-signout-error",
@@ -4916,7 +4922,8 @@
           "captured_date": "2026-09-19",
           "title": "Failed sign-out is presented as successful"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Report failed sign-out without closing its screen"
     },
     {
       "canonical_id": "HEALTH-REDESIGN-SUPERSEDES-READINESS",
@@ -9420,7 +9427,7 @@
       "area": "backend",
       "implementation_boundary": "Bind downstream request aborted/response close to the upstream AbortController and streamed body cancellation. Remove listeners after completion. Local loopback fixture covers disconnect before headers, during stream and completed request.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 154cb49, commit subject: Cancel disconnected relay requests and reject bad targets",
+      "verified_revision": "7c954ea",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -9437,7 +9444,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-014",
-      "implementation_commit_subject": "Cancel disconnected relay requests and reject bad targets"
+      "implementation_commit_subject": "Cancel disconnected relay requests and reject bad targets",
+      "implementation_commit": "7c954ea"
     },
     {
       "canonical_id": "BE-015",
@@ -13945,7 +13953,7 @@
       "area": "backend",
       "implementation_boundary": "Catch malformed raw relay request target before constructing URL/dispatch; return400 and keep server alive. Raw-socket fixture POST // followed by valid request must work.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 154cb49, commit subject: Cancel disconnected relay requests and reject bad targets",
+      "verified_revision": "7c954ea",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -13962,7 +13970,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-086",
-      "implementation_commit_subject": "Cancel disconnected relay requests and reject bad targets"
+      "implementation_commit_subject": "Cancel disconnected relay requests and reject bad targets",
+      "implementation_commit": "7c954ea"
     },
     {
       "canonical_id": "BE-087",

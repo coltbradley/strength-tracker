@@ -85,6 +85,15 @@ export function OAuthConsent({ email }: { email: string | null }) {
     window.location.assign(data.redirect_url);
   };
 
+  const signOut = async () => {
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+    } catch (error) {
+      reportError(error, "sign out");
+    }
+  };
+
   if (state.kind === "expired") {
     return (
       <main className="oauth-consent">
@@ -146,7 +155,7 @@ export function OAuthConsent({ email }: { email: string | null }) {
         <button
           type="button"
           className="btn btn-ghost btn-block"
-          onClick={() => void supabase.auth.signOut({ scope: "local" })}
+          onClick={() => void signOut()}
         >
           Not you? Sign out
         </button>

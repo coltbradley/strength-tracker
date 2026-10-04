@@ -281,7 +281,10 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
     }
     supabase.auth
       .signOut()
-      .then(() => onClose())
+      .then(({ error }) => {
+        if (error) throw error;
+        onClose();
+      })
       .catch((e: unknown) => reportError(e, "sign out"));
   };
 

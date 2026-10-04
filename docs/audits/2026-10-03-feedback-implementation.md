@@ -197,3 +197,11 @@ The relay cancels upstream header waits and response streams when its caller dis
 Actual Node22 loopback RED6passed2failed: pre-header disconnect did not abort and rawPOST // caused unhandled InvalidURL. GREEN8relay tests pass, including streamed-body cancellation, normal completion and valid request after malformed target. Independent reviewer reran8/8 with authorized loopback.
 
 Pending: Installed tunnel relay and hosted MCP service acceptance remain pending; no runtime configuration or deployment changed.
+
+## PLATFORM-SIGNOUT-ERROR
+
+Settings and OAuth consent inspect resolved SDK errors as well as thrown failures. Settings closes only after success; errors leave the current screen and retry available. Both use the existing fixed sign-out error operation. Independent Luna review approved the bounded change.
+
+RED Settings resolvederror incorrectlycalledclose; OAuth resolved/thrownerrorswereunreported. GREEN20Settings/consent tests, independent review rerun20/20, PWA typecheck. Tests assert failed consent logout never grants/denies/redirects and Settings successful retry closes. Existing Settings harness gained the identity mock required by current outbox imports.
+
+Pending: Real SDK sign-out failure/success and installed-phone account/cache/held-queue acceptance remain pending; tests do not simulate full auth events.

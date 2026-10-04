@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-128 consequences are completed in code, 76 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+129 consequences are completed in code, 75 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -99,7 +99,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | RECORD-UNSENT-SETS | Record includes unsynced sets with phone provenance | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-sets) |
 | [ ] | RECORD-UNSENT-NOTES | Queued set notes still not merged into Record note reads | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-notes) |
 | [ ] | RECORD-CACHE-SCOPE | History cache keys omit represented session/set IDs | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-cache-scope) |
-| [ ] | PLATFORM-SIGNOUT-ERROR | Resolved sign-out errors still look successful | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-signout-error) |
+| [x] | PLATFORM-SIGNOUT-ERROR | Resolved sign-out errors still look successful | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-signout-error) |
 | [x] | HEALTH-REDESIGN-SUPERSEDES-READINESS | Old daily-readiness bugs no longer describe current capture UI | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-redesign-supersedes-readiness) |
 | [x] | HEALTH-CHECKIN-SUBMIT | Ordinary duplicate check-in submit is guarded during save | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-submit) |
 | [x] | HEALTH-CHECKIN-NOTE-LIMIT | Current check-in note UI bounds length before queue | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-note-limit) |
