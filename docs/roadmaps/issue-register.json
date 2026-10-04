@@ -1331,7 +1331,7 @@
       "area": "session",
       "implementation_boundary": "Reproduce test teardown race under pinned runtime before product fix",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 061b81c, commit subject: Wait for asynchronous test state reliably",
+      "verified_revision": "bbac422",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -1363,7 +1363,8 @@
           "title": "End offline-once test fails only in combined run"
         }
       ],
-      "implementation_commit_subject": "Wait for asynchronous test state reliably"
+      "implementation_commit_subject": "Wait for asynchronous test state reliably",
+      "implementation_commit": "bbac422"
     },
     {
       "canonical_id": "SS-NODE-PIN",
@@ -1848,7 +1849,8 @@
       ],
       "test_evidence": [
         "Session.focus decimalscases passed; plate/load/property suite run recorded separately",
-        "7files/125tests: plates/property/loadEntry/loadStyle/loadPicture/Session.portreview/skips passed on2026-10-03."
+        "7files/125tests: plates/property/loadEntry/loadStyle/loadPicture/Session.portreview/skips passed on2026-10-03.",
+        "Final disposable browser load-sync harness completed both units, 182/182 captured operations accepted, zero gating mismatches/invariant failures/readback differences. Informational source-to-grid drifts preserve typed/staged provenance; screenshots captured after logging do not independently establish conversion provenance. See final-verification and paired payload/replay artifacts. Installed-phone acceptance remains pending."
       ],
       "files": [
         "pwa/src/lib/plates.ts",
@@ -1866,8 +1868,8 @@
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
       "implementation_boundary": "Validate exact report values on affected phone; avoid newformatter",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
+      "verified_at": "2026-10-04",
+      "verified_revision": "90ece18",
       "implementation_complete": true,
       "acceptance_status": "pending live/human acceptance unless explicit receipt cited",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -2274,7 +2276,8 @@
         "Outboxdurability/owner/receipts code and targetedtests; reportnotserver/phone accepted"
       ],
       "test_evidence": [
-        "Durableadmissiontargetedtests passed"
+        "Durableadmissiontargetedtests passed",
+        "Disposable final browser replay accepted182/182 operations with exact local readback; this does not close hosted PostgREST/fault-matrix UUID receipts. Production/service acceptance remains unknown."
       ],
       "files": [
         "pwa/src/lib/outbox.ts",
@@ -17018,5 +17021,11 @@
       "implementation_commit_subject": "Keep interrupted coach turns recoverable",
       "implementation_commit": "b7ae4e5"
     }
-  ]
+  ],
+  "last_verification": {
+    "date": "2026-10-04",
+    "product_revision": "90ece18cf0178705bd3ea7120afad74ee266b387",
+    "artifact": "docs/audits/artifacts/2026-10-04-remediation-final-verification.json",
+    "phone_service_acceptance": "pending"
+  }
 }

@@ -50,7 +50,7 @@ These are split consequences, not 268 independently reproduced user incidents. A
 - [x] Reconcile all indexed aliases into a canonical register with evidence and separate acceptance.
 - [x] Inspect production Train/Record read-only and reproduce session issues in the disposable Version D browser demo.
 - [x] Record completed code paths and run focused checks, including the End test's combined-run failure and isolated pass.
-- [ ] Implement current fixes task-by-task, using the order below.
+- [x] Implement evidenced current fixes task-by-task, with independent reviews and incremental commits. Decisions, reproduction gates and deferred activation remain separate.
 - [ ] Complete installed-phone, two-account/two-context, coach and live-service acceptance for the relevant delivered changes.
 
 ## Execution order
@@ -86,3 +86,11 @@ These are split consequences, not 268 independently reproduced user incidents. A
 4. Run `node scripts/validate-issue-register.mjs --refresh` and then `node scripts/validate-issue-register.mjs`, then commit code/tests/docs as one logical change. No automatic feedback resolution or deployment.
 
 Rollback is a source revert and a normal new build for client changes. Schema repairs use new forward migrations and preflight existing-data checks. None of these tasks authorizes a storage wipe, training-history rewrite or production incident repair using guessed values.
+
+## Final local verification, 2026-10-04
+
+[Verification receipt](../../audits/artifacts/2026-10-04-remediation-final-verification.json) pins product source `90ece18`, test fixes `bbac422` and CI commands `f321b81`. A fresh committed dependency install passed 159 PWA files and 2,263 tests and the production build. Edge suites passed 365 tests with four typechecks; infrastructure passed 46 tests, migration replay, selected-column checks, release-ledger and register validation.
+
+The disposable browser ran both units and captured 182 operations. All 182 replayed into the real migration chain with zero rejected operations, invariant violations or readback differences. The 23 informational cases were intended source-to-grid staging and explicit load-bound refusals. This is local browser/SQL evidence; installed-phone, hosted functions/migrations, real concurrent database callers and server fault receipts remain pending. No feedback row was auto-resolved, no branch was pushed, and nothing was deployed.
+
+BE-123 keeps an explicit decision after its partial guard: ordered late Finish must survive automatic completion, while an owner may currently advance the end watermark directly. The register records this residual instead of marking the whole finding complete. Reopen existing IDs using the next evidence, rather than creating another copy of these tasks.

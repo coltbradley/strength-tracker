@@ -1,0 +1,5427 @@
+{
+ "label": "final-90ece18",
+ "generatedAt": "2026-10-04T10:43:24.966Z",
+ "plan": [
+  {
+   "exercise_id": "Barbell_Squat",
+   "sets": 1,
+   "reps_min": 8,
+   "reps_max": 8,
+   "load_kg": 61.23,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": "total",
+   "entered_load": 135,
+   "entered_unit": "lb",
+   "set_type": "warmup",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Barbell_Squat",
+   "sets": 2,
+   "reps_min": 5,
+   "reps_max": 5,
+   "load_kg": 100,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": "total",
+   "entered_load": 100,
+   "entered_unit": "kg",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Barbell_Bench_Press",
+   "sets": 3,
+   "reps_min": 5,
+   "reps_max": 5,
+   "load_kg": 102.5,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": "total",
+   "entered_load": 102.5,
+   "entered_unit": "kg",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Romanian_Deadlift",
+   "sets": 2,
+   "reps_min": 8,
+   "reps_max": 8,
+   "load_kg": 102.06,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": "total",
+   "entered_load": 225,
+   "entered_unit": "lb",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Seated_Dumbbell_Press",
+   "sets": 4,
+   "reps_min": 8,
+   "reps_max": 8,
+   "load_kg": 45.36,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": "per_side",
+   "entered_load": 50,
+   "entered_unit": "lb",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Dumbbell_Bicep_Curl",
+   "sets": 3,
+   "reps_min": 10,
+   "reps_max": 10,
+   "load_kg": 45,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": "per_side",
+   "entered_load": 22.5,
+   "entered_unit": "kg",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Face_Pull",
+   "sets": 3,
+   "reps_min": 12,
+   "reps_max": 12,
+   "load_kg": 25,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": 1,
+   "load_entry": "total",
+   "entered_load": 25,
+   "entered_unit": "kg",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Triceps_Pushdown",
+   "sets": 3,
+   "reps_min": 12,
+   "reps_max": 12,
+   "load_kg": 27.22,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": 1,
+   "load_entry": "total",
+   "entered_load": 60,
+   "entered_unit": "lb",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Leg_Press",
+   "sets": 3,
+   "reps_min": 10,
+   "reps_max": 10,
+   "load_kg": 136.08,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": "total",
+   "entered_load": 300,
+   "entered_unit": "lb",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Pullups",
+   "sets": 3,
+   "reps_min": 6,
+   "reps_max": 6,
+   "load_kg": null,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": null,
+   "entered_load": null,
+   "entered_unit": null,
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Barbell_Deadlift",
+   "sets": 3,
+   "reps_min": 3,
+   "reps_max": 3,
+   "load_kg": null,
+   "load_pct_tm": 80,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": null,
+   "entered_load": null,
+   "entered_unit": null,
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Hammer_Curls",
+   "sets": 2,
+   "reps_min": 10,
+   "reps_max": 10,
+   "load_kg": 17.5,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": null,
+   "entered_load": null,
+   "entered_unit": null,
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  },
+  {
+   "exercise_id": "Lat_Pulldown",
+   "sets": 12,
+   "reps_min": 10,
+   "reps_max": 10,
+   "load_kg": 72.5,
+   "load_pct_tm": null,
+   "rest_seconds": 90,
+   "notes": null,
+   "superset_group": null,
+   "load_entry": "total",
+   "entered_load": 72.5,
+   "entered_unit": "kg",
+   "set_type": "working",
+   "section": null,
+   "tracking": "reps"
+  }
+ ],
+ "ops": [
+  {
+   "run": "barbell-lb",
+   "unitAtStart": "lb",
+   "step": "squat warmup unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "fb499f46-5df8-44ff-9796-60b278875f12",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:34:45.406Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110085420
+  },
+  {
+   "run": "barbell-lb",
+   "unitAtStart": "lb",
+   "step": "squat warmup unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "9abcd613-303f-4684-8f82-739c7ad3843f",
+     "session_id": "fb499f46-5df8-44ff-9796-60b278875f12",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 61.23,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:34:47.714Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 135,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110087718,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 135,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-lb",
+   "unitAtStart": "lb",
+   "step": "squat working after +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "e452f44c-a26b-4532-b847-4b6ffb9bd4e3",
+     "session_id": "fb499f46-5df8-44ff-9796-60b278875f12",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 102.06,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:34:48.759Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 225,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110088766,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 225,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-lb",
+   "unitAtStart": "lb",
+   "step": "squat working after -2 steps",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "bab4f5cc-80be-4824-8886-8598df1a8925",
+     "session_id": "fb499f46-5df8-44ff-9796-60b278875f12",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 97.52,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:34:50.073Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 215,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110090078,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 215,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-lb",
+   "unitAtStart": "lb",
+   "step": "squat extra typed 225",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "f502f614-0425-4436-9cf7-99cdfabf337e",
+     "session_id": "fb499f46-5df8-44ff-9796-60b278875f12",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 102.06,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:34:54.006Z",
+     "rest_seconds_actual": 4,
+     "load_entry": "total",
+     "entered_load": 225,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110094011,
+   "expect": {
+    "typed": {
+     "value": 225,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 225,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-lb",
+   "unitAtStart": "lb",
+   "step": "squat extra typed 44.1",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "d69eb5a8-1653-4118-b04d-cf5d781b1fae",
+     "session_id": "fb499f46-5df8-44ff-9796-60b278875f12",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 4,
+     "set_type": "working",
+     "load_kg": 20,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:34:57.972Z",
+     "rest_seconds_actual": 4,
+     "load_entry": "total",
+     "entered_load": 44.1,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110097977,
+   "expect": {
+    "typed": {
+     "value": 44.1,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 44.1,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-lb",
+   "unitAtStart": "lb",
+   "step": "squat extra typed 137.5 (not plate-able exactly in lb)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "372610e0-df83-4ac0-8e4a-0c5418ccf302",
+     "session_id": "fb499f46-5df8-44ff-9796-60b278875f12",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 5,
+     "set_type": "working",
+     "load_kg": 62.37,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:35:01.973Z",
+     "rest_seconds_actual": 4,
+     "load_entry": "total",
+     "entered_load": 137.5,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110101977,
+   "expect": {
+    "typed": {
+     "value": 137.5,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 137.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bench-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "bench prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "3c419a3d-2e74-497a-9275-00bdf8dbdf79",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:35:06.055Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110106069
+  },
+  {
+   "run": "bench-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "bench prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "6828f00f-0017-40df-88a0-cfe037643667",
+     "session_id": "3c419a3d-2e74-497a-9275-00bdf8dbdf79",
+     "exercise_id": "Barbell_Bench_Press",
+     "prescription_id": "live-rx-2",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 102.06,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:35:07.606Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 225,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110107611,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 225,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bench-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "bench logged after switching lb->kg",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "fe10e4f0-7346-4375-bfc9-7cde741f39f9",
+     "session_id": "3c419a3d-2e74-497a-9275-00bdf8dbdf79",
+     "exercise_id": "Barbell_Bench_Press",
+     "prescription_id": "live-rx-2",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 104.33,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:35:10.021Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 230,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110110025,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 104.3,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bench-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "bench step in lb after round trip",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "9d92263e-681a-4037-b295-cce32d4c99e4",
+     "session_id": "3c419a3d-2e74-497a-9275-00bdf8dbdf79",
+     "exercise_id": "Barbell_Bench_Press",
+     "prescription_id": "live-rx-2",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 99.79,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:35:12.422Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 220,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110112429,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 220,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bench-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "bench typed in kg logged in lb view",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "f9cfee5c-a714-4e20-b97e-d909a182f4f1",
+     "session_id": "3c419a3d-2e74-497a-9275-00bdf8dbdf79",
+     "exercise_id": "Barbell_Bench_Press",
+     "prescription_id": "live-rx-2",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 100,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:35:19.087Z",
+     "rest_seconds_actual": 7,
+     "load_entry": "total",
+     "entered_load": 100,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110119091,
+   "expect": {
+    "typed": {
+     "value": 100,
+     "unit": "kg"
+    },
+    "displayUnit": "lb",
+    "shownValue": 220.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "rdl-lb-authored-lb",
+   "unitAtStart": "lb",
+   "step": "rdl prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "7d4d0fe2-c218-49f4-ae6a-60a505f8ce66",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:35:24.505Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110124520
+  },
+  {
+   "run": "rdl-lb-authored-lb",
+   "unitAtStart": "lb",
+   "step": "rdl prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "37240633-cec1-4247-898d-5ce87c403a2d",
+     "session_id": "7d4d0fe2-c218-49f4-ae6a-60a505f8ce66",
+     "exercise_id": "Romanian_Deadlift",
+     "prescription_id": "live-rx-3",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 102.06,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:35:26.055Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 225,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110126059,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 225,
+    "perHand": false
+   }
+  },
+  {
+   "run": "rdl-lb-authored-lb",
+   "unitAtStart": "lb",
+   "step": "rdl +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "3f058e41-3e9c-4d88-aabd-8eb8a2c7027e",
+     "session_id": "7d4d0fe2-c218-49f4-ae6a-60a505f8ce66",
+     "exercise_id": "Romanian_Deadlift",
+     "prescription_id": "live-rx-3",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 104.33,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:35:27.090Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 230,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110127097,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 230,
+    "perHand": false
+   }
+  },
+  {
+   "run": "rdl-lb-authored-lb",
+   "unitAtStart": "lb",
+   "step": "rdl extra -2 steps",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "c89770ed-1e6d-4df2-8c64-2719603991a9",
+     "session_id": "7d4d0fe2-c218-49f4-ae6a-60a505f8ce66",
+     "exercise_id": "Romanian_Deadlift",
+     "prescription_id": "live-rx-3",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 97.52,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:35:30.787Z",
+     "rest_seconds_actual": 4,
+     "load_entry": "total",
+     "entered_load": 215,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110130791,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 215,
+    "perHand": false
+   }
+  },
+  {
+   "run": "plate-sheet-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "4d206791-1bb6-41d5-82cf-b2a205aaea6c",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:35:34.852Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110134869
+  },
+  {
+   "run": "plate-sheet-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 18.14,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:35:37.892Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110137900
+  },
+  {
+   "run": "plate-sheet-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 0,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:35:38.589Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110138595
+  },
+  {
+   "run": "plate-sheet-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 34.02,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:35:39.506Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110139514
+  },
+  {
+   "run": "plate-sheet-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "fb6094a0-35ed-4dfc-ab52-d490e86d1715",
+     "session_id": "4d206791-1bb6-41d5-82cf-b2a205aaea6c",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 142.88,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:35:40.472Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 315,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110140476,
+   "expect": {
+    "typed": {
+     "value": 315,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 315,
+    "perHand": false
+   }
+  },
+  {
+   "run": "plate-sheet-lb",
+   "unitAtStart": "lb",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 20.41,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:35:42.139Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110142145
+  },
+  {
+   "run": "plate-sheet-via-more-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "4d27991a-dc37-4819-951a-9f500578900e",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:35:46.352Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110146368
+  },
+  {
+   "run": "plate-sheet-via-more-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 18.14,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:35:49.936Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110149941
+  },
+  {
+   "run": "plate-sheet-via-more-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 0,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:35:50.606Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110150612
+  },
+  {
+   "run": "plate-sheet-via-more-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 34.02,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:35:51.521Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110151527
+  },
+  {
+   "run": "plate-sheet-via-more-lb",
+   "unitAtStart": "lb",
+   "step": "squat with typed target 315 lb and base 75",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "c596cfb5-adf7-45fe-8548-989deb3d4781",
+     "session_id": "4d27991a-dc37-4819-951a-9f500578900e",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 142.88,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:35:52.488Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 315,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110152492,
+   "expect": {
+    "typed": {
+     "value": 315,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 315,
+    "perHand": false
+   }
+  },
+  {
+   "run": "plate-sheet-via-more-lb",
+   "unitAtStart": "lb",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 20.41,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:35:54.719Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110154727
+  },
+  {
+   "run": "plate-sweep-lb",
+   "unitAtStart": "lb",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "d8acf735-983a-472d-894c-5509d5647ed1",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:35:58.901Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110158917
+  },
+  {
+   "run": "plate-sweep-lb",
+   "unitAtStart": "lb",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 0,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:36:21.001Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110181009
+  },
+  {
+   "run": "plate-sweep-lb",
+   "unitAtStart": "lb",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 34.02,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:36:26.803Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110186812
+  },
+  {
+   "run": "leg-press-sled-lb",
+   "unitAtStart": "lb",
+   "step": "leg press prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "103eb231-ba7f-449e-9777-f4c8ef883646",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:36:36.669Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110196685
+  },
+  {
+   "run": "leg-press-sled-lb",
+   "unitAtStart": "lb",
+   "step": "leg press prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "c5d038d2-1cab-4547-9b1f-8cfc902bd65d",
+     "session_id": "103eb231-ba7f-449e-9777-f4c8ef883646",
+     "exercise_id": "Leg_Press",
+     "prescription_id": "live-rx-8",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 136.08,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:36:38.270Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 300,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110198280,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 300,
+    "perHand": false
+   }
+  },
+  {
+   "run": "leg-press-sled-lb",
+   "unitAtStart": "lb",
+   "step": "leg press typed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "77cab408-7f54-4d83-82fe-cd548e93eb33",
+     "session_id": "103eb231-ba7f-449e-9777-f4c8ef883646",
+     "exercise_id": "Leg_Press",
+     "prescription_id": "live-rx-8",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 185.97,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:36:39.971Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 410,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110199979,
+   "expect": {
+    "typed": {
+     "value": 410,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 410,
+    "perHand": false
+   }
+  },
+  {
+   "run": "stack-lb",
+   "unitAtStart": "lb",
+   "step": "lat pulldown logged after lb->kg switch, number untouched",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "8cbf31e1-0f4e-4f61-8e6d-0e9ebd0569bb",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:36:44.893Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110204908
+  },
+  {
+   "run": "stack-lb",
+   "unitAtStart": "lb",
+   "step": "lat pulldown logged after lb->kg switch, number untouched",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "f53821ef-a531-465b-80d8-34d06369cc16",
+     "session_id": "8cbf31e1-0f4e-4f61-8e6d-0e9ebd0569bb",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 72.5,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:36:48.005Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 72.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110208014,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 72.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "stack-lb",
+   "unitAtStart": "lb",
+   "step": "lat pulldown prescription unchanged after round trip",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "3201e864-fc1a-458e-a661-778115bfa27e",
+     "session_id": "8cbf31e1-0f4e-4f61-8e6d-0e9ebd0569bb",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 72.57,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:36:50.268Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 160,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110210278,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 160,
+    "perHand": false
+   }
+  },
+  {
+   "run": "stack-lb",
+   "unitAtStart": "lb",
+   "step": "lat pulldown +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "225c3dd5-3ec0-4214-8973-a469ed404eda",
+     "session_id": "8cbf31e1-0f4e-4f61-8e6d-0e9ebd0569bb",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 74.84,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:36:51.354Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 165,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110211364,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 165,
+    "perHand": false
+   }
+  },
+  {
+   "run": "stack-lb",
+   "unitAtStart": "lb",
+   "step": "lat pulldown typed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "ce3056e8-4f87-499d-b116-94b914916280",
+     "session_id": "8cbf31e1-0f4e-4f61-8e6d-0e9ebd0569bb",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 58.97,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:36:53.113Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 130,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110213122,
+   "expect": {
+    "typed": {
+     "value": 130,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 130,
+    "perHand": false
+   }
+  },
+  {
+   "run": "dumbbell-per-side-lb",
+   "unitAtStart": "lb",
+   "step": "db press prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "97cfacf9-7f96-4056-b828-51fd0dd6c91a",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:36:57.817Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110217832
+  },
+  {
+   "run": "dumbbell-per-side-lb",
+   "unitAtStart": "lb",
+   "step": "db press prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "71fc220a-d039-4dbe-937f-03aaeda5817d",
+     "session_id": "97cfacf9-7f96-4056-b828-51fd0dd6c91a",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "prescription_id": "live-rx-4",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 45.36,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:36:59.403Z",
+     "rest_seconds_actual": null,
+     "load_entry": "per_side",
+     "entered_load": 50,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110219409,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 50,
+    "perHand": true
+   }
+  },
+  {
+   "run": "dumbbell-per-side-lb",
+   "unitAtStart": "lb",
+   "step": "db press +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "b487b0b6-aa0d-42fb-bfce-155a8e5484f5",
+     "session_id": "97cfacf9-7f96-4056-b828-51fd0dd6c91a",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "prescription_id": "live-rx-4",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 49.9,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:37:00.436Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "per_side",
+     "entered_load": 55,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110220442,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 55,
+    "perHand": true
+   }
+  },
+  {
+   "run": "dumbbell-per-side-lb",
+   "unitAtStart": "lb",
+   "step": "db press typed per hand",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "da3fd12f-a00b-43c2-8d6d-f86a538086aa",
+     "session_id": "97cfacf9-7f96-4056-b828-51fd0dd6c91a",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "prescription_id": "live-rx-4",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 45.36,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:37:01.967Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "per_side",
+     "entered_load": 50,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110221971,
+   "expect": {
+    "typed": {
+     "value": 50,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 50,
+    "perHand": true
+   }
+  },
+  {
+   "run": "dumbbell-per-side-lb",
+   "unitAtStart": "lb",
+   "step": "db press typed as one total weight",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "bar_kg": null,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": "total",
+     "load_style": null,
+     "updated_at": "2026-10-04T10:37:03.135Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110223144
+  },
+  {
+   "run": "dumbbell-per-side-lb",
+   "unitAtStart": "lb",
+   "step": "db press typed as one total weight",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "1d27cb55-4e49-42f6-8143-69b5915eb5a2",
+     "session_id": "97cfacf9-7f96-4056-b828-51fd0dd6c91a",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "prescription_id": "live-rx-4",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 45.36,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:37:04.855Z",
+     "rest_seconds_actual": 3,
+     "load_entry": "total",
+     "entered_load": 100,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110224860,
+   "expect": {
+    "typed": {
+     "value": 100,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 100,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bodyweight-plus-load-lb",
+   "unitAtStart": "lb",
+   "step": "pullups bodyweight",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "0beff797-2569-4fc0-886c-036b77e4c918",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:37:08.925Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110228940
+  },
+  {
+   "run": "bodyweight-plus-load-lb",
+   "unitAtStart": "lb",
+   "step": "pullups bodyweight",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "fde9ab64-7e88-4673-9903-6035d28084bc",
+     "session_id": "0beff797-2569-4fc0-886c-036b77e4c918",
+     "exercise_id": "Pullups",
+     "prescription_id": "live-rx-9",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 0,
+     "reps": 6,
+     "performed_at": "2026-10-04T10:37:10.474Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": null,
+     "entered_unit": null,
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110230478,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": null,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bodyweight-plus-load-lb",
+   "unitAtStart": "lb",
+   "step": "pullups weighted (stepped)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "687bb366-e25f-456f-840b-76f3931e35aa",
+     "session_id": "0beff797-2569-4fc0-886c-036b77e4c918",
+     "exercise_id": "Pullups",
+     "prescription_id": "live-rx-9",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 4.54,
+     "reps": 6,
+     "performed_at": "2026-10-04T10:37:12.224Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 10,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110232227,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": null,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 1 A1 typed",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "970bf934-7f93-445c-8b56-a93e01594cab",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:37:16.297Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110236309
+  },
+  {
+   "run": "superset-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 1 A1 typed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "5e9212e7-0c43-4a27-a326-d44d79b8f927",
+     "session_id": "970bf934-7f93-445c-8b56-a93e01594cab",
+     "exercise_id": "Face_Pull",
+     "prescription_id": "live-rx-6",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 27.22,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:37:20.429Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110240434,
+   "expect": {
+    "typed": {
+     "value": 60,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 1 A2 as prescribed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "eb51fad4-b6f3-4274-b11b-43b032415d0a",
+     "session_id": "970bf934-7f93-445c-8b56-a93e01594cab",
+     "exercise_id": "Triceps_Pushdown",
+     "prescription_id": "live-rx-7",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 27.22,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:37:21.158Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110241162,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 2 A1 (switched to kg)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "173a8f4b-a40a-4c09-9fbf-770f02300bd5",
+     "session_id": "970bf934-7f93-445c-8b56-a93e01594cab",
+     "exercise_id": "Face_Pull",
+     "prescription_id": "live-rx-6",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 25,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:37:23.292Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 25,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110243296,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 25,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 2 A2 (switched to kg)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "84d02540-6da8-4159-8844-7a6a337419fd",
+     "session_id": "970bf934-7f93-445c-8b56-a93e01594cab",
+     "exercise_id": "Triceps_Pushdown",
+     "prescription_id": "live-rx-7",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 27.5,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:37:24.025Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 27.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110244029,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 27.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 3 A1",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "d9827cf4-5593-4bef-9fe3-6ef22276ccc8",
+     "session_id": "970bf934-7f93-445c-8b56-a93e01594cab",
+     "exercise_id": "Face_Pull",
+     "prescription_id": "live-rx-6",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 24.95,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:37:26.145Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 55,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110246150,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 55,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 3 A2",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "8adf1af2-9815-4479-9642-000c8ab3b858",
+     "session_id": "970bf934-7f93-445c-8b56-a93e01594cab",
+     "exercise_id": "Triceps_Pushdown",
+     "prescription_id": "live-rx-7",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 27.22,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:37:26.893Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110246897,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-from-warmup-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 1 A1 after jumping from a warmup exercise",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "81ae1648-0df0-4a53-85a4-d132f3a94d51",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:37:30.945Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110250959
+  },
+  {
+   "run": "superset-from-warmup-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 1 A1 after jumping from a warmup exercise",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "eff0d427-2e95-4c9c-a847-8acdffd28e6b",
+     "session_id": "81ae1648-0df0-4a53-85a4-d132f3a94d51",
+     "exercise_id": "Face_Pull",
+     "prescription_id": "live-rx-6",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 24.95,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:37:34.296Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 55,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110254301,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 55,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-from-warmup-lb",
+   "unitAtStart": "lb",
+   "step": "superset round 1 A2",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "bed01121-3c5d-4d79-aa24-61c4620eec19",
+     "session_id": "81ae1648-0df0-4a53-85a4-d132f3a94d51",
+     "exercise_id": "Triceps_Pushdown",
+     "prescription_id": "live-rx-7",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 27.22,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:37:35.026Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110255030,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "deadlift %TM unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "be030cd4-a427-4cbe-b655-fbb764dfc47a",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:37:39.061Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110259075
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "deadlift %TM unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "f26491f3-a70e-4f60-8069-68444d981bd5",
+     "session_id": "be030cd4-a427-4cbe-b655-fbb764dfc47a",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 145.15,
+     "reps": 3,
+     "performed_at": "2026-10-04T10:37:40.629Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 320,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110260634,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 320,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "correction typed 142.5 kg",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "cde5f9fa-9835-4039-8adc-14bbb39e7483",
+     "session_id": "be030cd4-a427-4cbe-b655-fbb764dfc47a",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 142.5,
+     "reps": 3,
+     "performed_at": "2026-10-04T10:37:40.629Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 142.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110264302,
+   "expect": {
+    "typed": {
+     "value": 142.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 142.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "correction typed 142.5 kg",
+   "op": {
+    "kind": "insert",
+    "table": "set_voids",
+    "payload": {
+     "set_id": "f26491f3-a70e-4f60-8069-68444d981bd5"
+    }
+   },
+   "owner": null,
+   "t": 1791110264309
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "correction after fine step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "b5738de0-813d-4343-a708-8d2f00a36fbc",
+     "session_id": "be030cd4-a427-4cbe-b655-fbb764dfc47a",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 145,
+     "reps": 3,
+     "performed_at": "2026-10-04T10:37:40.629Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 145,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110265948,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 145,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "correction after fine step",
+   "op": {
+    "kind": "insert",
+    "table": "set_voids",
+    "payload": {
+     "set_id": "cde5f9fa-9835-4039-8adc-14bbb39e7483"
+    }
+   },
+   "owner": null,
+   "t": 1791110265959
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "correction reps only",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "ea17072d-7265-40f8-a17f-072a5f2b10b0",
+     "session_id": "be030cd4-a427-4cbe-b655-fbb764dfc47a",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 145,
+     "reps": 4,
+     "performed_at": "2026-10-04T10:37:40.629Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 145,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110268998,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 319.7,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "correction reps only",
+   "op": {
+    "kind": "insert",
+    "table": "set_voids",
+    "payload": {
+     "set_id": "b5738de0-813d-4343-a708-8d2f00a36fbc"
+    }
+   },
+   "owner": null,
+   "t": 1791110269009
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "correction after a step (the unit switch is not reachable while a correction sheet is open)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "6b50786c-cd03-4dcb-9a8a-181831876fd1",
+     "session_id": "be030cd4-a427-4cbe-b655-fbb764dfc47a",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 147.42,
+     "reps": 4,
+     "performed_at": "2026-10-04T10:37:40.629Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 325,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110270703,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 325,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-lb",
+   "unitAtStart": "lb",
+   "step": "correction after a step (the unit switch is not reachable while a correction sheet is open)",
+   "op": {
+    "kind": "insert",
+    "table": "set_voids",
+    "payload": {
+     "set_id": "ea17072d-7265-40f8-a17f-072a5f2b10b0"
+    }
+   },
+   "owner": null,
+   "t": 1791110270709
+  },
+  {
+   "run": "mid-rest-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "hammer curls unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "39018a10-faa7-4663-a588-0532b0d3a1ef",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:37:56.145Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110276160
+  },
+  {
+   "run": "mid-rest-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "hammer curls unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "894dae68-ac60-445a-9d3b-141fc7ad9ccf",
+     "session_id": "39018a10-faa7-4663-a588-0532b0d3a1ef",
+     "exercise_id": "Hammer_Curls",
+     "prescription_id": "live-rx-11",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 18.14,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:37:57.695Z",
+     "rest_seconds_actual": null,
+     "load_entry": "per_side",
+     "entered_load": 20,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110277698,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 20,
+    "perHand": true
+   }
+  },
+  {
+   "run": "mid-rest-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "hammer curls next set after mid-rest switch",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "34452646-f3da-42bd-a1b4-f075502c98a0",
+     "session_id": "39018a10-faa7-4663-a588-0532b0d3a1ef",
+     "exercise_id": "Hammer_Curls",
+     "prescription_id": "live-rx-11",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 17.5,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:37:59.829Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "per_side",
+     "entered_load": 8.75,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110279833,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 8.75,
+    "perHand": true
+   }
+  },
+  {
+   "run": "mid-rest-unit-switch-lb",
+   "unitAtStart": "lb",
+   "step": "hammer curls extra set",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "7dd377cf-4774-4f43-b524-71e948e211ac",
+     "session_id": "39018a10-faa7-4663-a588-0532b0d3a1ef",
+     "exercise_id": "Hammer_Curls",
+     "prescription_id": "live-rx-11",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 36.29,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:38:05.145Z",
+     "rest_seconds_actual": 5,
+     "load_entry": "per_side",
+     "entered_load": 40,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110285152,
+   "expect": {
+    "typed": {
+     "value": 40,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 40,
+    "perHand": true
+   }
+  },
+  {
+   "run": "boundary-typed-lb",
+   "unitAtStart": "lb",
+   "step": "typed boundary 99999 lb total",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "eec053c9-2677-4b6d-8f37-c301bf08ee5e",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:38:09.192Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110289208
+  },
+  {
+   "run": "boundary-typed-lb",
+   "unitAtStart": "lb",
+   "step": "typed boundary 1.005 lb total",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "5c8ed59d-c3f7-4bae-bd10-89ea11693a71",
+     "session_id": "eec053c9-2677-4b6d-8f37-c301bf08ee5e",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 0.46,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:38:16.427Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 1.005,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110296432,
+   "expect": {
+    "typed": {
+     "value": 1.005,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 1.005,
+    "perHand": false
+   }
+  },
+  {
+   "run": "boundary-typed-lb",
+   "unitAtStart": "lb",
+   "step": "typed boundary 225.55 lb total",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "a61a69d4-9577-4f1c-afda-9d82a46a7611",
+     "session_id": "eec053c9-2677-4b6d-8f37-c301bf08ee5e",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 102.31,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:38:18.095Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 225.55,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110298102,
+   "expect": {
+    "typed": {
+     "value": 225.55,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 225.55,
+    "perHand": false
+   }
+  },
+  {
+   "run": "boundary-typed-lb",
+   "unitAtStart": "lb",
+   "step": "typed boundary 1.005 lb per hand",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "3e602289-85d8-49a3-ba4d-9681f11c856b",
+     "session_id": "eec053c9-2677-4b6d-8f37-c301bf08ee5e",
+     "exercise_id": "Dumbbell_Bicep_Curl",
+     "prescription_id": "live-rx-5",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 0.91,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:38:23.174Z",
+     "rest_seconds_actual": 5,
+     "load_entry": "per_side",
+     "entered_load": 1.005,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110303178,
+   "expect": {
+    "typed": {
+     "value": 1.005,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 1.005,
+    "perHand": true
+   }
+  },
+  {
+   "run": "offline-sync-lb",
+   "unitAtStart": "lb",
+   "step": "offline squat set A",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "41b2c8b2-4070-46bb-9472-1702d751dce2",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:38:28.878Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110308892
+  },
+  {
+   "run": "offline-sync-lb",
+   "unitAtStart": "lb",
+   "step": "offline squat set A",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "055be399-c506-4e7b-aea2-a87f59986fe1",
+     "session_id": "41b2c8b2-4070-46bb-9472-1702d751dce2",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 83.91,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:38:31.562Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 185,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110311566,
+   "expect": {
+    "typed": {
+     "value": 185,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 185,
+    "perHand": false
+   }
+  },
+  {
+   "run": "offline-sync-lb",
+   "unitAtStart": "lb",
+   "step": "offline squat set B (unit switched)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "9e62baed-7d26-4cca-85dd-c79d0a886ed9",
+     "session_id": "41b2c8b2-4070-46bb-9472-1702d751dce2",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 102.06,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:38:33.977Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 225,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110313985,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 102.1,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-lb",
+   "unitAtStart": "lb",
+   "step": "squat planned set 1",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "f1bc16e3-e74a-42c7-99a0-c113d81cf09a",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:38:40.543Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110320558
+  },
+  {
+   "run": "extra-sets-and-finish-lb",
+   "unitAtStart": "lb",
+   "step": "squat planned set 1",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "a53dd592-81c5-4f60-b815-a96df1f4607f",
+     "session_id": "f1bc16e3-e74a-42c7-99a0-c113d81cf09a",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 61.23,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:38:42.094Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 135,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110322099,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 135,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-lb",
+   "unitAtStart": "lb",
+   "step": "squat planned set 2",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "2197d709-3fce-43fb-9d56-656ec2146d8f",
+     "session_id": "f1bc16e3-e74a-42c7-99a0-c113d81cf09a",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 99.79,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:38:42.827Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 220,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110322833,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 220,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-lb",
+   "unitAtStart": "lb",
+   "step": "squat planned set 3",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "6730b138-e6fc-44e2-b400-e4749264e074",
+     "session_id": "f1bc16e3-e74a-42c7-99a0-c113d81cf09a",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 99.79,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:38:43.559Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 220,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110323564,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 220,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-lb",
+   "unitAtStart": "lb",
+   "step": "squat extra set 1",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "038a6b10-acbd-45f1-b287-793438433837",
+     "session_id": "f1bc16e3-e74a-42c7-99a0-c113d81cf09a",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 99.79,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:38:46.658Z",
+     "rest_seconds_actual": 3,
+     "load_entry": "total",
+     "entered_load": 220,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110326662,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 220,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-lb",
+   "unitAtStart": "lb",
+   "step": "squat extra set 2 after +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "5c6ff18f-2a46-4149-87f6-3f9c14828271",
+     "session_id": "f1bc16e3-e74a-42c7-99a0-c113d81cf09a",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 4,
+     "set_type": "working",
+     "load_kg": 102.06,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:38:50.063Z",
+     "rest_seconds_actual": 3,
+     "load_entry": "total",
+     "entered_load": 225,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110330070,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 225,
+    "perHand": false
+   }
+  },
+  {
+   "run": "finish-record-lb",
+   "unitAtStart": "lb",
+   "step": "record: squat warmup",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "89aa1a34-d59a-4ef5-b2cb-b4d3bde05c4f",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:38:55.496Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110335508
+  },
+  {
+   "run": "finish-record-lb",
+   "unitAtStart": "lb",
+   "step": "record: squat warmup",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "dae4e5c6-4e51-4b11-9fec-c9814f5d0c29",
+     "session_id": "89aa1a34-d59a-4ef5-b2cb-b4d3bde05c4f",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 61.23,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:38:57.043Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 135,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110337047,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 135,
+    "perHand": false
+   }
+  },
+  {
+   "run": "finish-record-lb",
+   "unitAtStart": "lb",
+   "step": "record: squat working typed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "c5b979a3-019f-4063-91bb-f1ff081ada20",
+     "session_id": "89aa1a34-d59a-4ef5-b2cb-b4d3bde05c4f",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 103.19,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:38:58.674Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 227.5,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110338680,
+   "expect": {
+    "typed": {
+     "value": 227.5,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 227.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "finish-record-lb",
+   "unitAtStart": "lb",
+   "step": "record: squat working +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "8d6e5f12-bcf3-44fe-8b54-4d5e9c1bd3d6",
+     "session_id": "89aa1a34-d59a-4ef5-b2cb-b4d3bde05c4f",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 104.33,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:38:59.713Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 230,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110339721,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 230,
+    "perHand": false
+   }
+  },
+  {
+   "run": "finish-record-lb",
+   "unitAtStart": "lb",
+   "step": "finish",
+   "op": {
+    "kind": "update",
+    "table": "sessions",
+    "id": "89aa1a34-d59a-4ef5-b2cb-b4d3bde05c4f",
+    "patch": {
+     "ended_at": "2026-10-04T10:39:01.823Z",
+     "session_rpe": null,
+     "bodyweight_kg": null,
+     "notes": null
+    }
+   },
+   "owner": null,
+   "t": 1791110341824
+  },
+  {
+   "run": "barbell-kg",
+   "unitAtStart": "kg",
+   "step": "squat warmup unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "c4e5d444-40fe-4893-a74e-a3d5985fdedd",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:39:08.875Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110348891
+  },
+  {
+   "run": "barbell-kg",
+   "unitAtStart": "kg",
+   "step": "squat warmup unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "fbf036ea-5b1e-42e2-9692-c619868fa8e5",
+     "session_id": "c4e5d444-40fe-4893-a74e-a3d5985fdedd",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 60,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:39:10.425Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110350430,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-kg",
+   "unitAtStart": "kg",
+   "step": "squat working after +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "6a37ab58-d955-4516-a549-c456848e030f",
+     "session_id": "c4e5d444-40fe-4893-a74e-a3d5985fdedd",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 102.5,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:11.474Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 102.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110351479,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 102.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-kg",
+   "unitAtStart": "kg",
+   "step": "squat working after -2 steps",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "228e0333-501c-4a7c-bbba-3aa595235440",
+     "session_id": "c4e5d444-40fe-4893-a74e-a3d5985fdedd",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 97.5,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:12.790Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 97.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110352795,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 97.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-kg",
+   "unitAtStart": "kg",
+   "step": "squat extra typed 102.5",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "6468f89d-13b4-446d-86f0-3536b302bb0d",
+     "session_id": "c4e5d444-40fe-4893-a74e-a3d5985fdedd",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 102.5,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:16.791Z",
+     "rest_seconds_actual": 4,
+     "load_entry": "total",
+     "entered_load": 102.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110356795,
+   "expect": {
+    "typed": {
+     "value": 102.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 102.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-kg",
+   "unitAtStart": "kg",
+   "step": "squat extra typed 44.1",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "70d6380a-5189-4404-be57-2a334ac4f0d3",
+     "session_id": "c4e5d444-40fe-4893-a74e-a3d5985fdedd",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 4,
+     "set_type": "working",
+     "load_kg": 44.1,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:20.743Z",
+     "rest_seconds_actual": 4,
+     "load_entry": "total",
+     "entered_load": 44.1,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110360747,
+   "expect": {
+    "typed": {
+     "value": 44.1,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 44.1,
+    "perHand": false
+   }
+  },
+  {
+   "run": "barbell-kg",
+   "unitAtStart": "kg",
+   "step": "squat extra typed 137.5 (not plate-able exactly in lb)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "caddf740-a3e4-4596-b78e-f42e18954d24",
+     "session_id": "c4e5d444-40fe-4893-a74e-a3d5985fdedd",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 5,
+     "set_type": "working",
+     "load_kg": 137.5,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:24.707Z",
+     "rest_seconds_actual": 4,
+     "load_entry": "total",
+     "entered_load": 137.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110364713,
+   "expect": {
+    "typed": {
+     "value": 137.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 137.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bench-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "bench prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "370468c3-4ab0-4cfd-9083-59984c05a07a",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:39:28.775Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110368789
+  },
+  {
+   "run": "bench-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "bench prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "303909f6-7999-4acb-b326-17f40a15b267",
+     "session_id": "370468c3-4ab0-4cfd-9083-59984c05a07a",
+     "exercise_id": "Barbell_Bench_Press",
+     "prescription_id": "live-rx-2",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 102.5,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:30.324Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 102.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110370329,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 102.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bench-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "bench logged after switching kg->lb",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "bbb5afae-7139-4e1b-8476-dca22a2e5c97",
+     "session_id": "370468c3-4ab0-4cfd-9083-59984c05a07a",
+     "exercise_id": "Barbell_Bench_Press",
+     "prescription_id": "live-rx-2",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 105,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:32.757Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 105,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110372761,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 231.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bench-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "bench step in kg after round trip",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "57dd3827-ccbe-4121-a6a8-dc42224dd3d0",
+     "session_id": "370468c3-4ab0-4cfd-9083-59984c05a07a",
+     "exercise_id": "Barbell_Bench_Press",
+     "prescription_id": "live-rx-2",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 100,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:35.174Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 100,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110375180,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 100,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bench-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "bench typed in lb logged in kg view",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "e2584e22-034a-405b-8737-109f2c2c7263",
+     "session_id": "370468c3-4ab0-4cfd-9083-59984c05a07a",
+     "exercise_id": "Barbell_Bench_Press",
+     "prescription_id": "live-rx-2",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 102.06,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:39:41.823Z",
+     "rest_seconds_actual": 7,
+     "load_entry": "total",
+     "entered_load": 225,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110381828,
+   "expect": {
+    "typed": {
+     "value": 225,
+     "unit": "lb"
+    },
+    "displayUnit": "kg",
+    "shownValue": 102.1,
+    "perHand": false
+   }
+  },
+  {
+   "run": "rdl-lb-authored-kg",
+   "unitAtStart": "kg",
+   "step": "rdl prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "ae549b56-8e3f-4732-b52a-4a97b8e541b8",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:39:47.224Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110387238
+  },
+  {
+   "run": "rdl-lb-authored-kg",
+   "unitAtStart": "kg",
+   "step": "rdl prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "40680fea-00b3-43e9-bb6f-4f3a277ffb80",
+     "session_id": "ae549b56-8e3f-4732-b52a-4a97b8e541b8",
+     "exercise_id": "Romanian_Deadlift",
+     "prescription_id": "live-rx-3",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 102.5,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:39:48.774Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 102.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110388778,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 102.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "rdl-lb-authored-kg",
+   "unitAtStart": "kg",
+   "step": "rdl +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "705aba35-e710-4c63-8285-d2b5176c37e3",
+     "session_id": "ae549b56-8e3f-4732-b52a-4a97b8e541b8",
+     "exercise_id": "Romanian_Deadlift",
+     "prescription_id": "live-rx-3",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 105,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:39:49.825Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 105,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110389831,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 105,
+    "perHand": false
+   }
+  },
+  {
+   "run": "rdl-lb-authored-kg",
+   "unitAtStart": "kg",
+   "step": "rdl extra -2 steps",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "0a8c1cd2-a234-49f2-bdfa-e369ee36ed76",
+     "session_id": "ae549b56-8e3f-4732-b52a-4a97b8e541b8",
+     "exercise_id": "Romanian_Deadlift",
+     "prescription_id": "live-rx-3",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 97.5,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:39:53.523Z",
+     "rest_seconds_actual": 4,
+     "load_entry": "total",
+     "entered_load": 97.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110393527,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 97.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "plate-sheet-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "27232d67-4ca2-42ce-befd-bfcdb82dd4ff",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:39:57.607Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110397620
+  },
+  {
+   "run": "plate-sheet-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 17.5,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:00.724Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110400731
+  },
+  {
+   "run": "plate-sheet-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 0,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:01.404Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110401410
+  },
+  {
+   "run": "plate-sheet-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 35,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:02.306Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110402314
+  },
+  {
+   "run": "plate-sheet-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "0281e3c8-1dc4-4e10-b855-55ba53c26155",
+     "session_id": "27232d67-4ca2-42ce-befd-bfcdb82dd4ff",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 142.5,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:40:03.274Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 142.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110403277,
+   "expect": {
+    "typed": {
+     "value": 142.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 142.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "plate-sheet-kg",
+   "unitAtStart": "kg",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 20,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:04.940Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110404948
+  },
+  {
+   "run": "plate-sheet-via-more-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "e58a0c51-b6d6-41c3-82ce-b7680faf0020",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:40:09.139Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110409153
+  },
+  {
+   "run": "plate-sheet-via-more-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 17.5,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:12.774Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110412781
+  },
+  {
+   "run": "plate-sheet-via-more-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 0,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:13.473Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110413480
+  },
+  {
+   "run": "plate-sheet-via-more-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 35,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:14.408Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110414415
+  },
+  {
+   "run": "plate-sheet-via-more-kg",
+   "unitAtStart": "kg",
+   "step": "squat with typed target 142.5 kg and base 35",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "fcbb18f4-034e-4480-b384-ccb6a1b52fbd",
+     "session_id": "e58a0c51-b6d6-41c3-82ce-b7680faf0020",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 142.5,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:40:15.375Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 142.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110415378,
+   "expect": {
+    "typed": {
+     "value": 142.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 142.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "plate-sheet-via-more-kg",
+   "unitAtStart": "kg",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 20,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:17.608Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110417619
+  },
+  {
+   "run": "plate-sweep-kg",
+   "unitAtStart": "kg",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "9a530237-6876-49d3-bb01-8693acc9eb3a",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:40:21.824Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110421838
+  },
+  {
+   "run": "plate-sweep-kg",
+   "unitAtStart": "kg",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 0,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:42.374Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110442380
+  },
+  {
+   "run": "plate-sweep-kg",
+   "unitAtStart": "kg",
+   "step": "end",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Barbell_Squat",
+     "bar_kg": 35,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": null,
+     "load_style": null,
+     "updated_at": "2026-10-04T10:40:47.437Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110447444
+  },
+  {
+   "run": "leg-press-sled-kg",
+   "unitAtStart": "kg",
+   "step": "leg press prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "9b8066b1-13f9-49e5-ad1b-6b14df56c407",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:40:54.918Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110454936
+  },
+  {
+   "run": "leg-press-sled-kg",
+   "unitAtStart": "kg",
+   "step": "leg press prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "f82dc18b-bf44-49b9-aa37-65ffd13660c8",
+     "session_id": "9b8066b1-13f9-49e5-ad1b-6b14df56c407",
+     "exercise_id": "Leg_Press",
+     "prescription_id": "live-rx-8",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 135,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:40:56.471Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 135,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110456476,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 135,
+    "perHand": false
+   }
+  },
+  {
+   "run": "leg-press-sled-kg",
+   "unitAtStart": "kg",
+   "step": "leg press typed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "1ba2859c-29ce-42e6-84f1-3272fb33958f",
+     "session_id": "9b8066b1-13f9-49e5-ad1b-6b14df56c407",
+     "exercise_id": "Leg_Press",
+     "prescription_id": "live-rx-8",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 185,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:40:58.052Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 185,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110458056,
+   "expect": {
+    "typed": {
+     "value": 185,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 185,
+    "perHand": false
+   }
+  },
+  {
+   "run": "stack-kg",
+   "unitAtStart": "kg",
+   "step": "lat pulldown logged after kg->lb switch, number untouched",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "0f9c7df8-a4c2-4f9f-89fc-caa4f39e83f5",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:41:02.102Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110462119
+  },
+  {
+   "run": "stack-kg",
+   "unitAtStart": "kg",
+   "step": "lat pulldown logged after kg->lb switch, number untouched",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "6428fff0-6b4e-4937-98b9-ef076ff28405",
+     "session_id": "0f9c7df8-a4c2-4f9f-89fc-caa4f39e83f5",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 72.57,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:41:05.004Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 160,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110465010,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 160,
+    "perHand": false
+   }
+  },
+  {
+   "run": "stack-kg",
+   "unitAtStart": "kg",
+   "step": "lat pulldown prescription unchanged after round trip",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "066c0f4d-a607-4203-960e-5cfd397e095c",
+     "session_id": "0f9c7df8-a4c2-4f9f-89fc-caa4f39e83f5",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 72.5,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:41:07.136Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 72.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110467142,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 72.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "stack-kg",
+   "unitAtStart": "kg",
+   "step": "lat pulldown +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "b2bb5d9c-bfe4-4fb1-ba41-2bc35b1808f4",
+     "session_id": "0f9c7df8-a4c2-4f9f-89fc-caa4f39e83f5",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 75,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:41:08.171Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 75,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110468178,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 75,
+    "perHand": false
+   }
+  },
+  {
+   "run": "stack-kg",
+   "unitAtStart": "kg",
+   "step": "lat pulldown typed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "625f2c70-8d8d-4d78-9374-3ed5c4d45179",
+     "session_id": "0f9c7df8-a4c2-4f9f-89fc-caa4f39e83f5",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 60,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:41:09.703Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110469710,
+   "expect": {
+    "typed": {
+     "value": 60,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "dumbbell-per-side-kg",
+   "unitAtStart": "kg",
+   "step": "db press prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "f787b7fc-07ab-4124-8ffe-7590b19ceea4",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:41:13.753Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110473768
+  },
+  {
+   "run": "dumbbell-per-side-kg",
+   "unitAtStart": "kg",
+   "step": "db press prescription unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "65b76cf1-7fd5-4b1c-9093-59272b154841",
+     "session_id": "f787b7fc-07ab-4124-8ffe-7590b19ceea4",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "prescription_id": "live-rx-4",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 45,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:41:15.303Z",
+     "rest_seconds_actual": null,
+     "load_entry": "per_side",
+     "entered_load": 22.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110475307,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 22.5,
+    "perHand": true
+   }
+  },
+  {
+   "run": "dumbbell-per-side-kg",
+   "unitAtStart": "kg",
+   "step": "db press +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "9965fe73-c0d8-4e1b-9ab9-83b9c21cad13",
+     "session_id": "f787b7fc-07ab-4124-8ffe-7590b19ceea4",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "prescription_id": "live-rx-4",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 50,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:41:16.336Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "per_side",
+     "entered_load": 25,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110476342,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 25,
+    "perHand": true
+   }
+  },
+  {
+   "run": "dumbbell-per-side-kg",
+   "unitAtStart": "kg",
+   "step": "db press typed per hand",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "11e020fd-fb0d-4647-9c5d-caf336c4c074",
+     "session_id": "f787b7fc-07ab-4124-8ffe-7590b19ceea4",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "prescription_id": "live-rx-4",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 45,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:41:17.936Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "per_side",
+     "entered_load": 22.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110477941,
+   "expect": {
+    "typed": {
+     "value": 22.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 22.5,
+    "perHand": true
+   }
+  },
+  {
+   "run": "dumbbell-per-side-kg",
+   "unitAtStart": "kg",
+   "step": "db press typed as one total weight",
+   "op": {
+    "kind": "insert",
+    "table": "exercise_prefs",
+    "payload": {
+     "user_id": "00000000-0000-4000-8000-000000000001",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "bar_kg": null,
+     "rest_seconds": null,
+     "load_step_kg": null,
+     "load_unit": null,
+     "load_entry": "total",
+     "load_style": null,
+     "updated_at": "2026-10-04T10:41:19.120Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110479130
+  },
+  {
+   "run": "dumbbell-per-side-kg",
+   "unitAtStart": "kg",
+   "step": "db press typed as one total weight",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "2656366d-76cb-48c0-808b-75685655c2ec",
+     "session_id": "f787b7fc-07ab-4124-8ffe-7590b19ceea4",
+     "exercise_id": "Seated_Dumbbell_Press",
+     "prescription_id": "live-rx-4",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 45,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:41:20.769Z",
+     "rest_seconds_actual": 3,
+     "load_entry": "total",
+     "entered_load": 45,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110480773,
+   "expect": {
+    "typed": {
+     "value": 45,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 45,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bodyweight-plus-load-kg",
+   "unitAtStart": "kg",
+   "step": "pullups bodyweight",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "f1366d3b-44d1-4ca3-ae04-b4a7a405cb03",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:41:24.854Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110484867
+  },
+  {
+   "run": "bodyweight-plus-load-kg",
+   "unitAtStart": "kg",
+   "step": "pullups bodyweight",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "90f4e2bc-d40f-4f29-8bce-eedd1942b69c",
+     "session_id": "f1366d3b-44d1-4ca3-ae04-b4a7a405cb03",
+     "exercise_id": "Pullups",
+     "prescription_id": "live-rx-9",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 0,
+     "reps": 6,
+     "performed_at": "2026-10-04T10:41:26.405Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": null,
+     "entered_unit": null,
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110486413,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": null,
+    "perHand": false
+   }
+  },
+  {
+   "run": "bodyweight-plus-load-kg",
+   "unitAtStart": "kg",
+   "step": "pullups weighted (stepped)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "f1037441-0457-4ac8-8586-9236edf8bab0",
+     "session_id": "f1366d3b-44d1-4ca3-ae04-b4a7a405cb03",
+     "exercise_id": "Pullups",
+     "prescription_id": "live-rx-9",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 5,
+     "reps": 6,
+     "performed_at": "2026-10-04T10:41:28.152Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110488156,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": null,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 1 A1 typed",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "30a8e2f3-cdd2-4e61-98df-efa092962c6b",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:41:32.236Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110492251
+  },
+  {
+   "run": "superset-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 1 A1 typed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "994d325c-129a-4f38-8f74-31e350fd8eb0",
+     "session_id": "30a8e2f3-cdd2-4e61-98df-efa092962c6b",
+     "exercise_id": "Face_Pull",
+     "prescription_id": "live-rx-6",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 27.5,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:41:36.422Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 27.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110496426,
+   "expect": {
+    "typed": {
+     "value": 27.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 27.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 1 A2 as prescribed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "0ced2c1a-6ec0-4214-a2e7-089d9e0e4d3d",
+     "session_id": "30a8e2f3-cdd2-4e61-98df-efa092962c6b",
+     "exercise_id": "Triceps_Pushdown",
+     "prescription_id": "live-rx-7",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 27.5,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:41:37.150Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 27.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110497154,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 27.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 2 A1 (switched to lb)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "a7fed5d2-f24c-40be-a6ad-42b00619223a",
+     "session_id": "30a8e2f3-cdd2-4e61-98df-efa092962c6b",
+     "exercise_id": "Face_Pull",
+     "prescription_id": "live-rx-6",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 24.95,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:41:39.284Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 55,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110499288,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 55,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 2 A2 (switched to lb)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "a28175ab-9adf-4e36-b40d-645f853396ae",
+     "session_id": "30a8e2f3-cdd2-4e61-98df-efa092962c6b",
+     "exercise_id": "Triceps_Pushdown",
+     "prescription_id": "live-rx-7",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 27.22,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:41:40.033Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110500037,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 3 A1",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "98d7138f-d457-4316-ab78-95c1faa0b327",
+     "session_id": "30a8e2f3-cdd2-4e61-98df-efa092962c6b",
+     "exercise_id": "Face_Pull",
+     "prescription_id": "live-rx-6",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 25,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:41:42.152Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 25,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110502156,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 25,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 3 A2",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "cb0bafce-e870-474c-93f0-800b19e3fc21",
+     "session_id": "30a8e2f3-cdd2-4e61-98df-efa092962c6b",
+     "exercise_id": "Triceps_Pushdown",
+     "prescription_id": "live-rx-7",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 27.5,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:41:42.883Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 27.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110502887,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 27.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-from-warmup-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 1 A1 after jumping from a warmup exercise",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "467cf815-a040-47bf-bd78-ff5dd2f696fe",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:41:46.952Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110506966
+  },
+  {
+   "run": "superset-from-warmup-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 1 A1 after jumping from a warmup exercise",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "640a5630-b8e7-4505-bf22-280b58d64953",
+     "session_id": "467cf815-a040-47bf-bd78-ff5dd2f696fe",
+     "exercise_id": "Face_Pull",
+     "prescription_id": "live-rx-6",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 25,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:41:50.286Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 25,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110510290,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 25,
+    "perHand": false
+   }
+  },
+  {
+   "run": "superset-from-warmup-kg",
+   "unitAtStart": "kg",
+   "step": "superset round 1 A2",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "7c922cb0-cf62-4568-9170-5d96c3498bc7",
+     "session_id": "467cf815-a040-47bf-bd78-ff5dd2f696fe",
+     "exercise_id": "Triceps_Pushdown",
+     "prescription_id": "live-rx-7",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 27.5,
+     "reps": 12,
+     "performed_at": "2026-10-04T10:41:51.017Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 27.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110511020,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 27.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "deadlift %TM unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "fdede62d-9561-43b1-8a79-c31f8158f1e1",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:41:55.071Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110515084
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "deadlift %TM unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "c09682f1-cc14-43c7-a089-fbf2c066f3fa",
+     "session_id": "fdede62d-9561-43b1-8a79-c31f8158f1e1",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 145,
+     "reps": 3,
+     "performed_at": "2026-10-04T10:41:56.619Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 145,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110516623,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 145,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "correction typed 315 lb",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "8e3f89c0-ed95-407f-a214-93ed36293663",
+     "session_id": "fdede62d-9561-43b1-8a79-c31f8158f1e1",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 142.88,
+     "reps": 3,
+     "performed_at": "2026-10-04T10:41:56.619Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 315,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110520243,
+   "expect": {
+    "typed": {
+     "value": 315,
+     "unit": "lb"
+    },
+    "displayUnit": "lb",
+    "shownValue": 315,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "correction typed 315 lb",
+   "op": {
+    "kind": "insert",
+    "table": "set_voids",
+    "payload": {
+     "set_id": "c09682f1-cc14-43c7-a089-fbf2c066f3fa"
+    }
+   },
+   "owner": null,
+   "t": 1791110520248
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "correction after fine step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "5a455c15-9087-440b-ab62-f4c311162579",
+     "session_id": "fdede62d-9561-43b1-8a79-c31f8158f1e1",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 145.15,
+     "reps": 3,
+     "performed_at": "2026-10-04T10:41:56.619Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 320,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110521909,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 320,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "correction after fine step",
+   "op": {
+    "kind": "insert",
+    "table": "set_voids",
+    "payload": {
+     "set_id": "8e3f89c0-ed95-407f-a214-93ed36293663"
+    }
+   },
+   "owner": null,
+   "t": 1791110521915
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "correction reps only",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "92865916-bf4f-4075-8475-3a336167aa19",
+     "session_id": "fdede62d-9561-43b1-8a79-c31f8158f1e1",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 145.15,
+     "reps": 4,
+     "performed_at": "2026-10-04T10:41:56.619Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 320,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110524931,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 145.2,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "correction reps only",
+   "op": {
+    "kind": "insert",
+    "table": "set_voids",
+    "payload": {
+     "set_id": "5a455c15-9087-440b-ab62-f4c311162579"
+    }
+   },
+   "owner": null,
+   "t": 1791110524932
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "correction after a step (the unit switch is not reachable while a correction sheet is open)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "63a0d55f-741b-4f71-80a9-8c8294a41529",
+     "session_id": "fdede62d-9561-43b1-8a79-c31f8158f1e1",
+     "exercise_id": "Barbell_Deadlift",
+     "prescription_id": "live-rx-10",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 147.5,
+     "reps": 4,
+     "performed_at": "2026-10-04T10:41:56.619Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 147.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110526628,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 147.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "corrections-kg",
+   "unitAtStart": "kg",
+   "step": "correction after a step (the unit switch is not reachable while a correction sheet is open)",
+   "op": {
+    "kind": "insert",
+    "table": "set_voids",
+    "payload": {
+     "set_id": "92865916-bf4f-4075-8475-3a336167aa19"
+    }
+   },
+   "owner": null,
+   "t": 1791110526632
+  },
+  {
+   "run": "mid-rest-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "hammer curls unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "8598f1d6-09e0-4262-ad3c-aa612346ac2f",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:42:12.069Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110532084
+  },
+  {
+   "run": "mid-rest-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "hammer curls unchanged",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "889c670e-0746-4cb0-ae94-fb5f3739e546",
+     "session_id": "8598f1d6-09e0-4262-ad3c-aa612346ac2f",
+     "exercise_id": "Hammer_Curls",
+     "prescription_id": "live-rx-11",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 17.5,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:42:13.619Z",
+     "rest_seconds_actual": null,
+     "load_entry": "per_side",
+     "entered_load": 8.75,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110533623,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 8.75,
+    "perHand": true
+   }
+  },
+  {
+   "run": "mid-rest-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "hammer curls next set after mid-rest switch",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "fdf1fd5f-64cb-40fa-902f-704406fadd17",
+     "session_id": "8598f1d6-09e0-4262-ad3c-aa612346ac2f",
+     "exercise_id": "Hammer_Curls",
+     "prescription_id": "live-rx-11",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 18.14,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:42:15.733Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "per_side",
+     "entered_load": 20,
+     "entered_unit": "lb",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110535739,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 20,
+    "perHand": true
+   }
+  },
+  {
+   "run": "mid-rest-unit-switch-kg",
+   "unitAtStart": "kg",
+   "step": "hammer curls extra set",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "804fbe9a-7a45-4410-87f3-fbd1bd33f332",
+     "session_id": "8598f1d6-09e0-4262-ad3c-aa612346ac2f",
+     "exercise_id": "Hammer_Curls",
+     "prescription_id": "live-rx-11",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 35,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:42:21.135Z",
+     "rest_seconds_actual": 5,
+     "load_entry": "per_side",
+     "entered_load": 17.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110541140,
+   "expect": {
+    "typed": {
+     "value": 17.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 17.5,
+    "perHand": true
+   }
+  },
+  {
+   "run": "boundary-typed-kg",
+   "unitAtStart": "kg",
+   "step": "typed boundary 1.005 kg total",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "f57775ab-c06a-49b3-be47-2b1e353590fb",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:42:25.268Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110545283
+  },
+  {
+   "run": "boundary-typed-kg",
+   "unitAtStart": "kg",
+   "step": "typed boundary 1.005 kg total",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "10e2b836-18d0-4c50-849d-392dde1a13df",
+     "session_id": "f57775ab-c06a-49b3-be47-2b1e353590fb",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 1.01,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:42:27.718Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 1.005,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110547723,
+   "expect": {
+    "typed": {
+     "value": 1.005,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 1.005,
+    "perHand": false
+   }
+  },
+  {
+   "run": "boundary-typed-kg",
+   "unitAtStart": "kg",
+   "step": "typed boundary 0.145 kg total",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "1ae01d79-2f5c-40e6-828f-c3fd79332e0b",
+     "session_id": "f57775ab-c06a-49b3-be47-2b1e353590fb",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 0.15,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:42:29.334Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 0.145,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110549339,
+   "expect": {
+    "typed": {
+     "value": 0.145,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 0.145,
+    "perHand": false
+   }
+  },
+  {
+   "run": "boundary-typed-kg",
+   "unitAtStart": "kg",
+   "step": "typed boundary 12.345 kg total",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "6985fb0c-c99c-4c1d-b501-d7090fd89c5c",
+     "session_id": "f57775ab-c06a-49b3-be47-2b1e353590fb",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 12.35,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:42:31.001Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 12.345,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110551010,
+   "expect": {
+    "typed": {
+     "value": 12.345,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 12.345,
+    "perHand": false
+   }
+  },
+  {
+   "run": "boundary-typed-kg",
+   "unitAtStart": "kg",
+   "step": "typed boundary 0.01 kg total",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "7b2b8257-a86f-4082-9f39-f39d216f9a71",
+     "session_id": "f57775ab-c06a-49b3-be47-2b1e353590fb",
+     "exercise_id": "Lat_Pulldown",
+     "prescription_id": "live-rx-12",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 0.01,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:42:37.484Z",
+     "rest_seconds_actual": 6,
+     "load_entry": "total",
+     "entered_load": 0.01,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110557490,
+   "expect": {
+    "typed": {
+     "value": 0.01,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 0.01,
+    "perHand": false
+   }
+  },
+  {
+   "run": "boundary-typed-kg",
+   "unitAtStart": "kg",
+   "step": "typed boundary 1.005 kg per hand",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "f0d0dd58-1347-40a9-8ae5-bb28e206163b",
+     "session_id": "f57775ab-c06a-49b3-be47-2b1e353590fb",
+     "exercise_id": "Dumbbell_Bicep_Curl",
+     "prescription_id": "live-rx-5",
+     "set_index": 0,
+     "set_type": "working",
+     "load_kg": 2.01,
+     "reps": 10,
+     "performed_at": "2026-10-04T10:42:42.651Z",
+     "rest_seconds_actual": 5,
+     "load_entry": "per_side",
+     "entered_load": 1.005,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110562659,
+   "expect": {
+    "typed": {
+     "value": 1.005,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 1.005,
+    "perHand": true
+   }
+  },
+  {
+   "run": "offline-sync-kg",
+   "unitAtStart": "kg",
+   "step": "offline squat set A",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "6f796e74-9c17-4df5-9247-00726c30c6a2",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:42:48.299Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110568313
+  },
+  {
+   "run": "offline-sync-kg",
+   "unitAtStart": "kg",
+   "step": "offline squat set A",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "59325e00-d9fd-4d27-9dfd-b911703aa054",
+     "session_id": "6f796e74-9c17-4df5-9247-00726c30c6a2",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 82.5,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:42:51.000Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 82.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110571005,
+   "expect": {
+    "typed": {
+     "value": 82.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 82.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "offline-sync-kg",
+   "unitAtStart": "kg",
+   "step": "offline squat set B (unit switched)",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "e4ac0db2-d9db-4505-99e0-d731a86a8dd7",
+     "session_id": "6f796e74-9c17-4df5-9247-00726c30c6a2",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 102.5,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:42:53.399Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 102.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110573404,
+   "expect": {
+    "typed": null,
+    "displayUnit": "lb",
+    "shownValue": 226,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-kg",
+   "unitAtStart": "kg",
+   "step": "squat planned set 1",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "e905d58f-d5a2-4d9f-81af-3682e7dc9249",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:42:59.983Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110579997
+  },
+  {
+   "run": "extra-sets-and-finish-kg",
+   "unitAtStart": "kg",
+   "step": "squat planned set 1",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "eebd1727-7990-495f-9884-9eba5397e1fb",
+     "session_id": "e905d58f-d5a2-4d9f-81af-3682e7dc9249",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 60,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:43:01.534Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110581538,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-kg",
+   "unitAtStart": "kg",
+   "step": "squat planned set 2",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "9d4f0354-c84a-4ca0-b70f-f10561993bcc",
+     "session_id": "e905d58f-d5a2-4d9f-81af-3682e7dc9249",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 100,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:43:02.264Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 100,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110582270,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 100,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-kg",
+   "unitAtStart": "kg",
+   "step": "squat planned set 3",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "049f686d-20d0-4750-9246-5d28b1f196e5",
+     "session_id": "e905d58f-d5a2-4d9f-81af-3682e7dc9249",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 100,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:43:02.998Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 100,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110583003,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 100,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-kg",
+   "unitAtStart": "kg",
+   "step": "squat extra set 1",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "7c0e1db8-21fb-483b-948e-d017bc9d7de8",
+     "session_id": "e905d58f-d5a2-4d9f-81af-3682e7dc9249",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 3,
+     "set_type": "working",
+     "load_kg": 100,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:43:06.099Z",
+     "rest_seconds_actual": 3,
+     "load_entry": "total",
+     "entered_load": 100,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110586103,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 100,
+    "perHand": false
+   }
+  },
+  {
+   "run": "extra-sets-and-finish-kg",
+   "unitAtStart": "kg",
+   "step": "squat extra set 2 after +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "18ee8319-6330-4c14-a9a5-e1b25ab8cf3c",
+     "session_id": "e905d58f-d5a2-4d9f-81af-3682e7dc9249",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 4,
+     "set_type": "working",
+     "load_kg": 102.5,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:43:09.500Z",
+     "rest_seconds_actual": 3,
+     "load_entry": "total",
+     "entered_load": 102.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110589507,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 102.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "finish-record-kg",
+   "unitAtStart": "kg",
+   "step": "record: squat warmup",
+   "op": {
+    "kind": "insert",
+    "table": "sessions",
+    "payload": {
+     "id": "0fc27f4b-686b-4524-a2ef-027f85dffd81",
+     "planned_workout_id": "pw-todayDate",
+     "started_at": "2026-10-04T10:43:14.950Z"
+    }
+   },
+   "owner": null,
+   "t": 1791110594966
+  },
+  {
+   "run": "finish-record-kg",
+   "unitAtStart": "kg",
+   "step": "record: squat warmup",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "d9b2ac1f-bfac-409e-a7e1-219313d9ec32",
+     "session_id": "0fc27f4b-686b-4524-a2ef-027f85dffd81",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-0",
+     "set_index": 0,
+     "set_type": "warmup",
+     "load_kg": 60,
+     "reps": 8,
+     "performed_at": "2026-10-04T10:43:16.498Z",
+     "rest_seconds_actual": null,
+     "load_entry": "total",
+     "entered_load": 60,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110596502,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 60,
+    "perHand": false
+   }
+  },
+  {
+   "run": "finish-record-kg",
+   "unitAtStart": "kg",
+   "step": "record: squat working typed",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "2a05e259-72b8-4a3a-8ea2-cca34b58114e",
+     "session_id": "0fc27f4b-686b-4524-a2ef-027f85dffd81",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 1,
+     "set_type": "working",
+     "load_kg": 102.5,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:43:18.131Z",
+     "rest_seconds_actual": 2,
+     "load_entry": "total",
+     "entered_load": 102.5,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110598137,
+   "expect": {
+    "typed": {
+     "value": 102.5,
+     "unit": "kg"
+    },
+    "displayUnit": "kg",
+    "shownValue": 102.5,
+    "perHand": false
+   }
+  },
+  {
+   "run": "finish-record-kg",
+   "unitAtStart": "kg",
+   "step": "record: squat working +step",
+   "op": {
+    "kind": "insert",
+    "table": "sets",
+    "payload": {
+     "id": "cae79cbf-c79d-4cc0-a32c-48a0f1379091",
+     "session_id": "0fc27f4b-686b-4524-a2ef-027f85dffd81",
+     "exercise_id": "Barbell_Squat",
+     "prescription_id": "live-rx-1",
+     "set_index": 2,
+     "set_type": "working",
+     "load_kg": 105,
+     "reps": 5,
+     "performed_at": "2026-10-04T10:43:19.165Z",
+     "rest_seconds_actual": 1,
+     "load_entry": "total",
+     "entered_load": 105,
+     "entered_unit": "kg",
+     "rpe": null,
+     "duration_seconds": null
+    }
+   },
+   "owner": null,
+   "t": 1791110599173,
+   "expect": {
+    "typed": null,
+    "displayUnit": "kg",
+    "shownValue": 105,
+    "perHand": false
+   }
+  },
+  {
+   "run": "finish-record-kg",
+   "unitAtStart": "kg",
+   "step": "finish",
+   "op": {
+    "kind": "update",
+    "table": "sessions",
+    "id": "0fc27f4b-686b-4524-a2ef-027f85dffd81",
+    "patch": {
+     "ended_at": "2026-10-04T10:43:21.295Z",
+     "session_rpe": null,
+     "bodyweight_kg": null,
+     "notes": null
+    }
+   },
+   "owner": null,
+   "t": 1791110601296
+  }
+ ]
+}

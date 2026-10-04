@@ -923,3 +923,13 @@ Fresh committed-dependency verification exposed an incomplete owner-listener moc
 Exact Node22.23.3 and committed Vitest4.1.11 in fresh isolated install: full PWA 159files/2263tests pass. Focused sessionSets+Outbox43/43 and route13/13 pass. Queue review awaits its derived seven-set snapshot; navigation waits for rendered route. Production build passed on the same product source (90ece18).
 
 Pending: Remote CI and installed-phone/service acceptance remain pending. Local fixture reliability does not establish those gates.
+
+## Final pinned verification
+
+Product source `90ece18` was archived into a disposable checkout with a fresh committed lockfile install (Node 22.23.3, Vitest 4.1.11). After fixing only incomplete/async test harnesses, all 159 files and 2,263 PWA tests passed. Production build passed. Complete edge suites passed MCP 273, Coach 55, Push 28 and Endurance 9 with all entrypoint typechecks. Infrastructure 46 tests and all repository validators passed. CI now runs Coach and Push routes with environment access but no network permission.
+
+The required lb/kg browser load-sync harness exited 0 and 182/182 captured operations replayed into 82 migrations, with 114 sets, no rejects, invariant violations or readback differences. All 23 mismatches were informational (13 source-to-loadable-grid drifts and10 intentionally refused invalid inputs). All 14 console entries were expected invalid-load refusals or deliberate offline receipt reads. Independent inspection preserved typed provenance rather than patching from a post-log screenshot without matching payload evidence.
+
+Durable artifacts: [final receipt](artifacts/2026-10-04-remediation-final-verification.json), [browser report](artifacts/2026-10-04-remediation-live-report.json), [captured payloads](artifacts/2026-10-04-remediation-live-payloads.json), [SQL replay](artifacts/2026-10-04-remediation-live-replay.json), [edge command results](artifacts/2026-10-04-remediation-edge-verification.md), [infrastructure results](artifacts/2026-10-04-remediation-infra-verification.md).
+
+Final register: 212 consequences completed in code or superseded, 17 reproduction/service-proof gates, 20 decisions and 19 deferred activation gates; 0 ordinary implementation tasks open. The counts split 506 intake records and do not describe 268 independently reproduced incidents. Hosted feedback remains unresolved until acceptance is proven. Fresh remote fetch still identifies origin/main `260fc91`. No push/deploy/live repair was performed.

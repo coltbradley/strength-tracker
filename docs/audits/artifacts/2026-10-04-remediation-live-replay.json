@@ -1,0 +1,15 @@
+{
+ "summary": {
+  "input": "/private/tmp/strength-feedback-live-v5/live-payloads-final-90ece18.json",
+  "opsReplayed": 182,
+  "accepted": 182,
+  "rejected": 0,
+  "sets": 114,
+  "invariantViolations": 0,
+  "readbackDiffs": 0,
+  "fixtureErrors": []
+ },
+ "rejected": [],
+ "violations": [],
+ "readback": []
+}
