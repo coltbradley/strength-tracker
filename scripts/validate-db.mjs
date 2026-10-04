@@ -4613,5 +4613,113 @@ await check("BE-005: all six composite SET NULL references preserve the required
   assertEq(await attemptCode(() => db.query(`delete from planned_workouts where id = '${usedDay}'`)), "55000", "used-day history guard is unchanged");
 });
 
+await check("BE-006: all eight remaining parent references are owner-scoped", async () => {
+  const expected = [
+    ["plan_phases", "plan_phases_plan_user_fkey"],
+    ["programs", "programs_phase_user_fkey"],
+    ["activities", "activities_duplicate_user_fkey"],
+    ["pain_checks", "pain_checks_episode_user_fkey"],
+    ["pain_checks", "pain_checks_activity_user_fkey"],
+    ["checkins", "checkins_episode_user_fkey"],
+    ["checkins", "checkins_activity_user_fkey"],
+    ["coach_observations", "coach_observations_superseded_user_fkey"],
+  ];
+  const catalog = await db.query(`select conrelid::regclass::text as child, conname,
+    pg_get_constraintdef(oid) as definition from pg_constraint where contype = 'f'`);
+  for (const [child, name] of expected) {
+    const row = catalog.rows.find((item) => item.child === child && item.conname === name);
+    assert(row, `missing ${child}.${name}`);
+    assert(row.definition.includes(", user_id)"), `${child}.${name} must include owner in child and parent key: ${row.definition}`);
+  }
+  const uniqueKeys = await db.query(`select conrelid::regclass::text as parent, conname
+    from pg_constraint where contype = 'u' and conname in
+      ('training_plans_id_user', 'plan_phases_id_user', 'activities_id_user', 'coach_observations_id_user')`);
+  assertEq(uniqueKeys.rows.length, 4, "unique referenced parent keys");
+
+  const planA = await freshId(), planB = await freshId();
+  const phaseA = await freshId(), phaseB = await freshId();
+  const programA = await freshId(), programB = await freshId();
+  await db.exec(`insert into training_plans (id,user_id,objective,starts_on,ends_on) values
+    ('${planA}','${FB_A}','A plan','2026-10-01','2026-10-31'), ('${planB}','${FB_B}','B plan','2026-10-01','2026-10-31');
+    insert into plan_phases (id,user_id,plan_id,position,name,starts_on,ends_on) values
+    ('${phaseA}','${FB_A}','${planA}',0,'A phase','2026-10-01','2026-10-31'),
+    ('${phaseB}','${FB_B}','${planB}',0,'B phase','2026-10-01','2026-10-31');
+    insert into programs (id,user_id,name,phase_id) values ('${programA}','${FB_A}','A program','${phaseA}'), ('${programB}','${FB_B}','B program','${phaseB}')`);
+
+  const crossPhaseInsert = await attemptCode(() => asUser(FB_A, `insert into plan_phases (user_id,plan_id,position,name,starts_on,ends_on)
+    values ('${FB_A}','${planB}',1,'cross plan','2026-11-01','2026-11-30')`));
+  assertEq(crossPhaseInsert, "23503", "authenticated A cannot insert a phase under B's plan");
+  const crossPhaseUpdate = await attemptCode(() => asUser(FB_A, `update plan_phases set plan_id='${planB}', position=9 where id='${phaseA}'`));
+  assertEq(crossPhaseUpdate, "23503", "authenticated A cannot move a phase under B's plan");
+  assertEq((await asUser(FB_A, `insert into plan_phases (user_id,plan_id,position,name,starts_on,ends_on)
+    values ('${FB_A}','${planA}',1,'same owner','2026-11-01','2026-11-30') returning id`)).rows.length, 1, "same-owner phase link remains valid");
+
+  const activityA = await freshId(), activityB = await freshId();
+  await asUser(FB_B, `insert into activities (id,user_id,source,external_id,sport,started_at,elapsed_s)
+    values ('${activityB}','${FB_B}','manual','be006-b','Walk',now(),0)`);
+  const crossProgramUpdate = await attemptCode(() => asUser(FB_A, `update programs set phase_id='${phaseB}' where id='${programA}'`));
+  assertEq(crossProgramUpdate, "23503", "authenticated A cannot attach a program to B's phase");
+  assertEq((await asUser(FB_A, `update programs set phase_id='${phaseA}' where id='${programA}' returning id`)).rows.length, 1, "same-owner program link remains valid");
+
+  const crossActivity = await attemptCode(() => asUser(FB_A, `insert into activities
+    (id,user_id,source,external_id,sport,started_at,elapsed_s,duplicate_of)
+    values ('${activityA}','${FB_A}','manual','be006-cross','Walk',now(),0,'${activityB}')`));
+  assertEq(crossActivity, "23503", "authenticated A cannot mark B's activity as duplicate");
+  const activityOwn = await freshId();
+  await asUser(FB_A, `insert into activities (id,user_id,source,external_id,sport,started_at,elapsed_s)
+    values ('${activityOwn}','${FB_A}','manual','be006-own-target','Ride',now(),0)`);
+  await asUser(FB_A, `insert into activities (id,user_id,source,external_id,sport,started_at,elapsed_s,duplicate_of)
+    values ('${activityA}','${FB_A}','manual','be006-own-link','Walk',now() + interval '1 hour',0,'${activityOwn}')`);
+
+  const episodeB = await freshId(), episodeA = await freshId();
+  await asUser(FB_B, `insert into symptom_episodes (id,user_id,body_region,opened_on) values ('${episodeB}','${FB_B}','Knee',current_date)`);
+  await asUser(FB_A, `insert into symptom_episodes (id,user_id,body_region,opened_on) values ('${episodeA}','${FB_A}','Shoulder',current_date)`);
+  const activityOwner = await freshId();
+  await asUser(FB_A, `insert into activities (id,user_id,source,external_id,sport,started_at,elapsed_s)
+    values ('${activityOwner}','${FB_A}','manual','be006-own-activity','Walk',now(),0)`);
+  const crossCheckinEpisodeId = await freshId();
+  const ownCheckinEpisodeId = await freshId();
+  const crossCheckinActivityId = await freshId();
+  const ownCheckinActivityId = await freshId();
+  assertEq(await attemptCode(() => asUser(FB_A, `insert into checkins (id,user_id,kind,tags,training_impact,episode_id)
+    values ('${crossCheckinEpisodeId}','${FB_A}','spontaneous','{pain}','modified','${episodeB}')`)), "23503", "check-in cannot link another owner's episode");
+  assertEq((await asUser(FB_A, `insert into checkins (id,user_id,kind,tags,training_impact,episode_id)
+    values ('${ownCheckinEpisodeId}','${FB_A}','spontaneous','{pain}','modified','${episodeA}') returning id`)).rows.length, 1, "same-owner check-in episode link works");
+  assertEq(await attemptCode(() => asUser(FB_A, `insert into checkins (id,user_id,kind,activity_id)
+    values ('${crossCheckinActivityId}','${FB_A}','spontaneous','${activityB}')`)), "23503", "check-in cannot link another owner's activity");
+  assertEq((await asUser(FB_A, `insert into checkins (id,user_id,kind,activity_id)
+    values ('${ownCheckinActivityId}','${FB_A}','spontaneous','${activityOwner}') returning id`)).rows.length, 1, "same-owner check-in activity link works");
+
+  const crossPainEpisodeId = await freshId();
+  const ownPainEpisodeId = await freshId();
+  const crossPainActivityId = await freshId();
+  const ownPainActivityId = await freshId();
+  assertEq(await attemptCode(() => asUser(FB_A, `insert into pain_checks (id,user_id,phase,nrs_0_10,episode_id)
+    values ('${crossPainEpisodeId}','${FB_A}','during',2,'${episodeB}')`)), "23503", "pain check cannot link another owner's episode");
+  assertEq((await asUser(FB_A, `insert into pain_checks (id,user_id,phase,nrs_0_10,episode_id)
+    values ('${ownPainEpisodeId}','${FB_A}','during',2,'${episodeA}') returning id`)).rows.length, 1, "same-owner pain-check episode link works");
+  assertEq(await attemptCode(() => asUser(FB_A, `insert into pain_checks (id,user_id,phase,nrs_0_10,activity_id)
+    values ('${crossPainActivityId}','${FB_A}','during',2,'${activityB}')`)), "23503", "pain check cannot link another owner's activity");
+  assertEq((await asUser(FB_A, `insert into pain_checks (id,user_id,phase,nrs_0_10,activity_id)
+    values ('${ownPainActivityId}','${FB_A}','during',2,'${activityOwner}') returning id`)).rows.length, 1, "same-owner pain-check activity link works");
+
+  const observationA = await freshId(), observationB = await freshId();
+  await db.exec(`set role service_role;
+    insert into coach_observations (id,user_id,topic,observation) values
+      ('${observationA}','${FB_A}','other','A observation'), ('${observationB}','${FB_B}','other','B observation');
+    reset role`);
+  const crossObsId = await freshId(), ownObsId = await freshId();
+  assertEq(await attemptCode(() => db.exec(`set role service_role;
+    insert into coach_observations (id,user_id,topic,observation,superseded_by)
+    values ('${crossObsId}','${FB_A}','other','cross-owner','${observationB}'); reset role`)), "23503", "service-role observation cannot point to another owner's observation");
+  await db.exec(`set role service_role;
+    insert into coach_observations (id,user_id,topic,observation,superseded_by)
+    values ('${ownObsId}','${FB_A}','other','same-owner','${observationA}'); reset role`);
+
+  const triggers = await db.query(`select tgname from pg_trigger where not tgisinternal and tgname in
+    ('plan_phases_no_overlap','activities_measurements_readonly','activities_dedup')`);
+  assertEq(triggers.rows.length, 3, "existing phase/measurement/dedup guards remain present");
+});
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

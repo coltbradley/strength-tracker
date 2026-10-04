@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 147,
+    "completed_code": 148,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 57,
+    "open": 56,
     "deferred": 19
   },
   "status_contract": {
@@ -8927,7 +8927,7 @@
         "supabase/migrations/20261003010000_nullable_parent_owner_preservation.sql"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on c3c2749, commit subject: Preserve owners when nullable parent links are cleared",
+      "verified_revision": "73463c8",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -8944,7 +8944,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-005",
-      "implementation_commit_subject": "Preserve owners when nullable parent links are cleared"
+      "implementation_commit_subject": "Preserve owners when nullable parent links are cleared",
+      "implementation_commit": "73463c8"
     },
     {
       "canonical_id": "BE-006",
@@ -8954,7 +8955,7 @@
         "A-03",
         "A-104"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/migrations/20260905060000_training_plans.sql:89 plan_phases.plan_id remains a single-column FK.",
         "/private/tmp/strength-backend-current-probes.log:6 authenticated user A can create own phase naming user B plan.",
@@ -8962,13 +8963,16 @@
       ],
       "test_evidence": [
         "node /private/tmp/strength-backend-current-probes.mjs: fresh full-chain PGlite probes; results /private/tmp/strength-backend-current-probes.log.",
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "Author RED demonstrated missing owner constraints. Author and independent full-chain replay passed authenticated insert/update rejection and same-owner acceptance, plus service-role observation checks. The separately staged BE006 chain passed all validator checks. Live read-only preflight found zero cross-owner rows on all eight links; no live DDL applied."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Inventory remaining plan_phases/programs.phase_id/activity/checkin/pain/observation/exercise refs and add scoped constraints where ownership must match.",
+      "next_action": "Refresh service preflight before an authorized schema release, apply the additive migration, and verify deployed owner constraints. Service-role writes still require caller scoping.",
       "files": [
         "supabase/migrations/20260905060000_training_plans.sql",
-        "supabase/migrations/20260921020000_parent_fks_and_nan.sql"
+        "supabase/migrations/20260921020000_parent_fks_and_nan.sql",
+        "supabase/migrations/20261003020000_remaining_owner_scoped_refs.sql",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Owner-role inserts/updates cannot attach foreign parents or reserve their unique positions; legitimate same-owner links still work."
@@ -9015,8 +9019,8 @@
         "supabase/migrations/20261003020000_remaining_owner_scoped_refs.sql"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 73463c8, commit subject: Enforce ownership on remaining parent references",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -9024,9 +9028,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Require matching owners on eight remaining phase, program, activity, pain, check-in and observation parent links. Preserve the intended delete actions and ordinary invoker boundaries."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-006"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-006",
+      "implementation_commit_subject": "Enforce ownership on remaining parent references"
     },
     {
       "canonical_id": "BE-007",

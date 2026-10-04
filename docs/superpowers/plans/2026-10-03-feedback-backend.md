@@ -180,7 +180,7 @@ Implementation receipt: RED replay reproduced all-column composite SET NULL. Aut
 
 ### BE-006: Remaining cross-owner parent links
 
-Status: `open`. Sources: `DB-9, A-03, A-104`.
+Status: `completed_code`. Sources: `DB-9, A-03, A-104`.
 
 Files:
 
@@ -197,12 +197,14 @@ Acceptance assertions:
 
 Implementation boundary: Create the additive migration below with owner-matching composite FKs and appropriate unique parent keys for each demonstrated remaining link. Inventory phase/program/activity/pain/check-in/observation refs before changes. Test authenticated A referencing B parent rejects, same-owner succeeds; service-role caller stamping remains required.
 
-- [ ] Add regression `BE-006: Remaining cross-owner parent links` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-006: Remaining cross-owner parent links` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author RED demonstrated missing owner constraints. Author and independent full-chain replay passed authenticated insert/update rejection and same-owner acceptance, plus service-role observation checks. The separately staged BE006 chain passed all validator checks. Live read-only preflight found zero cross-owner rows on all eight links; no live DDL applied. Pending: Refresh service preflight before an authorized schema release, apply the additive migration, and verify deployed owner constraints. Service-role writes still require caller scoping.
 
 <a id="be-007"></a>
 

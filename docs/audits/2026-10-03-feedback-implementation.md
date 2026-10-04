@@ -364,3 +364,11 @@ Recreate six composite nullable-parent foreign keys with SET NULL limited to the
 RED replay reproduced all-column composite SET NULL. Author and independent full-chain PostgreSQL/WASM replay passed, including six catalog definitions, allowed unused-template deletion with retained activity, retained child owners and used-day refusal. Exact staged BE005-only script/migration replay also passed.567selects present. Live schema/version17.6 inspected read-only; no live DDL applied.
 
 Pending: Refresh service preflight and apply this additive migration in an authorized release, then verify deployed deletion/owner behavior. Existing used training days remain locked.
+
+## BE-006
+
+Require matching owners on eight remaining phase, program, activity, pain, check-in and observation parent links. Preserve the intended delete actions and ordinary invoker boundaries.
+
+Author RED demonstrated missing owner constraints. Author and independent full-chain replay passed authenticated insert/update rejection and same-owner acceptance, plus service-role observation checks. The separately staged BE006 chain passed all validator checks. Live read-only preflight found zero cross-owner rows on all eight links; no live DDL applied.
+
+Pending: Refresh service preflight before an authorized schema release, apply the additive migration, and verify deployed owner constraints. Service-role writes still require caller scoping.
