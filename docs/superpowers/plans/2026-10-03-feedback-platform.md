@@ -963,7 +963,7 @@ Implementation boundary: Mark specifically corrected README/OAuth/tool inventory
 
 ### PLATFORM-CONSENT-DISCLOSURE: Consent copy still omits confirmed-program deletion and exercise mutation
 
-Status: `open`. Sources: `A-51`.
+Status: `completed_code`. Sources: `A-51`.
 
 Files:
 
@@ -980,12 +980,14 @@ Acceptance assertions:
 
 Implementation boundary: Align readable consent with actual external-client tool surface and destructive/shared-row scope.
 
-- [ ] Add regression `PLATFORM-CONSENT-DISCLOSURE: Consent copy still omits confirmed-program deletion and exercise mutation` to `pwa/src/screens/OAuthConsent.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/OAuthConsent.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/OAuthConsent.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-CONSENT-DISCLOSURE: Consent copy still omits confirmed-program deletion and exercise mutation` to `pwa/src/screens/OAuthConsent.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/OAuthConsent.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/OAuthConsent.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 new disclosure regression failed before copy change, GREEN7OAuthConsent tests; integrated53UI tests and full PWA typecheck passed. No authorization approved or denied in a live client. Pending: Real connector consent-flow readback remains pending.
 
 <a id="platform-session-cache-retention"></a>
 

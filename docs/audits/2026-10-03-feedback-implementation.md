@@ -93,3 +93,11 @@ Unavailable decimal controls now use the native disabled state, including after 
 Actual Node22 RED2disabled assertions failed, GREEN12NumberPad/Sheet tests; integrated53reviewed UI tests and full PWA typecheck passed. Browser reps pad exposes decimal as disabled and Cancel returns focus to reps trigger. Screenshot docs/audits/artifacts/2026-10-03-numberpad.jpg.
 
 Pending: Installed iOS VoiceOver/keyboard acceptance remains pending.
+
+## PLATFORM-CONSENT-DISCLOSURE
+
+Connection consent now names confirmed-plan deletion and shared exercise editing before Allow. Current delete_program and manage_exercises guards were inspected; copy preserves their explicit approval and ownership boundaries. Independent Luna review approved.
+
+Actual Node22 new disclosure regression failed before copy change, GREEN7OAuthConsent tests; integrated53UI tests and full PWA typecheck passed. No authorization approved or denied in a live client.
+
+Pending: Real connector consent-flow readback remains pending.

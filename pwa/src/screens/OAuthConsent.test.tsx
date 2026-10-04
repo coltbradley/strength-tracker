@@ -72,6 +72,16 @@ describe("OAuthConsent", () => {
     expect(screen.getByText(/never change a logged set/i)).toBeTruthy();
   });
 
+  it("PLATFORM-CONSENT-DISCLOSURE: explains plan deletion and shared exercise edits before Allow", async () => {
+    h.getAuthorizationDetails.mockResolvedValue({ data: DETAILS, error: null });
+    render(<OAuthConsent email="val@example.com" />);
+    await screen.findByRole("button", { name: "Allow" });
+    expect(screen.getByText(/delete your programs, including confirmed plans/i)).toBeTruthy();
+    expect(screen.getByText(/edit shared exercise definitions/i)).toBeTruthy();
+    expect(screen.getByText(/delete unused custom exercises you own/i)).toBeTruthy();
+    expect(screen.getByText(/never change a logged set/i)).toBeTruthy();
+  });
+
   it("approves and follows the redirect Supabase returns", async () => {
     h.getAuthorizationDetails.mockResolvedValue({ data: DETAILS, error: null });
     h.approveAuthorization.mockResolvedValue({

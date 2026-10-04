@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 116,
-    "open": 88,
+    "completed_code": 117,
+    "open": 87,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -5427,16 +5427,17 @@
       "source_ids": [
         "A-51"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/screens/OAuthConsent.tsx:119 generic write plans/goals/trainingmaxes/notes; does not disclose deletion/shared-exercise edits",
         "supabase/functions/mcp-server/lib/handler.ts:104 registers delete_program for external MCP callers; ephemeral coach restrictions are a different boundary"
       ],
       "test_evidence": [
-        "OAuthConsent.test.tsx not run in follow-up; no external client permission/readback check"
+        "OAuthConsent.test.tsx not run in follow-up; no external client permission/readback check",
+        "Actual Node22 new disclosure regression failed before copy change, GREEN7OAuthConsent tests; integrated53UI tests and full PWA typecheck passed. No authorization approved or denied in a live client."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Align readable consent with actual external-client tool surface and destructive/shared-row scope.",
+      "next_action": "Real connector consent-flow readback remains pending.",
       "files": [
         "pwa/src/screens/OAuthConsent.tsx",
         "supabase/functions/mcp-server/lib/handler.ts",
@@ -5449,8 +5450,8 @@
       "area": "platform",
       "implementation_boundary": "Align readable consent with actual external-client tool surface and destructive/shared-row scope.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 3b6dd10, commit subject: Disclose plan deletion and shared exercise authority",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5458,6 +5459,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Connection consent now names confirmed-plan deletion and shared exercise editing before Allow. Current delete_program and manage_exercises guards were inspected; copy preserves their explicit approval and ownership boundaries. Independent Luna review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-consent-disclosure",
@@ -5470,7 +5476,8 @@
           "captured_date": "2026-09-19",
           "title": "OAuth consent omits material destructive permissions"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Disclose plan deletion and shared exercise authority"
     },
     {
       "canonical_id": "PLATFORM-SESSION-CACHE-RETENTION",
@@ -5748,7 +5755,7 @@
       "area": "platform",
       "implementation_boundary": "Expose unavailable-key semantics and test keyboard/screen-reader behavior.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on eb099e6, commit subject: Disable unavailable numeric pad decimal keys",
+      "verified_revision": "3b6dd10",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5775,7 +5782,8 @@
           "title": "The disabled decimal pad key remains enabled to assistive technology"
         }
       ],
-      "implementation_commit_subject": "Disable unavailable numeric pad decimal keys"
+      "implementation_commit_subject": "Disable unavailable numeric pad decimal keys",
+      "implementation_commit": "3b6dd10"
     },
     {
       "canonical_id": "UI-CHART-NONVISUAL-DATA",
