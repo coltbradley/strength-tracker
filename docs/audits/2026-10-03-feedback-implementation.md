@@ -915,3 +915,11 @@ Full validate-db passes, including same-value retries, newer Finish after automa
 ## Final CI route-suite coverage
 
 Final exact-command verification exposed seven coach route tests requiring fake environment values, while CI still invoked bare deno test. The full coach suite passes 55/55 with --allow-env and no network permission. The notification suite also passes 28/28 with the same permission; CI previously selected lib/ only and skipped route regressions. CI and AGENTS.md now run both complete verified suites with only env permission. Existing deployment/config contracts pass 18/18. The stale September coach-coverage branch was inspected; current source already contained its bare test step, so this updates the existing suite rather than introducing a second copy.
+
+## SS-TEST-ISOLATION
+
+Fresh committed-dependency verification exposed an incomplete owner-listener mock and two assertions reading rendered state before asynchronous queue/route updates. Fixed only test harnesses, retaining all behavior and repair assertions; reviewed independently and by root.
+
+Exact Node22.23.3 and committed Vitest4.1.11 in fresh isolated install: full PWA 159files/2263tests pass. Focused sessionSets+Outbox43/43 and route13/13 pass. Queue review awaits its derived seven-set snapshot; navigation waits for rendered route. Production build passed on the same product source (90ece18).
+
+Pending: Remote CI and installed-phone/service acceptance remain pending. Local fixture reliability does not establish those gates.

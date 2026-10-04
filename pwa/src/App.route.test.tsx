@@ -194,10 +194,10 @@ describe("App route context", () => {
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
     await actBack();
     await waitFor(() => expect(window.location.pathname).toBe("/"));
-    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
     await actForward();
     await waitFor(() => expect(window.location.pathname).toBe("/program"));
-    expect(screen.getByRole("heading", { name: "Program" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Program" })).toBeTruthy();
   });
 
   it("does not steal focus on a same-route rerender while a session field is active", () => {
@@ -232,14 +232,12 @@ describe("App route context", () => {
   });
 });
 
-async function actBack() {
+function actBack() {
   window.history.back();
-  await new Promise((resolve) => setTimeout(resolve, 10));
 }
 
-async function actForward() {
+function actForward() {
   window.history.forward();
-  await new Promise((resolve) => setTimeout(resolve, 10));
 }
 
 describe("BE-122 health notification entry", () => {

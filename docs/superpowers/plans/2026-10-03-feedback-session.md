@@ -438,6 +438,8 @@ Investigation boundary: Reproduce test teardown race under pinned runtime before
 
 Implementation receipt: Pinned Node 22: committed 751b80c snapshot full PWA 152 files/2211 tests pass; current three End files (End.test.tsx, End.finish.test.tsx, End.receipts.test.tsx) 31/31 pass, log /private/tmp/strength-end-isolation-reconcile.log. Fixture owner/lifetime waits landed in ecbd42d. Live feedback read-only refresh 2026-10-04 09:32:29 UTC: 54 rows, all source-indexed, no new UUIDs, none marked resolved in production; artifact docs/audits/artifacts/2026-10-04-feedback-refresh.json. Pending: Reopen this ID if the pinned combined run fails again with current fixture evidence. No phone gate applies to a test-only isolation finding; product acceptance stays on its respective issue.
 
+Implementation receipt: Exact Node22.23.3 and committed Vitest4.1.11 in fresh isolated install: full PWA 159files/2263tests pass. Focused sessionSets+Outbox43/43 and route13/13 pass. Queue review awaits its derived seven-set snapshot; navigation waits for rendered route. Production build passed on the same product source (90ece18). Pending: Remote CI and installed-phone/service acceptance remain pending. Local fixture reliability does not establish those gates.
+
 <a id="ss-node-pin"></a>
 
 ### SS-NODE-PIN: Documented Node22 test runtime is not pinned

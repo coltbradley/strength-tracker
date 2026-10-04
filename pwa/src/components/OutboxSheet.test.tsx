@@ -358,7 +358,11 @@ describe("OutboxSheet", () => {
         } },
       }));
     await show(rows);
-    expect(screen.getByText("REVIEW ALL 7 SETS")).toBeTruthy();
+    // `show` waits for the dialog, which is rendered before the asynchronous
+    // outbox.inspect() snapshot has populated its rows. Wait for the derived
+    // review summary instead of racing that read (the later assertions need
+    // the same snapshot).
+    expect(await screen.findByText("REVIEW ALL 7 SETS")).toBeTruthy();
     expect(screen.getByText(/set 1: 145 lb \(was saved as 65.8 kg\) · 65.77 kg total/)).toBeTruthy();
     expect(screen.getByText(/set 2: 75 lb \(was saved as 34 kg\) · 34.02 kg total/)).toBeTruthy();
     expect(screen.getByText(/set 3: 100 lb \(was saved as 45.4 kg\) · 45.36 kg total/)).toBeTruthy();

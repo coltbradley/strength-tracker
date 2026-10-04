@@ -70,7 +70,10 @@ vi.mock("./persistedSession", async (orig) => ({
   storedSessionIsLive: () => live.value,
   readPersistedUserId: () => "alice",
 }));
-vi.mock("./currentUser", () => ({ getCurrentUserId: () => "alice" }));
+vi.mock("./currentUser", () => ({
+  getCurrentUserId: () => "alice",
+  onUserChange: () => () => undefined,
+}));
 const report = vi.hoisted(() => vi.fn());
 vi.mock("./errors", () => ({ reportError: report }));
 
