@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-115 consequences are completed in code, 89 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+116 consequences are completed in code, 88 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -115,7 +115,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | UI-UNIVERSAL-INJURY-CHIP | Session note suggestions still include literal Left shoulder | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-universal-injury-chip) |
 | [ ] | PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY | Failed cross-device set-note fetch is still swallowed | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cross-device-note-telemetry) |
 | [x] | UI-PRIMARY-FIELD-LABELS | Originally cited report, End, Plan and Coach fields now have accessible names | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-primary-field-labels) |
-| [ ] | UI-NUMBERPAD-DISABLED-DECIMAL | Unavailable decimal key remains only cosmetically disabled | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-numberpad-disabled-decimal) |
+| [x] | UI-NUMBERPAD-DISABLED-DECIMAL | Unavailable decimal key remains only cosmetically disabled | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-numberpad-disabled-decimal) |
 | [ ] | UI-CHART-NONVISUAL-DATA | Historical chart points still have no accessible data equivalent | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-chart-nonvisual-data) |
 | [ ] | PLATFORM-SENTRY-CONTEXT | Operation context is not attached to reportError Sentry exception | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-sentry-context) |
 | [ ] | PLATFORM-BUG-REPORT-DISCLOSURE | Diagnostic privacy copy still understates workout identifiers and free-text errors | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-bug-report-disclosure) |

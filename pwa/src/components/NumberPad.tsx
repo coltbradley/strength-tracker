@@ -57,7 +57,8 @@ export function NumberPad({ req }: { req: PadRequest }) {
           <button
             key={k}
             type="button"
-            className={`pad-key ${k === "." && !req.allowDecimal ? "pad-key-off" : ""}`}
+            className={`pad-key ${k === "." && (!req.allowDecimal || typed.includes(".")) ? "pad-key-off" : ""}`}
+            disabled={k === "." && (!req.allowDecimal || typed.includes("."))}
             onClick={() => press(k)}
           >
             {k === "DEL" ? "⌫" : k}

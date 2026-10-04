@@ -85,3 +85,11 @@ Completed superset cards quote the matching latest live set in the current round
 Actual Node22 RED showed DONE25kg after correction27.5kg; GREEN14regression +3component tests and full PWA typecheck. Browser VersionD corrected FacePull25to27.5kgx15: DONEcard and reopened Fixlast quote27.5; A2 remains Next30kgx12. Screenshot saved at docs/audits/artifacts/2026-10-03-corrected-card.jpg; demo receipt is mocked.
 
 Pending: Installed-phone and exact remote replacement/void receipts remain pending; browser demo Saved label does not establish production persistence.
+
+## UI-NUMBERPAD-DISABLED-DECIMAL
+
+Unavailable decimal controls now use the native disabled state, including after the first decimal. Existing styling remains. Corrected the plan's unrelated outbox test target to actual NumberPad component tests. Independent Luna review approved.
+
+Actual Node22 RED2disabled assertions failed, GREEN12NumberPad/Sheet tests; integrated53reviewed UI tests and full PWA typecheck passed. Browser reps pad exposes decimal as disabled and Cancel returns focus to reps trigger. Screenshot docs/audits/artifacts/2026-10-03-numberpad.jpg.
+
+Pending: Installed iOS VoiceOver/keyboard acceptance remains pending.

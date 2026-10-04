@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 115,
-    "open": 89,
+    "completed_code": 116,
+    "open": 88,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -194,7 +194,7 @@
       "area": "session",
       "implementation_boundary": "Extend RoundMemberCard with valueRole:\"logged\"|\"next\" and receipt?:ReactNode (same render contract as RestLastSetCard; caller builds receiptFor(exactSet.id)). Build logged line for done state from latest live set of correct entry and kind in current round, sorted by performed_at/set_index; if no matching logged row, omit value and do not invent one. NEXT/NOW cards quote staged draft with explicit Next label. Current correction and draft remain separate; never copy correction into next draft automatically.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 3090ebb, commit subject: Quote corrected logged sets on completed round cards",
+      "verified_revision": "eb099e6",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -245,7 +245,8 @@
           "title": "Do workout sets not track against the rest of the sets?"
         }
       ],
-      "implementation_commit_subject": "Quote corrected logged sets on completed round cards"
+      "implementation_commit_subject": "Quote corrected logged sets on completed round cards",
+      "implementation_commit": "eb099e6"
     },
     {
       "canonical_id": "SS-ACTIVE-NAME",
@@ -5727,15 +5728,16 @@
       "source_ids": [
         "A-131"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/NumberPad.tsx:60 pad-key-off class for unavailable dot, no disabled or aria-disabled attribute at :57-64"
       ],
       "test_evidence": [
-        "Source confirmed; no NumberPad.test.tsx file exists, requested path matched zero tests; add focused semantic regression"
+        "Source confirmed; no NumberPad.test.tsx file exists, requested path matched zero tests; add focused semantic regression",
+        "Actual Node22 RED2disabled assertions failed, GREEN12NumberPad/Sheet tests; integrated53reviewed UI tests and full PWA typecheck passed. Browser reps pad exposes decimal as disabled and Cancel returns focus to reps trigger. Screenshot docs/audits/artifacts/2026-10-03-numberpad.jpg."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Expose unavailable-key semantics and test keyboard/screen-reader behavior.",
+      "next_action": "Installed iOS VoiceOver/keyboard acceptance remains pending.",
       "files": [
         "pwa/src/components/NumberPad.tsx",
         "pwa/src/styles.css"
@@ -5746,8 +5748,8 @@
       "area": "platform",
       "implementation_boundary": "Expose unavailable-key semantics and test keyboard/screen-reader behavior.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on eb099e6, commit subject: Disable unavailable numeric pad decimal keys",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5755,6 +5757,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Unavailable decimal controls now use the native disabled state, including after the first decimal. Existing styling remains. Corrected the plan's unrelated outbox test target to actual NumberPad component tests. Independent Luna review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#ui-numberpad-disabled-decimal",
@@ -5767,7 +5774,8 @@
           "captured_date": "2026-09-19",
           "title": "The disabled decimal pad key remains enabled to assistive technology"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Disable unavailable numeric pad decimal keys"
     },
     {
       "canonical_id": "UI-CHART-NONVISUAL-DATA",

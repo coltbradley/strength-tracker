@@ -1100,13 +1100,13 @@ Implementation boundary: Report original fresh-fetch rejection and retain stale/
 
 ### UI-NUMBERPAD-DISABLED-DECIMAL: Unavailable decimal key remains only cosmetically disabled
 
-Status: `open`. Sources: `A-131`.
+Status: `completed_code`. Sources: `A-131`.
 
 Files:
 
 - Modify: `pwa/src/components/NumberPad.tsx`.
 - Modify: `pwa/src/styles.css`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Create test: `pwa/src/components/NumberPad.test.tsx`.
 
 Evidence: pwa/src/components/NumberPad.tsx:60 pad-key-off class for unavailable dot, no disabled or aria-disabled attribute at :57-64
 
@@ -1116,12 +1116,14 @@ Acceptance assertions:
 
 Implementation boundary: Expose unavailable-key semantics and test keyboard/screen-reader behavior.
 
-- [ ] Add regression `UI-NUMBERPAD-DISABLED-DECIMAL: Unavailable decimal key remains only cosmetically disabled` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `UI-NUMBERPAD-DISABLED-DECIMAL: Unavailable decimal key remains only cosmetically disabled` to `pwa/src/components/NumberPad.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/components/NumberPad.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/components/NumberPad.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED2disabled assertions failed, GREEN12NumberPad/Sheet tests; integrated53reviewed UI tests and full PWA typecheck passed. Browser reps pad exposes decimal as disabled and Cancel returns focus to reps trigger. Screenshot docs/audits/artifacts/2026-10-03-numberpad.jpg. Pending: Installed iOS VoiceOver/keyboard acceptance remains pending.
 
 <a id="ui-chart-nonvisual-data"></a>
 
