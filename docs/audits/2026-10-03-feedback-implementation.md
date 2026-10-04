@@ -777,3 +777,11 @@ Validated health kinds now open the check-in sheet on cold launch or over a moun
 Node 22 local worker/browser regression tests: sw.test.ts 4/4 and App.route.test.tsx 13/13 pass; old worker baseline failed all four new worker assertions. Full PWA TypeScript build passes. Local 402x812 demo cold URL opened Check in and removed the one-shot query; screenshot docs/audits/artifacts/2026-10-04-health-notification-local.jpg. No notification permission/provider/installed-phone test.
 
 Pending: Deploy matching worker/PWA and test real health push, click with an active staged workout, unread badge replacement and foreground read-all on installed iPhone.
+
+## SS-TEST-ISOLATION
+
+The earlier combined-run fixture failure is no longer reproducible at the current guarded fixtures. Completed implementation remains distinct from app acceptance; this item concerns deterministic test teardown only. No product guard was weakened.
+
+Pinned Node 22: committed 751b80c snapshot full PWA 152 files/2211 tests pass; current three End files (End.test.tsx, End.finish.test.tsx, End.receipts.test.tsx) 31/31 pass, log /private/tmp/strength-end-isolation-reconcile.log. Fixture owner/lifetime waits landed in ecbd42d. Live feedback read-only refresh 2026-10-04 09:32:29 UTC: 54 rows, all source-indexed, no new UUIDs, none marked resolved in production; artifact docs/audits/artifacts/2026-10-04-feedback-refresh.json.
+
+Pending: Reopen this ID if the pinned combined run fails again with current fixture evidence. No phone gate applies to a test-only isolation finding; product acceptance stays on its respective issue.

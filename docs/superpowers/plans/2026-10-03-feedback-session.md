@@ -431,10 +431,12 @@ Acceptance assertions:
 
 Investigation boundary: Reproduce test teardown race under pinned runtime before product fix
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `pwa/src/screens/End.test.tsx` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/screens/End.test.tsx` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `pwa/src/screens/End.test.tsx` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/screens/End.test.tsx` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: Pinned Node 22: committed 751b80c snapshot full PWA 152 files/2211 tests pass; current three End files (End.test.tsx, End.finish.test.tsx, End.receipts.test.tsx) 31/31 pass, log /private/tmp/strength-end-isolation-reconcile.log. Fixture owner/lifetime waits landed in ecbd42d. Live feedback read-only refresh 2026-10-04 09:32:29 UTC: 54 rows, all source-indexed, no new UUIDs, none marked resolved in production; artifact docs/audits/artifacts/2026-10-04-feedback-refresh.json. Pending: Reopen this ID if the pinned combined run fails again with current fixture evidence. No phone gate applies to a test-only isolation finding; product acceptance stays on its respective issue.
 
 <a id="ss-node-pin"></a>
 

@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 196,
+    "completed_code": 197,
     "decision": 19,
-    "needs_reproduction": 26,
+    "needs_reproduction": 25,
     "deferred": 19,
     "open": 8
   },
@@ -1310,18 +1310,19 @@
       "source_ids": [
         "NEW-END-TEST-ISOLATION"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "Combined3files97pass1fail Endtest; isolatedpassed"
       ],
       "test_evidence": [
-        "End.test.tsx offline-once fixture; precedingtest exits before asyncbootstrapsettles"
+        "End.test.tsx offline-once fixture; precedingtest exits before asyncbootstrapsettles",
+        "Pinned Node 22: committed 751b80c snapshot full PWA 152 files/2211 tests pass; current three End files (End.test.tsx, End.finish.test.tsx, End.receipts.test.tsx) 31/31 pass, log /private/tmp/strength-end-isolation-reconcile.log. Fixture owner/lifetime waits landed in ecbd42d. Live feedback read-only refresh 2026-10-04 09:32:29 UTC: 54 rows, all source-indexed, no new UUIDs, none marked resolved in production; artifact docs/audits/artifacts/2026-10-04-feedback-refresh.json."
       ],
       "files": [
         "pwa/src/screens/End.test.tsx",
         "pwa/src/screens/End.tsx"
       ],
-      "next_action": "Reproduce test teardown race under pinned runtime before product fix",
+      "next_action": "Reopen this ID if the pinned combined run fails again with current fixture evidence. No phone gate applies to a test-only isolation finding; product acceptance stays on its respective issue.",
       "acceptance": [
         "FullEndfileandcombinedrun consistent; no productionguard weakened"
       ],
@@ -1329,9 +1330,9 @@
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
       "area": "session",
       "implementation_boundary": "Reproduce test teardown race under pinned runtime before product fix",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 1d93bfa, commit subject: Record current feedback and test isolation evidence",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -1339,6 +1340,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "The earlier combined-run fixture failure is no longer reproducible at the current guarded fixtures. Completed implementation remains distinct from app acceptance; this item concerns deterministic test teardown only. No product guard was weakened."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-test-isolation",
@@ -1351,7 +1357,8 @@
           "captured_date": "2026-10-03",
           "title": "End offline-once test fails only in combined run"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Record current feedback and test isolation evidence"
     },
     {
       "canonical_id": "SS-NODE-PIN",
@@ -16611,7 +16618,7 @@
       "area": "backend",
       "implementation_boundary": "Validate health kind and open the check-in overlay or scoped cold URL. Count unread displayed notifications, click reads one and foreground reads all; no guessed server waiting count.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 7deccb8, commit subject: Open health alerts and count unread notifications",
+      "verified_revision": "1d93bfa",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -16628,7 +16635,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-122",
-      "implementation_commit_subject": "Open health alerts and count unread notifications"
+      "implementation_commit_subject": "Open health alerts and count unread notifications",
+      "implementation_commit": "1d93bfa"
     },
     {
       "canonical_id": "BE-123",
