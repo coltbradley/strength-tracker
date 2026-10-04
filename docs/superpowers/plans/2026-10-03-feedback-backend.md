@@ -575,14 +575,14 @@ Implementation boundary: Set and document supported maximum days, entries/day an
 
 ### BE-025: Activation and repeat annotations remain understated
 
-Status: `open`. Sources: `G08-F10, A-174`.
+Status: `completed_code`. Sources: `G08-F10, A-174`.
 
 Files:
 
 - Modify: `supabase/functions/mcp-server/tools/confirm_program.ts`.
 - Modify: `supabase/functions/mcp-server/tools/repeat_planned_workout.ts`.
 - Modify: `supabase/functions/mcp-server/tools/training_plan.ts`.
-- Create test: `supabase/functions/mcp-server/tools/confirm_program.test.ts`.
+- Extend test: `supabase/functions/mcp-server/lib/protocol.test.ts`.
 
 Evidence: supabase/functions/mcp-server/tools/confirm_program.ts:26 one-way activation destructiveHint false. supabase/functions/mcp-server/tools/repeat_planned_workout.ts:109 live dated addition destructiveHint false. supabase/functions/mcp-server/tools/training_plan.ts:442 replacement already destructiveHint true.
 
@@ -592,12 +592,14 @@ Acceptance assertions:
 
 Implementation boundary: Correct each tool annotation according to existing effect: activation and confirmed live creation are consequential. Pin expected annotation inventory in protocol tests. An annotation never replaces approval gates or DB history locks.
 
-- [ ] Add regression `BE-025: Activation and repeat annotations remain understated` to `supabase/functions/mcp-server/tools/confirm_program.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net confirm_program.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net confirm_program.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-025: Activation and repeat annotations remain understated` to `supabase/functions/mcp-server/lib/protocol.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `deno test --allow-env --config supabase/functions/mcp-server/deno.json supabase/functions/mcp-server/lib/protocol.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `deno test --allow-env --config supabase/functions/mcp-server/deno.json supabase/functions/mcp-server/lib/protocol.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual authenticated in-process tools/list regression failed16pass1fail for understated confirm_program metadata. GREEN32protocol/repeat/trainingplan tests passed. Independent review approved3annotationchanges and reran17protocoltests. Full42-tool annotation inventory remains pinned; harmless draft/read effects also asserted. No service/model request was made. Pending: Client-specific confirmation behavior and deployed tool discovery need service acceptance; hints do not create authorization or replace approval gates.
 
 <a id="be-031"></a>
 

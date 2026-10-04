@@ -108,7 +108,7 @@ export function registerRepeatPlannedWorkout(
         "chat.",
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         openWorldHint: false,
       },
       inputSchema: {

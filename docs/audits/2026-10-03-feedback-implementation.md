@@ -323,3 +323,11 @@ Show explicit retryable Plan read failures without inventing a zero count; retai
 RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed.
 
 Pending: Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.
+
+## BE-025
+
+Mark one-way program/training-plan activation and potentially live repeats as consequential in connector discovery. Keep draft creation/read hints and all existing approval/history guards.
+
+Actual authenticated in-process tools/list regression failed16pass1fail for understated confirm_program metadata. GREEN32protocol/repeat/trainingplan tests passed. Independent review approved3annotationchanges and reran17protocoltests. Full42-tool annotation inventory remains pinned; harmless draft/read effects also asserted. No service/model request was made.
+
+Pending: Client-specific confirmation behavior and deployed tool discovery need service acceptance; hints do not create authorization or replace approval gates.

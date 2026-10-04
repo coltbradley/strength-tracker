@@ -636,7 +636,7 @@ export function registerConfirmTrainingPlan(
         "set_training_plan.",
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         openWorldHint: false,
       },
       inputSchema: {
