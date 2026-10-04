@@ -75,11 +75,6 @@ afterEach(() => {
   });
 });
 
-async function advance(ms: number) {
-  await vi.advanceTimersByTimeAsync(ms);
-  for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));
-}
-
 describe("CORE-1 / NEW-CORE-1: real auth-js, expired token, no network", () => {
   it("shows the stored session promptly, keeps the cache, and never claims null", async () => {
     const past = Math.floor(Date.now() / 1000) - 3600;
@@ -106,13 +101,32 @@ describe("CORE-1 / NEW-CORE-1: real auth-js, expired token, no network", () => {
     db.resetDbForTests();
     await db.cacheSet("plan", { x: 1 });
     const cu = await import("../lib/currentUser"); // boots on import
+    const claimCacheFor = db.claimCacheFor.bind(db);
     const claim = vi.spyOn(db, "claimCacheFor");
+    let finishClaim!: () => void;
+    const cacheClaimSettled = new Promise<void>((resolve) => {
+      finishClaim = resolve;
+    });
+    claim.mockImplementation((userId) => {
+      const settled = claimCacheFor(userId);
+      void settled.then(finishClaim, finishClaim);
+      return settled;
+    });
+    let finishInitialNull!: () => void;
+    const initialNullObserved = new Promise<void>((resolve) => {
+      finishInitialNull = resolve;
+    });
+    const { data: observer } = (await import("../lib/supabase")).supabase.auth
+      .onAuthStateChange((event, session) => {
+        if (event === "INITIAL_SESSION" && session === null) finishInitialNull();
+      });
     const { useAuth } = await import("./useAuth");
 
     const { result } = renderHook(() => useAuth());
     // Well inside auth-js's ~25 s of refresh retries: the shell is up.
     await act(async () => {
-      await advance(1000);
+      await vi.advanceTimersByTimeAsync(1000);
+      await cacheClaimSettled;
     });
     expect(result.current.loading).toBe(false);
     expect(result.current.session?.user.id).toBe("user-A");
@@ -120,7 +134,8 @@ describe("CORE-1 / NEW-CORE-1: real auth-js, expired token, no network", () => {
 
     // Now let auth-js finish failing and emit its INITIAL_SESSION(null).
     await act(async () => {
-      await advance(40_000);
+      await vi.advanceTimersByTimeAsync(40_000);
+      await initialNullObserved;
     });
     expect(result.current.session?.user.id).toBe("user-A");
     expect(cu.getCurrentUserId()).toBe("user-A");
@@ -128,5 +143,6 @@ describe("CORE-1 / NEW-CORE-1: real auth-js, expired token, no network", () => {
     expect(await db.cacheGet("plan")).toEqual({ x: 1 });
     expect(localStorage.getItem(OWNER)).toBe("user-A");
     expect(localStorage.getItem(storageKey())).not.toBeNull();
+    observer.subscription.unsubscribe();
   }, 30_000);
 });
