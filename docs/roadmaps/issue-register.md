@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-209 consequences are completed in code, 2 are current open defects, 19 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+211 consequences are completed in code, 0 are current open defects, 19 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -130,7 +130,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PL-ALL-PROGRAMS | Confirmed dated programs remain reachable | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-all-programs) |
 | [x] | PL-HISTORY-CACHE | History cached reads report server refusals | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-cache) |
 | [x] | PL-HISTORY-FAIL | Expanded and detail history failures show unavailable | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-fail) |
-| [ ] | PL-CREATE-ATOMIC | Day/template creators can leave empty parents and race indexes | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-create-atomic) |
+| [x] | PL-CREATE-ATOMIC | Day/template creators can leave empty parents and race indexes | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-create-atomic) |
 | [x] | PL-MARKDOWN-DELIMITERS | Coach markdown strips markers inside identifiers and arithmetic | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-markdown-delimiters) |
 | [x] | PL-LOGIN-PASTE | Pasted six-digit OTP tolerates internal whitespace | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-login-paste) |
 | [x] | PL-CHECKIN-CLOSED | Same-sheet pain can attach to an episode just cleared | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-checkin-closed) |
@@ -181,7 +181,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-015 | MCP early-route request telemetry absent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-015) |
 | [ ] | BE-016 | Tunnel runtime credentials travel in child environments | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-016) |
 | [x] | BE-017 | Atomic planned-day replacement and preserved structure | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-017) |
-| [ ] | BE-018 | Concurrent phase/same-name program creation still races | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-018) |
+| [x] | BE-018 | Concurrent phase/same-name program creation still races | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-018) |
 | [x] | BE-019 | Atomic training-plan replacement | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-019) |
 | [ ] | BE-020 | Permanent bearer approval flag is an authority decision | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-020) |
 | [x] | BE-021 | Shared-exercise actor attribution | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-021) |

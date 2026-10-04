@@ -78,6 +78,14 @@ const pushDeliveryMigrationPrivileges = (await db.query(`select
   has_table_privilege('authenticated','rest_alert_deliveries','select') as authed,
   has_table_privilege('service_role','rest_alert_deliveries','select') as svc`)).rows[0];
 
+const planReceiptMigrationPrivileges = (await db.query(`select
+  has_table_privilege('anon','plan_creation_receipts','select') as anon,
+  has_table_privilege('authenticated','plan_creation_receipts','select') as own_read,
+  has_table_privilege('authenticated','plan_creation_receipts','update') as own_update,
+  has_table_privilege('authenticated','plan_creation_receipts','delete') as own_delete,
+  has_table_privilege('service_role','plan_creation_receipts','update') as svc_update,
+  has_table_privilege('service_role','plan_creation_receipts','delete') as svc_delete`)).rows[0];
+
 // platform-equivalent grants (Supabase grants these to `authenticated`)
 await db.exec(`
   grant usage on schema public, auth to authenticated;
@@ -5428,6 +5436,82 @@ await check("BE-008: custom exercise and owner are one service-only invoker tran
   assertEq((await db.query(`select user_id from exercise_owners where exercise_id='${id}'`)).rows[0].user_id,FB_A,"intended owner persists");
   assertEq((await db.query(`select count(*)::int as n from exercises where id='${bad}'`)).rows[0].n,0,"no unowned fragment after failure");
 });
+
+await check("PL-CREATE-ATOMIC: receipt permissions, owner scoping and exact replay survive template deletion", async () => {
+  assertEq(planReceiptMigrationPrivileges,{anon:false,own_read:true,own_update:false,own_delete:false,svc_update:false,svc_delete:false},"receipt ACL before platform fixture grants");
+  const acl=(await db.query(`select proname,prosecdef,has_function_privilege('anon',oid,'execute') as anon,has_function_privilege('authenticated',oid,'execute') as authed,has_function_privilege('service_role',oid,'execute') as svc from pg_proc where proname in ('create_planned_workout_atomic','lookup_plan_creation_receipt','write_program_atomic','repeat_planned_workout_atomic') order by proname`)).rows;
+  assertEq(acl,[{proname:'create_planned_workout_atomic',prosecdef:false,anon:false,authed:true,svc:true},{proname:'lookup_plan_creation_receipt',prosecdef:false,anon:false,authed:false,svc:true},{proname:'repeat_planned_workout_atomic',prosecdef:false,anon:false,authed:false,svc:true},{proname:'write_program_atomic',prosecdef:false,anon:false,authed:false,svc:true}],"ordinary invoker role boundaries");
+  const program=await freshId(),op=await freshId();
+  await db.query(`insert into programs(id,user_id,name,confirmed_at) values ($1,$2,'Atomic template',now())`,[program,FB_A]);
+  const workout={label:'Saved template',is_template:true},rx=[{exercise_id:'Barbell_Squat',position:0,sets:2,reps_min:5,reps_max:5,load_entry:'total',load_kg:100,entered_load:100,entered_unit:'kg',section:'Activation',superset_group:1,notes:'Cue'}];
+  const args=[FB_A,op,program,false,JSON.stringify(workout),JSON.stringify(rx)];
+  const call=(args)=>asUser(FB_A,`select create_planned_workout_atomic($1,$2,$3,$4,$5::jsonb,$6::jsonb) as r`,args);
+  const first=(await call(args)).rows[0].r;
+  assertEq(first.planned_workout_id,op,"client UUID accepted");
+  const copy=(await db.query(`select set_type,tracking,section,superset_group,entered_load::text,entered_unit,notes from prescriptions where planned_workout_id=$1`,[op])).rows[0];
+  assertEq(copy,{set_type:'working',tracking:'reps',section:'Activation',superset_group:1,entered_load:'100.000',entered_unit:'kg',notes:'Cue'},"copy fields and explicit defaults");
+  assertEq((await call(args)).rows[0].r,{...first,replayed:true},"same request returns exact first result");
+  assertEq(await attemptCode(()=>call([...args.slice(0,4),JSON.stringify({...workout,label:'Changed'}),args[5]])),'22023',"UUID cannot name changed request");
+  assertEq(await attemptCode(()=>asUser(FB_B,`select create_planned_workout_atomic($1,$2,$3,$4,$5::jsonb,$6::jsonb)`,args)),'42501',"foreign owner RPC refused");
+  assertEq((await asUser(FB_B,`select operation_id from plan_creation_receipts where operation_id=$1`,[op])).rows.length,0,"receipt hidden from foreign account");
+  await asUser(FB_A,`delete from planned_workouts where id=$1`,[op]);
+  assertEq((await call(args)).rows[0].r,{...first,replayed:true},"hard-deleted template still returns durable receipt");
+  assertEq((await db.query(`select count(*)::int as n from planned_workouts where id=$1`,[op])).rows[0].n,0,"retry does not resurrect deleted template");
+});
+
+await check("PL-CREATE-ATOMIC: invalid prescription rolls back new parent, day and receipt", async () => {
+  const owner=await freshId(),op=await freshId();
+  await db.query(`insert into auth.users(id,email) values ($1,'atomic-rollback@example.test')`,[owner]);
+  const call=(workout,rx)=>asUser(owner,`select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,$4::jsonb)`,[owner,op,JSON.stringify(workout),JSON.stringify(rx)]);
+  assertEq(await attemptCode(()=>call({scheduled_date:'2026-10-10'},[{exercise_id:'missing-atomic-exercise',position:0,sets:1,reps_min:5,reps_max:5,load_entry:'total'}])),'23503',"foreign key failure is actual SQL rollback");
+  assertEq((await db.query(`select (select count(*) from programs where user_id=$1)::int as parents,(select count(*) from planned_workouts where user_id=$1)::int as days,(select count(*) from plan_creation_receipts where user_id=$1)::int as receipts`,[owner])).rows[0],{parents:0,days:0,receipts:0},"no fragments survive");
+  assertEq(await attemptCode(()=>call(null,[])),'22023',"null day payload refused before any write");
+  const first=(await asUser(owner,`select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,'[]'::jsonb) as r`,[owner,op,JSON.stringify({scheduled_date:'2026-10-10'})])).rows[0].r;
+  const second=(await asUser(owner,`select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,'[]'::jsonb) as r`,[owner,await freshId(),JSON.stringify({scheduled_date:'2026-10-11'})])).rows[0].r;
+  assertEq(second.program_id,first.program_id,"one default confirmed parent");
+  assertEq([first.day_index,second.day_index],[0,1],"distinct serialized allocation");
+});
+
+await check("BE-018: whole-program rollback preserves old draft and repeat allocates/replays exact result", async () => {
+  const owner=await freshId(),old=await freshId(),op=await freshId();
+  await db.query(`insert into auth.users(id,email) values ($1,'atomic-program@example.test')`,[owner]);
+  await db.query(`insert into programs(id,user_id,name) values ($1,$2,'Atomic program')`,[old,owner]);
+  const rx=[{exercise_id:'Barbell_Squat',position:0,sets:1,reps_min:5,reps_max:5,load_entry:'total',load_kg:100}];
+  const payload={name:'Atomic program',workouts:[{day_index:0,scheduled_date:'2026-10-10',prescriptions:rx},{day_index:2,scheduled_date:'2026-10-12',prescriptions:[{...rx[0],exercise_id:'missing-atomic-exercise'}]}]};
+  await db.exec("set role service_role");
+  try {
+    const call=(p)=>db.query(`select write_program_atomic($1,$2,null,false,$3::jsonb) as r`,[owner,op,JSON.stringify(p)]);
+    assertEq(await attemptCode(()=>call(payload)),'23503',"second-day error rolls back all days");
+    assertEq((await db.query(`select count(*)::int as n from programs where user_id=$1 and discarded_at is null`,[owner])).rows[0].n,1,"old draft still active");
+    assertEq((await db.query(`select count(*)::int as n from plan_creation_receipts where user_id=$1`,[owner])).rows[0].n,0,"failed program has no receipt");
+    assertEq(await attemptCode(()=>call({name:'Atomic program'})),'22023',"missing workouts refused without draft retirement");
+    payload.workouts[1].prescriptions=rx;
+    const first=(await call(payload)).rows[0].r;
+    assertEq(first.day_index_map.map((w)=>w.written),[0,2],"explicit program gaps retained");
+    assertEq((await call(payload)).rows[0].r,{...first,replayed:true},"program exact retry does not duplicate days");
+    assertEq(await attemptCode(()=>call({...payload,name:'Different program'})),'22023',"different program request cannot reuse UUID");
+    const repeat=await freshId(),source=first.day_index_map[0].planned_workout_id;
+    const request={planned_workout_id:source,scheduled_date:'2026-10-14',confirm_change:false};
+    const day={scheduled_date:'2026-10-14',request,tool_details:{notes_to_consider:['Original receipt']}};
+    const again=(w)=>db.query(`select repeat_planned_workout_atomic($1,$2,$3,$4,false,$5::jsonb,$6::jsonb) as r`,[owner,repeat,source,first.program_id,JSON.stringify(w),JSON.stringify(rx)]);
+    const accepted=(await again(day)).rows[0].r;
+    assertEq(accepted.day_index,3,"repeat appends after parent max index");
+    await db.query(`update planned_workouts set discarded_at=now() where id=$1`,[source]);
+    assertEq((await again(day)).rows[0].r,{...accepted,replayed:true},"source retirement cannot destroy SQL replay");
+    const lookup=(kind,req)=>db.query(`select lookup_plan_creation_receipt($1,$2,$3,$4::jsonb) as r`,[owner,repeat,kind,JSON.stringify(req)]);
+    const recovered=(await lookup('mcp_repeat',request)).rows[0].r;
+    assertEq(recovered.found,true,"early lookup finds operation");
+    delete recovered.found;
+    assertEq(recovered,{...accepted,replayed:true},"early lookup returns original result without source preflight");
+    assertEq(await attemptCode(()=>lookup(null,request)),'22023',"null operation kind refused");
+    assertEq(await attemptCode(()=>lookup('mcp_repeat',{...request,scheduled_date:'2026-10-15'})),'22023',"early lookup changed request refused");
+    assertEq(await attemptCode(()=>again({...day,scheduled_date:'2026-10-15'})),'22023',"repeat changed date refused");
+  } finally { await db.exec("reset role"); }
+});
+
+
+
+
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

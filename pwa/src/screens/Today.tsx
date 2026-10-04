@@ -34,13 +34,15 @@ import {
 } from "../lib/finishedProof";
 import {
   applyTemplate,
+  cancelPendingPlannedWorkoutCreation,
   createPlannedWorkout,
   deleteTemplate,
-  ensureConfirmedProgramId,
   getDoneWorkoutIds,
   getExercises,
   getLastActuals,
   getPlannedWorkouts,
+  getPendingPlannedWorkoutCreations,
+  retryPendingPlannedWorkoutCreation,
   getResolvedPrescriptions,
   getServerSessionSets,
   readServerSessionSets,
@@ -547,6 +549,9 @@ export function Today({
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [pendingPlanCreates, setPendingPlanCreates] = useState<
+    Awaited<ReturnType<typeof getPendingPlannedWorkoutCreations>>
+  >([]);
   // A session insert can commit while the separate active-session cache write
   // fails (for example, a large kv store hitting quota). Hold that durable
   // session here rather than offering a second Start or navigating to Session
@@ -1061,6 +1066,58 @@ export function Today({
   };
 
   const startingRef = useRef(false);
+  const refreshPendingPlanCreates = useCallback(async () => {
+    try {
+      setPendingPlanCreates(await getPendingPlannedWorkoutCreations());
+    } catch {
+      // Unknown identity or unavailable local storage must hold these writes.
+      // They stay out of the UI until the owner-scoped read can answer.
+      setPendingPlanCreates([]);
+    }
+  }, []);
+  useEffect(() => {
+    void refreshPendingPlanCreates();
+  }, [userId, refreshPendingPlanCreates]);
+
+  const retrySavedPlanCreate = async (
+    action: (typeof pendingPlanCreates)[number]["action"],
+    intent: string,
+  ) => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const result = await retryPendingPlannedWorkoutCreation(action, intent);
+      await refreshPendingPlanCreates();
+      const pending = pendingPlanCreates.find((item) => item.action === action && item.intent === intent);
+      if (pending?.payload.workout.is_template) {
+        toast("Saved template created");
+        return;
+      }
+        toast("Workout recovered");
+      navigate(`/plan/${result.plannedWorkoutId}`, { state: { planReturn: { pathname: location.pathname === "/program" ? "/program" : "/", date: pending?.payload.workout.scheduled_date ?? selectedDate } } });
+    } catch (e) {
+      reportError(e, "retry saved plan write");
+      await refreshPendingPlanCreates();
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const cancelSavedPlanCreate = async (
+    action: (typeof pendingPlanCreates)[number]["action"],
+    intent: string,
+  ) => {
+    if (!window.confirm(
+      "Forget this saved retry? This only removes its local copy. If the server already saved the workout, it stays there, and starting again may create a duplicate.",
+    )) return;
+    try {
+      await cancelPendingPlannedWorkoutCreation(action, intent);
+      await refreshPendingPlanCreates();
+    } catch (e) {
+      reportError(e, "cancel saved plan write");
+    }
+  };
+
   /**
    * Create a planned day for `date` and go straight to its editor.
    *
@@ -1074,7 +1131,10 @@ export function Today({
     setCreating(true);
     createPlannedWorkout(date, "")
       .then((id) => navigate(`/plan/${id}`, { state: { planReturn: { pathname: location.pathname === "/program" ? "/program" : "/", date } } }))
-      .catch((e: unknown) => reportError(e, "plan a day"))
+      .catch(async (e: unknown) => {
+        reportError(e, "plan a day");
+        await refreshPendingPlanCreates();
+      })
       .finally(() => setCreating(false));
   };
 
@@ -1089,11 +1149,20 @@ export function Today({
     setCreating(true);
     void (async () => {
       try {
+        const intent = `${templateId}:${selectedDate}`;
+        const pending = await getPendingPlannedWorkoutCreations();
+        if (pending.some((item) => item.action === "apply-template" && item.intent === intent)) {
+          const result = await retryPendingPlannedWorkoutCreation("apply-template", intent);
+          await refreshPendingPlanCreates();
+          setTemplatesOpen(false);
+          toast("Workout recovered");
+          navigate(`/plan/${result.plannedWorkoutId}`, { state: { planReturn: { pathname: location.pathname === "/program" ? "/program" : "/", date: selectedDate } } });
+          return;
+        }
         const actuals = (await getLastActuals()).data;
-        // A template needs a program to live in. Reuse the confirmed one when
-        // there is one; otherwise make only the program, never a throwaway
-        // dated day beside the template's own (PLAN-4).
-        const pid = program?.id ?? (await ensureConfirmedProgramId());
+        // When there is no confirmed program, the atomic create RPC makes it
+        // together with this copied day, never as an empty parent first.
+        const pid = program?.id ?? null;
         const res = await applyTemplate(templateId, pid, selectedDate, actuals);
         setTemplatesOpen(false);
         toast(
@@ -1104,6 +1173,7 @@ export function Today({
         navigate(`/plan/${res.workoutId}`, { state: { planReturn: { pathname: location.pathname === "/program" ? "/program" : "/", date: selectedDate } } });
       } catch (e) {
         reportError(e, "use template");
+        await refreshPendingPlanCreates();
       } finally {
         setCreating(false);
       }
@@ -1956,6 +2026,41 @@ export function Today({
             ? "Couldn’t load workouts (offline, no cache)"
             : "Couldn’t load workouts — the server returned an error (details under Report a problem)"}
         </div>
+      )}
+
+      {pendingPlanCreates.length > 0 && (
+        <section className="rule-section" aria-label="Saved plan writes">
+          <div className="section-head">
+            <span className="field-label">WORKOUT RECOVERY</span>
+            <span className="section-meta">{pendingPlanCreates.length}</span>
+          </div>
+          <p className="today-context">
+            A workout request did not finish confirming. Retry uses its saved copy, even if the source template was removed. Forgetting the copy does not undo a workout that already reached the server.
+          </p>
+          {pendingPlanCreates.map((pending) => (
+            <div className="week-item" key={`${pending.action}:${pending.intent}`}>
+              <span className="week-label">
+                {pending.payload.workout.label || "Workout"}
+                {pending.payload.workout.scheduled_date
+                  ? ` · ${formatPlannedDate(pending.payload.workout.scheduled_date)}`
+                  : ""}
+                {pending.payload.workout.is_template ? " · template" : ""}
+              </span>
+              <div className="week-actions">
+                <button
+                  type="button"
+                  disabled={creating}
+                  onClick={() => void retrySavedPlanCreate(pending.action, pending.intent)}
+                >Retry workout</button>
+                <button
+                  type="button"
+                  disabled={creating}
+                  onClick={() => void cancelSavedPlanCreate(pending.action, pending.intent)}
+                >Forget saved copy</button>
+              </div>
+            </div>
+          ))}
+        </section>
       )}
 
       {/* The week strip used to be gated behind `program && anyDates`, so a

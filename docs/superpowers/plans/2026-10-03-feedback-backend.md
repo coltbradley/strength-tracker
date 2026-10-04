@@ -455,7 +455,7 @@ Decision boundary: Decide same-user process threat boundary and supported altern
 
 ### BE-018: Concurrent phase/same-name program creation still races
 
-Status: `open`. Sources: `G08-F03, G08-F04, A-82, A-83, MCP-15`.
+Status: `completed_code`. Sources: `G08-F03, G08-F04, A-82, A-83, MCP-15`.
 
 Files:
 
@@ -471,12 +471,14 @@ Acceptance assertions:
 
 Implementation boundary: Coordinate with PL-CREATE-ATOMIC. Under one program/phase lock, find/create/supersede the intended live program and allocate day_index. Repeated operation UUID/date returns the same accepted target. Test synchronized MCP and PWA callers rather than relying on max+1 retries alone.
 
-- [ ] Add regression `BE-018: Concurrent phase/same-name program creation still races` to `supabase/functions/mcp-server/tools/repeat_planned_workout.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net repeat_planned_workout.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net repeat_planned_workout.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-018: Concurrent phase/same-name program creation still races` to `supabase/functions/mcp-server/tools/repeat_planned_workout.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net repeat_planned_workout.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net repeat_planned_workout.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Focused Node22 plan/recovery tests 17/17 and forced PWA typecheck pass; MCP upsert/repeat 10/10 pass. Permanent full-chain PGlite tests prove default-parent/day/prescription rollback, whole multi-day rollback retaining prior draft, exact replay after template deletion without resurrection, changed UUID requests refused, service-only MCP and receipt ACLs, owner scope, stable parent allocation and repeat lookup before source preflight. Full validate-db passes. SQL execution is sequential PGlite; overlapping real Postgres transactions remain a separate service gate. Pending: Hosted migrations, real concurrent Postgres callers and installed-phone recovery remain pending. MCP ambiguous retries require the caller-supplied stable operation_id; omission creates a fresh operation and cannot promise replay.
 
 <a id="be-020"></a>
 

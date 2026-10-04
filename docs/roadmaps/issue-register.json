@@ -6,11 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 209,
+    "completed_code": 211,
     "decision": 19,
     "needs_reproduction": 19,
-    "deferred": 19,
-    "open": 2
+    "deferred": 19
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -6934,7 +6933,7 @@
         "PLAN-12",
         "A-39"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/data.ts:508-539 duplicate reads max+1, inserts parent, then separately reads/inserts children",
         "pwa/src/lib/data.ts:757-783 save-template and830-886 apply-template retain same parent/child request split",
@@ -6942,10 +6941,11 @@
         "supabase/migrations/20260825120001_schema.sql:72 unique(program_id,day_index)"
       ],
       "test_evidence": [
-        "Isolated actual duplicatePlannedWorkout probe injects a child-insert failure and proves inserted parent remains with no prescriptions. /private/tmp/strength-planning-probes/atomic-probe.test.ts passed as defect witness. Concurrent database race not run."
+        "Isolated actual duplicatePlannedWorkout probe injects a child-insert failure and proves inserted parent remains with no prescriptions. /private/tmp/strength-planning-probes/atomic-probe.test.ts passed as defect witness. Concurrent database race not run.",
+        "Focused Node22 plan/recovery tests 17/17 and forced PWA typecheck pass; MCP upsert/repeat 10/10 pass. Permanent full-chain PGlite tests prove default-parent/day/prescription rollback, whole multi-day rollback retaining prior draft, exact replay after template deletion without resurrection, changed UUID requests refused, service-only MCP and receipt ACLs, owner scope, stable parent allocation and repeat lookup before source preflight. Full validate-db passes. SQL execution is sequential PGlite; overlapping real Postgres transactions remain a separate service gate."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
-      "next_action": "Implement one transactional, idempotent creation boundary; include all copy paths and coordinate index allocation with MCP writers.",
+      "next_action": "Hosted migrations, real concurrent Postgres callers and installed-phone recovery remain pending. MCP ambiguous retries require the caller-supplied stable operation_id; omission creates a fresh operation and cannot promise replay.",
       "files": [
         "pwa/src/lib/data.ts",
         "pwa/src/lib/planCopy.test.ts",
@@ -6965,9 +6965,9 @@
       "new_files": [
         "supabase/migrations/20261003050000_atomic_workout_creation.sql"
       ],
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on c79411f, commit subject: Create and recover complete plans atomically",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -6975,6 +6975,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Creation now commits parent, days and prescriptions together, with parent locks before day-index allocation and durable owner-scoped operation receipts. PWA saves exact pending payloads; MCP repeat recovers its receipt before source/history reads. Independent review approved after fixing source-deletion replay."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-create-atomic",
@@ -6995,7 +7000,8 @@
           "captured_date": "2026-10-01",
           "title": "Plan-row creators race on day_index and are non-atomic"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Create and recover complete plans atomically"
     },
     {
       "canonical_id": "PL-MARKDOWN-DELIMITERS",
@@ -10047,17 +10053,18 @@
         "A-83",
         "MCP-15"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/upsert_program.ts:346 phase lookup then separate insert.",
         "supabase/functions/mcp-server/tools/upsert_program.ts:389 same-name snapshot then insert/retire old IDs.",
         "supabase/functions/mcp-server/tools/repeat_planned_workout.ts:262 reads max day_index then inserts separately."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Focused Node22 plan/recovery tests 17/17 and forced PWA typecheck pass; MCP upsert/repeat 10/10 pass. Permanent full-chain PGlite tests prove default-parent/day/prescription rollback, whole multi-day rollback retaining prior draft, exact replay after template deletion without resurrection, changed UUID requests refused, service-only MCP and receipt ACLs, owner scope, stable parent allocation and repeat lookup before source preflight. Full validate-db passes. SQL execution is sequential PGlite; overlapping real Postgres transactions remain a separate service gate."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Serialize program lookup/create/supersession and day-index allocation at DB boundary; define repeat idempotency key/date policy.",
+      "next_action": "Hosted migrations, real concurrent Postgres callers and installed-phone recovery remain pending. MCP ambiguous retries require the caller-supplied stable operation_id; omission creates a fresh operation and cannot promise replay.",
       "files": [
         "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
         "supabase/functions/mcp-server/tools/upsert_program.ts"
@@ -10111,9 +10118,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Coordinate with PL-CREATE-ATOMIC. Under one program/phase lock, find/create/supersede the intended live program and allocate day_index. Repeated operation UUID/date returns the same accepted target. Test synchronized MCP and PWA callers rather than relying on max+1 retries alone.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on c79411f, commit subject: Create and recover complete plans atomically",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -10121,9 +10128,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Creation now commits parent, days and prescriptions together, with parent locks before day-index allocation and durable owner-scoped operation receipts. PWA saves exact pending payloads; MCP repeat recovers its receipt before source/history reads. Independent review approved after fixing source-deletion replay."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-018"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-018",
+      "implementation_commit_subject": "Create and recover complete plans atomically"
     },
     {
       "canonical_id": "BE-019",
@@ -12681,7 +12694,7 @@
       "area": "backend",
       "implementation_boundary": "Reproduce worst supported history with mocked request and define bounded recent context policy.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 8ecf9f1, commit subject: Bound coach history and show omitted context",
+      "verified_revision": "c79411f",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -12698,7 +12711,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-058",
-      "implementation_commit_subject": "Bound coach history and show omitted context"
+      "implementation_commit_subject": "Bound coach history and show omitted context",
+      "implementation_commit": "c79411f"
     },
     {
       "canonical_id": "BE-059",

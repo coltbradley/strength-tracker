@@ -9,7 +9,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigateMock,
@@ -34,6 +34,10 @@ const {
   getResolvedPrescriptions,
   getUnratedSession,
   syncOpenSessions,
+  getPendingPlanCreatesMock,
+  retryPendingPlanCreateMock,
+  cancelPendingPlanCreateMock,
+  getLastActualsMock,
   navigateMock,
 } = vi.hoisted(() => ({
   getPlannedWorkouts: vi.fn(),
@@ -41,6 +45,10 @@ const {
   getResolvedPrescriptions: vi.fn(),
   getUnratedSession: vi.fn(),
   syncOpenSessions: vi.fn(),
+  getPendingPlanCreatesMock: vi.fn(),
+  retryPendingPlanCreateMock: vi.fn(),
+  cancelPendingPlanCreateMock: vi.fn(),
+  getLastActualsMock: vi.fn(),
   navigateMock: vi.fn(),
 }));
 
@@ -51,12 +59,13 @@ vi.mock("../lib/data", () => ({
     getResolvedPrescriptions(...a),
   getUnratedSession: (...a: unknown[]) => getUnratedSession(...a),
   syncOpenSessions: (...a: unknown[]) => syncOpenSessions(...a),
+  getPendingPlannedWorkoutCreations: (...a: unknown[]) => getPendingPlanCreatesMock(...a),
+  retryPendingPlannedWorkoutCreation: (...a: unknown[]) => retryPendingPlanCreateMock(...a),
+  cancelPendingPlannedWorkoutCreation: (...a: unknown[]) => cancelPendingPlanCreateMock(...a),
   getExercises: vi
     .fn()
     .mockResolvedValue({ data: [], fromCache: false, stale: null }),
-  getLastActuals: vi
-    .fn()
-    .mockResolvedValue({ data: [], fromCache: false, stale: null }),
+  getLastActuals: (...a: unknown[]) => getLastActualsMock(...a),
   getServerSessionSets: vi.fn().mockResolvedValue([]),
   readServerSessionSets: vi.fn().mockResolvedValue({ data: [], complete: true, emptyConfirmed: true, fromCache: false, stale: null, cacheRevision: 1 }),
   invalidateForSessionClose: vi.fn().mockResolvedValue(undefined),
@@ -143,6 +152,10 @@ beforeEach(async () => {
     stale: null,
   });
   getUnratedSession.mockResolvedValue(null);
+  getPendingPlanCreatesMock.mockResolvedValue([]);
+  retryPendingPlanCreateMock.mockResolvedValue({ plannedWorkoutId: "replayed-day" });
+  cancelPendingPlanCreateMock.mockResolvedValue(true);
+  getLastActualsMock.mockResolvedValue({ data: [], fromCache: false, stale: null });
   syncOpenSessions.mockResolvedValue({
     clearedActive: false,
     autoCompleted: 0,
@@ -197,6 +210,47 @@ describe("Today: a DONE day's own summary", () => {
     expect(
       await screen.findByText(formatPlannedDate(todayLocalIso())),
     ).toBeTruthy();
+  });
+});
+
+describe("Today: saved plan write recovery", () => {
+  it("retries an ambiguous template copy from its saved payload without history preflight", async () => {
+    getPendingPlanCreatesMock.mockResolvedValue([{
+      action: "apply-template",
+      intent: "deleted-template:2026-10-04",
+      operationId: "operation-1",
+      createdAt: 1,
+      payload: {
+        programId: "program-1",
+        createConfirmedProgram: false,
+        workout: { label: "Saved Pull", scheduled_date: "2026-10-04", is_template: false },
+        prescriptions: [],
+      },
+    }]);
+    render(<Today userId="u1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry workout" }));
+    await waitFor(() => expect(retryPendingPlanCreateMock).toHaveBeenCalledWith("apply-template", "deleted-template:2026-10-04"));
+    expect(getLastActualsMock).not.toHaveBeenCalled();
+    expect(navigateMock).toHaveBeenCalledWith("/plan/replayed-day", expect.any(Object));
+  });
+
+  it("lets the signed-in owner explicitly cancel a held saved plan write", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    getPendingPlanCreatesMock.mockResolvedValue([{
+      action: "apply-template",
+      intent: "template-a:2026-10-04",
+      operationId: "operation-2",
+      createdAt: 1,
+      payload: {
+        programId: null,
+        createConfirmedProgram: true,
+        workout: { label: "Saved Push", scheduled_date: "2026-10-04", is_template: false },
+        prescriptions: [],
+      },
+    }]);
+    render(<Today userId="u1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Forget saved copy" }));
+    await waitFor(() => expect(cancelPendingPlanCreateMock).toHaveBeenCalledWith("apply-template", "template-a:2026-10-04"));
   });
 });
 

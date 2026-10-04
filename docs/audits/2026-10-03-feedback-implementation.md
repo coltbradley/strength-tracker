@@ -881,3 +881,19 @@ Reproduced unbounded stored prior turn text despite the 20-pair row cap. Bounded
 Synthetic stored history reproduced 720060 prior bytes before the fix. Coach thread regressions prove whole-pair newest-suffix selection, multibyte counting and unchanged current turn. PWA SSE and CoachSheet tests pass 40/40, full coach tests 55/55, deno check and forced PWA typecheck pass. Notice is validated, delivered once, persisted per answer, and stale turn callbacks are ignored. Byte budget does not promise a model token cap.
 
 Pending: Hosted coach rollout and real-device conversation acceptance remain pending; existing current-turn/attachment constraints are unchanged.
+
+## PL-CREATE-ATOMIC
+
+Creation now commits parent, days and prescriptions together, with parent locks before day-index allocation and durable owner-scoped operation receipts. PWA saves exact pending payloads; MCP repeat recovers its receipt before source/history reads. Independent review approved after fixing source-deletion replay.
+
+Focused Node22 plan/recovery tests 17/17 and forced PWA typecheck pass; MCP upsert/repeat 10/10 pass. Permanent full-chain PGlite tests prove default-parent/day/prescription rollback, whole multi-day rollback retaining prior draft, exact replay after template deletion without resurrection, changed UUID requests refused, service-only MCP and receipt ACLs, owner scope, stable parent allocation and repeat lookup before source preflight. Full validate-db passes. SQL execution is sequential PGlite; overlapping real Postgres transactions remain a separate service gate.
+
+Pending: Hosted migrations, real concurrent Postgres callers and installed-phone recovery remain pending. MCP ambiguous retries require the caller-supplied stable operation_id; omission creates a fresh operation and cannot promise replay.
+
+## BE-018
+
+Creation now commits parent, days and prescriptions together, with parent locks before day-index allocation and durable owner-scoped operation receipts. PWA saves exact pending payloads; MCP repeat recovers its receipt before source/history reads. Independent review approved after fixing source-deletion replay.
+
+Focused Node22 plan/recovery tests 17/17 and forced PWA typecheck pass; MCP upsert/repeat 10/10 pass. Permanent full-chain PGlite tests prove default-parent/day/prescription rollback, whole multi-day rollback retaining prior draft, exact replay after template deletion without resurrection, changed UUID requests refused, service-only MCP and receipt ACLs, owner scope, stable parent allocation and repeat lookup before source preflight. Full validate-db passes. SQL execution is sequential PGlite; overlapping real Postgres transactions remain a separate service gate.
+
+Pending: Hosted migrations, real concurrent Postgres callers and installed-phone recovery remain pending. MCP ambiguous retries require the caller-supplied stable operation_id; omission creates a fresh operation and cannot promise replay.

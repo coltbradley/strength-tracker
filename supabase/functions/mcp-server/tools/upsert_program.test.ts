@@ -97,3 +97,46 @@ Deno.test("BE-024: upsert description states request caps and preserves long rea
   assertStringIncludes(description, "10000 prescriptions total");
   assertStringIncludes(description, "get_program still pages");
 });
+
+Deno.test("BE-018: a valid upsert sends the entire program through one atomic RPC", async () => {
+  const operationId = "00000000-0000-4000-8000-000000000099";
+  const expected = {
+    program_id: "00000000-0000-4000-8000-000000000098",
+    name: "Atomic plan",
+    confirmed: false,
+    added_to_existing: false,
+    phase_id: null,
+    workouts: 1,
+    day_index_map: [{ given: 0, written: 0, planned_workout_id: "00000000-0000-4000-8000-000000000097" }],
+    replayed: false,
+    replaced_unconfirmed: 0,
+  };
+  const t = toolHarness(
+    registerUpsertProgram,
+    "upsert_program",
+    { exercises: [{ id: "Barbell_Squat", source: "curated", exercise_owners: null }] },
+    undefined,
+    undefined,
+    { rpc: { write_program_atomic: () => ({ data: expected }) } },
+  );
+  const request = {
+    program: {
+      name: "Atomic plan",
+      workouts: [{ day_index: 0, scheduled_date: "2026-10-12", prescriptions: [{
+        exercise_id: "Barbell_Squat", sets: 3, reps_min: 5, reps_max: 5,
+      }] }],
+    },
+    operation_id: operationId,
+  };
+  await t.run(request);
+  await t.run(request);
+
+  assertEquals(t.rpcCalls.length, 2);
+  assertEquals(t.rpcCalls.map((call) => call.name), ["write_program_atomic", "write_program_atomic"]);
+  const first = t.rpcCalls[0]!.args as Record<string, unknown>;
+  const second = t.rpcCalls[1]!.args as Record<string, unknown>;
+  assertEquals(first.p_operation_id, operationId);
+  assertEquals(second.p_operation_id, operationId);
+  assertEquals(first.p_program, second.p_program);
+  assertEquals(t.calls.some((call) => call.insert !== undefined), false);
+});

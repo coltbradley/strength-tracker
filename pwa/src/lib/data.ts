@@ -20,6 +20,13 @@ import { reportError } from "./errors";
 import { readPersistedUserId, storedSessionIsLive } from "./persistedSession";
 import { getCurrentUserId } from "./currentUser";
 import { captureSessionCleanupFence, cleanupClosedSessionCaches } from "./sessionCleanup";
+import {
+  clearPlanCreate,
+  getOrCreatePlanCreate,
+  getPendingPlanCreate,
+  listPendingPlanCreates,
+  type PlanCreateAction,
+} from "./planCreateOperation";
 import { outbox } from "./sync";
 import { uuid } from "./uuid";
 import { MAX_BODYWEIGHT_KG, toStoredKg } from "./units";
@@ -514,48 +521,151 @@ export async function isPlannedDayLocked(
   return (data ?? []).length > 0;
 }
 
+interface PlannedWorkoutCreateRequest {
+  programId: string | null;
+  createConfirmedProgram: boolean;
+  workout: {
+    label?: string | null;
+    notes?: string | null;
+    plan_note?: string | null;
+    scheduled_date?: string | null;
+    is_template?: boolean;
+  };
+  prescriptions: PrescriptionInsert[];
+  refreshed?: number;
+}
+
+interface PlannedWorkoutCreateResult {
+  plannedWorkoutId: string;
+  programId: string;
+  dayIndex: number;
+  replayed: boolean;
+}
+
+/** Persist an owner-bound plan operation before sending its exact bytes. */
+async function createPlannedWorkoutAtomically(
+  action: PlanCreateAction,
+  intent: string,
+  build: (operationId: string) => Promise<PlannedWorkoutCreateRequest> | PlannedWorkoutCreateRequest,
+): Promise<PlannedWorkoutCreateResult & { request: PlannedWorkoutCreateRequest }> {
+  const ownerId = getCurrentUserId();
+  if (!ownerId) throw new Error("A signed-in account is required to create a planned workout");
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("Creating a planned workout requires a connection");
+  }
+  const fence = captureSessionCleanupFence(ownerId);
+  try {
+    const pending = await getOrCreatePlanCreate<PlannedWorkoutCreateRequest>(action, intent, build);
+    if (pending.ownerId !== ownerId || !fence.isCurrent()) {
+      throw new Error("The account changed while preparing this planned workout; retry when it is active again");
+    }
+    const { data, error } = await supabase.rpc("create_planned_workout_atomic", {
+      p_user_id: ownerId,
+      p_operation_id: pending.operationId,
+      p_program_id: pending.payload.programId,
+      p_create_confirmed_program: pending.payload.createConfirmedProgram,
+      p_workout: pending.payload.workout,
+      p_prescriptions: pending.payload.prescriptions,
+    });
+    throwIf(error);
+    if (!fence.isCurrent()) {
+      throw new Error("The account changed while saving this planned workout; its saved retry is held for its original account");
+    }
+    const result = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    if (
+      !result || typeof result.planned_workout_id !== "string" ||
+      typeof result.program_id !== "string" || typeof result.day_index !== "number"
+    ) {
+      throw new Error("The server did not confirm the planned workout creation");
+    }
+    await invalidatePlanCaches(result.planned_workout_id);
+    if (!fence.isCurrent()) {
+      throw new Error("The account changed while refreshing the plan; retry when the original account is active");
+    }
+    await clearPlanCreate(action, intent, pending.operationId);
+    return {
+      plannedWorkoutId: result.planned_workout_id,
+      programId: result.program_id,
+      dayIndex: result.day_index,
+      replayed: result.replayed === true,
+      request: pending.payload,
+    };
+  } finally {
+    fence.release();
+  }
+}
+
+/** Explicitly abandon a saved ambiguous create; this does not delete server data. */
+export async function cancelPendingPlannedWorkoutCreation(
+  action: PlanCreateAction,
+  intent: string,
+): Promise<boolean> {
+  return clearPlanCreate(action, intent);
+}
+
+/** Retry the saved exact request without rereading the source template/day.
+ *  This is the recovery path after an ambiguous response, even if the source
+ *  was deleted before the user could retry. */
+export async function retryPendingPlannedWorkoutCreation(
+  action: PlanCreateAction,
+  intent: string,
+): Promise<PlannedWorkoutCreateResult> {
+  const pending = await getPendingPlanCreate<PlannedWorkoutCreateRequest>(action, intent);
+  if (!pending) throw new Error("There is no saved plan write to retry");
+  const result = await createPlannedWorkoutAtomically(action, intent, () => pending.payload);
+  return {
+    plannedWorkoutId: result.plannedWorkoutId,
+    programId: result.programId,
+    dayIndex: result.dayIndex,
+    replayed: result.replayed,
+  };
+}
+
+export async function getPendingPlannedWorkoutCreations(): Promise<{
+  action: PlanCreateAction;
+  intent: string;
+  operationId: string;
+  payload: PlannedWorkoutCreateRequest;
+  createdAt: number;
+}[]> {
+  const pending = await listPendingPlanCreates<PlannedWorkoutCreateRequest>();
+  return pending.map(({ action, intent, operationId, payload, createdAt }) => ({
+    action,
+    intent,
+    operationId,
+    payload,
+    createdAt,
+  }));
+}
+
 /** Copy a workout (and its prescriptions) onto another calendar date, at the
  *  end of the program's day order. */
 export async function duplicatePlannedWorkout(
   workout: PlannedWorkoutRow,
   targetDate: string | null,
 ): Promise<string> {
-  const { data: maxRows, error: mErr } = await supabase
-    .from("planned_workouts")
-    .select("day_index")
-    .eq("program_id", workout.program_id)
-    .order("day_index", { ascending: false })
-    .limit(1);
-  throwIf(mErr);
-  const nextIndex = ((maxRows?.[0]?.day_index as number | undefined) ?? -1) + 1;
-
-  const newId = uuid();
-  const { error: wErr } = await supabase.from("planned_workouts").insert({
-    id: newId,
-    program_id: workout.program_id,
-    day_index: nextIndex,
-    label: workout.label,
-    notes: workout.notes,
-    plan_note: workout.plan_note,
-    scheduled_date: targetDate,
-  });
-  throwIf(wErr);
-
   const { data: rx, error: rErr } = await supabase
     .from("prescriptions")
     .select(PRESCRIPTION_COPY_COLUMNS)
     .eq("planned_workout_id", workout.id)
     .order("position");
   throwIf(rErr);
-  if (rx && rx.length > 0) {
-    const rows = (rx as unknown as PrescriptionCopySource[]).map((r) =>
-      copyPrescriptionRow(r, { id: uuid(), planned_workout_id: newId }),
-    );
-    const { error: iErr } = await supabase.from("prescriptions").insert(rows);
-    throwIf(iErr);
-  }
-  await invalidatePlanCaches();
-  return newId;
+  const intent = `${workout.id}:${targetDate ?? "undated"}`;
+  const result = await createPlannedWorkoutAtomically("duplicate", intent, (operationId) => ({
+    programId: workout.program_id,
+    createConfirmedProgram: false,
+    workout: {
+      label: workout.label,
+      notes: workout.notes,
+      plan_note: workout.plan_note,
+      scheduled_date: targetDate,
+      is_template: false,
+    },
+    prescriptions: ((rx ?? []) as unknown as PrescriptionCopySource[]).map((r) =>
+      copyPrescriptionRow(r, { id: uuid(), planned_workout_id: operationId }),
+    ),
+  }));
+  return result.plannedWorkoutId;
 }
 
 /**
@@ -768,36 +878,20 @@ export async function saveWorkoutAsTemplate(
   name: string,
   rx: ResolvedPrescriptionRow[],
 ): Promise<string> {
-  const { data: maxRows, error: mErr } = await supabase
-    .from("planned_workouts")
-    .select("day_index")
-    .eq("program_id", workout.program_id)
-    .order("day_index", { ascending: false })
-    .limit(1);
-  throwIf(mErr);
-  const dayIndex =
-    ((maxRows ?? [])[0] as { day_index: number } | undefined)?.day_index ?? -1;
-
-  const id = uuid();
-  const { error } = await supabase.from("planned_workouts").insert({
-    id,
-    program_id: workout.program_id,
-    day_index: dayIndex + 1,
-    label: name,
-    is_template: true,
-    scheduled_date: null,
-  });
-  throwIf(error);
-
-  if (rx.length > 0) {
-    const rows: PrescriptionInsert[] = rx.map((r, i) =>
-      copyPrescriptionRow(r, { id: uuid(), planned_workout_id: id, position: i }),
-    );
-    const { error: rxErr } = await supabase.from("prescriptions").insert(rows);
-    throwIf(rxErr);
-  }
-  await invalidatePlanCaches();
-  return id;
+  const templateName = name.trim();
+  const result = await createPlannedWorkoutAtomically(
+    "save-template",
+    `${workout.id}:${templateName}`,
+    (operationId) => ({
+      programId: workout.program_id,
+      createConfirmedProgram: false,
+      workout: { label: templateName, is_template: true, scheduled_date: null },
+      prescriptions: rx.map((r, i) =>
+        copyPrescriptionRow(r, { id: uuid(), planned_workout_id: operationId, position: i }),
+      ),
+    }),
+  );
+  return result.plannedWorkoutId;
 }
 
 export interface AppliedTemplate {
@@ -823,79 +917,69 @@ export interface AppliedTemplate {
  */
 export async function applyTemplate(
   templateId: string,
-  programId: string,
+  programId: string | null,
   date: string,
   lastActuals: LastActuals,
 ): Promise<AppliedTemplate> {
-  const { data: tpl, error: tErr } = await supabase
-    .from("planned_workouts")
-    .select("label")
-    .eq("id", templateId)
-    .single();
-  throwIf(tErr);
-
-  const { data: rxRows, error: rErr } = await supabase
-    .from("prescriptions")
-    .select(PRESCRIPTION_COPY_COLUMNS)
-    .eq("planned_workout_id", templateId)
-    .order("position");
-  throwIf(rErr);
-
-  const { data: maxRows, error: mErr } = await supabase
-    .from("planned_workouts")
-    .select("day_index")
-    .eq("program_id", programId)
-    .order("day_index", { ascending: false })
-    .limit(1);
-  throwIf(mErr);
-  const dayIndex =
-    ((maxRows ?? [])[0] as { day_index: number } | undefined)?.day_index ?? -1;
-
-  const workoutId = uuid();
-  const { error: wErr } = await supabase.from("planned_workouts").insert({
-    id: workoutId,
-    program_id: programId,
-    day_index: dayIndex + 1,
-    label: (tpl as { label: string | null } | null)?.label ?? null,
-    scheduled_date: date,
-    is_template: false,
-  });
-  throwIf(wErr);
-
-  const src = (rxRows ?? []) as unknown as (PrescriptionInsert & {
-    superset_group: number | null;
-    load_entry: LoadEntry | null;
-    set_type: SetType;
-  })[];
-  // The unit of refresh is the RAMP, not the row: overwriting every row with
-  // the last actual turns a 60/85/112.5 build-up into three identical sets.
-  // See lib/templateLoads.ts for the rule and what it deliberately skips.
-  const next = refreshedLoads(src, lastActuals);
-  const refreshed = countRefreshed(next);
-  const rows = src.map((r, i) => {
-    const total = next[i] ?? r.load_kg;
-    // A refreshed total keeps its authored unit only when a number the lifter
-    // could have typed reproduces it exactly; otherwise the total stands
-    // alone (null provenance), never a rounded claim beside a different kg.
-    const authored =
-      next[i] != null && r.entered_unit != null && r.load_entry != null
-        ? provenanceForTotal(next[i], r.entered_unit, r.load_entry)
-        : next[i] == null
-          ? { entered_load: r.entered_load ?? null, entered_unit: r.entered_unit ?? null }
-          : { entered_load: null, entered_unit: null };
-    const row = copyPrescriptionRow(
-      { ...r, load_kg: total, ...authored },
-      { id: uuid(), planned_workout_id: workoutId },
-    );
-    assertAcceptedAuthoredLoad(row, "prescriptions", "prescription");
-    return row;
-  });
-  if (rows.length > 0) {
-    const { error: iErr } = await supabase.from("prescriptions").insert(rows);
-    throwIf(iErr);
-  }
-  await invalidatePlanCaches(workoutId);
-  return { workoutId, refreshed, total: rows.length };
+  const result = await createPlannedWorkoutAtomically(
+    "apply-template",
+    // Program choice is part of the durable payload. Excluding it from this
+    // intent key lets an ambiguous default-plan create replay after reload,
+    // when the just-created confirmed program is now visible in Today.
+    `${templateId}:${date}`,
+    async (operationId) => {
+      const { data: tpl, error: tErr } = await supabase
+        .from("planned_workouts")
+        .select("label")
+        .eq("id", templateId)
+        .single();
+      throwIf(tErr);
+      const { data: rxRows, error: rErr } = await supabase
+        .from("prescriptions")
+        .select(PRESCRIPTION_COPY_COLUMNS)
+        .eq("planned_workout_id", templateId)
+        .order("position");
+      throwIf(rErr);
+      const src = (rxRows ?? []) as unknown as (PrescriptionInsert & {
+        superset_group: number | null;
+        load_entry: LoadEntry | null;
+        set_type: SetType;
+      })[];
+      const next = refreshedLoads(src, lastActuals);
+      const refreshed = countRefreshed(next);
+      const prescriptions = src.map((r, i) => {
+        const total = next[i] ?? r.load_kg;
+        const authored =
+          next[i] != null && r.entered_unit != null && r.load_entry != null
+            ? provenanceForTotal(next[i], r.entered_unit, r.load_entry)
+            : next[i] == null
+              ? { entered_load: r.entered_load ?? null, entered_unit: r.entered_unit ?? null }
+              : { entered_load: null, entered_unit: null };
+        const row = copyPrescriptionRow(
+          { ...r, load_kg: total, ...authored },
+          { id: uuid(), planned_workout_id: operationId },
+        );
+        assertAcceptedAuthoredLoad(row, "prescriptions", "prescription");
+        return row;
+      });
+      return {
+        programId,
+        createConfirmedProgram: programId === null,
+        workout: {
+          label: (tpl as { label: string | null } | null)?.label ?? null,
+          scheduled_date: date,
+          is_template: false,
+        },
+        prescriptions,
+        refreshed,
+      };
+    },
+  );
+  return {
+    workoutId: result.plannedWorkoutId,
+    refreshed: result.request.refreshed ?? 0,
+    total: result.request.prescriptions.length,
+  };
 }
 
 /** Delete a saved template. Days applied from it are copies and survive. */
@@ -1059,69 +1143,22 @@ export async function createPlannedWorkout(
   scheduledDate: string,
   label: string,
 ): Promise<string> {
-  const programId = await ensureConfirmedProgramId();
-  return createPlannedWorkoutIn(programId, scheduledDate, label);
-}
-
-/**
- * The newest confirmed program's id, creating a plain confirmed one when the
- * user has none. Split out so a caller that only needs a program to put a day
- * INTO (applying a template) does not first mint a throwaway dated day just to
- * learn the program id (PLAN-4).
- */
-export async function ensureConfirmedProgramId(): Promise<string> {
-  const { data: programs, error: pErr } = await supabase
-    .from("programs")
-    .select("id")
-    .not("confirmed_at", "is", null)
-    .is("discarded_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1);
-  throwIf(pErr);
-
-  let programId = (programs ?? [])[0]?.id as string | undefined;
-  if (programId === undefined) {
-    const created = uuid();
-    const { error } = await supabase.from("programs").insert({
-      id: created,
-      name: "My plan",
-      source_note: "Created in the app",
-      confirmed_at: new Date().toISOString(),
-    });
-    throwIf(error);
-    programId = created;
-  }
-  return programId;
-}
-
-async function createPlannedWorkoutIn(
-  programId: string,
-  scheduledDate: string,
-  label: string,
-): Promise<string> {
-  // `unique (program_id, day_index)` — take the next free index in this program.
-  const { data: siblings, error: sErr } = await supabase
-    .from("planned_workouts")
-    .select("day_index")
-    .eq("program_id", programId)
-    .order("day_index", { ascending: false })
-    .limit(1);
-  throwIf(sErr);
-  const dayIndex = ((siblings ?? [])[0]?.day_index ?? -1) + 1;
-
-  const id = uuid();
-  const { error } = await supabase.from("planned_workouts").insert({
-    id,
-    program_id: programId,
-    day_index: dayIndex,
-    // null, never "": an empty string is not null, so `label ?? fallback`
-    // would not fire and the day would render with a blank heading.
-    label: label.trim().length === 0 ? null : label.trim(),
-    scheduled_date: scheduledDate,
-  });
-  throwIf(error);
-  await invalidatePlanCaches();
-  return id;
+  const normalizedLabel = label.trim();
+  const result = await createPlannedWorkoutAtomically(
+    "manual",
+    `${scheduledDate}:${normalizedLabel}`,
+    () => ({
+      programId: null,
+      createConfirmedProgram: true,
+      workout: {
+        label: normalizedLabel.length === 0 ? null : normalizedLabel,
+        scheduled_date: scheduledDate,
+        is_template: false,
+      },
+      prescriptions: [],
+    }),
+  );
+  return result.plannedWorkoutId;
 }
 
 // ---- workout completion ----------------------------------------------------

@@ -189,7 +189,7 @@ Implementation receipt: RED4/4: Pacific evening showed next UTC day, differing d
 
 ### PL-CREATE-ATOMIC: Day/template creators can leave empty parents and race indexes
 
-Status: `open`. Sources: `PLAN-12, A-39`.
+Status: `completed_code`. Sources: `PLAN-12, A-39`.
 
 Files:
 
@@ -211,12 +211,14 @@ Acceptance assertions:
 
 Implementation boundary: Add a new SECURITY INVOKER RPC for creating the parent and complete prescription payload in one transaction. Lock/allocate the program index at the database boundary, including the cooperating MCP creation paths or explicit conflict-safe retry. Pass stable client operation/day UUIDs through uncertain outcomes; retry must reuse those IDs. Apply authored-load checks before attempting the transaction. Cover duplicate, save-template, apply-template and plain manual create, with failure injection at each boundary and two concurrent callers. Existing used-day mutation locks must remain unchanged.
 
-- [ ] Add regression `PL-CREATE-ATOMIC: Day/template creators can leave empty parents and race indexes` to `pwa/src/lib/planCopy.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/planCopy.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/planCopy.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PL-CREATE-ATOMIC: Day/template creators can leave empty parents and race indexes` to `pwa/src/lib/planCopy.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/planCopy.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/planCopy.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Focused Node22 plan/recovery tests 17/17 and forced PWA typecheck pass; MCP upsert/repeat 10/10 pass. Permanent full-chain PGlite tests prove default-parent/day/prescription rollback, whole multi-day rollback retaining prior draft, exact replay after template deletion without resurrection, changed UUID requests refused, service-only MCP and receipt ACLs, owner scope, stable parent allocation and repeat lookup before source preflight. Full validate-db passes. SQL execution is sequential PGlite; overlapping real Postgres transactions remain a separate service gate. Pending: Hosted migrations, real concurrent Postgres callers and installed-phone recovery remain pending. MCP ambiguous retries require the caller-supplied stable operation_id; omission creates a fresh operation and cannot promise replay.
 
 <a id="pl-markdown-delimiters"></a>
 
