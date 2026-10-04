@@ -101,3 +101,11 @@ Connection consent now names confirmed-plan deletion and shared exercise editing
 Actual Node22 new disclosure regression failed before copy change, GREEN7OAuthConsent tests; integrated53UI tests and full PWA typecheck passed. No authorization approved or denied in a live client.
 
 Pending: Real connector consent-flow readback remains pending.
+
+## PLATFORM-BUG-REPORT-DISCLOSURE
+
+Report copy now accurately discloses account/workout identifiers and possible entered text in names/error messages above the exact diagnostic rows. Existing payload parity and fields remain unchanged. Independent Luna review approved.
+
+Actual Node22 new disclosure regression failed, GREEN3ReportBugSheet tests plus existing diagnostic/queued payload parity tests; integrated53UI tests and full PWA typecheck passed. Browser showed revised copy beside sess-versiond/name/account diagnostics; screenshot docs/audits/artifacts/2026-10-03-report-disclosure.jpg. No report submitted.
+
+Pending: Installed-phone disclosure and human privacy acceptance remain pending.

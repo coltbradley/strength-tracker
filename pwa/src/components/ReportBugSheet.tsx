@@ -132,8 +132,9 @@ export function ReportBugSheet({
 
       <div className="field-label">SENT WITH IT</div>
       <div className="microcopy">
-        Read from the app, not from you. Nothing you have written or logged is
-        in here.
+        The diagnostics below include account and workout identifiers. Workout
+        names and error messages may contain text you entered. Review these
+        details before sending them with your report.
       </div>
       <dl className="bug-diag">
         {rows.map((r) => (

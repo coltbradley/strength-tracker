@@ -1185,7 +1185,7 @@ Implementation boundary: Attach context to exception capture and assert remote p
 
 ### PLATFORM-BUG-REPORT-DISCLOSURE: Diagnostic privacy copy still understates workout identifiers and free-text errors
 
-Status: `open`. Sources: `A-153`.
+Status: `completed_code`. Sources: `A-153`.
 
 Files:
 
@@ -1201,12 +1201,14 @@ Acceptance assertions:
 
 Implementation boundary: Use concrete truthful diagnostic disclosure while preserving shown-payload parity; assess identifiers/error-text inclusion policy.
 
-- [ ] Add regression `PLATFORM-BUG-REPORT-DISCLOSURE: Diagnostic privacy copy still understates workout identifiers and free-text errors` to `pwa/src/lib/errors.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/errors.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/errors.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-BUG-REPORT-DISCLOSURE: Diagnostic privacy copy still understates workout identifiers and free-text errors` to `pwa/src/lib/errors.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/errors.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/errors.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 new disclosure regression failed, GREEN3ReportBugSheet tests plus existing diagnostic/queued payload parity tests; integrated53UI tests and full PWA typecheck passed. Browser showed revised copy beside sess-versiond/name/account diagnostics; screenshot docs/audits/artifacts/2026-10-03-report-disclosure.jpg. No report submitted. Pending: Installed-phone disclosure and human privacy acceptance remain pending.
 
 <a id="ui-rating-before-commit"></a>
 

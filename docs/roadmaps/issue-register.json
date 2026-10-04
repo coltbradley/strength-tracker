@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 117,
-    "open": 87,
+    "completed_code": 118,
+    "open": 86,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -5450,7 +5450,7 @@
       "area": "platform",
       "implementation_boundary": "Align readable consent with actual external-client tool surface and destructive/shared-row scope.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 3b6dd10, commit subject: Disclose plan deletion and shared exercise authority",
+      "verified_revision": "b51a85b",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5477,7 +5477,8 @@
           "title": "OAuth consent omits material destructive permissions"
         }
       ],
-      "implementation_commit_subject": "Disclose plan deletion and shared exercise authority"
+      "implementation_commit_subject": "Disclose plan deletion and shared exercise authority",
+      "implementation_commit": "b51a85b"
     },
     {
       "canonical_id": "PLATFORM-SESSION-CACHE-RETENTION",
@@ -5889,16 +5890,17 @@
       "source_ids": [
         "A-153"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/ReportBugSheet.tsx:135 Nothing you have written or logged is in here",
         "pwa/src/lib/errors.ts:203 session label/id and :216 last sync error; :231 user UUID and :232 recent error strings enter shown/sent diagnostics; routeLabel also includes plan UUID"
       ],
       "test_evidence": [
-        "ReportBugSheet tests 2 PASS labels; errors.test.ts 12 PASS exact displayed diagnostics/payload mapping, does not prove disclosure accuracy"
+        "ReportBugSheet tests 2 PASS labels; errors.test.ts 12 PASS exact displayed diagnostics/payload mapping, does not prove disclosure accuracy",
+        "Actual Node22 new disclosure regression failed, GREEN3ReportBugSheet tests plus existing diagnostic/queued payload parity tests; integrated53UI tests and full PWA typecheck passed. Browser showed revised copy beside sess-versiond/name/account diagnostics; screenshot docs/audits/artifacts/2026-10-03-report-disclosure.jpg. No report submitted."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Use concrete truthful diagnostic disclosure while preserving shown-payload parity; assess identifiers/error-text inclusion policy.",
+      "next_action": "Installed-phone disclosure and human privacy acceptance remain pending.",
       "files": [
         "pwa/src/components/ReportBugSheet.tsx",
         "pwa/src/lib/errors.ts",
@@ -5910,8 +5912,8 @@
       "area": "platform",
       "implementation_boundary": "Use concrete truthful diagnostic disclosure while preserving shown-payload parity; assess identifiers/error-text inclusion policy.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on b51a85b, commit subject: Describe the diagnostic text included with reports",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5919,6 +5921,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Report copy now accurately discloses account/workout identifiers and possible entered text in names/error messages above the exact diagnostic rows. Existing payload parity and fields remain unchanged. Independent Luna review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-bug-report-disclosure",
@@ -5931,7 +5938,8 @@
           "captured_date": "2026-09-19",
           "title": "Bug-report consent copy understates included user-related diagnostics"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Describe the diagnostic text included with reports"
     },
     {
       "canonical_id": "UI-RATING-BEFORE-COMMIT",
