@@ -210,7 +210,7 @@ Implementation receipt: Author RED demonstrated missing owner constraints. Autho
 
 ### BE-007: NaN still accepted in goals and activities
 
-Status: `open`. Sources: `DB-10, G01-F03, A-49`.
+Status: `completed_code`. Sources: `DB-10, G01-F03, A-49`.
 
 Files:
 
@@ -228,12 +228,14 @@ Acceptance assertions:
 
 Implementation boundary: Create additive CHECK constraints rejecting PostgreSQL numeric NaN and non-finite values for goal/activity measurements. Inspect existing rows read-only before migration and define a reviewed repair path if needed. Never replace invalid values silently. Test each writable numeric column with NaN, infinities and finite bounds.
 
-- [ ] Add regression `BE-007: NaN still accepted in goals and activities` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-007: NaN still accepted in goals and activities` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author RED accepted NaN on the prior chain. Author and independent full-chain replay passed all six column probes, NaN and infinity rejection, finite precision bounds and nullable activity checks. Separately staged BE007 replay passed all validator checks. Read-only live preflight found zero non-finite measurements; no repair or live DDL applied. Pending: Refresh preflight before an authorized schema release and verify the deployed constraints. No live goal or activity values were changed.
 
 <a id="be-008"></a>
 

@@ -372,3 +372,11 @@ Require matching owners on eight remaining phase, program, activity, pain, check
 Author RED demonstrated missing owner constraints. Author and independent full-chain replay passed authenticated insert/update rejection and same-owner acceptance, plus service-role observation checks. The separately staged BE006 chain passed all validator checks. Live read-only preflight found zero cross-owner rows on all eight links; no live DDL applied.
 
 Pending: Refresh service preflight before an authorized schema release, apply the additive migration, and verify deployed owner constraints. Service-role writes still require caller scoping.
+
+## BE-007
+
+Reject numeric NaN and infinities for goal targets and all five numeric activity measurements. Keep existing positive and nonnegative limits, finite bounds, and nullable unknown activity values.
+
+Author RED accepted NaN on the prior chain. Author and independent full-chain replay passed all six column probes, NaN and infinity rejection, finite precision bounds and nullable activity checks. Separately staged BE007 replay passed all validator checks. Read-only live preflight found zero non-finite measurements; no repair or live DDL applied.
+
+Pending: Refresh preflight before an authorized schema release and verify the deployed constraints. No live goal or activity values were changed.

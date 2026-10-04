@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-148 consequences are completed in code, 56 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+149 consequences are completed in code, 55 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -170,7 +170,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-004 | Owner-timezone and alternate-tracking SQL semantics | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-004) |
 | [x] | BE-005 | Composite SET NULL still clears required owner ID | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-005) |
 | [x] | BE-006 | Remaining cross-owner parent links | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-006) |
-| [ ] | BE-007 | NaN still accepted in goals and activities | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-007) |
+| [x] | BE-007 | NaN still accepted in goals and activities | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-007) |
 | [ ] | BE-008 | Custom exercise creation has a two-request ownership gap | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-008) |
 | [x] | BE-009 | SELECT parser and MCP health-column fix | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-009) |
 | [ ] | BE-010 | Expand constraint-driven DB verification | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-010) |

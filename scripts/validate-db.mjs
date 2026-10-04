@@ -4721,5 +4721,56 @@ await check("BE-006: all eight remaining parent references are owner-scoped", as
   assertEq(triggers.rows.length, 3, "existing phase/measurement/dedup guards remain present");
 });
 
+await check("BE-007: finite guards cover goal target and all five activity numeric measurements", async () => {
+  const badValues = ["NaN", "Infinity", "-Infinity"];
+  const goalCodes = [];
+  for (let i = 0; i < badValues.length; i++) {
+    const code = await attemptCode(() => asUser(FB_A, `insert into goals (user_id,exercise_id,target_e1rm_kg)
+      values ('${FB_A}','Barbell_Deadlift','${badValues[i]}')`));
+    goalCodes.push(code);
+    await db.query(`delete from goals where user_id='${FB_A}' and exercise_id='Barbell_Deadlift'`);
+  }
+  assertEq(goalCodes[0], "23514", "goal NaN rejected by CHECK");
+  assert(goalCodes[1] === "23514" || goalCodes[1] === "22003", `goal +Infinity rejected by CHECK or numeric range: ${goalCodes[1]}`);
+  assert(goalCodes[2] === "23514" || goalCodes[2] === "22003", `goal -Infinity rejected by CHECK or numeric range: ${goalCodes[2]}`);
+
+  const fields = ["distance_m", "ascent_m", "descent_m", "avg_power_w", "avg_cadence"];
+  let counter = 0;
+  for (const field of fields) {
+    for (const invalid of badValues) {
+      const external = `be007-${field}-${counter++}`;
+      const code = await attemptCode(() => asUser(FB_A, `insert into activities
+        (user_id,source,external_id,sport,started_at,elapsed_s,${field})
+        values ('${FB_A}','manual','${external}','Walk',now(),0,'${invalid}')`));
+      const expected = invalid === "NaN" ? "23514" : "22003";
+      assertEq(code, expected, `${field} rejects ${invalid}`);
+    }
+  }
+  const targetMax = await asUser(FB_A, `insert into goals (user_id,exercise_id,target_e1rm_kg)
+    values ('${FB_A}','Barbell_Deadlift',9999.99) returning target_e1rm_kg`);
+  assertEq(targetMax.rows[0].target_e1rm_kg, "9999.99", "finite goal upper bound remains allowed");
+  await db.query(`delete from goals where user_id='${FB_A}' and exercise_id='Barbell_Deadlift'`);
+  const targetMin = await asUser(FB_A, `insert into goals (user_id,exercise_id,target_e1rm_kg)
+    values ('${FB_A}','Barbell_Deadlift',0.01) returning target_e1rm_kg`);
+  assertEq(targetMin.rows[0].target_e1rm_kg, "0.01", "finite goal lower bound remains allowed");
+  await db.query(`delete from goals where user_id='${FB_A}' and exercise_id='Barbell_Deadlift'`);
+  const upper = { distance_m: 99999999.9, ascent_m: 9999999.9, descent_m: 9999999.9, avg_power_w: 99999.9, avg_cadence: 9999.9 };
+  for (const [field, value] of Object.entries(upper)) {
+    const external = `be007-valid-${field}`;
+    await asUser(FB_A, `insert into activities (user_id,source,external_id,sport,started_at,elapsed_s,${field})
+      values ('${FB_A}','manual','${external}','Walk',now(),0,${value})`);
+    const lowerExternal = `be007-valid-zero-${field}`;
+    await asUser(FB_A, `insert into activities (user_id,source,external_id,sport,started_at,elapsed_s,${field})
+      values ('${FB_A}','manual','${lowerExternal}','Walk',now() + interval '1 hour',0,0)`);
+  }
+  const definerChanges = await db.query(`select count(*)::int as n from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='public' and p.prosecdef and p.proname in
+      ('be005_preserve_parent_owner','be006_owner_link_guard','be007_finite_guard')`);
+  assertEq(definerChanges.rows[0].n, 0, "no SECURITY DEFINER guard functions introduced");
+  const nulls = await asUser(FB_A, `insert into activities (user_id,source,external_id,sport,started_at,elapsed_s)
+    values ('${FB_A}','manual','be007-nullable','Walk',now(),0) returning distance_m,ascent_m,descent_m,avg_power_w,avg_cadence`);
+  assertEq(Object.values(nulls.rows[0]), [null, null, null, null, null], "unknown nullable measurements remain null");
+});
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

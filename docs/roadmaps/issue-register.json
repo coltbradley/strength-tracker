@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 148,
+    "completed_code": 149,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 56,
+    "open": 55,
     "deferred": 19
   },
   "status_contract": {
@@ -9019,7 +9019,7 @@
         "supabase/migrations/20261003020000_remaining_owner_scoped_refs.sql"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 73463c8, commit subject: Enforce ownership on remaining parent references",
+      "verified_revision": "cb0ab0e",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -9036,7 +9036,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-006",
-      "implementation_commit_subject": "Enforce ownership on remaining parent references"
+      "implementation_commit_subject": "Enforce ownership on remaining parent references",
+      "implementation_commit": "cb0ab0e"
     },
     {
       "canonical_id": "BE-007",
@@ -9046,7 +9047,7 @@
         "G01-F03",
         "A-49"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/migrations/20260921020000_parent_fks_and_nan.sql:90 finite guards cover selected load/weight fields.",
         "supabase/migrations/20260825120001_schema.sql:42 positive-only goal check.",
@@ -9055,14 +9056,17 @@
       ],
       "test_evidence": [
         "node /private/tmp/strength-backend-current-probes.mjs: fresh full-chain PGlite probes; results /private/tmp/strength-backend-current-probes.log.",
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "Author RED accepted NaN on the prior chain. Author and independent full-chain replay passed all six column probes, NaN and infinity rejection, finite precision bounds and nullable activity checks. Separately staged BE007 replay passed all validator checks. Read-only live preflight found zero non-finite measurements; no repair or live DDL applied."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Add finite checks for currently writable numeric consumers and regression matrix.",
+      "next_action": "Refresh preflight before an authorized schema release and verify the deployed constraints. No live goal or activity values were changed.",
       "files": [
         "supabase/migrations/20260825120001_schema.sql",
         "supabase/migrations/20260907030000_activities.sql",
-        "supabase/migrations/20260921020000_parent_fks_and_nan.sql"
+        "supabase/migrations/20260921020000_parent_fks_and_nan.sql",
+        "supabase/migrations/20261003030000_finite_goal_activity_values.sql",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "NaN/infinite values rejected for goals and all activity numeric measurements; finite allowed bounds still accepted."
@@ -9109,8 +9113,8 @@
         "supabase/migrations/20261003030000_finite_goal_activity_values.sql"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on cb0ab0e, commit subject: Reject non-finite goal and activity measurements",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -9118,9 +9122,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Reject numeric NaN and infinities for goal targets and all five numeric activity measurements. Keep existing positive and nonnegative limits, finite bounds, and nullable unknown activity values."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-007"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-007",
+      "implementation_commit_subject": "Reject non-finite goal and activity measurements"
     },
     {
       "canonical_id": "BE-008",
