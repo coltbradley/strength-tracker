@@ -5088,5 +5088,58 @@ await check("BE-007: finite guards cover goal target and all five activity numer
   assertEq(Object.values(nulls.rows[0]), [null, null, null, null, null], "unknown nullable measurements remain null");
 });
 
+// BE-051: pre-generation reservation recovery, never refund unknown spend.
+await check("BE-051: reservation lifecycle RPCs are invoker and service-only", async () => {
+  const result = await db.query(`select proname, prosecdef,
+    has_function_privilege('anon', oid, 'execute') as anon,
+    has_function_privilege('authenticated', oid, 'execute') as authed,
+    has_function_privilege('service_role', oid, 'execute') as svc
+    from pg_proc where proname in
+      ('reserve_coach_turn','begin_coach_turn_generation','release_coach_turn_reservation')
+    order by proname`);
+  assertEq(result.rows.length, 3, "all lifecycle functions exist");
+  for (const row of result.rows)
+    assertEq([row.prosecdef, row.anon, row.authed, row.svc], [false,false,false,true], row.proname);
+});
+
+await check("BE-051: exact pre-generation release permits same-ID retry, not foreign release", async () => {
+  const turnId = await freshId();
+  await db.exec("set role service_role");
+  try {
+    const reserve = () => db.query(`select reserve_coach_turn('${FB_A}','${turnId}',100000,1000000000) as j`);
+    assertEq((await reserve()).rows[0].j, {ok:true}, "first reservation");
+    assertEq((await db.query(`select release_coach_turn_reservation('${FB_B}','${turnId}') as state`)).rows[0].state, "missing", "foreign release cannot delete reservation");
+    assertEq((await db.query(`select begin_coach_turn_generation('${FB_B}','${turnId}') as ok`)).rows[0].ok, false, "foreign marker cannot start it");
+    assertEq((await db.query(`select release_coach_turn_reservation('${FB_A}','${turnId}') as state`)).rows[0].state, "released", "exact setup refund");
+    assertEq((await reserve()).rows[0].j, {ok:true}, "same turn can retry");
+    assertEq((await db.query(`select begin_coach_turn_generation('${FB_A}','${turnId}') as ok`)).rows[0].ok, true, "generation marker admitted");
+    assertEq((await db.query(`select begin_coach_turn_generation('${FB_A}','${turnId}') as ok`)).rows[0].ok, false, "cannot start twice");
+    assertEq((await db.query(`select release_coach_turn_reservation('${FB_A}','${turnId}') as state`)).rows[0].state, "generating", "unknown provider spend retained");
+  } finally { await db.exec("reset role"); }
+});
+
+await check("BE-051: expiration removes only this owner's aged pre-generation reservations", async () => {
+  const expired = await freshId(), generating = await freshId(), settled = await freshId(), foreign = await freshId();
+  await db.exec("set role service_role");
+  try {
+    await db.exec(`insert into coach_usage(user_id,turn_id,model,kind,input_tokens,output_tokens,reservation_state,created_at) values
+      ('${FB_A}','${expired}','reserved','turn',0,0,'reserved',now()-interval '16 minutes'),
+      ('${FB_A}','${generating}','reserved','turn',0,0,'generating',now()-interval '16 minutes'),
+      ('${FB_A}','${settled}','claude-test','turn',10,5,'settled',now()-interval '16 minutes'),
+      ('${FB_B}','${foreign}','reserved','turn',0,0,'reserved',now()-interval '16 minutes')`);
+    assertEq((await db.query(`select reserve_coach_turn('${FB_A}','${expired}',100000,1000000000) as j`)).rows[0].j, {ok:true}, "expired exact turn re-admitted");
+    const result = await db.query(`select turn_id,reservation_state,created_at > now()-interval '1 minute' as fresh
+      from coach_usage where turn_id in ('${expired}','${generating}','${settled}','${foreign}')`);
+    assertEq(result.rows.length, 4, "fresh retry and all non-expirable witnesses remain");
+    const fresh = result.rows.find((row) => row.turn_id === expired);
+    assertEq([fresh.reservation_state, fresh.fresh], ['reserved',true], "expired placeholder replaced");
+    for (const [id,state] of [[generating,'generating'],[settled,'settled'],[foreign,'reserved']]) {
+      const row=result.rows.find((row)=>row.turn_id===id);
+      assertEq([row.reservation_state,row.fresh],[state,false],"non-expirable row unchanged");
+    }
+    assertEq((await db.query(`select release_coach_turn_reservation('${FB_A}','${settled}') as state`)).rows[0].state, "settled", "actual usage cannot be refunded");
+  } finally { await db.exec("reset role"); }
+});
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

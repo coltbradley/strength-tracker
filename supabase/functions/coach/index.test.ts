@@ -1,5 +1,31 @@
 import { assertEquals } from "jsr:@std/assert@1";
 
+const TEST_USER = "00000000-0000-4000-8000-000000000117";
+const TURN_ID = "00000000-0000-4000-8000-000000000151";
+function configureCoachEnv() {
+  Deno.env.set("ANTHROPIC_API_KEY", "test-key");
+  Deno.env.set("COACH_ALLOWED_USERS", TEST_USER);
+  Deno.env.set("SUPABASE_URL", "https://supabase.example.test");
+  Deno.env.set("SUPABASE_ANON_KEY", "test-anon-key");
+  Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
+}
+function coachRequest(turnId = TURN_ID) {
+  return new Request("https://example.test/coach", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-session-token",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      turn_id: turnId,
+      turns: [{ role: "user", text: "How did that set look?" }],
+    }),
+  });
+}
+function requestUrl(input: RequestInfo | URL): string {
+  return input instanceof Request ? input.url : String(input);
+}
+
 Deno.test("BE-117: Coach JSON size guard trusts declared Content-Length", async () => {
   const userId = "00000000-0000-4000-8000-000000000117";
   Deno.env.set("ANTHROPIC_API_KEY", "test-key");
@@ -10,7 +36,7 @@ Deno.test("BE-117: Coach JSON size guard trusts declared Content-Length", async 
   let modelCalls = 0;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
-    const url = String(input);
+    const url = requestUrl(input);
     if (url.endsWith("/auth/v1/user")) {
       return Response.json({ id: userId, aud: "authenticated" });
     }
@@ -124,6 +150,200 @@ Deno.test("Coach admits a supported 20 MiB decoded attachment envelope", async (
     // Reaching it proves body admission kept this supported payload intact.
     assertEquals(response.status, 429);
     assertEquals(modelCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+Deno.test("BE-051 refuses a prior-history read error before reserving or minting", async () => {
+  configureCoachEnv();
+  let reserveCalls = 0;
+  let mintCalls = 0;
+  let providerCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = requestUrl(input);
+    const method = init?.method ??
+      (input instanceof Request ? input.method : "GET");
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json({ id: TEST_USER, aud: "authenticated" });
+    }
+    if (url.includes("/rest/v1/coach_usage?") && method === "GET") {
+      return Response.json({ message: "history read failed" }, { status: 503 });
+    }
+    if (url.includes("/rest/v1/coach_access?")) {
+      return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/rpc/reserve_coach_turn")) reserveCalls++;
+    if (url.includes("/rest/v1/mcp_tokens")) mintCalls++;
+    if (url.includes("api.anthropic.com")) providerCalls++;
+    return Response.json({});
+  };
+  try {
+    const { handleCoachRequest } = await import("./index.ts");
+    const response = await handleCoachRequest(coachRequest());
+    assertEquals(response.status, 503);
+    assertEquals(reserveCalls, 0);
+    assertEquals(mintCalls, 0);
+    assertEquals(providerCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+Deno.test("BE-051 mint failure releases the pre-generation slot so the same turn ID can retry", async () => {
+  configureCoachEnv();
+  let reservation = false;
+  let mintAttempt = 0;
+  let releaseCalls = 0;
+  let generationMarks = 0;
+  let providerCalls = 0;
+  const reservedIds: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ??
+      (input instanceof Request ? input.method : "GET");
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json({ id: TEST_USER, aud: "authenticated" });
+    }
+    if (url.includes("/rest/v1/coach_usage?") && method === "GET") {
+      return Response.json([]);
+    }
+    if (url.includes("/rest/v1/coach_access?")) {
+      return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
+      const bodyText = typeof init?.body === "string"
+        ? init.body
+        : input instanceof Request
+        ? await input.clone().text()
+        : "{}";
+      const body = JSON.parse(bodyText);
+      reservedIds.push(body.p_turn_id);
+      if (reservation) {
+        return Response.json({ ok: false, reason: "duplicate_turn" });
+      }
+      reservation = true;
+      return Response.json({ ok: true });
+    }
+    if (url.includes("/rest/v1/mcp_tokens") && method === "POST") {
+      mintAttempt++;
+      if (mintAttempt === 1) {
+        return Response.json({ message: "mint unavailable" }, { status: 503 });
+      }
+      return Response.json([], { status: 201 });
+    }
+    if (url.includes("/rest/v1/rpc/release_coach_turn_reservation")) {
+      releaseCalls++;
+      reservation = false;
+      return Response.json("released");
+    }
+    if (url.includes("/rest/v1/rpc/begin_coach_turn_generation")) {
+      generationMarks++;
+      return Response.json(true);
+    }
+    if (url.includes("/rest/v1/rpc/purge_expired_mcp_tokens")) {
+      return Response.json(null);
+    }
+    if (url.includes("api.anthropic.com")) {
+      providerCalls++;
+      return Response.json({
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "test provider failure",
+        },
+      }, { status: 400 });
+    }
+    if (url.includes("/rest/v1/coach_usage?") && method === "PATCH") {
+      return Response.json([]);
+    }
+    return Response.json([]);
+  };
+  try {
+    const { handleCoachRequest } = await import("./index.ts");
+    const failedMint = await handleCoachRequest(coachRequest());
+    assertEquals(failedMint.status, 503);
+    assertEquals(releaseCalls, 1);
+    assertEquals(providerCalls, 0);
+
+    const retry = await handleCoachRequest(coachRequest());
+    assertEquals(
+      retry.status,
+      200,
+      "same turn must pass reservation after safe refund",
+    );
+    await retry.text();
+    assertEquals(reservedIds, [TURN_ID, TURN_ID]);
+    assertEquals(generationMarks, 1);
+    assertEquals(providerCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+Deno.test("BE-051 holds an ambiguous generation marker and never refunds or calls the provider", async () => {
+  configureCoachEnv();
+  let reservationState = "missing";
+  let releaseState = "generating";
+  let releaseCalls = 0;
+  let providerCalls = 0;
+  let reserveCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = requestUrl(input);
+    const method = init?.method ??
+      (input instanceof Request ? input.method : "GET");
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json({ id: TEST_USER, aud: "authenticated" });
+    }
+    if (url.includes("/rest/v1/coach_usage?") && method === "GET") {
+      return Response.json([]);
+    }
+    if (url.includes("/rest/v1/coach_access?")) {
+      return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
+      reserveCalls++;
+      if (reservationState !== "missing") {
+        return Response.json({ ok: false, reason: "duplicate_turn" });
+      }
+      reservationState = "reserved";
+      return Response.json({ ok: true });
+    }
+    if (url.includes("/rest/v1/mcp_tokens") && method === "POST") {
+      return Response.json([], { status: 201 });
+    }
+    if (url.includes("/rest/v1/rpc/begin_coach_turn_generation")) {
+      // Model a response interruption after Postgres committed the marker.
+      reservationState = "generating";
+      return Response.json({ message: "response interrupted" }, {
+        status: 503,
+      });
+    }
+    if (url.includes("/rest/v1/rpc/release_coach_turn_reservation")) {
+      releaseCalls++;
+      return Response.json(releaseState);
+    }
+    if (url.includes("/rest/v1/mcp_tokens?") && method === "PATCH") {
+      return Response.json([]);
+    }
+    if (url.includes("api.anthropic.com")) providerCalls++;
+    return Response.json([]);
+  };
+  try {
+    const { handleCoachRequest } = await import("./index.ts");
+    const response = await handleCoachRequest(coachRequest());
+    assertEquals(response.status, 503);
+    assertEquals(
+      (await response.json()).error.includes("held conservatively"),
+      true,
+    );
+    assertEquals(reservationState, "generating");
+    assertEquals(releaseCalls, 1);
+    assertEquals(providerCalls, 0);
+    assertEquals(reserveCalls, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }

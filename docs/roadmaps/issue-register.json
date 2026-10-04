@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 185,
+    "completed_code": 186,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 19,
+    "open": 18,
     "deferred": 19
   },
   "status_contract": {
@@ -5732,7 +5732,7 @@
       "area": "platform",
       "implementation_boundary": "Define retention and clean safe closed-session keys centrally after proven close, preserving needed offline drafts/receipt evidence.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 5670ee5, commit subject: Guard closed-session cache cleanup in one transaction",
+      "verified_revision": "c1193fd",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5759,7 +5759,8 @@
           "title": "Automatic session reconciliation leaves sensitive per-session cache data behind"
         }
       ],
-      "implementation_commit_subject": "Guard closed-session cache cleanup in one transaction"
+      "implementation_commit_subject": "Guard closed-session cache cleanup in one transaction",
+      "implementation_commit": "c1193fd"
     },
     {
       "canonical_id": "UI-NOTIFICATION-PERMISSION",
@@ -12108,16 +12109,17 @@
       "source_ids": [
         "EDGE-10"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/coach/index.ts:1006 destructures prior data only, discards error.",
         "supabase/functions/coach/index.ts:1063 mint failure returns after successful reservation without finalizing/releasing it."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
+        "Author route RED reproduced history error continuing and mint failure with no release. Coach Deno suite52/52 and index typecheck passed. Root full localDB replay passed including three new lifecycle/privilege regressions: service-only invoker, exact release/retry versus foreign IDs, and owner-scoped expiration preserving generating/settled/foreign rows. Select checker572columns passed. Independent Luna review approved and reran5route tests+DB replay. Logs /private/tmp/strength-coach-recovery-deno.log, /private/tmp/strength-coach-recovery-db.log, /private/tmp/strength-coach-recovery-type.log, /private/tmp/strength-coach-recovery-selects.log."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Fail transparently on unknown prior history and finalize/refund reservation on pre-generation mint failure; define abandoned reservation lease.",
+      "next_action": "Hosted migration and disposable route/concurrent Postgres acceptance remain pending. SQL validator is sequential. A worker dying after the generating marker remains charged as unknown, and extraction quota/lease issues BE049/050 remain separately open; no paid provider call or deployment occurred.",
       "files": [
         "supabase/functions/coach/index.ts"
       ],
@@ -12138,9 +12140,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Treat prior-turn read error as unknown instead of empty history. On token mint failure finalize/refund reserved turn according to actual provider spend, retain same recoverable turn ID and emit truthful failure. Define expiration for abandoned pre-generation reservations and test it.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on ecbd42d, commit subject: Recover coach reservations before provider generation",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12148,9 +12150,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Prior-turn read errors now stop before quota/token/provider work. Exact pre-generation reservations release on mint failure and allow same-UUID retries. A durable generating marker separates refundable setup from unknown provider spend; only reserved placeholders older than 15 minutes expire. Legacy ambiguous reservations and generation-started/settled usage are retained conservatively. All three lifecycle RPCs are service-only ordinary invoker functions."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-051"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-051",
+      "implementation_commit_subject": "Recover coach reservations before provider generation"
     },
     {
       "canonical_id": "BE-052",

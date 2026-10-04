@@ -1030,7 +1030,7 @@ Implementation boundary: Separate claimed_until/claim owner from processed times
 
 ### BE-051: Mint failure and prior-read error are still unhandled state boundaries
 
-Status: `open`. Sources: `EDGE-10`.
+Status: `completed_code`. Sources: `EDGE-10`.
 
 Files:
 
@@ -1045,12 +1045,14 @@ Acceptance assertions:
 
 Implementation boundary: Treat prior-turn read error as unknown instead of empty history. On token mint failure finalize/refund reserved turn according to actual provider spend, retain same recoverable turn ID and emit truthful failure. Define expiration for abandoned pre-generation reservations and test it.
 
-- [ ] Add regression `BE-051: Mint failure and prior-read error are still unhandled state boundaries` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-051: Mint failure and prior-read error are still unhandled state boundaries` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author route RED reproduced history error continuing and mint failure with no release. Coach Deno suite52/52 and index typecheck passed. Root full localDB replay passed including three new lifecycle/privilege regressions: service-only invoker, exact release/retry versus foreign IDs, and owner-scoped expiration preserving generating/settled/foreign rows. Select checker572columns passed. Independent Luna review approved and reran5route tests+DB replay. Logs /private/tmp/strength-coach-recovery-deno.log, /private/tmp/strength-coach-recovery-db.log, /private/tmp/strength-coach-recovery-type.log, /private/tmp/strength-coach-recovery-selects.log. Pending: Hosted migration and disposable route/concurrent Postgres acceptance remain pending. SQL validator is sequential. A worker dying after the generating marker remains charged as unknown, and extraction quota/lease issues BE049/050 remain separately open; no paid provider call or deployment occurred.
 
 <a id="be-052"></a>
 

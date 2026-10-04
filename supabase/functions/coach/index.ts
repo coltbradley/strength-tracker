@@ -245,6 +245,22 @@ async function mintToken(
   return { token: raw, digest };
 }
 
+/** Safe only before the generation marker; the database refuses to release a
+ * row once a provider call might have started. */
+async function releaseCoachTurnReservation(
+  db: ReturnType<typeof serviceClient>,
+  userId: string,
+  turnId: string,
+): Promise<"released" | "missing" | "held"> {
+  const { data, error } = await db.rpc("release_coach_turn_reservation", {
+    p_user_id: userId,
+    p_turn_id: turnId,
+  });
+  if (error) throw new Error(`release coach reservation: ${error.message}`);
+  if (data === "released" || data === "missing") return data;
+  return "held";
+}
+
 /**
  * Retire a per-turn token the moment its turn is over.
  *
@@ -585,6 +601,7 @@ async function record(a: {
   const row = {
     user_id: a.userId,
     turn_id: a.turnId,
+    reservation_state: "settled",
     model: MODEL,
     input_tokens: acct.usage.input,
     output_tokens: acct.usage.output,
@@ -1008,16 +1025,26 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
 
   const db = serviceClient();
 
-  const { data: prior } = await db
-    .from("coach_usage")
-    .select("prompt, response, created_at")
-    .eq("user_id", userId)
-    .eq("kind", "turn")
-    .is("refused", null)
-    .not("prompt", "is", null)
-    .not("response", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(20);
+  let prior: { prompt: string; response: string; created_at: string }[];
+  try {
+    const read = await db
+      .from("coach_usage")
+      .select("prompt, response, created_at")
+      .eq("user_id", userId)
+      .eq("kind", "turn")
+      .is("refused", null)
+      .not("prompt", "is", null)
+      .not("response", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    if (read.error || read.data === null) {
+      throw new Error(`coach history: ${read.error?.message ?? "no result"}`);
+    }
+    prior = read.data;
+  } catch (e) {
+    await captureError(e, { stage: "prior_history", user_id: userId, turn_id: turnId });
+    return json({ error: "Could not load earlier coach turns. Retry this same turn." }, 503);
+  }
   const chronological = [...(prior ?? [])].reverse();
   const thread = threadForModel(turns, chronological);
   if (!Array.isArray(thread)) {
@@ -1067,10 +1094,56 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
     mcpTokenDigest = minted.digest;
   } catch (e) {
     await captureError(e, { stage: "mint_token", user_id: userId });
+    let releaseState: "released" | "missing" | "held" = "held";
+    try {
+      releaseState = await releaseCoachTurnReservation(db, userId, turnId);
+    } catch (releaseError) {
+      await captureError(releaseError, {
+        stage: "release_reservation_after_mint_failure",
+        user_id: userId,
+        turn_id: turnId,
+      });
+    }
     return json(
-      { error: e instanceof Error ? e.message : "Could not authorise tools" },
+      {
+        error: releaseState === "released" || releaseState === "missing"
+          ? "Could not authorize this turn before generation. Retry this same turn."
+          : "Could not authorize this turn. Its quota reservation could not be confirmed as released; retry this same turn after 15 minutes if it is still held.",
+      },
       503,
     );
+  }
+
+  // This durable marker is the conservative boundary between refundable
+  // setup and possible provider spend. A failed/ambiguous marker response
+  // never calls Anthropic. release only deletes a row still marked reserved,
+  // so a committed marker remains held if the response was interrupted.
+  try {
+    const { data, error } = await db.rpc("begin_coach_turn_generation", {
+      p_user_id: userId,
+      p_turn_id: turnId,
+    });
+    if (error || data !== true) {
+      throw new Error(`generation marker: ${error?.message ?? "reservation not available"}`);
+    }
+  } catch (e) {
+    await revokeToken(db, mcpTokenDigest);
+    let releaseState: "released" | "missing" | "held" = "held";
+    try {
+      releaseState = await releaseCoachTurnReservation(db, userId, turnId);
+    } catch (releaseError) {
+      await captureError(releaseError, {
+        stage: "release_reservation_after_marker_failure",
+        user_id: userId,
+        turn_id: turnId,
+      });
+    }
+    await captureError(e, { stage: "generation_marker", user_id: userId, turn_id: turnId });
+    return json({
+      error: releaseState === "released" || releaseState === "missing"
+        ? "Could not start this turn safely. Retry this same turn."
+        : "The coach could not confirm the provider-start marker. No provider request was sent, and the quota reservation is being held conservatively. Do not resend this turn; contact the coach operator.",
+    }, 503);
   }
 
   const mcpUrl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/mcp-server`;

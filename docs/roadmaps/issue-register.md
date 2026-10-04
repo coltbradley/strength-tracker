@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-185 consequences are completed in code, 19 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+186 consequences are completed in code, 18 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -214,7 +214,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-048 | Failed generation usage estimate and daily cap | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-048) |
 | [ ] | BE-049 | Check-in extraction quota has no atomic reservation | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-049) |
 | [ ] | BE-050 | Extraction claim timestamp strands worker-death sources | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-050) |
-| [ ] | BE-051 | Mint failure and prior-read error are still unhandled state boundaries | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-051) |
+| [x] | BE-051 | Mint failure and prior-read error are still unhandled state boundaries | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-051) |
 | [x] | BE-052 | Standing-memory failure represented as no facts | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-052) |
 | [x] | BE-053 | Coach retry requires reattachment after reload | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-053) |
 | [x] | BE-054 | Coach status/error accessibility semantics absent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-054) |

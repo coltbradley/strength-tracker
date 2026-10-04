@@ -684,3 +684,16 @@ The three affected suites pass 25/25. A full snapshot rerun is pending; this is
 not a claim of a green full suite or deployed acceptance. Logs are
 /private/tmp/strength-feedback-v3-tests.log, /private/tmp/strength-feedback-v3-build.log
 and /private/tmp/strength-v3-fixture-fix.log.
+
+## BE-051
+
+Prior-turn read errors now stop before quota/token/provider work. Exact pre-generation reservations release on mint failure and allow same-UUID retries. A durable generating marker separates refundable setup from unknown provider spend; only reserved placeholders older than 15 minutes expire. Legacy ambiguous reservations and generation-started/settled usage are retained conservatively. All three lifecycle RPCs are service-only ordinary invoker functions.
+
+Author route RED reproduced history error continuing and mint failure with no release. Coach Deno suite52/52 and index typecheck passed. Root full localDB replay passed including three new lifecycle/privilege regressions: service-only invoker, exact release/retry versus foreign IDs, and owner-scoped expiration preserving generating/settled/foreign rows. Select checker572columns passed. Independent Luna review approved and reran5route tests+DB replay. Logs /private/tmp/strength-coach-recovery-deno.log, /private/tmp/strength-coach-recovery-db.log, /private/tmp/strength-coach-recovery-type.log, /private/tmp/strength-coach-recovery-selects.log.
+
+Pending: Hosted migration and disposable route/concurrent Postgres acceptance remain pending. SQL validator is sequential. A worker dying after the generating marker remains charged as unknown, and extraction quota/lease issues BE049/050 remain separately open; no paid provider call or deployment occurred.
+
+Full snapshot rerun after the explicit identity fixture repair passed all
+150 PWA files and 2,189 tests. Snapshot scope is c1193fd plus ecbd42d's three
+fixture repairs, excluding later notes/backend changes. Production build passed.
+Receipt: /private/tmp/strength-feedback-v3-tests-final.log.

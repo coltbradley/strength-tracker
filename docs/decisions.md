@@ -4170,3 +4170,15 @@ pointer. Cleanup cannot erase a replacement session. Local sets and completeness
 receipts, correction links, declined rating, Finish operation and pending writes
 remain available to their recovery readers. Persisted offline identity selects
 local cache only. This is draft cleanup, not a global archive expiration policy.
+
+## 2026-10-04: Refund only provably pre-generation coach setup
+
+BE-051 separates reserved, generating and settled quota states. A mint failure
+may release only the exact owner's still-reserved turn so its UUID can retry.
+Only pre-generation reservations older than 15 minutes expire. The generating
+marker lands before provider invocation. If its response is ambiguous, the route
+sends no provider request and retains unknown spend conservatively. Legacy
+reserved rows whose provider outcome is unknown become generating. No generating
+or settled usage expires or receives a guessed refund. A failed prior-history
+read remains unknown and stops the turn before reservation. Lifecycle RPCs are
+ordinary invoker functions callable only by service_role.
