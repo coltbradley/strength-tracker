@@ -88,6 +88,7 @@ function emit(event: string, session: Session | null) {
 beforeEach(() => {
   // Only the timers under test: fake-indexeddb schedules on setImmediate.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubEnv("VITE_SUPABASE_URL", "https://test.supabase.co");
   stubMemoryStorage();
   auth.listeners.length = 0;
   auth.getSession.mockReset();

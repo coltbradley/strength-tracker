@@ -15,20 +15,78 @@
 // actual request still carries the real token and is still refused by the
 // server if that token is no good. Nothing here grants access to anything.
 //
-// It reads the auth library's private storage key, which is a coupling. It is
-// deliberately loose about it — any `sb-*-auth-token`, any parse failure, any
-// unexpected shape returns null — so the worst an SDK change can do is put us
-// back on today's behaviour.
+// It reads the auth library's private storage key, which is a coupling. The
+// key is scoped to the configured project; another Supabase app on this
+// origin must never supply this app's identity.
 
 import type { Session } from "@supabase/supabase-js";
 
-/** `sb-<project-ref>-auth-token`, plus the pre-2.x name. */
-const KEY = /^(sb-.+-auth-token|supabase\.auth\.token)$/;
+const PROJECT_REF = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 interface Stored {
   user?: { id?: unknown };
   access_token?: unknown;
   refresh_token?: unknown;
+}
+
+function projectRefFromUrl(url: string | null | undefined): string | null {
+  if (typeof url !== "string" || !url) return null;
+  try {
+    const ref = new URL(url).hostname.split(".")[0]?.toLowerCase() ?? "";
+    return ref && ref !== "placeholder" && PROJECT_REF.test(ref) ? ref : null;
+  } catch {
+    return null;
+  }
+}
+
+function configuredProjectRef(): string | null {
+  return projectRefFromUrl(import.meta.env.VITE_SUPABASE_URL);
+}
+
+function accessTokenBelongsToProject(
+  token: unknown,
+  projectUrl: string | null | undefined,
+): boolean {
+  if (typeof token !== "string" || token.length === 0) return false;
+  const parts = token.split(".");
+  // Legacy or test tokens without JWT structure have no issuer to check. They
+  // are accepted only from the exact configured project's storage key.
+  if (parts.length === 1) return true;
+  if (
+    parts.length !== 3 ||
+    parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))
+  ) {
+    return false;
+  }
+  try {
+    const decodeJsonObject = (part: string): Record<string, unknown> => {
+      const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+      const value: unknown = JSON.parse(atob(padded));
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error("JWT segment is not an object");
+      }
+      return value as Record<string, unknown>;
+    };
+    decodeJsonObject(parts[0]);
+    const payload = decodeJsonObject(parts[1]);
+    // Older persisted tokens without an issuer remain usable because the
+    // configured storage key already provides the project boundary.
+    if (payload.iss === undefined) return true;
+    if (typeof payload.iss !== "string" || !projectUrl) return false;
+    const expectedIssuer = new URL("/auth/v1", projectUrl).href.replace(/\/$/, "");
+    return payload.iss === expectedIssuer;
+  } catch {
+    return false;
+  }
+}
+
+function getDefaultStore(): Storage | undefined {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -41,25 +99,23 @@ interface Stored {
  * thumbnail renderer) is a null rather than a module-load crash.
  */
 export function readPersistedSession(
-  store: Storage | undefined = globalThis.localStorage,
+  store?: Storage,
 ): Session | null {
+  const ref = configuredProjectRef();
+  const projectUrl = import.meta.env.VITE_SUPABASE_URL;
   try {
-    if (!store) return null;
-    for (let i = 0; i < store.length; i++) {
-      const key = store.key(i);
-      if (key === null || !KEY.test(key)) continue;
-      const raw = store.getItem(key);
-      if (raw === null || raw.length === 0) continue;
-
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed !== "object" || parsed === null) continue;
-      const s = parsed as Stored;
-      // A refresh token is what makes this recoverable rather than a relic; a
-      // user id is what the callers actually need.
-      if (typeof s.user?.id !== "string" || s.user.id.length === 0) continue;
-      if (typeof s.refresh_token !== "string") continue;
-      return parsed as Session;
-    }
+    if (!ref) return null;
+    const storage = store === undefined ? getDefaultStore() : store;
+    if (!storage) return null;
+    const raw = storage.getItem(`sb-${ref}-auth-token`);
+    if (raw === null || raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const s = parsed as Stored;
+    if (typeof s.user?.id !== "string" || s.user.id.length === 0) return null;
+    if (typeof s.refresh_token !== "string") return null;
+    if (!accessTokenBelongsToProject(s.access_token, projectUrl)) return null;
+    return parsed as Session;
   } catch {
     // unreadable storage is the same as no session
   }
@@ -68,7 +124,7 @@ export function readPersistedSession(
 
 /** The persisted user id, or null. */
 export function readPersistedUserId(
-  store: Storage | undefined = globalThis.localStorage,
+  store?: Storage,
 ): string | null {
   return readPersistedSession(store)?.user?.id ?? null;
 }
@@ -85,11 +141,19 @@ export function readPersistedUserId(
  * here to refuse to cache an EMPTY answer. Bookkeeping, not authorization.
  */
 export function storedSessionIsLive(
-  store: Storage | undefined = globalThis.localStorage,
+  store?: Storage,
   nowMs: number = Date.now(),
 ): boolean {
-  if (!store) return true;
-  const s = readPersistedSession(store);
+  let storage = store;
+  if (storage === undefined) {
+    try {
+      storage = globalThis.localStorage;
+    } catch {
+      return false;
+    }
+  }
+  if (!storage) return true;
+  const s = readPersistedSession(storage);
   if (!s) return false;
   const exp = (s as { expires_at?: unknown }).expires_at;
   return typeof exp !== "number" || exp * 1000 > nowMs;

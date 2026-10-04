@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "open": 96,
+    "open": 95,
     "decision": 19,
     "needs_reproduction": 26,
-    "completed_code": 108,
+    "completed_code": 109,
     "deferred": 19
   },
   "status_contract": {
@@ -1100,7 +1100,7 @@
       "area": "session",
       "implementation_boundary": "Keep useWakeLock(enabled:boolean):void. Track inFlight plus acquisition generation; release stale resolutions and clear pending on resolve/reject. Test deferred promise across hidden/visible/unmount.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 5389c1a, commit subject: Release stale pending wake locks",
+      "verified_revision": "5828661",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -1135,7 +1135,8 @@
           "title": "Wake lock can leak a sentinel on rapid visible/hidden/visible"
         }
       ],
-      "implementation_commit_subject": "Release stale pending wake locks"
+      "implementation_commit_subject": "Release stale pending wake locks",
+      "implementation_commit": "5828661"
     },
     {
       "canonical_id": "SS-NOTES-MOUNT",
@@ -3257,19 +3258,25 @@
         "G02-F05",
         "A-158"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
-        "pwa/src/lib/persistedSession.ts:28 generic sb-*-auth-token regex; :48 scans storage order without configured URL/project validation; storedSessionIsLive also relies on that choice"
+        "pwa/src/lib/persistedSession.ts:28 generic sb-*-auth-token regex; :48 scans storage order without configured URL/project validation; storedSessionIsLive also relies on that choice",
+        "Read only the configured sb-hostlabel-auth-token, matching explicit SDK storageKey; check JWT issuer when present and contain hostile global storage getters. Narrow prior branch hunks reused."
       ],
       "test_evidence": [
-        "/private/tmp/strength-platform-probes/residuals.test.ts foreign-first storage PASS as defect assertion"
+        "/private/tmp/strength-platform-probes/residuals.test.ts foreign-first storage PASS as defect assertion",
+        "RED6persisted-identity assertions failed on prior source; GREEN130focused tests, then137after import-order follow-up.",
+        "Luna review caught eager URL parsing before demo/env gate; real module-import regressions witnessed Invalid URL, then passed after lazy real-client derivation. Scoped re-review approved.",
+        "PWA typecheck and build pass. Live/phone/two-account acceptance pending."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Bind fallback to configured Supabase project; test storage orders/foreign issuer/legacy key policy before changing identity logic.",
+      "next_action": "Run two-project/two-account installed-device acceptance. Preserve the offline identity versus server authorization boundary.",
       "files": [
         "pwa/src/lib/persistedSession.ts",
         "pwa/src/lib/supabase.ts",
-        "pwa/src/lib/persistedSession.test.ts"
+        "pwa/src/lib/persistedSession.test.ts",
+        "pwa/src/hooks/useAuth.test.tsx",
+        "pwa/src/lib/supabaseEnv.test.ts"
       ],
       "acceptance": [
         "With foreign and configured keys in either order, only configured-project identity can render, claim cache, stamp writes or prove request-live state."
@@ -3277,8 +3284,8 @@
       "area": "platform",
       "implementation_boundary": "Derive the exact auth storage key from the configured Supabase URL/project, or use the explicitly configured storageKey. Never scan another project key as identity. Validate stored token issuer/project when present. Define legacy configured-key fallback without accepting arbitrary first-match keys. Test both storage insertion orders and malformed/foreign tokens.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 5828661, commit subject: Scope offline identity to the configured project",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -3286,6 +3293,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Configured-project fallback, issuer-when-present, hostile storage and demo/config ordering regressions pass. Independent review and scoped re-review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-persisted-project",
@@ -3314,7 +3326,8 @@
           "captured_date": "dated proof varies by row",
           "title": "Persisted-session project mix"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Scope offline identity to the configured project"
     },
     {
       "canonical_id": "PLATFORM-HELD-PRIVACY",

@@ -29,3 +29,11 @@ Deduplicates unresolved wake-lock requests and invalidates them on hide/cleanup.
 Actual Node22 RED was3new failures and9passes, duplicate request count and hidden-lock release assertions failed before the patch. GREEN passed all12hook tests. PWA typecheck and build passed. Independent Luna review approved. Installed iPhone lifecycle acceptance remains pending.
 
 Implementation commits so far: `5389c1a` pins Node22. Each following change retains its own register history and pending acceptance.
+
+## PLATFORM-PERSISTED-PROJECT
+
+Reads only the configured project's auth key and validates issuer when a stored JWT supplies one. A throwing global storage getter is contained. The configured-key legacy-token policy remains identity-only; the unscoped old key is refused. This does not verify a signature or authorize a network request.
+
+Reused only the relevant key derivation and storage-order cases from the existing cursor audit branch. Inspected the installed SDK default key derivation. The [Supabase JWT documentation](https://supabase.com/docs/guides/auth/jwts) describes the issuer claim; it is checked against this configured project's auth URL.
+
+RED6identity regressions failed before patch. GREEN130tests passed. Review caught eager URL parsing before demo/env validation; two real import regressions then failed and passed after deferring parsing. The resulting7files/137tests passed, and scoped Luna re-review approved. PWA typecheck/build passed. Two-project/two-account and installed-phone acceptance remain pending.

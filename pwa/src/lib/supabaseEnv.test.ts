@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { assertProductionSupabaseEnv } from "./supabaseEnv";
 
 const URL = "https://abcdefghijklmnop.supabase.co";
@@ -44,5 +44,35 @@ describe("assertProductionSupabaseEnv", () => {
     expect(() =>
       assertProductionSupabaseEnv(URL, KEY, true, false),
     ).not.toThrow();
+  });
+});
+
+describe("supabase module import configuration order", () => {
+  afterEach(() => {
+    vi.resetModules();
+    vi.unstubAllEnvs();
+    vi.doUnmock("../dev/mockSupabase");
+  });
+
+  it("loads demo mode even when the unused Supabase URL is malformed", async () => {
+    vi.stubEnv("VITE_DEMO", "1");
+    vi.stubEnv("VITE_SUPABASE_URL", "not a URL");
+    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "");
+    vi.doMock("../dev/mockSupabase", () => ({
+      createMockSupabase: vi.fn(async () => ({})),
+    }));
+
+    await expect(import("./supabase")).resolves.toMatchObject({
+      supabaseConfigured: true,
+    });
+  });
+
+  it("reports missing production configuration before parsing its URL", async () => {
+    vi.stubEnv("VITE_DEMO", "0");
+    vi.stubEnv("VITE_SUPABASE_URL", "");
+    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "");
+    vi.stubEnv("PROD", true);
+
+    await expect(import("./supabase")).rejects.toThrow(/VITE_SUPABASE_URL/);
   });
 });
