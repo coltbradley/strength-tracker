@@ -1,6 +1,7 @@
 //   deno test --allow-env --allow-net tools/manage_exercises.test.ts
 import {
   assertEquals,
+  assertRejects,
   assertStringIncludes,
   assertThrows,
 } from "jsr:@std/assert@^1";
@@ -65,6 +66,27 @@ Deno.test(
     assertEquals(insert2.instructions, []);
   },
 );
+
+Deno.test("BE-023: exercise names trim, accept multilingual text, and reject SQL-invalid names before a query", async () => {
+  const valid = h("add_exercise");
+  await valid.run({
+    id: "mixed_name",
+    name: "  Écarté 中文 スクワット  ",
+    primary_muscles: ["chest"],
+    equipment: "machine",
+  });
+  assertEquals((valid.calls[0]!.insert as Record<string, unknown>).name, "Écarté 中文 スクワット");
+
+  for (const name of ["   ", "x".repeat(81), "Bench\nPress", "Bench\u200bPress"]) {
+    const invalid = h("add_exercise");
+    await assertRejects(() => invalid.run({
+      name,
+      primary_muscles: ["chest"],
+      equipment: "machine",
+    }));
+    assertEquals(invalid.calls.length, 0, `no DB request for invalid name ${JSON.stringify(name)}`);
+  }
+});
 
 // --- update_exercise ----------------------------------------------------------
 

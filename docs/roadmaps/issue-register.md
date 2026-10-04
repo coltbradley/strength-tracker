@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-179 consequences are completed in code, 25 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+180 consequences are completed in code, 24 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -186,7 +186,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-020 | Permanent bearer approval flag is an authority decision | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-020) |
 | [x] | BE-021 | Shared-exercise actor attribution | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-021) |
 | [ ] | BE-022 | Shared exercise edit policy still permits any permanent account | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-022) |
-| [ ] | BE-023 | Whitespace and write-field bounds remain incomplete | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-023) |
+| [x] | BE-023 | Whitespace and write-field bounds remain incomplete | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-023) |
 | [ ] | BE-024 | Plan read pagination fixed; nested write size unbounded | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-024) |
 | [x] | BE-025 | Activation and repeat annotations remain understated | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-025) |
 | [x] | BE-026 | MCP note/history ID chunking | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-026) |

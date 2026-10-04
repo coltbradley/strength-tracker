@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 179,
+    "completed_code": 180,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 25,
+    "open": 24,
     "deferred": 19
   },
   "status_contract": {
@@ -1266,7 +1266,7 @@
       "area": "session",
       "implementation_boundary": "Add deterministic ordered pagination performed_at,id to getServerSessionSets; preserve cache/readunknown distinction and owner-generation guards. Cache only complete result. Test >page-size, equal timestamps, failurepage2 and no duplicate index.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on c44fbac, commit subject: Preserve complete and truthful session history reads",
+      "verified_revision": "52545e8",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -1293,7 +1293,8 @@
           "title": "Reopening a large session silently drops server sets and undercounts it"
         }
       ],
-      "implementation_commit_subject": "Preserve complete and truthful session history reads"
+      "implementation_commit_subject": "Preserve complete and truthful session history reads",
+      "implementation_commit": "52545e8"
     },
     {
       "canonical_id": "SS-TEST-ISOLATION",
@@ -3755,7 +3756,7 @@
       "area": "platform",
       "implementation_boundary": "Introduce explicit freshness/completeness metadata at the session-read boundary while preserving existing orNull callers until migrated. Adapt Session/Train/Record together. Cached network failure is offline; cached server refusal is reported refresh failure; failed uncached/partial reads are unknown. A cached zero alone must never become server-confirmed emptiness.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on c44fbac, commit subject: Preserve complete and truthful session history reads",
+      "verified_revision": "52545e8",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -3790,7 +3791,8 @@
           "title": "Session-set fallback hides server errors and stale state"
         }
       ],
-      "implementation_commit_subject": "Preserve complete and truthful session history reads"
+      "implementation_commit_subject": "Preserve complete and truthful session history reads",
+      "implementation_commit": "52545e8"
     },
     {
       "canonical_id": "PLATFORM-ENQUEUE-POST-COMMIT",
@@ -4188,7 +4190,7 @@
       "area": "platform",
       "implementation_boundary": "Page the stable session ordering until 20 visible sessions survive this owner's pending discard filter, or the server is exhausted. Offline return known cached rows with explicit completeness. Do not suppress refused discards.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on c44fbac, commit subject: Preserve complete and truthful session history reads",
+      "verified_revision": "52545e8",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4223,7 +4225,8 @@
           "title": "The session log can return fewer than 20 valid rows while older finished sessions exist"
         }
       ],
-      "implementation_commit_subject": "Preserve complete and truthful session history reads"
+      "implementation_commit_subject": "Preserve complete and truthful session history reads",
+      "implementation_commit": "52545e8"
     },
     {
       "canonical_id": "RECORD-LOG-SET-COUNT",
@@ -4253,7 +4256,7 @@
       "area": "platform",
       "implementation_boundary": "Use owner-scoped exact per-session aggregate or stable pagination, not an implicit PostgREST cap. Preserve SQL ownership/live-set semantics. Show unknown/incomplete on partial failure; counts must not silently look exact.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on c44fbac, commit subject: Preserve complete and truthful session history reads",
+      "verified_revision": "52545e8",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4288,7 +4291,8 @@
           "title": "Session set counts silently stop counting at 2,000 rows"
         }
       ],
-      "implementation_commit_subject": "Preserve complete and truthful session history reads"
+      "implementation_commit_subject": "Preserve complete and truthful session history reads",
+      "implementation_commit": "52545e8"
     },
     {
       "canonical_id": "RECORD-CHECKIN-GRID",
@@ -10298,7 +10302,7 @@
         "A-89",
         "MCP-16"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/manage_exercises.ts:103 name uses min(1) without trimmed-printable/max schema.",
         "supabase/functions/mcp-server/tools/training_plan.ts:35 phase names retain min-before-trim.",
@@ -10306,10 +10310,11 @@
         "supabase/functions/mcp-server/tools/coach_observations.ts:111 evidence JSON/check-back input lacks full bound/date validation."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Root replayed new tests against archived52545e8 tool source with the new helper available only for direct test imports:42passed5failed (exercise/phase names, goal range/precision, observation blank text/date). Current exact Deno47/47 across four tools, four-tool deno check passed; combined with program bounds/long reads52/52. Existing goal/training calendar guards already passed and were preserved."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Validate trimmed names, storage-compatible numeric bounds, evidence size and real dates before writes; retain authored-load admission helper.",
+      "next_action": "Hosted invalid-input responses and disposable valid multilingual/goal writes remain pending. No live tool mutation or migration was performed. A tighter evidence storage quota would require a separate product policy.",
       "files": [
         "supabase/functions/mcp-server/tools/coach_observations.ts",
         "supabase/functions/mcp-server/tools/manage_exercises.ts",
@@ -10349,9 +10354,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Validate trimmed single-line multilingual names, actual calendar dates, finite DB-compatible numbers and evidence byte count in each named tool schema before mutation. Reuse existing authored-load admission. Limits must reflect existing DB constraints; new arbitrary limits need product contract and explicit tests.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on ac6f0b0, commit subject: Validate coach write fields before database access",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -10359,9 +10364,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Shared admission now trims and bounds multilingual names/text using PostgreSQL code-point lengths, rejects SQL-invalid control/invisible names, validates observation calendar dates, and enforces finite numeric(6,2) goal values without silently rounding. Evidence JSON is checked against the existing 24MiB request ceiling; no tighter persistent quota is claimed. Root reviewed validators and mutation ordering."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-023"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-023",
+      "implementation_commit_subject": "Validate coach write fields before database access"
     },
     {
       "canonical_id": "BE-024",

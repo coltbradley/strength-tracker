@@ -527,7 +527,7 @@ Decision boundary: Colt chooses open shared edits, operator allowlist, or privat
 
 ### BE-023: Whitespace and write-field bounds remain incomplete
 
-Status: `open`. Sources: `G08-F08, A-89, MCP-16`.
+Status: `completed_code`. Sources: `G08-F08, A-89, MCP-16`.
 
 Files:
 
@@ -545,12 +545,14 @@ Acceptance assertions:
 
 Implementation boundary: Validate trimmed single-line multilingual names, actual calendar dates, finite DB-compatible numbers and evidence byte count in each named tool schema before mutation. Reuse existing authored-load admission. Limits must reflect existing DB constraints; new arbitrary limits need product contract and explicit tests.
 
-- [ ] Add regression `BE-023: Whitespace and write-field bounds remain incomplete` to `supabase/functions/mcp-server/tools/coach_observations.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net coach_observations.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net coach_observations.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-023: Whitespace and write-field bounds remain incomplete` to `supabase/functions/mcp-server/tools/coach_observations.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net coach_observations.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net coach_observations.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Root replayed new tests against archived52545e8 tool source with the new helper available only for direct test imports:42passed5failed (exercise/phase names, goal range/precision, observation blank text/date). Current exact Deno47/47 across four tools, four-tool deno check passed; combined with program bounds/long reads52/52. Existing goal/training calendar guards already passed and were preserved. Pending: Hosted invalid-input responses and disposable valid multilingual/goal writes remain pending. No live tool mutation or migration was performed. A tighter evidence storage quota would require a separate product policy.
 
 <a id="be-024"></a>
 

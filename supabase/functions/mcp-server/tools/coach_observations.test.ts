@@ -1,10 +1,12 @@
 //   deno test --allow-env --allow-net tools/coach_observations.test.ts
 import {
   assertEquals,
+  assertRejects,
   assertStringIncludes,
   assertThrows,
 } from "jsr:@std/assert@^1";
 import { ToolError } from "../lib/errors.ts";
+import { assertEvidenceWithinRequestLimit } from "../lib/writeValidation.ts";
 import { payload, TEST_USER, toolHarness, type HarnessOptions } from "../lib/testing.ts";
 import {
   assertResolveShape,
@@ -79,6 +81,37 @@ Deno.test("passes evidence through untouched when given", async () => {
   });
   const insert = t.calls[0].insert as Record<string, unknown>;
   assertEquals(insert.evidence, { bw_28d_slope_kg_per_week: -0.45 });
+});
+
+Deno.test("BE-023: observation write trims text and rejects blank or oversized text before DB", async () => {
+  for (const observation of ["   ", "x".repeat(501)]) {
+    const t = h("record_observation");
+    await assertRejects(() => t.run({ topic: "lift", observation }));
+    assertEquals(t.calls.length, 0);
+  }
+  const accepted = h("record_observation", { coach_observations: [{ id: "x" }] });
+  await accepted.run({ topic: "lift", observation: "  Squat feels stronger.  " });
+  assertEquals((accepted.calls[0]!.insert as Record<string, unknown>).observation, "Squat feels stronger.");
+});
+
+Deno.test("BE-023: observation dates use real calendar validation before DB", async () => {
+  const t = h("record_observation");
+  const result = await t.run({
+    topic: "lift",
+    observation: "Squat feels stronger.",
+    check_back_on: "2026-02-30",
+  });
+  assertEquals(result.isError, true);
+  assertStringIncludes(result.content[0]!.text, "check_back_on");
+  assertEquals(t.calls.length, 0);
+});
+
+Deno.test("BE-023: evidence byte checks use UTF-8 and a caller-supplied existing request ceiling", () => {
+  assertThrows(
+    () => assertEvidenceWithinRequestLimit({ note: "é" }, 10),
+    ToolError,
+    "bytes",
+  );
 });
 
 Deno.test("record_observation is not read-only", () => {

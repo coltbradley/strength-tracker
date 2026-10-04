@@ -25,6 +25,7 @@ import {
   ToolError,
   type RequestContext,
 } from "../lib/errors.ts";
+import { trimmedSingleLineName } from "../lib/writeValidation.ts";
 
 /** An exercise plus its owner row, if it has one (seeded rows do not). */
 interface ExerciseLookup {
@@ -100,7 +101,7 @@ const CATEGORIES = [
 ] as const;
 
 const fieldSchemas = {
-  name: z.string().min(1).describe("Display name, e.g. 'Pallof Press'."),
+  name: trimmedSingleLineName(80, "name").describe("Display name, e.g. 'Pallof Press'."),
   primary_muscles: z
     .array(z.enum(MUSCLES))
     .min(1)

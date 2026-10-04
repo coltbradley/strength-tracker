@@ -7,10 +7,13 @@
 //
 //   deno test --allow-env --allow-net tools/training_plan.test.ts
 
-import { assertEquals, assertThrows } from "jsr:@std/assert@^1";
+import { assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@^1";
 import { ToolError } from "../lib/errors.ts";
+import { toolHarness } from "../lib/testing.ts";
+import { trimmedSingleLineName } from "../lib/writeValidation.ts";
 import {
   assertMaySupersede,
+  registerSetTrainingPlan,
   type PhaseInput,
   validatePhases,
 } from "./training_plan.ts";
@@ -124,6 +127,27 @@ Deno.test("explicit plan dates must contain every phase", () => {
 
 Deno.test("a plan with no phases is refused", () => {
   assertThrows(() => validatePhases([], {}), ToolError, "at least one phase");
+});
+
+Deno.test("BE-023: phase names are trimmed, multilingual, single-line and bounded", async () => {
+  const nameSchema = trimmedSingleLineName(60, "phase name");
+  assertEquals(nameSchema.parse("  Été · 筋力期  "), "Été · 筋力期");
+
+  for (const name of ["  ", "Accumulation\nPeak", "A".repeat(61)]) {
+    const t = toolHarness(registerSetTrainingPlan, "set_training_plan");
+    await assertRejects(() => t.run({
+      objective: "Squat stronger",
+      phases: [{ name, starts_on: "2026-10-01", ends_on: "2026-10-31" }],
+    }));
+    assertEquals(t.calls.length, 0, "invalid phase name is rejected before DB access");
+  }
+
+  const blankObjective = toolHarness(registerSetTrainingPlan, "set_training_plan");
+  await assertRejects(() => blankObjective.run({
+    objective: "   ",
+    phases: [{ name: "Base", starts_on: "2026-10-01", ends_on: "2026-10-31" }],
+  }));
+  assertEquals(blankObjective.calls.length, 0);
 });
 
 // set_training_plan supersedes the live plan the moment it is called, before

@@ -2,6 +2,9 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
+import { assertIsoDate } from "../lib/dates.ts";
+import { MCP_MAX_REQUEST_BODY_BYTES } from "../lib/requestBody.ts";
+import { assertEvidenceWithinRequestLimit, trimmedText } from "../lib/writeValidation.ts";
 import {
   guard,
   jsonResult,
@@ -95,10 +98,7 @@ export function registerCoachObservations(
         topic: z
           .enum(TOPICS)
           .describe("bodyweight, fueling, recovery, lift, injury, or other."),
-        observation: z
-          .string()
-          .min(1)
-          .max(500)
+        observation: trimmedText(500, "observation")
           .describe("What was concluded, in a sentence or two."),
         recommendation: z
           .string()
@@ -126,6 +126,12 @@ export function registerCoachObservations(
     },
     (args) =>
       guard(ctx, "record_observation", async () => {
+        if (args.check_back_on !== undefined) {
+          assertIsoDate(args.check_back_on, "check_back_on");
+        }
+        if (args.evidence !== undefined) {
+          assertEvidenceWithinRequestLimit(args.evidence, MCP_MAX_REQUEST_BODY_BYTES);
+        }
         const rows = must(
           await db.client
             .from("coach_observations")

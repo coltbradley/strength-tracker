@@ -624,3 +624,11 @@ Session sets are paged deterministically and UUID-deduplicated, with owner-scope
 RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness.
 
 Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
+
+## BE-023
+
+Shared admission now trims and bounds multilingual names/text using PostgreSQL code-point lengths, rejects SQL-invalid control/invisible names, validates observation calendar dates, and enforces finite numeric(6,2) goal values without silently rounding. Evidence JSON is checked against the existing 24MiB request ceiling; no tighter persistent quota is claimed. Root reviewed validators and mutation ordering.
+
+Root replayed new tests against archived52545e8 tool source with the new helper available only for direct test imports:42passed5failed (exercise/phase names, goal range/precision, observation blank text/date). Current exact Deno47/47 across four tools, four-tool deno check passed; combined with program bounds/long reads52/52. Existing goal/training calendar guards already passed and were preserved.
+
+Pending: Hosted invalid-input responses and disposable valid multilingual/goal writes remain pending. No live tool mutation or migration was performed. A tighter evidence storage quota would require a separate product policy.
