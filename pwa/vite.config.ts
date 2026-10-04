@@ -23,7 +23,11 @@ const buildStamp = {
     this.emitFile({
       type: "asset",
       fileName: "build.json",
-      source: JSON.stringify({ sha: process.env.VITE_BUILD_SHA || null }),
+      source: JSON.stringify({
+        sha: process.env.VITE_BUILD_SHA || null,
+        package_version: process.env.VITE_APP_VERSION || null,
+        built_at: process.env.VITE_BUILD_TIME || null,
+      }),
     });
   },
 };

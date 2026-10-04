@@ -11,6 +11,11 @@ vi.mock("../lib/errors", async (importOriginal) => ({
   BUG_REPORT_DETAIL_MAX_CHARS: 4000,
   sendBugReport: sendBugReportMock,
 }));
+vi.mock("../lib/build", () => ({
+  buildStamp: () => "0.1.0+1234567",
+  BUILD_SHA: "1234567890abcdef1234567890abcdef12345678",
+  BUILD_TIME: "2026-10-04T07:20:00.000Z",
+}));
 
 import { ReportBugSheet } from "./ReportBugSheet";
 
@@ -50,6 +55,8 @@ describe("ReportBugSheet", () => {
       label: label.textContent ?? "",
       value: document.querySelectorAll(".bug-diag dd")[i]?.textContent ?? "",
     }));
+    expect(visibleAtSubmission).toContainEqual({ label: "Source commit", value: "1234567890abcdef1234567890abcdef12345678" });
+    expect(visibleAtSubmission).toContainEqual({ label: "Built at (UTC)", value: "2026-10-04T07:20:00.000Z" });
     fireEvent.click(screen.getByRole("button", { name: "Send report" }));
 
     await waitFor(() => expect(sendBugReportMock).toHaveBeenCalledTimes(1));

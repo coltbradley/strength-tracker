@@ -27,7 +27,7 @@ import {
   toast,
   type BugDiagnostic,
 } from "../lib/errors";
-import { buildStamp } from "../lib/build";
+import { BUILD_SHA, BUILD_TIME, buildStamp } from "../lib/build";
 import type { ActiveSession } from "../lib/types";
 
 interface ReportBugSheetProps {
@@ -68,6 +68,8 @@ export function ReportBugSheet({
   const diagnostics = (): BugDiagnostic[] =>
     buildBugDiagnostics({
       build: buildStamp(),
+      buildSha: BUILD_SHA,
+      buildTime: BUILD_TIME,
       route,
       userId,
       online: navigator.onLine,

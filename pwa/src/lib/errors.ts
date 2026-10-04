@@ -141,6 +141,8 @@ function boundDiagnosticValue(value: string): string {
  */
 export interface BugFacts {
   build: string;
+  buildSha?: string | null;
+  buildTime?: string | null;
   route: string;
   userId: string | null;
   online: boolean;
@@ -196,6 +198,8 @@ function duration(ms: number): string {
 export function buildBugDiagnostics(f: BugFacts): BugDiagnostic[] {
   return [
     { label: "App version", value: f.build },
+    { label: "Source commit", value: f.buildSha ?? "unknown (local build)" },
+    { label: "Built at (UTC)", value: f.buildTime ?? "unknown (local build)" },
     { label: "Screen you were on", value: routeLabel(f.route) },
     {
       label: "Workout in progress",

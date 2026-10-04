@@ -84,6 +84,8 @@ describe("buildBugDiagnostics", () => {
   it("says the same things in the same order every time", () => {
     expect(buildBugDiagnostics(FACTS).map((d) => d.label)).toEqual([
       "App version",
+      "Source commit",
+      "Built at (UTC)",
       "Screen you were on",
       "Workout in progress",
       "Connection",
