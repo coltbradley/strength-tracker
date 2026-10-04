@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-133 consequences are completed in code, 71 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+134 consequences are completed in code, 70 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -63,7 +63,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PLATFORM-POISON-4XX | Deterministic request refusal no longer blocks later writes | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-poison-4xx) |
 | [ ] | PLATFORM-PROXY-4XX | Bare proxy/captive-portal 403/404 may be falsely permanent | needs_reproduction | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-proxy-4xx) |
 | [ ] | PLATFORM-FLUSH-COALESCE | Every flush call adds another full serial run | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-flush-coalesce) |
-| [ ] | PLATFORM-MULTI-FLUSH-RESURRECT | A failing concurrent flusher resurrects an acknowledged row | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-multi-flush-resurrect) |
+| [x] | PLATFORM-MULTI-FLUSH-RESURRECT | A failing concurrent flusher resurrects an acknowledged row | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-multi-flush-resurrect) |
 | [ ] | PLATFORM-OWNERLESS-RECOVERY | Unknown-owner rows are intentionally held, without automatic reassignment | decision | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-ownerless-recovery) |
 | [x] | PLATFORM-EXPORT-SEMANTICS | Export preserves captured set semantics and additional training tables | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-export-semantics) |
 | [ ] | PLATFORM-ARCHIVE-CONTRACT | Server record export and separate queue export are different archives | decision | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-archive-contract) |

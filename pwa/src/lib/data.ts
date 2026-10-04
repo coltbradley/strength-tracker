@@ -1675,7 +1675,7 @@ export interface OpenSessionPort {
   queuedSetCount(sessionId: string): Promise<number>;
 }
 
-const supabaseOpenSessions: OpenSessionPort = {
+export const supabaseOpenSessions: OpenSessionPort = {
   async listOpen() {
     const { data, error } = await supabase
       .from("sessions")
@@ -1697,26 +1697,28 @@ const supabaseOpenSessions: OpenSessionPort = {
     return (data?.[0]?.performed_at as string | undefined) ?? null;
   },
   async complete(sessionId, endedAt) {
-    const { error } = await supabase
-      .from("sessions")
-      .update({ ended_at: endedAt })
-      .eq("id", sessionId)
-      .is("ended_at", null);
+    const timestamps = await outbox.nextSessionPatchTimestamps(sessionId, ["ended_at"]);
+    const { error } = await supabase.rpc("apply_session_patch", {
+      p_session_id: sessionId,
+      p_patch: { ended_at: endedAt },
+      p_field_timestamps: timestamps,
+      p_precondition: "ended_at_null",
+    });
     throwIf(error);
   },
   async discard(sessionId, discardedAt) {
     // Conditional on the session still being open, like complete() above:
     // the listOpen() snapshot can be stale, and another device may have
     // finished this session since (A-204).
-    const { data, error } = await supabase
-      .from("sessions")
-      .update({ discarded_at: discardedAt })
-      .eq("id", sessionId)
-      .is("ended_at", null)
-      .is("discarded_at", null)
-      .select("id");
+    const timestamps = await outbox.nextSessionPatchTimestamps(sessionId, ["discarded_at"]);
+    const { data, error } = await supabase.rpc("apply_session_patch", {
+      p_session_id: sessionId,
+      p_patch: { discarded_at: discardedAt },
+      p_field_timestamps: timestamps,
+      p_precondition: "open",
+    });
     throwIf(error);
-    return (data ?? []).length > 0;
+    return data === true;
   },
   async closedState(sessionId) {
     const { data, error } = await supabase

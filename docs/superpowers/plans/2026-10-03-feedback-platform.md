@@ -166,7 +166,7 @@ Implementation boundary: Keep flush():Promise<void>. Replace one-chain-link-per-
 
 ### PLATFORM-MULTI-FLUSH-RESURRECT: A failing concurrent flusher resurrects an acknowledged row
 
-Status: `open`. Sources: `CORE-8`.
+Status: `completed_code`. Sources: `CORE-8`.
 
 Files:
 
@@ -182,14 +182,16 @@ Acceptance assertions:
 
 Implementation boundary: Coordinate flush ownership across same-origin contexts with an explicit lease or Web Lock and a fallback supported by existing browsers. Every failure/status update must conditionally update the current row/version inside a readwrite transaction, never put an old in-memory item after ACK deleted it. Inject A-read/B-ACK-delete/A-failure and older-note/newer-note interleavings. Retain UUID idempotency and crash recovery.
 
-- [ ] Add regression `PLATFORM-MULTI-FLUSH-RESURRECT: A failing concurrent flusher resurrects an acknowledged row` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-MULTI-FLUSH-RESURRECT: A failing concurrent flusher resurrects an acknowledged row` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
 
 Partial implementation receipt: Reviewed partial implementation: transactional revision/existence guards prevent stale ACK/failure writes; Web Locks and expiring IndexedDB leases serialize same-origin flushes; cache clearing preserves a live lease. Notes carry immutable enqueue stamps and an additive SQL trigger refuses older/equal timestamps. Node22 outbox/db101tests, PWA typecheck, actual migration-chain replay and568selects pass. Lease-expiry late-note regression and SQL older/equal/finite/future checks pass. Session patches still need field-level server ordering before this canonical consequence can close. No migration was deployed. Native Web Locks and deployed PostgreSQL/PostgREST acceptance remain pending.
+
+Implementation receipt: Node22 second-phase author174 focused tests and independent94 tests passed. Full migration-chain replay and567 selected columns passed, covering older/equal ratings, independent Finish fields, malformed/future stamps, owner isolation and original open-session preconditions. Independent demo/Coach batch40 tests passed; running disposable demo logged one set and End session returned Session done, sRPE7. Screenshot docs/audits/artifacts/2026-10-03-session-patch-finish.jpg. PWA typecheck passed before separate Plan test work. Pending: Deploy the additive set-note and session-field migrations before this client; verify deployed PostgREST and real two-context/phone/offline behavior. Demo support is only an approximation; no migration was deployed.
 
 <a id="platform-ownerless-recovery"></a>
 

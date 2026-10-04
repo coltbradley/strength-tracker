@@ -243,3 +243,11 @@ The transcript tool validates the complete UUID before SQL construction or proce
 Actual Node22 RED quote injection reached the fake CLI and exited successfully; GREEN2 subprocess tests reject quote/non-UUID/control input before runner invocation and preserve the valid UUID-scoped query. Independent combined env/deploy/tooling19 tests pass. Only synthetic empty transcripts were written and cleaned up; no real transcript or service query was performed.
 
 Pending: Authorized real transcript-export operator acceptance remains pending; transcript access still requires explicit person consent.
+
+## PLATFORM-MULTI-FLUSH-RESURRECT
+
+Complete the reviewed concurrency fix with independent immutable session field stamps and an owner-scoped ordinary-invoker database function. The earlier lease/revision and set-note phase is fc01263.
+
+Node22 second-phase author174 focused tests and independent94 tests passed. Full migration-chain replay and567 selected columns passed, covering older/equal ratings, independent Finish fields, malformed/future stamps, owner isolation and original open-session preconditions. Independent demo/Coach batch40 tests passed; running disposable demo logged one set and End session returned Session done, sRPE7. Screenshot docs/audits/artifacts/2026-10-03-session-patch-finish.jpg. PWA typecheck passed before separate Plan test work.
+
+Pending: Deploy the additive set-note and session-field migrations before this client; verify deployed PostgREST and real two-context/phone/offline behavior. Demo support is only an approximation; no migration was deployed.

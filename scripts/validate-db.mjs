@@ -1153,6 +1153,89 @@ await check("set_notes: server rejects stale and equal timestamp edits", async (
   }
 });
 
+await check("session patch RPC fences each field independently", async () => {
+  const sessionId = "44444444-0000-4000-8000-000000000053";
+  await db.exec(`insert into sessions (id, user_id, planned_workout_id, started_at)
+    values ('${sessionId}', '${OWNER}', '22222222-0000-4000-8000-000000000001', now() - interval '1 hour')`);
+  const oldStamp = new Date(Date.now() - 30_000).toISOString();
+  const newStamp = new Date(Date.now() - 20_000).toISOString();
+  const newRating = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId, JSON.stringify({ session_rpe: 8 }), JSON.stringify({ session_rpe: newStamp })]);
+  assertEq(newRating.rows[0].applied, true, "new rating accepted");
+  const lateFinish = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId,
+      JSON.stringify({ ended_at: oldStamp, session_rpe: 5, notes: "finish note" }),
+      JSON.stringify({ ended_at: oldStamp, session_rpe: oldStamp, notes: oldStamp })]);
+  assertEq(lateFinish.rows[0].applied, true, "late finish applies its independent fields");
+  const oldRating = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId, JSON.stringify({ session_rpe: 5 }), JSON.stringify({ session_rpe: oldStamp })]);
+  assertEq(oldRating.rows[0].applied, true, "stale rating is a successful no-op");
+  const equalRating = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId, JSON.stringify({ session_rpe: 9 }), JSON.stringify({ session_rpe: newStamp })]);
+  assertEq(equalRating.rows[0].applied, true, "equal timestamp is an idempotent no-op");
+  const row = await asUser(OWNER, `select ended_at is not null as ended, session_rpe, notes
+    from sessions where id = '${sessionId}'`);
+  assertEq(row.rows, [{ ended: true, session_rpe: 8, notes: "finish note" }],
+    "late Finish fields survive without overwriting the newer rating");
+  const stranger = await asUser(OTHER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId, JSON.stringify({ session_rpe: 2 }), JSON.stringify({ session_rpe: newStamp })]);
+  assertEq(stranger.rows[0].applied, false, "another owner cannot patch this session");
+  for (const [patch, timestamps, expectedCode, label] of [
+    [{ session_rpe: 4 }, { notes: newStamp }, "22023", "mismatched timestamp keys"],
+    [{ notes: "x", unknown_field: "y" }, { notes: newStamp, unknown_field: newStamp }, "22023", "unknown patch key"],
+    [{ notes: "x" }, { notes: "infinity" }, "23514", "nonfinite timestamp"],
+    [{ notes: "x" }, { notes: "not-a-time" }, "22023", "malformed timestamp"],
+    [{ notes: "x" }, { notes: new Date(Date.now() + 2 * 86_400_000).toISOString() }, "23514", "far-future timestamp"],
+  ]) {
+    let refused = false;
+    try {
+      await asUser(OWNER,
+        `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none')`,
+        [sessionId, JSON.stringify(patch), JSON.stringify(timestamps)]);
+    } catch (error) {
+      refused = error.code === expectedCode;
+      if (!refused) throw error;
+    }
+    if (!refused) throw new Error(`session patch accepted ${label}`);
+  }
+});
+
+await check("session patch RPC preserves reconciliation preconditions and execute boundary", async () => {
+  const sessionId = "44444444-0000-4000-8000-000000000054";
+  await db.exec(`insert into sessions (id, user_id, planned_workout_id, started_at, ended_at)
+    values ('${sessionId}', '${OWNER}', '22222222-0000-4000-8000-000000000001', now() - interval '1 hour', now())`);
+  const stamp = new Date(Date.now() - 10_000).toISOString();
+  const complete = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'ended_at_null') as applied`,
+    [sessionId, JSON.stringify({ ended_at: stamp }), JSON.stringify({ ended_at: stamp })]);
+  assertEq(complete.rows[0].applied, false, "complete still requires ended_at IS NULL");
+  const alreadyOpenDiscardedId = "44444444-0000-4000-8000-000000000055";
+  await db.exec(`insert into sessions (id, user_id, planned_workout_id, started_at, discarded_at)
+    values ('${alreadyOpenDiscardedId}', '${OWNER}', '22222222-0000-4000-8000-000000000001', now() - interval '1 hour', now())`);
+  const discardClosed = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'open') as applied`,
+    [alreadyOpenDiscardedId, JSON.stringify({ discarded_at: stamp }), JSON.stringify({ discarded_at: stamp })]);
+  assertEq(discardClosed.rows[0].applied, false, "discard still requires ended_at and discarded_at IS NULL");
+  const alreadyEndedId = "44444444-0000-4000-8000-000000000056";
+  await db.exec(`insert into sessions (id, user_id, planned_workout_id, started_at, ended_at)
+    values ('${alreadyEndedId}', '${OWNER}', '22222222-0000-4000-8000-000000000001', now() - interval '1 hour', now())`);
+  const discardEnded = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'open') as applied`,
+    [alreadyEndedId, JSON.stringify({ discarded_at: stamp }), JSON.stringify({ discarded_at: stamp })]);
+  assertEq(discardEnded.rows[0].applied, false, "discard rejects a session that is already ended");
+  const fn = await db.query(`select prosecdef, proconfig from pg_proc where oid = 'public.apply_session_patch(uuid,jsonb,jsonb,text)'::regprocedure`);
+  assertEq(fn.rows[0].prosecdef, false, "RPC is invoker security");
+  assertEq(await db.query(`select has_function_privilege('anon', 'public.apply_session_patch(uuid,jsonb,jsonb,text)', 'EXECUTE') as allowed`)
+    .then((r) => r.rows[0].allowed), false, "anon execute is revoked");
+  assertEq(await db.query(`select has_function_privilege('authenticated', 'public.apply_session_patch(uuid,jsonb,jsonb,text)', 'EXECUTE') as allowed`)
+    .then((r) => r.rows[0].allowed), true, "authenticated can execute the owner-scoped RPC");
+});
+
 await check("auth.uid() default stamps user_id on insert", async () => {
   await asUser(
     OWNER,

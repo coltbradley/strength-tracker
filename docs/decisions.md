@@ -4099,3 +4099,18 @@ and deployed acceptance remain explicit limits. Session patches require
 field-level ordering before PLATFORM-MULTI-FLUSH-RESURRECT is complete; a
 whole-session timestamp could discard an independent Finish when a later
 rating arrives first.
+
+## 2026-10-03: Mutable session replay ordering
+
+Each mutable session field carries its own immutable authored timestamp through
+queue retries. `apply_session_patch` locks the caller-owned session and accepts
+only strictly newer field stamps. Equal stamps preserve the first accepted
+value. A delayed Finish can still land its end time, notes and bodyweight while
+an older rating is ignored. Direct reconciliation preserves the original open
+or not-ended precondition. Legacy queued patches use their original enqueue time.
+
+The function is an ordinary invoker, with pinned search path and owner RLS, not
+a public definer function. Clock skew can affect the newer-time policy; timestamps
+more than one day ahead are refused. Deploy both additive ordering migrations
+before the client. Local migration replay and the disposable demo passed; live
+PostgREST, multiple real contexts and phone acceptance remain pending.

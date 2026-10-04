@@ -16,6 +16,7 @@ import type {
   SetInsert,
   SetNoteUpsert,
   SetVoidInsert,
+  SessionPatchField,
   SymptomEpisodeInsert,
 } from "./types";
 
@@ -154,6 +155,8 @@ export interface OutboxItem {
   };
   /** Incremented by conditional queue mutations to reject stale flusher writes. */
   revision?: number;
+  /** Immutable enqueue-order stamps for mutable session fields. */
+  session_patch_timestamps?: Partial<Record<SessionPatchField, string>>;
 }
 
 export interface StrengthDB extends DBSchema {

@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 133,
+    "completed_code": 134,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 71,
+    "open": 70,
     "deferred": 19
   },
   "status_contract": {
@@ -2728,17 +2728,18 @@
       "source_ids": [
         "CORE-8"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/outbox.ts:650 per-instance flush only; :716 ACK deletes row; :832 retry failure unconditional put re-creates same key; :776/:801/:808/:822 also unconditional failure puts",
         "pwa/src/lib/sync.ts:42 set_notes merge-upsert can replay stale text over a newer note"
       ],
       "test_evidence": [
         "/private/tmp/strength-platform-probes/residuals.test.ts CORE-8 PASS as defect assertion: two instances over same fake-indexeddb; ACK deletes, second failure re-creates older note",
-        "Reviewed partial implementation: transactional revision/existence guards prevent stale ACK/failure writes; Web Locks and expiring IndexedDB leases serialize same-origin flushes; cache clearing preserves a live lease. Notes carry immutable enqueue stamps and an additive SQL trigger refuses older/equal timestamps. Node22 outbox/db101tests, PWA typecheck, actual migration-chain replay and568selects pass. Lease-expiry late-note regression and SQL older/equal/finite/future checks pass. Session patches still need field-level server ordering before this canonical consequence can close."
+        "Reviewed partial implementation: transactional revision/existence guards prevent stale ACK/failure writes; Web Locks and expiring IndexedDB leases serialize same-origin flushes; cache clearing preserves a live lease. Notes carry immutable enqueue stamps and an additive SQL trigger refuses older/equal timestamps. Node22 outbox/db101tests, PWA typecheck, actual migration-chain replay and568selects pass. Lease-expiry late-note regression and SQL older/equal/finite/future checks pass. Session patches still need field-level server ordering before this canonical consequence can close.",
+        "Node22 second-phase author174 focused tests and independent94 tests passed. Full migration-chain replay and567 selected columns passed, covering older/equal ratings, independent Finish fields, malformed/future stamps, owner isolation and original open-session preconditions. Independent demo/Coach batch40 tests passed; running disposable demo logged one set and End session returned Session done, sRPE7. Screenshot docs/audits/artifacts/2026-10-03-session-patch-finish.jpg. PWA typecheck passed before separate Plan test work."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Finish server ordering for session patches per field, preserving independent Finish and rating writes. Then run scoped review and browser/service acceptance.",
+      "next_action": "Deploy the additive set-note and session-field migrations before this client; verify deployed PostgREST and real two-context/phone/offline behavior. Demo support is only an approximation; no migration was deployed.",
       "files": [
         "pwa/src/lib/outbox.ts",
         "pwa/src/lib/sync.ts",
@@ -2746,7 +2747,13 @@
         "pwa/src/lib/db.ts",
         "pwa/src/lib/types.ts",
         "supabase/migrations/20261003000000_set_notes_lww.sql",
-        "scripts/validate-db.mjs"
+        "scripts/validate-db.mjs",
+        "pwa/src/lib/data.ts",
+        "pwa/src/lib/data.sessionPatch.test.ts",
+        "pwa/src/lib/sync.test.ts",
+        "pwa/src/dev/mockSupabase.ts",
+        "pwa/src/dev/mockSupabase.test.ts",
+        "supabase/migrations/20261003000100_session_patch_lww.sql"
       ],
       "acceptance": [
         "Two tabs/PWA contexts cannot re-create deleted row or replay old notes/session patches after newer accepted write; inserts retain idempotency."
@@ -2754,8 +2761,8 @@
       "area": "platform",
       "implementation_boundary": "Coordinate flush ownership across same-origin contexts with an explicit lease or Web Lock and a fallback supported by existing browsers. Every failure/status update must conditionally update the current row/version inside a readwrite transaction, never put an old in-memory item after ACK deleted it. Inject A-read/B-ACK-delete/A-failure and older-note/newer-note interleavings. Retain UUID idempotency and crash recovery.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 305e141, partial commit subject: Fence concurrent queue writes and stale note replay",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 84ab461, commit subject: Order mutable session fields across queue replay",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -2768,6 +2775,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Reviewed partial implementation: transactional revision/existence guards prevent stale ACK/failure writes; Web Locks and expiring IndexedDB leases serialize same-origin flushes; cache clearing preserves a live lease. Notes carry immutable enqueue stamps and an additive SQL trigger refuses older/equal timestamps. Node22 outbox/db101tests, PWA typecheck, actual migration-chain replay and568selects pass. Lease-expiry late-note regression and SQL older/equal/finite/future checks pass. Session patches still need field-level server ordering before this canonical consequence can close."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Complete the reviewed concurrency fix with independent immutable session field stamps and an owner-scoped ordinary-invoker database function. The earlier lease/revision and set-note phase is fc01263."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-multi-flush-resurrect",
@@ -2780,7 +2792,8 @@
           "captured_date": "2026-10-01",
           "title": "two flushers (two tabs / PWA + browser tab) can resurrect a synced item"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Order mutable session fields across queue replay"
     },
     {
       "canonical_id": "PLATFORM-OWNERLESS-RECOVERY",
@@ -12027,7 +12040,7 @@
       "area": "backend",
       "implementation_boundary": "Validate argv user ID as UUID before SQL string construction or CLI spawn; reject controls/quotes and non-UUIDs. Preserve explicit transcript consent. Test malformed ID cannot invoke process runner.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on b90205d, commit subject: Validate transcript export user IDs before querying",
+      "verified_revision": "84ab461",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -12044,7 +12057,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-056",
-      "implementation_commit_subject": "Validate transcript export user IDs before querying"
+      "implementation_commit_subject": "Validate transcript export user IDs before querying",
+      "implementation_commit": "84ab461"
     },
     {
       "canonical_id": "BE-057",

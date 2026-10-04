@@ -1267,6 +1267,74 @@ describe("outbox", () => {
       .toBeLessThan(Date.parse(newerStamp));
   });
 
+  it("stamps session fields at enqueue and advances overlapping fields independently", async () => {
+    const { transport } = makeTransport();
+    const box = build(transport);
+    await box.enqueue({
+      kind: "update",
+      table: "sessions",
+      id: session.id,
+      patch: { session_rpe: 6 },
+    });
+    await box.enqueue({
+      kind: "update",
+      table: "sessions",
+      id: session.id,
+      patch: {
+        ended_at: "2026-08-25T11:00:00.000Z",
+        session_rpe: 8,
+        bodyweight_kg: 70,
+        notes: "finished note",
+      },
+    });
+
+    const rows = await (await getDb()).getAll("outbox");
+    const first = rows[0].session_patch_timestamps!;
+    const finish = rows[1].session_patch_timestamps!;
+    expect(first.session_rpe).toBeTruthy();
+    expect(finish.ended_at).toBeTruthy();
+    expect(finish.bodyweight_kg).toBeTruthy();
+    expect(finish.notes).toBeTruthy();
+    expect(Date.parse(finish.session_rpe!)).toBeGreaterThan(Date.parse(first.session_rpe!));
+  });
+
+  it("stamps session updates in a batch and preserves their stamps across retries", async () => {
+    const attempts: Array<{ id: string; stamp?: string }> = [];
+    let failFirst = true;
+    const transport: OutboxTransport = {
+      async insert() { return null; },
+      async update(_table, id, _patch, context) {
+        attempts.push({ id, stamp: context?.sessionPatchTimestamps?.session_rpe });
+        if (failFirst) {
+          failFirst = false;
+          return netErr("transient session patch failure");
+        }
+        return null;
+      },
+    };
+    const box = createOutbox({ getDb, transport, isOnline: () => online, currentUserId: () => "alice" });
+    await box.enqueueBatch([
+      { kind: "update", table: "sessions", id: session.id, patch: { session_rpe: 5 } },
+      { kind: "update", table: "sessions", id: session.id, patch: { session_rpe: 8 } },
+    ]);
+    const rowsBeforeFlush = await (await getDb()).getAll("outbox");
+    const [olderStamp, newerStamp] = rowsBeforeFlush.map((item) => item.session_patch_timestamps?.session_rpe);
+    expect(olderStamp).toBeTruthy();
+    expect(newerStamp).toBeTruthy();
+    expect(Date.parse(newerStamp!)).toBeGreaterThan(Date.parse(olderStamp!));
+
+    // Drain the enqueue-triggered offline flush before changing connectivity.
+    await box.flush();
+    online = true;
+    await box.flush();
+    await box.flush();
+    expect(attempts).toEqual([
+      { id: session.id, stamp: olderStamp },
+      { id: session.id, stamp: olderStamp },
+      { id: session.id, stamp: newerStamp },
+    ]);
+  });
+
   it("passes the original created_at for a legacy note with no stamp", async () => {
     online = false;
     const createdAt = "2026-09-01T12:34:56.000Z";

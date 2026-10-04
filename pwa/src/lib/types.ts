@@ -177,6 +177,12 @@ export interface SessionDiscardPatch {
 }
 
 export type SessionPatch = SessionEndPatch | SessionDiscardPatch;
+export type SessionPatchField =
+  | "ended_at"
+  | "session_rpe"
+  | "bodyweight_kg"
+  | "notes"
+  | "discarded_at";
 
 /** Append-only correction: hides one set from every view. */
 export interface SetVoidInsert {

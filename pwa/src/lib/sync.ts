@@ -12,6 +12,7 @@ import { dropRefusedExercisePref } from "./settings";
 import {
   createOutbox,
   type OutboxTransport,
+  type OutboxTransportContext,
   type TransportError,
 } from "./outbox";
 
@@ -27,7 +28,7 @@ function toTransportError(
   };
 }
 
-const transport: OutboxTransport = {
+export const transport: OutboxTransport = {
   async insert(table, payload, context) {
     const onConflict =
       table === "set_voids" || table === "set_notes"
@@ -59,7 +60,25 @@ const transport: OutboxTransport = {
       });
     return toTransportError(error, status ?? null);
   },
-  async update(table, id, patch) {
+  async update(table, id, patch, context) {
+    if (table === "sessions") {
+      const patchFields = patch as Record<string, unknown>;
+      const fieldTimestamps = Object.fromEntries(Object.keys(patchFields).map((field) => [
+        field,
+        context?.sessionPatchTimestamps?.[field as keyof NonNullable<OutboxTransportContext["sessionPatchTimestamps"]>] ??
+          context?.createdAt,
+      ]));
+      const { data, error } = await supabase.rpc("apply_session_patch", {
+        p_session_id: id,
+        p_patch: patchFields,
+        p_field_timestamps: fieldTimestamps,
+        p_precondition: "none",
+      });
+      if (error) return toTransportError(error, null);
+      return data === true
+        ? null
+        : { message: "Session patch matched no owned row or precondition", code: "PGRST116", status: 406 };
+    }
     const { error, status } = await supabase
       .from(table)
       .update(patch as Record<string, unknown>)

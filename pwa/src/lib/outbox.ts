@@ -30,7 +30,7 @@
 import { assertAcceptedAuthoredLoad, LOAD_MISMATCH_MESSAGE, repairAuthoredLoad } from "./setLoad";
 import type { IDBPTransaction } from "idb";
 import { cacheKeys, type Database, type OutboxItem, type OutboxOp, type StrengthDB } from "./db";
-import type { SetInsert } from "./types";
+import type { SessionPatchField, SetInsert } from "./types";
 
 export type SyncState = "idle" | "syncing" | "error";
 
@@ -63,6 +63,11 @@ export interface TransportError {
   status: number | null;
 }
 
+export interface OutboxTransportContext {
+  createdAt: string;
+  sessionPatchTimestamps?: Partial<Record<SessionPatchField, string>>;
+}
+
 /** The Supabase calls the outbox needs, abstracted for tests. */
 export interface OutboxTransport {
   /** upsert on the table's pk ('set_id' for set_voids/set_notes,
@@ -86,12 +91,13 @@ export interface OutboxTransport {
       | "session_skips"
       | "exercise_prefs",
     payload: unknown,
-    context?: { createdAt: string },
+    context?: OutboxTransportContext,
   ): Promise<TransportError | null>;
   update(
     table: "sessions" | "symptom_episodes",
     id: string,
     patch: unknown,
+    context?: OutboxTransportContext,
   ): Promise<TransportError | null>;
   /** try to refresh the auth session; true if a valid session exists after */
   refreshAuth?(): Promise<boolean>;
@@ -110,6 +116,11 @@ export interface Outbox {
    * instead of implying a rescue that never happened.
    */
   retryDead(): Promise<RetryOutcome>;
+  /** Monotonic client stamps for nonqueued reconciliation patches. */
+  nextSessionPatchTimestamps(
+    sessionId: string,
+    fields: readonly SessionPatchField[],
+  ): Promise<Partial<Record<SessionPatchField, string>>>;
   /** After a queue export and explicit review, keep the logged kg total and
    *  retry one rejected set with its inconsistent authored provenance unknown. */
   repairDeadLoadSet(key: number, expected: SetInsert): Promise<boolean>;
@@ -725,6 +736,11 @@ export function createOutbox({
     tx: IDBPTransaction<StrengthDB, ArrayLike<"outbox" | "kv">, "readwrite">,
   ): Promise<OutboxItem> {
     const item = makePendingItem(op, owner);
+    if (op.kind === "update" && op.table === "sessions") {
+      const fields = Object.keys(op.patch) as SessionPatchField[];
+      item.session_patch_timestamps = await issueSessionPatchTimestamps(op.id, fields, tx);
+      return item;
+    }
     if (op.kind !== "insert" || op.table !== "set_notes") return item;
     const setId = op.payload.set_id;
     const clockKey = `__outbox_note_clock__:${setId}`;
@@ -748,6 +764,39 @@ export function createOutbox({
     item.op = { ...op, payload: { ...op.payload, updated_at: updatedAt } };
     await kv.put(stampMs, clockKey);
     return item;
+  }
+
+  async function issueSessionPatchTimestamps(
+    sessionId: string,
+    fields: readonly SessionPatchField[],
+    tx: IDBPTransaction<StrengthDB, ArrayLike<"outbox" | "kv">, "readwrite">,
+  ): Promise<Partial<Record<SessionPatchField, string>>> {
+    const allowed = new Set<SessionPatchField>([
+      "ended_at", "session_rpe", "bodyweight_kg", "notes", "discarded_at",
+    ]);
+    if (fields.length === 0 || fields.some((field) => !allowed.has(field))) {
+      throw new Error("Invalid session patch fields");
+    }
+    const queued = await tx.objectStore("outbox").getAll();
+    const kv = tx.objectStore("kv");
+    const timestamps: Partial<Record<SessionPatchField, string>> = {};
+    for (const field of fields) {
+      const clockKey = `__outbox_session_clock__:${sessionId}:${field}`;
+      let lastQueuedAt = 0;
+      for (const candidate of queued) {
+        if (candidate.op.kind !== "update" || candidate.op.table !== "sessions" ||
+            candidate.op.id !== sessionId || !(field in candidate.op.patch)) continue;
+        const saved = candidate.session_patch_timestamps?.[field] ?? candidate.created_at;
+        const timestamp = Date.parse(saved);
+        if (Number.isFinite(timestamp)) lastQueuedAt = Math.max(lastQueuedAt, timestamp);
+      }
+      const clockValue = Number(await kv.get(clockKey) ?? 0);
+      const savedClock = Number.isFinite(clockValue) ? clockValue : 0;
+      const stamp = new Date(Math.max(Date.now(), lastQueuedAt + 1, savedClock + 1)).toISOString();
+      timestamps[field] = stamp;
+      await kv.put(Date.parse(stamp), clockKey);
+    }
+    return timestamps;
   }
 
   async function refreshCounts(): Promise<void> {
@@ -850,7 +899,7 @@ export function createOutbox({
           if (item.user_id !== undefined && item.user_id !== requestOwner) break attempt;
           const operationOwner = item.user_id ?? requestOwner;
           if (leaseOwner && !await ownsLease(db, leaseOwner)) break attempt;
-          const err = await applyOp(item.op, item.created_at);
+          const err = await applyOp(item);
           if (err === null) {
             let linkedCorrection: OutboxItem["correction_link"];
             if (item.op.kind === "insert" && item.op.table === "sets" && typeof operationOwner === "string") {
@@ -1048,11 +1097,16 @@ export function createOutbox({
     }
   }
 
-  async function applyOp(op: OutboxOp, createdAt: string): Promise<TransportError | null> {
+  async function applyOp(item: OutboxItem): Promise<TransportError | null> {
     try {
-      if (op.kind === "insert")
-        return await transport.insert(op.table, op.payload, { createdAt });
-      return await transport.update(op.table, op.id, op.patch);
+      if (item.op.kind === "insert")
+        return await transport.insert(item.op.table, item.op.payload, { createdAt: item.created_at });
+      return await transport.update(item.op.table, item.op.id, item.op.patch, {
+        createdAt: item.created_at,
+        ...(item.session_patch_timestamps
+          ? { sessionPatchTimestamps: item.session_patch_timestamps }
+          : {}),
+      });
     } catch (e) {
       return {
         message: e instanceof Error ? e.message : String(e),
@@ -1063,6 +1117,14 @@ export function createOutbox({
   }
 
   return {
+    async nextSessionPatchTimestamps(sessionId, fields) {
+      const db = await getDb();
+      const tx = db.transaction(["outbox", "kv"], "readwrite");
+      const timestamps = await issueSessionPatchTimestamps(sessionId, fields, tx);
+      await tx.done;
+      return timestamps;
+    },
+
     async enqueue(op) {
       admit(op);
       const owner = stampOwner();
@@ -1081,7 +1143,10 @@ export function createOutbox({
       const owner = stampOwner();
       if (ops.length === 0) return;
       const db = await getDb();
-      if (ops.some((op) => op.kind === "insert" && op.table === "set_notes")) {
+      if (ops.some((op) =>
+        (op.kind === "insert" && op.table === "set_notes") ||
+        (op.kind === "update" && op.table === "sessions")
+      )) {
         const tx = db.transaction(["outbox", "kv"], "readwrite");
         for (const op of ops) {
           await tx.objectStore("outbox").add(await makeEnqueuedItem(op, owner, tx));
