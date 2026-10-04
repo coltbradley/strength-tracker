@@ -1948,12 +1948,13 @@ Implementation receipt: Node 22 offline subprocess regression failed against the
 
 ### BE-106: Test dependency vulnerability claim requires fresh advisory check
 
-Status: `needs_reproduction`. Sources: `A-34`.
+Status: `completed_code`. Sources: `A-34`.
 
 Files:
 
 - Reference: `docs/audits/2026-09-19-system-audit.md`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Verify: fresh npm advisory audit, supported dependency install, full PWA suite and build.
+- Fixture: `pwa/src/screens/Session.focus.test.tsx`.
 
 Evidence: pwa/package-lock.json:1 current dependency lock. docs/audits/2026-09-19-system-audit.md:301 historical moderate advisory is not current proof.
 
@@ -1961,12 +1962,14 @@ Acceptance assertions:
 
 - Current dependency/advisory versions documented, vulnerable reachable test path removed or explicitly accepted; production dependency result separate..
 
-Investigation boundary: Run npm audit with current advisory data and inspect affected test-only execution before choosing smallest supported upgrade.
+Implementation boundary: The fresh advisory audit confirms affected development dependencies. Install supported patched Vitest4.1.11 and compatible transitive patches in an isolated checkout. Verify the full suite and build; keep production audit separate. Do not add an unrelated outbox regression for a development dependency.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `pwa/src/lib/outbox.test.ts` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/lib/outbox.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `pwa/src/lib/outbox.test.ts` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/lib/outbox.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: Fresh npm audit baseline: 4 affected packages (2 high,2 moderate); official maintainer advisory GHSA-82fw-gwwq-j7x9 names4.1.11 first maintained patched version and Node22/Vite6 peers supported. Isolated patched npm audit: zero; production-only audit: zero. Node22 patched full PWA155files2236tests pass and production build passes. Initial patched run exposed25 old Session focus fixture failures; explicit per-case pendingSets reset then full green. Artifacts docs/audits/artifacts/2026-10-04-dependency-audit-before.json and -after.json; logs /private/tmp/strength-dependency-patch-tests-v2.log, /private/tmp/strength-dependency-build.log. Pending: Hosted CI install/test/build with patched lockfile; no installed phone acceptance required for the test-runner upgrade. Shared local node_modules is still the prior runner while in-flight agents finish; final clean install is isolated.
 
 <a id="be-107"></a>
 

@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-197 consequences are completed in code, 8 are current open defects, 25 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+198 consequences are completed in code, 8 are current open defects, 24 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -267,7 +267,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-103 | Prescription history remains locked after every session reference | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-103) |
 | [x] | BE-104 | Late offline sets restore discarded empty sessions | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-104) |
 | [x] | BE-105 | Seed input remains mutable and required by CI | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-105) |
-| [ ] | BE-106 | Test dependency vulnerability claim requires fresh advisory check | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-106) |
+| [x] | BE-106 | Test dependency vulnerability claim requires fresh advisory check | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-106) |
 | [ ] | BE-107 | Cross-source activity duplicate detection is not serialized | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-107) |
 | [x] | BE-108 | Direct client can forge exercise editor audit stamp | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-108) |
 | [ ] | BE-109 | Push and prompt retention needs product policy | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-109) |

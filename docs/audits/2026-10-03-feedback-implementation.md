@@ -785,3 +785,11 @@ The earlier combined-run fixture failure is no longer reproducible at the curren
 Pinned Node 22: committed 751b80c snapshot full PWA 152 files/2211 tests pass; current three End files (End.test.tsx, End.finish.test.tsx, End.receipts.test.tsx) 31/31 pass, log /private/tmp/strength-end-isolation-reconcile.log. Fixture owner/lifetime waits landed in ecbd42d. Live feedback read-only refresh 2026-10-04 09:32:29 UTC: 54 rows, all source-indexed, no new UUIDs, none marked resolved in production; artifact docs/audits/artifacts/2026-10-04-feedback-refresh.json.
 
 Pending: Reopen this ID if the pinned combined run fails again with current fixture evidence. No phone gate applies to a test-only isolation finding; product acceptance stays on its respective issue.
+
+## BE-106
+
+Fresh npm advisory evidence reproduced affected Vitest mocker, brace-expansion and fast-uri versions. Upgrade to the supported patched Vitest4.1.11 and compatible transitive fixes; explicit pendingSets reset prevents an old test fixture from surviving between cases under the new runner. No production route or guard changed.
+
+Fresh npm audit baseline: 4 affected packages (2 high,2 moderate); official maintainer advisory GHSA-82fw-gwwq-j7x9 names4.1.11 first maintained patched version and Node22/Vite6 peers supported. Isolated patched npm audit: zero; production-only audit: zero. Node22 patched full PWA155files2236tests pass and production build passes. Initial patched run exposed25 old Session focus fixture failures; explicit per-case pendingSets reset then full green. Artifacts docs/audits/artifacts/2026-10-04-dependency-audit-before.json and -after.json; logs /private/tmp/strength-dependency-patch-tests-v2.log, /private/tmp/strength-dependency-build.log.
+
+Pending: Hosted CI install/test/build with patched lockfile; no installed phone acceptance required for the test-runner upgrade. Shared local node_modules is still the prior runner while in-flight agents finish; final clean install is isolated.

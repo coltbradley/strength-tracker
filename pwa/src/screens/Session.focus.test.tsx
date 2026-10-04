@@ -322,6 +322,8 @@ beforeEach(async () => {
   vi.mocked(outbox.correctionLinks).mockReset();
   vi.mocked(outbox.correctionLinks).mockResolvedValue({});
   vi.mocked(outbox.pendingVoidIds).mockReset().mockResolvedValue(new Set());
+  // Each case owns its pending rows; restoreAllMocks does not reset vi.fn implementations.
+  vi.mocked(outbox.pendingSets).mockReset().mockResolvedValue([]);
   vi.mocked(outbox.subscribe).mockReset();
   vi.mocked(outbox.subscribe).mockReturnValue(() => undefined);
   vi.mocked(outbox.subscribeSynced).mockReset();
