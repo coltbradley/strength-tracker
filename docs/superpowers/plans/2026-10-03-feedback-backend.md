@@ -1911,7 +1911,7 @@ Proposed work: Verify hosted privilege and decide narrow cleanup; function is in
 
 ### BE-105: Seed input remains mutable and required by CI
 
-Status: `open`. Sources: `A-27, A-145`.
+Status: `completed_code`. Sources: `A-27, A-145`.
 
 Files:
 
@@ -1927,12 +1927,14 @@ Acceptance assertions:
 
 Implementation boundary: Pin source revision/checksum and provide reviewable cached fixture or seed artifact; separate intentional seed refresh.
 
-- [ ] Add regression `BE-105: Seed input remains mutable and required by CI` to `scripts/build-exercise-seed.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node --test scripts/build-exercise-seed.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node --test scripts/build-exercise-seed.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-105: Seed input remains mutable and required by CI` to `scripts/build-exercise-seed.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node --test scripts/build-exercise-seed.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node --test scripts/build-exercise-seed.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Node 22 offline subprocess regression failed against the original network-dependent builder (network forbidden). New tests pass 4/4: network disabled and deterministic bytes, corrupt fixture, missing fixture and invalid mutable revision refused before output. Independent Luna review confirmed manifest SHA and unchanged SQL body. Full local database replay passed. Logs: /private/tmp/strength-seed-red.log, /private/tmp/strength-seed-green.log, /private/tmp/strength-seed-db.log. Pending: Hosted CI execution and any deliberate future upstream refresh or seed application remain separate. This commit does not apply a seed to production.
 
 <a id="be-106"></a>
 

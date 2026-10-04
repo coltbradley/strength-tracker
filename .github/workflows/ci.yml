@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      # Uses the reviewed, checksum-pinned fixture. Validation needs no upstream network.
+      - run: node --test scripts/build-exercise-seed.test.mjs
       - run: node scripts/build-exercise-seed.mjs
       - run: npm --prefix scripts ci
       - run: node scripts/validate-db.mjs

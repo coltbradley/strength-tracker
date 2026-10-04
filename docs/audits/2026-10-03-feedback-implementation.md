@@ -640,3 +640,11 @@ The published write contract now allows up to366 workouts,100 prescriptions per 
 Root isolated52545e8 callback harness RED0pass3fail: old schema admitted each over-limit payload to DB. GREEN exact Deno upsert_program+get_program5/5, combined six suites52/52, tool deno check passed; exact-max payload accepted and existing130-day1040-prescription read remained complete.
 
 Pending: Hosted schema rejection and an authorized maximum-size rehearsal remain pending. No live program was written; this is not a limit on stored program size or a fix for concurrent program creation.
+
+## BE-105
+
+Seed generation now verifies a checked-in immutable upstream fixture and checksum. Default validation never fetches upstream, emits deterministic SQL, and preserves the existing free-exercise-db update guard. The 876-row generated SQL body matches the existing local seed byte for byte. Upstream refresh is a separate reviewable fixture and manifest change.
+
+Node 22 offline subprocess regression failed against the original network-dependent builder (network forbidden). New tests pass 4/4: network disabled and deterministic bytes, corrupt fixture, missing fixture and invalid mutable revision refused before output. Independent Luna review confirmed manifest SHA and unchanged SQL body. Full local database replay passed. Logs: /private/tmp/strength-seed-red.log, /private/tmp/strength-seed-green.log, /private/tmp/strength-seed-db.log.
+
+Pending: Hosted CI execution and any deliberate future upstream refresh or seed application remain separate. This commit does not apply a seed to production.

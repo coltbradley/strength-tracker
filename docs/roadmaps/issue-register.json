@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 181,
+    "completed_code": 182,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 23,
+    "open": 22,
     "deferred": 19
   },
   "status_contract": {
@@ -10423,7 +10423,7 @@
       "area": "backend",
       "implementation_boundary": "Set and document supported maximum days, entries/day and total prescription rows before schema tests. Validate the full nested payload before any DB call; request-byte limit is separate. Reject oversize with specific ToolError; long allowed programs still page fully.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 6596278, commit subject: Bound each submitted program before writing rows",
+      "verified_revision": "36f0ca8",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -10440,7 +10440,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-024",
-      "implementation_commit_subject": "Bound each submitted program before writing rows"
+      "implementation_commit_subject": "Bound each submitted program before writing rows",
+      "implementation_commit": "36f0ca8"
     },
     {
       "canonical_id": "BE-025",
@@ -15524,16 +15525,17 @@
         "A-27",
         "A-145"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "scripts/build-exercise-seed.mjs:10 reads raw GitHub main exercises.json; fetch at 25.",
         ".github/workflows/ci.yml:20 regenerates seed from network."
       ],
       "test_evidence": [
-        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03)."
+        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03).",
+        "Node 22 offline subprocess regression failed against the original network-dependent builder (network forbidden). New tests pass 4/4: network disabled and deterministic bytes, corrupt fixture, missing fixture and invalid mutable revision refused before output. Independent Luna review confirmed manifest SHA and unchanged SQL body. Full local database replay passed. Logs: /private/tmp/strength-seed-red.log, /private/tmp/strength-seed-green.log, /private/tmp/strength-seed-db.log."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Pin source revision/checksum and provide reviewable cached fixture or seed artifact; separate intentional seed refresh.",
+      "next_action": "Hosted CI execution and any deliberate future upstream refresh or seed application remain separate. This commit does not apply a seed to production.",
       "files": [
         ".github/workflows/ci.yml",
         "scripts/build-exercise-seed.mjs"
@@ -15563,9 +15565,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Pin source revision/checksum and provide reviewable cached fixture or seed artifact; separate intentional seed refresh.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 36f0ca8, commit subject: Generate exercise seeds from reviewed offline input",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -15573,9 +15575,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Seed generation now verifies a checked-in immutable upstream fixture and checksum. Default validation never fetches upstream, emits deterministic SQL, and preserves the existing free-exercise-db update guard. The 876-row generated SQL body matches the existing local seed byte for byte. Upstream refresh is a separate reviewable fixture and manifest change."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-105"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-105",
+      "implementation_commit_subject": "Generate exercise seeds from reviewed offline input"
     },
     {
       "canonical_id": "BE-106",
