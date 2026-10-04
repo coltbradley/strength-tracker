@@ -69,3 +69,11 @@ The small markdown parser recognizes emphasis only at standalone marker boundari
 Actual Node22 RED3 regressions failed for underscored names, multiple multiplication expressions and spaced literal delimiters. GREEN16 markdown tests; integrated183 tests and full PWA typecheck passed.
 
 Pending: Real Coach response and assistive readback acceptance remains pending.
+
+## PLATFORM-FOREIGN-DEAD-PRIVACY
+
+Queue details and helper projections require the initiating account regardless of pending/dead state. Foreign and unknown-owner rows stay held with no payload/error metadata, and cannot be retried or repaired as another account. Review caught the legacy unstamped-row exception; its failing regression now passes and scoped re-review approved.
+
+Actual Node22 RED exposed Alice dead payload/error to Bob and then exposed an unstamped dead row to Alice. GREEN8 focused files196tests, full PWA typecheck passed. Session/End/History readers guard redacted operations. Existing cursor audit branch ownerless replay guard inspected and retained by the new exact-owner contract; current main already supersedes the separate lb-input branch.
+
+Pending: Real two-account export/replay and installed-phone recovery acceptance remains pending. Unstamped rows require deliberate ownership recovery, never automatic assignment.

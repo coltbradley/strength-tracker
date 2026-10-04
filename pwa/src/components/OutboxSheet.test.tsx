@@ -179,9 +179,9 @@ describe("formatAge", () => {
 describe("describeOp", () => {
   it("says what the write is, in the app's own words", () => {
     const names = { Barbell_Squat: "Barbell Squat" };
-    expect(describeOp(entry({ key: 1 }).op, names)).toBe("Set · Barbell Squat");
+    expect(describeOp(entry({ key: 1 }).op!, names)).toBe("Set · Barbell Squat");
     // an id nobody has a name for still reads as something
-    expect(describeOp(entry({ key: 1 }).op, {})).toBe("Set logged");
+    expect(describeOp(entry({ key: 1 }).op!, {})).toBe("Set logged");
   });
 
   it("tells an ended session from a discarded one", () => {
@@ -577,6 +577,7 @@ describe("OutboxSheet", () => {
       entries,
       { Barbell_Squat: "Barbell Squat" },
       expect.any(String),
+      null,
     );
     expect(h.downloadText.mock.calls[0][0]).toBe(
       "strength-log-unsynced-20260904.json",

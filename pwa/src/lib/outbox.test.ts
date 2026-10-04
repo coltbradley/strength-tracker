@@ -335,7 +335,7 @@ describe("outbox", () => {
     online = true;
     await box.flush();
     expect(await box.inspect()).toMatchObject([
-      { user_id: "alice", state: "held" },
+      { user_id: null, op: null, last_error: null, state: "held" },
     ]);
     expect(box.getStatus()).toMatchObject({ held: 1 });
     expect(calls).toEqual([]);
@@ -370,8 +370,8 @@ describe("outbox", () => {
     online = true;
     await box.flush();
     expect(await box.inspect()).toMatchObject([
-      { user_id: "alice" },
-      { user_id: "alice" },
+      { user_id: null, op: null },
+      { user_id: null, op: null },
     ]);
     expect(box.getStatus()).toMatchObject({ held: 2 });
     expect(calls).toEqual([]);
@@ -422,9 +422,9 @@ describe("outbox", () => {
     online = true;
     await box.flush();
     expect(await box.inspect()).toMatchObject([
-      { user_id: "alice" },
-      { user_id: "alice" },
-      { user_id: "alice" },
+      { user_id: null, op: null },
+      { user_id: null, op: null },
+      { user_id: null, op: null },
     ]);
     expect(box.getStatus()).toMatchObject({ held: 3 });
     expect(calls).toEqual([]);
@@ -1404,6 +1404,19 @@ describe("outbox", () => {
     expect(await outbox.pendingVoidIds()).toEqual(new Set([setA.id]));
   });
 
+  it("pendingVoidIds is scoped to the initiating account and recovers for its owner", async () => {
+    const alice = "aaaaaaaa-1111-4111-8111-111111111111";
+    const bob = "bbbbbbbb-2222-4222-8222-222222222222";
+    let who: string | null = alice;
+    const { transport } = makeTransport();
+    const outbox = createOutbox({ getDb, transport, currentUserId: () => who });
+    await outbox.enqueue({ kind: "insert", table: "set_voids", payload: { set_id: setA.id } });
+    who = bob;
+    expect(await outbox.pendingVoidIds()).toEqual(new Set());
+    who = alice;
+    expect(await outbox.pendingVoidIds()).toEqual(new Set([setA.id]));
+  });
+
   it("pendingVoidIds is empty when nothing is queued", async () => {
     const { transport } = makeTransport();
     const outbox = build(transport);
@@ -1564,6 +1577,41 @@ describe("outbox identity", () => {
     expect(entry).toMatchObject({ state: "held", user_id: null });
   });
 
+  it("holds an unstamped legacy dead row for both accounts and unknown identity", async () => {
+    let who: string | null = ALICE;
+    const { calls, transport } = makeTransport();
+    const db = await getDb();
+    const legacy = {
+      op: { kind: "insert" as const, table: "sets" as const, payload: setA },
+      created_at: "2026-08-01T10:00:00.000Z",
+      retries: 4,
+      last_error: "permission denied for table sets",
+      last_code: "42501",
+      last_status: 403,
+      status: "dead" as const,
+    };
+    const key = await db.add("outbox", legacy);
+    const box = createOutbox({
+      getDb,
+      transport,
+      isOnline: () => true,
+      currentUserId: () => who,
+    });
+
+    for (const owner of [ALICE, BOB, null] as const) {
+      who = owner;
+      const [entry] = await box.inspect();
+      expect(entry).toMatchObject({ state: "held", op: null, user_id: null, last_error: null });
+      expect(await box.pendingSets(setA.session_id)).toEqual([]);
+      expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
+      await box.flush();
+      expect(calls).toEqual([]);
+    }
+
+    expect(await db.get("outbox", key)).toEqual(legacy);
+    expect((await db.get("outbox", key))?.user_id).toBeUndefined();
+  });
+
   it("stamps the device's persisted owner when live identity is not known yet (A-90)", async () => {
     let who: string | null = null;
     const { calls, transport } = makeTransport();
@@ -1589,7 +1637,7 @@ describe("outbox identity", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("still replays a legacy item that predates owner stamping", async () => {
+  it("keeps legacy queue replay only for an explicitly single-user outbox", async () => {
     const { calls, transport } = makeTransport();
     const db = await getDb();
     await db.add("outbox", {
@@ -1607,7 +1655,6 @@ describe("outbox identity", () => {
       getDb,
       transport,
       isOnline: () => true,
-      currentUserId: () => ALICE,
     });
     await box.flush();
     expect(calls).toHaveLength(1);
@@ -1722,9 +1769,9 @@ describe("outbox identity", () => {
     expect((await db.getAll("outbox"))[0].user_id).toBe(ALICE);
   });
 
-  it("treats an item queued before multi-user as the current user's", async () => {
+  it("holds an item queued before multi-user when identity is available", async () => {
     // Items already in the outbox on the day this shipped carry no owner.
-    // Refusing to flush them would strand real sets forever.
+    // With multiple identities available, no account can claim the row safely.
     const { calls, transport } = makeTransport();
     const db = await getDb();
     await db.add("outbox", {
@@ -1745,7 +1792,9 @@ describe("outbox identity", () => {
       currentUserId: () => BOB,
     });
     await box.flush();
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(0);
+    expect(await box.inspect()).toMatchObject([{ state: "held", op: null }]);
+    expect((await db.getAll("outbox")).length).toBe(1);
   });
 });
 
@@ -2123,7 +2172,7 @@ describe("outbox visibility", () => {
     expect(await box.repairDeadLoadSet(rows[0].key, setA)).toBe(false);
     expect(await box.repairDeadLoadSet(rows[1].key, authored)).toBe(false);
     expect(calls).toHaveLength(2);
-    expect((await box.inspect()).map((r) => r.state)).toEqual(["dead", "dead"]);
+    expect((await box.inspect()).map((r) => r.state)).toEqual(["dead", "held"]);
   });
 
   it("repairs a failed set before retrying its refused void and note in queue order", async () => {
@@ -2205,11 +2254,11 @@ describe("outbox visibility", () => {
       "set_notes",
     ]);
     who = BOB;
-    expect(await box.retryDead()).toEqual({ requeued: 2, stuck: 0 });
-    expect(box.getStatus()).toMatchObject({ pending: 2, held: 2, dead: 0 });
-    expect(calls).toHaveLength(4); // neither child was sent as Bob
+    expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
+    expect(box.getStatus()).toMatchObject({ pending: 0, held: 0, dead: 2 });
+    expect(calls).toHaveLength(4); // the parent set landed, children stay dead
     who = ALICE;
-    await box.flush();
+    expect(await box.retryDead()).toEqual({ requeued: 2, stuck: 0 });
 
     expect(calls.map((c) => c.table)).toEqual([
       "sets",
@@ -2297,7 +2346,8 @@ describe("outbox visibility", () => {
     expect(entries[1]).toMatchObject({
       cause: null,
       retryable: false,
-      user_id: BOB,
+      user_id: null,
+      op: null,
     });
     expect(entries[2]).toMatchObject({ cause: null, user_id: ALICE });
     // Replay order is the queue order, and the view shows it that way.
@@ -2363,6 +2413,113 @@ describe("outbox visibility", () => {
     expect(rows[0].user_id).toBe(BOB);
     expect(rows[0].status).toBe("pending");
     expect(box.getStatus()).toMatchObject({ pending: 1, held: 1, dead: 0 });
+  });
+
+  it("keeps a foreign dead row private and recovers it only for its owner", async () => {
+    let who: string | null = ALICE;
+    let online = false;
+    const { calls, transport } = makeTransport([rlsErr]);
+    const box = createOutbox({
+      getDb,
+      transport,
+      isOnline: () => online,
+      currentUserId: () => who,
+      stampUserId: () => who,
+    });
+
+    await box.enqueue({ kind: "insert", table: "sets", payload: setA });
+    online = true;
+    await box.flush();
+    expect(box.getStatus().dead).toBe(1);
+
+    who = BOB;
+    online = false;
+    const bobSet = { ...setB, session_id: session.id };
+    await box.enqueue({ kind: "insert", table: "sets", payload: bobSet });
+
+    const entries = await box.inspect();
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ state: "held", op: null, last_error: null, user_id: null, retryable: false });
+    expect(entries[1]).toMatchObject({ state: "waiting", op: { payload: bobSet } });
+    expect(await box.pendingSets(session.id)).toEqual([bobSet]);
+    expect(await box.pendingVoidIds()).toEqual(new Set());
+    expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
+    expect(calls).toHaveLength(1);
+
+    who = null;
+    expect(await box.inspect()).toMatchObject([
+      { state: "held", op: null, user_id: null },
+      { state: "held", op: null, user_id: null },
+    ]);
+    expect(await box.pendingSets(session.id)).toEqual([]);
+    expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
+
+    who = ALICE;
+    online = true;
+    const aliceEntries = await box.inspect();
+    expect(aliceEntries[0]).toMatchObject({ state: "dead", op: { payload: setA }, user_id: ALICE });
+    expect(await box.retryDead()).toEqual({ requeued: 1, stuck: 0 });
+    expect(await (await getDb()).getAll("outbox")).toHaveLength(1);
+    who = BOB;
+    await box.flush();
+    expect(await (await getDb()).getAll("outbox")).toHaveLength(0);
+    expect(calls.map((call) => (call.payload as SetInsert).id)).toEqual([setA.id, setA.id, setB.id]);
+  });
+
+  it("drops an owner-bound inspection if identity changes during the read", async () => {
+    let who: string | null = ALICE;
+    let resolveDb!: (db: Database) => void;
+    const pendingDb = new Promise<Database>((resolve) => { resolveDb = resolve; });
+    const db = await getDb();
+    await db.add("outbox", {
+      op: { kind: "insert", table: "sets", payload: setA },
+      created_at: new Date().toISOString(),
+      retries: 0,
+      status: "dead",
+      user_id: ALICE,
+      last_error: "private failure",
+      last_code: "42501",
+      last_status: 403,
+    } satisfies OutboxItem);
+    const { transport } = makeTransport();
+    const box = createOutbox({
+      getDb: () => pendingDb,
+      transport,
+      currentUserId: () => who,
+    });
+
+    const inspection = box.inspect();
+    who = BOB;
+    resolveDb(db);
+    expect(await inspection).toEqual([]);
+  });
+
+  it("does not retry an owner's dead row after identity changes during the read", async () => {
+    const bob = "bbbbbbbb-2222-4222-8222-222222222222";
+    const alice = "aaaaaaaa-1111-4111-8111-111111111111";
+    let who: string | null = bob;
+    let resolveDb!: (db: Database) => void;
+    const pendingDb = new Promise<Database>((resolve) => { resolveDb = resolve; });
+    const db = await getDb();
+    const key = await db.add("outbox", {
+      op: { kind: "insert", table: "sets", payload: setB },
+      created_at: new Date().toISOString(),
+      retries: 0,
+      status: "dead",
+      user_id: bob,
+      last_error: "permission denied",
+      last_code: "42501",
+      last_status: 403,
+    } satisfies OutboxItem);
+    const { calls, transport } = makeTransport();
+    const box = createOutbox({ getDb: () => pendingDb, transport, currentUserId: () => who });
+
+    const retry = box.retryDead();
+    who = alice;
+    resolveDb(db);
+    expect(await retry).toEqual({ requeued: 0, stuck: 0 });
+    expect((await db.get("outbox", key))?.status).toBe("dead");
+    expect(calls).toEqual([]);
   });
 
   it("a dead item with no recorded cause is still offered a retry", async () => {
@@ -2609,7 +2766,7 @@ describe("successful operation subscribers", () => {
 
     expect(calls).toHaveLength(1);
     expect(await box.inspect()).toMatchObject([
-      { user_id: ALICE, state: "held" },
+      { user_id: null, op: null, state: "held" },
     ]);
   });
 

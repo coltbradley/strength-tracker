@@ -132,6 +132,7 @@ function queuedSessionRecovery(
   const closed = new Set(
     entries.flatMap((entry) => {
       const { op } = entry;
+      if (op === null) return [];
       return op.kind === "update" &&
         op.table === "sessions" &&
         ("ended_at" in op.patch || "discarded_at" in op.patch)
@@ -143,6 +144,7 @@ function queuedSessionRecovery(
     const { op } = entry;
     if (
       entry.state !== "waiting" ||
+      op === null ||
       op.kind !== "insert" ||
       op.table !== "sessions" ||
       closed.has(op.payload.id)
@@ -1276,7 +1278,9 @@ export function Today({
       // Queued is not accepted. Let the queue say which it was before
       // claiming anything about the record (UI-18).
       await outbox.flush();
-      const outcome = discardOutcome(await outbox.inspect(), s.id);
+      const outcome = discardOutcome((await outbox.inspect()).filter(
+        (entry): entry is OutboxEntry & { op: NonNullable<OutboxEntry["op"]> } => entry.op !== null,
+      ), s.id);
       if (outcome === "refused") {
         toast(
           "The server won't discard a session that has sets. Open it to finish it instead.",

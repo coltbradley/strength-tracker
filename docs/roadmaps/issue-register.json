@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 113,
-    "open": 91,
+    "completed_code": 114,
+    "open": 90,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -3427,7 +3427,7 @@
       "source_ids": [
         "G02-F06"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/outbox.ts:1129 dead takes precedence over replayable owner check; foreign dead op remains visible",
         "pwa/src/components/OutboxSheet.tsx:217 dead list and :508 QueueList show contents",
@@ -3435,10 +3435,11 @@
         "pwa/src/screens/History.tsx:175 skips held only, so foreign dead set can be merged into current Record"
       ],
       "test_evidence": [
-        "Two /private/tmp probes PASS defect assertions: foreign DEAD inspect includes note; buildQueueExport includes private payload and foreign owner"
+        "Two /private/tmp probes PASS defect assertions: foreign DEAD inspect includes note; buildQueueExport includes private payload and foreign owner",
+        "Actual Node22 RED exposed Alice dead payload/error to Bob and then exposed an unstamped dead row to Alice. GREEN8 focused files196tests, full PWA typecheck passed. Session/End/History readers guard redacted operations. Existing cursor audit branch ownerless replay guard inspected and retained by the new exact-owner contract; current main already supersedes the separate lb-input branch."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Filter/redact by initiating owner independently of dead state across inspect consumers, queue export, Record merge and retry; preserve all stored rows.",
+      "next_action": "Real two-account export/replay and installed-phone recovery acceptance remains pending. Unstamped rows require deliberate ownership recovery, never automatic assignment.",
       "files": [
         "pwa/src/lib/outbox.ts",
         "pwa/src/lib/export.ts",
@@ -3453,8 +3454,8 @@
       "area": "platform",
       "implementation_boundary": "Make initiating owner filtering independent of queue state. Redact foreign dead and held payloads in inspect/export, exclude them from Record merge and owner-dependent helper projections, and refuse retry as another user. Preserve rows and anonymous counts. Test A dead/pending plus B rows before/after switch and ensure A still recovers as A. Coordinate SS-PENDING-VOID-RECOVERY.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on bba0ff6, commit subject: Hold and redact queue rows without current ownership",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -3462,6 +3463,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Queue details and helper projections require the initiating account regardless of pending/dead state. Foreign and unknown-owner rows stay held with no payload/error metadata, and cannot be retried or repaired as another account. Review caught the legacy unstamped-row exception; its failing regression now passes and scoped re-review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-foreign-dead-privacy",
@@ -3474,7 +3480,8 @@
           "captured_date": "02-pwa-pla",
           "title": "Outbox inspection exposes every account's queued payload on a shared device"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Hold and redact queue rows without current ownership"
     },
     {
       "canonical_id": "PLATFORM-SESSION-ZERO-UPDATE",
@@ -6650,7 +6657,7 @@
       "area": "planning",
       "implementation_boundary": "Require valid opening/closing delimiter boundaries before creating inline emphasis, using a bounded parser rule suited to this deliberately small markdown subset. Underscores inside identifier words remain text; stars between numeric operands remain text. Add the two reproduced cases plus normal emphasis and adjacent punctuation cases. Continue rendering React elements only, never HTML.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on ec38883, commit subject: Preserve identifiers and arithmetic in coach text",
+      "verified_revision": "bba0ff6",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -6677,7 +6684,8 @@
           "title": "Markdown italics fire inside identifiers and arithmetic"
         }
       ],
-      "implementation_commit_subject": "Preserve identifiers and arithmetic in coach text"
+      "implementation_commit_subject": "Preserve identifiers and arithmetic in coach text",
+      "implementation_commit": "bba0ff6"
     },
     {
       "canonical_id": "PL-LOGIN-PASTE",

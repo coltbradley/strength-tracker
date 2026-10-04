@@ -42,7 +42,7 @@ const injury = (over: Partial<InjuryState> = {}): InjuryState => ({
   ...over,
 });
 
-const entry = (op: OutboxEntry["op"], user = USER): OutboxEntry =>
+const entry = (op: NonNullable<OutboxEntry["op"]>, user = USER): OutboxEntry =>
   ({
     key: 1,
     op,

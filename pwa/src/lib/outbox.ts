@@ -403,7 +403,9 @@ export interface RetryOutcome {
 export interface OutboxEntry {
   /** IndexedDB key. Also the enqueue order, which is the replay order. */
   key: number;
-  op: OutboxOp;
+  /** Null for held entries. Their operation and payload are private to another
+   *  account (or identity is still unknown), so readers cannot inspect them. */
+  op: OutboxOp | null;
   table: OutboxOp["table"];
   /** null on items queued before the field existed */
   created_at: string | null;
@@ -466,6 +468,7 @@ export function createOutbox({
 
   const online = isOnline ?? (() => navigator.onLine);
   const whoAmI = currentUserId ?? (() => null);
+  const hasIdentitySource = currentUserId !== undefined;
   // With no identity source at all (a single-user outbox) items stay
   // unstamped, exactly as before multi-user.
   const stampOwner: () => string | null | undefined =
@@ -493,11 +496,24 @@ export function createOutbox({
    */
   function replayable(item: OutboxItem): boolean {
     const owner = item.user_id;
-    if (owner === undefined) return true; // pre-multi-user item
+    // A missing owner is safe only for an explicitly single-user instance.
+    // Once identity is available, a legacy row has no ownership proof and
+    // must stay held like any other unknown-owner write.
+    if (owner === undefined) return !hasIdentitySource;
     // Queued while NO identity was known (A-90). Nothing records whose it is,
     // so no later sign-in may claim it: it stays held and visible.
     if (owner === null) return false;
     return whoAmI() === owner;
+  }
+
+  function belongsTo(item: OutboxItem, owner: string | null): boolean {
+    if (!hasIdentitySource) return true;
+    if (!owner) return false;
+    return item.user_id === owner;
+  }
+
+  function identityStillMatches(owner: string | null): boolean {
+    return !hasIdentitySource || whoAmI() === owner;
   }
 
   // A snapshot is KNOWN only once a count has actually been taken from the
@@ -987,10 +1003,12 @@ export function createOutbox({
     flush,
 
     async retryDead() {
+      const owner = whoAmI();
       const db = await getDb();
       let requeued = 0;
       let stuck = 0;
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return { requeued: 0, stuck: 0 };
       const queuedSetIds = new Set(rows.flatMap(({ item }) =>
         item.op.kind === "insert" && item.op.table === "sets" ? [item.op.payload.id] : []));
       const retryingSetIds = new Set(rows.flatMap(({ item }) =>
@@ -999,11 +1017,13 @@ export function createOutbox({
           ? [item.op.payload.id]
           : []));
       for (const row of rows) {
-        if (row.item.status !== "dead") continue;
+        if (!identityStillMatches(owner)) return { requeued, stuck };
+        if (row.item.status !== "dead" || !belongsTo(row.item, owner)) continue;
         const correctionLink = row.item.correction_link;
         if (correctionLink && row.item.op.kind === "insert" &&
             row.item.op.table === "set_voids") {
           const replacementQueued = await correctionReplacementQueued(db, row.item);
+          if (!identityStillMatches(owner)) return { requeued: 0, stuck: 0 };
           if (replacementQueued && !retryingSetIds.has(correctionLink.replacement_id)) {
             stuck++;
             continue;
@@ -1024,6 +1044,7 @@ export function createOutbox({
           stuck++;
           continue;
         }
+        if (!identityStillMatches(owner)) return { requeued, stuck };
         await db.put("outbox", { ...row.item, status: "pending" }, row.key);
         requeued++;
       }
@@ -1037,12 +1058,14 @@ export function createOutbox({
       // The rewritten payload meets the same admission gate as a new write
       // (F-4): a repair must not requeue a row the database would refuse again.
       if (!repairedPayloadAccepted(expected)) return false;
+      const owner = whoAmI();
       const db = await getDb();
       const tx = db.transaction("outbox", "readwrite");
       const item = await tx.store.get(key);
       if (
         !item ||
-        !isLoadRepairCandidate(item, whoAmI()) ||
+        !identityStillMatches(owner) ||
+        !isLoadRepairCandidate(item, owner) ||
         JSON.stringify(item.op.payload) !== JSON.stringify(expected)
       ) {
         await tx.done;
@@ -1103,7 +1126,7 @@ export function createOutbox({
       }
       for (const { key, item } of eligible) {
         // All or nothing: one row the gate would refuse leaves every row dead.
-        if (!item || !isLoadRepairCandidate(item, owner)) {
+        if (!identityStillMatches(owner) || !item || !isLoadRepairCandidate(item, owner)) {
           tx.abort();
           return false;
         }
@@ -1123,25 +1146,29 @@ export function createOutbox({
     },
 
     async inspect() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return [];
       return rows.filter(({ item }) => item.status !== "receipt").map(({ key, item }): OutboxEntry => {
         const dead = item.status === "dead";
+        const visible = belongsTo(item, owner);
+        const held = !visible || !replayable(item);
         return {
           key,
-          op: item.op,
+          op: held ? null : item.op,
           table: item.op.table,
           created_at: item.created_at ?? null,
           retries: item.retries ?? 0,
-          last_error: item.last_error ?? null,
-          last_code: item.last_code ?? null,
-          last_status: item.last_status ?? null,
-          user_id: item.user_id,
-          correction_link: item.correction_link,
-          state: dead ? "dead" : replayable(item) ? "waiting" : "held",
-          cause: dead ? deadKind(item.last_code, item.last_status) : null,
-          retryable: dead && isRetryable(item),
-          loadRepairable: isLoadRepairCandidate(item, whoAmI()),
+          last_error: held ? null : item.last_error ?? null,
+          last_code: held ? null : item.last_code ?? null,
+          last_status: held ? null : item.last_status ?? null,
+          user_id: held ? null : item.user_id,
+          correction_link: held ? undefined : item.correction_link,
+          state: held ? "held" : dead ? "dead" : "waiting",
+          cause: held || !dead ? null : deadKind(item.last_code, item.last_status),
+          retryable: !held && dead && isRetryable(item),
+          loadRepairable: !held && isLoadRepairCandidate(item, owner),
         };
       });
     },
@@ -1160,9 +1187,12 @@ export function createOutbox({
     },
 
     async pendingSets(sessionId) {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return [];
       return rows
+        .filter((r) => belongsTo(r.item, owner))
         .map((r) => r.item.op)
         .filter(
           (op): op is Extract<OutboxOp, { kind: "insert"; table: "sets" }> =>
@@ -1173,10 +1203,13 @@ export function createOutbox({
     },
 
     async pendingSessionUpdateIds() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return new Set();
       return new Set(
         rows
+          .filter((r) => belongsTo(r.item, owner))
           .map((r) => r.item.op)
           .filter(
             (
@@ -1189,10 +1222,13 @@ export function createOutbox({
     },
 
     async pendingVoidIds() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return new Set();
       return new Set(
         rows.filter(({ item }) => item.status !== "receipt")
+          .filter((r) => belongsTo(r.item, owner))
           .map((r) => r.item.op)
           .filter(
             (
@@ -1207,10 +1243,13 @@ export function createOutbox({
     },
 
     async pendingDiscardIds() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return new Set();
       return new Set(
         rows
+          .filter((r) => belongsTo(r.item, owner))
           // A failed discard has been refused by the server. Keeping it in
           // this optimistic-hide set would make the session disappear from
           // this device's history even though Postgres kept it live.
@@ -1230,10 +1269,13 @@ export function createOutbox({
     },
 
     async pendingRatedSessionIds() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return new Set();
       return new Set(
         rows
+          .filter((r) => belongsTo(r.item, owner))
           .map((r) => r.item.op)
           .filter(
             (
@@ -1257,6 +1299,7 @@ export function createOutbox({
       const owner = whoAmI();
       if (!owner) return {};
       const rows = await readAll(await getDb());
+      if (!identityStillMatches(owner)) return {};
       const links: Record<string, string> = {};
       for (const { item } of rows) {
         const link = item.correction_link;

@@ -547,7 +547,7 @@ export function End() {
     try {
       const matching = (await outbox.inspect()).find(
         (entry) =>
-          entry.op.kind === "update" &&
+          entry.op !== null && entry.state !== "held" && entry.op.kind === "update" &&
           entry.op.table === "sessions" &&
           entry.op.id === active.id &&
           "discarded_at" in entry.op.patch &&

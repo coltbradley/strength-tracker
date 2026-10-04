@@ -172,7 +172,7 @@ function useOnline(): boolean {
 function unsentSetsOf(entries: OutboxEntry[]): (PendingSetRef & SetInsert)[] {
   const out: (PendingSetRef & SetInsert)[] = [];
   for (const e of entries) {
-    if (e.state === "held") continue;
+    if (e.state === "held" || e.op === null) continue;
     if (e.op.kind === "insert" && e.op.table === "sets") {
       out.push(e.op.payload as PendingSetRef & SetInsert);
     }
@@ -766,7 +766,9 @@ export function History({ userId }: { userId: string }) {
       // same race as voidPastSet: the queued patch has to reach the server
       // before the refetch asks it what is still live
       await outbox.flush();
-      const outcome = discardOutcome(await outbox.inspect(), sessionId);
+      const outcome = discardOutcome((await outbox.inspect()).filter(
+        (entry): entry is OutboxEntry & { op: NonNullable<OutboxEntry["op"]> } => entry.op !== null,
+      ), sessionId);
       // the discard touches EVERY exercise trained that day, not just the one
       // on screen — clear the whole per-exercise cache family so stale
       // offline reads can't resurrect it

@@ -354,7 +354,7 @@ Implementation receipt:137focused tests, typecheck/build, independent review and
 
 ### PLATFORM-FOREIGN-DEAD-PRIVACY: Foreign failed queue rows are exposed as ordinary dead entries
 
-Status: `open`. Sources: `G02-F06`.
+Status: `completed_code`. Sources: `G02-F06`.
 
 Files:
 
@@ -373,12 +373,14 @@ Acceptance assertions:
 
 Implementation boundary: Make initiating owner filtering independent of queue state. Redact foreign dead and held payloads in inspect/export, exclude them from Record merge and owner-dependent helper projections, and refuse retry as another user. Preserve rows and anonymous counts. Test A dead/pending plus B rows before/after switch and ensure A still recovers as A. Coordinate SS-PENDING-VOID-RECOVERY.
 
-- [ ] Add regression `PLATFORM-FOREIGN-DEAD-PRIVACY: Foreign failed queue rows are exposed as ordinary dead entries` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-FOREIGN-DEAD-PRIVACY: Foreign failed queue rows are exposed as ordinary dead entries` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED exposed Alice dead payload/error to Bob and then exposed an unstamped dead row to Alice. GREEN8 focused files196tests, full PWA typecheck passed. Session/End/History readers guard redacted operations. Existing cursor audit branch ownerless replay guard inspected and retained by the new exact-owner contract; current main already supersedes the separate lb-input branch. Pending: Real two-account export/replay and installed-phone recovery acceptance remains pending. Unstamped rows require deliberate ownership recovery, never automatic assignment.
 
 <a id="platform-cache-post-fetch"></a>
 

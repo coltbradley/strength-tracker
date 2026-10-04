@@ -14,6 +14,7 @@ export function pendingNoteSetIds(
 ): Set<string> {
   const ids = new Set<string>();
   for (const e of entries) {
+    if (e.op === null) continue;
     if (e.op.kind === "insert" && e.op.table === "set_notes") {
       ids.add(e.op.payload.set_id);
     }

@@ -754,6 +754,7 @@ export function Session() {
         if (set.session_id === requestedSession) ids.add(set.id);
       }
       for (const entry of entries) {
+        if (entry.op === null || entry.state === "held") continue;
         if (entry.user_id !== ownerId && entry.user_id !== undefined) continue;
         if (entry.op.kind === "insert" && entry.op.table === "sets" && entry.op.payload.session_id === requestedSession) {
           ids.add(entry.op.payload.id);
@@ -3468,7 +3469,7 @@ export function Session() {
       .map((entry) => entry.op)
       .find(
         (op) =>
-          op.kind === "insert" &&
+          op !== null && op.kind === "insert" &&
           op.table === "sets" &&
           op.payload.id === waiting.originalId,
       );
