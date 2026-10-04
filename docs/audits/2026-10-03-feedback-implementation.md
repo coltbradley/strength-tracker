@@ -133,3 +133,11 @@ Supplemental owner-first status projection prevents another account's dead rows 
 Actual Node22 RED B showed pending2/dead1/held1 for A dead+A pending+B pending. GREEN81outbox tests assert B3/0/2, unknown3/0/3, A2/1/1 and unchanged durable row states. Full PWA typecheck passed with integrated changes.
 
 Pending: Real two-account export/replay and installed-phone recovery acceptance remains pending.
+
+## SS-FINISH-IDEMPOTENCY
+
+Finish persists an owner/session-specific snapshot of skip rows and close patch before queue admission. Retries reuse the same IDs and patch; post-admission flush/cleanup errors preserve a recovery witness and do not relabel admitted writes as failed. Independent review approved after adding required mid-cleanup/remount proof.
+
+Actual Node22 RED changed skip UUIDs on partial-admission retry. Controlled regression RED bypassing snapshot reuse lost skip after mid-cleanup/remount; restored implementation GREEN14End tests and full PWA typecheck. Covers both terminal guard, owner checks before admissions and independently caught post-admission flush/cleanup failures.
+
+Pending: Installed-phone interrupted Finish and exact remote close/skip receipts remain pending; retained snapshot is local recovery evidence.

@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 120,
-    "open": 84,
+    "completed_code": 121,
+    "open": 83,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -1046,19 +1046,20 @@
       "source_ids": [
         "SESS-8"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "skips.ts:78 sessionSkipRows callsuuid perinvocation; End.tsx:446 close/skips beforefalliblecleanup"
       ],
       "test_evidence": [
-        "Source traced, no injected post-skip failure test yet"
+        "Source traced, no injected post-skip failure test yet",
+        "Actual Node22 RED changed skip UUIDs on partial-admission retry. Controlled regression RED bypassing snapshot reuse lost skip after mid-cleanup/remount; restored implementation GREEN14End tests and full PWA typecheck. Covers both terminal guard, owner checks before admissions and independently caught post-admission flush/cleanup failures."
       ],
       "files": [
         "pwa/src/lib/skips.ts",
         "pwa/src/screens/End.tsx",
         "pwa/src/screens/End.test.tsx"
       ],
-      "next_action": "Persist a stable Finish operation snapshot and skip row IDs before enqueue",
+      "next_action": "Installed-phone interrupted Finish and exact remote close/skip receipts remain pending; retained snapshot is local recovery evidence.",
       "acceptance": [
         "Failure afterenqueue and remountretry reuses skipUUIDs; one row perentry",
         "Close and skip dependents remain owner-bound and nofakecompletion"
@@ -1068,8 +1069,8 @@
       "area": "session",
       "implementation_boundary": "Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure afterskip enqueue and midcleanup/remount, not only doubletap.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 88e6012, commit subject: Reuse durable Finish IDs after partial failure",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -1077,6 +1078,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Finish persists an owner/session-specific snapshot of skip rows and close patch before queue admission. Retries reuse the same IDs and patch; post-admission flush/cleanup errors preserve a recovery witness and do not relabel admitted writes as failed. Independent review approved after adding required mid-cleanup/remount proof."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-finish-idempotency",
@@ -1089,7 +1095,8 @@
           "captured_date": "2026-10-01",
           "title": "Finish retry can enqueue `session_skips` twice"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Reuse durable Finish IDs after partial failure"
     },
     {
       "canonical_id": "SS-WAKELOCK-RACE",
@@ -3463,7 +3470,7 @@
       "area": "platform",
       "implementation_boundary": "Make initiating owner filtering independent of queue state. Redact foreign dead and held payloads in inspect/export, exclude them from Record merge and owner-dependent helper projections, and refuse retry as another user. Preserve rows and anonymous counts. Test A dead/pending plus B rows before/after switch and ensure A still recovers as A. Coordinate SS-PENDING-VOID-RECOVERY.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 05cf8e0, commit subject: Count foreign queue failures as held work",
+      "verified_revision": "88e6012",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -3501,7 +3508,8 @@
           "title": "Outbox inspection exposes every account's queued payload on a shared device"
         }
       ],
-      "implementation_commit_subject": "Count foreign queue failures as held work"
+      "implementation_commit_subject": "Count foreign queue failures as held work",
+      "implementation_commit": "88e6012"
     },
     {
       "canonical_id": "PLATFORM-SESSION-ZERO-UPDATE",

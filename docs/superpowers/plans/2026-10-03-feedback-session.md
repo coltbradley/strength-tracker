@@ -296,7 +296,7 @@ Investigation boundary: Capture intended correction and exact replacement/void r
 
 ### SS-FINISH-IDEMPOTENCY: Finish retry allocates new skip UUIDs
 
-Status: `open`. Sources: `SESS-8`.
+Status: `completed_code`. Sources: `SESS-8`.
 
 Files:
 
@@ -313,12 +313,14 @@ Acceptance assertions:
 
 Implementation boundary: Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure afterskip enqueue and midcleanup/remount, not only doubletap.
 
-- [ ] Add regression `SS-FINISH-IDEMPOTENCY: Finish retry allocates new skip UUIDs` to `pwa/src/screens/End.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/End.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/End.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `SS-FINISH-IDEMPOTENCY: Finish retry allocates new skip UUIDs` to `pwa/src/screens/End.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/End.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/End.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED changed skip UUIDs on partial-admission retry. Controlled regression RED bypassing snapshot reuse lost skip after mid-cleanup/remount; restored implementation GREEN14End tests and full PWA typecheck. Covers both terminal guard, owner checks before admissions and independently caught post-admission flush/cleanup failures. Pending: Installed-phone interrupted Finish and exact remote close/skip receipts remain pending; retained snapshot is local recovery evidence.
 
 <a id="ss-wakelock-race"></a>
 

@@ -467,6 +467,9 @@ export const cacheKeys = {
   /** staged End-screen input (sRPE / bodyweight / note), so a trip back to
    *  the session and forward again does not lose what was typed */
   sessionEndDraft: (sessionId: string) => `sessionEndDraft:${sessionId}`,
+  /** Stable Finish admission snapshot, isolated by the cache owner and session. */
+  sessionFinish: (ownerId: string, sessionId: string) =>
+    `sessionFinish:${ownerId}:${sessionId}`,
   /** Session-owned choices live by owner and session, outside derived cache families. */
   sessionPrefs: (ownerId: string, sessionId: string) =>
     `sessionPrefs:${ownerId}:${sessionId}`,

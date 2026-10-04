@@ -16,6 +16,7 @@ import {
   cacheSet,
   resetDbForTests,
 } from "../lib/db";
+import * as dbModule from "../lib/db";
 import {
   countServerSessionSets,
   invalidateForSessionClose,
@@ -197,9 +198,8 @@ describe("End: session_skips at Finish", () => {
     expect(endButton.isConnected).toBe(true);
     fireEvent.click(endButton);
 
-    // end() reaches enqueue synchronously before its first await. This asserts
-    // the current ready control dispatched and preserves the exact payload.
-    expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledOnce();
+    // Operation snapshot persistence is awaited before queue admission.
+    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledOnce());
     expect(vi.mocked(outbox.enqueue).mock.calls[0]?.[0]).toMatchObject({
       kind: "update",
       table: "sessions",
@@ -354,6 +354,98 @@ describe("End: session_skips at Finish", () => {
       expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1),
     );
     expect(vi.mocked(outbox.enqueueBatch)).not.toHaveBeenCalled();
+  });
+
+  it("reuses skip IDs after skip admission succeeds and close admission fails across remount", async () => {
+    await cacheSet(cacheKeys.sessionRx(active.id), [
+      prescription("bench", "bench-press", "Bench Press"),
+    ]);
+    await cacheSet(cacheKeys.sessionExtras(active.id), []);
+    await cacheSet(cacheKeys.sessionSets(active.id), []);
+    await cacheSet(cacheKeys.sessionSkips(active.id), ["bench"]);
+    vi.mocked(outbox.enqueue).mockRejectedValueOnce(
+      new Error("close admission interrupted after skip admission"),
+    );
+
+    const first = render(<MemoryRouter><End /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
+    await vi.waitFor(() => expect(outbox.enqueueBatch).toHaveBeenCalledTimes(1));
+    const firstOps = vi.mocked(outbox.enqueueBatch).mock.calls[0]?.[0] ?? [];
+    const firstIds = firstOps.map((op) => (op as { payload: { id: string } }).payload.id);
+    expect(firstIds).toHaveLength(1);
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "End anyway (counts as done)" })).toBeTruthy(),
+    );
+
+    first.unmount();
+    render(<MemoryRouter><End /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
+    await vi.waitFor(() => expect(outbox.enqueueBatch).toHaveBeenCalledTimes(2));
+    const secondOps = vi.mocked(outbox.enqueueBatch).mock.calls[1]?.[0] ?? [];
+    expect(secondOps.map((op) => (op as { payload: { id: string } }).payload.id)).toEqual(firstIds);
+  });
+
+  it("keeps an admitted Finish complete when the post-admission flush fails", async () => {
+    await cacheSet(cacheKeys.sessionRx(active.id), [
+      prescription("bench", "bench-press", "Bench Press"),
+    ]);
+    await cacheSet(cacheKeys.sessionExtras(active.id), []);
+    await cacheSet(cacheKeys.sessionSets(active.id), []);
+    await cacheSet(cacheKeys.sessionSkips(active.id), ["bench"]);
+    vi.mocked(outbox.flush).mockRejectedValueOnce(new Error("flush unavailable"));
+
+    render(<MemoryRouter><End /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
+
+    await vi.waitFor(async () =>
+      expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined(),
+    );
+    expect(outbox.enqueueBatch).toHaveBeenCalledOnce();
+    expect(outbox.enqueue).toHaveBeenCalledOnce();
+    expect(await cacheGet(cacheKeys.sessionFinish("unknown", active.id))).toMatchObject({
+      sessionId: active.id,
+      skipRows: [{ session_id: active.id }],
+    });
+  });
+
+  it("retries a partial local cleanup after remount with the same close and skip snapshot", async () => {
+    await cacheSet(cacheKeys.sessionRx(active.id), [
+      prescription("bench", "bench-press", "Bench Press"),
+    ]);
+    await cacheSet(cacheKeys.sessionExtras(active.id), []);
+    await cacheSet(cacheKeys.sessionSets(active.id), []);
+    await cacheSet(cacheKeys.sessionSkips(active.id), ["bench"]);
+
+    const realCacheDelete = dbModule.cacheDelete;
+    const deleteSpy = vi.spyOn(dbModule, "cacheDelete");
+    deleteSpy.mockImplementationOnce(async (key: string) => {
+      if (key === cacheKeys.activeSession)
+        throw new Error("interrupted while clearing active session");
+      return realCacheDelete(key);
+    });
+
+    const first = render(<MemoryRouter><End /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
+    await vi.waitFor(() => expect(invalidateForSetChange).toHaveBeenCalledTimes(1));
+    expect(await cacheGet(cacheKeys.activeSession)).toEqual(active);
+    const firstSkipIds = (
+      vi.mocked(outbox.enqueueBatch).mock.calls[0]?.[0] ?? []
+    ).map((op) => (op as { payload: { id: string } }).payload.id);
+    const firstClosePatch = vi.mocked(outbox.enqueue).mock.calls[0]?.[0];
+    expect(firstSkipIds).toHaveLength(1);
+    first.unmount();
+
+    render(<MemoryRouter><End /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
+    await vi.waitFor(async () =>
+      expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined(),
+    );
+    const secondSkipIds = (
+      vi.mocked(outbox.enqueueBatch).mock.calls[1]?.[0] ?? []
+    ).map((op) => (op as { payload: { id: string } }).payload.id);
+    const secondClosePatch = vi.mocked(outbox.enqueue).mock.calls[1]?.[0];
+    expect(secondSkipIds).toEqual(firstSkipIds);
+    expect(secondClosePatch).toEqual(firstClosePatch);
   });
 });
 
