@@ -77,3 +77,11 @@ Queue details and helper projections require the initiating account regardless o
 Actual Node22 RED exposed Alice dead payload/error to Bob and then exposed an unstamped dead row to Alice. GREEN8 focused files196tests, full PWA typecheck passed. Session/End/History readers guard redacted operations. Existing cursor audit branch ownerless replay guard inspected and retained by the new exact-owner contract; current main already supersedes the separate lb-input branch.
 
 Pending: Real two-account export/replay and installed-phone recovery acceptance remains pending. Unstamped rows require deliberate ownership recovery, never automatic assignment.
+
+## SS-SAVED-QUOTE
+
+Completed superset cards quote the matching latest live set in the current round and use that exact row's receipt. Next cards remain staged drafts with explicit Next copy; corrections never overwrite the partner draft. Independent Luna review approved.
+
+Actual Node22 RED showed DONE25kg after correction27.5kg; GREEN14regression +3component tests and full PWA typecheck. Browser VersionD corrected FacePull25to27.5kgx15: DONEcard and reopened Fixlast quote27.5; A2 remains Next30kgx12. Screenshot saved at docs/audits/artifacts/2026-10-03-corrected-card.jpg; demo receipt is mocked.
+
+Pending: Installed-phone and exact remote replacement/void receipts remain pending; browser demo Saved label does not establish production persistence.

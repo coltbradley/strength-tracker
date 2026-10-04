@@ -3485,7 +3485,7 @@ export function Session() {
       : "The original stays live on the server until it lands.";
     return `Correction waiting to send.${was} ${tail}`;
   };
-  const receiptFor = (setId: string, announce = true, mark = false) => {
+  const receiptFor = (setId: string, announce = true, mark = false, reviewable = true) => {
     const { receipt, kind } = receiptKindOf(setId);
     return (
       <SetReceiptStatus
@@ -3494,7 +3494,7 @@ export function Session() {
         held={kind === "held"}
         announce={announce}
         mark={mark}
-        onReview={() => openReceiptReview(receipt)}
+        onReview={reviewable ? () => openReceiptReview(receipt) : undefined}
       />
     );
   };
@@ -3973,6 +3973,17 @@ export function Session() {
         ? `${d.reps} reps`
         : `${load} ${unit}${v.perSide ? " each" : ""} × ${d.reps}`;
     };
+    const loggedSetForRound = (member: ExerciseEntry): SetInsert | null => {
+      const sameKind = setsForEntry(member).filter((set) =>
+        workingSets(member) > 0
+          ? set.set_type !== "warmup"
+          : set.set_type === "warmup",
+      );
+      const inRound = sameKind.filter(
+        (set) => setPositionLabel(set, setsForEntry(member)).number === roundView.roundIndex,
+      );
+      return newestOf(inRound);
+    };
     const going = roundView.nowIndex;
     const other = going === 0 ? 1 : 0;
     const otherState = roundView.states[other];
@@ -3985,22 +3996,28 @@ export function Session() {
           : otherState === "done"
             ? `${tags[1]} is already ahead. Log ${tags[0]} to catch up.`
             : `Log ${tags[0]}, then go straight to ${tags[1]}. Rest comes after.`;
-    const card = (i: 0 | 1): RoundMemberCard => ({
-      tag: tags[i],
-      name: pair[i].name,
-      line: cardLine(pair[i]),
-      state: roundView.states[i],
-      onChoose:
-        roundView.states[i] === "now" ||
-        roundView.states[i] === "skipped" ||
-        roundView.tail
-          ? undefined
-          : () => setRoundNowOverride(pair[i].key),
-      onUnskip:
-        roundView.states[i] === "skipped"
-          ? () => toggleSkip(pair[i])
-          : undefined,
-    });
+    const card = (i: 0 | 1): RoundMemberCard => {
+      const state = roundView.states[i];
+      const logged = state === "done" ? loggedSetForRound(pair[i]) : null;
+      return {
+        tag: tags[i],
+        name: pair[i].name,
+        line: logged ? lineForSet(logged) : state === "done" ? "" : cardLine(pair[i]),
+        valueRole: logged ? "logged" : "next",
+        receipt: logged ? receiptFor(logged.id, false, false, false) : undefined,
+        state,
+        onChoose:
+          state === "now" ||
+          state === "skipped" ||
+          roundView.tail
+            ? undefined
+            : () => setRoundNowOverride(pair[i].key),
+        onUnskip:
+          state === "skipped"
+            ? () => toggleSkip(pair[i])
+            : undefined,
+      };
+    };
     return {
       heading: `${tags[0]} THEN ${tags[1]} · REST AFTER ${tags[1]}`,
       cards: [card(0), card(1)] as [RoundMemberCard, RoundMemberCard],

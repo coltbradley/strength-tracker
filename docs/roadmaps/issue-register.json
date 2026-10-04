@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 114,
-    "open": 90,
+    "completed_code": 115,
+    "open": 89,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -169,20 +169,21 @@
         "de2bb575-acc1-41ea-b19e-5ec420d99c47",
         "8d6387c9-d6da-4149-a14d-d11ed99ac9df"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "Session.tsx:3838 cardLine uses draftOf for DONE; SupersetRound.tsx:28/86 combines line withdone",
         "Browser corrected25to27.5; Fixlast read27.5 butdonecard25"
       ],
       "test_evidence": [
-        "Browser correction readback in local mock only"
+        "Browser correction readback in local mock only",
+        "Actual Node22 RED showed DONE25kg after correction27.5kg; GREEN14regression +3component tests and full PWA typecheck. Browser VersionD corrected FacePull25to27.5kgx15: DONEcard and reopened Fixlast quote27.5; A2 remains Next30kgx12. Screenshot saved at docs/audits/artifacts/2026-10-03-corrected-card.jpg; demo receipt is mocked."
       ],
       "files": [
         "pwa/src/screens/Session.tsx",
         "pwa/src/components/session/SupersetRound.tsx",
         "pwa/src/screens/Session.regressions.test.tsx"
       ],
-      "next_action": "Quote live logged set on done card; label next draft separately",
+      "next_action": "Installed-phone and exact remote replacement/void receipts remain pending; browser demo Saved label does not establish production persistence.",
       "acceptance": [
         "AfterA1correct25to27.5,donecardandFixlastquote27.5",
         "A2draft stays30x12; exactreplacement receipt belongs to replacement UUID",
@@ -193,8 +194,8 @@
       "area": "session",
       "implementation_boundary": "Extend RoundMemberCard with valueRole:\"logged\"|\"next\" and receipt?:ReactNode (same render contract as RestLastSetCard; caller builds receiptFor(exactSet.id)). Build logged line for done state from latest live set of correct entry and kind in current round, sorted by performed_at/set_index; if no matching logged row, omit value and do not invent one. NEXT/NOW cards quote staged draft with explicit Next label. Current correction and draft remain separate; never copy correction into next draft automatically.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 3090ebb, commit subject: Quote corrected logged sets on completed round cards",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -202,6 +203,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Completed superset cards quote the matching latest live set in the current round and use that exact row's receipt. Next cards remain staged drafts with explicit Next copy; corrections never overwrite the partner draft. Independent Luna review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-saved-quote",
@@ -238,7 +244,8 @@
           "captured_date": "2026-09-30 13:57:46.168312+00",
           "title": "Do workout sets not track against the rest of the sets?"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Quote corrected logged sets on completed round cards"
     },
     {
       "canonical_id": "SS-ACTIVE-NAME",
@@ -3454,7 +3461,7 @@
       "area": "platform",
       "implementation_boundary": "Make initiating owner filtering independent of queue state. Redact foreign dead and held payloads in inspect/export, exclude them from Record merge and owner-dependent helper projections, and refuse retry as another user. Preserve rows and anonymous counts. Test A dead/pending plus B rows before/after switch and ensure A still recovers as A. Coordinate SS-PENDING-VOID-RECOVERY.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on bba0ff6, commit subject: Hold and redact queue rows without current ownership",
+      "verified_revision": "3090ebb",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -3481,7 +3488,8 @@
           "title": "Outbox inspection exposes every account's queued payload on a shared device"
         }
       ],
-      "implementation_commit_subject": "Hold and redact queue rows without current ownership"
+      "implementation_commit_subject": "Hold and redact queue rows without current ownership",
+      "implementation_commit": "3090ebb"
     },
     {
       "canonical_id": "PLATFORM-SESSION-ZERO-UPDATE",

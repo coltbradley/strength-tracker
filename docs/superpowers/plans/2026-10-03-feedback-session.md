@@ -155,7 +155,7 @@ Implementation receipt: Actual Node22 RED3 new helper regressions failed; GREEN3
 
 ### SS-SAVED-QUOTE: Done superset card shows next draft after saved correction
 
-Status: `open`. Sources: `9d7de3b0-5fbb-4f0a-b674-5c1c452e0c94, 59bd6fd3-0436-4eca-b90e-47b96def21f6, de2bb575-acc1-41ea-b19e-5ec420d99c47, 8d6387c9-d6da-4149-a14d-d11ed99ac9df`.
+Status: `completed_code`. Sources: `9d7de3b0-5fbb-4f0a-b674-5c1c452e0c94, 59bd6fd3-0436-4eca-b90e-47b96def21f6, de2bb575-acc1-41ea-b19e-5ec420d99c47, 8d6387c9-d6da-4149-a14d-d11ed99ac9df`.
 
 Files:
 
@@ -173,12 +173,14 @@ Acceptance assertions:
 
 Implementation boundary: Extend RoundMemberCard with valueRole:"logged"|"next" and receipt?:ReactNode (same render contract as RestLastSetCard; caller builds receiptFor(exactSet.id)). Build logged line for done state from latest live set of correct entry and kind in current round, sorted by performed_at/set_index; if no matching logged row, omit value and do not invent one. NEXT/NOW cards quote staged draft with explicit Next label. Current correction and draft remain separate; never copy correction into next draft automatically.
 
-- [ ] Add regression `SS-SAVED-QUOTE: Done superset card shows next draft after saved correction` to `pwa/src/screens/Session.regressions.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.regressions.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.regressions.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `SS-SAVED-QUOTE: Done superset card shows next draft after saved correction` to `pwa/src/screens/Session.regressions.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/Session.regressions.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/Session.regressions.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED showed DONE25kg after correction27.5kg; GREEN14regression +3component tests and full PWA typecheck. Browser VersionD corrected FacePull25to27.5kgx15: DONEcard and reopened Fixlast quote27.5; A2 remains Next30kgx12. Screenshot saved at docs/audits/artifacts/2026-10-03-corrected-card.jpg; demo receipt is mocked. Pending: Installed-phone and exact remote replacement/void receipts remain pending; browser demo Saved label does not establish production persistence.
 
 <a id="ss-active-name"></a>
 
