@@ -4138,3 +4138,15 @@ The limits bound bulk mutation and rollback work separately from the existing
 24 MiB transport limit. They apply to one payload, not stored programs.
 `get_program` continues reading larger existing plans in pages; its 130-day,
 1,040-prescription regression remains green. No plan was changed or deleted.
+
+## 2026-10-04: Bound memory responses without discarding constraints
+
+BE-039 uses live pages of up to 200 rows for `get_memory`, with explicit next
+offset and page-end coverage. Only a first page reaching the end can claim full
+read coverage. The PWA reads 40 facts plus one sentinel per kind and keeps its
+standing-memory context within 12,000 characters. Injury and constraint facts
+come first; omitted coverage tells the coach to page remaining memory and confirm
+relevant current constraints before advice. Failed or unauthenticated empty reads
+remain unknown. These limits bound reads and model context, not stored memory.
+Offset paging does not freeze concurrent edits. No retention or deletion policy
+was introduced.

@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 182,
+    "completed_code": 183,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 22,
+    "open": 21,
     "deferred": 19
   },
   "status_contract": {
@@ -11270,16 +11270,17 @@
         "A-33",
         "A-80"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/memory.ts:48 get_memory has no explicit row/page bound.",
         "pwa/src/lib/coachContext.ts:302 standing facts read/injection has no response budget."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Author witnessed missing page schema and unbounded context RED regressions. Independent review reproduced anonymous-empty context failure (20 pass/1 fail) and repaired it; arbitrary-offset empty pages cannot claim full coverage. Root final Deno memory suite 9/9, PWA coachContext 21/21, MCP index typecheck passed. Whole PWA typecheck passed before concurrent cleanup test edits. Independent Luna review approved BE023/024/039. Logs /private/tmp/strength-memory-final.log, /private/tmp/strength-memory-pwa-final.log, /private/tmp/strength-memory-type.log."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Define bounded complete-memory navigation and model-context selection without silently dropping injuries/constraints.",
+      "next_action": "Hosted PostgREST paging and actual coach/model adherence remain pending. Offset pages are live, not a frozen snapshot. Persistent memory retention or quota requires its own policy and is not silently imposed.",
       "files": [
         "pwa/src/lib/coachContext.ts",
         "supabase/functions/mcp-server/tools/memory.ts"
@@ -11317,9 +11318,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Define bounded complete-memory navigation and model-context selection without silently dropping injuries/constraints.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 3c34406, commit subject: Bound standing memory reads and disclose missing coverage",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11327,9 +11328,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Coach memory now has validated explicit live pages and page-end metadata separate from whole-read coverage. PWA context reads at most 40 facts plus a sentinel per kind, prioritizes injury and constraint facts, limits standing context to 12,000 characters, and names omitted coverage. Anonymous empty reads and owner transitions remain unknown. These are response budgets, not a persistent storage quota."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-039"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-039",
+      "implementation_commit_subject": "Bound standing memory reads and disclose missing coverage"
     },
     {
       "canonical_id": "BE-040",
@@ -15566,7 +15573,7 @@
       "area": "backend",
       "implementation_boundary": "Pin source revision/checksum and provide reviewable cached fixture or seed artifact; separate intentional seed refresh.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 36f0ca8, commit subject: Generate exercise seeds from reviewed offline input",
+      "verified_revision": "3c34406",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -15583,7 +15590,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-105",
-      "implementation_commit_subject": "Generate exercise seeds from reviewed offline input"
+      "implementation_commit_subject": "Generate exercise seeds from reviewed offline input",
+      "implementation_commit": "3c34406"
     },
     {
       "canonical_id": "BE-106",

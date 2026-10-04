@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-182 consequences are completed in code, 22 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+183 consequences are completed in code, 21 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -202,7 +202,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-036 | Ephemeral coach destructive/shared-row guards | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-036) |
 | [ ] | BE-037 | MCP timezone cache lifetime staleness | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-037) |
 | [x] | BE-038 | Volume history silently caps at 1000 rows | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-038) |
-| [ ] | BE-039 | Standing-memory growth/read response unbounded | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-039) |
+| [x] | BE-039 | Standing-memory growth/read response unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-039) |
 | [x] | BE-040 | Feedback text size unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-040) |
 | [x] | BE-041 | MCP feedback provenance hardcoded Claude | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-041) |
 | [x] | BE-042 | Observation resolution links and terminal state unguarded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-042) |

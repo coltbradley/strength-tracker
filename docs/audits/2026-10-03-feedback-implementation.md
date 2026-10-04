@@ -648,3 +648,11 @@ Seed generation now verifies a checked-in immutable upstream fixture and checksu
 Node 22 offline subprocess regression failed against the original network-dependent builder (network forbidden). New tests pass 4/4: network disabled and deterministic bytes, corrupt fixture, missing fixture and invalid mutable revision refused before output. Independent Luna review confirmed manifest SHA and unchanged SQL body. Full local database replay passed. Logs: /private/tmp/strength-seed-red.log, /private/tmp/strength-seed-green.log, /private/tmp/strength-seed-db.log.
 
 Pending: Hosted CI execution and any deliberate future upstream refresh or seed application remain separate. This commit does not apply a seed to production.
+
+## BE-039
+
+Coach memory now has validated explicit live pages and page-end metadata separate from whole-read coverage. PWA context reads at most 40 facts plus a sentinel per kind, prioritizes injury and constraint facts, limits standing context to 12,000 characters, and names omitted coverage. Anonymous empty reads and owner transitions remain unknown. These are response budgets, not a persistent storage quota.
+
+Author witnessed missing page schema and unbounded context RED regressions. Independent review reproduced anonymous-empty context failure (20 pass/1 fail) and repaired it; arbitrary-offset empty pages cannot claim full coverage. Root final Deno memory suite 9/9, PWA coachContext 21/21, MCP index typecheck passed. Whole PWA typecheck passed before concurrent cleanup test edits. Independent Luna review approved BE023/024/039. Logs /private/tmp/strength-memory-final.log, /private/tmp/strength-memory-pwa-final.log, /private/tmp/strength-memory-type.log.
+
+Pending: Hosted PostgREST paging and actual coach/model adherence remain pending. Offset pages are live, not a frozen snapshot. Persistent memory retention or quota requires its own policy and is not silently imposed.
