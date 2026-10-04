@@ -311,12 +311,12 @@ Implementation boundary: Define a typed coach write-to-cache invalidation map an
 
 ### PL-EXERCISE-EQUIPMENT: Custom exercise defaults to consequential dumbbell semantics
 
-Status: `open`. Sources: `G04-F06, A-167`.
+Status: `completed_code`. Sources: `G04-F06, A-167`.
 
 Files:
 
 - Modify: `pwa/src/components/NewExerciseSheet.tsx`.
-- Test: `pwa/src/lib/loadEntry.test.ts`.
+- Test: `pwa/src/components/NewExerciseSheet.test.tsx`.
 
 Evidence: pwa/src/components/NewExerciseSheet.tsx:73 initializes equipment=dumbbell;95 saves it;194 allows save whenever name is nonempty pwa/src/lib/loadEntry.ts:dumbbell inference defaults paired load semantics
 
@@ -327,12 +327,14 @@ Acceptance assertions:
 
 Implementation boundary: Replace initial dumbbell state with an unset selection and require equipment selection before enabling Save. Existing Other option persists null deliberately. Add accessible selection guidance and component tests proving no implicit dumbbell save; preserve downstream actual dumbbell inference. This is a bounded correction to inaccurate default metadata, not a redesign of load modes.
 
-- [ ] Add regression `PL-EXERCISE-EQUIPMENT: Custom exercise defaults to consequential dumbbell semantics` to `pwa/src/lib/loadEntry.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/loadEntry.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/loadEntry.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PL-EXERCISE-EQUIPMENT: Custom exercise defaults to consequential dumbbell semantics` to `pwa/src/components/NewExerciseSheet.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/components/NewExerciseSheet.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/components/NewExerciseSheet.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED6 component regressions failed (implicit default and missing pressed state). GREEN24 NewExerciseSheet/loadEntry tests, independent rerun24 and PWA typecheck pass. Browser VersionD New exercise form shows no equipment selected and Add to library disabled; choosing Other enables it. Screenshot explicit-equipment.jpg saved; no exercise was created. Pending: Installed-phone selection/readback and real custom-exercise persistence acceptance remain pending.
 
 <a id="pl-exit-route"></a>
 

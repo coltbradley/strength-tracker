@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 131,
+    "completed_code": 132,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 73,
+    "open": 72,
     "deferred": 19
   },
   "status_contract": {
@@ -5669,7 +5669,7 @@
       "area": "platform",
       "implementation_boundary": "Remove personal default or derive consenting user-specific context under defined source; keep note fully optional.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 25d3883, commit subject: Keep Finish note suggestions generic",
+      "verified_revision": "ed46253",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5696,7 +5696,8 @@
           "title": "The session-ending UI presents one person's injury as a universal prompt"
         }
       ],
-      "implementation_commit_subject": "Keep Finish note suggestions generic"
+      "implementation_commit_subject": "Keep Finish note suggestions generic",
+      "implementation_commit": "ed46253"
     },
     {
       "canonical_id": "PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY",
@@ -7098,19 +7099,21 @@
         "G04-F06",
         "A-167"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/NewExerciseSheet.tsx:73 initializes equipment=dumbbell;95 saves it;194 allows save whenever name is nonempty",
         "pwa/src/lib/loadEntry.ts:dumbbell inference defaults paired load semantics"
       ],
       "test_evidence": [
-        "No component regression exists for explicit initial equipment choice. Source-proven state/write path."
+        "No component regression exists for explicit initial equipment choice. Source-proven state/write path.",
+        "Actual Node22 RED6 component regressions failed (implicit default and missing pressed state). GREEN24 NewExerciseSheet/loadEntry tests, independent rerun24 and PWA typecheck pass. Browser VersionD New exercise form shows no equipment selected and Add to library disabled; choosing Other enables it. Screenshot explicit-equipment.jpg saved; no exercise was created."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
-      "next_action": "Require explicit equipment choice or use neutral unknown equipment.",
+      "next_action": "Installed-phone selection/readback and real custom-exercise persistence acceptance remain pending.",
       "files": [
         "pwa/src/components/NewExerciseSheet.tsx",
-        "pwa/src/lib/loadEntry.test.ts"
+        "pwa/src/lib/loadEntry.test.ts",
+        "pwa/src/components/NewExerciseSheet.test.tsx"
       ],
       "acceptance": [
         "A named new exercise cannot silently become dumbbell without choosing equipment.",
@@ -7120,8 +7123,8 @@
       "area": "planning",
       "implementation_boundary": "Replace initial dumbbell state with an unset selection and require equipment selection before enabling Save. Existing Other option persists null deliberately. Add accessible selection guidance and component tests proving no implicit dumbbell save; preserve downstream actual dumbbell inference. This is a bounded correction to inaccurate default metadata, not a redesign of load modes.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on ed46253, commit subject: Require equipment selection for new exercises",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -7129,6 +7132,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "New exercises start with no equipment selected. Save requires an explicit choice, and Other stores neutral null equipment. Independent review approved form, accessible choice state and downstream load semantics."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-exercise-equipment",
@@ -7149,7 +7157,8 @@
           "captured_date": "04-plannin",
           "title": "Custom exercises start with dumbbell equipment semantics"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Require equipment selection for new exercises"
     },
     {
       "canonical_id": "PL-EXIT-ROUTE",

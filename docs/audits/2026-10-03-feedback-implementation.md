@@ -227,3 +227,11 @@ Removed the deployment owner personal injury suggestion. Generic suggestions and
 Actual Node22 RED witnessed the Left shoulder button; GREEN15 End tests, integrated34 End/FocusD tests and current PWA typecheck pass. Browser VersionD Finish note opens blank with Felt strong, Sleep was short and Bar speed good only; screenshot saved under docs/audits/artifacts/2026-10-03-generic-finish-note.jpg. No Finish write submitted.
 
 Pending: Installed-phone and human note-suggestion acceptance remain pending; no existing personal notes or health history were changed.
+
+## PL-EXERCISE-EQUIPMENT
+
+New exercises start with no equipment selected. Save requires an explicit choice, and Other stores neutral null equipment. Independent review approved form, accessible choice state and downstream load semantics.
+
+Actual Node22 RED6 component regressions failed (implicit default and missing pressed state). GREEN24 NewExerciseSheet/loadEntry tests, independent rerun24 and PWA typecheck pass. Browser VersionD New exercise form shows no equipment selected and Add to library disabled; choosing Other enables it. Screenshot explicit-equipment.jpg saved; no exercise was created.
+
+Pending: Installed-phone selection/readback and real custom-exercise persistence acceptance remain pending.
