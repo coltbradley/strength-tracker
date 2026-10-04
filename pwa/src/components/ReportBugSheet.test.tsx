@@ -1,6 +1,17 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { BUG_REPORT_DETAIL_MAX_CHARS } from "../lib/errors";
+
+const { sendBugReportMock } = vi.hoisted(() => ({
+  sendBugReportMock: vi.fn(),
+}));
+vi.mock("../lib/errors", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../lib/errors")>(),
+  BUG_REPORT_DETAIL_MAX_CHARS: 4000,
+  sendBugReport: sendBugReportMock,
+}));
+
 import { ReportBugSheet } from "./ReportBugSheet";
 
 afterEach(cleanup);
@@ -12,7 +23,9 @@ beforeEach(() => {
 describe("ReportBugSheet", () => {
   it("UI-07: the textarea has a stable accessible name", () => {
     render(<ReportBugSheet userId={null} route="/" onClose={() => undefined} />);
-    expect(screen.getByRole("textbox", { name: "What went wrong" })).toBeTruthy();
+    const textbox = screen.getByRole("textbox", { name: "What went wrong" }) as HTMLTextAreaElement;
+    expect(textbox).toBeTruthy();
+    expect(textbox.maxLength).toBe(BUG_REPORT_DETAIL_MAX_CHARS);
   });
 
   it("PLATFORM-BUG-REPORT-DISCLOSURE: identifies workout/account and error text in diagnostics", () => {
@@ -26,5 +39,26 @@ describe("ReportBugSheet", () => {
   it("UI-10: does not tell people to drag the header buttons", () => {
     render(<ReportBugSheet userId={null} route="/" onClose={() => undefined} />);
     expect(document.body.textContent ?? "").not.toMatch(/drag/i);
+  });
+
+  it("sends exactly the visible bounded diagnostics and keeps the draft on refusal", async () => {
+    sendBugReportMock.mockResolvedValueOnce({ ok: false, message: "report refused" });
+    render(<ReportBugSheet userId="person-1" route="/session" onClose={() => undefined} />);
+    const textbox = screen.getByRole("textbox", { name: "What went wrong" }) as HTMLTextAreaElement;
+    fireEvent.change(textbox, { target: { value: "Keep this draft" } });
+    const visibleAtSubmission = [...document.querySelectorAll(".bug-diag dt")].map((label, i) => ({
+      label: label.textContent ?? "",
+      value: document.querySelectorAll(".bug-diag dd")[i]?.textContent ?? "",
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Send report" }));
+
+    await waitFor(() => expect(sendBugReportMock).toHaveBeenCalledTimes(1));
+    const [report] = sendBugReportMock.mock.calls[0] as [{
+      message: string;
+      diagnostics: { label: string; value: string }[];
+    }];
+    expect(report.message).toBe("Keep this draft");
+    expect(report.diagnostics).toEqual(visibleAtSubmission);
+    await waitFor(() => expect(textbox.value).toBe("Keep this draft"));
   });
 });

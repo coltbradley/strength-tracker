@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 161,
+    "completed_code": 163,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 43,
+    "open": 41,
     "deferred": 19
   },
   "status_contract": {
@@ -1491,7 +1491,7 @@
       "area": "session",
       "implementation_boundary": "Add declaration-saving ref plus rendered busy state; build candidate from current extras ref keyed by exercise_id, enforce owner/session epoch, await cache transaction before state. Keep declaration open on failure, no ghost entry. Test secondtap before and after React rerender while first cache promise pending.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 88ce72d, commit subject: Save added exercises before publishing them",
+      "verified_revision": "fce8040",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -1526,7 +1526,8 @@
           "title": "A quick double tap can append the same added exercise twice"
         }
       ],
-      "implementation_commit_subject": "Save added exercises before publishing them"
+      "implementation_commit_subject": "Save added exercises before publishing them",
+      "implementation_commit": "fce8040"
     },
     {
       "canonical_id": "SS-PENDING-VOID-RECOVERY",
@@ -11239,17 +11240,25 @@
         "G09-F04",
         "A-87"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/feedback.ts:66 detail/context strings have no max and list_feedback reads full fields."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Task32 author and independent review approved. RED MCP 2 passed/3 failed; GREEN MCP 6/6. Exact Node22 focused PWA 160/160 and typecheck passed. Independent PWA 21/21, local DB replay passed, selected columns 573 passed. Read-only live aggregate: 54 rows, zero beyond new limits. API/PWA count UTF-16 code units, DB char_length counts codepoints, so clients are stricter for astral characters."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Add compatible API/DB text bounds and reject oversize content with actionable message.",
+      "next_action": "Recheck existing device outboxes for oversized historical reports before applying migration; export/edit recovery may be needed. Recheck live data at release, deploy schema before functions/app, and verify connected submissions and phone UI. No live migration or submission performed.",
       "files": [
-        "supabase/functions/mcp-server/tools/feedback.ts"
+        "supabase/functions/mcp-server/tools/feedback.ts",
+        "supabase/migrations/20261003040000_feedback_contract.sql",
+        "supabase/functions/mcp-server/tools/feedback.test.ts",
+        "pwa/src/lib/errors.ts",
+        "pwa/src/lib/errors.test.ts",
+        "pwa/src/components/ReportBugSheet.tsx",
+        "pwa/src/components/ReportBugSheet.test.tsx",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Oversize detail/context rejected before storage; bounded existing feedback list safe to consume."
@@ -11276,9 +11285,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Add compatible API/DB text bounds and reject oversize content with actionable message.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on fce8040, commit subject: Bound feedback and record its actual entry point",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11286,9 +11295,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Reviewed feedback API, PWA queue admission and additive database contract now reject oversized new reports; source labels distinguish external MCP from verified in-app coach without rewriting historical rows."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-040"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-040",
+      "implementation_commit_subject": "Bound feedback and record its actual entry point"
     },
     {
       "canonical_id": "BE-041",
@@ -11296,19 +11311,27 @@
       "source_ids": [
         "G09-F05"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/feedback.ts:91 source is always claude for OAuth ChatGPT and permanent MCP clients too.",
         "docs/roadmaps/2026-09-19-consolidated-roadmap.md:468 says retain old Claude rows but new MCP provenance should be accurate."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Task32 author and independent review approved. RED MCP 2 passed/3 failed; GREEN MCP 6/6. Exact Node22 focused PWA 160/160 and typecheck passed. Independent PWA 21/21, local DB replay passed, selected columns 573 passed. Read-only live aggregate: 54 rows, zero beyond new limits. API/PWA count UTF-16 code units, DB char_length counts codepoints, so clients are stricter for astral characters."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Stamp new feedback from authenticated client provenance using stable vocabulary; do not rewrite existing unknown rows.",
+      "next_action": "Recheck existing device outboxes for oversized historical reports before applying migration; export/edit recovery may be needed. Recheck live data at release, deploy schema before functions/app, and verify connected submissions and phone UI. No live migration or submission performed.",
       "files": [
         "docs/roadmaps/2026-09-19-consolidated-roadmap.md",
-        "supabase/functions/mcp-server/tools/feedback.ts"
+        "supabase/functions/mcp-server/tools/feedback.ts",
+        "supabase/migrations/20261003040000_feedback_contract.sql",
+        "supabase/functions/mcp-server/tools/feedback.test.ts",
+        "pwa/src/lib/errors.ts",
+        "pwa/src/lib/errors.test.ts",
+        "pwa/src/components/ReportBugSheet.tsx",
+        "pwa/src/components/ReportBugSheet.test.tsx",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "ChatGPT/MCP submission cannot falsely claim Claude source; existing provenance remains historical."
@@ -11327,9 +11350,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Stamp new feedback from authenticated client provenance using stable vocabulary; do not rewrite existing unknown rows.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on fce8040, commit subject: Bound feedback and record its actual entry point",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11337,9 +11360,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Reviewed feedback API, PWA queue admission and additive database contract now reject oversized new reports; source labels distinguish external MCP from verified in-app coach without rewriting historical rows."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-041"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-041",
+      "implementation_commit_subject": "Bound feedback and record its actual entry point"
     },
     {
       "canonical_id": "BE-042",

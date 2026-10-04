@@ -1842,7 +1842,7 @@ await check("deleting a template takes its prescriptions, not any session", asyn
   assertEq(after.rows[0].n, before.rows[0].n, "sessions untouched");
 });
 
-console.log("\nfeedback (Claude's channel for what it could not do):");
+console.log("\nfeedback bounds and provenance:");
 
 await check("kind is a closed set", async () => {
   let rejected = false;
@@ -1898,6 +1898,45 @@ await check("deleting a user takes their feedback with them", async () => {
                  delete from auth.users where id = '00000000-0000-4000-8000-00000000000a';`);
   const r = await db.query(`select count(*)::int as n from feedback where title = 'temp'`);
   assertEq(r.rows[0].n, 0, "feedback cascades");
+});
+
+await check("feedback accepts bounded MCP provenance and preserves historical sources", async () => {
+  await db.exec(`
+    insert into feedback (user_id, kind, title, source, detail, context) values
+      ('${OWNER}', 'bug', 'mcp source fixture', 'mcp', repeat('d', 4000), repeat('c', 16000)),
+      ('${OWNER}', 'bug', 'coach source fixture', 'in_app_coach', null, null),
+      ('${OWNER}', 'bug', 'claude source fixture', 'claude', null, null),
+      ('${OWNER}', 'bug', 'user source fixture', 'user', null, null)
+  `);
+  const rows = await db.query(
+    `select source from feedback where title in
+      ('mcp source fixture', 'coach source fixture', 'claude source fixture', 'user source fixture')
+     order by title`,
+  );
+  assertEq(rows.rows.map((row) => row.source), ["claude", "in_app_coach", "mcp", "user"], "source vocabulary");
+});
+
+await check("feedback database rejects oversized detail and context", async () => {
+  let detailRejected = false;
+  try {
+    await db.exec(`insert into feedback (user_id, kind, title, detail) values ('${OWNER}', 'bug', 'oversize detail fixture', repeat('d', 4001))`);
+  } catch {
+    detailRejected = true;
+  }
+  if (!detailRejected) throw new Error("detail beyond 4000 characters was accepted");
+
+  let contextRejected = false;
+  try {
+    await db.exec(`insert into feedback (user_id, kind, title, context) values ('${OWNER}', 'bug', 'oversize context fixture', repeat('c', 16001))`);
+  } catch {
+    contextRejected = true;
+  }
+  if (!contextRejected) throw new Error("context beyond 16000 characters was accepted");
+
+  const leaked = await db.query(
+    `select count(*)::int as n from feedback where title in ('oversize detail fixture', 'oversize context fixture')`,
+  );
+  assertEq(leaked.rows[0].n, 0, "failed inserts left no feedback rows");
 });
 
 console.log("\nprograms are soft-deleted (nothing a model writes is unrecoverable):");

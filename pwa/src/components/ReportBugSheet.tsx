@@ -19,6 +19,7 @@ import { useUnit } from "../hooks/useUnit";
 import { cacheGet, cacheKeys } from "../lib/db";
 import {
   appOpenedAt,
+  BUG_REPORT_DETAIL_MAX_CHARS,
   buildBugDiagnostics,
   recentErrorLog,
   reportError,
@@ -103,7 +104,7 @@ export function ReportBugSheet({
     setBusy(true);
     const result = await sendBugReport({
       message: text.trim(),
-      diagnostics: diagnostics(),
+      diagnostics: rows,
     });
     setBusy(false);
     if (!result.ok) {
@@ -126,9 +127,13 @@ export function ReportBugSheet({
         rows={4}
         aria-label="What went wrong"
         placeholder="What were you doing, and what happened instead?"
+        maxLength={BUG_REPORT_DETAIL_MAX_CHARS}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
+      <div className="microcopy" aria-live="polite">
+        {text.length} / {BUG_REPORT_DETAIL_MAX_CHARS} characters
+      </div>
 
       <div className="field-label">SENT WITH IT</div>
       <div className="microcopy">

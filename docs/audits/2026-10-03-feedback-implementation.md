@@ -476,3 +476,19 @@ Hold duplicate declaration taps behind a synchronous guard, build from current d
 RED14tests1failed: repeated taps started two cache writes. GREEN115tests across portreview/focus/regressions; independent101portreview/focus tests pass after batched and post-render taps, failed retry, invalidation and newer-editor cases. An isolated HEAD88ce72d plus this two-file patch passes Node22typecheck. Full isolated suite2089pass5fail is under separate fixture/timing followup, plus one omitted fixture copied into snapshot.
 
 Pending: Installed-phone storage failure and user acceptance remain pending. Closing an editor does not cancel an already-submitted save. Full suite needs the separately tracked test followup; no real training was changed.
+
+## BE-040
+
+Reviewed feedback API, PWA queue admission and additive database contract now reject oversized new reports; source labels distinguish external MCP from verified in-app coach without rewriting historical rows.
+
+Task32 author and independent review approved. RED MCP 2 passed/3 failed; GREEN MCP 6/6. Exact Node22 focused PWA 160/160 and typecheck passed. Independent PWA 21/21, local DB replay passed, selected columns 573 passed. Read-only live aggregate: 54 rows, zero beyond new limits. API/PWA count UTF-16 code units, DB char_length counts codepoints, so clients are stricter for astral characters.
+
+Pending: Recheck existing device outboxes for oversized historical reports before applying migration; export/edit recovery may be needed. Recheck live data at release, deploy schema before functions/app, and verify connected submissions and phone UI. No live migration or submission performed.
+
+## BE-041
+
+Reviewed feedback API, PWA queue admission and additive database contract now reject oversized new reports; source labels distinguish external MCP from verified in-app coach without rewriting historical rows.
+
+Task32 author and independent review approved. RED MCP 2 passed/3 failed; GREEN MCP 6/6. Exact Node22 focused PWA 160/160 and typecheck passed. Independent PWA 21/21, local DB replay passed, selected columns 573 passed. Read-only live aggregate: 54 rows, zero beyond new limits. API/PWA count UTF-16 code units, DB char_length counts codepoints, so clients are stricter for astral characters.
+
+Pending: Recheck existing device outboxes for oversized historical reports before applying migration; export/edit recovery may be needed. Recheck live data at release, deploy schema before functions/app, and verify connected submissions and phone UI. No live migration or submission performed.

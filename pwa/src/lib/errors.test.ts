@@ -39,6 +39,9 @@ vi.mock("./sync", () => ({
 
 import * as Sentry from "@sentry/react";
 import {
+  BUG_REPORT_CONTEXT_MAX_CHARS,
+  BUG_REPORT_DETAIL_MAX_CHARS,
+  BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS,
   buildBugDiagnostics,
   initSentry,
   onToast,
@@ -93,6 +96,28 @@ describe("buildBugDiagnostics", () => {
       "Recent errors",
       "Browser",
     ]);
+  });
+
+  it("visibly bounds diagnostic values with an explicit truncation marker", () => {
+    const diagnostics = buildBugDiagnostics({
+      ...FACTS,
+      syncError: "error ".repeat(200),
+      recentErrors: "recent ".repeat(200),
+      userAgent: "browser ".repeat(200),
+    });
+    for (const diagnostic of diagnostics) {
+      expect(diagnostic.value.length).toBeLessThanOrEqual(
+        BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS,
+      );
+    }
+    expect(valueOf("Waiting to sync", {
+      ...FACTS,
+      syncError: "error ".repeat(200),
+    })).toMatch(/\[truncated\]$/);
+    expect(buildBugDiagnostics({
+      ...FACTS,
+      userAgent: "browser ".repeat(200),
+    }).find((row) => row.label === "Browser")?.value).toMatch(/\[truncated\]$/);
   });
 
   it("names the screen but keeps the id that says WHICH day", () => {
@@ -195,6 +220,31 @@ describe("sendBugReport", () => {
       },
     });
     expect(Sentry.captureFeedback).not.toHaveBeenCalled();
+  });
+
+  it("refuses an oversized detail before enqueue and leaves it available to the caller", async () => {
+    const message = "x".repeat(BUG_REPORT_DETAIL_MAX_CHARS + 1);
+    const result = await sendBugReport({ message, diagnostics: [] });
+    expect(result).toEqual({
+      ok: false,
+      message: `Keep the report to ${BUG_REPORT_DETAIL_MAX_CHARS} characters or fewer.`,
+    });
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an oversized assembled context instead of silently clipping it", async () => {
+    const result = await sendBugReport({
+      message: "it broke",
+      diagnostics: [{
+        label: "Diagnostics",
+        value: "x".repeat(BUG_REPORT_CONTEXT_MAX_CHARS),
+      }],
+    });
+    expect(result).toEqual({
+      ok: false,
+      message: "The report diagnostics are too long to save. Review them and try again.",
+    });
+    expect(enqueueMock).not.toHaveBeenCalled();
   });
 
   it("saves the shown diagnostics and mirrors a durable report to Sentry", async () => {

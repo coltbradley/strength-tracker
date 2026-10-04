@@ -119,6 +119,19 @@ export interface BugDiagnostic {
   value: string;
 }
 
+export const BUG_REPORT_DETAIL_MAX_CHARS = 4_000;
+export const BUG_REPORT_CONTEXT_MAX_CHARS = 16_000;
+export const BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS = 512;
+const DIAGNOSTIC_TRUNCATION_MARKER = "… [truncated]";
+
+function boundDiagnosticValue(value: string): string {
+  if (value.length <= BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS) return value;
+  return `${value.slice(
+    0,
+    BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS - DIAGNOSTIC_TRUNCATION_MARKER.length,
+  )}${DIAGNOSTIC_TRUNCATION_MARKER}`;
+}
+
 /**
  * What the app knows about itself at the moment someone hits report.
  *
@@ -231,7 +244,10 @@ export function buildBugDiagnostics(f: BugFacts): BugDiagnostic[] {
     { label: "Signed in as", value: f.userId ?? "signed out" },
     { label: "Recent errors", value: f.recentErrors },
     { label: "Browser", value: f.userAgent },
-  ];
+  ].map((diagnostic) => ({
+    ...diagnostic,
+    value: boundDiagnosticValue(diagnostic.value),
+  }));
 }
 
 export interface BugReport {
@@ -261,6 +277,12 @@ export async function sendBugReport(
   report: BugReport,
 ): Promise<BugReportResult> {
   const message = report.message.trim();
+  if (message.length > BUG_REPORT_DETAIL_MAX_CHARS) {
+    return {
+      ok: false,
+      message: `Keep the report to ${BUG_REPORT_DETAIL_MAX_CHARS} characters or fewer.`,
+    };
+  }
   const title = message.replace(/\s+/g, " ").slice(0, 200);
   if (!title) {
     return { ok: false, message: "Describe the problem before sending it." };
@@ -269,6 +291,12 @@ export async function sendBugReport(
   const context = report.diagnostics
     .map((diagnostic) => `${diagnostic.label}: ${diagnostic.value}`)
     .join("\n");
+  if (context.length > BUG_REPORT_CONTEXT_MAX_CHARS) {
+    return {
+      ok: false,
+      message: "The report diagnostics are too long to save. Review them and try again.",
+    };
+  }
 
   try {
     // Queued like a set, not inserted directly: sync noise reading as
