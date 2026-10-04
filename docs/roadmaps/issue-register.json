@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 158,
+    "completed_code": 160,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 46,
+    "open": 44,
     "deferred": 19
   },
   "status_contract": {
@@ -2995,15 +2995,16 @@
         "G06-F01",
         "A-187"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/settings.ts:697 cached values; :747 persist writes entire ensure() snapshot; :778 reloadSettings has no production caller or storage listener"
       ],
       "test_evidence": [
-        "/private/tmp/strength-platform-probes/residuals.test.ts CORE-11 PASS as defect assertion: A writes unit=lb then stale B writes autoStartRest=false; storage loses unit"
+        "/private/tmp/strength-platform-probes/residuals.test.ts CORE-11 PASS as defect assertion: A writes unit=lb then stale B writes autoStartRest=false; storage loses unit",
+        "Author and independent139tests across settings, sync, load conventions and SettingsSheet pass; Node22typecheck passes. Multiple review rounds reproduced stale whole-map overwrite, nonatomic owner adoption, failed A-write replay over B, foreign reset and false held state after first claim. Final guards cover unknown identity, unchanged-base retry, device settings while account work held, read/write failures and exact first-claim adoption."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Reload/merge foreign-tab envelope changes with explicit conflict policy and regression test.",
+      "next_action": "Installed-browser cross-tab/account and storage failure acceptance remains pending. localStorage does not offer compare-and-swap for truly simultaneous writes; sequential refresh, merge and owner-hold boundaries are covered by controlled tests.",
       "files": [
         "pwa/src/lib/settings.ts",
         "pwa/src/lib/settings.test.ts",
@@ -3015,8 +3016,8 @@
       "area": "platform",
       "implementation_boundary": "Use storage events to load and merge the latest preference envelope before applying a field patch. Preserve unrelated fields; for the same field use the accepted last-write-wins timestamp/version policy explicitly. Exercise synced prefs remain owner-scoped. Test two simulated contexts changing unit versus rest/inventory in either order.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 6d0453a, commit subject: Preserve settings changes across storage and owner changes",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -3024,6 +3025,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Refresh the latest durable envelope before edits, merge stamped exercise preferences, publish preference values and owner together, and distinguish saved, temporary and account-held outcomes. Preserve unsaved intent without overwriting another account and consume safely adopted first-account intent."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-settings-cross-tab",
@@ -3052,7 +3058,8 @@
           "captured_date": "2026-10-01",
           "title": "settings envelope lost-update across tabs"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Preserve settings changes across storage and owner changes"
     },
     {
       "canonical_id": "PLATFORM-GETSESSION-REJECT",
@@ -4777,15 +4784,16 @@
         "G06-F07",
         "A-188"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/settings.ts:747 persist void return catches once/reports; :803 memory changed; :806 returns true despite unavailable or failed localStorage; resets :818/:825 same"
       ],
       "test_evidence": [
-        "/private/tmp/strength-platform-probes/residuals.test.ts PASS defect assertion: throwing store returns true with only memory state; settings.test.ts 50 PASS existing behavior"
+        "/private/tmp/strength-platform-probes/residuals.test.ts PASS defect assertion: throwing store returns true with only memory state; settings.test.ts 50 PASS existing behavior",
+        "Author and independent139tests across settings, sync, load conventions and SettingsSheet pass; Node22typecheck passes. Multiple review rounds reproduced stale whole-map overwrite, nonatomic owner adoption, failed A-write replay over B, foreign reset and false held state after first claim. Final guards cover unknown identity, unchanged-base retry, device settings while account work held, read/write failures and exact first-claim adoption."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Propagate persistence outcome and distinguish temporary-memory preference from durable save/reset.",
+      "next_action": "Installed-browser cross-tab/account and storage failure acceptance remains pending. localStorage does not offer compare-and-swap for truly simultaneous writes; sequential refresh, merge and owner-hold boundaries are covered by controlled tests.",
       "files": [
         "pwa/src/lib/settings.ts",
         "pwa/src/components/SettingsSheet.tsx",
@@ -4797,8 +4805,8 @@
       "area": "platform",
       "implementation_boundary": "Return a typed persistence result from set/reset/reset-all rather than converting exceptions to apparent success. Keep in-memory subscriber behavior explicit, render temporary-versus-saved copy and retain retry. Test all three failed storage writes and normal successful writes.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 6d0453a, commit subject: Preserve settings changes across storage and owner changes",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4806,6 +4814,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Refresh the latest durable envelope before edits, merge stamped exercise preferences, publish preference values and owner together, and distinguish saved, temporary and account-held outcomes. Preserve unsaved intent without overwriting another account and consume safely adopted first-account intent."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-settings-persist-result",
@@ -4826,7 +4839,8 @@
           "captured_date": "06-shared-",
           "title": "Settings writes report success after storage persistence fails"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Preserve settings changes across storage and owner changes"
     },
     {
       "canonical_id": "RECORD-UNSENT-SETS",
@@ -10760,7 +10774,7 @@
       "area": "backend",
       "implementation_boundary": "Use deterministic paged per-session existence/readback so a capped chunk or ten empty starts yields explicit unknown or continuation, never a falsely older last session. Preserve bounded response and sets_truncated signal until callers migrated.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 8f758c2, commit subject: Use proven history when finding or repeating workouts",
+      "verified_revision": "6d0453a",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -10777,7 +10791,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-032",
-      "implementation_commit_subject": "Use proven history when finding or repeating workouts"
+      "implementation_commit_subject": "Use proven history when finding or repeating workouts",
+      "implementation_commit": "6d0453a"
     },
     {
       "canonical_id": "BE-033",
@@ -10927,7 +10942,7 @@
       "area": "backend",
       "implementation_boundary": "Rank by evidence/trained usefulness and disclose considered-window cap, or page bounded query.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 8f758c2, commit subject: Use proven history when finding or repeating workouts",
+      "verified_revision": "6d0453a",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -10944,7 +10959,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-035",
-      "implementation_commit_subject": "Use proven history when finding or repeating workouts"
+      "implementation_commit_subject": "Use proven history when finding or repeating workouts",
+      "implementation_commit": "6d0453a"
     },
     {
       "canonical_id": "BE-036",

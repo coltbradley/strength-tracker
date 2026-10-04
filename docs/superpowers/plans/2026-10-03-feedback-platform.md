@@ -249,7 +249,7 @@ Decision boundary: Decide whether promised scope is live training record plus se
 
 ### PLATFORM-SETTINGS-CROSS-TAB: Stale settings snapshot overwrites another tab changes
 
-Status: `open`. Sources: `CORE-11, G06-F01, A-187`.
+Status: `completed_code`. Sources: `CORE-11, G06-F01, A-187`.
 
 Files:
 
@@ -265,12 +265,14 @@ Acceptance assertions:
 
 Implementation boundary: Use storage events to load and merge the latest preference envelope before applying a field patch. Preserve unrelated fields; for the same field use the accepted last-write-wins timestamp/version policy explicitly. Exercise synced prefs remain owner-scoped. Test two simulated contexts changing unit versus rest/inventory in either order.
 
-- [ ] Add regression `PLATFORM-SETTINGS-CROSS-TAB: Stale settings snapshot overwrites another tab changes` to `pwa/src/lib/settings.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/settings.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/settings.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-SETTINGS-CROSS-TAB: Stale settings snapshot overwrites another tab changes` to `pwa/src/lib/settings.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/settings.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/settings.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author and independent139tests across settings, sync, load conventions and SettingsSheet pass; Node22typecheck passes. Multiple review rounds reproduced stale whole-map overwrite, nonatomic owner adoption, failed A-write replay over B, foreign reset and false held state after first claim. Final guards cover unknown identity, unchanged-base retry, device settings while account work held, read/write failures and exact first-claim adoption. Pending: Installed-browser cross-tab/account and storage failure acceptance remains pending. localStorage does not offer compare-and-swap for truly simultaneous writes; sequential refresh, merge and owner-hold boundaries are covered by controlled tests.
 
 <a id="platform-sw-stale-pointer"></a>
 
@@ -764,7 +766,7 @@ Implementation receipt: Author RED reproduced static titles, silent wildcard Tra
 
 ### PLATFORM-SETTINGS-PERSIST-RESULT: Settings success result does not mean durable storage
 
-Status: `open`. Sources: `G06-F07, A-188`.
+Status: `completed_code`. Sources: `G06-F07, A-188`.
 
 Files:
 
@@ -780,12 +782,14 @@ Acceptance assertions:
 
 Implementation boundary: Return a typed persistence result from set/reset/reset-all rather than converting exceptions to apparent success. Keep in-memory subscriber behavior explicit, render temporary-versus-saved copy and retain retry. Test all three failed storage writes and normal successful writes.
 
-- [ ] Add regression `PLATFORM-SETTINGS-PERSIST-RESULT: Settings success result does not mean durable storage` to `pwa/src/lib/settings.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/settings.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/settings.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-SETTINGS-PERSIST-RESULT: Settings success result does not mean durable storage` to `pwa/src/lib/settings.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/settings.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/settings.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author and independent139tests across settings, sync, load conventions and SettingsSheet pass; Node22typecheck passes. Multiple review rounds reproduced stale whole-map overwrite, nonatomic owner adoption, failed A-write replay over B, foreign reset and false held state after first claim. Final guards cover unknown identity, unchanged-base retry, device settings while account work held, read/write failures and exact first-claim adoption. Pending: Installed-browser cross-tab/account and storage failure acceptance remains pending. localStorage does not offer compare-and-swap for truly simultaneous writes; sequential refresh, merge and owner-hold boundaries are covered by controlled tests.
 
 <a id="record-unsent-notes"></a>
 

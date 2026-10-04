@@ -646,6 +646,56 @@ describe("a refusal is discarded only when identity is confirmed (L4)", () => {
 });
 
 describe("identity claim and triggers (F5, F6)", () => {
+  it("does not author an Alice pref after the shared envelope belongs to Bob", async () => {
+    const h = (active = harness());
+    h.setUser(ALICE);
+    replaceExercisePrefsState({}, { owner: BOB, stamps: {} });
+
+    setExercisePref("squat", { restSeconds: 90 });
+    expect(getExercisePref("squat")).toEqual({});
+    expect(getExercisePrefsSyncState()).toEqual({ owner: BOB, stamps: {} });
+
+    // Bob's next reconcile sees only Bob-owned durable state.
+    h.setUser(BOB);
+    await h.sync.reconcile();
+    expect(h.enqueued).toEqual([]);
+  });
+
+  it("merges a different tab's durable pref when an async reconcile returns", async () => {
+    let release: (rows: ExercisePrefRow[]) => void = () => {};
+    const h = (active = harness({
+      fetchRows: () => new Promise<ExercisePrefRow[]>((resolve) => { release = resolve; }),
+    }));
+    replaceExercisePrefsState(
+      { squat: { restSeconds: 90 } },
+      { owner: ALICE, stamps: { squat: T1 } },
+    );
+    h.setUser(ALICE);
+    const reconcile = h.sync.reconcile();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Simulate tab B committing a newer complete envelope while tab A waits
+    // on its server read. A's returned merge was built from its old snapshot.
+    const saved = JSON.parse(localStorage.getItem("strength-log.settings") ?? "null") as {
+      v: number;
+      values: Record<string, unknown>;
+    };
+    saved.values.exercisePrefs = {
+      squat: { restSeconds: 90 },
+      bench: { restSeconds: 120 },
+    };
+    saved.values.exercisePrefsSync = {
+      owner: ALICE,
+      stamps: { squat: T1, bench: T2 },
+    };
+    localStorage.setItem("strength-log.settings", JSON.stringify(saved));
+
+    release([]);
+    await reconcile;
+    expect(getExercisePref("bench")).toEqual({ restSeconds: 120 });
+    expect(getExercisePrefsSyncState().stamps.bench).toBe(T2);
+  });
+
   it("claims for a new account at once, even while the previous account's fetch hangs", async () => {
     let release: (r: ExercisePrefRow[]) => void = () => {};
     let first = true;

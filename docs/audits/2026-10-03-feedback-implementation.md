@@ -452,3 +452,19 @@ Use SQL session counts to identify the newest trained session without inferring 
 Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert.
 
 Pending: Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.
+
+## PLATFORM-SETTINGS-CROSS-TAB
+
+Refresh the latest durable envelope before edits, merge stamped exercise preferences, publish preference values and owner together, and distinguish saved, temporary and account-held outcomes. Preserve unsaved intent without overwriting another account and consume safely adopted first-account intent.
+
+Author and independent139tests across settings, sync, load conventions and SettingsSheet pass; Node22typecheck passes. Multiple review rounds reproduced stale whole-map overwrite, nonatomic owner adoption, failed A-write replay over B, foreign reset and false held state after first claim. Final guards cover unknown identity, unchanged-base retry, device settings while account work held, read/write failures and exact first-claim adoption.
+
+Pending: Installed-browser cross-tab/account and storage failure acceptance remains pending. localStorage does not offer compare-and-swap for truly simultaneous writes; sequential refresh, merge and owner-hold boundaries are covered by controlled tests.
+
+## PLATFORM-SETTINGS-PERSIST-RESULT
+
+Refresh the latest durable envelope before edits, merge stamped exercise preferences, publish preference values and owner together, and distinguish saved, temporary and account-held outcomes. Preserve unsaved intent without overwriting another account and consume safely adopted first-account intent.
+
+Author and independent139tests across settings, sync, load conventions and SettingsSheet pass; Node22typecheck passes. Multiple review rounds reproduced stale whole-map overwrite, nonatomic owner adoption, failed A-write replay over B, foreign reset and false held state after first claim. Final guards cover unknown identity, unchanged-base retry, device settings while account work held, read/write failures and exact first-claim adoption.
+
+Pending: Installed-browser cross-tab/account and storage failure acceptance remains pending. localStorage does not offer compare-and-swap for truly simultaneous writes; sequential refresh, merge and owner-hold boundaries are covered by controlled tests.

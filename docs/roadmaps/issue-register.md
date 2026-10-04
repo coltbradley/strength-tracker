@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-158 consequences are completed in code, 46 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+160 consequences are completed in code, 44 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -67,7 +67,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | PLATFORM-OWNERLESS-RECOVERY | Unknown-owner rows are intentionally held, without automatic reassignment | decision | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-ownerless-recovery) |
 | [x] | PLATFORM-EXPORT-SEMANTICS | Export preserves captured set semantics and additional training tables | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-export-semantics) |
 | [ ] | PLATFORM-ARCHIVE-CONTRACT | Server record export and separate queue export are different archives | decision | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-archive-contract) |
-| [ ] | PLATFORM-SETTINGS-CROSS-TAB | Stale settings snapshot overwrites another tab changes | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-settings-cross-tab) |
+| [x] | PLATFORM-SETTINGS-CROSS-TAB | Stale settings snapshot overwrites another tab changes | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-settings-cross-tab) |
 | [x] | PLATFORM-GETSESSION-REJECT | Rejected initial auth lookup resolves instead of infinite splash | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-getsession-reject) |
 | [ ] | PLATFORM-SW-STALE-POINTER | Stale active-session pointer can safely delay update | decision | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-sw-stale-pointer) |
 | [x] | PLATFORM-NEW-UNKNOWN-OWNER | New unknown-owner writes are held instead of sent as next account | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-new-unknown-owner) |
@@ -95,7 +95,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | UI-GLOBAL-MODAL-ROUTE | Browser navigation keeps global sheet over changed route | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-global-modal-route) |
 | [x] | UI-UNKNOWN-ROUTE | Unknown URL silently renders Train | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-unknown-route) |
 | [x] | UI-SUBPATH-ICONS | Build output honors configured base for icon links | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-subpath-icons) |
-| [ ] | PLATFORM-SETTINGS-PERSIST-RESULT | Settings success result does not mean durable storage | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-settings-persist-result) |
+| [x] | PLATFORM-SETTINGS-PERSIST-RESULT | Settings success result does not mean durable storage | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-settings-persist-result) |
 | [x] | RECORD-UNSENT-SETS | Record includes unsynced sets with phone provenance | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-sets) |
 | [ ] | RECORD-UNSENT-NOTES | Queued set notes still not merged into Record note reads | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-notes) |
 | [ ] | RECORD-CACHE-SCOPE | History cache keys omit represented session/set IDs | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-cache-scope) |

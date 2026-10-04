@@ -8,7 +8,7 @@
 // number pad opens as a second sheet ON TOP of this one — nested by design,
 // and <Sheet> hands key handling to whichever is innermost.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { NumberPad, type PadRequest } from "./NumberPad";
 import { OutboxSheet } from "./OutboxSheet";
 import { Sheet } from "./Sheet";
@@ -23,16 +23,19 @@ import {
   addPlate,
   clearExercisePref,
   getBarKg,
+  getSettingsPersistenceState,
   nearKg,
   pruneExercisePrefs,
   removeBar,
   removePlate,
   resetAllSettings,
+  retrySettingsPersistence,
   setBarKg,
   setLoadStepKg,
   setUnit,
   settingDef,
   settingsInGroup,
+  subscribeSettings,
   writeSetting,
   type Control,
   type PerUnit,
@@ -122,6 +125,11 @@ type OpenPad = (req: PadRequest) => void;
 
 export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
   const unit = useUnit();
+  const settingsPersistence = useSyncExternalStore(
+    subscribeSettings,
+    getSettingsPersistenceState,
+    () => null,
+  );
   const status = useOutboxStatus();
   const [armed, setArmed] = useArmed();
   const [pad, setPad] = useState<PadRequest | null>(null);
@@ -290,6 +298,29 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
 
   return (
     <Sheet title="Settings" onClose={onClose}>
+      {settingsPersistence !== null && (
+        <div className={`microcopy ${settingsPersistence !== "saved" ? "settings-warn" : ""}`} role="status">
+          {settingsPersistence === "saved"
+            ? "Changes saved on this device."
+            : settingsPersistence === "held"
+              ? "Exercise preferences are held for their account and will not be applied to another account."
+              : "Changes are temporary on this tab because device storage failed."}
+          {settingsPersistence !== "saved" && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                const result = retrySettingsPersistence();
+                if (result.persistence === "saved") toast("Settings saved on this device");
+                else if (result.persistence === "held") toast("Exercise preferences remain held for their account");
+                else toast("Settings still could not be saved", "error");
+              }}
+            >
+              Retry save
+            </button>
+          )}
+        </div>
+      )}
       {GROUP_ORDER.map((group) => {
         const keys = settingsInGroup(group);
         if (keys.length === 0) return null;
@@ -479,13 +510,16 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
               setArmed("reset");
               return;
             }
-            resetAllSettings();
+            const result = resetAllSettings();
             // Per-exercise overrides live on the account too: this wipes the
             // copy on this device, and the next merge brings the synced ones
             // back. Ask for that merge now rather than at the next foreground.
-            void exercisePrefsSync.reconcile();
+            if (result.persistence === "saved") void exercisePrefsSync.reconcile();
             setArmed(null);
-            toast("Settings back to defaults");
+            if (result.persistence === "saved") toast("Settings back to defaults");
+            else if (result.persistence === "held") {
+              toast("Exercise preferences remain held for their account", "error");
+            } else toast("Settings reset temporarily on this tab", "error");
           }}
         >
           {armed === "reset"

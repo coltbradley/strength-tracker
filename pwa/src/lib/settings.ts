@@ -702,15 +702,66 @@ let values: Values | null = null;
  */
 const parsed = new Map<SettingKey, unknown>();
 let storageWarned = false;
+let storageReadFailed = false;
+export type SettingsPersistenceState = "saved" | "temporary" | "held" | null;
+export interface SettingsWriteResult {
+  accepted: boolean;
+  persistence: "saved" | "temporary" | "held" | "unchanged";
+}
+export interface SettingsPersistenceResult {
+  persistence: "saved" | "temporary" | "held";
+}
+
+type PendingPatch = { kind: "set"; value: unknown } | { kind: "delete" };
+const pendingPatches = new Map<string, PendingPatch>();
+interface PendingExercisePrefsIntent {
+  id: number;
+  /** The durable owner observed when this paired operation was authored. */
+  baseOwner: string | null;
+  /** Once another owner has been durably observed, this intent cannot revive. */
+  baseChanged: boolean;
+  /** The live account that authored it; null is an unowned, pre-sync value. */
+  authorOwner: string | null;
+  kind: "write" | "reset";
+  prefs: ExercisePrefs | null;
+  sync: ExercisePrefsSyncState | null;
+}
+const pendingExercisePrefsIntents: PendingExercisePrefsIntent[] = [];
+let nextExercisePrefsIntentId = 1;
+let applicableExercisePrefsIntentIds = new Set<number>();
+let durableExercisePrefsOwner: string | null = null;
+let persistenceState: SettingsPersistenceState = null;
+let exercisePrefWriteIdentity: (() => string | null) | null = null;
+
+/** The sync owner supplies its live identity so a stale account tab cannot
+ * author a preference after another tab has claimed this shared envelope. */
+export function setExercisePrefWriteIdentityProvider(
+  provider: (() => string | null) | null,
+): () => void {
+  exercisePrefWriteIdentity = provider;
+  return () => {
+    if (exercisePrefWriteIdentity === provider) exercisePrefWriteIdentity = null;
+  };
+}
 
 function load(): Values {
   let v = 0;
   let raw: Values = {};
+  storageReadFailed = false;
   const s = storage();
   if (s !== null) {
+    let stored: string | null = null;
     try {
-      const stored = s.getItem(ENVELOPE_KEY);
-      if (stored !== null) {
+      stored = s.getItem(ENVELOPE_KEY);
+    } catch (e) {
+      // A failed read is not evidence that the envelope is empty. Keep this
+      // separate from corrupt JSON, whose existing migration behavior is
+      // defaults plus legacy keys.
+      storageReadFailed = true;
+      reportError(e, "read settings");
+    }
+    if (!storageReadFailed && stored !== null) {
+      try {
         const env = JSON.parse(stored) as unknown;
         if (
           isRecord(env) &&
@@ -721,11 +772,11 @@ function load(): Values {
           v = env.v;
           raw = env.values;
         }
+      } catch (e) {
+        // A corrupt envelope must not brick the app; defaults + the legacy
+        // migration below still give the user a working configuration.
+        reportError(e, "read settings");
       }
-    } catch (e) {
-      // A corrupt envelope must not brick the app; defaults + the legacy
-      // migration below still give the user a working configuration.
-      reportError(e, "read settings");
     }
   }
 
@@ -736,6 +787,11 @@ function load(): Values {
     if (step) raw = step(raw);
     v += 1;
   }
+  if (!storageReadFailed) {
+    durableExercisePrefsOwner =
+      parseExercisePrefsSync(raw.exercisePrefsSync)?.owner ?? null;
+    markExercisePrefsBaseChanges();
+  }
   return raw;
 }
 
@@ -744,14 +800,149 @@ function ensure(): Values {
   return values;
 }
 
-function persist(): void {
+function exercisePrefsIntentIsApplicable(
+  intent: PendingExercisePrefsIntent,
+  durableOwner: string | null,
+  allowUnwiredIdentity = false,
+): boolean {
+  if (intent.baseChanged || intent.baseOwner !== durableOwner) return false;
+  if (intent.kind === "reset" && intent.authorOwner !== intent.baseOwner) return false;
+  if (intent.authorOwner === null) return intent.baseOwner === null;
+  if (allowUnwiredIdentity && exercisePrefWriteIdentity === null) return true;
+  // A persisted owner is not proof of the live identity. If identity is not
+  // currently known, keep the intent parked until its author is verified.
+  return exercisePrefWriteIdentity?.() === intent.authorOwner;
+}
+
+/** A first authenticated claim may adopt an unowned local pair that it
+ * carries forward unchanged. Consume that old unowned intent only in this
+ * exact case; an account switch that discards or changes the pair must leave
+ * the prior intent held. */
+function claimAdoptsUnownedIntent(
+  prior: PendingExercisePrefsIntent,
+  claim: PendingExercisePrefsIntent,
+): boolean {
+  if (
+    prior.kind !== "write" ||
+    prior.baseOwner !== null ||
+    prior.baseChanged ||
+    prior.authorOwner !== null ||
+    prior.sync?.owner !== null ||
+    prior.prefs === null ||
+    prior.sync === null ||
+    claim.kind !== "write" ||
+    claim.baseOwner !== null ||
+    claim.baseChanged ||
+    claim.authorOwner === null ||
+    claim.sync?.owner !== claim.authorOwner ||
+    claim.prefs === null ||
+    claim.sync === null
+  ) {
+    return false;
+  }
+  const ids = new Set([...Object.keys(prior.prefs), ...Object.keys(claim.prefs)]);
+  if (
+    [...ids].some((id) => {
+      const previous = prior.prefs?.[id];
+      const adopted = claim.prefs?.[id];
+      return previous === undefined || adopted === undefined
+        ? previous !== adopted
+        : !samePref(previous, adopted);
+    })
+  ) {
+    return false;
+  }
+  const stampIds = new Set([
+    ...Object.keys(prior.sync.stamps),
+    ...Object.keys(claim.sync.stamps),
+  ]);
+  return [...stampIds].every(
+    (id) => prior.sync?.stamps[id] === claim.sync?.stamps[id],
+  );
+}
+
+function markExercisePrefsBaseChanges(): void {
+  for (const intent of pendingExercisePrefsIntents) {
+    if (intent.baseOwner !== durableExercisePrefsOwner) intent.baseChanged = true;
+  }
+}
+
+function hasHeldExercisePrefsIntent(): boolean {
+  return pendingExercisePrefsIntents.some(
+    (intent) => !exercisePrefsIntentIsApplicable(intent, durableExercisePrefsOwner),
+  );
+}
+
+function updatePersistenceState(): SettingsPersistenceState {
+  if (storageReadFailed) return (persistenceState = "temporary");
+  if (hasHeldExercisePrefsIntent()) return (persistenceState = "held");
+  if (pendingPatches.size > 0 || pendingExercisePrefsIntents.length > 0) {
+    return (persistenceState = "temporary");
+  }
+  return (persistenceState = "saved");
+}
+
+function applyPendingPatches(
+  base: Values,
+  allowExercisePrefs = !storageReadFailed,
+): Values {
+  const next = { ...base };
+  applicableExercisePrefsIntentIds = new Set();
+  for (const [key, patch] of pendingPatches) {
+    if (patch.kind === "delete") delete next[key];
+    else next[key] = patch.value;
+  }
+  if (allowExercisePrefs) {
+    const intent = [...pendingExercisePrefsIntents]
+      .reverse()
+      .find((candidate) =>
+        exercisePrefsIntentIsApplicable(candidate, durableExercisePrefsOwner),
+      );
+    if (intent !== undefined) {
+      if (intent.prefs === null) delete next.exercisePrefs;
+      else next.exercisePrefs = intent.prefs;
+      if (intent.sync === null) delete next.exercisePrefsSync;
+      else next.exercisePrefsSync = intent.sync;
+      applicableExercisePrefsIntentIds.add(intent.id);
+    }
+  }
+  return next;
+}
+
+/** Refresh the write base so a cached tab does not replace unrelated newer keys. */
+function refreshForWrite(): Values {
   const s = storage();
-  if (s === null) return;
+  if (s === null) return ensure();
+  const previous = values;
+  const latest = load();
+  values = applyPendingPatches(storageReadFailed && previous !== null ? previous : latest);
+  parsed.clear();
+  return values;
+}
+
+function persist(): SettingsPersistenceResult {
+  const s = storage();
+  if (s === null || storageReadFailed) {
+    persistenceState = "temporary";
+    return { persistence: "temporary" };
+  }
+  if (pendingPatches.size === 0 && applicableExercisePrefsIntentIds.size === 0) {
+    return { persistence: updatePersistenceState() === "held" ? "held" : "saved" };
+  }
   try {
     s.setItem(
       ENVELOPE_KEY,
       JSON.stringify({ v: ENVELOPE_VERSION, values: ensure() }),
     );
+    pendingPatches.clear();
+    for (let i = pendingExercisePrefsIntents.length - 1; i >= 0; i -= 1) {
+      if (applicableExercisePrefsIntentIds.has(pendingExercisePrefsIntents[i].id)) {
+        pendingExercisePrefsIntents.splice(i, 1);
+      }
+    }
+    applicableExercisePrefsIntentIds.clear();
+    const state = updatePersistenceState();
+    return { persistence: state === "held" ? "held" : "saved" };
   } catch (e) {
     // Quota / private mode. Report once — a per-keystroke toast would be worse
     // than the failure it describes — but never swallow it silently.
@@ -759,7 +950,74 @@ function persist(): void {
       storageWarned = true;
       reportError(e, "save settings");
     }
+    persistenceState = "temporary";
+    return { persistence: "temporary" };
   }
+}
+
+/** Apply related settings to one in-memory snapshot and publish one envelope.
+ * Used for exercise prefs plus their owner/stamps, whose intermediate state
+ * must never be claimable by a different account. */
+function setSettingsBatch(
+  updates: Partial<{ [K in SettingKey]: SettingValue<K> }>,
+  authorOwner?: string | null,
+): SettingsPersistenceResult {
+  const current = refreshForWrite();
+  const parsedUpdates: Array<[SettingKey, unknown]> = [];
+  for (const key of Object.keys(updates) as SettingKey[]) {
+    const definition = SETTINGS[key] as Def<unknown>;
+    const clean = definition.parse(updates[key]);
+    if (clean === null) return { persistence: "temporary" };
+    parsedUpdates.push([key, clean]);
+  }
+  const updateMap = new Map(parsedUpdates);
+  const prefs = updateMap.get("exercisePrefs") as ExercisePrefs | undefined;
+  const sync = updateMap.get("exercisePrefsSync") as ExercisePrefsSyncState | undefined;
+  if (prefs !== undefined && sync !== undefined) {
+    const authoredBy =
+      authorOwner !== undefined
+        ? authorOwner
+        : exercisePrefWriteIdentity !== null
+          ? exercisePrefWriteIdentity()
+          : sync.owner;
+    // Keep the pair as an owner-aware intent. A failed write from one account
+    // must not be applied over a later owner's durable envelope on storage
+    // events or Retry.
+    const intent: PendingExercisePrefsIntent = {
+      id: nextExercisePrefsIntentId++,
+      baseOwner: durableExercisePrefsOwner,
+      baseChanged: false,
+      authorOwner: authoredBy,
+      kind: "write",
+      prefs,
+      sync,
+    };
+    for (let i = pendingExercisePrefsIntents.length - 1; i >= 0; i -= 1) {
+      const prior = pendingExercisePrefsIntents[i];
+      if (
+        (prior.baseOwner === intent.baseOwner &&
+          prior.authorOwner === intent.authorOwner) ||
+        claimAdoptsUnownedIntent(prior, intent)
+      ) {
+        pendingExercisePrefsIntents.splice(i, 1);
+      }
+    }
+    pendingExercisePrefsIntents.push(intent);
+    if (exercisePrefsIntentIsApplicable(intent, durableExercisePrefsOwner, true)) {
+      current.exercisePrefs = prefs;
+      current.exercisePrefsSync = sync;
+      applicableExercisePrefsIntentIds = new Set([intent.id]);
+    }
+  }
+  for (const [key, value] of parsedUpdates) {
+    if (key === "exercisePrefs" || key === "exercisePrefsSync") continue;
+    current[key] = value;
+    pendingPatches.set(key, { kind: "set", value });
+  }
+  parsed.clear();
+  const result = persist();
+  notify();
+  return result;
 }
 
 function notify(): void {
@@ -777,8 +1035,46 @@ export const subscribeUnit = subscribeSettings;
 
 /** Re-read the envelope from storage (another tab wrote it; tests). */
 export function reloadSettings(): void {
-  values = null;
+  const s = storage();
+  if (s === null) values ??= load();
+  else {
+    const previous = values;
+    const latest = load();
+    values = applyPendingPatches(storageReadFailed && previous !== null ? previous : latest);
+    if (storageReadFailed) persistenceState = "temporary";
+  }
+  updatePersistenceState();
+  parsed.clear();
   notify();
+}
+
+function onStorageChange(event: StorageEvent): void {
+  if (event.key !== null && event.key !== ENVELOPE_KEY) return;
+  const s = storage();
+  if (s === null) values ??= load();
+  else {
+    const previous = values;
+    const latest = load();
+    values = applyPendingPatches(storageReadFailed && previous !== null ? previous : latest);
+  }
+  parsed.clear();
+  updatePersistenceState();
+  notify();
+}
+
+if (typeof window !== "undefined") window.addEventListener("storage", onStorageChange);
+
+/** Last known write result for the settings sheet's persistent status and Retry action. */
+export function getSettingsPersistenceState(): SettingsPersistenceState {
+  return persistenceState;
+}
+
+/** Retry the current temporary snapshot, merging it over the latest durable envelope. */
+export function retrySettingsPersistence(): SettingsPersistenceResult {
+  refreshForWrite();
+  const result = persist();
+  notify();
+  return result;
 }
 
 export function getSetting<K extends SettingKey>(key: K): SettingValue<K> {
@@ -796,14 +1092,16 @@ export function getSetting<K extends SettingKey>(key: K): SettingValue<K> {
 export function setSetting<K extends SettingKey>(
   key: K,
   value: SettingValue<K>,
-): boolean {
+): SettingsWriteResult {
   const d = SETTINGS[key] as unknown as Def<SettingValue<K>>;
   const clean = d.parse(value);
-  if (clean === null) return false;
-  ensure()[key] = clean;
-  persist();
+  if (clean === null) return { accepted: false, persistence: "unchanged" };
+  const current = refreshForWrite();
+  current[key] = clean;
+  pendingPatches.set(key, { kind: "set", value: clean });
+  const { persistence } = persist();
   notify();
-  return true;
+  return { accepted: true, persistence };
 }
 
 /** Untyped pair for the registry-driven renderer. */
@@ -812,20 +1110,57 @@ export function readSetting(key: SettingKey): unknown {
 }
 
 export function writeSetting(key: SettingKey, value: unknown): boolean {
-  return setSetting(key as never, value as never);
+  return setSetting(key as never, value as never).accepted;
 }
 
-export function resetSetting(key: SettingKey): void {
-  delete ensure()[key];
-  persist();
+export function resetSetting(key: SettingKey): SettingsPersistenceResult {
+  delete refreshForWrite()[key];
+  pendingPatches.set(key, { kind: "delete" });
+  const result = persist();
   notify();
+  return result;
 }
 
 /** Every preference back to its default. Does not touch logged training data. */
-export function resetAllSettings(): void {
-  values = {};
-  persist();
+export function resetAllSettings(): SettingsPersistenceResult {
+  const current = refreshForWrite();
+  const sync = getSetting("exercisePrefsSync");
+  const authorOwner =
+    exercisePrefWriteIdentity !== null
+      ? exercisePrefWriteIdentity()
+      : sync.owner;
+  for (const key of Object.keys(SETTINGS) as SettingKey[]) {
+    if (key !== "exercisePrefs" && key !== "exercisePrefsSync") {
+      delete current[key];
+      pendingPatches.set(key, { kind: "delete" });
+    }
+  }
+  const resetIntent: PendingExercisePrefsIntent = {
+    id: nextExercisePrefsIntentId++,
+    baseOwner: durableExercisePrefsOwner,
+    baseChanged: false,
+    authorOwner,
+    kind: "reset",
+    sync: null,
+    prefs: null,
+  };
+  for (let i = pendingExercisePrefsIntents.length - 1; i >= 0; i -= 1) {
+    const prior = pendingExercisePrefsIntents[i];
+    if (prior.baseOwner === resetIntent.baseOwner && prior.authorOwner === authorOwner) {
+      pendingExercisePrefsIntents.splice(i, 1);
+    }
+  }
+  pendingExercisePrefsIntents.push(resetIntent);
+  if (exercisePrefsIntentIsApplicable(resetIntent, durableExercisePrefsOwner)) {
+    delete current.exercisePrefs;
+    delete current.exercisePrefsSync;
+    applicableExercisePrefsIntentIds = new Set([resetIntent.id]);
+  } else {
+    applicableExercisePrefsIntentIds = new Set();
+  }
+  const result = persist();
   notify();
+  return result;
 }
 
 /** Plain snapshot of the stored envelope, for the data export. */
@@ -848,7 +1183,7 @@ export function getUnit(): Unit {
  * plate math quietly disagrees with the rack.
  */
 export function setUnit(next: Unit): void {
-  if (!setSetting("unit", next)) return;
+  if (!setSetting("unit", next).accepted) return;
   repairBarsForUnit(next);
 }
 
@@ -868,6 +1203,7 @@ function sameBar(a: number, b: number, u: Unit): boolean {
 }
 
 function repairBarsForUnit(u: Unit): void {
+  refreshForWrite();
   const inv = getBarInventory(u);
   if (inv.length === 0) return;
   const other = getBarInventory(u === "kg" ? "lb" : "kg");
@@ -912,6 +1248,7 @@ export function getPlatesOnHand(u: Unit): number[] {
 
 /** kg value; false when it is out of range or already on the list */
 export function addPlate(u: Unit, plateKg: number): boolean {
+  refreshForWrite();
   const cur = getPlatesOnHand(u);
   if (!Number.isFinite(plateKg) || plateKg <= 0 || plateKg > MAX_PLATE_KG) {
     return false;
@@ -921,10 +1258,11 @@ export function addPlate(u: Unit, plateKg: number): boolean {
   return setSetting("plates", {
     ...all,
     [u]: [...cur, plateKg].sort((a, b) => b - a),
-  });
+  }).accepted;
 }
 
 export function removePlate(u: Unit, plateKg: number): void {
+  refreshForWrite();
   const all = getSetting("plates");
   setSetting("plates", {
     ...all,
@@ -961,11 +1299,13 @@ export function getBarKg(u: Unit): number {
 }
 
 export function setBarKg(u: Unit, kg: number): void {
+  refreshForWrite();
   setSetting("bar", { ...getSetting("bar"), [u]: kg });
 }
 
 /** false when out of range or already present */
 export function addBar(u: Unit, barKg: number): boolean {
+  refreshForWrite();
   if (!Number.isFinite(barKg) || barKg <= 0 || barKg > MAX_BAR_KG) return false;
   const cur = getBarInventory(u);
   if (cur.some((b) => nearKg(b, barKg))) return false;
@@ -973,17 +1313,18 @@ export function addBar(u: Unit, barKg: number): boolean {
   const ok = setSetting("bars", {
     ...all,
     [u]: [...cur, barKg].sort((a, b) => b - a),
-  });
+  }).accepted;
   if (ok) setBarKg(u, barKg);
   return ok;
 }
 
 /** The last bar cannot be removed — the plate calculator needs one to exist. */
 export function removeBar(u: Unit, barKg: number): boolean {
+  refreshForWrite();
   const all = getSetting("bars");
   const next = all[u].filter((b) => !nearKg(b, barKg));
   if (next.length === 0) return false;
-  const ok = setSetting("bars", { ...all, [u]: next });
+  const ok = setSetting("bars", { ...all, [u]: next }).accepted;
   if (ok && nearKg(getSetting("bar")[u], barKg)) {
     setBarKg(u, next[0]);
   }
@@ -1028,7 +1369,8 @@ export function getLoadStepKg(u: Unit, fine: boolean): number {
 
 export function setLoadStepKg(u: Unit, fine: boolean, kg: number): boolean {
   const key = fine ? "loadStepFine" : "loadStepCoarse";
-  return setSetting(key, { ...getSetting(key), [u]: kg });
+  refreshForWrite();
+  return setSetting(key, { ...getSetting(key), [u]: kg }).accepted;
 }
 
 // ---- per-exercise preferences ----------------------------------------------
@@ -1111,17 +1453,40 @@ function samePref(a: ExercisePref | undefined, b: ExercisePref): boolean {
   return ka.length === kb.length && ka.every((k) => a[k] === b[k]);
 }
 
+function compareExercisePrefValues(
+  a: ExercisePref | undefined,
+  b: ExercisePref | undefined,
+): number {
+  for (const key of ["barKg", "restSeconds", "loadStepKg"] as const) {
+    const x = a?.[key] ?? -1;
+    const y = b?.[key] ?? -1;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  for (const key of ["loadUnit", "loadEntry", "loadStyle"] as const) {
+    const x = a?.[key] ?? "";
+    const y = b?.[key] ?? "";
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
 /** Write one exercise's record (null = clear), stamp it, tell subscribers. */
 function commitExercisePref(exerciseId: string, pref: ExercisePref | null): void {
+  refreshForWrite();
+  const sync = getSetting("exercisePrefsSync");
+  const liveOwner = exercisePrefWriteIdentity?.() ?? null;
+  if (sync.owner !== null && sync.owner !== liveOwner) return;
   const next: ExercisePrefs = { ...getSetting("exercisePrefs") };
   if (pref === null) delete next[exerciseId];
   else next[exerciseId] = pref;
-  if (!setSetting("exercisePrefs", next)) return;
-  const sync = getSetting("exercisePrefsSync");
   const stamp = nextStamp(sync.stamps[exerciseId]);
-  setSetting("exercisePrefsSync", {
-    ...sync,
-    stamps: { ...sync.stamps, [exerciseId]: stamp },
+  setSettingsBatch({
+    exercisePrefs: next,
+    exercisePrefsSync: {
+      ...sync,
+      owner: sync.owner ?? liveOwner,
+      stamps: { ...sync.stamps, [exerciseId]: stamp },
+    },
   });
   // The stored value, after parse, is what syncs: never a field the
   // validator dropped.
@@ -1140,6 +1505,7 @@ export function setExercisePref(
   exerciseId: string,
   patch: Partial<ExercisePref>,
 ): void {
+  refreshForWrite();
   const all = getSetting("exercisePrefs");
   const merged: ExercisePref = { ...all[exerciseId] };
   for (const [k, v] of Object.entries(patch)) {
@@ -1160,6 +1526,7 @@ export function setExercisePref(
 }
 
 export function clearExercisePref(exerciseId: string): void {
+  refreshForWrite();
   if (getSetting("exercisePrefs")[exerciseId] === undefined) return;
   commitExercisePref(exerciseId, null);
 }
@@ -1176,8 +1543,51 @@ export function replaceExercisePrefsState(
   prefs: ExercisePrefs,
   sync: ExercisePrefsSyncState,
 ): void {
-  setSetting("exercisePrefs", prefs);
-  setSetting("exercisePrefsSync", sync);
+  refreshForWrite();
+  const currentSync = getSetting("exercisePrefsSync");
+  if (currentSync.owner !== sync.owner) {
+    // Ownership claims are a boundary, not a merge. In particular, never
+    // carry one account's prefs into another account's envelope.
+    setSettingsBatch({ exercisePrefs: prefs, exercisePrefsSync: sync });
+    return;
+  }
+
+  const currentPrefs = getSetting("exercisePrefs");
+  const incomingSync = parseExercisePrefsSync(sync) ?? { owner: sync.owner, stamps: {} };
+  const incomingPrefs = parseExercisePrefs(prefs) ?? {};
+  const mergedPrefs: ExercisePrefs = {};
+  const mergedStamps: Record<string, string> = {};
+  const ids = new Set([
+    ...Object.keys(currentPrefs),
+    ...Object.keys(currentSync.stamps),
+    ...Object.keys(incomingPrefs),
+    ...Object.keys(incomingSync.stamps),
+  ]);
+  for (const id of ids) {
+    const currentStamp = currentSync.stamps[id];
+    const incomingStamp = incomingSync.stamps[id];
+    const currentMs = currentStamp === undefined ? NaN : Date.parse(currentStamp);
+    const incomingMs = incomingStamp === undefined ? NaN : Date.parse(incomingStamp);
+    const validCurrent =
+      Number.isFinite(currentMs) && currentMs <= Date.now() + MAX_STAMP_SKEW_MS;
+    const keepCurrent =
+      incomingStamp === undefined
+        ? validCurrent
+        : Number.isFinite(currentMs) &&
+          (!Number.isFinite(incomingMs) ||
+            currentMs > incomingMs ||
+            (currentMs === incomingMs &&
+              compareExercisePrefValues(currentPrefs[id], incomingPrefs[id]) >= 0));
+    const chosenStamp = keepCurrent ? currentStamp : incomingStamp;
+    const chosenPref = keepCurrent ? currentPrefs[id] : incomingPrefs[id];
+    if (chosenStamp !== undefined) mergedStamps[id] = chosenStamp;
+    if (chosenPref !== undefined) mergedPrefs[id] = chosenPref;
+  }
+  // Each setSetting refreshes again, preserving unrelated envelope keys.
+  setSettingsBatch({
+    exercisePrefs: mergedPrefs,
+    exercisePrefsSync: { owner: sync.owner, stamps: mergedStamps },
+  });
 }
 
 /**
@@ -1190,6 +1600,7 @@ export function dropRefusedExercisePref(
   exerciseId: string,
   updatedAt: string,
 ): boolean {
+  refreshForWrite();
   const sync = getSetting("exercisePrefsSync");
   const held = sync.stamps[exerciseId];
   if (held === undefined || Date.parse(held) !== Date.parse(updatedAt)) return false;
@@ -1197,8 +1608,7 @@ export function dropRefusedExercisePref(
   delete prefs[exerciseId];
   const stamps = { ...sync.stamps };
   delete stamps[exerciseId];
-  setSetting("exercisePrefs", prefs);
-  setSetting("exercisePrefsSync", { ...sync, stamps });
+  setSettingsBatch({ exercisePrefs: prefs, exercisePrefsSync: { ...sync, stamps } });
   return true;
 }
 
@@ -1210,6 +1620,7 @@ export function dropRefusedExercisePref(
  * is simply taken.
  */
 export function pruneExercisePrefs(knownIds: readonly string[]): number {
+  refreshForWrite();
   const known = new Set(knownIds);
   const all = getSetting("exercisePrefs");
   const next: ExercisePrefs = {};
@@ -1219,13 +1630,15 @@ export function pruneExercisePrefs(knownIds: readonly string[]): number {
     else dropped += 1;
   }
   if (dropped > 0) {
-    setSetting("exercisePrefs", next);
     const sync = getSetting("exercisePrefsSync");
     const stamps: Record<string, string> = {};
     for (const [id, s] of Object.entries(sync.stamps)) {
       if (known.has(id)) stamps[id] = s;
     }
-    setSetting("exercisePrefsSync", { ...sync, stamps });
+    setSettingsBatch({
+      exercisePrefs: next,
+      exercisePrefsSync: { ...sync, stamps },
+    });
   }
   return dropped;
 }

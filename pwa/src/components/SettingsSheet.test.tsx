@@ -181,6 +181,95 @@ describe("SettingsSheet reset", () => {
     expect(reconcile).toHaveBeenCalledTimes(1);
     expect(baseElement.textContent).toContain("exercise overrides are saved to your account");
   });
+
+  it("keeps a failed reset temporary and offers a retry without claiming it was saved", () => {
+    const realStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const backing = globalThis.localStorage;
+    let failWrites = true;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => backing.getItem(key),
+        setItem: (key: string, value: string) => {
+          if (failWrites) throw new Error("storage unavailable");
+          backing.setItem(key, value);
+        },
+        removeItem: (key: string) => backing.removeItem(key),
+        clear: () => backing.clear(),
+        key: (index: number) => backing.key(index),
+        get length() { return backing.length; },
+      },
+    });
+    try {
+      render(<SettingsSheet open onClose={() => undefined} />);
+      fireEvent.click(screen.getByRole("button", { name: "Reset settings to defaults" }));
+      fireEvent.click(screen.getByRole("button", { name: "Reset every setting?" }));
+
+      expect(screen.getByRole("status").textContent).toContain("temporary on this tab");
+      expect(screen.getByRole("button", { name: "Retry save" })).toBeTruthy();
+      expect(screen.queryByText("Settings back to defaults")).toBeNull();
+
+      failWrites = false;
+      fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+      expect(screen.getByRole("status").textContent).toContain("Changes saved on this device");
+      expect(screen.getByRole("status").textContent).not.toContain("temporary on this tab");
+    } finally {
+      if (realStorage) Object.defineProperty(globalThis, "localStorage", realStorage);
+      else delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  });
+
+  it("says account-held preferences are held, not a storage failure", async () => {
+    const realStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const backing = globalThis.localStorage;
+    let failWrites = false;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => backing.getItem(key),
+        setItem: (key: string, value: string) => {
+          if (failWrites) throw new Error("storage unavailable");
+          backing.setItem(key, value);
+        },
+        removeItem: (key: string) => backing.removeItem(key),
+        clear: () => backing.clear(),
+        key: (index: number) => backing.key(index),
+        get length() { return backing.length; },
+      },
+    });
+    vi.resetModules();
+    try {
+      const settings = await import("../lib/settings");
+      settings.setExercisePrefWriteIdentityProvider(() => "alice");
+      settings.replaceExercisePrefsState(
+        { squat: { restSeconds: 60 } },
+        { owner: "alice", stamps: { squat: "2026-10-01T00:00:00.000Z" } },
+      );
+      failWrites = true;
+      settings.setExercisePref("squat", { restSeconds: 90 });
+      failWrites = false;
+      backing.setItem("strength-log.settings", JSON.stringify({
+        v: 2,
+        values: {
+          exercisePrefs: { bench: { restSeconds: 120 } },
+          exercisePrefsSync: {
+            owner: "bob",
+            stamps: { bench: "2026-10-02T00:00:00.000Z" },
+          },
+        },
+      }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "strength-log.settings" }));
+      const { SettingsSheet: IsolatedSettingsSheet } = await import("./SettingsSheet");
+      render(<IsolatedSettingsSheet open onClose={() => undefined} />);
+
+      expect(screen.getByRole("status").textContent).toContain("held for their account");
+      expect(screen.getByRole("status").textContent).not.toContain("device storage failed");
+      expect(screen.getByRole("button", { name: "Retry save" })).toBeTruthy();
+    } finally {
+      if (realStorage) Object.defineProperty(globalThis, "localStorage", realStorage);
+      else delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  });
 });
 
 describe("SettingsSheet appearance", () => {
