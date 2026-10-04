@@ -508,3 +508,31 @@ Resolution now uses an owner-scoped service-only invoker RPC with advisory trans
 Task42 author and root independent review approved. Deno RED12pass2fail→GREEN15/15 plus check; root reran15/15/check. Exact Node22 full local DB replay passed, owner/link/terminal/replay/evidence/privilege checks passed. Selected columns569 passed. Read-only live aggregate0 rows and0 self/foreign/cycle/inconsistent-open counts.
 
 Pending: Apply additive migration before MCP function at authorized release. Recheck live aggregate and prove simultaneous inverse supersession requests against independent PostgreSQL transactions. Current PGlite connection serializes tests; caller Promise.all is not concurrent database proof. No liveDDL/write/deploy.
+
+## BE-088
+
+Build metadata samples UTC at build execution, records the checkout SHA separately from package version, and includes the exact source/time in shown and queued bug diagnostics.
+
+RED workflow9pass1fail and report3pass1fail; GREEN metadata/deploy12/12, PWAreport/errors21/21. Independent Luna review approved and reran these checks. Isolated production build/typecheck passed; generated build.json exactly matched fullfixtureSHA,package_version0.1.0,built_at2026-10-04T07:20:00.000Z. Demo report explicitly shows unknown source/time for an unstamped local dev build; no report sent.
+
+Pending: Authorized release must verify push and workflow_dispatch served build.json/About/report metadata against the actual release. No deploy or production report performed.
+
+## UI-CHART-NONVISUAL-DATA
+
+Charts now expose every displayed estimate and week through expandable semantic data tables using the existing SQL-derived rows and shared load formatter.
+
+REDcharts1pass2fail→GREEN3/3. Independent review approved and reran charts with affected PWA tests41/41. Isolated typecheck/productionbuild passed. Actual402x812demoAXtree exposes8datedestimates and8weekcounts; bothsummarycontrols44px,nohorizontaloverflow. Screenshot2026-10-04-chart-data-tables.jpg.
+
+Pending: Real VoiceOver navigation and installedphone acceptance remain pending; the demo contains fabricated training data, no real records were edited.
+
+## BE-052
+
+Standing-memory returned errors and thrown failures now produce explicit unknown state, never an empty-constraints assertion. Model context instructs one get_memory retry then asking about relevant constraints before constraint-sensitive training advice if still unavailable.
+
+REDcontext15pass2fail→GREEN17/17; allthreecontext suites35/35 and charts3/3 combined38/38. Independent review approved and reran affected PWA41/41. Isolatedtypecheck/buildpassed. Successful empty reads and knownfacts remain distinct; no cachedfacts substituted.
+
+Pending: Paid/live coach response acceptance remains pending, including model adherence to the retry/constraint clarification instruction. No paid request or connected write performed.
+
+## Integrated test follow-up (2026-10-04)
+
+4f9988c repairs faithful service-start mocks, holds all server-count requests until confirmation, and fixes week-strip fixtures to a stable local Thursday. Independent review and exact Node22 focused run49/49 passed. Full isolated snapshot after feedback fix:2102 passed,1 failed (offline useAuth fixture loading timing); typecheck and production build passed. This remaining failure is being investigated and full-suite completion is not claimed. Snapshot includes tracked old-queue fixture.

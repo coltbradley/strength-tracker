@@ -1161,14 +1161,14 @@ Implementation receipt: Actual Node22 RED2disabled assertions failed, GREEN12Num
 
 ### UI-CHART-NONVISUAL-DATA: Historical chart points still have no accessible data equivalent
 
-Status: `open`. Sources: `A-133`.
+Status: `completed_code`. Sources: `A-133`.
 
 Files:
 
 - Modify: `pwa/src/components/charts/E1rmChart.tsx`.
 - Modify: `pwa/src/components/charts/VolumeChart.tsx`.
-- Modify: `pwa/src/screens/History.tsx`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Reference: `pwa/src/screens/History.tsx` (existing chart consumers).
+- Extend test: `pwa/src/components/charts/Charts.accessibility.test.tsx`.
 
 Evidence: pwa/src/components/charts/E1rmChart.tsx:71 only latest e1RM aria-label; historical SVG points unnamed VolumeChart.tsx:31 generic weekly working sets aria-label; rects lack per-week values; no data table/list
 
@@ -1178,12 +1178,14 @@ Acceptance assertions:
 
 Implementation boundary: Provide actual point/week values in accessible text/table with dates/units, preserving SQL-derived data source.
 
-- [ ] Add regression `UI-CHART-NONVISUAL-DATA: Historical chart points still have no accessible data equivalent` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `UI-CHART-NONVISUAL-DATA: Historical chart points still have no accessible data equivalent` to `pwa/src/components/charts/Charts.accessibility.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/components/charts/Charts.accessibility.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/components/charts/Charts.accessibility.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: REDcharts1pass2fail→GREEN3/3. Independent review approved and reran charts with affected PWA tests41/41. Isolated typecheck/productionbuild passed. Actual402x812demoAXtree exposes8datedestimates and8weekcounts; bothsummarycontrols44px,nohorizontaloverflow. Screenshot2026-10-04-chart-data-tables.jpg. Pending: Real VoiceOver navigation and installedphone acceptance remain pending; the demo contains fabricated training data, no real records were edited.
 
 <a id="platform-sentry-context"></a>
 

@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 165,
+    "completed_code": 168,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 39,
+    "open": 36,
     "deferred": 19
   },
   "status_contract": {
@@ -5981,29 +5981,32 @@
       "source_ids": [
         "A-133"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/charts/E1rmChart.tsx:71 only latest e1RM aria-label; historical SVG points unnamed",
         "VolumeChart.tsx:31 generic weekly working sets aria-label; rects lack per-week values; no data table/list"
       ],
       "test_evidence": [
-        "Source confirmed; no nonvisual chart browser/screen-reader test"
+        "Source confirmed; no nonvisual chart browser/screen-reader test",
+        "REDcharts1pass2fail→GREEN3/3. Independent review approved and reran charts with affected PWA tests41/41. Isolated typecheck/productionbuild passed. Actual402x812demoAXtree exposes8datedestimates and8weekcounts; bothsummarycontrols44px,nohorizontaloverflow. Screenshot2026-10-04-chart-data-tables.jpg."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Provide actual point/week values in accessible text/table with dates/units, preserving SQL-derived data source.",
+      "next_action": "Real VoiceOver navigation and installedphone acceptance remain pending; the demo contains fabricated training data, no real records were edited.",
       "files": [
         "pwa/src/components/charts/E1rmChart.tsx",
         "pwa/src/components/charts/VolumeChart.tsx",
-        "pwa/src/screens/History.tsx"
+        "pwa/src/screens/History.tsx",
+        "pwa/src/components/charts/Charts.accessibility.test.tsx",
+        "pwa/src/styles.css"
       ],
       "acceptance": [
         "Nonvisual user can inspect every displayed historical point and week value with date/unit, not only latest/generic summary."
       ],
       "area": "platform",
       "implementation_boundary": "Provide actual point/week values in accessible text/table with dates/units, preserving SQL-derived data source.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "6a1eee4",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -6011,6 +6014,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Charts now expose every displayed estimate and week through expandable semantic data tables using the existing SQL-derived rows and shared load formatter."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#ui-chart-nonvisual-data",
@@ -6023,7 +6031,9 @@
           "captured_date": "2026-09-19",
           "title": "History's chart data is unavailable to nonvisual users"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Expose historical chart values in accessible tables",
+      "implementation_commit": "6a1eee4"
     },
     {
       "canonical_id": "PLATFORM-SENTRY-CONTEXT",
@@ -11437,7 +11447,7 @@
       "area": "backend",
       "implementation_boundary": "Validate replacement observation is same owner, not self, and cannot form cycle. Resolve only an open row in one guarded transaction; repeated identical resolution is idempotent, different closed-state mutation refused. Preserve original observation/evidence.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 4f9988c, commit subject: Resolve coach observations in one guarded transaction",
+      "verified_revision": "fab6e22",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -11454,7 +11464,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-042",
-      "implementation_commit_subject": "Resolve coach observations in one guarded transaction"
+      "implementation_commit_subject": "Resolve coach observations in one guarded transaction",
+      "implementation_commit": "fab6e22"
     },
     {
       "canonical_id": "BE-043",
@@ -12045,15 +12056,16 @@
         "G10-F08",
         "A-81"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/coachContext.ts:302 ignores returned PostgREST error, catch returns []."
       ],
       "test_evidence": [
-        "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03)."
+        "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03).",
+        "REDcontext15pass2fail→GREEN17/17; allthreecontext suites35/35 and charts3/3 combined38/38. Independent review approved and reran affected PWA41/41. Isolatedtypecheck/buildpassed. Successful empty reads and knownfacts remain distinct; no cachedfacts substituted."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Represent memory read as answered/unknown and attach explicit unknown constraints to context; decide whether advice proceeds.",
+      "next_action": "Paid/live coach response acceptance remains pending, including model adherence to the retry/constraint clarification instruction. No paid request or connected write performed.",
       "files": [
         "pwa/src/lib/coachContext.ts"
       ],
@@ -12082,9 +12094,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Return known/unknown cached-provenance state from standing-memory read and say constraints could not be loaded in model context. Never send an empty-facts assertion on failure. Define whether existing coach contract refuses constraint-sensitive advice or proceeds with explicit unknown before test.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "19c8e63",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12092,9 +12104,16 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Standing-memory returned errors and thrown failures now produce explicit unknown state, never an empty-constraints assertion. Model context instructs one get_memory retry then asking about relevant constraints before constraint-sensitive training advice if still unavailable."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-052"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-052",
+      "implementation_commit_subject": "Disclose unavailable standing facts to the coach",
+      "implementation_commit": "19c8e63"
     },
     {
       "canonical_id": "BE-053",
@@ -14372,17 +14391,27 @@
       "source_ids": [
         "INFRA-6"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         " .github/workflows/deploy.yml:168 VITE_APP_VERSION github.ref_name always main; BUILD_TIME uses repo updated_at."
       ],
       "test_evidence": [
-        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03)."
+        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03).",
+        "RED workflow9pass1fail and report3pass1fail; GREEN metadata/deploy12/12, PWAreport/errors21/21. Independent Luna review approved and reran these checks. Isolated production build/typecheck passed; generated build.json exactly matched fullfixtureSHA,package_version0.1.0,built_at2026-10-04T07:20:00.000Z. Demo report explicitly shows unknown source/time for an unstamped local dev build; no report sent."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Stamp actual UTC build time and useful release/version identifier; keep full SHA.",
+      "next_action": "Authorized release must verify push and workflow_dispatch served build.json/About/report metadata against the actual release. No deploy or production report performed.",
       "files": [
-        ".github/workflows/deploy.yml"
+        ".github/workflows/deploy.yml",
+        "pwa/vite.config.ts",
+        "pwa/src/lib/build.ts",
+        "scripts/build-metadata.mjs",
+        "scripts/build-metadata.test.mjs",
+        "scripts/check-deploy-contract.test.mjs",
+        "pwa/src/components/ReportBugSheet.tsx",
+        "pwa/src/components/ReportBugSheet.test.tsx",
+        "pwa/src/lib/errors.ts",
+        "pwa/src/lib/errors.test.ts"
       ],
       "acceptance": [
         "About/feedback metadata names actual source and build time for push and workflow_dispatch."
@@ -14401,9 +14430,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Emit actual ISO UTC build timestamp at build execution and full source SHA for push/workflow_dispatch. Keep displayed release identifier separate from repository package version; test generated build.json and feedback metadata readback.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "99b3a9a",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -14411,9 +14440,16 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Build metadata samples UTC at build execution, records the checkout SHA separately from package version, and includes the exact source/time in shown and queued bug diagnostics."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-088"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-088",
+      "implementation_commit_subject": "Record the source and build clock in release diagnostics",
+      "implementation_commit": "99b3a9a"
     },
     {
       "canonical_id": "BE-089",

@@ -1050,7 +1050,7 @@ Implementation boundary: Treat prior-turn read error as unknown instead of empty
 
 ### BE-052: Standing-memory failure represented as no facts
 
-Status: `open`. Sources: `G10-F08, A-81`.
+Status: `completed_code`. Sources: `G10-F08, A-81`.
 
 Files:
 
@@ -1065,12 +1065,14 @@ Acceptance assertions:
 
 Implementation boundary: Return known/unknown cached-provenance state from standing-memory read and say constraints could not be loaded in model context. Never send an empty-facts assertion on failure. Define whether existing coach contract refuses constraint-sensitive advice or proceeds with explicit unknown before test.
 
-- [ ] Add regression `BE-052: Standing-memory failure represented as no facts` to `pwa/src/lib/coachContext.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/coachContext.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/coachContext.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-052: Standing-memory failure represented as no facts` to `pwa/src/lib/coachContext.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/coachContext.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/coachContext.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: REDcontext15pass2fail→GREEN17/17; allthreecontext suites35/35 and charts3/3 combined38/38. Independent review approved and reran affected PWA41/41. Isolatedtypecheck/buildpassed. Successful empty reads and knownfacts remain distinct; no cachedfacts substituted. Pending: Paid/live coach response acceptance remains pending, including model adherence to the retry/constraint clarification instruction. No paid request or connected write performed.
 
 <a id="be-054"></a>
 
@@ -1697,12 +1699,12 @@ Proposed work: Pin actions/CLI, scope permissions per job and review update proc
 
 ### BE-088: Build version/time metadata still misleading
 
-Status: `open`. Sources: `INFRA-6`.
+Status: `completed_code`. Sources: `INFRA-6`.
 
 Files:
 
 - Modify: `.github/workflows/deploy.yml`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Extend test: `scripts/check-deploy-contract.test.mjs`.
 
 Evidence: .github/workflows/deploy.yml:168 VITE_APP_VERSION github.ref_name always main; BUILD_TIME uses repo updated_at.
 
@@ -1712,12 +1714,14 @@ Acceptance assertions:
 
 Implementation boundary: Emit actual ISO UTC build timestamp at build execution and full source SHA for push/workflow_dispatch. Keep displayed release identifier separate from repository package version; test generated build.json and feedback metadata readback.
 
-- [ ] Add regression `BE-088: Build version/time metadata still misleading` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-088: Build version/time metadata still misleading` to `scripts/check-deploy-contract.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node --test scripts/build-metadata.test.mjs scripts/check-deploy-contract.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node --test scripts/build-metadata.test.mjs scripts/check-deploy-contract.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED workflow9pass1fail and report3pass1fail; GREEN metadata/deploy12/12, PWAreport/errors21/21. Independent Luna review approved and reran these checks. Isolated production build/typecheck passed; generated build.json exactly matched fullfixtureSHA,package_version0.1.0,built_at2026-10-04T07:20:00.000Z. Demo report explicitly shows unknown source/time for an unstamped local dev build; no report sent. Pending: Authorized release must verify push and workflow_dispatch served build.json/About/report metadata against the actual release. No deploy or production report performed.
 
 <a id="be-089"></a>
 

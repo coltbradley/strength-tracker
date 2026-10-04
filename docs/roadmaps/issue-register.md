@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-165 consequences are completed in code, 39 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+168 consequences are completed in code, 36 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -116,7 +116,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY | Failed cross-device set-note fetch is still swallowed | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cross-device-note-telemetry) |
 | [x] | UI-PRIMARY-FIELD-LABELS | Originally cited report, End, Plan and Coach fields now have accessible names | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-primary-field-labels) |
 | [x] | UI-NUMBERPAD-DISABLED-DECIMAL | Unavailable decimal key remains only cosmetically disabled | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-numberpad-disabled-decimal) |
-| [ ] | UI-CHART-NONVISUAL-DATA | Historical chart points still have no accessible data equivalent | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-chart-nonvisual-data) |
+| [x] | UI-CHART-NONVISUAL-DATA | Historical chart points still have no accessible data equivalent | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-chart-nonvisual-data) |
 | [x] | PLATFORM-SENTRY-CONTEXT | Operation context is not attached to reportError Sentry exception | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-sentry-context) |
 | [x] | PLATFORM-BUG-REPORT-DISCLOSURE | Diagnostic privacy copy still understates workout identifiers and free-text errors | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-bug-report-disclosure) |
 | [ ] | UI-RATING-BEFORE-COMMIT | Rating/skip card still disappears before durable write completes | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-rating-before-commit) |
@@ -215,7 +215,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-049 | Check-in extraction quota has no atomic reservation | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-049) |
 | [ ] | BE-050 | Extraction claim timestamp strands worker-death sources | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-050) |
 | [ ] | BE-051 | Mint failure and prior-read error are still unhandled state boundaries | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-051) |
-| [ ] | BE-052 | Standing-memory failure represented as no facts | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-052) |
+| [x] | BE-052 | Standing-memory failure represented as no facts | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-052) |
 | [x] | BE-053 | Coach retry requires reattachment after reload | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-053) |
 | [x] | BE-054 | Coach status/error accessibility semantics absent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-054) |
 | [ ] | BE-055 | Coach positive tool allowlist | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
@@ -250,7 +250,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-085 | OAuth README contradiction corrected | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-085) |
 | [x] | BE-086 | Malformed relay target still outside catch | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-086) |
 | [ ] | BE-087 | Workflow action/CLI and permissions hygiene | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-087) |
-| [ ] | BE-088 | Build version/time metadata still misleading | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-088) |
+| [x] | BE-088 | Build version/time metadata still misleading | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-088) |
 | [ ] | BE-089 | CI dependency freeze and eval-suite coverage gaps | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-089) |
 | [x] | BE-090 | Chat quota/allowlist and missing backend config fail closed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-090) |
 | [ ] | BE-091 | Bodyweight and energy trend context exists; body-image acceptance partial | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-091) |
