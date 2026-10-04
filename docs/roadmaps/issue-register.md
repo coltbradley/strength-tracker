@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-163 consequences are completed in code, 41 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+165 consequences are completed in code, 39 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -178,7 +178,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-012 | OAuth resource and permission binding missing locally | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-012) |
 | [x] | BE-013 | Tunnel child stderr is never drained | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-013) |
 | [x] | BE-014 | Relay disconnect does not cancel upstream request | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-014) |
-| [ ] | BE-015 | MCP early-route request telemetry absent | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-015) |
+| [x] | BE-015 | MCP early-route request telemetry absent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-015) |
 | [ ] | BE-016 | Tunnel runtime credentials travel in child environments | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-016) |
 | [x] | BE-017 | Atomic planned-day replacement and preserved structure | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-017) |
 | [ ] | BE-018 | Concurrent phase/same-name program creation still races | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-018) |
@@ -205,7 +205,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-039 | Standing-memory growth/read response unbounded | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-039) |
 | [x] | BE-040 | Feedback text size unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-040) |
 | [x] | BE-041 | MCP feedback provenance hardcoded Claude | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-041) |
-| [ ] | BE-042 | Observation resolution links and terminal state unguarded | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-042) |
+| [x] | BE-042 | Observation resolution links and terminal state unguarded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-042) |
 | [ ] | BE-043 | Feedback retry lacks client idempotency | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-043) |
 | [ ] | BE-044 | Coach retention and privacy-mode history | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-044) |
 | [x] | BE-045 | Coach recovered answer patches matching turn | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-045) |

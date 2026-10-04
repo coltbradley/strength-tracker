@@ -500,3 +500,11 @@ Public preflight, health and OAuth discovery now finish structured request telem
 RED four new public-route tests: 0 passed/4 failed because request events were absent. GREEN Deno handler/health/protocol 26/26 including original streamed body-limit regression. Independent Luna review approved and reran26/26; diff check passed. Header/query/ping-error sentinels absent from logs; public requests never resolve credentials.
 
 Pending: Deploy and verify hosted Supabase request events and uptime probes at release; current proof is direct-handler tests, no hosted traffic or deployment performed.
+
+## BE-042
+
+Resolution now uses an owner-scoped service-only invoker RPC with advisory transaction lock and endpoint row locks. Invalid replacement links and changed terminal outcomes are refused; identical resolution replay preserves the first result and original evidence.
+
+Task42 author and root independent review approved. Deno RED12pass2fail→GREEN15/15 plus check; root reran15/15/check. Exact Node22 full local DB replay passed, owner/link/terminal/replay/evidence/privilege checks passed. Selected columns569 passed. Read-only live aggregate0 rows and0 self/foreign/cycle/inconsistent-open counts.
+
+Pending: Apply additive migration before MCP function at authorized release. Recheck live aggregate and prove simultaneous inverse supersession requests against independent PostgreSQL transactions. Current PGlite connection serializes tests; caller Promise.all is not concurrent database proof. No liveDDL/write/deploy.

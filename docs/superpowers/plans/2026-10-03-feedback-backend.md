@@ -836,7 +836,7 @@ Implementation receipt: Task32 author and independent review approved. RED MCP 2
 
 ### BE-042: Observation resolution links and terminal state unguarded
 
-Status: `open`. Sources: `G09-F06, A-119`.
+Status: `completed_code`. Sources: `G09-F06, A-119`.
 
 Files:
 
@@ -851,12 +851,14 @@ Acceptance assertions:
 
 Implementation boundary: Validate replacement observation is same owner, not self, and cannot form cycle. Resolve only an open row in one guarded transaction; repeated identical resolution is idempotent, different closed-state mutation refused. Preserve original observation/evidence.
 
-- [ ] Add regression `BE-042: Observation resolution links and terminal state unguarded` to `supabase/functions/mcp-server/tools/coach_observations.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net coach_observations.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net coach_observations.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-042: Observation resolution links and terminal state unguarded` to `supabase/functions/mcp-server/tools/coach_observations.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net coach_observations.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net coach_observations.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Task42 author and root independent review approved. Deno RED12pass2fail→GREEN15/15 plus check; root reran15/15/check. Exact Node22 full local DB replay passed, owner/link/terminal/replay/evidence/privilege checks passed. Selected columns569 passed. Read-only live aggregate0 rows and0 self/foreign/cycle/inconsistent-open counts. Pending: Apply additive migration before MCP function at authorized release. Recheck live aggregate and prove simultaneous inverse supersession requests against independent PostgreSQL transactions. Current PGlite connection serializes tests; caller Promise.all is not concurrent database proof. No liveDDL/write/deploy.
 
 <a id="be-043"></a>
 

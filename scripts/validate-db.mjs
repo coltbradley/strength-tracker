@@ -396,6 +396,14 @@ const asUser = async (uid, sql, params) => {
     await db.exec(`reset role; select set_config('app.user_id', '', false);`);
   }
 };
+const asService = async (sql, params) => {
+  await db.exec(`set role service_role`);
+  try {
+    return await db.query(sql, params);
+  } finally {
+    await db.exec(`reset role`);
+  }
+};
 
 await check("owner sees own sets through RLS", async () => {
   const r = await asUser(OWNER, `select count(*)::int as n from sets`);
@@ -3756,6 +3764,150 @@ await check("owner can delete their own observation", async () => {
     `delete from coach_observations where id = '88888888-0000-4000-8000-000000000004'`,
   );
   assertEq(del.affectedRows ?? 0, 1, "owner delete allowed");
+});
+
+console.log("\nBE-042: atomic observation resolution:");
+
+const OBS_A = "88888888-0000-4000-8000-000000000110";
+const OBS_B = "88888888-0000-4000-8000-000000000111";
+const OBS_FOREIGN = "88888888-0000-4000-8000-000000000112";
+const OBS_SELF = "88888888-0000-4000-8000-000000000113";
+const OBS_FOREIGN_SOURCE = "88888888-0000-4000-8000-000000000114";
+const OBS_CLOSED_TARGET = "88888888-0000-4000-8000-000000000116";
+const OBS_CYCLE_SOURCE = "88888888-0000-4000-8000-000000000117";
+const OBS_CYCLE_TARGET = "88888888-0000-4000-8000-000000000118";
+const OBS_RESOLVE = "88888888-0000-4000-8000-000000000119";
+await db.exec(`
+  insert into coach_observations
+    (id, user_id, topic, observation, recommendation, evidence, status, resolved_at)
+  values
+    ('${OBS_A}', '${OWNER}', 'lift', 'Original conclusion', 'Original recommendation', '{"quoted":1}', 'open', null),
+    ('${OBS_B}', '${OWNER}', 'lift', 'Replacement conclusion', null, '{"quoted":2}', 'open', null),
+    ('${OBS_FOREIGN}', '${OTHER}', 'lift', 'Private replacement', null, '{}', 'open', null),
+    ('${OBS_SELF}', '${OWNER}', 'other', 'Self target source', null, '{}', 'open', null),
+    ('${OBS_FOREIGN_SOURCE}', '${OWNER}', 'other', 'Foreign target source', null, '{}', 'open', null),
+    ('${OBS_CLOSED_TARGET}', '${OWNER}', 'other', 'Closed target', null, '{}', 'resolved', now()),
+    ('${OBS_CYCLE_SOURCE}', '${OWNER}', 'other', 'Cycle source', null, '{}', 'open', null),
+    ('${OBS_CYCLE_TARGET}', '${OWNER}', 'other', 'Legacy linked open target', null, '{}', 'open', null),
+    ('${OBS_RESOLVE}', '${OWNER}', 'recovery', 'Conclusion remains visible', 'Ask before the next block', '{"fueling": "steady"}', 'open', null);
+  update coach_observations set superseded_by = '${OBS_CYCLE_SOURCE}'
+   where id = '${OBS_CYCLE_TARGET}';
+`);
+
+await check("BE-042: resolver is invoker-only and service-role callable", async () => {
+  const r = await db.query(`
+    select p.prosecdef as security_definer,
+           has_function_privilege('anon', p.oid, 'EXECUTE') as anon_can_execute,
+           has_function_privilege('authenticated', p.oid, 'EXECUTE') as user_can_execute,
+           has_function_privilege('service_role', p.oid, 'EXECUTE') as service_can_execute,
+           pg_get_functiondef(p.oid) as definition
+      from pg_proc p
+     where p.oid = to_regprocedure('public.resolve_coach_observation(uuid,uuid,text,text,uuid)')
+  `);
+  assertEq(r.rows.length, 1, "one atomic resolver exists");
+  assertEq(r.rows[0].security_definer, false, "RPC is SECURITY INVOKER");
+  assertEq(r.rows[0].anon_can_execute, false, "anon cannot call resolver");
+  assertEq(r.rows[0].user_can_execute, false, "authenticated cannot call resolver");
+  assertEq(r.rows[0].service_can_execute, true, "service role can call resolver");
+  assert(r.rows[0].definition.includes("pg_advisory_xact_lock"), "per-owner transaction lock is present");
+  assert((r.rows[0].definition.match(/for update/gi) ?? []).length >= 2, "source and target are locked");
+});
+
+await check("BE-042: supersession preserves original evidence and identical replay is idempotent", async () => {
+  const sql = `select public.resolve_coach_observation($1, $2, 'superseded', $3, $4) as row`;
+  const args = [OWNER, OBS_A, "Replaced after check-back", OBS_B];
+  const first = (await asService(sql, args)).rows[0].row;
+  assertEq(first.status, "superseded", "status changed");
+  assertEq(first.outcome, "Replaced after check-back", "outcome stored");
+  assertEq(first.superseded_by, OBS_B, "replacement id stored");
+  assertEq(first.observation, "Original conclusion", "original text retained");
+  assertEq(first.recommendation, "Original recommendation", "original recommendation retained");
+  assertEq(first.evidence, { quoted: 1 }, "frozen evidence retained");
+  assertEq(typeof first.resolved_at, "string", "resolution time recorded");
+  const replay = (await asService(sql, args)).rows[0].row;
+  assertEq(replay, first, "identical retry returns the exact committed row");
+});
+
+await check("BE-042: normal resolution retains the original observation and evidence", async () => {
+  const r = await asService(
+    `select public.resolve_coach_observation($1, $2, 'resolved', $3, null) as row`,
+    [OWNER, OBS_RESOLVE, "The trend was intentional"],
+  );
+  const row = r.rows[0].row;
+  assertEq(row.status, "resolved", "status changed");
+  assertEq(row.outcome, "The trend was intentional", "outcome stored");
+  assertEq(row.superseded_by, null, "ordinary resolution has no replacement");
+  assertEq(row.observation, "Conclusion remains visible", "original observation retained");
+  assertEq(row.recommendation, "Ask before the next block", "original recommendation retained");
+  assertEq(row.evidence, { fueling: "steady" }, "frozen evidence retained");
+});
+
+await check("BE-042: self, unknown, foreign, closed-target and cycle links are refused", async () => {
+  const attempts = [
+    [OWNER, OBS_SELF, "self", OBS_SELF],
+    [OWNER, OBS_FOREIGN_SOURCE, "unknown target", "88888888-0000-4000-8000-000000000199"],
+    [OWNER, OBS_FOREIGN_SOURCE, "foreign target", OBS_FOREIGN],
+    [OWNER, OBS_FOREIGN_SOURCE, "closed target", OBS_CLOSED_TARGET],
+    [OWNER, OBS_CYCLE_SOURCE, "cycle", OBS_CYCLE_TARGET],
+    [OWNER, "88888888-0000-4000-8000-000000000198", "unknown source", OBS_B],
+    [OWNER, OBS_FOREIGN, "foreign source", OBS_B],
+  ];
+  for (const [owner, id, outcome, target] of attempts) {
+    let refused = false;
+    try {
+      await asService(
+        `select public.resolve_coach_observation($1, $2, 'superseded', $3, $4)`,
+        [owner, id, outcome, target],
+      );
+    } catch {
+      refused = true;
+    }
+    assertEq(refused, true, `${outcome} link must be refused`);
+  }
+  const unchanged = await db.query(
+    `select status, superseded_by from coach_observations where id in ('${OBS_SELF}', '${OBS_FOREIGN_SOURCE}', '${OBS_CYCLE_SOURCE}') order by id`,
+  );
+  assertEq(unchanged.rows, [
+    { status: "open", superseded_by: null },
+    { status: "open", superseded_by: null },
+    { status: "open", superseded_by: null },
+  ], "refusals leave all source observations open");
+
+  for (const [status, target] of [["superseded", null], ["resolved", OBS_B]]) {
+    let refused = false;
+    try {
+      await asService(
+        `select public.resolve_coach_observation($1, $2, $3, null, $4)`,
+        [OWNER, OBS_FOREIGN_SOURCE, status, target],
+      );
+    } catch {
+      refused = true;
+    }
+    assertEq(refused, true, `${status} target shape is enforced in the database`);
+  }
+});
+
+await check("BE-042: terminal observations reject changed outcomes", async () => {
+  let refused = false;
+  try {
+    await asService(
+      `select public.resolve_coach_observation($1, $2, 'resolved', 'different outcome', null)`,
+      [OWNER, OBS_A],
+    );
+  } catch {
+    refused = true;
+  }
+  assertEq(refused, true, "changed terminal resolution must be refused");
+  const stored = await db.query(
+    `select status, outcome, superseded_by, observation, evidence from coach_observations where id = '${OBS_A}'`,
+  );
+  assertEq(stored.rows[0], {
+    status: "superseded",
+    outcome: "Replaced after check-back",
+    superseded_by: OBS_B,
+    observation: "Original conclusion",
+    evidence: { quoted: 1 },
+  }, "terminal row is immutable and retains its text/evidence");
 });
 
 console.log("\nv_trend_digest (trends without recomputation):");

@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 163,
+    "completed_code": 165,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 41,
+    "open": 39,
     "deferred": 19
   },
   "status_contract": {
@@ -154,7 +154,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-10-03 16:12:51.31512+00",
-          "title": "The rest sequencing is a bit strange? I think it\u2019s unclear and seems like it could be double counting"
+          "title": "The rest sequencing is a bit strange? I think it’s unclear and seems like it could be double counting"
         }
       ],
       "implementation_commit_subject": "Exclude final round work from recorded rest",
@@ -226,7 +226,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-10-03 16:15:47.859712+00",
-          "title": "Supersets are unclear and I don\u2019t think my weight/rep corrections were logged"
+          "title": "Supersets are unclear and I don’t think my weight/rep corrections were logged"
         },
         {
           "record_type": "feedback",
@@ -234,7 +234,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-09-30 14:05:20.080091+00",
-          "title": "UX should be clearer I shouldn\u2019t have to hunt for the next action"
+          "title": "UX should be clearer I shouldn’t have to hunt for the next action"
         },
         {
           "record_type": "feedback",
@@ -314,7 +314,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-09-30 14:05:20.080091+00",
-          "title": "UX should be clearer I shouldn\u2019t have to hunt for the next action"
+          "title": "UX should be clearer I shouldn’t have to hunt for the next action"
         },
         {
           "record_type": "feedback",
@@ -457,7 +457,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-09-16 14:20:48.659857+00",
-          "title": "Focus mode needs to change slightly during rest- should be that during rest we\u2019re looking forward, maybe even a \u201crate how hard that one was\u201d in a small way so we can check. Keep things aligned"
+          "title": "Focus mode needs to change slightly during rest- should be that during rest we’re looking forward, maybe even a “rate how hard that one was” in a small way so we can check. Keep things aligned"
         },
         {
           "record_type": "audit",
@@ -570,7 +570,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-10-03 16:15:47.859712+00",
-          "title": "Supersets are unclear and I don\u2019t think my weight/rep corrections were logged"
+          "title": "Supersets are unclear and I don’t think my weight/rep corrections were logged"
         }
       ]
     },
@@ -1906,7 +1906,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-09-16 14:14:37.205096+00",
-          "title": "Need to be able to skip exercises in focus mode. Need to be able to set a custom \u201cbar\u201d weight for calculations. Need to see what the next set is in focus mode during rest"
+          "title": "Need to be able to skip exercises in focus mode. Need to be able to set a custom “bar” weight for calculations. Need to see what the next set is in focus mode during rest"
         },
         {
           "record_type": "feedback",
@@ -7295,7 +7295,7 @@
       ],
       "test_evidence": [
         "Existing Plan.done tests cover successful draft save and failure retention, not origin/back route. Source-proven route destination and history semantics.",
-        "RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit\u2192Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed."
+        "RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
       "next_action": "Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.",
@@ -8095,7 +8095,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-09-24 12:30:21.5151+00",
-          "title": "We shouldn\u2019t have the option to start tomorrow\u2019s workout"
+          "title": "We shouldn’t have the option to start tomorrow’s workout"
         }
       ]
     },
@@ -8465,7 +8465,7 @@
       ],
       "test_evidence": [
         "Isolated actual Plan probe rejects getPlannedWorkouts, waits for reportError, and observes Loading with no retry button. /private/tmp/strength-planning-probes/plan-failure-probe.test.tsx passed as defect witness.",
-        "RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit\u2192Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed."
+        "RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed."
       ],
       "live_limit": "Source and local mocks only; no production mutation or phone acceptance.",
       "next_action": "Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.",
@@ -9698,7 +9698,7 @@
       "area": "backend",
       "implementation_boundary": "Route public early returns through structured route/status/duration/request-ID logging without credentials.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 4b5f341, commit subject: Track public MCP routes with correlated request events",
+      "verified_revision": "5e327bc",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -9715,7 +9715,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-015",
-      "implementation_commit_subject": "Track public MCP routes with correlated request events"
+      "implementation_commit_subject": "Track public MCP routes with correlated request events",
+      "implementation_commit": "5e327bc"
     },
     {
       "canonical_id": "BE-016",
@@ -11386,17 +11387,21 @@
         "G09-F06",
         "A-119"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/coach_observations.ts:194 only shape validation; update scoped by id/owner but no status=open predicate or replacement owner/self/cycle validation."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Task42 author and root independent review approved. Deno RED12pass2fail→GREEN15/15 plus check; root reran15/15/check. Exact Node22 full local DB replay passed, owner/link/terminal/replay/evidence/privilege checks passed. Selected columns569 passed. Read-only live aggregate0 rows and0 self/foreign/cycle/inconsistent-open counts."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Validate replacement graph/ownership and transition only open rows atomically.",
+      "next_action": "Apply additive migration before MCP function at authorized release. Recheck live aggregate and prove simultaneous inverse supersession requests against independent PostgreSQL transactions. Current PGlite connection serializes tests; caller Promise.all is not concurrent database proof. No liveDDL/write/deploy.",
       "files": [
-        "supabase/functions/mcp-server/tools/coach_observations.ts"
+        "supabase/functions/mcp-server/tools/coach_observations.ts",
+        "supabase/migrations/20261004000000_guard_observation_resolution.sql",
+        "scripts/validate-db.mjs",
+        "supabase/functions/mcp-server/tools/coach_observations.test.ts"
       ],
       "acceptance": [
         "Unknown/foreign/self/cyclic replacement refused; already closed observation cannot be rewritten; normal resolve retains original text."
@@ -11431,9 +11436,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Validate replacement observation is same owner, not self, and cannot form cycle. Resolve only an open row in one guarded transaction; repeated identical resolution is idempotent, different closed-state mutation refused. Preserve original observation/evidence.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 4f9988c, commit subject: Resolve coach observations in one guarded transaction",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11441,9 +11446,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Resolution now uses an owner-scoped service-only invoker RPC with advisory transaction lock and endpoint row locks. Invalid replacement links and changed terminal outcomes are refused; identical resolution replay preserves the first result and original evidence."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-042"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-042",
+      "implementation_commit_subject": "Resolve coach observations in one guarded transaction"
     },
     {
       "canonical_id": "BE-043",
@@ -14733,7 +14744,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-09-16 14:44:23.764173+00",
-          "title": "Is there an mcp endpoint to set rests per set? Should be an easy way to skip individual sets but it\u2019s not clear to me now. Also hopefully the llm can use previous exercises as context to why weight wa"
+          "title": "Is there an mcp endpoint to set rests per set? Should be an easy way to skip individual sets but it’s not clear to me now. Also hopefully the llm can use previous exercises as context to why weight wa"
         }
       ],
       "notes": "Feedback cd011... contains additional UI asks, this record closes backend portions only. Single-set skips are not inferred implemented.",
@@ -14935,7 +14946,7 @@
           "source": "live public.feedback",
           "source_line": "",
           "captured_date": "2026-09-16 14:38:32.265779+00",
-          "title": "We need to be able to designate \u201cprimary\u201d sets for when we have to condense a workout due to time"
+          "title": "We need to be able to designate “primary” sets for when we have to condense a workout due to time"
         }
       ],
       "notes": "These feature requests have explicit staged product disposition, not unresolved implementation errors. Primary sets request remains per-set design pending.",
