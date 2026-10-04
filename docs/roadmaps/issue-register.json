@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "branch": "docs/feedback-remediation",
+  "branch": "fix/feedback-remediation",
   "as_of": "2026-10-03",
   "product_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "open": 98,
+    "open": 97,
     "decision": 19,
     "needs_reproduction": 26,
-    "completed_code": 106,
+    "completed_code": 107,
     "deferred": 19
   },
   "status_contract": {
@@ -1282,19 +1282,27 @@
       "source_ids": [
         "NEW-SESS-1"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
-        "No.nvmrc/.node-version or packageengines present; Node26localStoragewarning"
+        "No.nvmrc/.node-version or packageengines present; Node26localStoragewarning",
+        ".nvmrc and both package/lock engine ranges select Node22; CI reads node-version-file; README documents setup."
       ],
       "test_evidence": [
-        "Focusedrunsemitwarning; baselineoldknownfailure"
+        "Focusedrunsemitwarning; baselineoldknownfailure",
+        "Actual Node22.23.3 verified. Config/deploy contract17tests passed. PWA typecheck and production build passed under22.",
+        "Integrated Node22 run1969tests:1966passed,3concurrent warmup timing failures under repair, not attributed to runtime pin.",
+        "Independent Luna review approved runtime diff; deploy workflow remains literal22, equivalent to .nvmrc."
       ],
       "files": [
         "pwa/package.json",
         "scripts/package.json",
-        ".github/workflows/ci.yml"
+        ".github/workflows/ci.yml",
+        ".nvmrc",
+        "pwa/package-lock.json",
+        "scripts/package-lock.json",
+        "README.md"
       ],
-      "next_action": "Pin supported runtime consistently",
+      "next_action": "Retain Node 22 for subsequent checks; remote CI execution after authorized push remains pending.",
       "acceptance": [
         "Local/CI Node22, no experimentalglobal localStorage drift; required tests pass"
       ],
@@ -1306,8 +1314,8 @@
         ".nvmrc"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 72c26d0, commit subject: Pin Node 22 for local and CI checks",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -1315,6 +1323,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Pinned local and CI runtime with actual Node22 verification, independent review approved. No component config-text test added; see execution ruling."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-node-pin",
@@ -1327,7 +1340,8 @@
           "captured_date": "2026-10-03",
           "title": "Documented Node22 test runtime is not pinned"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Pin Node 22 for local and CI checks"
     },
     {
       "canonical_id": "SS-TERMINAL-LOCK",

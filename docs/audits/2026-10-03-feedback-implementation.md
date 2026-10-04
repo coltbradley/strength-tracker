@@ -1,0 +1,23 @@
+# Feedback remediation execution evidence
+
+Branch: `fix/feedback-remediation`. Planning base: `72c26d0`. No deployment or production writes.
+
+The canonical issue register records completed code separately from installed-phone and service acceptance. Reopen the same canonical ID when current evidence contradicts a delivered fix.
+
+## Baseline
+
+Fresh escalated fetch succeeded. Inventory's internal fetch lacked sandbox network access; its ref data follows the successful fetch. Reviewed existing project-identity work from `origin/cursor/phase-1-audit-assessment-a6ec` for selective reuse.
+
+The PWA baseline passed 138 files and 1,948 tests under the initial Node 26 environment. Expected failure-path console reports were present. Actual Node 22.23.3 was then acquired in the npm tool cache for execution; this added no project dependency.
+
+## SS-NODE-PIN
+
+CI already selected Node 22. Added `.nvmrc`, declared `>=22 <23` in both Node packages and their lock metadata, changed CI to read the same version file, and documented `nvm install` / `nvm use` in README.
+
+Ruling: a component test asserting config text would not exercise this contract. Verification uses an actual Node 22 runtime and the existing PWA test/build commands. No application storage guard is bypassed.
+
+Actual Node22.23.3 verified; 17 config/deploy contract tests passed. PWA typecheck and production build passed under22. Luna independently approved the runtime diff. The first integrated run collected1969tests,1966passed and3warmup timing assertions failed while that task was being implemented. They remain tracked under SS-WARMUP; no global green was claimed. Remote CI remains pending an authorized push.
+
+## Shared validation
+
+Full PGlite replay passed; all568selected columns exist. Deno checks and MCP220, coach47, push14 and endurance9tests passed. Node infra36tests passed in sandbox; the6relay cases initially failed with loopback `listen EPERM`, then all6passed when run with approved loopback access. Release-ledger checker passed.

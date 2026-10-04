@@ -10,7 +10,7 @@
 
 **Spec:** [Issue register](../../roadmaps/issue-register.md), [machine-readable evidence](../../roadmaps/issue-register.json), [browser/production reproduction report](../../audits/2026-10-03-remediation-evidence.md).
 
-Branch: `docs/feedback-remediation`, base `260fc91`. Product inspected at equivalent `c3df56e`. This branch contains documentation only; no errors were fixed in this planning pass.
+Planning commit: `72c26d0` on `docs/feedback-remediation`, base `260fc91`. Execution branch: `fix/feedback-remediation`. Product inspected at equivalent `c3df56e`. Implementation receipts are tracked in the issue register and [execution evidence](../../audits/2026-10-03-feedback-implementation.md).
 
 ## Global constraints
 
@@ -38,8 +38,8 @@ Branch: `docs/feedback-remediation`, base `260fc91`. Product inspected at equiva
 
 | State | Canonical consequences |
 | --- | ---: |
-| Completed in code | 106 |
-| Current open defects | 98 |
+| Completed in code | 107 |
+| Current open defects | 97 |
 | Need reproduction or operating proof | 26 |
 | Need a product/policy decision | 19 |
 | Explicit later activation gate | 19 |

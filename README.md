@@ -71,6 +71,13 @@ npm --prefix scripts install
 node scripts/validate-db.mjs           # runs migrations+seed+fixtures in PGlite
 ```
 
+## Local runtime
+
+Use Node 22, matching CI. With nvm, run `nvm install` and `nvm use`
+from the repository root before installing the PWA or scripts dependencies.
+The `.nvmrc` file selects the major version, and both packages declare the
+same supported range. CI reads that file too.
+
 ## Docs
 
 - [docs/spec.md](docs/spec.md): original technical direction

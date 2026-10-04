@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-106 consequences are completed in code, 98 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+107 consequences are completed in code, 97 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -39,7 +39,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | SS-NOTES-MOUNT | Local note wins forever after edit during same mount | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-notes-mount) |
 | [ ] | SS-SESSION-PAGINATION | Session set read has implicit PostgREST row cap | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-session-pagination) |
 | [ ] | SS-TEST-ISOLATION | End offline-once test fails only in combined run | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-test-isolation) |
-| [ ] | SS-NODE-PIN | Documented Node22 test runtime is not pinned | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-node-pin) |
+| [x] | SS-NODE-PIN | Documented Node22 test runtime is not pinned | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-node-pin) |
 | [x] | SS-TERMINAL-LOCK | End and discard share one synchronous action lock | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-terminal-lock) |
 | [ ] | SS-EXTRA-ADMISSION | Added exercise has no durable save guard | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-extra-admission) |
 | [ ] | SS-PENDING-VOID-RECOVERY | Session recovery ignores durable queued void IDs | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-pending-void-recovery) |

@@ -424,7 +424,7 @@ Investigation boundary: Reproduce test teardown race under pinned runtime before
 
 ### SS-NODE-PIN: Documented Node22 test runtime is not pinned
 
-Status: `open`. Sources: `NEW-SESS-1`.
+Status: `completed_code`. Sources: `NEW-SESS-1`.
 
 Files:
 
@@ -442,12 +442,13 @@ Acceptance assertions:
 
 Implementation boundary: Add .nvmrc22 and engines>=22<23 to appropriate Nodepackagefiles ifCIstill22; document setup. Run under actual22, do not simulate by bypassing appguards.
 
-- [ ] Add regression `SS-NODE-PIN: Documented Node22 test runtime is not pinned` to `pwa/src/screens/Session.focus.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add `.nvmrc` and package/lock engine declarations, and make CI read the version file.
+- [x] Verify actual Node 22.23.3, run 17 config/deploy contract tests, and pass PWA typecheck and build.
+- [x] Complete independent Luna review of the runtime configuration.
+- [x] Record the implementation and validation boundary in the register and execution evidence.
+- [ ] Confirm remote CI after an authorized push. No remote write was made here.
+
+Ruling: config text in a component test would only mirror implementation. The real runtime and existing behavioral suites exercise this contract. The first integrated Node22 run has three warmup-test timing failures being repaired separately.
 
 <a id="ss-extra-admission"></a>
 
