@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 145,
+    "completed_code": 146,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 59,
+    "open": 58,
     "deferred": 19
   },
   "status_contract": {
@@ -2700,7 +2700,7 @@
       "area": "platform",
       "implementation_boundary": "Keep flush():Promise<void>. Replace one-chain-link-per-call with one active walk and a dirty/rerun flag. Awaiters must cover rows durably committed before their flush call; work committed during a walk gets at most one additional walk. Preserve parent-before-child ordering and one refresh per walk. Assert ten concurrent calls after a transient failure do not schedule ten full walks.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 9e1a217, commit subject: Coalesce overlapping queue flush requests",
+      "verified_revision": "67b27d4",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -2727,7 +2727,8 @@
           "title": "flush() re-walks the queue once per enqueue, hammering a failing head while retries inflate"
         }
       ],
-      "implementation_commit_subject": "Coalesce overlapping queue flush requests"
+      "implementation_commit_subject": "Coalesce overlapping queue flush requests",
+      "implementation_commit": "67b27d4"
     },
     {
       "canonical_id": "PLATFORM-MULTI-FLUSH-RESURRECT",
@@ -10951,15 +10952,16 @@
         "A-85",
         "A-172"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/get_volume.ts:113 limit(1000), metadata count has no truncation/page flag."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "RED8passed3failed reproduced1305requestedrows clippedto1000, missing exact-page followup and misleading successful partial on latererror. GREEN11Deno tests passed, including stable equal-week ties, foreign-owner exclusion, exact1000pageemptyfollowup, per-page filters and laterpageerror. Independent review approved and reran11tests."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Page bounded requested window or emit explicit incomplete result with continuation.",
+      "next_action": "Deployed PostgREST/service acceptance remains pending. Offset pagination is not a frozen snapshot during concurrent edits; no derived metrics were calculated in app code and no production volume was queried.",
       "files": [
         "supabase/functions/mcp-server/tools/get_volume.ts"
       ],
@@ -10997,8 +10999,8 @@
       "area": "backend",
       "implementation_boundary": "Page requested bounded volume window deterministically or return explicit incomplete/continuation result. Do not compute derived volume in application code. Test more than 1000 exercise-week rows and equal ordering keys.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 67b27d4, commit subject: Page the requested volume history completely",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11006,9 +11008,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Read every exercise-week in the requested window with deterministic week/exercise ordering instead of silently clipping the first1000rows. Preserve SQL-derived metrics and existing owner/date/exercise filters."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-038"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-038",
+      "implementation_commit_subject": "Page the requested volume history completely"
     },
     {
       "canonical_id": "BE-039",

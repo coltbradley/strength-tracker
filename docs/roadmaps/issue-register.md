@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-145 consequences are completed in code, 59 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+146 consequences are completed in code, 58 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -201,7 +201,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-035 | Similar-day candidates still cap and rank untrained clones first | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-035) |
 | [x] | BE-036 | Ephemeral coach destructive/shared-row guards | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-036) |
 | [ ] | BE-037 | MCP timezone cache lifetime staleness | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-037) |
-| [ ] | BE-038 | Volume history silently caps at 1000 rows | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-038) |
+| [x] | BE-038 | Volume history silently caps at 1000 rows | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-038) |
 | [ ] | BE-039 | Standing-memory growth/read response unbounded | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-039) |
 | [ ] | BE-040 | Feedback text size unbounded | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-040) |
 | [ ] | BE-041 | MCP feedback provenance hardcoded Claude | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-041) |

@@ -339,3 +339,11 @@ Use one active queue walk and coalesced follow-up requests, preserving callers a
 Deferred RED showed21 old retry head attempts versus2coalesced attempts and covered a joined waiter with mid-pass work. Independent initialreview92outboxtests+typepassed. Root identified a finalization gap; deterministic WebLock/microtask RED proved late caller resolved with rowpending. Follow-up fixes ownership release insidecoordinatorfinally;93outboxtests andNode22typepassed. Root reviewed finaldiff/regression, existinglease/CAS/backoff/owner paths unchanged.
 
 Pending: Installed browser/phone multi-context acceptance remains pending. No deployed queue was manipulated; tests use controlled transport and IndexedDB.
+
+## BE-038
+
+Read every exercise-week in the requested window with deterministic week/exercise ordering instead of silently clipping the first1000rows. Preserve SQL-derived metrics and existing owner/date/exercise filters.
+
+RED8passed3failed reproduced1305requestedrows clippedto1000, missing exact-page followup and misleading successful partial on latererror. GREEN11Deno tests passed, including stable equal-week ties, foreign-owner exclusion, exact1000pageemptyfollowup, per-page filters and laterpageerror. Independent review approved and reran11tests.
+
+Pending: Deployed PostgREST/service acceptance remains pending. Offset pagination is not a frozen snapshot during concurrent edits; no derived metrics were calculated in app code and no production volume was queried.
