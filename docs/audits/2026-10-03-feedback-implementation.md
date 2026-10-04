@@ -560,3 +560,11 @@ Authenticated exercise edits now stamp the actual caller, and metadata-only upda
 RED: authenticated metadata-only update forged another actor and timestamp. GREEN: exact Node 22 scripts/validate-db.mjs passed full replay with metadata-only, authenticated content edit, service explicit/repeated/omitted actor, and authenticated service cases; scripts/check-selects.mjs passed 569 checks. Read-only live preflight found zero stamped exercise rows.
 
 Pending: Deploy the additive migration and verify direct authenticated and MCP exercise edits in an authorized disposable account. No hosted DDL or exercise write was performed.
+
+## PL-CHECKIN-CLOSED
+
+Closing an injury updates the sheet only after durable enqueue, and a subsequent same-side Pain report opens a new episode. Synchronous admission guards serialize close/submission and failures keep the question retryable. Independent review caught retained state across account changes; a keyed owner instance now resets drafts and injury refs, gates Pain on the current history read, and fences late callbacks. Root reviewed the follow-up and reran the regressions.
+
+RED: same-sheet Pain reused the cleared episode; failed close hid the question; rapid close admitted twice. Follow-up RED: account switch retained the private draft and blocked the new owner behind the old action. GREEN: exact Node22 CheckInSheet.render.test.tsx + checkins.test.ts 39/39, full PWA tsc -b --force passed.
+
+Pending: Installed phone check-in, forced storage failure/retry, account switch and clinical wording acceptance remain pending. No live check-in or injury was written.

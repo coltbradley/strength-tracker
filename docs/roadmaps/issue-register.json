@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 171,
+    "completed_code": 172,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 33,
+    "open": 32,
     "deferred": 19
   },
   "status_contract": {
@@ -6989,16 +6989,17 @@
       "source_ids": [
         "PLAN-15"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/CheckInSheet.tsx:137-146 queues close but leaves injuries unchanged; buildCheckinOps at149-159 still receives original injuries",
         "pwa/src/lib/checkins.ts:131-143 matches by local closed_on=null;182-184 reuses that ID"
       ],
       "test_evidence": [
-        "Isolated CheckInSheet component probe: Cleared up, Pain/Knee/Left, Check in queued no new episode and reused ep-knee. /private/tmp/strength-planning-probes/checkin-probe.test.tsx passed as defect witness."
+        "Isolated CheckInSheet component probe: Cleared up, Pain/Knee/Left, Check in queued no new episode and reused ep-knee. /private/tmp/strength-planning-probes/checkin-probe.test.tsx passed as defect witness.",
+        "RED: same-sheet Pain reused the cleared episode; failed close hid the question; rapid close admitted twice. Follow-up RED: account switch retained the private draft and blocked the new owner behind the old action. GREEN: exact Node22 CheckInSheet.render.test.tsx + checkins.test.ts 39/39, full PWA tsc -b --force passed."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
-      "next_action": "Update local matching state only after durable close enqueue; preserve failure affordance.",
+      "next_action": "Installed phone check-in, forced storage failure/retry, account switch and clinical wording acceptance remain pending. No live check-in or injury was written.",
       "files": [
         "pwa/src/components/CheckInSheet.tsx",
         "pwa/src/components/CheckInSheet.render.test.tsx"
@@ -7011,9 +7012,9 @@
       "ready_spec": "After outbox.enqueue(closeEpisodeOp) succeeds, mark the matched local injuries entry closed_on=localDate before subsequent match/build operations. Move or roll back answered-state suppression so a failed enqueue keeps the close question actionable. Disable or serialize dependent submission while a close enqueue is in flight so a same-sheet report cannot race the local closure. Add component tests for success, failure and in-flight close followed by same-side pain.",
       "area": "planning",
       "implementation_boundary": "After outbox.enqueue(closeEpisodeOp) succeeds, mark the matched local injuries entry closed_on=localDate before subsequent match/build operations. Move or roll back answered-state suppression so a failed enqueue keeps the close question actionable. Disable or serialize dependent submission while a close enqueue is in flight so a same-sheet report cannot race the local closure. Add component tests for success, failure and in-flight close followed by same-side pain.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 77e9718, commit subject: Keep injury check-in changes durable and owner scoped",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -7021,6 +7022,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Closing an injury updates the sheet only after durable enqueue, and a subsequent same-side Pain report opens a new episode. Synchronous admission guards serialize close/submission and failures keep the question retryable. Independent review caught retained state across account changes; a keyed owner instance now resets drafts and injury refs, gates Pain on the current history read, and fences late callbacks. Root reviewed the follow-up and reran the regressions."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-checkin-closed",
@@ -7033,7 +7039,8 @@
           "captured_date": "2026-10-01",
           "title": "Check-in sheet keeps a just-cleared episode matchable"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Keep injury check-in changes durable and owner scoped"
     },
     {
       "canonical_id": "PL-ROUTE-RACE",
@@ -15640,7 +15647,7 @@
       "area": "backend",
       "implementation_boundary": "Force caller identity for authenticated direct writes, permit explicit service-role actor stamping only through trusted path.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 222a44c, commit subject: Prevent forged exercise editor attribution",
+      "verified_revision": "9c0bae0",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -15657,7 +15664,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-108",
-      "implementation_commit_subject": "Prevent forged exercise editor attribution"
+      "implementation_commit_subject": "Prevent forged exercise editor attribution",
+      "implementation_commit": "9c0bae0"
     },
     {
       "canonical_id": "BE-109",

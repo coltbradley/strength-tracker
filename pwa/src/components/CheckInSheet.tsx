@@ -4,7 +4,7 @@
 // Every check-in is its own timestamped row, as often as someone wants.
 // Pain opens three quick questions and files the check-in against an injury,
 // and an injury last reported on an earlier day is asked about at the top.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "./Sheet";
 import {
   BODY_REGIONS,
@@ -63,21 +63,47 @@ export function CheckInSheet({
   localDate,
   onClose,
 }: CheckInSheetProps) {
+  // A user switch gets a fresh in-memory draft and injury mirror immediately,
+  // before effects for the new owner's reads have a chance to resolve.
+  return (
+    <CheckInSheetForOwner
+      key={userId}
+      userId={userId}
+      localDate={localDate}
+      onClose={onClose}
+    />
+  );
+}
+
+function CheckInSheetForOwner({ userId, localDate, onClose }: CheckInSheetProps) {
   const [draft, setDraft] = useState<CheckinDraft>(EMPTY_DRAFT);
   const [injuries, setInjuries] = useState<InjuryState[]>([]);
   const [earlier, setEarlier] = useState<CheckinRow[]>([]);
   const [answered, setAnswered] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const [injuryReadState, setInjuryReadState] = useState<"loading" | "ready" | "failed">("loading");
+  const [injuryRetry, setInjuryRetry] = useState(0);
+  const injuriesRef = useRef(injuries);
+  const actionRef = useRef<object | null>(null);
+  const generationRef = useRef(0);
 
   useEffect(() => {
     let live = true;
+    const generation = ++generationRef.current;
+    actionRef.current = null;
+    setClosing(false);
+    setSaving(false);
+    setCloseError(null);
+    setInjuryReadState("loading");
     void (async () => {
-      const [inj, week, queue] = await Promise.all([
+      const [injuryResult, week, queue] = await Promise.all([
         getInjuries()
-          .then((r) => r.data)
+          .then((r) => ({ data: r.data, known: true as const }))
           .catch((e: unknown) => {
             reportError(e, "load injuries");
-            return [] as InjuryState[];
+            return { data: [] as InjuryState[], known: false as const };
           }),
         getWeekCheckins(weekStartIso(localDate))
           .then((r) => r.data)
@@ -85,7 +111,10 @@ export function CheckInSheet({
         outbox.inspect().catch(() => []),
       ]);
       if (!live) return;
-      setInjuries(withPending(inj, queue, userId, localDateOf));
+      const next = withPending(injuryResult.data, queue, userId, localDateOf);
+      injuriesRef.current = next;
+      setInjuries(next);
+      setInjuryReadState(injuryResult.known ? "ready" : "failed");
       setEarlier(
         mergeCheckins(week, pendingCheckins(queue, userId)).filter(
           (r) => localDateOf(r.recorded_at) === localDate,
@@ -94,8 +123,9 @@ export function CheckInSheet({
     })();
     return () => {
       live = false;
+      if (generationRef.current === generation) generationRef.current++;
     };
-  }, [userId, localDate]);
+  }, [userId, localDate, injuryRetry]);
 
   const asks = useMemo(
     () =>
@@ -122,6 +152,7 @@ export function CheckInSheet({
     setDraft((d) => ({ ...d, pain: { ...d.pain, ...patch } }));
 
   const stillThereYes = (e: InjuryState) => {
+    if (actionRef.current !== null) return;
     setAnswered((s) => new Set(s).add(e.episode_id));
     setDraft((d) => ({
       ...d,
@@ -135,33 +166,56 @@ export function CheckInSheet({
   };
 
   const clearedUp = async (e: InjuryState) => {
-    setAnswered((s) => new Set(s).add(e.episode_id));
+    if (actionRef.current !== null) return;
+    const action = {};
+    actionRef.current = action;
+    const generation = generationRef.current;
+    setClosing(true);
+    setCloseError(null);
     try {
       await outbox.enqueue(closeEpisodeOp(e.episode_id, localDate));
+      if (generationRef.current !== generation) return;
+      const next = injuriesRef.current.map((injury) => injury.episode_id === e.episode_id
+        ? { ...injury, closed_on: localDate }
+        : injury);
+      injuriesRef.current = next;
+      setInjuries(next);
+      setAnswered((s) => new Set(s).add(e.episode_id));
       toast(`Marked your ${injuryLabel(e)} as cleared up`);
     } catch (err) {
       reportError(err, "close injury");
+      if (generationRef.current === generation) setCloseError("Couldn't save that change. Please try again.");
+    } finally {
+      if (actionRef.current === action) actionRef.current = null;
+      if (generationRef.current === generation) setClosing(false);
     }
   };
 
   const checkIn = async () => {
+    if (actionRef.current !== null) return;
+    if (draft.tags.includes("pain") && injuryReadState !== "ready") return;
+    const action = {};
+    actionRef.current = action;
+    const generation = generationRef.current;
     setSaving(true);
     const ops = buildCheckinOps(draft, {
       userId,
       now: new Date().toISOString(),
       today: localDate,
-      injuries,
+      injuries: injuriesRef.current,
       newId: uuid,
     });
     try {
       await outbox.enqueueBatch(ops);
+      if (generationRef.current !== generation) return;
       toast("Checked in");
+      onClose();
     } catch (e) {
       reportError(e, "save check-in");
-      setSaving(false);
-      return;
+    } finally {
+      if (actionRef.current === action) actionRef.current = null;
+      if (generationRef.current === generation) setSaving(false);
     }
-    onClose();
   };
 
   return (
@@ -174,6 +228,7 @@ export function CheckInSheet({
               <button
                 type="button"
                 className="chip"
+                disabled={closing || saving}
                 onClick={() => stillThereYes(e)}
               >
                 Still there
@@ -181,6 +236,7 @@ export function CheckInSheet({
               <button
                 type="button"
                 className="chip"
+                disabled={closing || saving}
                 onClick={() => void clearedUp(e)}
               >
                 Cleared up
@@ -188,6 +244,26 @@ export function CheckInSheet({
             </div>
           ))}
         </div>
+      )}
+      {closing && <p role="status" className="microcopy">Saving injury change...</p>}
+      {closeError && <p role="alert" className="microcopy microcopy-warn">{closeError}</p>}
+      {painOn && injuryReadState === "loading" && (
+        <p role="status" className="microcopy">Checking injury history before saving Pain…</p>
+      )}
+      {painOn && injuryReadState === "failed" && (
+        <p role="alert" className="microcopy microcopy-warn">
+          Injury history couldn&apos;t be loaded, so this Pain check-in can&apos;t be saved safely.{" "}
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => {
+              setInjuryReadState("loading");
+              setInjuryRetry((n) => n + 1);
+            }}
+          >
+            Retry
+          </button>
+        </p>
       )}
 
       {earlier.length > 0 && (
@@ -340,7 +416,7 @@ export function CheckInSheet({
       <button
         type="button"
         className="btn btn-primary btn-block"
-        disabled={!canSubmit(draft) || saving}
+        disabled={!canSubmit(draft) || saving || closing || (painOn && injuryReadState !== "ready")}
         onClick={() => void checkIn()}
       >
         Check in

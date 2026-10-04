@@ -249,7 +249,7 @@ Implementation receipt: Actual Node22 RED3 regressions failed for underscored na
 
 ### PL-CHECKIN-CLOSED: Same-sheet pain can attach to an episode just cleared
 
-Status: `open`. Sources: `PLAN-15`.
+Status: `completed_code`. Sources: `PLAN-15`.
 
 Files:
 
@@ -266,12 +266,14 @@ Acceptance assertions:
 
 Implementation boundary: After outbox.enqueue(closeEpisodeOp) succeeds, mark the matched local injuries entry closed_on=localDate before subsequent match/build operations. Move or roll back answered-state suppression so a failed enqueue keeps the close question actionable. Disable or serialize dependent submission while a close enqueue is in flight so a same-sheet report cannot race the local closure. Add component tests for success, failure and in-flight close followed by same-side pain.
 
-- [ ] Add regression `PL-CHECKIN-CLOSED: Same-sheet pain can attach to an episode just cleared` to `pwa/src/components/CheckInSheet.render.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/components/CheckInSheet.render.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/components/CheckInSheet.render.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PL-CHECKIN-CLOSED: Same-sheet pain can attach to an episode just cleared` to `pwa/src/components/CheckInSheet.render.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/components/CheckInSheet.render.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/components/CheckInSheet.render.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED: same-sheet Pain reused the cleared episode; failed close hid the question; rapid close admitted twice. Follow-up RED: account switch retained the private draft and blocked the new owner behind the old action. GREEN: exact Node22 CheckInSheet.render.test.tsx + checkins.test.ts 39/39, full PWA tsc -b --force passed. Pending: Installed phone check-in, forced storage failure/retry, account switch and clinical wording acceptance remain pending. No live check-in or injury was written.
 
 <a id="pl-coach-invalidation"></a>
 
