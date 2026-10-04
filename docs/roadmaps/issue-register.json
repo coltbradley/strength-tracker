@@ -6685,7 +6685,8 @@
       "files": [
         "pwa/src/lib/coach.ts",
         "pwa/src/lib/coach.test.ts",
-        "supabase/migrations"
+        "supabase/migrations",
+        "supabase/migrations/20261004030000_owner_local_coach_spend_day.sql"
       ],
       "acceptance": [
         "Pacific evening and timezone-crossing cases select the row for the same app_tz day as SQL.",
@@ -6695,7 +6696,7 @@
       "area": "planning",
       "implementation_boundary": "Replace the UTC lookup with a date derived from the same account timezone as v_coach_spend_daily. If the client has no authoritative app_tz, expose the current account-local date from an owner-readable backend read in a new additive migration. Device-local date alone is insufficient when device and account timezone differ. Add fake-clock tests around UTC midnight and differing account/device zones. Keep since-window and token caps separate.",
       "new_files": [
-        "supabase/migrations/20261003060000_owner_local_coach_spend_day.sql"
+        "supabase/migrations/20261004030000_owner_local_coach_spend_day.sql"
       ],
       "verified_at": "2026-10-04",
       "verified_revision": "a53946b",
@@ -9595,7 +9596,9 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.",
       "files": [
-        "supabase/functions/mcp-server/lib/handler.ts"
+        "supabase/functions/mcp-server/lib/handler.ts",
+        "supabase/functions/mcp-server/lib/requestBody.ts",
+        "supabase/functions/mcp-server/lib/requestBody.test.ts"
       ],
       "acceptance": [
         "Oversized declared/chunked requests return bounded 413 before transport/tool execution; normal JSON-RPC remains supported."
@@ -10126,7 +10129,7 @@
           "title": "Race and consistency edges in plan writers (no lock around read-then-insert)"
         }
       ],
-      "notes": "Plan-day atomic replacement and training-plan transaction do not serialize program creation.",
+      "notes": "Atomic program/phase selection and parent-before-index locks are implemented and exercised sequentially. Real overlapping Postgres callers remain an acceptance gate.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Coordinate with PL-CREATE-ATOMIC. Under one program/phase lock, find/create/supersede the intended live program and allocate day_index. Repeated operation UUID/date returns the same accepted target. Test synchronized MCP and PWA callers rather than relying on max+1 retries alone.",
@@ -12080,7 +12083,8 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.",
       "files": [
-        "supabase/functions/coach/index.ts"
+        "supabase/functions/coach/index.ts",
+        "supabase/migrations/20261004090000_atomic_extraction_budget.sql"
       ],
       "acceptance": [
         ">1000 usage rows counted fully; concurrent batches cannot collectively exceed allowed reserve; failed reservations never spend."
@@ -12127,12 +12131,12 @@
           "title": "Coach quota reservation"
         }
       ],
-      "notes": "A-07 chat turn reservation is fixed, extraction concurrency/row-cap sub-boundaries remain.",
+      "notes": "Extraction now admits against full owner SQL aggregate plus pending reservations. A single hard cap spanning normal chat and extraction is still an explicitly limited contract, with real concurrent service acceptance pending.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Move extraction quota sum/reservation to owner-scoped SQL aggregate plus per-user row lock. Count beyond response cap. Reserve before batch, finalize/refund using exact operation identity; test synchronized workers and failure before provider request.",
       "new_files": [
-        "supabase/migrations/20261003070000_extraction_reservations.sql"
+        "supabase/migrations/20261004090000_atomic_extraction_budget.sql"
       ],
       "verified_at": "2026-10-04",
       "verified_revision": "999ae80",
@@ -12174,7 +12178,8 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.",
       "files": [
-        "supabase/functions/coach/index.ts"
+        "supabase/functions/coach/index.ts",
+        "supabase/migrations/20261004091000_extraction_source_leases.sql"
       ],
       "acceptance": [
         "Killed worker's unprocessed source becomes eligible again after lease; successful extracted source not repeatedly inserted."
@@ -12202,7 +12207,7 @@
       "area": "backend",
       "implementation_boundary": "Separate claimed_until/claim owner from processed timestamp. Recover expired leases; mark processed only after complete durable extraction. Persist fact idempotency per source/operation. Crash probe before and after fact insert must retry without duplicate standing fact.",
       "new_files": [
-        "supabase/migrations/20261003080000_extraction_claim_leases.sql"
+        "supabase/migrations/20261004091000_extraction_source_leases.sql"
       ],
       "verified_at": "2026-10-04",
       "verified_revision": "999ae80",
@@ -13191,7 +13196,8 @@
       "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/index.ts",
-        "supabase/functions/push-alerts/lib/sweep.ts"
+        "supabase/functions/push-alerts/lib/sweep.ts",
+        "supabase/migrations/20261004110000_push_alert_delivery_claims.sql"
       ],
       "acceptance": [
         "One throwing row does not block later rows; synchronized sweeps cannot send same accepted alert twice; crash claim recovery specified."
@@ -13227,7 +13233,7 @@
       "area": "backend",
       "implementation_boundary": "Use atomic alert claim/lease before sending and conditional receipt finalize. Define crash-before-send and crash-after-send tradeoff explicitly; external delivery cannot be assumed exactly-once. Preserve per-row exception isolation. Synchronize two sweeps and kill claim holder.",
       "new_files": [
-        "supabase/migrations/20261003090000_alert_claim_leases.sql"
+        "supabase/migrations/20261004110000_push_alert_delivery_claims.sql"
       ],
       "verified_at": "2026-10-04",
       "verified_revision": "5ee1149",
@@ -13271,7 +13277,8 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Apply additive migration and paired edge release in an authorized environment; validate concurrent arm/schedule and real 404/410 recovery. Existing PWA calls omit stable request_id, so HTTP replay identity is not claimed. Total database outage cannot guarantee durable revoke admission.",
       "files": [
-        "supabase/functions/push-alerts/index.ts"
+        "supabase/functions/push-alerts/index.ts",
+        "supabase/migrations/20261004084500_atomic_push_alert_replacement_and_revocation_repair.sql"
       ],
       "acceptance": [
         "Two synchronized replacements leave one selected live alert, never zero or duplicates; replacement policy deterministic.",
@@ -13316,7 +13323,7 @@
       "area": "backend",
       "implementation_boundary": "Replace open per-user/kind alert atomically under lock, chosen policy latest accepted request wins. Share implementation with BE-067, one transaction either cancels old and inserts new or preserves old on failure. Rest/prompt kinds remain separate.",
       "new_files": [
-        "supabase/migrations/20261003100000_atomic_alert_replacement.sql"
+        "supabase/migrations/20261004084500_atomic_push_alert_replacement_and_revocation_repair.sql"
       ],
       "verified_at": "2026-10-04",
       "verified_revision": "4365cf1",
@@ -14514,7 +14521,9 @@
         "README.md:12 diagram includes claude.ai/ChatGPT OAuth; at 42 token identity section explains client_id and static bearer distinction.",
         "supabase/config.toml:19 OAuth server/DCR config."
       ],
-      "test_evidence": [],
+      "test_evidence": [
+        "Docs-only tool-surface reconciliation: exact visible tool names and current register/source readback inspected. No live connector sign-in flow was tested; linked plan retains that acceptance gate."
+      ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Mark stale README/setup claim completed.",
       "files": [
@@ -15377,7 +15386,8 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Migration deployment, hosted owner-local date readback, and any explicitly reviewed legacy repair remain pending. No live DDL or row repair was performed.",
       "files": [
-        "supabase/migrations/20260827180000_multi_user.sql"
+        "supabase/migrations/20260827180000_multi_user.sql",
+        "supabase/migrations/20261004010000_validate_user_timezones.sql"
       ],
       "acceptance": [
         "Invalid timezone rejected before persist; valid IANA zone still buckets owner consistently."
@@ -15392,12 +15402,12 @@
           "title": "An invalid user timezone can break timezone-dependent views"
         }
       ],
-      "notes": "No new live incident observed; underlying declared-column invariant still lacks constraint.",
+      "notes": "User timezone writes now validate pg_timezone_names through the additive migration; invalid zones are rejected locally. Existing hosted data preflight and deployed readback remain separate.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Validate timezone against supported IANA zones at owner write boundary, additive DB protection where feasible. Query existing bad values read-only; repair only a reviewed explicit list. Views continue bucketing by row owner.",
       "new_files": [
-        "supabase/migrations/20261003040000_valid_user_timezones.sql"
+        "supabase/migrations/20261004010000_validate_user_timezones.sql"
       ],
       "verified_at": "2026-10-04",
       "verified_revision": "222a44c",

@@ -986,7 +986,7 @@ Status: `completed_code`. Sources: `G10-F06, A-07, EDGE-9, A-18`.
 
 Files:
 
-- Create: `supabase/migrations/20261003070000_extraction_reservations.sql`.
+- Create: `supabase/migrations/20261004090000_atomic_extraction_budget.sql`.
 - Modify: `supabase/functions/coach/index.ts`.
 - Create test: `supabase/functions/coach/index.test.ts`.
 
@@ -1015,7 +1015,7 @@ Status: `completed_code`. Sources: `G10-F07, A-17`.
 
 Files:
 
-- Create: `supabase/migrations/20261003080000_extraction_claim_leases.sql`.
+- Create: `supabase/migrations/20261004091000_extraction_source_leases.sql`.
 - Modify: `supabase/functions/coach/index.ts`.
 - Create test: `supabase/functions/coach/index.test.ts`.
 
@@ -1318,7 +1318,7 @@ Status: `completed_code`. Sources: `EDGE-12, G11-F03, A-20`.
 
 Files:
 
-- Create: `supabase/migrations/20261003090000_alert_claim_leases.sql`.
+- Create: `supabase/migrations/20261004110000_push_alert_delivery_claims.sql`.
 - Modify: `supabase/functions/push-alerts/index.ts`.
 - Modify: `supabase/functions/push-alerts/lib/sweep.ts`.
 - Create test: `supabase/functions/push-alerts/index.test.ts`.
@@ -1348,7 +1348,7 @@ Status: `completed_code`. Sources: `EDGE-6, A-20, G11-F04, A-71`.
 
 Files:
 
-- Create: `supabase/migrations/20261003100000_atomic_alert_replacement.sql`.
+- Create: `supabase/migrations/20261004084500_atomic_push_alert_replacement_and_revocation_repair.sql`.
 - Modify: `supabase/functions/push-alerts/index.ts`.
 - Create test: `supabase/functions/push-alerts/index.test.ts`.
 
