@@ -294,18 +294,21 @@ async function finishedWorkoutIds(
 }
 
 /**
- * Standing facts about this lifter. Empty rather than throwing: answering with
- * less beats not answering.
+ * Standing facts about this lifter. An unavailable read is unknown, never proof
+ * that no constraints exist. No cached facts are substituted for a current read.
  */
-async function standingFacts(): Promise<{ kind: string; fact: string }[]> {
+async function standingFacts(): Promise<
+  { known: true; facts: { kind: string; fact: string }[] } | { known: false }
+> {
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("coach_memory")
       .select("kind, fact")
       .order("kind");
-    return (data ?? []) as { kind: string; fact: string }[];
+    if (error || data === null) return { known: false };
+    return { known: true, facts: data as { kind: string; fact: string }[] };
   } catch {
-    return [];
+    return { known: false };
   }
 }
 
@@ -541,10 +544,16 @@ export async function buildCoachContext(): Promise<string> {
     ),
   ]);
 
-  const facts = await memory;
-  if (facts.length > 0) {
+  const standing = await memory;
+  if (!standing.known) {
+    lines.push(
+      "\nSTANDING FACTS UNAVAILABLE: the current read failed; no cached facts were used. " +
+      "Do not assume there are no constraints. Retry `get_memory` once, then ask the lifter " +
+      "about relevant constraints before giving constraint-sensitive training advice if the read still fails.",
+    );
+  } else if (standing.facts.length > 0) {
     lines.push("\nWHAT YOU ALREADY KNOW ABOUT THEM:");
-    for (const m of facts) lines.push(`  - [${m.kind}] ${m.fact}`);
+    for (const m of standing.facts) lines.push(`  - [${m.kind}] ${m.fact}`);
     lines.push(
       "  (Use `remember` when they tell you something standing and new, " +
         "and `forget` when one of these stops being true.)",

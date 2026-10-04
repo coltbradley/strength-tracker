@@ -16,6 +16,7 @@ vi.mock("./settings", () => ({
 
 /** Rows the fake Supabase hands back, keyed by table. */
 const rows: Record<string, unknown[]> = {};
+const readFailures: Record<string, "returned" | "thrown"> = {};
 vi.mock("./supabase", () => {
   // Every builder method returns the builder; awaiting it resolves the table's
   // fixture. Enough for reads with .select/.in/.is/.not/.order, which is all
@@ -26,8 +27,11 @@ vi.mock("./supabase", () => {
       b[m] = () => b;
     }
     b.then = (
-      resolve: (v: { data: unknown[]; error: null }) => unknown,
-    ): unknown => resolve({ data: rows[table] ?? [], error: null });
+      resolve: (v: { data: unknown[]; error: unknown }) => unknown,
+    ): unknown => {
+      if (readFailures[table] === "thrown") throw new Error("unreachable");
+      return resolve({ data: rows[table] ?? [], error: readFailures[table] === "returned" ? { message: "unavailable" } : null });
+    };
     return b;
   };
   // The module reaches `./data` for the plan line now, and that pulls in
@@ -199,10 +203,28 @@ describe("buildCoachContext", () => {
     globalThis.indexedDB = new IDBFactory();
     resetDbForTests();
     for (const k of Object.keys(rows)) delete rows[k];
+    for (const k of Object.keys(readFailures)) delete readFailures[k];
     // Date only. Faking the timer queue as well stalls fake-indexeddb, which
     // every cache read below goes through.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 8, 9, 10, 0, 0)); // local Wed 2026-09-09
+  });
+
+  it.each(["returned", "thrown"] as const)("discloses %s standing-memory failure before constraint-sensitive advice", async (failure) => {
+    readFailures.coach_memory = failure;
+    const context = await buildCoachContext();
+    expect(context).toContain("STANDING FACTS UNAVAILABLE");
+    expect(context).toContain("Do not assume there are no constraints");
+    expect(context).toContain("get_memory");
+    expect(context).toContain("before giving constraint-sensitive training advice");
+    expect(context).not.toContain("WHAT YOU ALREADY KNOW ABOUT THEM");
+  });
+
+  it("distinguishes a successful empty memory read from an unavailable read", async () => {
+    const context = await buildCoachContext();
+    expect(context).not.toContain("STANDING FACTS UNAVAILABLE");
+    rows.coach_memory = [{ kind: "constraint", fact: "Use neutral grip" }];
+    expect(await buildCoachContext()).toContain("[constraint] Use neutral grip");
   });
 
   it("carries the week when no session is running", async () => {
