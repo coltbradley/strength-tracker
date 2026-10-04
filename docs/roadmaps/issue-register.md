@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-211 consequences are completed in code, 0 are current open defects, 19 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+212 consequences are completed in code, 0 are current open defects, 18 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -276,7 +276,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-112 | Set ordinal uniqueness conflicts with append-only corrections | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-112) |
 | [ ] | BE-113 | Activity measurement cross-field consistency | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-113) |
 | [ ] | BE-114 | Referral timestamp chronology | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-114) |
-| [ ] | BE-115 | Unused dated day conversion into a template | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-115) |
+| [x] | BE-115 | Unused dated day conversion into a template | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-115) |
 | [x] | BE-116 | PWA last-actual scan caps and timestamp boundary | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-116) |
 | [x] | BE-117 | Coach JSON size guard trusts declared Content-Length | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-117) |
 | [ ] | BE-118 | Set-note recency and input bounds need current path check | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |

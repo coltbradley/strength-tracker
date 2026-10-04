@@ -2200,7 +2200,7 @@ Investigation boundary: Probe ack-before-referral and referral-before-report und
 
 ### BE-115: Unused dated day conversion into a template
 
-Status: `needs_reproduction`. Sources: `A-103`.
+Status: `completed_code`. Sources: `A-103`.
 
 Files:
 
@@ -2216,10 +2216,12 @@ Acceptance assertions:
 
 Investigation boundary: Probe direct is_template/date conversion on unused and historically referenced day; include omitted trigger-column check.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: Full-chain owner-authenticated PGlite reproductions and permanent validate-db cases: flag-only dated conversion fails23514, unused flag+date-clear succeeds, open/ended referenced conversion fails55000. Full validate-db passes on the integrated source. Pending: Reopen the same canonical ID if a hosted referenced day converts despite these guards; local proof does not establish real-service acceptance.
 
 <a id="be-116"></a>
 

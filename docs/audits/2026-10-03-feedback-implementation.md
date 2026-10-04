@@ -897,3 +897,11 @@ Creation now commits parent, days and prescriptions together, with parent locks 
 Focused Node22 plan/recovery tests 17/17 and forced PWA typecheck pass; MCP upsert/repeat 10/10 pass. Permanent full-chain PGlite tests prove default-parent/day/prescription rollback, whole multi-day rollback retaining prior draft, exact replay after template deletion without resurrection, changed UUID requests refused, service-only MCP and receipt ACLs, owner scope, stable parent allocation and repeat lookup before source preflight. Full validate-db passes. SQL execution is sequential PGlite; overlapping real Postgres transactions remain a separate service gate.
 
 Pending: Hosted migrations, real concurrent Postgres callers and installed-phone recovery remain pending. MCP ambiguous retries require the caller-supplied stable operation_id; omission creates a fresh operation and cannot promise replay.
+
+## BE-115
+
+Current SQL already enforces the historical consequence. An unused dated day may become a dateless template; a day referenced by an open or ended session cannot leave the calendar. Reconciled as superseded, with no speculative product patch.
+
+Full-chain owner-authenticated PGlite reproductions and permanent validate-db cases: flag-only dated conversion fails23514, unused flag+date-clear succeeds, open/ended referenced conversion fails55000. Full validate-db passes on the integrated source.
+
+Pending: Reopen the same canonical ID if a hosted referenced day converts despite these guards; local proof does not establish real-service acceptance.

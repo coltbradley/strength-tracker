@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 211,
+    "completed_code": 212,
     "decision": 19,
-    "needs_reproduction": 19,
+    "needs_reproduction": 18,
     "deferred": 19
   },
   "status_contract": {
@@ -6966,7 +6966,7 @@
         "supabase/migrations/20261003050000_atomic_workout_creation.sql"
       ],
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on c79411f, commit subject: Create and recover complete plans atomically",
+      "verified_revision": "ce64d85",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -7001,7 +7001,8 @@
           "title": "Plan-row creators race on day_index and are non-atomic"
         }
       ],
-      "implementation_commit_subject": "Create and recover complete plans atomically"
+      "implementation_commit_subject": "Create and recover complete plans atomically",
+      "implementation_commit": "ce64d85"
     },
     {
       "canonical_id": "PL-MARKDOWN-DELIMITERS",
@@ -10119,7 +10120,7 @@
       "area": "backend",
       "implementation_boundary": "Coordinate with PL-CREATE-ATOMIC. Under one program/phase lock, find/create/supersede the intended live program and allocate day_index. Repeated operation UUID/date returns the same accepted target. Test synchronized MCP and PWA callers rather than relying on max+1 retries alone.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on c79411f, commit subject: Create and recover complete plans atomically",
+      "verified_revision": "ce64d85",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -10136,7 +10137,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-018",
-      "implementation_commit_subject": "Create and recover complete plans atomically"
+      "implementation_commit_subject": "Create and recover complete plans atomically",
+      "implementation_commit": "ce64d85"
     },
     {
       "canonical_id": "BE-019",
@@ -16300,16 +16302,17 @@
       "source_ids": [
         "A-103"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/migrations/20260924045823_session_reference_integrity.sql:59 guards historical day structural columns.",
         "docs/audits/2026-09-19-system-audit.md:805 original is_template semantic claim."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "Full-chain owner-authenticated PGlite reproductions and permanent validate-db cases: flag-only dated conversion fails23514, unused flag+date-clear succeeds, open/ended referenced conversion fails55000. Full validate-db passes on the integrated source."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Probe direct is_template/date conversion on unused and historically referenced day; include omitted trigger-column check.",
+      "next_action": "Reopen the same canonical ID if a hosted referenced day converts despite these guards; local proof does not establish real-service acceptance.",
       "files": [
         "docs/audits/2026-09-19-system-audit.md",
         "supabase/migrations/20260924045823_session_reference_integrity.sql"
@@ -16331,9 +16334,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Probe direct is_template/date conversion on unused and historically referenced day; include omitted trigger-column check.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on ce64d85, commit subject: Verify historical template conversion boundaries",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16341,9 +16344,15 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Current SQL already enforces the historical consequence. An unused dated day may become a dateless template; a day referenced by an open or ended session cannot leave the calendar. Reconciled as superseded, with no speculative product patch."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-115"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-115",
+      "implementation_commit_subject": "Verify historical template conversion boundaries"
     },
     {
       "canonical_id": "BE-116",

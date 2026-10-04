@@ -5509,7 +5509,20 @@ await check("BE-018: whole-program rollback preserves old draft and repeat alloc
   } finally { await db.exec("reset role"); }
 });
 
-
+await check("BE-115: template conversion obeys dateless and historical-reference boundaries", async () => {
+  const p=await freshId(),unused=await freshId(),used=await freshId();
+  await db.query(`insert into programs(id,user_id,name) values ($1,$2,'Template boundaries')`,[p,FB_A]);
+  for(const [id,index] of [[unused,0],[used,1]]) await db.query(`insert into planned_workouts(id,user_id,program_id,day_index,scheduled_date) values ($1,$2,$3,$4,'2026-10-04')`,[id,FB_A,p,index]);
+  assertEq(await attemptCode(()=>asUser(FB_A,`update planned_workouts set is_template=true where id=$1`,[unused])),'23514',"dated template refused");
+  await asUser(FB_A,`update planned_workouts set is_template=true,scheduled_date=null where id=$1`,[unused]);
+  assertEq((await db.query(`select is_template,scheduled_date from planned_workouts where id=$1`,[unused])).rows[0],{is_template:true,scheduled_date:null},"unused day may become dateless template");
+  const session=await freshId();
+  await db.query(`insert into sessions(id,user_id,planned_workout_id,started_at) values ($1,$2,$3,now())`,[session,FB_A,used]);
+  for(const ended of [false,true]) {
+    if(ended) await db.query(`update sessions set ended_at=started_at+interval '1 minute' where id=$1`,[session]);
+    assertEq(await attemptCode(()=>asUser(FB_A,`update planned_workouts set is_template=true,scheduled_date=null where id=$1`,[used])),'55000',`${ended?'ended':'open'} session keeps historical day on calendar`);
+  }
+});
 
 
 
