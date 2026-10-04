@@ -4529,5 +4529,89 @@ await check("DB-13: no SECURITY DEFINER function in public is executable by anon
   }
 }
 
+// --- feedback backend: owner-scoped references and finite measures --------
+console.log("\nfeedback backend owner/reference and finite-value regressions:");
+const FB_A = "00000000-0000-4000-8000-00000000fb01";
+const FB_B = "00000000-0000-4000-8000-00000000fb02";
+await db.exec(`insert into auth.users (id, email) values ('${FB_A}', 'fb-a@example.test'), ('${FB_B}', 'fb-b@example.test') on conflict do nothing`);
+const freshId = async () => (await db.query("select gen_random_uuid() as id")).rows[0].id;
+const attemptCode = async (run) => {
+  try { await run(); return "accepted"; } catch (e) { return e.code ?? "error"; }
+};
+
+await check("BE-005: all six composite SET NULL references preserve the required owner", async () => {
+  const expected = [
+    ["sessions", "sessions_planned_workout_user_fkey", "planned_workout_id"],
+    ["sets", "sets_prescription_user_fkey", "prescription_id"],
+    ["session_skips", "session_skips_prescription_user_fkey", "prescription_id"],
+    ["checkins", "checkins_session_user_fkey", "session_id"],
+    ["pain_checks", "pain_checks_session_user_fkey", "session_id"],
+    ["activities", "activities_planned_workout_user_fkey", "planned_workout_id"],
+  ];
+  const catalog = await db.query(`select conrelid::regclass::text as child, conname,
+    pg_get_constraintdef(oid) as definition from pg_constraint where contype = 'f'`);
+  const expectedNames = new Set(expected.map(([child, name]) => `${child}.${name}`));
+  const compositeSetNull = catalog.rows
+    .filter((item) => expectedNames.has(`${item.child}.${item.conname}`))
+    .filter((item) => item.definition.includes("ON DELETE SET NULL"))
+    .map((item) => `${item.child}.${item.conname}`).sort();
+  assertEq(compositeSetNull, [...expectedNames].sort(), "exact composite SET NULL catalog coverage");
+  for (const [child, name, nullableColumn] of expected) {
+    const row = catalog.rows.find((item) => item.child === child && item.conname === name);
+    assert(row, `missing ${child}.${name}`);
+    assert(row.definition.includes(`ON DELETE SET NULL (${nullableColumn})`), `${child}.${name} must null only ${nullableColumn}: ${row.definition}`);
+  }
+
+  const program = await freshId();
+  const template = await freshId();
+  const activity = await freshId();
+  await db.exec(`insert into programs (id, user_id, name) values ('${program}', '${FB_A}', 'BE005 template');
+    insert into planned_workouts (id, user_id, program_id, day_index, label, is_template)
+      values ('${template}', '${FB_A}', '${program}', 0, 'BE005 template', true);
+    insert into activities (id, user_id, source, external_id, sport, started_at, elapsed_s, planned_workout_id)
+      values ('${activity}', '${FB_A}', 'manual', 'be005-template', 'Walk', now(), 0, '${template}')`);
+  const deleted = await db.query(`delete from planned_workouts where id = '${template}' returning id`);
+  assertEq(deleted.rows.length, 1, "unused template delete succeeds");
+  const retained = await db.query(`select planned_workout_id, user_id from activities where id = '${activity}'`);
+  assertEq(retained.rows[0], { planned_workout_id: null, user_id: FB_A }, "activity retains owner and clears only nullable parent");
+
+  const program2 = await freshId(), template2 = await freshId(), prescription = await freshId();
+  const session2 = await freshId(), session3 = await freshId();
+  const checkin = await freshId(), painCheck = await freshId(), skip = await freshId();
+  await db.exec(`insert into programs (id,user_id,name) values ('${program2}','${FB_A}','BE005 retained child');
+    insert into planned_workouts (id,user_id,program_id,day_index,label,is_template)
+      values ('${template2}','${FB_A}','${program2}',0,'BE005 retained child',true);
+    insert into prescriptions (id,user_id,planned_workout_id,exercise_id,position,sets,reps_min,reps_max)
+      values ('${prescription}','${FB_A}','${template2}','Barbell_Squat',0,3,5,5);
+    insert into sessions (id,user_id,started_at,discarded_at) values ('${session2}','${FB_A}',now(),now());
+    insert into sessions (id,user_id,started_at,discarded_at) values ('${session3}','${FB_A}',now(),now());
+    insert into checkins (id,user_id,kind,session_id) values ('${checkin}','${FB_A}','spontaneous','${session3}');
+    insert into pain_checks (id,user_id,phase,nrs_0_10,session_id) values ('${painCheck}','${FB_A}','next_morning',2,'${session3}');
+    insert into session_skips (id,user_id,session_id,prescription_id,exercise_id,scope)
+      values ('${skip}','${FB_A}','${session2}','${prescription}','Barbell_Squat','exercise')`);
+  await db.query(`delete from planned_workouts where id = '${template2}'`);
+  const retainedSkip = await db.query(`select user_id, prescription_id from session_skips where id='${skip}'`);
+  assertEq(retainedSkip.rows[0], { user_id: FB_A, prescription_id: null }, "skip owner survives and only prescription reference clears");
+  await db.query(`delete from sessions where id='${session3}'`);
+  const retainedCheckins = await db.query(`select
+    (select session_id from checkins where id='${checkin}') as checkin_session,
+    (select user_id from checkins where id='${checkin}') as checkin_owner,
+    (select session_id from pain_checks where id='${painCheck}') as pain_session,
+    (select user_id from pain_checks where id='${painCheck}') as pain_owner`);
+  assertEq(retainedCheckins.rows[0], {
+    checkin_session: null, checkin_owner: FB_A, pain_session: null, pain_owner: FB_A,
+  }, "check-in and pain-check owners survive session deletion");
+
+  const usedProgram = await freshId();
+  const usedDay = await freshId();
+  const usedSession = await freshId();
+  await db.exec(`insert into programs (id, user_id, name) values ('${usedProgram}', '${FB_A}', 'BE005 used day');
+    insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date)
+      values ('${usedDay}', '${FB_A}', '${usedProgram}', 0, 'BE005 used day', current_date);
+    insert into sessions (id, user_id, planned_workout_id, started_at)
+      values ('${usedSession}', '${FB_A}', '${usedDay}', now())`);
+  assertEq(await attemptCode(() => db.query(`delete from planned_workouts where id = '${usedDay}'`)), "55000", "used-day history guard is unchanged");
+});
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

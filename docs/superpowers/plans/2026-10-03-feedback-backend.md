@@ -151,7 +151,7 @@ These checkboxes mark only the exact implementation consequence. Required live/h
 
 ### BE-005: Composite SET NULL still clears required owner ID
 
-Status: `open`. Sources: `DB-8, G01-F02`.
+Status: `completed_code`. Sources: `DB-8, G01-F02`.
 
 Files:
 
@@ -167,12 +167,14 @@ Acceptance assertions:
 
 Implementation boundary: Create the additive migration named below. Rewrite the composite FK delete action to null only the nullable parent column while preserving user_id. Enumerate every affected retained-child relation from replayed catalog. Test permitted unused-template deletion with activity plus same-owner and forbidden used-day cases. Do not alter applied migrations.
 
-- [ ] Add regression `BE-005: Composite SET NULL still clears required owner ID` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-005: Composite SET NULL still clears required owner ID` to `scripts/validate-db.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node scripts/validate-db.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node scripts/validate-db.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED replay reproduced all-column composite SET NULL. Author and independent full-chain PostgreSQL/WASM replay passed, including six catalog definitions, allowed unused-template deletion with retained activity, retained child owners and used-day refusal. Exact staged BE005-only script/migration replay also passed.567selects present. Live schema/version17.6 inspected read-only; no live DDL applied. Pending: Refresh service preflight and apply this additive migration in an authorized release, then verify deployed deletion/owner behavior. Existing used training days remain locked.
 
 <a id="be-006"></a>
 

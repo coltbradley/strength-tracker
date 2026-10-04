@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 146,
+    "completed_code": 147,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 58,
+    "open": 57,
     "deferred": 19
   },
   "status_contract": {
@@ -8881,19 +8881,22 @@
         "DB-8",
         "G01-F02"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/migrations/20260921020000_parent_fks_and_nan.sql:29 composite ON DELETE SET NULL affects parent id and user_id.",
         "/private/tmp/strength-backend-current-probes.log:5 deleting an unused template linked to activity returns 23502 on activities.user_id."
       ],
       "test_evidence": [
         "node /private/tmp/strength-backend-current-probes.mjs: fresh full-chain PGlite probes; results /private/tmp/strength-backend-current-probes.log.",
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "RED replay reproduced all-column composite SET NULL. Author and independent full-chain PostgreSQL/WASM replay passed, including six catalog definitions, allowed unused-template deletion with retained activity, retained child owners and used-day refusal. Exact staged BE005-only script/migration replay also passed.567selects present. Live schema/version17.6 inspected read-only; no live DDL applied."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Add an additive migration preserving owner ID when nullable parent reference clears; cover every retained-child delete class.",
+      "next_action": "Refresh service preflight and apply this additive migration in an authorized release, then verify deployed deletion/owner behavior. Existing used training days remain locked.",
       "files": [
-        "supabase/migrations/20260921020000_parent_fks_and_nan.sql"
+        "supabase/migrations/20260921020000_parent_fks_and_nan.sql",
+        "supabase/migrations/20261003010000_nullable_parent_owner_preservation.sql",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Allowed unused-template deletion with retained activity succeeds, clears only planned_workout_id and preserves owner; used training days remain locked."
@@ -8924,8 +8927,8 @@
         "supabase/migrations/20261003010000_nullable_parent_owner_preservation.sql"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on c3c2749, commit subject: Preserve owners when nullable parent links are cleared",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -8933,9 +8936,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Recreate six composite nullable-parent foreign keys with SET NULL limited to the optional parent column. Preserve required owner IDs and existing historical refusal triggers."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-005"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-005",
+      "implementation_commit_subject": "Preserve owners when nullable parent links are cleared"
     },
     {
       "canonical_id": "BE-006",
@@ -11001,7 +11010,7 @@
       "area": "backend",
       "implementation_boundary": "Page requested bounded volume window deterministically or return explicit incomplete/continuation result. Do not compute derived volume in application code. Test more than 1000 exercise-week rows and equal ordering keys.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 67b27d4, commit subject: Page the requested volume history completely",
+      "verified_revision": "a2917e7",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -11018,7 +11027,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-038",
-      "implementation_commit_subject": "Page the requested volume history completely"
+      "implementation_commit_subject": "Page the requested volume history completely",
+      "implementation_commit": "a2917e7"
     },
     {
       "canonical_id": "BE-039",

@@ -356,3 +356,11 @@ position. The test now checks the round header and exact named next-member dock;
 distinct writes and after-round rest assertions remain. Independent review and
 41Superset/FocusD tests pass; the production build passes. Full final rerun waits
 for the remaining settings batch.
+
+## BE-005
+
+Recreate six composite nullable-parent foreign keys with SET NULL limited to the optional parent column. Preserve required owner IDs and existing historical refusal triggers.
+
+RED replay reproduced all-column composite SET NULL. Author and independent full-chain PostgreSQL/WASM replay passed, including six catalog definitions, allowed unused-template deletion with retained activity, retained child owners and used-day refusal. Exact staged BE005-only script/migration replay also passed.567selects present. Live schema/version17.6 inspected read-only; no live DDL applied.
+
+Pending: Refresh service preflight and apply this additive migration in an authorized release, then verify deployed deletion/owner behavior. Existing used training days remain locked.
