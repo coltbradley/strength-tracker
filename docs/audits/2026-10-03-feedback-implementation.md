@@ -109,3 +109,19 @@ Report copy now accurately discloses account/workout identifiers and possible en
 Actual Node22 new disclosure regression failed, GREEN3ReportBugSheet tests plus existing diagnostic/queued payload parity tests; integrated53UI tests and full PWA typecheck passed. Browser showed revised copy beside sess-versiond/name/account diagnostics; screenshot docs/audits/artifacts/2026-10-03-report-disclosure.jpg. No report submitted.
 
 Pending: Installed-phone disclosure and human privacy acceptance remain pending.
+
+## PLATFORM-SENTRY-CONTEXT
+
+Error captures receive an operation tag selected only from app-owned static labels. Arbitrary context becomes other remotely; local console/toast/recent-error context remains unchanged. Independent Luna review approved. BE-119 is the same A-146 consequence and uses this one shared implementation.
+
+Actual Node22 RED2capture-context assertions failed, GREEN14errors tests; integrated53UI tests and full PWA typecheck passed. Installed Sentry capture-context signature inspected. No live DSN enabled or remote exception submitted.
+
+Pending: Actual Sentry event-envelope and operator readback acceptance remains pending.
+
+## BE-119
+
+Error captures receive an operation tag selected only from app-owned static labels. Arbitrary context becomes other remotely; local console/toast/recent-error context remains unchanged. Independent Luna review approved. BE-119 is the same A-146 consequence and uses this one shared implementation.
+
+Actual Node22 RED2capture-context assertions failed, GREEN14errors tests; integrated53UI tests and full PWA typecheck passed. Installed Sentry capture-context signature inspected. No live DSN enabled or remote exception submitted.
+
+Pending: Actual Sentry event-envelope and operator readback acceptance remains pending.

@@ -328,6 +328,42 @@ export interface ReportErrorOptions {
   toast?: boolean;
 }
 
+// Remote tags accept only app-owned operation labels, never arbitrary context
+// text. Add new fixed labels here when adding a reportError caller. Unknown or
+// user-derived context stays available locally and is tagged "other" remotely.
+const SENTRY_OPERATIONS = new Set([
+  "add exercise", "cache active session for start", "cache rest clock", "cache session sets",
+  "cache session targets for start", "cache set notes", "cache skips", "cache substitutions",
+  "cache voids", "check active workout", "check discard status", "checkin memory extraction",
+  "clear cache for signed-in user", "clear rest clock", "close injury", "coach",
+  "coach context", "coach request", "coach stream", "confirm session is empty",
+  "correct set load", "delete coach observation", "delete template", "discard open session",
+  "discard session", "end session", "export", "export the write queue",
+  "finish session cleanup", "flush finished session", "getCoachAccess", "load adherence",
+  "load bodyweight", "load check-ins", "load coach observations", "load exercise demo",
+  "load exercises", "load goals", "load history", "load injuries",
+  "load plan", "load prescriptions", "load record index", "load reviewable sessions",
+  "load session", "load session log", "load session notes", "load session sets",
+  "load set notes", "load templates", "load training maxes", "load unrated session",
+  "load week state", "load weekly summary", "load workouts", "mirror bug report to Sentry",
+  "move workout to today", "oauth.approve", "oauth.deny", "oauth.getAuthorizationDetails",
+  "oauth.listGrants", "oauth.revokeGrant", "plan a day", "prefetch exercise list",
+  "prefetch last actuals", "queue bug report", "queue exercise setting", "queue set",
+  "rate session", "read active session", "read exact set receipt evidence", "read file",
+  "read finished session receipts", "read last bodyweight", "read open session for report", "read pending set notes",
+  "read session preferences", "read session summary", "read settings", "read the signed-in user",
+  "read the stored session", "read the write queue", "read unsent sets", "record bodyweight",
+  "recover coach answer", "recover open session", "refresh goals", "refresh set receipt queue snapshot",
+  "remove set", "remove training max", "repair failed set", "repair failed sets",
+  "rest alert cancel", "rest alert permission", "rest alert schedule", "rest alert state",
+  "rest alert subscribe", "rest alert test", "rest alert unsubscribe", "rest alerts",
+  "restore end-of-session draft", "retry active session cache", "retry failed writes", "save check-in",
+  "save end-of-session draft", "save session order", "save session unit", "save set note",
+  "save settings", "save training max", "share the write queue", "sign out",
+  "skip session rating", "start session", "uncaught", "unhandled rejection",
+  "use template", "verify code",
+]);
+
 export function reportError(
   err: unknown,
   context?: string,
@@ -336,7 +372,9 @@ export function reportError(
   const prefix = context ? `[${context}]` : "[error]";
   console.error(prefix, err);
   try {
-    sentry?.captureException(err);
+    sentry?.captureException(err, {
+      tags: { operation: context && SENTRY_OPERATIONS.has(context) ? context : "other" },
+    });
   } catch {
     // never let error reporting throw
   }

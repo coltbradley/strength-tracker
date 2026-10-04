@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 118,
-    "open": 86,
+    "completed_code": 120,
+    "open": 84,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -5842,15 +5842,16 @@
       "source_ids": [
         "A-146"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/errors.ts:331 reportError receives context; :337 console prefix includes it; :339 captureException(err) has no context tags/extra; :344 local recent buffer includes context"
       ],
       "test_evidence": [
-        "errors.test.ts 12 PASS diagnostics/report queue behavior; no captured-exception operation context regression"
+        "errors.test.ts 12 PASS diagnostics/report queue behavior; no captured-exception operation context regression",
+        "Actual Node22 RED2capture-context assertions failed, GREEN14errors tests; integrated53UI tests and full PWA typecheck passed. Installed Sentry capture-context signature inspected. No live DSN enabled or remote exception submitted."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Attach context to exception capture and assert remote payload fields with mocked Sentry.",
+      "next_action": "Actual Sentry event-envelope and operator readback acceptance remains pending.",
       "files": [
         "pwa/src/lib/errors.ts",
         "pwa/src/lib/errors.test.ts"
@@ -5861,8 +5862,8 @@
       "area": "platform",
       "implementation_boundary": "Attach context to exception capture and assert remote payload fields with mocked Sentry.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on ed8aa7c, commit subject: Attach fixed operation labels to error captures",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5870,6 +5871,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Error captures receive an operation tag selected only from app-owned static labels. Arbitrary context becomes other remotely; local console/toast/recent-error context remains unchanged. Independent Luna review approved. BE-119 is the same A-146 consequence and uses this one shared implementation."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-sentry-context",
@@ -5882,7 +5888,8 @@
           "captured_date": "2026-09-19",
           "title": "PWA Sentry errors lose the operation context needed for remote triage"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Attach fixed operation labels to error captures"
     },
     {
       "canonical_id": "PLATFORM-BUG-REPORT-DISCLOSURE",
@@ -5912,7 +5919,7 @@
       "area": "platform",
       "implementation_boundary": "Use concrete truthful diagnostic disclosure while preserving shown-payload parity; assess identifiers/error-text inclusion policy.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on b51a85b, commit subject: Describe the diagnostic text included with reports",
+      "verified_revision": "ed8aa7c",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5939,7 +5946,8 @@
           "title": "Bug-report consent copy understates included user-related diagnostics"
         }
       ],
-      "implementation_commit_subject": "Describe the diagnostic text included with reports"
+      "implementation_commit_subject": "Describe the diagnostic text included with reports",
+      "implementation_commit": "ed8aa7c"
     },
     {
       "canonical_id": "UI-RATING-BEFORE-COMMIT",
@@ -15737,13 +15745,15 @@
       "source_ids": [
         "A-146"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/errors.ts:339 captureException(err) receives no context despite console prefix and recentErrors entry carrying it."
       ],
-      "test_evidence": [],
+      "test_evidence": [
+        "Actual Node22 RED2capture-context assertions failed, GREEN14errors tests; integrated53UI tests and full PWA typecheck passed. Installed Sentry capture-context signature inspected. No live DSN enabled or remote exception submitted."
+      ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Attach sanitized operation context to Sentry capture scope and unit-test the emitted envelope.",
+      "next_action": "Actual Sentry event-envelope and operator readback acceptance remains pending.",
       "files": [
         "pwa/src/lib/errors.ts"
       ],
@@ -15765,8 +15775,8 @@
       "area": "backend",
       "implementation_boundary": "Attach sanitized operation context to Sentry capture scope and unit-test the emitted envelope.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on ed8aa7c, commit subject: Attach fixed operation labels to error captures",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -15774,9 +15784,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Error captures receive an operation tag selected only from app-owned static labels. Arbitrary context becomes other remotely; local console/toast/recent-error context remains unchanged. Independent Luna review approved. BE-119 is the same A-146 consequence and uses this one shared implementation."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-119"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-119",
+      "implementation_commit_subject": "Attach fixed operation labels to error captures"
     },
     {
       "canonical_id": "BE-120",

@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-118 consequences are completed in code, 86 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+120 consequences are completed in code, 84 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -117,7 +117,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | UI-PRIMARY-FIELD-LABELS | Originally cited report, End, Plan and Coach fields now have accessible names | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-primary-field-labels) |
 | [x] | UI-NUMBERPAD-DISABLED-DECIMAL | Unavailable decimal key remains only cosmetically disabled | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-numberpad-disabled-decimal) |
 | [ ] | UI-CHART-NONVISUAL-DATA | Historical chart points still have no accessible data equivalent | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-chart-nonvisual-data) |
-| [ ] | PLATFORM-SENTRY-CONTEXT | Operation context is not attached to reportError Sentry exception | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-sentry-context) |
+| [x] | PLATFORM-SENTRY-CONTEXT | Operation context is not attached to reportError Sentry exception | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-sentry-context) |
 | [x] | PLATFORM-BUG-REPORT-DISCLOSURE | Diagnostic privacy copy still understates workout identifiers and free-text errors | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-bug-report-disclosure) |
 | [ ] | UI-RATING-BEFORE-COMMIT | Rating/skip card still disappears before durable write completes | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-rating-before-commit) |
 | [x] | PL-COPY-FIELDS | Day and template copies preserve prescription meaning | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-copy-fields) |
@@ -280,7 +280,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-116 | PWA last-actual scan caps and timestamp boundary | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-116) |
 | [ ] | BE-117 | Coach JSON size guard trusts declared Content-Length | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-117) |
 | [ ] | BE-118 | Set-note recency and input bounds need current path check | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |
-| [ ] | BE-119 | Sentry operation context is still dropped | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-119) |
+| [x] | BE-119 | Sentry operation context is still dropped | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-119) |
 | [ ] | BE-120 | Bug-report diagnostics disclosure needs acceptance | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-120) |
 | [ ] | BE-121 | Simultaneous open sessions lack database exclusion | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-121) |
 | [ ] | BE-122 | Notification destination and badge count remain incomplete | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-122) |

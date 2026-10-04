@@ -1159,7 +1159,7 @@ Implementation boundary: Provide actual point/week values in accessible text/tab
 
 ### PLATFORM-SENTRY-CONTEXT: Operation context is not attached to reportError Sentry exception
 
-Status: `open`. Sources: `A-146`.
+Status: `completed_code`. Sources: `A-146`.
 
 Files:
 
@@ -1174,12 +1174,14 @@ Acceptance assertions:
 
 Implementation boundary: Attach context to exception capture and assert remote payload fields with mocked Sentry.
 
-- [ ] Add regression `PLATFORM-SENTRY-CONTEXT: Operation context is not attached to reportError Sentry exception` to `pwa/src/lib/errors.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/errors.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/errors.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-SENTRY-CONTEXT: Operation context is not attached to reportError Sentry exception` to `pwa/src/lib/errors.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/errors.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/errors.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED2capture-context assertions failed, GREEN14errors tests; integrated53UI tests and full PWA typecheck passed. Installed Sentry capture-context signature inspected. No live DSN enabled or remote exception submitted. Pending: Actual Sentry event-envelope and operator readback acceptance remains pending.
 
 <a id="platform-bug-report-disclosure"></a>
 

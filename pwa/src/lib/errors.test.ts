@@ -43,6 +43,7 @@ import {
   initSentry,
   onToast,
   resetSentryForTests,
+  reportError,
   sendBugReport,
   type BugFacts,
   type Toast,
@@ -269,5 +270,30 @@ describe("sendBugReport", () => {
 
     stop();
     expect(seen).toEqual([]);
+  });
+});
+
+
+describe("reportError operation context", () => {
+  beforeEach(async () => {
+    resetSentryForTests();
+    vi.clearAllMocks();
+    vi.stubEnv("VITE_SENTRY_DSN", "https://key@o0.ingest.sentry.io/1");
+    await initSentry();
+  });
+  afterEach(() => { resetSentryForTests(); vi.unstubAllEnvs(); });
+
+  it("PLATFORM-SENTRY-CONTEXT / BE-119: distinguishes static operation labels per capture", () => {
+    const error = new Error("Failed to fetch");
+    reportError(error, "save check-in", { toast: false });
+    reportError(error, "load plan", { toast: false });
+    expect(Sentry.captureException).toHaveBeenNthCalledWith(1, error, { tags: { operation: "save check-in" } });
+    expect(Sentry.captureException).toHaveBeenNthCalledWith(2, error, { tags: { operation: "load plan" } });
+  });
+
+  it("keeps arbitrary context text out of remote operation tags", () => {
+    const error = new Error("Failed to fetch");
+    reportError(error, "load plan: private workout 123", { toast: false });
+    expect(Sentry.captureException).toHaveBeenCalledWith(error, { tags: { operation: "other" } });
   });
 });
