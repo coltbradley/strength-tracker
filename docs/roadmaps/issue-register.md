@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-173 consequences are completed in code, 31 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+175 consequences are completed in code, 29 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -111,7 +111,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | DOCS-CURRENT-CONTRACT-DRIFT | OAuth docs improved but authoritative architecture still claims single-user | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#docs-current-contract-drift) |
 | [x] | PLATFORM-CONSENT-DISCLOSURE | Consent copy still omits confirmed-program deletion and exercise mutation | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-consent-disclosure) |
 | [ ] | PLATFORM-SESSION-CACHE-RETENTION | Manual and automatic close still leave some session-scoped cache records | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-session-cache-retention) |
-| [ ] | UI-NOTIFICATION-PERMISSION | Settings can retain old permission value after outside browser change | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-notification-permission) |
+| [x] | UI-NOTIFICATION-PERMISSION | Settings can retain old permission value after outside browser change | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-notification-permission) |
 | [x] | UI-UNIVERSAL-INJURY-CHIP | Session note suggestions still include literal Left shoulder | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-universal-injury-chip) |
 | [ ] | PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY | Failed cross-device set-note fetch is still swallowed | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cross-device-note-telemetry) |
 | [x] | UI-PRIMARY-FIELD-LABELS | Originally cited report, End, Plan and Coach fields now have accessible names | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-primary-field-labels) |
@@ -286,7 +286,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-122 | Notification destination and badge count remain incomplete | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-122) |
 | [ ] | BE-123 | Session terminal lifecycle residual direct writes | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-123) |
 | [ ] | BE-124 | Confirmed strategy history and phase parent-date enforcement | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-124) |
-| [ ] | BE-125 | Push OFF can conceal server revocation failure | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-125) |
+| [x] | BE-125 | Push OFF can conceal server revocation failure | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-125) |
 | [x] | COACH-STREAM-OWNER | Buffered stopped stream can patch a following turn | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#coach-stream-owner) |
 
 ## Verification and maintenance

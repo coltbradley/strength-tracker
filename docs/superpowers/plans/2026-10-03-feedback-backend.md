@@ -2422,7 +2422,7 @@ Investigation boundary: Probe owner direct confirmed-strategy mutation and phase
 
 ### BE-125: Push OFF can conceal server revocation failure
 
-Status: `open`. Sources: `A-209`.
+Status: `completed_code`. Sources: `A-209`.
 
 Files:
 
@@ -2437,12 +2437,14 @@ Acceptance assertions:
 
 Implementation boundary: Represent device off and pending server revocation separately or queue idempotent revocation retry; avoid false server acknowledgement.
 
-- [ ] Add regression `BE-125: Push OFF can conceal server revocation failure` to `pwa/src/lib/push.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/push.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/push.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-125: Push OFF can conceal server revocation failure` to `pwa/src/lib/push.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/push.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/push.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 + SettingsSheet.test.tsx17, 44/44; fullPWA tsc -b --force passed. Tests cover reopen/focus/visibility permission, actual subscription under denied permission, browser read failure, server500, browserfalse, reload retry, storage failure and held/foreign cleanup. Pending: Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.
 
 <a id="coach-stream-owner"></a>
 

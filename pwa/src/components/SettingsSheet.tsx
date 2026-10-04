@@ -69,11 +69,14 @@ import { outbox } from "../lib/sync";
 import { exercisePrefsSync } from "../lib/exercisePrefsSyncApp";
 import { supabase } from "../lib/supabase";
 import {
-  pushState,
+  notificationPermission,
+  readPushSettingsState,
+  retryPendingPushRevocations,
   sendRestAlertTest,
   subscribeToRestAlerts,
   unsubscribeFromRestAlerts,
-  type PushState,
+  type NotificationPermissionState,
+  type PushSettingsState,
 } from "../lib/push";
 import { reportError, toast } from "../lib/errors";
 import { APP_VERSION, BUILD_SHA, BUILD_TIME } from "../lib/build";
@@ -143,26 +146,40 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
   // scheduled, not current — same rule as v_current_tm); null = not read yet
   const [tmCount, setTmCount] = useState<number | null>(null);
 
-  const notifSupported = typeof Notification !== "undefined";
-  const [notifState, setNotifState] = useState(
-    notifSupported ? Notification.permission : "unsupported",
+  const [notifState, setNotifState] = useState<NotificationPermissionState>(
+    notificationPermission,
   );
   // Closed-app alerts: read from the browser's push manager each time the
   // sheet opens, never remembered — null until it has answered.
-  const [pushSt, setPushSt] = useState<PushState | null>(null);
+  const [pushSt, setPushSt] = useState<PushSettingsState | null>(null);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    pushState()
-      .then((s) => {
-        if (!cancelled) setPushSt(s);
-      })
-      .catch((e: unknown) => reportError(e, "rest alert state"));
+    let refreshGeneration = 0;
+    const refresh = () => {
+      const generation = ++refreshGeneration;
+      setNotifState(notificationPermission());
+      readPushSettingsState()
+        .then((s) => {
+          if (!cancelled && generation === refreshGeneration) setPushSt(s);
+        })
+        .catch((e: unknown) => reportError(e, "rest alert state"));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [open]);
+
+  const notifSupported = notifState !== "unsupported";
 
   // Names for the per-exercise override list, and the one chance this app gets
   // to garbage-collect overrides whose exercise is gone. Never prune off an
@@ -230,12 +247,12 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
   const askNotif = () => {
     if (!notifSupported) return;
     Notification.requestPermission()
-      .then((p) => {
-        setNotifState(p);
+      .then((permission) => {
+        setNotifState(permission);
         // "on" was a promise this row cannot keep: the permission is the
         // browser's answer about permission, not about delivery.
         toast(
-          p === "granted"
+          permission === "granted"
             ? "Rest alerts allowed — the rest sound is the reliable one"
             : "Rest alerts stay off (browser permission not granted)",
         );
@@ -386,7 +403,12 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
                 </>
               ))}
             {group === "timing" && (
-              <ClosedAppAlerts state={pushSt} onChange={setPushSt} />
+              <ClosedAppAlerts
+                state={pushSt}
+                permission={notifState}
+                onChange={setPushSt}
+                onPermissionChange={setNotifState}
+              />
             )}
           </section>
         );
@@ -562,30 +584,101 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
  */
 function ClosedAppAlerts({
   state,
+  permission,
   onChange,
+  onPermissionChange,
 }: {
-  state: PushState | null;
-  onChange: (s: PushState) => void;
+  state: PushSettingsState | null;
+  permission: NotificationPermissionState;
+  onChange: (s: PushSettingsState) => void;
+  onPermissionChange: (permission: NotificationPermissionState) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [testing, setTesting] = useState(false);
-  const actionable = state === "on" || state === "off";
+  const device = state?.device ?? null;
+  const hasPendingRevoke = state?.serverRevocation === "pending";
+  const canEnable = device === "off" && permission !== "denied" &&
+    state?.serverRevocation !== "pending" && state?.serverRevocation !== "unavailable";
+  const actionable = device === "on" || canEnable;
 
-  const toggle = () => {
+  const toggle = async () => {
     if (busy || !actionable) return;
     setBusy(true);
-    (state === "on" ? unsubscribeFromRestAlerts() : subscribeToRestAlerts())
-      .then((s) => {
-        onChange(s);
-        if (s === "on") toast("Closed-app rest alerts on for this phone");
-        else if (state === "on") toast("Closed-app rest alerts off");
-      })
-      .catch((e: unknown) => reportError(e, "rest alerts"))
-      .finally(() => setBusy(false));
+    try {
+      if (device === "on") {
+        const result = await unsubscribeFromRestAlerts();
+        const serverRevocation = result.serverRevocation === "confirmed"
+          ? "none"
+          : result.serverRevocation === "pending"
+            ? "pending"
+            : result.serverRevocation === "held"
+              ? "held"
+            : "unavailable";
+        onChange({ device: result.device, serverRevocation });
+        if (result.device === "off" && result.serverRevocation === "confirmed") {
+          toast("Closed-app rest alerts off");
+        } else if (result.serverRevocation === "pending") {
+          toast(
+            result.device === "off"
+              ? "Alerts are off on this phone. Server cleanup still needs a retry."
+              : "The browser subscription is still on, and server cleanup needs a retry.",
+            "error",
+          );
+        } else if (result.serverRevocation === "held") {
+          toast("Another account has cleanup waiting. Sign in to that account to retry it.", "error");
+        } else if (result.problem === "storage") {
+          toast("Couldn't save the server cleanup retry. The phone subscription is still on.", "error");
+        } else if (result.problem === "identity") {
+          toast("Sign in to the account that owns these alerts before turning them off.", "error");
+        } else if (result.problem === "server") {
+          toast("The server cleanup is held until the original account is signed in.", "error");
+        } else if (result.problem === "browser") {
+          toast(
+            result.device === "on"
+              ? "The browser subscription is still on. Try turning it off again."
+              : "The browser couldn't confirm subscription status. Refresh Settings before changing it.",
+            "error",
+          );
+        }
+      } else {
+        await subscribeToRestAlerts();
+        const refreshedPermission = notificationPermission();
+        onPermissionChange(refreshedPermission);
+        const refreshedState = await readPushSettingsState();
+        onChange(refreshedState);
+        if (refreshedState.device === "on") toast("Closed-app rest alerts on for this phone");
+      }
+    } catch (e) {
+      reportError(e, "rest alerts");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const retry = async () => {
+    if (retrying || state?.serverRevocation !== "pending") return;
+    setRetrying(true);
+    try {
+      const next = await retryPendingPushRevocations();
+      onChange(next);
+      if (next.serverRevocation === "none") toast("Server cleanup confirmed");
+      else if (next.serverRevocation === "pending") {
+        toast("Server cleanup is still pending. Try again with signal.", "error");
+      } else if (next.serverRevocation === "held") {
+        toast("Sign in to the account that turned alerts off to retry cleanup.", "error");
+      } else {
+        toast("Couldn't read the saved cleanup request. Alerts were left as shown.", "error");
+      }
+    } catch (e) {
+      reportError(e, "rest alert unsubscribe retry");
+    } finally {
+      setRetrying(false);
+    }
   };
 
   const test = () => {
-    if (testing || state !== "on") return;
+    if (testing || device !== "on" || permission === "denied") return;
     setTesting(true);
     sendRestAlertTest()
       .then((result) => {
@@ -606,27 +699,44 @@ function ClosedAppAlerts({
       .finally(() => setTesting(false));
   };
 
-  const value =
-    state === null
-      ? "…"
-      : busy
-        ? "WORKING…"
-        : state === "unsupported"
-          ? "NOT AVAILABLE"
-          : state === "denied"
-            ? "BLOCKED"
-            : state === "on"
-              ? "ON"
-              : "OFF";
+  let value = "…";
+  if (state) {
+    if (busy) value = "WORKING…";
+    else if (state.serverRevocation === "pending") {
+      value = device === "unknown" || device === "unsupported"
+        ? "DEVICE STATUS UNKNOWN · SERVER PENDING"
+        : device === "off" ? "OFF · SERVER PENDING" : "ON · SERVER PENDING";
+    } else if (state.serverRevocation === "held") value = "CLEANUP HELD";
+    else if (state.serverRevocation === "unavailable") value = "CLEANUP STATUS UNKNOWN";
+    else if (device === "unsupported") value = "NOT AVAILABLE";
+    else if (device === "unknown") value = "DEVICE STATUS UNKNOWN";
+    else value = device === "on" ? "ON" : "OFF";
+  }
 
-  const copy =
-    state === "unsupported"
-      ? "Needs the app installed to the Home Screen. In Safari: Share → Add to Home Screen, then open it from there and come back to this row."
-      : state === "denied"
-        ? "Notifications are blocked for this app. Allow them in iOS Settings → Notifications (or the browser's site settings), then come back."
-        : state === "on"
-          ? "On for this phone. When rest runs out with the app closed or the screen locked, the server sends a notification; logging the next set first cancels it. Some rests are too long for the server to hold, and the app says so once."
-          : "A notification when rest runs out even with the phone locked or the app closed — sent by the server at the deadline, cancelled by your next set. Tap to allow notifications and turn it on.";
+  let copy = "Reading this phone's push subscription.";
+  if (state?.serverRevocation === "pending") {
+    copy = device === "unsupported" || device === "unknown"
+      ? "The phone's subscription state can't be read, and the server hasn't confirmed revocation. Keep the owning account signed in and retry below."
+      : device === "off"
+      ? "Alerts are off on this phone, but the server hasn't confirmed revocation. Keep the owning account signed in and retry below."
+      : "The browser subscription is still on, and the server hasn't confirmed revocation. Retry cleanup below, then turn the device subscription off.";
+  } else if (state?.serverRevocation === "held") {
+    copy = "A saved server cleanup is held until its owning account is known and signed in.";
+  } else if (state?.serverRevocation === "unavailable") {
+    copy = "The server cleanup could not be confirmed or saved. Keep the browser subscription as shown, sign in to its owning account, and try again.";
+  } else if (device === "unsupported") {
+    copy = "Needs the app installed to the Home Screen. In Safari: Share → Add to Home Screen, then open it from there and come back to this row.";
+  } else if (device === "unknown") {
+    copy = "This browser couldn't read the push subscription. Return when it is available and refresh Settings before changing it.";
+  } else if (permission === "denied") {
+    copy = device === "on"
+      ? "This browser subscription still exists, but notifications are blocked. Change browser permission or turn the subscription off here."
+      : "Notifications are blocked in browser settings. Allow them there, then return and turn closed-app alerts on.";
+  } else if (device === "on") {
+    copy = "On for this phone. When rest runs out with the app closed or the screen locked, the server sends a notification; logging the next set first cancels it. Some rests are too long for the server to hold, and the app says so once.";
+  } else if (device === "off") {
+    copy = "A notification when rest runs out even with the phone locked or the app closed — sent by the server at the deadline, cancelled by your next set. Tap to allow notifications and turn it on.";
+  }
 
   return (
     <>
@@ -638,13 +748,24 @@ function ClosedAppAlerts({
       >
         <span>Alert me when the app is closed</span>
         <span
-          className={`sheet-row-value ${state === "unsupported" ? "muted" : ""}`}
+          className={`sheet-row-value ${device === "unsupported" ? "muted" : ""}`}
         >
           {value}
         </span>
       </button>
       <div className="microcopy">{copy}</div>
-      {state === "on" && (
+      {hasPendingRevoke && (
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={retry}
+          disabled={retrying}
+          aria-busy={retrying}
+        >
+          {retrying ? "RETRYING SERVER CLEANUP…" : "Retry server cleanup"}
+        </button>
+      )}
+      {device === "on" && permission !== "denied" && (
         <button
           type="button"
           className="btn btn-ghost"

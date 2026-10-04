@@ -11,8 +11,8 @@
 // What is pinned here: the copy appears when, and only when, there is
 // something outstanding to say it about, and it never promises a deletion.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SettingsSheet } from "./SettingsSheet";
 import { getSetting, resetAllSettings } from "../lib/settings";
 
@@ -25,6 +25,15 @@ const h = vi.hoisted(() => ({
     lastError: null as string | null,
   },
   testRestAlert: vi.fn(),
+  permission: "granted" as "default" | "granted" | "denied" | "unsupported",
+  pushStatus: {
+    device: "on" as "unsupported" | "unknown" | "off" | "on",
+    serverRevocation: "none" as "none" | "pending" | "held" | "unavailable",
+  },
+  readPushStatus: vi.fn(),
+  retryRevocation: vi.fn(),
+  unsubscribe: vi.fn(),
+  subscribe: vi.fn(),
   signOut: vi.fn(async () => ({ error: null as Error | null })),
   reportError: vi.fn(),
 }));
@@ -60,9 +69,11 @@ vi.mock("../lib/supabase", () => ({
 }));
 
 vi.mock("../lib/push", () => ({
-  pushState: () => Promise.resolve("on"),
-  subscribeToRestAlerts: () => Promise.resolve("on"),
-  unsubscribeFromRestAlerts: () => Promise.resolve("off"),
+  notificationPermission: () => h.permission,
+  readPushSettingsState: h.readPushStatus,
+  retryPendingPushRevocations: h.retryRevocation,
+  subscribeToRestAlerts: h.subscribe,
+  unsubscribeFromRestAlerts: h.unsubscribe,
   sendRestAlertTest: h.testRestAlert,
 }));
 
@@ -77,6 +88,25 @@ vi.mock("../lib/data", async (orig) => ({
 afterEach(() => {
   cleanup();
   resetAllSettings();
+});
+
+beforeEach(() => {
+  h.permission = "granted";
+  h.pushStatus = { device: "on", serverRevocation: "none" };
+  h.readPushStatus.mockClear();
+  h.retryRevocation.mockClear();
+  h.unsubscribe.mockClear();
+  h.subscribe.mockClear();
+  h.reportError.mockClear();
+  h.readPushStatus.mockImplementation(async () => ({ ...h.pushStatus }));
+  h.retryRevocation.mockImplementation(async () => ({ ...h.pushStatus }));
+  h.unsubscribe.mockResolvedValue({
+    device: "off",
+    serverRevocation: "confirmed",
+    problem: null,
+  });
+  h.subscribe.mockResolvedValue("on");
+  h.testRestAlert.mockResolvedValue("sent");
 });
 
 /** Render with a given queue state and arm the sign-out button.
@@ -169,6 +199,84 @@ describe("SettingsSheet closed-app rest alerts", () => {
     fireEvent.click(button);
 
     expect(h.testRestAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes permission and device state on focus without prompting", async () => {
+    h.permission = "default";
+    h.pushStatus = { device: "off", serverRevocation: "none" };
+    render(<SettingsSheet open onClose={() => undefined} />);
+    expect(await screen.findByText("TAP TO ENABLE")).toBeTruthy();
+
+    h.permission = "denied";
+    await act(async () => { fireEvent.focus(window); });
+    expect(await screen.findByText("BLOCKED IN BROWSER")).toBeTruthy();
+    expect(await screen.findByText("OFF", { selector: ".sheet-row-value" })).toBeTruthy();
+    expect(h.subscribe).not.toHaveBeenCalled();
+    expect(h.unsubscribe).not.toHaveBeenCalled();
+
+    h.permission = "granted";
+    h.pushStatus = { device: "on", serverRevocation: "none" };
+    await act(async () => { fireEvent.focus(window); });
+    const pushToggle = screen.getByRole("button", { name: /Alert me when the app is closed/ });
+    expect(pushToggle.textContent).toContain("ON");
+    expect(h.readPushStatus.mock.calls.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps an unreadable subscription unknown and refuses to toggle it", async () => {
+    h.pushStatus = { device: "unknown", serverRevocation: "none" };
+    const { baseElement } = render(<SettingsSheet open onClose={() => undefined} />);
+    const toggle = await screen.findByRole("button", { name: /Alert me when the app is closed/ });
+    expect(toggle.textContent).toContain("DEVICE STATUS UNKNOWN");
+    expect(baseElement.textContent).toContain("couldn't read the push subscription");
+    expect(toggle).toHaveProperty("disabled", true);
+    fireEvent.click(toggle);
+    expect(h.subscribe).not.toHaveBeenCalled();
+    expect(h.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it("refreshes permission after the explicit enable action and only reports an actual subscription", async () => {
+    h.permission = "default";
+    h.pushStatus = { device: "off", serverRevocation: "none" };
+    h.subscribe.mockImplementationOnce(async () => {
+      h.permission = "granted";
+      h.pushStatus = { device: "on", serverRevocation: "none" };
+      return "on";
+    });
+    render(<SettingsSheet open onClose={() => undefined} />);
+    const toggle = await screen.findByRole("button", { name: /Alert me when the app is closed/ });
+    await waitFor(() => expect(toggle.textContent).toContain("OFF"));
+    await act(async () => {
+      fireEvent.click(toggle);
+      await h.subscribe.mock.results[0]?.value;
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect(h.reportError).not.toHaveBeenCalled();
+    await waitFor(() => expect(h.readPushStatus).toHaveBeenCalledTimes(2));
+    expect(h.permission).toBe("granted");
+    await waitFor(() => expect(toggle.textContent).toContain("ON"));
+    expect(screen.getByRole("button", { name: /Rest alerts ON/ })).toBeTruthy();
+  });
+
+  it("shows local-off/server-pending and retries only through the explicit action", async () => {
+    h.pushStatus = { device: "on", serverRevocation: "none" };
+    h.unsubscribe.mockResolvedValue({
+      device: "off",
+      serverRevocation: "pending",
+      problem: "server",
+    });
+    const { baseElement } = render(<SettingsSheet open onClose={() => undefined} />);
+    const toggle = await screen.findByRole("button", { name: /Alert me when the app is closed/ });
+    expect(toggle.textContent).toContain("ON");
+    fireEvent.click(toggle);
+
+    expect(await screen.findByText("OFF · SERVER PENDING")).toBeTruthy();
+    expect(baseElement.textContent).toContain("server hasn't confirmed revocation");
+    const retry = screen.getByRole("button", { name: "Retry server cleanup" });
+    h.retryRevocation.mockResolvedValueOnce({ device: "off", serverRevocation: "none" });
+    fireEvent.click(retry);
+    expect(h.retryRevocation).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("OFF", { selector: ".sheet-row-value" })).toBeTruthy();
+    expect(h.subscribe).not.toHaveBeenCalled();
   });
 });
 

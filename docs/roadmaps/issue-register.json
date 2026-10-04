@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 173,
+    "completed_code": 175,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 31,
+    "open": 29,
     "deferred": 19
   },
   "status_contract": {
@@ -5720,15 +5720,16 @@
       "source_ids": [
         "A-63"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/SettingsSheet.tsx:139 captures Notification.permission once; :146 open effect refreshes pushSt only; external permission changes do not refresh notifState"
       ],
       "test_evidence": [
-        "No browser/OS permission-change reproduction or mocked reopen regression"
+        "No browser/OS permission-change reproduction or mocked reopen regression",
+        "Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 + SettingsSheet.test.tsx17, 44/44; fullPWA tsc -b --force passed. Tests cover reopen/focus/visibility permission, actual subscription under denied permission, browser read failure, server500, browserfalse, reload retry, storage failure and held/foreign cleanup."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Refresh actual permission on open/foreground and reconcile supported subscription status.",
+      "next_action": "Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.",
       "files": [
         "pwa/src/components/SettingsSheet.tsx",
         "pwa/src/lib/push.ts"
@@ -5738,9 +5739,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Refresh actual permission on open/foreground and reconcile supported subscription status.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 6f35a5e, commit subject: Report notification permission and pending cleanup truthfully",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -5748,6 +5749,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Settings refreshes actual notification permission on open, focus and visible foreground without prompting, separately from browser subscription state. Failed reads stay unknown. Server revoke failure retains an owner-scoped endpoint before browser unsubscribe, with explicit authenticated retry; storage failure retains the browser subscription and false unsubscribe cannot claim off. Root reviewed failure/owner paths and required the unknown browser-state and post-permission refresh regressions."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#ui-notification-permission",
@@ -5760,7 +5766,8 @@
           "captured_date": "2026-09-19",
           "title": "Notification settings can display a stale permission state"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Report notification permission and pending cleanup truthfully"
     },
     {
       "canonical_id": "UI-UNIVERSAL-INJURY-CHIP",
@@ -6582,7 +6589,7 @@
         "supabase/migrations/20261003060000_owner_local_coach_spend_day.sql"
       ],
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 4328d23, commit subject: Read coach spend using the account local day",
+      "verified_revision": "a53946b",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -6617,7 +6624,8 @@
           "title": "Coach spend \"today\" uses the UTC date, the view buckets by user timezone"
         }
       ],
-      "implementation_commit_subject": "Read coach spend using the account local day"
+      "implementation_commit_subject": "Read coach spend using the account local day",
+      "implementation_commit": "a53946b"
     },
     {
       "canonical_id": "PL-ALL-PROGRAMS",
@@ -16572,15 +16580,16 @@
       "source_ids": [
         "A-209"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/push.ts:206 unsubscribe catches server failure then drops browser subscription and returns local pushState at 225."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03).",
+        "Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 + SettingsSheet.test.tsx17, 44/44; fullPWA tsc -b --force passed. Tests cover reopen/focus/visibility permission, actual subscription under denied permission, browser read failure, server500, browserfalse, reload retry, storage failure and held/foreign cleanup."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Represent device off and pending server revocation separately or queue idempotent revocation retry; avoid false server acknowledgement.",
+      "next_action": "Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.",
       "files": [
         "pwa/src/lib/push.ts"
       ],
@@ -16601,9 +16610,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Represent device off and pending server revocation separately or queue idempotent revocation retry; avoid false server acknowledgement.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 6f35a5e, commit subject: Report notification permission and pending cleanup truthfully",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16611,9 +16620,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Settings refreshes actual notification permission on open, focus and visible foreground without prompting, separately from browser subscription state. Failed reads stay unknown. Server revoke failure retains an owner-scoped endpoint before browser unsubscribe, with explicit authenticated retry; storage failure retains the browser subscription and false unsubscribe cannot claim off. Root reviewed failure/owner paths and required the unknown browser-state and post-permission refresh regressions."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-125"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-125",
+      "implementation_commit_subject": "Report notification permission and pending cleanup truthfully"
     },
     {
       "canonical_id": "COACH-STREAM-OWNER",

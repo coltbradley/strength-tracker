@@ -576,3 +576,19 @@ The PWA reads a one-row security-invoker account clock using app_tz(auth.uid()),
 RED4/4: Pacific evening showed next UTC day, differing device/account date showed wrong row, missing clock and foreign account still produced totals. GREEN: exact Node22 coach.spend.test.ts 5/5; coach.test.ts + CoachSheet.recovery.test.tsx combined40/40; full PWA tsc -b --force passed; full migration replay and 571 selected-column checks passed; independent review repeated 5/5 and DB replay.
 
 Pending: Deploy schema before client and verify Pacific evening and differing account/device timezone with hosted coach spend. No live DDL, paid coach request, or billing change was performed.
+
+## UI-NOTIFICATION-PERMISSION
+
+Settings refreshes actual notification permission on open, focus and visible foreground without prompting, separately from browser subscription state. Failed reads stay unknown. Server revoke failure retains an owner-scoped endpoint before browser unsubscribe, with explicit authenticated retry; storage failure retains the browser subscription and false unsubscribe cannot claim off. Root reviewed failure/owner paths and required the unknown browser-state and post-permission refresh regressions.
+
+Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 + SettingsSheet.test.tsx17, 44/44; fullPWA tsc -b --force passed. Tests cover reopen/focus/visibility permission, actual subscription under denied permission, browser read failure, server500, browserfalse, reload retry, storage failure and held/foreign cleanup.
+
+Pending: Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.
+
+## BE-125
+
+Settings refreshes actual notification permission on open, focus and visible foreground without prompting, separately from browser subscription state. Failed reads stay unknown. Server revoke failure retains an owner-scoped endpoint before browser unsubscribe, with explicit authenticated retry; storage failure retains the browser subscription and false unsubscribe cannot claim off. Root reviewed failure/owner paths and required the unknown browser-state and post-permission refresh regressions.
+
+Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 + SettingsSheet.test.tsx17, 44/44; fullPWA tsc -b --force passed. Tests cover reopen/focus/visibility permission, actual subscription under denied permission, browser read failure, server500, browserfalse, reload retry, storage failure and held/foreign cleanup.
+
+Pending: Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.

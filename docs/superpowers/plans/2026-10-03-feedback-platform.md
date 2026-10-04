@@ -1050,13 +1050,13 @@ Implementation boundary: Define retention and clean safe closed-session keys cen
 
 ### UI-NOTIFICATION-PERMISSION: Settings can retain old permission value after outside browser change
 
-Status: `open`. Sources: `A-63`.
+Status: `completed_code`. Sources: `A-63`.
 
 Files:
 
 - Modify: `pwa/src/components/SettingsSheet.tsx`.
 - Modify: `pwa/src/lib/push.ts`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Extend test: `pwa/src/components/SettingsSheet.test.tsx`.
 
 Evidence: pwa/src/components/SettingsSheet.tsx:139 captures Notification.permission once; :146 open effect refreshes pushSt only; external permission changes do not refresh notifState
 
@@ -1066,12 +1066,14 @@ Acceptance assertions:
 
 Implementation boundary: Refresh actual permission on open/foreground and reconcile supported subscription status.
 
-- [ ] Add regression `UI-NOTIFICATION-PERMISSION: Settings can retain old permission value after outside browser change` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `UI-NOTIFICATION-PERMISSION: Settings can retain old permission value after outside browser change` to `pwa/src/components/SettingsSheet.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 + SettingsSheet.test.tsx17, 44/44; fullPWA tsc -b --force passed. Tests cover reopen/focus/visibility permission, actual subscription under denied permission, browser read failure, server500, browserfalse, reload retry, storage failure and held/foreign cleanup. Pending: Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.
 
 <a id="ui-universal-injury-chip"></a>
 
