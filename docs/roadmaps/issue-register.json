@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 132,
+    "completed_code": 133,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 72,
+    "open": 71,
     "deferred": 19
   },
   "status_contract": {
@@ -7123,7 +7123,7 @@
       "area": "planning",
       "implementation_boundary": "Replace initial dumbbell state with an unset selection and require equipment selection before enabling Save. Existing Other option persists null deliberately. Add accessible selection guidance and component tests proving no implicit dumbbell save; preserve downstream actual dumbbell inference. This is a bounded correction to inaccurate default metadata, not a redesign of load modes.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on ed46253, commit subject: Require equipment selection for new exercises",
+      "verified_revision": "b90205d",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -7158,7 +7158,8 @@
           "title": "Custom exercises start with dumbbell equipment semantics"
         }
       ],
-      "implementation_commit_subject": "Require equipment selection for new exercises"
+      "implementation_commit_subject": "Require equipment selection for new exercises",
+      "implementation_commit": "b90205d"
     },
     {
       "canonical_id": "PL-EXIT-ROUTE",
@@ -11996,13 +11997,15 @@
       "source_ids": [
         "G10-O02"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "scripts/coach-eval/fetch-turns.mjs:24 --user string interpolated into SQL query without UUID validation."
       ],
-      "test_evidence": [],
+      "test_evidence": [
+        "Actual Node22 RED quote injection reached the fake CLI and exited successfully; GREEN2 subprocess tests reject quote/non-UUID/control input before runner invocation and preserve the valid UUID-scoped query. Independent combined env/deploy/tooling19 tests pass. Only synthetic empty transcripts were written and cleaned up; no real transcript or service query was performed."
+      ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Validate UUID before constructing local operator query; retain transcript consent requirement.",
+      "next_action": "Authorized real transcript-export operator acceptance remains pending; transcript access still requires explicit person consent.",
       "files": [
         "scripts/coach-eval/fetch-turns.mjs"
       ],
@@ -12024,8 +12027,8 @@
       "area": "backend",
       "implementation_boundary": "Validate argv user ID as UUID before SQL string construction or CLI spawn; reject controls/quotes and non-UUIDs. Preserve explicit transcript consent. Test malformed ID cannot invoke process runner.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on b90205d, commit subject: Validate transcript export user IDs before querying",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12033,9 +12036,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "The transcript tool validates the complete UUID before SQL construction or process execution. Its existing explicit transcript consent instruction is preserved. Independent review approved the boundary and fake-runner checks."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-056"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-056",
+      "implementation_commit_subject": "Validate transcript export user IDs before querying"
     },
     {
       "canonical_id": "BE-057",

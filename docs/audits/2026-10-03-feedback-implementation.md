@@ -235,3 +235,11 @@ New exercises start with no equipment selected. Save requires an explicit choice
 Actual Node22 RED6 component regressions failed (implicit default and missing pressed state). GREEN24 NewExerciseSheet/loadEntry tests, independent rerun24 and PWA typecheck pass. Browser VersionD New exercise form shows no equipment selected and Add to library disabled; choosing Other enables it. Screenshot explicit-equipment.jpg saved; no exercise was created.
 
 Pending: Installed-phone selection/readback and real custom-exercise persistence acceptance remain pending.
+
+## BE-056
+
+The transcript tool validates the complete UUID before SQL construction or process execution. Its existing explicit transcript consent instruction is preserved. Independent review approved the boundary and fake-runner checks.
+
+Actual Node22 RED quote injection reached the fake CLI and exited successfully; GREEN2 subprocess tests reject quote/non-UUID/control input before runner invocation and preserve the valid UUID-scoped query. Independent combined env/deploy/tooling19 tests pass. Only synthetic empty transcripts were written and cleaned up; no real transcript or service query was performed.
+
+Pending: Authorized real transcript-export operator acceptance remains pending; transcript access still requires explicit person consent.

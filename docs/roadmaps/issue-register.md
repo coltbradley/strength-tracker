@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-132 consequences are completed in code, 72 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+133 consequences are completed in code, 71 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -219,7 +219,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-053 | Coach retry requires reattachment after reload | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-053) |
 | [ ] | BE-054 | Coach status/error accessibility semantics absent | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-054) |
 | [ ] | BE-055 | Coach positive tool allowlist | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
-| [ ] | BE-056 | Eval transcript user ID interpolated into SQL | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-056) |
+| [x] | BE-056 | Eval transcript user ID interpolated into SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-056) |
 | [x] | BE-057 | Stored coach context replay removed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-057) |
 | [ ] | BE-058 | Stored conversation has no token budget | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-058) |
 | [ ] | BE-059 | Coach disabled-tool header still stale | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-059) |
