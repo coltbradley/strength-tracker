@@ -758,6 +758,14 @@ Pending: Apply additive migration and paired edge release in an authorized envir
 
 The edge stream now identifies completed MCP tool outcomes; successful program, training-max and goal writes invalidate only their matching future-read caches and refresh mounted consumers with owner/turn fences. Tool starts and failed writes cannot imply completion, and live Session prescriptions remain snapshots.
 
-2026-10-04: root regression against751b80c failed on ignored SSE result metadata. Root focused PWA suite11files206tests passed (including mounted goal/TM refresh and delayed owner-fenced invalidation); author96focusedtests and root isolated Deno coach index/lib53tests passed. PWA fulltypecheck passed alongside current source.
+2026-10-04: root regression against751b80c failed on ignored SSE result metadata. Root focused PWA suite11files206tests passed (including mounted goal/TM refresh and delayed owner-fenced invalidation); author96focusedtests and root isolated Deno coach index/lib14tests passed. PWA fulltypecheck passed alongside current source.
 
 Pending: Paired coach edge/PWA deployment and real authorized MCP program/TM/goal write readback; legacy edge tool-start frames alone never imply write success. Live session snapshot behavior needs phone acceptance.
+
+## RECORD-BODYWEIGHT-CORRECTION
+
+Record now offers a bounded weigh-in list and online-only correction/removal for exact owned standalone log rows, with server union-view readback, retained editor errors and account fences. Session-derived measurements remain read-only; cache deduplication retains the incoming measurement, and failed history reads cannot claim an empty history.
+
+2026-10-04: author management UI regressions failed3cases, missing dataAPI failed5cases; independent real IndexedDB deduplication regression failed1case and failed-read UI regression failed1case before repair. Root57/57focused PWA tests and full PWA typecheck passed; local402x812demo list inspected, session-source row has no edit/remove controls. Screenshot docs/audits/artifacts/2026-10-04-weigh-ins-local.jpg.
+
+Pending: Authorized Supabase standalone correction/removal readback, real phone controls, and two-account/two-device acceptance. Changes require a connection; a server write followed by failed confirmation remains unconfirmed, with Refresh weigh-ins to recover visible state. No live data was changed.

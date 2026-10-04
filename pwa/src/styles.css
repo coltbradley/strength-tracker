@@ -8939,3 +8939,6 @@
     color: var(--danger);
   }
 }
+
+.bw-history { list-style: none; padding: 0; margin: var(--s-8) 0 0; display: grid; gap: var(--s-8); }
+.bw-history > li { display: grid; gap: var(--s-6); }

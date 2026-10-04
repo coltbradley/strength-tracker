@@ -1405,7 +1405,7 @@ export function History({ userId }: { userId: string }) {
           history — same component, same behaviour as the identical row
           on Today, rendered regardless of `bare` for the same reason
           Today doesn't gate it on having a program either. */}
-      {selected === null && <BodyweightRow />}
+      {selected === null && <BodyweightRow manage={selected === null} />}
 
       {selected === null && !bare && (
         <>

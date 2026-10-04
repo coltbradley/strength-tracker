@@ -22,6 +22,7 @@ import { getCurrentUserId } from "./currentUser";
 import { captureSessionCleanupFence, cleanupClosedSessionCaches } from "./sessionCleanup";
 import { outbox } from "./sync";
 import { uuid } from "./uuid";
+import { MAX_BODYWEIGHT_KG, toStoredKg } from "./units";
 import { countRefreshed, refreshedLoads } from "./templateLoads";
 import {
   PRESCRIPTION_COPY_COLUMNS,
@@ -2648,6 +2649,8 @@ export interface BodyweightPoint {
   weight_kg: number;
   /** which table it came from; the UI says "before training" off this */
   source: "log" | "session";
+  /** Row identity in the source table. Old cache entries may not carry it. */
+  source_id?: string;
 }
 
 /** Enough to answer "today" and "last time", with room for a trend later. */
@@ -2657,10 +2660,13 @@ export async function getBodyweight(): Promise<{
   data: BodyweightPoint[];
   fromCache: boolean;
 }> {
-  return fetchWithCache(cacheKeys.bodyweight, async () => {
+  const ownerId = historyReadOwner();
+  if (!ownerId) throw new Error("Cannot read bodyweight without a known owner");
+  return readOwnerHistory(cacheKeys.bodyweight, ownerId, async () => {
     const { data, error } = await supabase
       .from("v_bodyweight")
-      .select("measured_at,weight_kg,source")
+      .select("measured_at,weight_kg,source,source_id,user_id")
+      .eq("user_id", ownerId)
       .order("measured_at", { ascending: false })
       .limit(BODYWEIGHT_WINDOW);
     throwIf(error);
@@ -2686,17 +2692,31 @@ export async function cacheBodyweightPoint(
   point: BodyweightPoint,
   epoch = cacheEpochFor(cacheKeys.bodyweight),
 ): Promise<void> {
-  const stillCurrent = () => cacheEpochFor(cacheKeys.bodyweight) === epoch;
-  if (!stillCurrent()) return;
-  const cached = await cacheGet<BodyweightPoint[]>(cacheKeys.bodyweight);
-  if (cached === undefined || !stillCurrent()) return; // nothing current to patch
-  await cacheSet(
-    cacheKeys.bodyweight,
-    [point, ...cached]
-      .sort((a, b) => b.measured_at.localeCompare(a.measured_at))
-      .slice(0, BODYWEIGHT_WINDOW),
-    stillCurrent,
-  );
+  const ownerId = historyReadOwner();
+  if (!ownerId) return;
+  const fence = captureSessionCleanupFence(ownerId);
+  const stillCurrent = () =>
+    fence.isCurrent() && cacheEpochFor(cacheKeys.bodyweight) === epoch;
+  try {
+    if (!stillCurrent()) return;
+    const cached = await cacheGet<BodyweightPoint[]>(cacheKeys.bodyweight);
+    if (cached === undefined || !stillCurrent()) return;
+    await cacheSet(
+      cacheKeys.bodyweight,
+      [
+        ...cached.filter((row) =>
+          !point.source_id || row.source_id !== point.source_id ||
+          row.source !== point.source
+        ),
+        point,
+      ]
+        .sort((a, b) => b.measured_at.localeCompare(a.measured_at))
+        .slice(0, BODYWEIGHT_WINDOW),
+      stillCurrent,
+    );
+  } finally {
+    fence.release();
+  }
 }
 
 /**
@@ -2710,25 +2730,130 @@ export async function recordBodyweight(
 ): Promise<BodyweightPoint & { operationId: string }> {
   const operationId = uuid();
   const epoch = cacheEpochFor(cacheKeys.bodyweight);
+  const ownerId = historyReadOwner();
+  const fence = captureSessionCleanupFence(ownerId);
   const point: BodyweightPoint & { operationId: string } = {
     operationId,
+    source_id: operationId,
     measured_at: measuredAt,
     weight_kg: weightKg,
     source: "log",
   };
-  await outbox.enqueue({
-    kind: "insert",
-    table: "bodyweight_log",
-    payload: { id: operationId, measured_at: measuredAt, weight_kg: weightKg },
-  });
   try {
-    await cacheBodyweightPoint(point, epoch);
-  } catch (e) {
-    // The durable queue row is the measurement. Cache maintenance cannot
-    // turn it into a failed save that invites a new UUID on retry.
-    reportError(e, "cache bodyweight");
+    await outbox.enqueue({
+      kind: "insert",
+      table: "bodyweight_log",
+      payload: { id: operationId, measured_at: measuredAt, weight_kg: weightKg },
+    });
+    try {
+      if (fence.isCurrent()) await cacheBodyweightPoint(point, epoch);
+    } catch (e) {
+      // The durable queue row is the measurement. Cache maintenance cannot
+      // turn it into a failed save that invites a new UUID on retry.
+      reportError(e, "cache bodyweight");
+    }
+    return point;
+  } finally {
+    fence.release();
   }
-  return point;
+}
+
+function requireOnlineBodyweightOwner(): {
+  ownerId: string;
+  fence: ReturnType<typeof captureSessionCleanupFence>;
+} {
+  const ownerId = getCurrentUserId();
+  if (!ownerId) throw new Error("A known account is required to change a weigh-in");
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("Changing a weigh-in requires a connection");
+  }
+  const fence = captureSessionCleanupFence(ownerId);
+  if (!fence.isCurrent()) {
+    fence.release();
+    throw new Error("The account changed before this weigh-in could be changed");
+  }
+  return { ownerId, fence };
+}
+
+function assertBodyweightFence(
+  fence: ReturnType<typeof captureSessionCleanupFence>,
+): void {
+  if (!fence.isCurrent()) {
+    throw new Error("The account changed while this weigh-in was being saved");
+  }
+}
+
+/** Correct one standalone log row online. Session measurements have no write path here. */
+export async function correctBodyweight(
+  sourceId: string,
+  weightKg: number,
+): Promise<{ data: BodyweightPoint[]; fromCache: boolean }> {
+  if (!Number.isFinite(weightKg) || weightKg < 1 || weightKg > MAX_BODYWEIGHT_KG) {
+    throw new Error(`Bodyweight must be between 1 and ${MAX_BODYWEIGHT_KG} kg`);
+  }
+  weightKg = toStoredKg(weightKg);
+  const { ownerId, fence } = requireOnlineBodyweightOwner();
+  try {
+    const { data: changed, error } = await supabase
+      .from("bodyweight_log")
+      .update({ weight_kg: weightKg })
+      .eq("user_id", ownerId)
+      .eq("id", sourceId)
+      .select("id,measured_at,weight_kg")
+      .maybeSingle();
+    throwIf(error);
+    assertBodyweightFence(fence);
+    if (!changed) {
+      throw new Error("This weigh-in did not update. It may need to sync first");
+    }
+    const refreshed = await getBodyweight();
+    assertBodyweightFence(fence);
+    const point = refreshed.data.find((row) =>
+      row.source === "log" && row.source_id === sourceId
+    );
+    if (
+      refreshed.fromCache || !point || point.weight_kg !== weightKg ||
+      point.measured_at !== changed.measured_at
+    ) {
+      throw new Error("The server did not confirm this weigh-in correction");
+    }
+    return refreshed;
+  } finally {
+    fence.release();
+  }
+}
+
+/** Remove one standalone log row online, then confirm its absence from the union view. */
+export async function removeBodyweight(
+  sourceId: string,
+): Promise<{ data: BodyweightPoint[]; fromCache: boolean }> {
+  const { ownerId, fence } = requireOnlineBodyweightOwner();
+  try {
+    const { data: removed, error } = await supabase
+      .from("bodyweight_log")
+      .delete()
+      .eq("user_id", ownerId)
+      .eq("id", sourceId)
+      .select("id")
+      .maybeSingle();
+    throwIf(error);
+    assertBodyweightFence(fence);
+    if (!removed) {
+      throw new Error("This weigh-in could not be removed. It may need to sync first");
+    }
+    const refreshed = await getBodyweight();
+    assertBodyweightFence(fence);
+    if (
+      refreshed.fromCache || refreshed.data.some((row) =>
+        row.source === "log" && row.source_id === sourceId
+      )
+    ) {
+      throw new Error("The server did not confirm this weigh-in removal");
+    }
+    return refreshed;
+  } finally {
+    fence.release();
+  }
 }
 
 // ---- coach observations (History's "What the coach is watching") -------

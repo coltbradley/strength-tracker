@@ -6,11 +6,11 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 194,
+    "completed_code": 195,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 10,
-    "deferred": 19
+    "deferred": 19,
+    "open": 9
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -4117,16 +4117,17 @@
         "G05-F02",
         "A-185"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/data.ts:2427 only recordBodyweight insert; v_bodyweight projection :2387 omits source_id",
         "pwa/src/components/BodyweightRow.tsx:99 save surface exposes only new measurement"
       ],
       "test_evidence": [
-        "BodyweightRow tests PASS capture only; History.bodyweight tests inspected, only Today-like row/latest affordance"
+        "BodyweightRow tests PASS capture only; History.bodyweight tests inspected, only Today-like row/latest affordance",
+        "2026-10-04: author management UI regressions failed3cases, missing dataAPI failed5cases; independent real IndexedDB deduplication regression failed1case and failed-read UI regression failed1case before repair. Root57/57focused PWA tests and full PWA typecheck passed; local402x812demo list inspected, session-source row has no edit/remove controls. Screenshot docs/audits/artifacts/2026-10-04-weigh-ins-local.jpg."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Add owner-scoped correction/removal for log source with row identity and cache readback; preserve session measurements.",
+      "next_action": "Authorized Supabase standalone correction/removal readback, real phone controls, and two-account/two-device acceptance. Changes require a connection; a server write followed by failed confirmation remains unconfirmed, with Refresh weigh-ins to recover visible state. No live data was changed.",
       "files": [
         "pwa/src/lib/data.ts",
         "pwa/src/components/BodyweightRow.tsx",
@@ -4138,9 +4139,9 @@
       ],
       "area": "platform",
       "implementation_boundary": "Add owner-scoped correction/removal for log source with row identity and cache readback; preserve session measurements.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on b8762d6, commit subject: Correct standalone weigh-ins with verified row identity",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4148,6 +4149,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Record now offers a bounded weigh-in list and online-only correction/removal for exact owned standalone log rows, with server union-view readback, retained editor errors and account fences. Session-derived measurements remain read-only; cache deduplication retains the incoming measurement, and failed history reads cannot claim an empty history."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#record-bodyweight-correction",
@@ -4168,7 +4174,8 @@
           "captured_date": "05-record.",
           "title": "Standalone bodyweight entries have no correction or removal path in the PWA"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Correct standalone weigh-ins with verified row identity"
     },
     {
       "canonical_id": "RECORD-LOG-DISCARD-FILL",
@@ -7281,7 +7288,7 @@
       ],
       "test_evidence": [
         "pwa/src/lib/planChanges.test.ts:2 tests pass for current narrow program classifier, no TM/goal integration regression",
-        "2026-10-04: root regression against751b80c failed on ignored SSE result metadata. Root focused PWA suite11files206tests passed (including mounted goal/TM refresh and delayed owner-fenced invalidation); author96focusedtests and root isolated Deno coach index/lib53tests passed. PWA fulltypecheck passed alongside current source."
+        "2026-10-04: root regression against751b80c failed on ignored SSE result metadata. Root focused PWA suite11files206tests passed (including mounted goal/TM refresh and delayed owner-fenced invalidation); author96focusedtests and root isolated Deno coach index/lib14tests passed. PWA fulltypecheck passed alongside current source."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
       "next_action": "Paired coach edge/PWA deployment and real authorized MCP program/TM/goal write readback; legacy edge tool-start frames alone never imply write success. Live session snapshot behavior needs phone acceptance.",
@@ -7303,7 +7310,7 @@
       "area": "planning",
       "implementation_boundary": "Define a typed coach write-to-cache invalidation map and events, for TM and goal writes separately from program schedule writes. On completed turn containing these mutations, invalidate their own cached reads and notify mounted consumers to refetch with normal generation guards. Do not reload the page or revise a live session start snapshot. Add integrated CoachSheet-to-mounted-consumer tests and retain current plan-only tests.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 4365cf1, commit subject: Refresh mounted data after confirmed coach writes",
+      "verified_revision": "b8762d6",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -7338,7 +7345,8 @@
           "title": "MCP training-max writes do not refresh mounted PWA reads"
         }
       ],
-      "implementation_commit_subject": "Refresh mounted data after confirmed coach writes"
+      "implementation_commit_subject": "Refresh mounted data after confirmed coach writes",
+      "implementation_commit": "b8762d6"
     },
     {
       "canonical_id": "PL-EXERCISE-EQUIPMENT",

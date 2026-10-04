@@ -516,7 +516,7 @@ Implementation receipt: RED2failed1passed reproduced cache read/write rejection 
 
 ### RECORD-BODYWEIGHT-CORRECTION: Standalone weigh-ins still have no edit/remove UI
 
-Status: `open`. Sources: `G05-F02, A-185`.
+Status: `completed_code`. Sources: `G05-F02, A-185`.
 
 Files:
 
@@ -533,12 +533,14 @@ Acceptance assertions:
 
 Implementation boundary: Add owner-scoped correction/removal for log source with row identity and cache readback; preserve session measurements.
 
-- [ ] Add regression `RECORD-BODYWEIGHT-CORRECTION: Standalone weigh-ins still have no edit/remove UI` to `pwa/src/components/BodyweightRow.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/components/BodyweightRow.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/components/BodyweightRow.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `RECORD-BODYWEIGHT-CORRECTION: Standalone weigh-ins still have no edit/remove UI` to `pwa/src/components/BodyweightRow.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/components/BodyweightRow.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/components/BodyweightRow.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: 2026-10-04: author management UI regressions failed3cases, missing dataAPI failed5cases; independent real IndexedDB deduplication regression failed1case and failed-read UI regression failed1case before repair. Root57/57focused PWA tests and full PWA typecheck passed; local402x812demo list inspected, session-source row has no edit/remove controls. Screenshot docs/audits/artifacts/2026-10-04-weigh-ins-local.jpg. Pending: Authorized Supabase standalone correction/removal readback, real phone controls, and two-account/two-device acceptance. Changes require a connection; a server write followed by failed confirmation remains unconfirmed, with Refresh weigh-ins to recover visible state. No live data was changed.
 
 <a id="record-log-discard-fill"></a>
 

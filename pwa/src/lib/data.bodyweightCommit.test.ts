@@ -1,7 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ enqueue: vi.fn(), cacheGet: vi.fn(), cacheSet: vi.fn(), report: vi.fn(), epoch: 0 }));
+const h = vi.hoisted(() => ({
+  enqueue: vi.fn(), cacheGet: vi.fn(), cacheSet: vi.fn(), report: vi.fn(), epoch: 0,
+  owner: "owner-a" as string | null,
+  listeners: new Set<(id: string | null) => void>(),
+}));
 vi.mock("./sync", () => ({ outbox: { enqueue: h.enqueue } }));
+vi.mock("./currentUser", () => ({
+  getCurrentUserId: () => h.owner,
+  onUserChange: (listener: (id: string | null) => void) => {
+    h.listeners.add(listener);
+    return () => h.listeners.delete(listener);
+  },
+}));
+vi.mock("./persistedSession", () => ({ readPersistedUserId: () => h.owner, storedSessionIsLive: () => true }));
 vi.mock("./db", async (original) => ({
   ...(await original<typeof import("./db")>()), cacheGet: h.cacheGet, cacheSet: h.cacheSet, cacheEpochFor: () => h.epoch,
 }));
@@ -10,6 +22,8 @@ import { recordBodyweight } from "./data";
 
 beforeEach(() => {
   vi.resetAllMocks();
+  h.owner = "owner-a";
+  h.listeners.clear();
   h.epoch = 0;
   h.enqueue.mockResolvedValue(undefined);
   h.cacheGet.mockResolvedValue([]);
