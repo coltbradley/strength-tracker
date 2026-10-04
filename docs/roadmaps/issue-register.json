@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 121,
-    "open": 83,
+    "completed_code": 123,
+    "open": 81,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -1069,7 +1069,7 @@
       "area": "session",
       "implementation_boundary": "Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure afterskip enqueue and midcleanup/remount, not only doubletap.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 88e6012, commit subject: Reuse durable Finish IDs after partial failure",
+      "verified_revision": "f25eb66",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -1096,7 +1096,8 @@
           "title": "Finish retry can enqueue `session_skips` twice"
         }
       ],
-      "implementation_commit_subject": "Reuse durable Finish IDs after partial failure"
+      "implementation_commit_subject": "Reuse durable Finish IDs after partial failure",
+      "implementation_commit": "f25eb66"
     },
     {
       "canonical_id": "SS-WAKELOCK-RACE",
@@ -9169,15 +9170,16 @@
         "G07-F01",
         "A-86"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/lib/handler.ts:254 req.json buffers before SDK/tool schema checks with no byte ceiling."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Deno RED route requests without truthful length reached parsing/execution instead of413. Further RED valid20MiBdecoded envelope exceeded old24MiB cap, and rejecting cancellation masked413. GREEN23MCP reader/handler/protocol tests +2Coach request tests and both entrypoint typechecks. Overstated length alone does not reject a small actual body; valid large Coach envelope reaches mocked quota refusal with zero model calls."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Add one bounded reader enforcing declared and streamed size, including chunked POSTs.",
+      "next_action": "Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.",
       "files": [
         "supabase/functions/mcp-server/lib/handler.ts"
       ],
@@ -9211,8 +9213,8 @@
         "supabase/functions/mcp-server/lib/requestBody.test.ts"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on f25eb66, commit subject: Bound streamed JSON bodies before request execution",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -9220,9 +9222,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "MCP and Coach share a reader that counts actual received bytes before parsing or execution. MCP retains24MiB; Coach uses32MiB to fit existing20MiB decoded attachments after base64 plus bounded escaped thread text. Cancellation is best-effort and preserves typed413. Independent review caught budget/cancel issues and scoped re-review approved their fixes."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-011"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-011",
+      "implementation_commit_subject": "Bound streamed JSON bodies before request execution"
     },
     {
       "canonical_id": "BE-012",
@@ -15654,15 +15662,16 @@
       "source_ids": [
         "A-116"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/coach/index.ts:965 header check before unbounded req.json at 975."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
+        "Deno RED route requests without truthful length reached parsing/execution instead of413. Further RED valid20MiBdecoded envelope exceeded old24MiB cap, and rejecting cancellation masked413. GREEN23MCP reader/handler/protocol tests +2Coach request tests and both entrypoint typechecks. Overstated length alone does not reject a small actual body; valid large Coach envelope reaches mocked quota refusal with zero model calls."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Use bounded streamed body reader before JSON parse and apply same contract to malformed/missing/false length.",
+      "next_action": "Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.",
       "files": [
         "supabase/functions/coach/index.ts"
       ],
@@ -15684,8 +15693,8 @@
       "area": "backend",
       "implementation_boundary": "Use bounded streamed body reader before JSON parse and apply same contract to malformed/missing/false length.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on f25eb66, commit subject: Bound streamed JSON bodies before request execution",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -15693,9 +15702,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "MCP and Coach share a reader that counts actual received bytes before parsing or execution. MCP retains24MiB; Coach uses32MiB to fit existing20MiB decoded attachments after base64 plus bounded escaped thread text. Cancellation is best-effort and preserves typed413. Independent review caught budget/cancel issues and scoped re-review approved their fixes."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-117"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-117",
+      "implementation_commit_subject": "Bound streamed JSON bodies before request execution"
     },
     {
       "canonical_id": "BE-118",

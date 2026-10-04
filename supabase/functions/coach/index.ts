@@ -56,6 +56,10 @@ import {
 import { coachAdmission, parseAllowlist } from "./lib/allowlist.ts";
 import { lastClientUserTurn, threadForModel } from "./lib/thread.ts";
 import { failedTurnAccounting } from "./usage.ts";
+import {
+  readBoundedJson,
+  RequestBodyError,
+} from "../mcp-server/lib/requestBody.ts";
 
 // Sonnet 5, at MEDIUM effort. This reverses the move to Opus, which its own
 // comment said was one line to undo, and it moves effort UP one step at the
@@ -128,7 +132,9 @@ const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 /** The whole body, and the thread inside it. Both are client-supplied, and
  *  neither was bounded: a 5 MB text turn passed every attachment check, and
  *  nothing stopped a 500-turn history being replayed at full price. */
-const MAX_BODY_BYTES = 24 * 1024 * 1024;
+// 20 MiB of decoded attachments becomes about 26.7 MiB of base64. Allow
+// another 5.3 MiB for up to 40 turns of 20,000 characters plus JSON overhead.
+const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const MAX_TURNS = 40;
 const MAX_TURN_CHARS = 20_000;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -925,7 +931,7 @@ async function handleCheckinMemory(req: Request): Promise<Response> {
   return json({ processed, written });
 }
 
-Deno.serve(async (req) => {
+export async function handleCoachRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 
   // The one branch off the chat endpoint's own path. Everything below this
@@ -962,17 +968,16 @@ Deno.serve(async (req) => {
     );
   }
 
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) {
-    return json({ error: "That message is too large to send." }, 413);
-  }
-
   // Nothing here is typed as what it claims to be. A body is whatever the
-  // client sent; the shapes below are what we CHECK it into.
+  // client sent; the shapes below are what we CHECK it into. The shared reader
+  // enforces the cap against streamed bytes before JSON parsing.
   let body: { turns?: unknown; unit?: unknown; turn_id?: unknown };
   try {
-    body = await req.json();
-  } catch {
+    body = await readBoundedJson(req, MAX_BODY_BYTES) as typeof body;
+  } catch (error) {
+    if (error instanceof RequestBodyError && error.status === 413) {
+      return json({ error: "That message is too large to send." }, 413);
+    }
     return json({ error: "Bad request body" }, 400);
   }
 
@@ -1325,4 +1330,6 @@ Deno.serve(async (req) => {
       ...cors,
     },
   });
-});
+}
+
+if (import.meta.main) Deno.serve(handleCoachRequest);

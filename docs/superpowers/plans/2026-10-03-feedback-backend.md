@@ -285,7 +285,7 @@ Proposed work: Build a focused invariant matrix as part of BE-005/006/007 fixes,
 
 ### BE-011: Public MCP request body has no streamed limit
 
-Status: `open`. Sources: `G07-F01, A-86`.
+Status: `completed_code`. Sources: `G07-F01, A-86`.
 
 Files:
 
@@ -302,12 +302,14 @@ Acceptance assertions:
 
 Implementation boundary: Add lib/requestBody.ts bounded JSON reader shared by MCP handler routes. Signature readBoundedJson(request:Request,maxBytes:number):Promise<unknown>, with a typed 400/413 error. Count actual bytes of streamed chunks; Content-Length alone is insufficient. Pick maxBytes from existing supported MCP payload contract and record it before test. Abort/cancel oversized body before transport.
 
-- [ ] Add regression `BE-011: Public MCP request body has no streamed limit` to `supabase/functions/mcp-server/lib/handler.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net handler.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net handler.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-011: Public MCP request body has no streamed limit` to `supabase/functions/mcp-server/lib/handler.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net handler.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net handler.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Deno RED route requests without truthful length reached parsing/execution instead of413. Further RED valid20MiBdecoded envelope exceeded old24MiB cap, and rejecting cancellation masked413. GREEN23MCP reader/handler/protocol tests +2Coach request tests and both entrypoint typechecks. Overstated length alone does not reject a small actual body; valid large Coach envelope reaches mocked quota refusal with zero model calls. Pending: Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.
 
 <a id="be-012"></a>
 
@@ -2160,7 +2162,7 @@ Implementation boundary: Coordinate PWA data owner, use stable timestamp+ID pagi
 
 ### BE-117: Coach JSON size guard trusts declared Content-Length
 
-Status: `open`. Sources: `A-116`.
+Status: `completed_code`. Sources: `A-116`.
 
 Files:
 
@@ -2175,12 +2177,14 @@ Acceptance assertions:
 
 Implementation boundary: Use bounded streamed body reader before JSON parse and apply same contract to malformed/missing/false length.
 
-- [ ] Add regression `BE-117: Coach JSON size guard trusts declared Content-Length` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-117: Coach JSON size guard trusts declared Content-Length` to `supabase/functions/coach/index.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Deno RED route requests without truthful length reached parsing/execution instead of413. Further RED valid20MiBdecoded envelope exceeded old24MiB cap, and rejecting cancellation masked413. GREEN23MCP reader/handler/protocol tests +2Coach request tests and both entrypoint typechecks. Overstated length alone does not reject a small actual body; valid large Coach envelope reaches mocked quota refusal with zero model calls. Pending: Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.
 
 <a id="be-118"></a>
 

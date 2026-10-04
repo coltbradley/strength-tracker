@@ -29,6 +29,11 @@ import type { RequestContext } from "./errors.ts";
 import { log } from "./log.ts";
 import { protectedResourceMetadata } from "./oauth.ts";
 import { captureError } from "./sentry.ts";
+import {
+  MCP_MAX_REQUEST_BODY_BYTES,
+  readBoundedJson,
+  RequestBodyError,
+} from "./requestBody.ts";
 import { registerCoachObservations } from "../tools/coach_observations.ts";
 import { registerConfirmProgram } from "../tools/confirm_program.ts";
 import { registerDeleteProgram } from "../tools/delete_program.ts";
@@ -253,8 +258,12 @@ export async function handleRequestWithCaller(
 
     let parsedBody: unknown;
     try {
-      parsedBody = await req.json();
-    } catch {
+      parsedBody = await readBoundedJson(req, MCP_MAX_REQUEST_BODY_BYTES);
+    } catch (error) {
+      if (error instanceof RequestBodyError && error.status === 413) {
+        finish("error", "request body too large");
+        return json(413, { error: "Request body is too large" });
+      }
       finish("error", "invalid JSON body");
       return json(400, {
         jsonrpc: "2.0",

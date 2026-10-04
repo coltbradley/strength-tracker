@@ -141,3 +141,19 @@ Finish persists an owner/session-specific snapshot of skip rows and close patch 
 Actual Node22 RED changed skip UUIDs on partial-admission retry. Controlled regression RED bypassing snapshot reuse lost skip after mid-cleanup/remount; restored implementation GREEN14End tests and full PWA typecheck. Covers both terminal guard, owner checks before admissions and independently caught post-admission flush/cleanup failures.
 
 Pending: Installed-phone interrupted Finish and exact remote close/skip receipts remain pending; retained snapshot is local recovery evidence.
+
+## BE-011
+
+MCP and Coach share a reader that counts actual received bytes before parsing or execution. MCP retains24MiB; Coach uses32MiB to fit existing20MiB decoded attachments after base64 plus bounded escaped thread text. Cancellation is best-effort and preserves typed413. Independent review caught budget/cancel issues and scoped re-review approved their fixes.
+
+Deno RED route requests without truthful length reached parsing/execution instead of413. Further RED valid20MiBdecoded envelope exceeded old24MiB cap, and rejecting cancellation masked413. GREEN23MCP reader/handler/protocol tests +2Coach request tests and both entrypoint typechecks. Overstated length alone does not reject a small actual body; valid large Coach envelope reaches mocked quota refusal with zero model calls.
+
+Pending: Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.
+
+## BE-117
+
+MCP and Coach share a reader that counts actual received bytes before parsing or execution. MCP retains24MiB; Coach uses32MiB to fit existing20MiB decoded attachments after base64 plus bounded escaped thread text. Cancellation is best-effort and preserves typed413. Independent review caught budget/cancel issues and scoped re-review approved their fixes.
+
+Deno RED route requests without truthful length reached parsing/execution instead of413. Further RED valid20MiBdecoded envelope exceeded old24MiB cap, and rejecting cancellation masked413. GREEN23MCP reader/handler/protocol tests +2Coach request tests and both entrypoint typechecks. Overstated length alone does not reject a small actual body; valid large Coach envelope reaches mocked quota refusal with zero model calls.
+
+Pending: Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.

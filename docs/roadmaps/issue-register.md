@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-121 consequences are completed in code, 83 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+123 consequences are completed in code, 81 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -174,7 +174,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-008 | Custom exercise creation has a two-request ownership gap | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-008) |
 | [x] | BE-009 | SELECT parser and MCP health-column fix | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-009) |
 | [ ] | BE-010 | Expand constraint-driven DB verification | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-010) |
-| [ ] | BE-011 | Public MCP request body has no streamed limit | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-011) |
+| [x] | BE-011 | Public MCP request body has no streamed limit | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-011) |
 | [ ] | BE-012 | OAuth resource and permission binding missing locally | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-012) |
 | [ ] | BE-013 | Tunnel child stderr is never drained | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-013) |
 | [ ] | BE-014 | Relay disconnect does not cancel upstream request | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-014) |
@@ -278,7 +278,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-114 | Referral timestamp chronology | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-114) |
 | [ ] | BE-115 | Unused dated day conversion into a template | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-115) |
 | [ ] | BE-116 | PWA last-actual scan caps and timestamp boundary | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-116) |
-| [ ] | BE-117 | Coach JSON size guard trusts declared Content-Length | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-117) |
+| [x] | BE-117 | Coach JSON size guard trusts declared Content-Length | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-117) |
 | [ ] | BE-118 | Set-note recency and input bounds need current path check | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |
 | [x] | BE-119 | Sentry operation context is still dropped | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-119) |
 | [ ] | BE-120 | Bug-report diagnostics disclosure needs acceptance | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-120) |
