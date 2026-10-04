@@ -295,7 +295,7 @@ Decision boundary: Keep deliberate safe-delay decision; require product approval
 
 ### PLATFORM-AUTH-BOOT-ORDER: Delayed boot answer can overwrite a newer auth event
 
-Status: `open`. Sources: `G02-F03, A-08`.
+Status: `completed_code`. Sources: `G02-F03, A-08`.
 
 Files:
 
@@ -312,12 +312,14 @@ Acceptance assertions:
 
 Implementation boundary: Capture an auth-event generation before resolveBootSession. A later SIGNED_IN, SIGNED_OUT or refresh event increments it; both provisional fallback callback and final getSession continuation stand down on mismatch. Apply the same policy in useAuth and currentUser, including cache claims. Keep INITIAL_SESSION(null) semantics. Test delayed A boot versus newer B sign-in and explicit sign-out.
 
-- [ ] Add regression `PLATFORM-AUTH-BOOT-ORDER: Delayed boot answer can overwrite a newer auth event` to `pwa/src/hooks/useAuth.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/hooks/useAuth.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/hooks/useAuth.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-AUTH-BOOT-ORDER: Delayed boot answer can overwrite a newer auth event` to `pwa/src/hooks/useAuth.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/hooks/useAuth.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/hooks/useAuth.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED2 regressions witnessed delayed account A replacing B and the provisional stored identity reappearing after sign-out. GREEN14 useAuth tests, integrated183 tests and full PWA typecheck passed. Pending: Real two-account delayed refresh, installed-phone boot and offline authentication acceptance remain pending.
 
 <a id="platform-persisted-project"></a>
 

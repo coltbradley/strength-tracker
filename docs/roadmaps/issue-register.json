@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 111,
-    "open": 93,
+    "completed_code": 112,
+    "open": 92,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -130,7 +130,7 @@
       "area": "session",
       "implementation_boundary": "Keep roundPlacement(mine:Pick<RoundCount,\"progress\">,partner:RoundCount|null):RoundPlacement and circuitPlacement(mine,others). Determine secondOfRound from all actual counts ahead, including just-finished members; determine roundOpenAfter only from unfinished members not ahead. In supersetRoundView, a completed target still ahead of unfinished member belongs to the pending paired round, not tail; skipped partners are independent tails. Update final-round tests and integration payload assertions. Do not rewrite historical rest.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 30a577d, commit subject: Exclude final round work from recorded rest",
+      "verified_revision": "8cefb09",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -157,7 +157,8 @@
           "title": "The rest sequencing is a bit strange? I think it’s unclear and seems like it could be double counting"
         }
       ],
-      "implementation_commit_subject": "Exclude final round work from recorded rest"
+      "implementation_commit_subject": "Exclude final round work from recorded rest",
+      "implementation_commit": "8cefb09"
     },
     {
       "canonical_id": "SS-SAVED-QUOTE",
@@ -3213,16 +3214,17 @@
         "G02-F03",
         "A-08"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/hooks/useAuth.ts:64 boot settle and :70 auth listener are independent; no boot/event generation check",
         "pwa/src/lib/currentUser.ts:36 boot delivery independently writes mirror after event"
       ],
       "test_evidence": [
-        "/private/tmp/strength-platform-probes/residuals.test.ts G02-F03 PASS defect assertion: pending boot resolves older user after later event state; helper overwrites state"
+        "/private/tmp/strength-platform-probes/residuals.test.ts G02-F03 PASS defect assertion: pending boot resolves older user after later event state; helper overwrites state",
+        "Actual Node22 RED2 regressions witnessed delayed account A replacing B and the provisional stored identity reappearing after sign-out. GREEN14 useAuth tests, integrated183 tests and full PWA typecheck passed."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Add auth event ordering/generation regression for sign-in, sign-out and refresh before choosing fix.",
+      "next_action": "Real two-account delayed refresh, installed-phone boot and offline authentication acceptance remain pending.",
       "files": [
         "pwa/src/hooks/useAuth.ts",
         "pwa/src/lib/currentUser.ts",
@@ -3235,8 +3237,8 @@
       "area": "platform",
       "implementation_boundary": "Capture an auth-event generation before resolveBootSession. A later SIGNED_IN, SIGNED_OUT or refresh event increments it; both provisional fallback callback and final getSession continuation stand down on mismatch. Apply the same policy in useAuth and currentUser, including cache claims. Keep INITIAL_SESSION(null) semantics. Test delayed A boot versus newer B sign-in and explicit sign-out.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 8cefb09, commit subject: Ignore stale auth boot answers after newer events",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -3244,6 +3246,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Both useAuth and the currentUser mirror guard provisional/final boot delivery with an auth-event generation. Cache claims remain serialized and stale claims cannot publish shell state. Independent Luna review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-auth-boot-order",
@@ -3264,7 +3271,8 @@
           "captured_date": "02-pwa-pla",
           "title": "Initial auth resolution can overwrite a newer auth event"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Ignore stale auth boot answers after newer events"
     },
     {
       "canonical_id": "PLATFORM-PERSISTED-PROJECT",

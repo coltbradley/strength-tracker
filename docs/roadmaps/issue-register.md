@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-111 consequences are completed in code, 93 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+112 consequences are completed in code, 92 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -72,7 +72,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | PLATFORM-SW-STALE-POINTER | Stale active-session pointer can safely delay update | decision | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-sw-stale-pointer) |
 | [x] | PLATFORM-NEW-UNKNOWN-OWNER | New unknown-owner writes are held instead of sent as next account | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-new-unknown-owner) |
 | [x] | PLATFORM-SW-ACTIVE-DRAFT | Service-worker activation waits until workout closes | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-sw-active-draft) |
-| [ ] | PLATFORM-AUTH-BOOT-ORDER | Delayed boot answer can overwrite a newer auth event | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-auth-boot-order) |
+| [x] | PLATFORM-AUTH-BOOT-ORDER | Delayed boot answer can overwrite a newer auth event | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-auth-boot-order) |
 | [x] | PLATFORM-PERSISTED-PROJECT | Persisted identity fallback accepts first matching project key | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-persisted-project) |
 | [x] | PLATFORM-HELD-PRIVACY | Held queue payload is redacted in sheet and export | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-held-privacy) |
 | [ ] | PLATFORM-FOREIGN-DEAD-PRIVACY | Foreign failed queue rows are exposed as ordinary dead entries | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-foreign-dead-privacy) |

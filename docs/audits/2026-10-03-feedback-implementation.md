@@ -53,3 +53,11 @@ A finished partner that is ahead still proves an intra-round gap; skipped or gen
 Actual Node22 RED3 new helper regressions failed; GREEN34 helper tests. Equal final-pair screen regression records rest_seconds_actual null, unequal-tail existing regression retains numeric rest. Integrated183 tests and full PWA typecheck passed.
 
 Pending: Installed-phone final paired/circuit and unequal-tail timing acceptance remains pending. Circuit helper proof does not establish all native payload timings.
+
+## PLATFORM-AUTH-BOOT-ORDER
+
+Both useAuth and the currentUser mirror guard provisional/final boot delivery with an auth-event generation. Cache claims remain serialized and stale claims cannot publish shell state. Independent Luna review approved.
+
+Actual Node22 RED2 regressions witnessed delayed account A replacing B and the provisional stored identity reappearing after sign-out. GREEN14 useAuth tests, integrated183 tests and full PWA typecheck passed.
+
+Pending: Real two-account delayed refresh, installed-phone boot and offline authentication acceptance remain pending.
