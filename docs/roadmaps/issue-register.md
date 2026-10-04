@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-206 consequences are completed in code, 2 are current open defects, 22 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+207 consequences are completed in code, 2 are current open defects, 21 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -161,7 +161,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | FB-BODYWEIGHT-ENERGY | Bodyweight trend plus energy/body-feeling comparison is only partial | decision | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#fb-bodyweight-energy) |
 | [x] | PL-CHECKIN-CAPTURE | Check-in redesign and personal review are implemented | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-checkin-capture) |
 | [x] | PL-FAILED-READ | Plan failed reads remain indefinitely loading | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-failed-read) |
-| [ ] | PL-HISTORY-SELECTION | Historical empty selected-exercise finding changed with Record redesign | needs_reproduction | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-selection) |
+| [x] | PL-HISTORY-SELECTION | Historical empty selected-exercise finding changed with Record redesign | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-selection) |
 | [ ] | PL-OPEN-ACTUALS | Recorded actual-set analytics and completed-session counts use different facts | decision | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-open-actuals) |
 | [x] | FB-RESCHEDULE-BULK | Existing-day reschedule and homogeneous prescription defaults exist | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#fb-reschedule-bulk) |
 | [x] | BE-001 | Account cascade preserves ordinary logged-history guard | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-001) |

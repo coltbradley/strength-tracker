@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 206,
+    "completed_code": 207,
     "decision": 19,
-    "needs_reproduction": 22,
+    "needs_reproduction": 21,
     "deferred": 19,
     "open": 2
   },
@@ -8675,17 +8675,18 @@
       "source_ids": [
         "A-183"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/screens/History.tsx:215 selected exercise now starts null and is an explicit detail route within Record, independent of the logged-only list.",
         "pwa/src/screens/History.tsx:885-895 explicit Record back control and selectedName header let user return;1197-1199 explains empty recent history as Nothing logged yet.",
         "pwa/src/components/charts/E1rmChart.tsx:23 and VolumeChart.tsx:16 explicitly explain missing data; full library deliberately permits selecting unlogged exercises."
       ],
       "test_evidence": [
-        "History.record existing24 tests passed, including empty detail failure distinction, but no test voids the final selected set then asserts the chosen screen."
+        "History.record existing24 tests passed, including empty detail failure distinction, but no test voids the final selected set then asserts the chosen screen.",
+        "Current Node22 History.record.test.tsx31/31 pass, including two new final-set-void cases asserting durable void admission,pending void filtering,selected Back Squat heading,Nothing logged yet and return to Record online/offline. Real IndexedDB bodyweight cache replacement regression1/1 also passes and now permanently tracks the corrected same-source-id replacement behavior from7deccb8. Log /private/tmp/strength-history-selection-green.log."
       ],
       "live_limit": "Source and local mocks only; no production mutation or phone acceptance.",
-      "next_action": "Reproduce final-set void while selected under online and offline conditions. Do not automatically select a different exercise from an explicit library detail.",
+      "next_action": "Installed-phone usability acceptance remains separate; reopen this ID only if current explicit detail/empty state or return control fails. This is not evidence of other historical queue incidents.",
       "files": [
         "pwa/src/screens/History.tsx",
         "pwa/src/screens/History.record.test.tsx"
@@ -8698,9 +8699,9 @@
       "ready_spec": null,
       "area": "planning",
       "implementation_boundary": "Reproduce final-set void while selected under online and offline conditions. Do not automatically select a different exercise from an explicit library detail.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 5ee1149, commit subject: Verify Record behavior after removing its last set",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -8708,6 +8709,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "The current Record design retains an explicitly selected exercise after its final set is voided. It shows the intentional empty detail and keeps a visible Record return control. Reproduced online and offline without automatically selecting another exercise, so the historical selection-reset finding is superseded. No product patch is needed."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-history-selection",
@@ -8720,7 +8726,8 @@
           "captured_date": "2026-09-19",
           "title": "History can retain a selection for an exercise with no remaining data"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Verify Record behavior after removing its last set"
     },
     {
       "canonical_id": "PL-OPEN-ACTUALS",
@@ -12850,7 +12857,7 @@
       "area": "backend",
       "implementation_boundary": "Choose supported active device count and route rate budget as an explicit contract before tests. Enforce owner-scoped active subscription bound and bounded send concurrency; reject additional registration visibly without revoking valid devices.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 999ae80, commit subject: Bound and recover notification delivery attempts",
+      "verified_revision": "5ee1149",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -12867,7 +12874,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-061",
-      "implementation_commit_subject": "Bound and recover notification delivery attempts"
+      "implementation_commit_subject": "Bound and recover notification delivery attempts",
+      "implementation_commit": "5ee1149"
     },
     {
       "canonical_id": "BE-062",
@@ -12915,7 +12923,7 @@
       "area": "backend",
       "implementation_boundary": "Retry transient 429/5xx only within the same rest alert's useful deadline/lease. Preserve alert identity and once-per-rest acknowledgment. Permanent failures stop; expired alerts never deliver late. Pin backoff/window contract before tests.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 999ae80, commit subject: Bound and recover notification delivery attempts",
+      "verified_revision": "5ee1149",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -12932,7 +12940,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-062",
-      "implementation_commit_subject": "Bound and recover notification delivery attempts"
+      "implementation_commit_subject": "Bound and recover notification delivery attempts",
+      "implementation_commit": "5ee1149"
     },
     {
       "canonical_id": "BE-063",
@@ -13178,7 +13187,7 @@
         "supabase/migrations/20261003090000_alert_claim_leases.sql"
       ],
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 999ae80, commit subject: Bound and recover notification delivery attempts",
+      "verified_revision": "5ee1149",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -13195,7 +13204,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-065",
-      "implementation_commit_subject": "Bound and recover notification delivery attempts"
+      "implementation_commit_subject": "Bound and recover notification delivery attempts",
+      "implementation_commit": "5ee1149"
     },
     {
       "canonical_id": "BE-066",
@@ -13389,7 +13399,7 @@
       "area": "backend",
       "implementation_boundary": "Set fail-closed redirect policy and test allowlisted redirect fixture.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 999ae80, commit subject: Bound and recover notification delivery attempts",
+      "verified_revision": "5ee1149",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -13406,7 +13416,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-069",
-      "implementation_commit_subject": "Bound and recover notification delivery attempts"
+      "implementation_commit_subject": "Bound and recover notification delivery attempts",
+      "implementation_commit": "5ee1149"
     },
     {
       "canonical_id": "BE-070",

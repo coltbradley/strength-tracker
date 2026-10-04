@@ -34,6 +34,7 @@ vi.mock("../lib/sync", () => ({
   outbox: {
     pendingDiscardIds: vi.fn().mockResolvedValue(new Set()),
     pendingVoidIds: vi.fn().mockResolvedValue(new Set()),
+    enqueue: vi.fn().mockResolvedValue(undefined),
     flush: vi.fn().mockResolvedValue(undefined),
     inspect: vi.fn().mockResolvedValue([]),
   },
@@ -168,6 +169,8 @@ beforeEach(() => {
   liveUser.id = "11111111-1111-4111-8111-111111111111";
   liveUser.listeners.clear();
   vi.mocked(outboxMock.inspect).mockResolvedValue([]);
+  vi.mocked(outboxMock.pendingVoidIds).mockReset().mockResolvedValue(new Set());
+  vi.mocked(outboxMock.enqueue).mockReset().mockResolvedValue(undefined);
   setGoal.mockReset();
   removeGoal.mockReset();
   restoreGoal.mockReset();
@@ -650,5 +653,33 @@ describe("Record list", () => {
     render_();
     expect(await screen.findByText(/Couldn’t load your sessions/)).toBeTruthy();
     expect(screen.queryByText("No finished sessions yet.")).toBeNull();
+  });
+});
+
+
+describe("PL-HISTORY-SELECTION explicit detail after final-set void", () => {
+  for (const online of [true, false]) it(`keeps selected exercise after its last set is voided ${online ? "online" : "offline"}`, async () => {
+    const set = { id: "last-squat-set", session_id: "ended-session", exercise_id: "sq", prescription_id: null,
+      set_index: 0, set_type: "working", load_kg: 100, reps: 5,
+      performed_at: "2026-10-01T10:00:00.000Z", rest_seconds_actual: null, load_entry: "total", rpe: null };
+    vi.mocked(data.getRecentSets).mockResolvedValue({data:[set] as never,fromCache:!online,stale:online?null:"offline"});
+    vi.mocked(outboxMock.enqueue).mockImplementation(async op => {
+      expect(op).toMatchObject({kind:"insert",table:"set_voids",payload:{set_id:set.id}});
+      vi.mocked(outboxMock.pendingVoidIds).mockResolvedValue(new Set([set.id]));
+      getRecordIndex.mockResolvedValue(idx(INDEX.filter(entry => entry.exerciseId !== "sq"),{fromCache:!online,stale:online?null:"offline"}));
+    });
+    Object.defineProperty(navigator,"onLine",{configurable:true,value:online});
+    render_();
+    const recent = await screen.findByRole("region",{name:"Recent"});
+    fireEvent.click(within(recent).getAllByRole("button",{name:/Back Squat/})[0]!);
+    fireEvent.click(await screen.findByRole("button",{name:"Void logged set 1"}));
+    fireEvent.click(screen.getByRole("button",{name:"Confirm void logged set 1"}));
+    await waitFor(()=>expect(outboxMock.enqueue).toHaveBeenCalledTimes(1));
+    await waitFor(()=>expect(screen.queryByRole("button",{name:"Void logged set 1"})).toBeNull());
+    expect(screen.getByRole("heading",{name:"Back Squat"})).toBeTruthy();
+    expect(await screen.findByText("Nothing logged yet.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"‹ Record"}));
+    await screen.findByRole("region",{name:"Recent"});
+    expect(screen.getByRole("heading",{name:"Record"})).toBeTruthy();
   });
 });

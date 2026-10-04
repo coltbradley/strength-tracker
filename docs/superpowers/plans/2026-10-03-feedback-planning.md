@@ -485,7 +485,7 @@ Implementation receipt: RED cold-read failures reproduced indefinite Loading and
 
 ### PL-HISTORY-SELECTION: Historical empty selected-exercise finding changed with Record redesign
 
-Status: `needs_reproduction`. Sources: `A-183`.
+Status: `completed_code`. Sources: `A-183`.
 
 Files:
 
@@ -502,10 +502,12 @@ Acceptance assertions:
 
 Investigation boundary: Reproduce final-set void while selected under online and offline conditions. Do not automatically select a different exercise from an explicit library detail.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `pwa/src/screens/History.record.test.tsx` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/screens/History.record.test.tsx` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `pwa/src/screens/History.record.test.tsx` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/screens/History.record.test.tsx` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: Current Node22 History.record.test.tsx31/31 pass, including two new final-set-void cases asserting durable void admission,pending void filtering,selected Back Squat heading,Nothing logged yet and return to Record online/offline. Real IndexedDB bodyweight cache replacement regression1/1 also passes and now permanently tracks the corrected same-source-id replacement behavior from7deccb8. Log /private/tmp/strength-history-selection-green.log. Pending: Installed-phone usability acceptance remains separate; reopen this ID only if current explicit detail/empty state or return control fails. This is not evidence of other historical queue incidents.
 
 <a id="pl-open-actuals"></a>
 
