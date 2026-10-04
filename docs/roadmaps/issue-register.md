@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-191 consequences are completed in code, 13 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+193 consequences are completed in code, 11 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -229,8 +229,8 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-063 | Alert sweep gateway and sent-at fixes | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-063) |
 | [ ] | BE-064 | Scheduled sweep delivery and monitoring remain unproven | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-064) |
 | [ ] | BE-065 | Sweep isolates throwing row but concurrent sends still race | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-065) |
-| [ ] | BE-066 | Concurrent arm/schedule cancel each other | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-066) |
-| [ ] | BE-068 | Expired subscription revoke errors ignored | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-068) |
+| [x] | BE-066 | Concurrent arm/schedule cancel each other | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-066) |
+| [x] | BE-068 | Expired subscription revoke errors ignored | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-068) |
 | [ ] | BE-069 | Push follows redirect after allowlist | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-069) |
 | [ ] | BE-070 | Lockscreen alert exercise privacy | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-070) |
 | [x] | BE-071 | Intervals timestamp normalization | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-071) |

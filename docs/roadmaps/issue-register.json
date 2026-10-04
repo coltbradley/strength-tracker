@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 191,
+    "completed_code": 193,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 13,
+    "open": 11,
     "deferred": 19
   },
   "status_contract": {
@@ -1216,7 +1216,7 @@
       "area": "session",
       "implementation_boundary": "Use existing queued note operations/receipt plus exact note text/version, not a permanent touched-ID set; add two-device ordered re-read fixture.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on a59cdf3, commit subject: Refresh set notes with durable owner-scoped provenance",
+      "verified_revision": "751b80c",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -1243,7 +1243,8 @@
           "title": "Local note wins forever after edit during same mount"
         }
       ],
-      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance"
+      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance",
+      "implementation_commit": "751b80c"
     },
     {
       "canonical_id": "SS-SESSION-PAGINATION",
@@ -4975,7 +4976,7 @@
       "area": "platform",
       "implementation_boundary": "Merge owner-filtered pending set_notes over fresh/cached server baseline for Record reads. Once acknowledged, fresh server wins unless a newer local operation exists. Test offline Finish->Record->reopen and account switch.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on a59cdf3, commit subject: Refresh set notes with durable owner-scoped provenance",
+      "verified_revision": "751b80c",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5002,7 +5003,8 @@
           "title": "Offline per-set notes disappear from History after session close"
         }
       ],
-      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance"
+      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance",
+      "implementation_commit": "751b80c"
     },
     {
       "canonical_id": "RECORD-CACHE-SCOPE",
@@ -5031,7 +5033,7 @@
       "area": "platform",
       "implementation_boundary": "Include stable requested session/set ID scope in note/metadata cache keys, or maintain a complete keyed collection with coverage metadata. A narrow read cannot overwrite broader coverage. Add narrow-online then broad-offline regression.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on a59cdf3, commit subject: Refresh set notes with durable owner-scoped provenance",
+      "verified_revision": "751b80c",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5058,7 +5060,8 @@
           "title": "History cache keys omit the session-id scope they represent"
         }
       ],
-      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance"
+      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance",
+      "implementation_commit": "751b80c"
     },
     {
       "canonical_id": "PLATFORM-SIGNOUT-ERROR",
@@ -5923,7 +5926,7 @@
       "area": "platform",
       "implementation_boundary": "Report original fresh-fetch rejection and retain stale/unknown note state without overwriting local pending text.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on a59cdf3, commit subject: Refresh set notes with durable owner-scoped provenance",
+      "verified_revision": "751b80c",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -5950,7 +5953,8 @@
           "title": "A failed cross-device set-note read disappears without telemetry"
         }
       ],
-      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance"
+      "implementation_commit_subject": "Refresh set notes with durable owner-scoped provenance",
+      "implementation_commit": "751b80c"
     },
     {
       "canonical_id": "UI-PRIMARY-FIELD-LABELS",
@@ -13133,16 +13137,17 @@
         "G11-F04",
         "A-71"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/push-alerts/index.ts:395 new alert inserted then cancelOpenAlerts at 411 excluding only own ID; same sequence in schedule.",
         "supabase/functions/push-alerts/index.ts:395 insertion precedes cancellation; cancellation throws at 334 and no compensating new-row cancellation."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03).",
+        "2026-10-04: author red regressions 0/4 against prior source; root Deno 21/21 push-alert tests passed, author Deno typecheck passed. Root full PostgreSQL-in-WASM migration replay passed including three service privilege, rollback/replay, and failed-revoke recovery assertions. Real concurrent hosted transactions and provider delivery remain pending."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Atomically replace per-user/kind open alert under lock, preserving rest versus prompt separation.",
+      "next_action": "Apply additive migration and paired edge release in an authorized environment; validate concurrent arm/schedule and real 404/410 recovery. Existing PWA calls omit stable request_id, so HTTP replay identity is not claimed. Total database outage cannot guarantee durable revoke admission.",
       "files": [
         "supabase/functions/push-alerts/index.ts"
       ],
@@ -13191,9 +13196,9 @@
       "new_files": [
         "supabase/migrations/20261003100000_atomic_alert_replacement.sql"
       ],
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 751b80c, commit subject: Replace pending alerts atomically and retain revoke retries",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -13201,9 +13206,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Alert replacement now uses one service-only transaction and exact request identity; expired push subscriptions retain owner-scoped retry metadata and stay excluded while revocation retries."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-066"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-066",
+      "implementation_commit_subject": "Replace pending alerts atomically and retain revoke retries"
     },
     {
       "canonical_id": "BE-068",
@@ -13212,15 +13223,16 @@
         "G11-F05",
         "A-72"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/push-alerts/index.ts:481 404/410 revoke update return error ignored."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test lib/ in push-alerts: 14 passed, 0 failed (2026-10-03).",
+        "2026-10-04: author red regressions 0/4 against prior source; root Deno 21/21 push-alert tests passed, author Deno typecheck passed. Root full PostgreSQL-in-WASM migration replay passed including three service privilege, rollback/replay, and failed-revoke recovery assertions. Real concurrent hosted transactions and provider delivery remain pending."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Check/log revoke failure and create bounded retry repair state.",
+      "next_action": "Apply additive migration and paired edge release in an authorized environment; validate concurrent arm/schedule and real 404/410 recovery. Existing PWA calls omit stable request_id, so HTTP replay identity is not claimed. Total database outage cannot guarantee durable revoke admission.",
       "files": [
         "supabase/functions/push-alerts/index.ts"
       ],
@@ -13249,9 +13261,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Check expired subscription revoke result and record bounded retry repair. Avoid repeated sends to known invalid endpoint; failure is observable without leaking endpoint secrets.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 751b80c, commit subject: Replace pending alerts atomically and retain revoke retries",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -13259,9 +13271,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Alert replacement now uses one service-only transaction and exact request identity; expired push subscriptions retain owner-scoped retry metadata and stay excluded while revocation retries."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-068"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-068",
+      "implementation_commit_subject": "Replace pending alerts atomically and retain revoke retries"
     },
     {
       "canonical_id": "BE-069",

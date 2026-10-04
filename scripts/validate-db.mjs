@@ -67,6 +67,12 @@ if (migrations.length === 0) throw new Error("no migrations found");
 console.log(`migrations: ${migrations.join(", ")}`);
 for (const m of migrations) await db.exec(await readFile(join(migDir, m), "utf8"));
 
+// Capture migration privileges before the harness's broad platform fixture grant.
+const pushRepairMigrationPrivileges = (await db.query(`select
+  has_table_privilege('anon','push_subscription_revocations','select') as anon,
+  has_table_privilege('authenticated','push_subscription_revocations','select') as authed,
+  has_table_privilege('service_role','push_subscription_revocations','select') as svc`)).rows[0];
+
 // platform-equivalent grants (Supabase grants these to `authenticated`)
 await db.exec(`
   grant usage on schema public, auth to authenticated;
@@ -5139,6 +5145,57 @@ await check("BE-051: expiration removes only this owner's aged pre-generation re
     }
     assertEq((await db.query(`select release_coach_turn_reservation('${FB_A}','${settled}') as state`)).rows[0].state, "settled", "actual usage cannot be refunded");
   } finally { await db.exec("reset role"); }
+});
+
+// BE-066/068: execute the replacement and durable repair contracts in PostgreSQL.
+await check("BE-066/068: service-only invoker RPCs and private repair table", async () => {
+  assertEq(pushRepairMigrationPrivileges, {anon:false,authed:false,svc:true}, "migration table grants");
+  const rows = (await db.query(`select proname,prosecdef,proconfig,
+    has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('authenticated',oid,'execute') as authed,
+    has_function_privilege('service_role',oid,'execute') as svc
+    from pg_proc where proname in ('replace_rest_alert','queue_push_subscription_revocation','retry_push_subscription_revocation')`)).rows;
+  assertEq(rows.length,3,"three service RPCs");
+  for (const row of rows) {
+    assertEq([row.prosecdef,row.anon,row.authed,row.svc],[false,false,false,true],row.proname);
+    assert(row.proconfig.includes('search_path=public, pg_temp'),"pinned search path");
+  }
+});
+await check("BE-066: replacement rolls back failure and exact replay never cancels a newer row", async () => {
+  const first=await freshId(), next=await freshId(), bad=await freshId();
+  await db.exec("set role service_role");
+  try {
+    const call=(id,label="rest") => db.query(`select replace_rest_alert('${id}','${FB_A}','rest','2099-01-01T00:00:00Z','${label}') as id`);
+    assertEq((await call(first)).rows[0].id,first,"first result");
+    let refused=false; try { await call(bad,'x'.repeat(241)); } catch { refused=true; }
+    assert(refused,"label constraint refused replacement");
+    assertEq((await db.query(`select cancelled_at is null as live from rest_alerts where id='${first}'`)).rows[0].live,true,"old alert preserved by rollback");
+    await call(next); await call(first);
+    const rows=(await db.query(`select id,cancelled_at is null as live from rest_alerts where id in ('${first}','${next}')`)).rows;
+    assertEq(rows.find(r=>r.id===first).live,false,"old request stays cancelled");
+    assertEq(rows.find(r=>r.id===next).live,true,"new request survives replay");
+    refused=false; try { await call(first,"different"); } catch { refused=true; }
+    assert(refused,"mismatched UUID payload refused");
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-068: revocation repair survives DB failure, rejects foreign queue, and retries exact row", async () => {
+  const sub=await freshId();
+  await db.query(`insert into push_subscriptions(id,user_id,endpoint,p256dh,auth) values
+    ('${sub}','${FB_A}','https://fcm.googleapis.com/fcm/send/be068-${sub}','${'A'.repeat(87)}','${'B'.repeat(22)}')`);
+  let refused=false;
+  try { await db.query(`select queue_push_subscription_revocation('${sub}','${FB_B}',410::smallint)`); } catch { refused=true; }
+  assert(refused,"foreign owner cannot queue revocation");
+  const job=(await db.query(`select queue_push_subscription_revocation('${sub}','${FB_A}',410::smallint) as id`)).rows[0].id;
+  await db.exec(`create function be068_block() returns trigger language plpgsql as $$ begin raise exception 'temporary failure' using errcode='40001'; end $$;
+    create trigger be068_block before update on push_subscriptions for each row execute function be068_block()`);
+  try {
+    assertEq((await db.query(`select retry_push_subscription_revocation('${job}') as state`)).rows[0].state,'pending',"failure retained");
+    const row=(await db.query(`select attempts,last_error_code from push_subscription_revocations where id='${job}'`)).rows[0];
+    assertEq(row,{attempts:1,last_error_code:'40001'},"bounded error witness retained");
+  } finally { await db.exec("drop trigger be068_block on push_subscriptions; drop function be068_block()"); }
+  assertEq((await db.query(`select retry_push_subscription_revocation('${job}') as state`)).rows[0].state,'resolved',"same job retried");
+  assertEq((await db.query(`select revoked_at is not null as revoked from push_subscriptions where id='${sub}'`)).rows[0].revoked,true,"subscription revoked");
+  assertEq((await db.query(`select count(*)::int as n from push_subscription_revocations where id='${job}'`)).rows[0].n,0,"repair removed after success");
 });
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);

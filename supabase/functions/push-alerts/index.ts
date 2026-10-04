@@ -39,6 +39,11 @@ import { isAllowedPushEndpoint } from "./lib/endpoint.ts";
 import { processDue, sendStamp } from "./lib/sweep.ts";
 import { postToPushEndpoint } from "./lib/push-to-endpoint.ts";
 import {
+  pendingRevocationSubscriptionIds,
+  queueExpiredSubscriptionRevocation,
+  retryPendingSubscriptionRevocations,
+} from "./lib/revocation-repair.ts";
+import {
   buildPushRequest,
   generateVapidKeys,
   type VapidKeys,
@@ -46,7 +51,8 @@ import {
 
 // Provided by the Supabase edge runtime; absent under plain `deno run`.
 declare const EdgeRuntime:
-  { waitUntil(promise: Promise<unknown>): void } | undefined;
+  | { waitUntil(promise: Promise<unknown>): void }
+  | undefined;
 
 /** When this WORKER started. Module evaluation is worker birth, and the wall
  *  clock counts from there — not from this request. */
@@ -72,8 +78,7 @@ const LATE_GRACE_SECONDS = 5;
 const TTL_SECONDS = 60;
 /** RFC 8292 wants a contact URI in the token. The app's own origin is the one
  *  URL this repo already publishes; override it for another deployment. */
-const VAPID_SUBJECT =
-  Deno.env.get("PUSH_VAPID_SUBJECT")?.trim() ||
+const VAPID_SUBJECT = Deno.env.get("PUSH_VAPID_SUBJECT")?.trim() ||
   "https://coltbradley.github.io/strength-tracker/";
 /** Mirrors the CHECK on rest_alerts.label, so a bad label is a 400 here and
  *  never a 500 from Postgres. */
@@ -256,8 +261,9 @@ async function subscribe(
   const body = await readBody(req);
   const sub = body ? subscriptionShape(body) : null;
   if (!sub) {
-    const endpoint =
-      body && typeof body.endpoint === "string" ? body.endpoint : "";
+    const endpoint = body && typeof body.endpoint === "string"
+      ? body.endpoint
+      : "";
     if (endpoint && !isAllowedPushEndpoint(endpoint)) {
       return json({ error: "That push endpoint is not allowed." }, 400);
     }
@@ -290,8 +296,9 @@ async function unsubscribe(
 ): Promise<Response> {
   const body = await readBody(req);
   const endpoint = body?.endpoint;
-  if (typeof endpoint !== "string")
+  if (typeof endpoint !== "string") {
     return json({ error: "Missing endpoint." }, 400);
+  }
   const { error } = await db
     .from("push_subscriptions")
     .update({ revoked_at: new Date().toISOString() })
@@ -359,7 +366,86 @@ const PROMPT_COPY: Record<string, { title: string; body: string }> = {
  *  `schedule`, which can hold a short wait and get the latency a rest needs. */
 const ARMABLE = new Set(Object.keys(PROMPT_COPY));
 
-async function arm(req: Request, db: Db, userId: string): Promise<Response> {
+function requestId(body: Record<string, unknown>): string | Response {
+  if (body.request_id === undefined) return crypto.randomUUID();
+  if (typeof body.request_id !== "string" || !UUID_RE.test(body.request_id)) {
+    return json({ error: "request_id must be a uuid." }, 400);
+  }
+  return body.request_id.toLowerCase();
+}
+
+async function replaceAlert(
+  db: Db,
+  input: {
+    id: string;
+    userId: string;
+    kind: string;
+    fireAt: string;
+    label: string;
+  },
+): Promise<string> {
+  const { data, error } = await db.rpc("replace_rest_alert", {
+    p_alert_id: input.id,
+    p_user_id: input.userId,
+    p_kind: input.kind,
+    p_fire_at: input.fireAt,
+    p_label: input.label,
+  });
+  if (error) {
+    throw new Error(`alert replacement failed (${error.code ?? "unknown"})`);
+  }
+  if (typeof data !== "string") {
+    throw new Error("alert replacement returned no id");
+  }
+  return data;
+}
+
+async function recordExpiredSubscription(
+  db: Db,
+  input: { subscriptionId: string; userId: string; status: 404 | 410 },
+  alertId?: string,
+): Promise<void> {
+  try {
+    const jobId = await queueExpiredSubscriptionRevocation(db, input);
+    const { data, error } = await db.rpc("retry_push_subscription_revocation", {
+      p_job_id: jobId,
+    });
+    if (error || data === "pending") {
+      logError("push_revoke_retry_pending", {
+        user_id: input.userId,
+        ...(alertId ? { alert_id: alertId } : {}),
+        subscription_id: input.subscriptionId,
+        provider_status: input.status,
+        code: error?.code ?? "pending",
+      });
+    }
+  } catch (error) {
+    logError("push_revoke_queue_failed", {
+      user_id: input.userId,
+      ...(alertId ? { alert_id: alertId } : {}),
+      subscription_id: input.subscriptionId,
+      provider_status: input.status,
+      code: (error as { code?: string })?.code ?? "unknown",
+    });
+  }
+}
+
+async function activeSubscriptions(db: Db, userId: string) {
+  await retryPendingSubscriptionRevocations(db, log, userId);
+  const { data, error } = await db.from("push_subscriptions")
+    .select("id, endpoint, p256dh, auth")
+    .eq("user_id", userId)
+    .is("revoked_at", null);
+  if (error) throw new Error(`subscriptions: ${error.message}`);
+  const pending = await pendingRevocationSubscriptionIds(db, userId);
+  return (data ?? []).filter((sub) => !pending.has(sub.id));
+}
+
+export async function arm(
+  req: Request,
+  db: Db,
+  userId: string,
+): Promise<Response> {
   const body = await readBody(req);
   if (!body) return json({ error: "Bad request body." }, 400);
 
@@ -370,8 +456,9 @@ async function arm(req: Request, db: Db, userId: string): Promise<Response> {
       400,
     );
   }
-  const fireAt =
-    typeof body.fire_at === "string" ? Date.parse(body.fire_at) : NaN;
+  const fireAt = typeof body.fire_at === "string"
+    ? Date.parse(body.fire_at)
+    : NaN;
   if (!Number.isFinite(fireAt)) {
     return json({ error: "fire_at must be an ISO timestamp." }, 400);
   }
@@ -379,36 +466,27 @@ async function arm(req: Request, db: Db, userId: string): Promise<Response> {
   if (fireAt > Date.now() + 8 * 86_400_000) {
     return json({ error: "fire_at is too far ahead." }, 422);
   }
-  const label =
-    typeof body.label === "string" && body.label.trim().length > 0
-      ? body.label.trim()
-      : PROMPT_COPY[kind].body;
+  const label = typeof body.label === "string" && body.label.trim().length > 0
+    ? body.label.trim()
+    : PROMPT_COPY[kind].body;
   if (label.length > LABEL_MAX || hasForbiddenChar(label)) {
     return json(
       {
-        error: `label must be one printable line of at most ${LABEL_MAX} characters.`,
+        error:
+          `label must be one printable line of at most ${LABEL_MAX} characters.`,
       },
       400,
     );
   }
-
-  const { data: inserted, error: insErr } = await db
-    .from("rest_alerts")
-    .insert({
-      user_id: userId,
-      kind,
-      fire_at: new Date(fireAt).toISOString(),
-      label,
-    })
-    .select("id")
-    .single();
-  if (insErr || !inserted)
-    throw new Error(`arm: ${insErr?.message ?? "no row"}`);
-  const alertId = inserted.id as string;
-
-  // One live alert PER KIND: re-arming today's check-in replaces today's
-  // check-in and leaves a rest timer and the weekly alone.
-  await cancelOpenAlerts(db, userId, kind, alertId);
+  const requestedId = requestId(body);
+  if (requestedId instanceof Response) return requestedId;
+  const alertId = await replaceAlert(db, {
+    id: requestedId,
+    userId,
+    kind,
+    fireAt: new Date(fireAt).toISOString(),
+    label,
+  });
 
   log("alert_armed", {
     user_id: userId,
@@ -426,7 +504,7 @@ async function arm(req: Request, db: Db, userId: string): Promise<Response> {
  * copy of this shape because it also owns the sleep and the cancel-race
  * re-read that only a held-open worker needs.
  */
-async function sendAlertNow(
+export async function sendAlertNow(
   db: Db,
   a: {
     id: string;
@@ -437,13 +515,8 @@ async function sendAlertNow(
   },
 ): Promise<"sent" | "no_subscription" | "failed"> {
   const base = { user_id: a.user_id, alert_id: a.id, kind: a.kind };
-  const { data: subs, error: subErr } = await db
-    .from("push_subscriptions")
-    .select("id, endpoint, p256dh, auth")
-    .eq("user_id", a.user_id)
-    .is("revoked_at", null);
-  if (subErr) throw new Error(`subscriptions: ${subErr.message}`);
-  if (!subs || subs.length === 0) {
+  const eligibleSubs = await activeSubscriptions(db, a.user_id);
+  if (eligibleSubs.length === 0) {
     await stamp(db, a.id, { error: "no active subscription at send time" });
     log("alert_failed", { ...base, reason: "no subscription" });
     return "no_subscription";
@@ -464,7 +537,12 @@ async function sendAlertNow(
 
   const results = await Promise.all(
     (
-      subs as { id: string; endpoint: string; p256dh: string; auth: string }[]
+      eligibleSubs as {
+        id: string;
+        endpoint: string;
+        p256dh: string;
+        auth: string;
+      }[]
     ).map(async (sub) => {
       const sent = await postToPushEndpoint({
         endpoint: sub.endpoint,
@@ -478,10 +556,11 @@ async function sendAlertNow(
       });
       if (sent.blocked) return false;
       if (sent.status === 404 || sent.status === 410) {
-        await db
-          .from("push_subscriptions")
-          .update({ revoked_at: new Date().toISOString() })
-          .eq("id", sub.id);
+        await recordExpiredSubscription(db, {
+          subscriptionId: sub.id,
+          userId: a.user_id,
+          status: sent.status,
+        }, a.id);
       }
       return sent.ok;
     }),
@@ -518,6 +597,17 @@ async function sweep(req: Request, db: Db): Promise<Response> {
   let diff = 0;
   for (let i = 0; i < av.length; i++) diff |= av[i] ^ bv[i];
   if (diff !== 0) return json({ error: "no" }, 401);
+
+  // Drain durable revoke repairs even when no alert is currently due. This is
+  // the retry path for a subscription that never receives another alert.
+  try {
+    const retries = await retryPendingSubscriptionRevocations(db, log);
+    if (retries.resolved || retries.pending) {
+      log("push_revoke_sweep_retry", retries);
+    }
+  } catch {
+    logError("push_revoke_sweep_retry_failed", {});
+  }
 
   // A grace window, not "everything ever": an alert whose moment passed hours
   // ago is stale, and asking about this morning at 3pm is worse than not
@@ -569,10 +659,12 @@ async function schedule(
   const body = await readBody(req);
   if (!body) return json({ error: "Bad request body." }, 400);
 
-  const fireAt =
-    typeof body.fire_at === "string" ? Date.parse(body.fire_at) : NaN;
-  if (!Number.isFinite(fireAt))
+  const fireAt = typeof body.fire_at === "string"
+    ? Date.parse(body.fire_at)
+    : NaN;
+  if (!Number.isFinite(fireAt)) {
     return json({ error: "fire_at must be an ISO timestamp." }, 400);
+  }
   const label = typeof body.label === "string" ? body.label.trim() : "";
   if (
     label.length === 0 ||
@@ -581,7 +673,8 @@ async function schedule(
   ) {
     return json(
       {
-        error: `label must be one printable line of at most ${LABEL_MAX} characters.`,
+        error:
+          `label must be one printable line of at most ${LABEL_MAX} characters.`,
       },
       400,
     );
@@ -612,7 +705,9 @@ async function schedule(
     });
     return json(
       {
-        error: `This server can only hold an alert for about ${Math.max(0, Math.floor(left))} s right now; a ${Math.round(leadSeconds)} s rest is beyond that.`,
+        error: `This server can only hold an alert for about ${
+          Math.max(0, Math.floor(left))
+        } s right now; a ${Math.round(leadSeconds)} s rest is beyond that.`,
         max_lead_seconds: Math.max(0, Math.floor(left)),
       },
       422,
@@ -632,18 +727,15 @@ async function schedule(
     return json({ error: "No push subscription for this account." }, 409);
   }
 
-  const { data: inserted, error: insErr } = await db
-    .from("rest_alerts")
-    .insert({ user_id: userId, fire_at: new Date(fireAt).toISOString(), label })
-    .select("id")
-    .single();
-  if (insErr || !inserted)
-    throw new Error(`schedule: ${insErr?.message ?? "no row"}`);
-  const alertId = inserted.id as string;
-  // One live REST alert per person. The app cancels its own on the next LOG,
-  // but a reload or a second device cannot, and two buzzes for one rest is a
-  // bug. Scoped to 'rest' so a queued check-in prompt survives it.
-  await cancelOpenAlerts(db, userId, "rest", alertId);
+  const requestedId = requestId(body);
+  if (requestedId instanceof Response) return requestedId;
+  const alertId = await replaceAlert(db, {
+    id: requestedId,
+    userId,
+    kind: "rest",
+    fireAt: new Date(fireAt).toISOString(),
+    label,
+  });
 
   const work = deliver(db, {
     alertId,
@@ -713,19 +805,15 @@ async function test(req: Request, db: Db, userId: string): Promise<Response> {
     return json({ error: "That push endpoint is not allowed." }, 400);
   }
 
-  const { data: sub, error } = await db
-    .from("push_subscriptions")
-    .select("id, endpoint, p256dh, auth")
-    .eq("user_id", userId)
-    .eq("endpoint", endpoint)
-    .is("revoked_at", null)
-    .maybeSingle();
-  if (error) throw new Error(`test subscription: ${error.message}`);
-  if (!sub)
+  const sub = (await activeSubscriptions(db, userId)).find((row) =>
+    row.endpoint === endpoint
+  );
+  if (!sub) {
     return json(
       { error: "This browser is not subscribed to rest alerts." },
       409,
     );
+  }
 
   const vapid = await loadVapid(db);
   const payload = new TextEncoder().encode(
@@ -760,15 +848,11 @@ async function test(req: Request, db: Db, userId: string): Promise<Response> {
     return json({ error: "The push service did not answer." }, 502);
   }
   if (res.status === 404 || res.status === 410) {
-    const { error: revokeError } = await db
-      .from("push_subscriptions")
-      .update({ revoked_at: new Date().toISOString() })
-      .eq("id", sub.id as string);
-    if (revokeError)
-      logError("push_revoke_failed", {
-        user_id: userId,
-        error: revokeError.message,
-      });
+    await recordExpiredSubscription(db, {
+      subscriptionId: sub.id as string,
+      userId,
+      status: res.status,
+    });
   }
   if (!res.ok) {
     logError("rest_alert_test_failed", { user_id: userId, status: res.status });
@@ -822,12 +906,7 @@ async function deliver(
       return;
     }
 
-    const { data: subs, error: subErr } = await db
-      .from("push_subscriptions")
-      .select("id, endpoint, p256dh, auth")
-      .eq("user_id", a.userId)
-      .is("revoked_at", null);
-    if (subErr) throw new Error(`subscriptions: ${subErr.message}`);
+    const subs = await activeSubscriptions(db, a.userId);
     if (!subs || subs.length === 0) {
       await stamp(db, a.alertId, {
         error: "no active subscription at send time",
@@ -868,13 +947,11 @@ async function deliver(
           return { status: 0, ok: false, error: "endpoint not allowed" };
         }
         if (sent.status === 404 || sent.status === 410) {
-          const { error } = await db
-            .from("push_subscriptions")
-            .update({ revoked_at: new Date().toISOString() })
-            .eq("id", s.id as string);
-          if (error) {
-            logError("push_revoke_failed", { ...base, error: error.message });
-          }
+          await recordExpiredSubscription(db, {
+            subscriptionId: s.id as string,
+            userId: a.userId,
+            status: sent.status,
+          }, a.alertId);
         }
         return {
           status: sent.status,
@@ -889,7 +966,7 @@ async function deliver(
       .map((r) =>
         r.ok
           ? `ok ${r.status}`
-          : `fail ${r.status}${r.error ? ` ${r.error}` : ""}`,
+          : `fail ${r.status}${r.error ? ` ${r.error}` : ""}`
       )
       .join("; ")
       .slice(0, 500);
@@ -929,7 +1006,7 @@ async function stamp(
 
 // ---- entry ----------------------------------------------------------------------
 
-Deno.serve(async (req) => {
+async function handleRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 
   // Routed by the LAST path segment, so the same code answers whether the
@@ -990,4 +1067,6 @@ Deno.serve(async (req) => {
     });
     return json({ error: "Rest alerts are unavailable right now." }, 500);
   }
-});
+}
+
+if (import.meta.main) Deno.serve(handleRequest);
