@@ -147,7 +147,10 @@ const rxRow = (name: string) => ({
   superset_group: null,
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 // The preview keeps Start disabled until the day's prescriptions have loaded,
 // and a click on a disabled button does nothing. Clicking straight after Go
@@ -159,6 +162,10 @@ async function clickStartWhenReady() {
 }
 
 beforeEach(() => {
+  // The two consecutive dates below must fit within the current week strip.
+  // Freeze at Thursday so this remains true on Sundays too.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 9, 1, 12));
   globalThis.indexedDB = new IDBFactory();
   resetDbForTests();
   vi.clearAllMocks();

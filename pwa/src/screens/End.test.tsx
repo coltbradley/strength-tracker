@@ -7,7 +7,7 @@ import "fake-indexeddb/auto";
 
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import {
   cacheDelete,
@@ -152,7 +152,16 @@ describe("End: session_skips at Finish", () => {
     expect(screen.queryByRole("button", { name: "Left shoulder" })).toBeNull();
   });
 
-  it("exposes the session summary as a named region before the finish choices", async () => {
+  it("keeps Finish conservative until the server confirms a local zero", async () => {
+    let resolveCount!: (count: number) => void;
+    const pendingCount = new Promise<number>((resolve) => {
+      resolveCount = resolve;
+    });
+    // React StrictMode can run the bootstrap effect twice. Both reads must
+    // remain unknown until the same controlled server result arrives.
+    vi.mocked(countServerSessionSets).mockImplementation(() => pendingCount);
+    await cacheSet(cacheKeys.sessionSets(active.id), []);
+
     render(
       <MemoryRouter>
         <End />
@@ -160,9 +169,15 @@ describe("End: session_skips at Finish", () => {
     );
 
     const summary = await screen.findByRole("region", { name: "Session summary" });
-    expect(summary.textContent).toMatch(/SET COUNT UNKNOWN OFFLINE|SETS? LOGGED/);
+    await waitFor(() => expect(countServerSessionSets).toHaveBeenCalled());
+    expect(summary.textContent).toMatch(/SET COUNT UNKNOWN OFFLINE/);
     expect(screen.getByRole("button", { name: "End session" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Back to session" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Discard empty session" })).toBeNull();
+
+    await act(async () => resolveCount(0));
+    expect(await screen.findByRole("button", { name: "Discard empty session" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "End session" })).toBeNull();
   });
 
   it("keeps Finish safe when local zero is not confirmed by the server", async () => {

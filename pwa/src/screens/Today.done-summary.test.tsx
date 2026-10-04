@@ -159,7 +159,10 @@ beforeEach(async () => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("Today: a DONE day's own summary", () => {
   it("shows the cached set count and duration once the day is expanded", async () => {
@@ -198,6 +201,10 @@ describe("Today: a DONE day's own summary", () => {
 
 describe("Today Train week navigation", () => {
   it("opens a selected real week day in Program without starting that day", async () => {
+    // Keep tomorrow inside the same displayed week regardless of the day the
+    // suite happens to run (Sunday's tomorrow belongs to next week's strip).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 1, 12));
     const today = todayLocalIso();
     const tomorrow = addDays(today, 1);
     const todayButtonName = new RegExp(
