@@ -11,6 +11,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { cacheGet, cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
@@ -467,14 +468,16 @@ describe("Session hero capture", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Skip" })[0]!);
     fireEvent.click(screen.getByRole("button", { name: "Out of time" }));
 
-    const cached = await cacheGet<Record<string, unknown>>(
-      cacheKeys.sessionSkips(active.id),
-    );
-    expect(cached?.bench).toMatchObject({
-      entryKey: "bench",
-      exerciseId: "bench-press",
-      scope: "exercise",
-      reason: "Out of time",
+    await waitFor(async () => {
+      const cached = await cacheGet<Record<string, unknown>>(
+        cacheKeys.sessionSkips(active.id),
+      );
+      expect(cached?.bench).toMatchObject({
+        entryKey: "bench",
+        exerciseId: "bench-press",
+        scope: "exercise",
+        reason: "Out of time",
+      });
     });
     expect(screen.getByRole("button", { name: "Unskip" })).toBeTruthy();
   });

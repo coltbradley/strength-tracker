@@ -1,6 +1,12 @@
 // pwa/src/lib/skips.test.ts
 import { describe, expect, it } from "vitest";
-import { readSkipsCache, sessionSkipRows, type SkipRecord } from "./skips";
+import {
+  areWarmupsSkipped,
+  isExerciseSkipped,
+  readSkipsCache,
+  sessionSkipRows,
+  type SkipRecord,
+} from "./skips";
 
 const rec = (over: Partial<SkipRecord> = {}): SkipRecord => ({
   entryKey: "e1",
@@ -54,5 +60,15 @@ describe("sessionSkipRows", () => {
     expect(row.scope).toBe("warmups");
     expect(row.reason).toBeNull();
     expect(row.prescription_id).toBeNull();
+  });
+});
+
+describe("skip scope", () => {
+  it("keeps a warmup skip separate from skipping the exercise", () => {
+    const skips = { e1: rec({ scope: "warmups" }) };
+    expect(areWarmupsSkipped(skips, "e1")).toBe(true);
+    expect(isExerciseSkipped(skips, "e1")).toBe(false);
+    expect(isExerciseSkipped({ e1: rec() }, "e1")).toBe(true);
+    expect(areWarmupsSkipped({}, "e1")).toBe(false);
   });
 });

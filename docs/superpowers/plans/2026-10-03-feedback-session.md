@@ -91,7 +91,7 @@ These checkboxes mark only the exact implementation consequence. Required live/h
 
 ### SS-WARMUP: Already warm returns to warmup after logging
 
-Status: `open`. Sources: `04f02d9c-e7da-4b68-84f4-d06832cb927c, ef10d001-8229-4892-90b8-62c6799c8e01, cb2c398c-0c60-48c7-ac9b-798cfa90b62f`.
+Status: `completed_code`. Sources: `04f02d9c-e7da-4b68-84f4-d06832cb927c, ef10d001-8229-4892-90b8-62c6799c8e01, cb2c398c-0c60-48c7-ac9b-798cfa90b62f`.
 
 Files:
 
@@ -110,12 +110,14 @@ Acceptance assertions:
 
 Implementation boundary: Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Alreadywarm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.
 
-- [ ] Add regression `SS-WARMUP: Already warm returns to warmup after logging` to `pwa/src/screens/Session.focus.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `SS-WARMUP: Already warm returns to warmup after logging` to `pwa/src/screens/Session.focus.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED witnessed warmups returning after the first working log and a deferred-cache rollback race. GREEN119 focused tests; integrated183 tests and full PWA typecheck passed. Disposable browser VersionD at402x812 logged two100kgx5 working sets after Already warm and advanced to Farmers Walk instead of returning to warmups. Pending: Installed-phone reload/suspend and actual service Finish skip receipts remain pending; mock browser service labels are not remote receipts.
 
 <a id="ss-final-rest"></a>
 

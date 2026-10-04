@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-109 consequences are completed in code, 95 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+110 consequences are completed in code, 94 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -20,7 +20,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 | Implementation | ID | Consequence | State | Plan |
 | --- | --- | --- | --- | --- |
-| [ ] | SS-WARMUP | Already warm returns to warmup after logging | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-warmup) |
+| [x] | SS-WARMUP | Already warm returns to warmup after logging | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-warmup) |
 | [ ] | SS-FINAL-REST | Final paired/circuit member counts round work as rest | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-final-rest) |
 | [ ] | SS-SAVED-QUOTE | Done superset card shows next draft after saved correction | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-saved-quote) |
 | [ ] | SS-ACTIVE-NAME | Rest dock names A1 but not the next exercise | open | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-active-name) |

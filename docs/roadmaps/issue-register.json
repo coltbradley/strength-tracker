@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "open": 95,
+    "completed_code": 110,
+    "open": 94,
     "decision": 19,
     "needs_reproduction": 26,
-    "completed_code": 109,
     "deferred": 19
   },
   "status_contract": {
@@ -28,12 +28,13 @@
         "ef10d001-8229-4892-90b8-62c6799c8e01",
         "cb2c398c-0c60-48c7-ac9b-798cfa90b62f"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "Session.tsx:1661 and3913 only changes draft type; reproduced in VersionD browser"
       ],
       "test_evidence": [
-        "Browser: Alreadywarm ->100kgx5working ->60kgx10warmup returned"
+        "Browser: Alreadywarm ->100kgx5working ->60kgx10warmup returned",
+        "Actual Node22 RED witnessed warmups returning after the first working log and a deferred-cache rollback race. GREEN119 focused tests; integrated183 tests and full PWA typecheck passed. Disposable browser VersionD at402x812 logged two100kgx5 working sets after Already warm and advanced to Farmers Walk instead of returning to warmups."
       ],
       "files": [
         "pwa/src/screens/Session.tsx",
@@ -42,7 +43,7 @@
         "pwa/src/screens/Session.focus.test.tsx",
         "pwa/src/lib/skips.test.ts"
       ],
-      "next_action": "Remember warmup-only choice using existing session skip scope",
+      "next_action": "Installed-phone reload/suspend and actual service Finish skip receipts remain pending; mock browser service labels are not remote receipts.",
       "acceptance": [
         "Choice survives two working logs, switching entry and reload; manual warmup and undo remain",
         "Working exercise progress unaffected; no fake sets; Finish writes warmups scope once"
@@ -52,8 +53,8 @@
       "area": "session",
       "implementation_boundary": "Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Alreadywarm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on d1ace20, commit subject: Keep warmup skips through working sets",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -61,6 +62,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Scope-aware skips survive working logs and do not mark the exercise skipped. Durable skip writes are serialized; entry-scoped rollback preserves later choices after a rejected save. Independent review caught the rollback race, then approved the fix."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-warmup",
@@ -89,7 +95,8 @@
           "captured_date": "2026-09-16 14:34:53.579688+00",
           "title": "Focus mode should always default to the next set in the row vs previous or future sets. This is fine if we have a skip set function or a way to skip warmup, etc. we need a way to visualize warmups too"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Keep warmup skips through working sets"
     },
     {
       "canonical_id": "SS-FINAL-REST",
@@ -3284,7 +3291,7 @@
       "area": "platform",
       "implementation_boundary": "Derive the exact auth storage key from the configured Supabase URL/project, or use the explicitly configured storageKey. Never scan another project key as identity. Validate stored token issuer/project when present. Define legacy configured-key fallback without accepting arbitrary first-match keys. Test both storage insertion orders and malformed/foreign tokens.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 5828661, commit subject: Scope offline identity to the configured project",
+      "verified_revision": "d1ace20",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -3327,7 +3334,8 @@
           "title": "Persisted-session project mix"
         }
       ],
-      "implementation_commit_subject": "Scope offline identity to the configured project"
+      "implementation_commit_subject": "Scope offline identity to the configured project",
+      "implementation_commit": "d1ace20"
     },
     {
       "canonical_id": "PLATFORM-HELD-PRIVACY",

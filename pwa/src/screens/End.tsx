@@ -38,7 +38,12 @@ import {
 } from "../lib/units";
 import { formatLoad } from "../lib/displayLoad";
 import { formatStoredTwin } from "../lib/format";
-import { readSkipsCache, sessionSkipRows, type SkipRecord } from "../lib/skips";
+import {
+  isExerciseSkipped,
+  readSkipsCache,
+  sessionSkipRows,
+  type SkipRecord,
+} from "../lib/skips";
 import type {
   ActiveSession,
   ResolvedPrescriptionRow,
@@ -239,7 +244,9 @@ export function End() {
             cacheKeys.sessionSkips(a.id),
           )) ?? {},
         );
-        const skipped = new Set(Object.keys(skipMap));
+        const skipped = new Set(
+          Object.keys(skipMap).filter((key) => isExerciseSkipped(skipMap, key)),
+        );
         // skip keys are the exercise's FIRST bracket id (grouped entries),
         // so resolve skips to exercise ids before counting
         const skippedExercises = new Set(

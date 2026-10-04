@@ -227,6 +227,8 @@ export interface RoundCount {
   progress: number;
   /** nothing of this kind left to do (met, skipped, or none planned) */
   finished: boolean;
+  /** Skipped members are independent tails, even when they have prior sets. */
+  skipped?: boolean;
 }
 
 export interface RoundPlacement {

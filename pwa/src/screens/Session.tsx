@@ -183,7 +183,12 @@ import {
   setExerciseLoadEntry,
   setExerciseLoadStyle,
 } from "../lib/settings";
-import { readSkipsCache, type SkipRecord } from "../lib/skips";
+import {
+  areWarmupsSkipped,
+  isExerciseSkipped,
+  readSkipsCache,
+  type SkipRecord,
+} from "../lib/skips";
 import { useWakeLock } from "../hooks/useWakeLock";
 import { unlockRestCue } from "../lib/restCue";
 import {
@@ -499,6 +504,8 @@ export function Session() {
   const [voids, setVoids] = useState<Set<string>>(new Set());
 
   const [skips, setSkips] = useState<Record<string, SkipRecord>>({});
+  const skipsRef = useRef(skips);
+  const skipWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [voidArm, setVoidArm] = useArmed();
   // The set being CORRECTED, as a draft of its own. A correction is a void
   // plus a new row at the same index (lib/corrections.ts); this is only the
@@ -1001,7 +1008,9 @@ export function Session() {
         setExtras(extrasCached ?? []);
         const voided = new Set(voidsCached ?? []);
         setVoids(voided);
-        setSkips(readSkipsCache(skipsCached));
+        const cachedSkips = readSkipsCache(skipsCached);
+        skipsRef.current = cachedSkips;
+        setSkips(cachedSkips);
         setSubs(subsCached ?? {});
         setSetNotes(notesCached ?? {});
         setLastActuals(actuals.data);
@@ -1218,7 +1227,7 @@ export function Session() {
 
   const entryDone = useCallback(
     (e: ExerciseEntry): boolean =>
-      e.key in skips || entryMet(e, setsForEntry(e)),
+      isExerciseSkipped(skips, e.key) || entryMet(e, setsForEntry(e)),
     [skips, setsForEntry],
   );
   const doneEntries = entries.filter(entryDone).length;
@@ -1250,7 +1259,7 @@ export function Session() {
     const progressOf = (e: ExerciseEntry) => ({
       progress: entryProgress(e),
       target: targetSets(e),
-      skipped: e.key in skips,
+      skipped: isExerciseSkipped(skips, e.key),
     });
     const override =
       roundNowOverride === focusSupersetPair[0].key
@@ -1284,7 +1293,7 @@ export function Session() {
         orderedEntries,
         e,
         currentKeys,
-        (x) => Boolean(skips[x.key]),
+        (x) => isExerciseSkipped(skips, x.key),
         entryDone,
       ),
     [orderedEntries, currentKeys, skips, entryDone],
@@ -1660,8 +1669,11 @@ export function Session() {
    *  the toggle on purpose, so it can decide what the toggle starts at. */
   const suggestedKind = useCallback(
     (entry: ExerciseEntry): BracketKind =>
-      warmupCount(entry) < warmupSets(entry) ? "warmup" : "working",
-    [warmupCount],
+      !areWarmupsSkipped(skips, entry.key) &&
+          warmupCount(entry) < warmupSets(entry)
+        ? "warmup"
+        : "working",
+    [skips, warmupCount],
   );
 
   const countFor = useCallback(
@@ -2125,9 +2137,19 @@ export function Session() {
       kind === "warmup"
         ? {
             progress: warmupCount(m),
-            finished: m.key in skips || warmupCount(m) >= warmupSets(m),
+            skipped:
+              isExerciseSkipped(skips, m.key) ||
+              areWarmupsSkipped(skips, m.key),
+            finished:
+              isExerciseSkipped(skips, m.key) ||
+              areWarmupsSkipped(skips, m.key) ||
+              warmupCount(m) >= warmupSets(m),
           }
-        : { progress: entryProgress(m), finished: entryDone(m) };
+        : {
+            progress: entryProgress(m),
+            skipped: isExerciseSkipped(skips, m.key),
+            finished: entryDone(m),
+          };
     const mineProgress =
       kind === "warmup" ? warmupCount(entryToLog) : entryProgress(entryToLog);
     const placement = isCircuit
@@ -2145,10 +2167,19 @@ export function Session() {
         : kind === "warmup"
           ? {
               progress: warmupCount(partner),
+              skipped:
+                isExerciseSkipped(skips, partner.key) ||
+                areWarmupsSkipped(skips, partner.key),
               finished:
-                partner.key in skips || warmupCount(partner) >= warmupSets(partner),
+                isExerciseSkipped(skips, partner.key) ||
+                areWarmupsSkipped(skips, partner.key) ||
+                warmupCount(partner) >= warmupSets(partner),
             }
-          : { progress: entryProgress(partner), finished: entryDone(partner) },
+          : {
+              progress: entryProgress(partner),
+              skipped: isExerciseSkipped(skips, partner.key),
+              finished: entryDone(partner),
+            },
     );
 
     try {
@@ -2174,7 +2205,7 @@ export function Session() {
       setRoundNowOverride(null);
       // Logging on a skipped exercise means it happened after all, but only
       // after the set has a durable local record.
-      if (skips[entryToLog.key]) {
+      if (isExerciseSkipped(skips, entryToLog.key)) {
         const unskipped = { ...skips };
         delete unskipped[entryToLog.key];
         persistSkips(unskipped);
@@ -2191,7 +2222,7 @@ export function Session() {
       const doneAfter = (e: ExerciseEntry): boolean =>
         // logging on a skipped exercise un-skips it (above), so the open entry
         // is never treated as skipped here
-        (e.key in skips && e.key !== entryToLog.key) ||
+        (isExerciseSkipped(skips, e.key) && e.key !== entryToLog.key) ||
         entryMet(e, setsForEntryOf(e, next, rx, knownRxIds));
       // Mid-superset the next thing to do is the partner, not a wait and not
       // the next exercise: only a finished pair hands on.
@@ -2254,7 +2285,10 @@ export function Session() {
       ).filter((s) => s.set_type === "warmup").length;
       if (entryToLog.key === openEntry?.key)
         setSetType(
-          warmupsLogged < warmupSets(entryToLog) ? "warmup" : "working",
+          !areWarmupsSkipped(skips, entryToLog.key) &&
+              warmupsLogged < warmupSets(entryToLog)
+            ? "warmup"
+            : "working",
         );
       // The rating does NOT carry to the next set. Load and reps do, because
       // they are the plan repeating; how hard set 3 felt is not a prediction
@@ -2631,12 +2665,54 @@ export function Session() {
     toast(`Set ${s.set_index + 1} removed`);
   };
 
-  const persistSkips = (next: Record<string, SkipRecord>) => {
+  const persistSkips = async (
+    next: Record<string, SkipRecord>,
+    requireDurable = false,
+  ): Promise<boolean> => {
+    const ownerId = knownOwner();
+    const requestedSession = sessionId;
+    if (!ownerId || !requestedSession || sessionOwnerHeld()) return false;
+    const identityEpoch = identityEpochRef.current;
+    const isCurrent = () =>
+      identityEpochRef.current === identityEpoch &&
+      knownOwner() === ownerId &&
+      sessionIdRef.current === requestedSession &&
+      !sessionOwnerHeld();
+    const previous = skipsRef.current;
+    const rollbackOwnChanges = () => {
+      const current = skipsRef.current;
+      const restored = { ...current };
+      const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+      for (const key of keys) {
+        if (previous[key] === next[key] || current[key] !== next[key]) continue;
+        if (previous[key] === undefined) delete restored[key];
+        else restored[key] = previous[key];
+      }
+      skipsRef.current = restored;
+      setSkips(restored);
+    };
+    // Optimistically stage the local intent so an immediate LOG tap observes
+    // the skipped warmup. The warmup path rolls this back if its cache write
+    // fails, so this state never claims a durable choice on its own.
+    skipsRef.current = next;
     setSkips(next);
-    if (sessionId)
-      cacheSet(cacheKeys.sessionSkips(sessionId), next).catch(
-        (e: unknown) => reportError(e, "cache skips"),
-      );
+    let saved = false;
+    const write = skipWriteQueueRef.current.then(async () => {
+      if (!isCurrent()) return;
+      try {
+        await cacheSet(cacheKeys.sessionSkips(requestedSession), skipsRef.current);
+        saved = isCurrent();
+      } catch (error) {
+        reportError(error, "cache skips");
+        if (requireDurable && sessionIdRef.current === requestedSession) {
+          rollbackOwnChanges();
+          toast("Workout skip choice could not be saved on this phone");
+        }
+      }
+    });
+    skipWriteQueueRef.current = write.catch(() => undefined);
+    await write;
+    return saved;
   };
 
   /** The planned id a skip is recorded against — the same one the swap
@@ -2660,18 +2736,51 @@ export function Session() {
    *  No reason attached; the hero's own Skip collects one first, below. */
   const toggleSkip = (entry: ExerciseEntry) => {
     const next = { ...skips };
-    if (next[entry.key]) delete next[entry.key];
+    if (isExerciseSkipped(next, entry.key)) delete next[entry.key];
     else next[entry.key] = skipRecordFor(entry, "exercise", null);
-    persistSkips(next);
+    void persistSkips(next);
+  };
+
+  const undoWarmupSkip = (entry: ExerciseEntry) => {
+    if (!areWarmupsSkipped(skips, entry.key)) return;
+    const next = { ...skips };
+    delete next[entry.key];
+    void persistSkips(next, true).then((saved) => {
+      if (saved)
+        draftChangeFor(entry)({
+          setType:
+            warmupCount(entry) < warmupSets(entry) ? "warmup" : "working",
+        });
+    });
   };
 
   /** The hero's Skip action, after an optional reason chip or free text. */
   const skipEntryWithReason = (entry: ExerciseEntry, reason: string | null) => {
-    persistSkips({
+    void persistSkips({
       ...skips,
       [entry.key]: skipRecordFor(entry, "exercise", reason),
+    }).then((saved) => {
+      if (saved) startRestAfterSkippedPartner(entry);
     });
-    startRestAfterSkippedPartner(entry);
+  };
+
+  /** "Already warm" is a session-local choice: remember that warmups were
+   *  skipped, then stage working without creating a set or changing progress. */
+  const skipWarmups = (entry: ExerciseEntry) => {
+    // Keep the tap responsive. If the owner-bound cache write fails, restore
+    // the automatic next kind below and leave the skip choice unclaimed.
+    draftChangeFor(entry)({ setType: "working" });
+    const requestedSession = sessionId;
+    void persistSkips({
+      ...skips,
+      [entry.key]: skipRecordFor(entry, "warmups", "Already warm"),
+    }, true).then((saved) => {
+      if (!saved && sessionIdRef.current === requestedSession)
+        draftChangeFor(entry)({
+          setType:
+            warmupCount(entry) < warmupSets(entry) ? "warmup" : "working",
+        });
+    });
   };
   /** A1 was logged mid-round and then A2 was skipped: the round closes here,
    *  so the clock and strip start from A1's set rather than staying on the
@@ -2680,7 +2789,10 @@ export function Session() {
     const pair = twoMemberSuperset(orderedEntries, skippedEntry.key);
     if (!pair) return;
     const partner = pair[0].key === skippedEntry.key ? pair[1] : pair[0];
-    if (partner.key in skips || entryProgress(partner) <= entryProgress(skippedEntry)) return;
+    if (
+      isExerciseSkipped(skips, partner.key) ||
+      entryProgress(partner) <= entryProgress(skippedEntry)
+    ) return;
     const last = newestOf(setsForEntry(partner));
     const startedAt = last ? Date.parse(last.performed_at) : NaN;
     if (!last || Number.isNaN(startedAt)) return;
@@ -3473,8 +3585,10 @@ export function Session() {
    *  is already logged. An unprescribed entry has no plan to list, so it gets
    *  the one open row. Nothing once the entry is done or skipped. */
   const renderPlannedRows = (entry: ExerciseEntry) => {
-    if (skips[entry.key] || entryDone(entry)) return null;
-    const warmupsLeft = Math.max(0, warmupSets(entry) - warmupCount(entry));
+    if (isExerciseSkipped(skips, entry.key) || entryDone(entry)) return null;
+    const warmupsLeft = areWarmupsSkipped(skips, entry.key)
+      ? 0
+      : Math.max(0, warmupSets(entry) - warmupCount(entry));
     const workingLeft =
       workingSets(entry) > 0
         ? Math.max(0, workingSets(entry) - workingCount(entry))
@@ -3918,7 +4032,7 @@ export function Session() {
             draftChangeFor(nowEntry)({ setType: next }),
           onAlreadyWarm:
             nowDraft.setType === "warmup"
-              ? () => draftChangeFor(nowEntry)({ setType: "working" })
+              ? () => skipWarmups(nowEntry)
               : undefined,
         }
       : null;
@@ -3945,7 +4059,7 @@ export function Session() {
   // past the total, entries with no plan (extras) are in neither number, and
   // a SKIPPED exercise leaves both: the day reads complete when everything
   // that is still to be done is done (L6).
-  const headerEntries = entries.filter((e) => !(e.key in skips));
+  const headerEntries = entries.filter((e) => !isExerciseSkipped(skips, e.key));
   const headerTotal = headerEntries.reduce((n, e) => n + targetSets(e), 0);
   const headerDone = headerEntries.reduce(
     (n, e) => n + Math.min(entryProgress(e), targetSets(e)),
@@ -4165,7 +4279,7 @@ export function Session() {
   /** Warmup/working, how-to, the plate calculator, the per-hand toggle, skip:
    *  everything the dock shows nowhere else, for ONE entry. */
   const moreExtrasFor = (target: ExerciseEntry) => {
-    const skipped = Boolean(skips[target.key]);
+    const skipped = isExerciseSkipped(skips, target.key);
     const skipAction = (
       <button
         type="button"
@@ -4175,6 +4289,15 @@ export function Session() {
         {skipped ? "UNSKIP" : "SKIP"}
       </button>
     );
+    const undoWarmupAction = areWarmupsSkipped(skips, target.key) ? (
+      <button
+        type="button"
+        className="btn btn-ghost"
+        onClick={() => undoWarmupSkip(target)}
+      >
+        UNDO WARMUP SKIP
+      </button>
+    ) : null;
     const howToAction = (
       <button
         type="button"
@@ -4192,6 +4315,7 @@ export function Session() {
       return (
         <div className="focus-more-actions">
           {howToAction}
+          {undoWarmupAction}
           {skipAction}
         </div>
       );
@@ -4215,6 +4339,7 @@ export function Session() {
         </div>
         <div className="focus-more-actions">
           {howToAction}
+          {undoWarmupAction}
           {view.style === "plates" && (
             <button
               type="button"
@@ -4259,7 +4384,7 @@ export function Session() {
 
   /** the open List card: its logged sets, then what is left to do */
   const renderCurrent = (entry: ExerciseEntry) => {
-    const skipped = Boolean(skips[entry.key]);
+    const skipped = isExerciseSkipped(skips, entry.key);
     const complete = entryDone(entry) && !skipped;
     const removable = entry.brackets.length === 0 && setsForEntry(entry).length === 0;
     return (
@@ -4416,7 +4541,7 @@ export function Session() {
               unitNote={unitNote}
               onOpenMore={() => setMoreOpen(true)}
               onSkip={(reason) => skipEntryWithReason(nowEntry ?? focusEntry, reason)}
-              skipped={Boolean((nowEntry ?? focusEntry).key in skips)}
+              skipped={isExerciseSkipped(skips, (nowEntry ?? focusEntry).key)}
               skipReason={skips[(nowEntry ?? focusEntry).key]?.reason ?? null}
               onUnskip={() => toggleSkip(nowEntry ?? focusEntry)}
             />
@@ -4434,7 +4559,7 @@ export function Session() {
                 currentKey={nowEntry?.key ?? null}
                 entryState={entryState}
                 entryProgress={entryProgress}
-                isSkipped={(entry) => Boolean(skips[entry.key])}
+                isSkipped={(entry) => isExerciseSkipped(skips, entry.key)}
                 hasSections={hasSections}
                 supersetInfo={supersetInfo}
                 formatScheme={scheme}

@@ -37,3 +37,11 @@ Reads only the configured project's auth key and validates issuer when a stored 
 Reused only the relevant key derivation and storage-order cases from the existing cursor audit branch. Inspected the installed SDK default key derivation. The [Supabase JWT documentation](https://supabase.com/docs/guides/auth/jwts) describes the issuer claim; it is checked against this configured project's auth URL.
 
 RED6identity regressions failed before patch. GREEN130tests passed. Review caught eager URL parsing before demo/env validation; two real import regressions then failed and passed after deferring parsing. The resulting7files/137tests passed, and scoped Luna re-review approved. PWA typecheck/build passed. Two-project/two-account and installed-phone acceptance remain pending.
+
+## SS-WARMUP
+
+Scope-aware skips survive working logs and do not mark the exercise skipped. Durable skip writes are serialized; entry-scoped rollback preserves later choices after a rejected save. Independent review caught the rollback race, then approved the fix.
+
+Actual Node22 RED witnessed warmups returning after the first working log and a deferred-cache rollback race. GREEN119 focused tests; integrated183 tests and full PWA typecheck passed. Disposable browser VersionD at402x812 logged two100kgx5 working sets after Already warm and advanced to Farmers Walk instead of returning to warmups.
+
+Pending: Installed-phone reload/suspend and actual service Finish skip receipts remain pending; mock browser service labels are not remote receipts.

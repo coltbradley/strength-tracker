@@ -23,6 +23,7 @@ import {
   resetDbForTests,
   type Database,
 } from "../lib/db";
+import * as dbModule from "../lib/db";
 import { createOutbox, type OutboxTransport } from "../lib/outbox";
 import { getUnit, resetAllSettings, setSetting } from "../lib/settings";
 import { onToast } from "../lib/errors";
@@ -2056,6 +2057,143 @@ describe("Session per-set receipts", () => {
 });
 
 describe("Focus movement scene integration", () => {
+  it("keeps a later skip when Already warm cache persistence fails", async () => {
+    resetDbForTests();
+    const firstWarmup = {
+      ...prescription("squat-warmup", "back-squat", "Back Squat", "reps", null, 1),
+      position: 0,
+      set_type: "warmup" as const,
+      load_kg: 20,
+      resolved_load_kg: 20,
+    };
+    const working = {
+      ...prescription("squat-working", "back-squat", "Back Squat", "reps", null, 2),
+      position: 1,
+      set_type: "working" as const,
+      load_kg: 60,
+      resolved_load_kg: 60,
+    };
+    const partner = prescription("row", "back-row", "Back Row", "reps", null, 1);
+    await seed("reps", [firstWarmup, working, partner]);
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Back Squat" });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+
+    const actualCacheSet = dbModule.cacheSet;
+    let rejectFirstWrite!: (error: Error) => void;
+    let heldFirstSkipWrite = false;
+    const skipCacheKey = cacheKeys.sessionSkips(active.id);
+    vi.spyOn(dbModule, "cacheSet").mockImplementation((key, value) => {
+      if (key === skipCacheKey && !heldFirstSkipWrite) {
+        heldFirstSkipWrite = true;
+        return new Promise<void>((_resolve, reject) => { rejectFirstWrite = reject; });
+      }
+      return actualCacheSet(key, value);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Already warm" }));
+    await waitFor(() => expect(rejectFirstWrite).toBeTypeOf("function"));
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Back Row(, selected)? — / }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    fireEvent.click(screen.getByRole("button", { name: /more options for Back Row/i }));
+    fireEvent.click(screen.getByRole("button", { name: "SKIP" }));
+    expect(screen.getByRole("button", { name: "UNSKIP" })).toBeTruthy();
+
+    await act(async () => { rejectFirstWrite(new Error("disk full")); });
+    await waitFor(async () => {
+      expect(await cacheGet<Record<string, { scope: string }>>(skipCacheKey)).toEqual({
+        row: expect.objectContaining({ scope: "exercise" }),
+      });
+    });
+    expect(screen.getByRole("button", { name: "UNSKIP" })).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it("SS-WARMUP: Already warm stays selected through logs, navigation, and reload", async () => {
+    resetDbForTests();
+    setSetting("autoStartRest", false);
+    const firstWarmup = {
+      ...prescription("squat-warmup", "back-squat", "Back Squat", "reps", null, 1),
+      position: 0,
+      set_type: "warmup" as const,
+      load_kg: 20,
+      resolved_load_kg: 20,
+    };
+    const working = {
+      ...prescription("squat-working", "back-squat", "Back Squat", "reps", null, 3),
+      position: 1,
+      set_type: "working" as const,
+      load_kg: 60,
+      resolved_load_kg: 60,
+    };
+    const partner = prescription("row", "back-row", "Back Row", "reps", null, 1);
+    await seed("reps", [firstWarmup, working, partner]);
+    render(<MemoryRouter><Session /></MemoryRouter>);
+
+    await screen.findByRole("heading", { name: "Back Squat" });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    fireEvent.click(screen.getByRole("button", { name: "Already warm" }));
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(await cacheGet<Record<string, { scope: string }>>(cacheKeys.sessionSkips(active.id))).toMatchObject({
+      "squat-warmup": { scope: "warmups" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "warmup" }));
+    expect(screen.getByRole("button", { name: "LOG WARMUP" })).toBeTruthy();
+    expect(await cacheGet<Record<string, { scope: string }>>(cacheKeys.sessionSkips(active.id))).toMatchObject({
+      "squat-warmup": { scope: "warmups" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /more options for/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "UNDO WARMUP SKIP" }));
+    await waitFor(async () => expect(await cacheGet(cacheKeys.sessionSkips(active.id))).toEqual({}));
+    fireEvent.click(screen.getByRole("button", { name: "CLOSE" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "warmup" }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Already warm" }));
+    expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(outbox.enqueue).toHaveBeenCalledTimes(1));
+    expect(firstQueuedSet()).toMatchObject({ set_type: "working", exercise_id: "back-squat" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 450)); });
+    fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(outbox.enqueue).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(outbox.enqueue).mock.calls).toHaveLength(2);
+    expect(vi.mocked(outbox.enqueue).mock.calls[0]?.[0]).toMatchObject({
+      kind: "insert", table: "sets",
+      payload: { set_type: "working", set_index: 0 },
+    });
+    expect(vi.mocked(outbox.enqueue).mock.calls[1]?.[0]).toMatchObject({
+      kind: "insert", table: "sets",
+      payload: { set_type: "working", set_index: 1 },
+    });
+    expect(await cacheGet<Record<string, { scope: string }>>(cacheKeys.sessionSkips(active.id))).toMatchObject({
+      "squat-warmup": { scope: "warmups" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Back Row(, selected)? — / }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    expect(await screen.findByRole("heading", { name: "Back Row" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Back Squat(, selected)? — / }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    expect(await screen.findByRole("heading", { name: "Back Squat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true");
+
+    cleanup();
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "Back Squat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true");
+    expect(outbox.enqueue).toHaveBeenCalledTimes(2);
+  });
+
   it("updates with the controlled draft, survives List, and advances to the current bracket cue", async () => {
     const first = {
       ...prescription("squat-warmup-1", "squat", "Squat", "reps", null, 1),
