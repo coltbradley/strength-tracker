@@ -347,3 +347,12 @@ Read every exercise-week in the requested window with deterministic week/exercis
 RED8passed3failed reproduced1305requestedrows clippedto1000, missing exact-page followup and misleading successful partial on latererror. GREEN11Deno tests passed, including stable equal-week ties, foreign-owner exclusion, exact1000pageemptyfollowup, per-page filters and laterpageerror. Independent review approved and reran11tests.
 
 Pending: Deployed PostgREST/service acceptance remains pending. Offset pagination is not a frozen snapshot during concurrent edits; no derived metrics were calculated in app code and no production volume was queried.
+
+## SS-ACTIVE-NAME verification follow-up
+
+The broad Node22 PWA run passed2063tests and exposed one obsolete duplicate-round
+label assertion. Source behavior already names the next exercise and its set
+position. The test now checks the round header and exact named next-member dock;
+distinct writes and after-round rest assertions remain. Independent review and
+41Superset/FocusD tests pass; the production build passes. Full final rerun waits
+for the remaining settings batch.

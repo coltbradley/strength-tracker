@@ -208,9 +208,11 @@ describe("Session supersets", () => {
     expect(queuedSets()[1]).toMatchObject({ exercise_id: "barbell-row", set_index: 0 });
     // rest comes after the round's last member
     expect(await screen.findByRole("timer", { name: /^rest timer/ })).toBeTruthy();
-    // said once in the header and once on the dock tag, not a third time (D9)
+    // The header describes the round; the dock identifies the next member's
+    // exercise and its own set position, including unequal member targets.
     expect(screen.queryByText(/Next: Superset A/)).toBeNull();
-    expect(screen.getAllByText(/round 2 of 2/i).length).toBe(2);
+    expect(screen.getByText("round 2 of 2")).toBeTruthy();
+    expect(screen.getByText("NEXT SET · A1 · Bench Press · set 2 of 2")).toBeTruthy();
     expect(queuedSets()[0]!.id).not.toBe(queuedSets()[1]!.id);
   });
 

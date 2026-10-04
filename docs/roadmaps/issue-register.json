@@ -263,12 +263,14 @@
       ],
       "test_evidence": [
         "Phone-sized local demo inspected",
-        "Actual Node22 RED regressions witnessed missing member names; GREEN19 FocusD tests, root integrated34 FocusD/End tests. Earlier task-scoped PWA typecheck passed; current in-flight queue typecheck is being repaired separately. Browser402x812 verified NOW A1 Face Pull, NOW A2 Triceps Pushdown, then NEXT A1 Face Pull set2of3. An80-character unbroken disposable fixture wraps54px without overflow (tag scrollWidth==clientWidth378), End rest44px, geometry probe zero violations. Fixture restored exactly; two screenshots saved under docs/audits/artifacts."
+        "Actual Node22 RED regressions witnessed missing member names; GREEN19 FocusD tests, root integrated34 FocusD/End tests. Earlier task-scoped PWA typecheck passed; current in-flight queue typecheck is being repaired separately. Browser402x812 verified NOW A1 Face Pull, NOW A2 Triceps Pushdown, then NEXT A1 Face Pull set2of3. An80-character unbroken disposable fixture wraps54px without overflow (tag scrollWidth==clientWidth378), End rest44px, geometry probe zero violations. Fixture restored exactly; two screenshots saved under docs/audits/artifacts.",
+        "Broad Node22 run2063passed/1failed exposed a stale duplicate-round-label assertion after25d3883. Updated only the test to assert the round header and exact named next-member dock; durable writes/rest assertions retained. Independent review and41Superset/FocusD tests passed. Production buildpassed. Full final rerun pending after settings batch."
       ],
       "files": [
         "pwa/src/screens/Session.tsx",
         "pwa/src/components/RestTimer.tsx",
-        "pwa/src/screens/Session.focusD.test.tsx"
+        "pwa/src/screens/Session.focusD.test.tsx",
+        "pwa/src/screens/Session.superset.test.tsx"
       ],
       "next_action": "Installed-phone superset switching, VoiceOver and native keyboard/safe-area acceptance remain pending. Demo Saved receipts are mocked, not service proof.",
       "acceptance": [
