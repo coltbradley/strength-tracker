@@ -611,6 +611,20 @@ describe("fetchWithCache", () => {
     expect(h.report).not.toHaveBeenCalled();
   });
 
+  it.each(["cached", undefined])("keeps a fresh response when cache persistence fails (prior %s)", async (prior) => {
+    const error = new Error("quota exceeded");
+    const report = vi.fn();
+    const cacheGet = vi.fn(async () => prior);
+    const fetch = makeFetchWithCache({
+      cacheGet: async <T,>() => await cacheGet() as T | undefined,
+      cacheSet: async () => { throw error; },
+      report,
+    });
+    expect(await fetch("k", async () => "fresh")).toEqual({ data: "fresh", fromCache: false, stale: null });
+    expect(cacheGet).not.toHaveBeenCalled();
+    expect(report).toHaveBeenCalledWith(error, "cache fresh response");
+  });
+
   it("offline with a cache: serves it, says offline, reports nothing", async () => {
     const h = harness({ k: "cached" });
     const r = await h.fetchWithCache("k", async () => {
@@ -726,6 +740,21 @@ describe("fetchWithCache", () => {
   });
 
   describe("CORE-3: a read in flight across an invalidation", () => {
+    it("checks the epoch again when cache storage is ready to write", async () => {
+      let epoch = 0;
+      const writes: unknown[] = [];
+      const fetch = makeFetchWithCache({
+        cacheGet: async <T,>() => undefined as T | undefined,
+        cacheSet: async (_key, value, shouldWrite) => {
+          epoch++; // ownership clear while cacheSet awaits its database
+          if (!shouldWrite || shouldWrite()) writes.push(value);
+        },
+        epoch: () => epoch,
+        report: vi.fn(),
+      });
+      expect(await fetch("k", async () => "fresh")).toEqual({ data: "fresh", fromCache: false, stale: null });
+      expect(writes).toEqual([]);
+    });
     it("does not write its stale answer back after its key was invalidated", async () => {
       const cache: Record<string, unknown> = {};
       let epoch = 0;

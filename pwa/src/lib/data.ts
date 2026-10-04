@@ -124,7 +124,7 @@ export function worstStale(
 
 interface CacheDeps {
   cacheGet: <T>(key: string) => Promise<T | undefined>;
-  cacheSet: (key: string, value: unknown) => Promise<void>;
+  cacheSet: (key: string, value: unknown, shouldWrite?: () => boolean) => Promise<void>;
   report: (e: unknown, context: string) => void;
   now?: () => number;
   /**
@@ -191,7 +191,13 @@ export function makeFetchWithCache(deps: CacheDeps) {
         return { data, fromCache: false, stale: null };
       }
       if (deps.epoch === undefined || deps.epoch(key) === epoch) {
-        await deps.cacheSet(key, data);
+        try {
+          await deps.cacheSet(key, data, () => deps.epoch === undefined || deps.epoch(key) === epoch);
+        } catch (e) {
+          // The server already answered. A cache failure cannot turn that
+          // answer into an older value or a failed network read.
+          deps.report(e, "cache fresh response");
+        }
       }
       return { data, fromCache: false, stale: null };
     } catch (e) {

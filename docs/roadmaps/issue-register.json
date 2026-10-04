@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 149,
+    "completed_code": 150,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 55,
+    "open": 54,
     "deferred": 19
   },
   "status_contract": {
@@ -3644,15 +3644,16 @@
         "G02-F08",
         "A-208"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/data.ts:177 fetch and cacheSet share same try; :195 cacheSet throw falls through :199 cached fallback"
       ],
       "test_evidence": [
-        "/private/tmp/strength-platform-probes/cachePrivacy.test.ts PASS defect assertion: fresh server result plus quota error returns stale cache"
+        "/private/tmp/strength-platform-probes/cachePrivacy.test.ts PASS defect assertion: fresh server result plus quota error returns stale cache",
+        "RED2failed61passed reproduced fresh data replaced by stale data or rejected without cache. GREEN64factorytests, combined79including weigh-in and UItests, plus Node22typecheck. Independent review approved delayed cache-storage epoch guard and existing live-session/invalidation behavior."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Separate successful fetch from best-effort persistence and fault-test response freshness.",
+      "next_action": "Installed-phone storage fault acceptance remains pending; controlled cache fault and epoch tests do not establish device persistence.",
       "files": [
         "pwa/src/lib/data.ts",
         "pwa/src/lib/data.test.ts"
@@ -3663,8 +3664,8 @@
       "area": "platform",
       "implementation_boundary": "Once a fetch succeeds, return that fresh result even if best-effort cache persistence fails. Report persistence separately; never take the stale-network fallback branch for a cache-only exception. Preserve epochs/owner guards. Fault-inject cacheSet rejection after fresh response and assert freshness/data.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 4bcfe73, commit subject: Keep fresh responses when cache storage fails",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -3672,6 +3673,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Preserve successful server responses when cache persistence fails. Report the cache problem separately and recheck the invalidation epoch inside cache storage before publishing."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-cache-post-fetch",
@@ -3692,7 +3698,8 @@
           "captured_date": "02-pwa-pla",
           "title": "Cache persistence failure can replace a successful server read with stale data"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Keep fresh responses when cache storage fails"
     },
     {
       "canonical_id": "PLATFORM-SESSION-STALE-FALLBACK",
@@ -9113,7 +9120,7 @@
         "supabase/migrations/20261003030000_finite_goal_activity_values.sql"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on cb0ab0e, commit subject: Reject non-finite goal and activity measurements",
+      "verified_revision": "4bcfe73",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -9130,7 +9137,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-007",
-      "implementation_commit_subject": "Reject non-finite goal and activity measurements"
+      "implementation_commit_subject": "Reject non-finite goal and activity measurements",
+      "implementation_commit": "4bcfe73"
     },
     {
       "canonical_id": "BE-008",

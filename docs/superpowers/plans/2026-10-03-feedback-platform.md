@@ -394,7 +394,7 @@ Implementation receipt: Actual Node22 RED B showed pending2/dead1/held1 for A de
 
 ### PLATFORM-CACHE-POST-FETCH: Cache write failure can replace successful response with stale data
 
-Status: `open`. Sources: `G02-F08, A-208`.
+Status: `completed_code`. Sources: `G02-F08, A-208`.
 
 Files:
 
@@ -409,12 +409,14 @@ Acceptance assertions:
 
 Implementation boundary: Once a fetch succeeds, return that fresh result even if best-effort cache persistence fails. Report persistence separately; never take the stale-network fallback branch for a cache-only exception. Preserve epochs/owner guards. Fault-inject cacheSet rejection after fresh response and assert freshness/data.
 
-- [ ] Add regression `PLATFORM-CACHE-POST-FETCH: Cache write failure can replace successful response with stale data` to `pwa/src/lib/data.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/data.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/data.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PLATFORM-CACHE-POST-FETCH: Cache write failure can replace successful response with stale data` to `pwa/src/lib/data.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/data.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/data.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: RED2failed61passed reproduced fresh data replaced by stale data or rejected without cache. GREEN64factorytests, combined79including weigh-in and UItests, plus Node22typecheck. Independent review approved delayed cache-storage epoch guard and existing live-session/invalidation behavior. Pending: Installed-phone storage fault acceptance remains pending; controlled cache fault and epoch tests do not establish device persistence.
 
 <a id="platform-session-stale-fallback"></a>
 

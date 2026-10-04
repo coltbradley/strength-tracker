@@ -380,3 +380,11 @@ Reject numeric NaN and infinities for goal targets and all five numeric activity
 Author RED accepted NaN on the prior chain. Author and independent full-chain replay passed all six column probes, NaN and infinity rejection, finite precision bounds and nullable activity checks. Separately staged BE007 replay passed all validator checks. Read-only live preflight found zero non-finite measurements; no repair or live DDL applied.
 
 Pending: Refresh preflight before an authorized schema release and verify the deployed constraints. No live goal or activity values were changed.
+
+## PLATFORM-CACHE-POST-FETCH
+
+Preserve successful server responses when cache persistence fails. Report the cache problem separately and recheck the invalidation epoch inside cache storage before publishing.
+
+RED2failed61passed reproduced fresh data replaced by stale data or rejected without cache. GREEN64factorytests, combined79including weigh-in and UItests, plus Node22typecheck. Independent review approved delayed cache-storage epoch guard and existing live-session/invalidation behavior.
+
+Pending: Installed-phone storage fault acceptance remains pending; controlled cache fault and epoch tests do not establish device persistence.
