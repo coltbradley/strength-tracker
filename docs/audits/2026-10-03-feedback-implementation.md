@@ -396,3 +396,27 @@ Return the durable measurement and its operation UUID when cache maintenance fai
 RED2failed1passed reproduced cache read/write rejection after one admitted measurement. Review found an owner-change gap; delayed admission/read/write RED3failed3passed demonstrated it. GREEN6adaptertests and79combinedtests plus Node22typecheck passed. Independent review approved final owner/epoch predicates. Existing BodyweightRow9tests pass.
 
 Pending: Installed-phone storage failure and account-switch acceptance remains pending. No real measurements were recorded.
+
+## UI-ROUTE-FOCUS
+
+Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page.
+
+Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved.
+
+Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.
+
+## UI-GLOBAL-MODAL-ROUTE
+
+Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page.
+
+Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved.
+
+Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.
+
+## UI-UNKNOWN-ROUTE
+
+Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page.
+
+Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved.
+
+Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.

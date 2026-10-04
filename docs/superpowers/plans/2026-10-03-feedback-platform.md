@@ -675,13 +675,13 @@ Implementation boundary: Keep check-in capture successful after durable admissio
 
 ### UI-ROUTE-FOCUS: Route title and focus policy still absent
 
-Status: `open`. Sources: `G06-F03, A-126`.
+Status: `completed_code`. Sources: `G06-F03, A-126`.
 
 Files:
 
 - Modify: `pwa/src/App.tsx`.
 - Modify: `pwa/index.html`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Extend test: `pwa/src/App.route.test.tsx`.
 
 Evidence: pwa/src/App.tsx:31 reads location without route-title/focus effect; :117 route main replaces content; pwa/index.html:34 static Strength Log title
 
@@ -691,25 +691,27 @@ Acceptance assertions:
 
 Implementation boundary: On primary route transition set document.title and focus the route heading/main only after navigation from a removed initiating control. Never steal focus during live session typing, same-route data updates or sheet close. Add router-level active-entry and Back tests.
 
-- [ ] Add regression `UI-ROUTE-FOCUS: Route title and focus policy still absent` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `UI-ROUTE-FOCUS: Route title and focus policy still absent` to `pwa/src/App.route.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved. Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.
 
 <a id="ui-global-modal-route"></a>
 
 ### UI-GLOBAL-MODAL-ROUTE: Browser navigation keeps global sheet over changed route
 
-Status: `open`. Sources: `G06-F04, A-194`.
+Status: `completed_code`. Sources: `G06-F04, A-194`.
 
 Files:
 
 - Modify: `pwa/src/App.tsx`.
 - Modify: `pwa/src/components/FabDock.tsx`.
 - Modify: `pwa/src/components/Sheet.tsx`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Extend test: `pwa/src/App.route.test.tsx`.
 
 Evidence: pwa/src/App.tsx:27 settings state outlives route; :170 sheet independent of Routes; pwa/src/components/FabDock.tsx:22 open state has no route close effect
 
@@ -719,23 +721,25 @@ Acceptance assertions:
 
 Implementation boundary: Choose deterministic close-on-route-change for Settings/Report; preserve Coach transcript and unsent compose content before closing. Use route location key, restore focus only to an existing control on the new route, and test Back/Forward. If a sheet intentionally owns a history entry, encode that explicitly before implementation.
 
-- [ ] Add regression `UI-GLOBAL-MODAL-ROUTE: Browser navigation keeps global sheet over changed route` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `UI-GLOBAL-MODAL-ROUTE: Browser navigation keeps global sheet over changed route` to `pwa/src/App.route.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved. Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.
 
 <a id="ui-unknown-route"></a>
 
 ### UI-UNKNOWN-ROUTE: Unknown URL silently renders Train
 
-Status: `open`. Sources: `G06-F05, A-196`.
+Status: `completed_code`. Sources: `G06-F05, A-196`.
 
 Files:
 
 - Modify: `pwa/src/App.tsx`.
-- Extend test: `pwa/src/lib/outbox.test.ts`.
+- Extend test: `pwa/src/App.route.test.tsx`.
 
 Evidence: pwa/src/App.tsx:138 wildcard renders Today train without redirect/not-found; NavLinks not active for invalid URL
 
@@ -745,12 +749,14 @@ Acceptance assertions:
 
 Implementation boundary: Add a visible not-found route with links to Train/Program/Record and preserve URL for diagnosis. Do not render Train under an invalid address. Test unknown direct URL and Back/Forward; use existing route layout.
 
-- [ ] Add regression `UI-UNKNOWN-ROUTE: Unknown URL silently renders Train` to `pwa/src/lib/outbox.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `UI-UNKNOWN-ROUTE: Unknown URL silently renders Train` to `pwa/src/App.route.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/outbox.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved. Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.
 
 <a id="platform-settings-persist-result"></a>
 

@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "./App";
+
+const h = vi.hoisted(() => ({
+  auth: { loading: false, session: { user: { id: "member-1" } } },
+  getCoachAccess: vi.fn(async () => ({ enabled: true, reason: null })),
+}));
+
+vi.mock("./hooks/useAuth", () => ({ useAuth: () => h.auth }));
+vi.mock("./hooks/useOutboxStatus", () => ({
+  useOutboxStatus: () => ({ pending: 0, dead: 0, held: 0, state: "idle", lastError: null }),
+  useOutboxKnown: () => true,
+}));
+vi.mock("./hooks/useFabDrag", () => ({ useOnline: () => true }));
+vi.mock("./lib/coachAccess", () => ({ getCoachAccess: h.getCoachAccess }));
+vi.mock("./lib/errors", () => ({ reportError: vi.fn(), setSentryUser: vi.fn(), toast: vi.fn() }));
+vi.mock("./lib/sync", () => ({ outbox: { flush: vi.fn() } }));
+vi.mock("./screens/Login", () => ({ Login: () => <div>Login</div> }));
+vi.mock("./screens/Today", async () => {
+  const { useNavigate } = await import("react-router-dom");
+  return {
+    Today: ({ presentation }: { presentation: string }) => {
+      const navigate = useNavigate();
+      return (
+        <>
+          <h1>{presentation === "train" ? "Train" : "Program"}</h1>
+          <button onClick={() => navigate("/history")}>Open Record from content</button>
+          <input aria-label="Live session draft" />
+        </>
+      );
+    },
+  };
+});
+vi.mock("./screens/Session", () => ({
+  Session: () => <><h1>Session</h1><input aria-label="Live session draft" /></>,
+}));
+vi.mock("./screens/History", () => ({ History: () => <h1>Record</h1> }));
+vi.mock("./screens/End", () => ({ End: () => <h1>Workout complete</h1> }));
+vi.mock("./screens/Plan", () => ({ Plan: () => <h1>Plan</h1> }));
+vi.mock("./screens/OAuthConsent", () => ({ OAuthConsent: () => null }));
+vi.mock("./components/SettingsSheet", () => ({
+  SettingsSheet: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+    open ? <div role="dialog" aria-label="Settings"><button onClick={onClose}>Close settings</button></div> : null,
+}));
+vi.mock("./components/Toasts", () => ({ Toasts: () => null }));
+vi.mock("./components/SyncStatus", () => ({ SyncStatus: () => null }));
+vi.mock("./components/FabDock", () => ({ FabDock: () => null }));
+
+afterEach(() => cleanup());
+beforeEach(() => {
+  window.history.replaceState({}, "", "/");
+  document.title = "Strength Log";
+  h.auth = { loading: false, session: { user: { id: "member-1" } } };
+});
+
+describe("App route context", () => {
+  it("updates the page title while the persistent tab keeps focus", async () => {
+    render(<App />);
+    const program = screen.getByRole("link", { name: "Program" });
+    program.focus();
+    fireEvent.click(program);
+    await waitFor(() => expect(document.title).toMatch(/program/i));
+    expect(document.activeElement).toBe(program);
+    expect(screen.getByRole("heading", { name: "Program" })).toBeTruthy();
+  });
+
+  it.each([
+    ["/program/", /program/i],
+    ["/plan/workout-1", /plan/i],
+    ["/plan/workout-1/extra", /page not found/i],
+  ])("uses the rendered route for the title at %s", async (path, title) => {
+    window.history.replaceState({}, "", path);
+    render(<App />);
+    await waitFor(() => expect(document.title).toMatch(title));
+  });
+
+  it("moves focus to main when navigation removes the focused content control", async () => {
+    render(<App />);
+    const initiator = screen.getByRole("button", { name: "Open Record from content" });
+    initiator.focus();
+    fireEvent.click(initiator);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Record" })).toBeTruthy());
+    const main = document.querySelector("main") as HTMLElement;
+    expect(document.activeElement).toBe(main);
+    expect(document.activeElement).not.toBe(initiator);
+  });
+
+  it("closes a global sheet on browser Back and keeps its opener on the current shell", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("link", { name: "Program" }));
+    await screen.findByRole("heading", { name: "Program" });
+    const gear = screen.getByRole("button", { name: "settings" });
+    fireEvent.click(gear);
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await actBack();
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    await actForward();
+    await waitFor(() => expect(window.location.pathname).toBe("/program"));
+    expect(screen.getByRole("heading", { name: "Program" })).toBeTruthy();
+  });
+
+  it("does not steal focus on a same-route rerender while a session field is active", () => {
+    window.history.replaceState({}, "", "/session");
+    const view = render(<App />);
+    const input = screen.getByLabelText("Live session draft");
+    input.focus();
+    view.rerender(<App />);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("renders an explicit unknown route and preserves its URL", () => {
+    window.history.replaceState({}, "", "/missing/route?from=record");
+    render(<App />);
+    expect(screen.getByRole("heading", { name: /page not found/i })).toBeTruthy();
+    const nav = screen.getByRole("navigation", { name: "Primary navigation" });
+    expect(within(nav).getByRole("link", { name: "Train" })).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "Program" })).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "Record" })).toBeTruthy();
+    const recoveryNav = screen.getByRole("navigation", { name: "Not found navigation" });
+    expect(within(recoveryNav).getByRole("link", { name: "Train" })).toBeTruthy();
+    expect(within(recoveryNav).getByRole("link", { name: "Program" })).toBeTruthy();
+    expect(within(recoveryNav).getByRole("link", { name: "Record" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/missing/route");
+    expect(window.location.search).toBe("?from=record");
+  });
+});
+
+async function actBack() {
+  window.history.back();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
+async function actForward() {
+  window.history.forward();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}

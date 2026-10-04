@@ -94,13 +94,25 @@ interface CoachSheetProps {
    *  answers about this training are context a review benefits from, and
    *  MAX_TURNS bounds what the API is billed for either way. */
   prefill?: string;
+  /** Unsent composition owned by the shell so it survives route changes. */
+  compose?: CoachCompose;
+  onComposeChange?: (next: CoachCompose) => void;
 }
 
-export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
+export interface CoachCompose {
+  draft: string;
+  attachments: CoachAttachment[];
+}
+
+export function CoachSheet({ onClose, prefill, compose, onComposeChange }: CoachSheetProps) {
   const navigate = useNavigate();
   const [msgs, setMsgs] = useState<Msg[]>(loadThread);
-  const [draft, setDraft] = useState("");
-  const [files, setFiles] = useState<CoachAttachment[]>([]);
+  const [draft, setDraft] = useState(compose?.draft ?? "");
+  const [files, setFiles] = useState<CoachAttachment[]>(compose?.attachments ?? []);
+  const composeRef = useRef<CoachCompose>({
+    draft: compose?.draft ?? "",
+    attachments: compose?.attachments ?? [],
+  });
   const [busy, setBusy] = useState(false);
   const [liveStatus, setLiveStatus] = useState("");
   const [spend, setSpend] = useState<CoachSpend | null>(null);
@@ -112,6 +124,17 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
   const [planReady, setPlanReady] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  const publishCompose = (next: CoachCompose) => {
+    composeRef.current = next;
+    setDraft(next.draft);
+    setFiles(next.attachments);
+    onComposeChange?.(next);
+  };
+  const changeDraft = (next: string) =>
+    publishCompose({ ...composeRef.current, draft: next });
+  const changeFiles = (next: CoachAttachment[]) =>
+    publishCompose({ ...composeRef.current, attachments: next });
 
   useEffect(() => () => {
     ++generation.current;
@@ -241,12 +264,16 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
         reportError(e, "read file");
       }
     }
-    setFiles((prev) => [...prev, ...next]);
+    changeFiles([...composeRef.current.attachments, ...next]);
   };
 
   /** Send `text` with `attachments` as the lifter's turn. The compose box
    *  calls this with the draft; a prefilled opening calls it directly. */
-  const sendTurn = (text: string, attachments: CoachAttachment[]) => {
+  const sendTurn = (
+    text: string,
+    attachments: CoachAttachment[],
+    options: { preserveCompose?: boolean } = {},
+  ) => {
     if ((!text && attachments.length === 0) || busy) return;
 
     const mine: Msg = {
@@ -264,8 +291,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
       ...history,
       { role: "assistant", text: "", streaming: true, turnId },
     ]);
-    setDraft("");
-    setFiles([]);
+    if (!options.preserveCompose) publishCompose({ draft: "", attachments: [] });
     setBusy(true);
     setLiveStatus("Generating answer");
     planWrite.current = false;
@@ -363,11 +389,8 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
     if (prefillSent.current || !prefill) return;
     prefillSent.current = true;
     const last = msgs[msgs.length - 1];
-    if (busy || last?.streaming) {
-      setDraft(prefill);
-      return;
-    }
-    sendTurn(prefill, []);
+    if (busy || last?.streaming) return;
+    sendTurn(prefill, [], { preserveCompose: true });
     // Once, on open. sendTurn closes over the thread at that moment, which is
     // exactly the thread the review should be appended to.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -435,8 +458,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
     const back = rewindForRetry(msgs);
     if (!back) return;
     setMsgs(back.thread);
-    setDraft(back.draft);
-    setFiles(back.attachments);
+    publishCompose({ draft: back.draft, attachments: back.attachments });
     if (back.droppedFiles.length > 0)
       toast(
         `Re-attach ${back.droppedFiles.join(", ")} — files aren't kept after a reload`,
@@ -494,7 +516,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
                   key={q}
                   type="button"
                   className="chip"
-                  onClick={() => setDraft(q)}
+                    onClick={() => changeDraft(q)}
                 >
                   {q}
                 </button>
@@ -575,7 +597,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
               type="button"
               className="chip chip-on"
               aria-label={`remove ${a.name}`}
-              onClick={() => setFiles((p) => p.filter((_, j) => j !== i))}
+              onClick={() => changeFiles(composeRef.current.attachments.filter((_, j) => j !== i))}
             >
               {a.name} ✕
             </button>
@@ -614,7 +636,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
           aria-label="Message to your coach"
           placeholder="Squat felt heavy today — should I drop the last set?"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => changeDraft(e.target.value)}
           onKeyDown={(e) => {
             // Enter inserts a newline on a phone, where it is the only way to
             // get one. Cmd/Ctrl+Enter sends, for anyone on a keyboard.

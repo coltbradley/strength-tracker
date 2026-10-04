@@ -165,4 +165,34 @@ describe("CoachSheet recovery", () => {
     expect(screen.getByRole("status").textContent).toBe(initial);
     expect(screen.getAllByRole("status")).toHaveLength(1);
   });
+
+  it.each(["success", "failure"] as const)("sends an automatic prefill without replacing or spending the saved manual draft on %s", async (outcome) => {
+    localStorage.setItem(COACH_THREAD_KEY, "[]");
+    const compose = {
+      draft: "manual question I have not asked",
+      attachments: [{ kind: "pdf" as const, media_type: "application/pdf", name: "plan.pdf", data: "data" }],
+    };
+    const onComposeChange = vi.fn();
+    render(
+      <MemoryRouter>
+        <CoachSheet onClose={() => {}} prefill="Review this finished session" compose={compose} onComposeChange={onComposeChange} />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("button", { name: /^stop$/i })).toBeTruthy();
+    expect(screen.getByLabelText("Message to your coach")).toHaveProperty("value", compose.draft);
+    expect(screen.getByRole("button", { name: "remove plan.pdf" })).toBeTruthy();
+    expect(vi.mocked(askCoach)).toHaveBeenCalledTimes(1);
+    const turns = vi.mocked(askCoach).mock.calls[0]![0];
+    expect(turns.map((turn) => turn.text)).toEqual(["Review this finished session"]);
+    expect(turns.some((turn) => turn.text.includes("manual question"))).toBe(false);
+    expect(onComposeChange).not.toHaveBeenCalledWith({ draft: "", attachments: [] });
+    const events = vi.mocked(askCoach).mock.calls[0]![1];
+    await act(async () => {
+      if (outcome === "success") events.onDone();
+      else events.onError("network unavailable");
+    });
+    expect(screen.getByLabelText("Message to your coach")).toHaveProperty("value", compose.draft);
+    expect(screen.getByRole("button", { name: "remove plan.pdf" })).toBeTruthy();
+  });
 });

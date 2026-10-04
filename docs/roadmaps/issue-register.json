@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 151,
+    "completed_code": 154,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 53,
+    "open": 50,
     "deferred": 19
   },
   "status_contract": {
@@ -4030,7 +4030,7 @@
       "area": "platform",
       "implementation_boundary": "Separate measurement admission from cache maintenance. Once enqueue commits, return a locally-saved outcome carrying that operation UUID; a cache patch failure reports separately. UI closes/updates from the committed result rather than encouraging a fresh UUID retry. Inject failure after admission and assert one operation.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 2103b93, commit subject: Preserve admitted weigh-ins after cache failures",
+      "verified_revision": "ffe00bc",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4057,7 +4057,8 @@
           "title": "Bodyweight cache failure makes a durable write look rejected"
         }
       ],
-      "implementation_commit_subject": "Preserve admitted weigh-ins after cache failures"
+      "implementation_commit_subject": "Preserve admitted weigh-ins after cache failures",
+      "implementation_commit": "ffe00bc"
     },
     {
       "canonical_id": "RECORD-BODYWEIGHT-CORRECTION",
@@ -4501,18 +4502,23 @@
         "G06-F03",
         "A-126"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/App.tsx:31 reads location without route-title/focus effect; :117 route main replaces content; pwa/index.html:34 static Strength Log title"
       ],
       "test_evidence": [
-        "Source confirmed; no route-title/focus regression or screen-reader check"
+        "Source confirmed; no route-title/focus regression or screen-reader check",
+        "Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Define shared route focus/title policy including active workout exceptions and test it.",
+      "next_action": "Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.",
       "files": [
         "pwa/src/App.tsx",
-        "pwa/index.html"
+        "pwa/index.html",
+        "pwa/src/App.route.test.tsx",
+        "pwa/src/components/FabDock.test.tsx",
+        "pwa/src/components/CoachSheet.recovery.test.tsx",
+        "pwa/src/components/Sheet.test.tsx"
       ],
       "acceptance": [
         "Tab navigation and removed initiating control establish clear page title/location/focus without interrupting live workout entry."
@@ -4520,8 +4526,8 @@
       "area": "platform",
       "implementation_boundary": "On primary route transition set document.title and focus the route heading/main only after navigation from a removed initiating control. Never steal focus during live session typing, same-route data updates or sheet close. Add router-level active-entry and Back tests.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on ffe00bc, commit subject: Close route dialogs and preserve coach drafts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4529,6 +4535,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#ui-route-focus",
@@ -4549,7 +4560,8 @@
           "captured_date": "06-shared-",
           "title": "Route changes do not update the document title or move focus"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Close route dialogs and preserve coach drafts"
     },
     {
       "canonical_id": "UI-GLOBAL-MODAL-ROUTE",
@@ -4558,19 +4570,24 @@
         "G06-F04",
         "A-194"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/App.tsx:27 settings state outlives route; :170 sheet independent of Routes; pwa/src/components/FabDock.tsx:22 open state has no route close effect"
       ],
       "test_evidence": [
-        "Source confirmed; no Back/Forward modal/focus scenario run"
+        "Source confirmed; no Back/Forward modal/focus scenario run",
+        "Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Define route/modal history policy; test Settings, Coach and Report on Back/Forward.",
+      "next_action": "Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.",
       "files": [
         "pwa/src/App.tsx",
         "pwa/src/components/FabDock.tsx",
-        "pwa/src/components/Sheet.tsx"
+        "pwa/src/components/Sheet.tsx",
+        "pwa/src/App.route.test.tsx",
+        "pwa/src/components/FabDock.test.tsx",
+        "pwa/src/components/CoachSheet.recovery.test.tsx",
+        "pwa/src/components/Sheet.test.tsx"
       ],
       "acceptance": [
         "Back/Forward changes route and closes/records global sheet consistently; focus lands on valid control of current route."
@@ -4578,8 +4595,8 @@
       "area": "platform",
       "implementation_boundary": "Choose deterministic close-on-route-change for Settings/Report; preserve Coach transcript and unsent compose content before closing. Use route location key, restore focus only to an existing control on the new route, and test Back/Forward. If a sheet intentionally owns a history entry, encode that explicitly before implementation.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on ffe00bc, commit subject: Close route dialogs and preserve coach drafts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4587,6 +4604,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#ui-global-modal-route",
@@ -4607,7 +4629,8 @@
           "captured_date": "06-shared-",
           "title": "Browser navigation leaves global sheets open over the new route"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Close route dialogs and preserve coach drafts"
     },
     {
       "canonical_id": "UI-UNKNOWN-ROUTE",
@@ -4616,17 +4639,22 @@
         "G06-F05",
         "A-196"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/App.tsx:138 wildcard renders Today train without redirect/not-found; NavLinks not active for invalid URL"
       ],
       "test_evidence": [
-        "Source confirmed; no unknown-route runtime regression"
+        "Source confirmed; no unknown-route runtime regression",
+        "Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Choose explicit redirect versus not-found behavior, then test direct and Back/Forward navigation.",
+      "next_action": "Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.",
       "files": [
-        "pwa/src/App.tsx"
+        "pwa/src/App.tsx",
+        "pwa/src/App.route.test.tsx",
+        "pwa/src/components/FabDock.test.tsx",
+        "pwa/src/components/CoachSheet.recovery.test.tsx",
+        "pwa/src/components/Sheet.test.tsx"
       ],
       "acceptance": [
         "Unknown URL has explicit state or canonical redirect; active navigation and subsequent route context remain valid."
@@ -4634,8 +4662,8 @@
       "area": "platform",
       "implementation_boundary": "Add a visible not-found route with links to Train/Program/Record and preserve URL for diagnosis. Do not render Train under an invalid address. Test unknown direct URL and Back/Forward; use existing route layout.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on ffe00bc, commit subject: Close route dialogs and preserve coach drafts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -4643,6 +4671,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#ui-unknown-route",
@@ -4663,7 +4696,8 @@
           "captured_date": "06-shared-",
           "title": "Unknown deep links render the Train screen under an invalid URL"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Close route dialogs and preserve coach drafts"
     },
     {
       "canonical_id": "UI-SUBPATH-ICONS",

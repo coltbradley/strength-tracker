@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
+  matchPath,
   NavLink,
   Route,
   Routes,
@@ -32,6 +33,40 @@ function Shell({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const topbar = useRef<HTMLElement>(null);
   const tabbar = useRef<HTMLElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const lastMainFocus = useRef<Element | null>(null);
+  const priorLocation = useRef(location);
+
+  const title = routeTitle(location.pathname);
+  useLayoutEffect(() => {
+    document.title = `${title} · Strength Log`;
+    const previous = priorLocation.current;
+    if (previous.key !== location.key) {
+      setSettingsOpen(false);
+      if (
+        previous.pathname !== location.pathname &&
+        lastMainFocus.current !== null &&
+        !document.contains(lastMainFocus.current)
+      ) {
+        main.current?.focus({ preventScroll: true });
+      }
+      priorLocation.current = location;
+    }
+  }, [location, title]);
+
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (target === document.body) return;
+      if (target instanceof Element && main.current?.contains(target)) {
+        lastMainFocus.current = target;
+      } else {
+        lastMainFocus.current = null;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
 
   // Publish the topbar's height so fixed overlays can sit UNDER it instead of
   // over it. Toasts are the caller: anchored to the viewport top they covered
@@ -102,7 +137,7 @@ function Shell({ userId }: { userId: string }) {
           aria-label="Support and recovery"
         >
           <SyncStatus />
-          <FabDock userId={userId} route={location.pathname} />
+          <FabDock userId={userId} route={location.pathname} routeKey={location.key} />
           <button
             type="button"
             className="gear-btn"
@@ -114,7 +149,12 @@ function Shell({ userId }: { userId: string }) {
         </div>
       </header>
 
-      <main className={inSession ? "content content-session" : "content"}>
+      <main
+        ref={main}
+        className={inSession ? "content content-session" : "content"}
+        tabIndex={-1}
+        aria-label={title}
+      >
         <Routes>
           <Route
             path="/"
@@ -135,10 +175,7 @@ function Shell({ userId }: { userId: string }) {
           <Route path="/history" element={<History userId={userId} />} />
           <Route path="/end" element={<End />} />
           <Route path="/plan/:id" element={<Plan />} />
-          <Route
-            path="*"
-            element={<Today userId={userId} presentation="train" />}
-          />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
 
@@ -173,6 +210,30 @@ function Shell({ userId }: { userId: string }) {
       />
       <Toasts />
     </div>
+  );
+}
+
+function routeTitle(pathname: string): string {
+  if (matchPath({ path: "/", end: true }, pathname)) return "Train";
+  if (matchPath({ path: "/program", end: true }, pathname)) return "Program";
+  if (matchPath({ path: "/history", end: true }, pathname)) return "Record";
+  if (matchPath({ path: "/session", end: true }, pathname)) return "Session";
+  if (matchPath({ path: "/end", end: true }, pathname)) return "Workout complete";
+  if (matchPath({ path: "/plan/:id", end: true }, pathname)) return "Plan";
+  return "Page not found";
+}
+
+function NotFound() {
+  return (
+    <section className="page-not-found" aria-labelledby="not-found-title">
+      <h1 id="not-found-title">Page not found</h1>
+      <p>This address doesn't match a page in Strength Log.</p>
+      <nav aria-label="Not found navigation">
+        <NavLink to="/">Train</NavLink>
+        <NavLink to="/program">Program</NavLink>
+        <NavLink to="/history">Record</NavLink>
+      </nav>
+    </section>
   );
 }
 

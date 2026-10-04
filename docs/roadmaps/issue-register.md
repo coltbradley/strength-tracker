@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-151 consequences are completed in code, 53 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+154 consequences are completed in code, 50 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -91,9 +91,9 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | HEALTH-PROMPT-PRODUCT | Subjective prompt arm/respond flow has no production caller | deferred | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-prompt-product) |
 | [ ] | HEALTH-CHECKIN-MEMORY-RETRY | Check-in memory ignores HTTP failure and has no durable retry | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#health-checkin-memory-retry) |
 | [x] | UI-TOAST-ANNOUNCEMENTS | Toasts now expose status and alert roles | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-toast-announcements) |
-| [ ] | UI-ROUTE-FOCUS | Route title and focus policy still absent | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-route-focus) |
-| [ ] | UI-GLOBAL-MODAL-ROUTE | Browser navigation keeps global sheet over changed route | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-global-modal-route) |
-| [ ] | UI-UNKNOWN-ROUTE | Unknown URL silently renders Train | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-unknown-route) |
+| [x] | UI-ROUTE-FOCUS | Route title and focus policy still absent | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-route-focus) |
+| [x] | UI-GLOBAL-MODAL-ROUTE | Browser navigation keeps global sheet over changed route | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-global-modal-route) |
+| [x] | UI-UNKNOWN-ROUTE | Unknown URL silently renders Train | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-unknown-route) |
 | [x] | UI-SUBPATH-ICONS | Build output honors configured base for icon links | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#ui-subpath-icons) |
 | [ ] | PLATFORM-SETTINGS-PERSIST-RESULT | Settings success result does not mean durable storage | open | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-settings-persist-result) |
 | [x] | RECORD-UNSENT-SETS | Record includes unsynced sets with phone provenance | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#record-unsent-sets) |
