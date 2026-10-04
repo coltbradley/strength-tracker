@@ -61,3 +61,11 @@ Both useAuth and the currentUser mirror guard provisional/final boot delivery wi
 Actual Node22 RED2 regressions witnessed delayed account A replacing B and the provisional stored identity reappearing after sign-out. GREEN14 useAuth tests, integrated183 tests and full PWA typecheck passed.
 
 Pending: Real two-account delayed refresh, installed-phone boot and offline authentication acceptance remain pending.
+
+## PL-MARKDOWN-DELIMITERS
+
+The small markdown parser recognizes emphasis only at standalone marker boundaries with nonblank content edges. Exercise identifiers and multiplication expressions keep their literal markers. Independent Luna review approved.
+
+Actual Node22 RED3 regressions failed for underscored names, multiple multiplication expressions and spaced literal delimiters. GREEN16 markdown tests; integrated183 tests and full PWA typecheck passed.
+
+Pending: Real Coach response and assistive readback acceptance remains pending.

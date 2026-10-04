@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-112 consequences are completed in code, 92 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+113 consequences are completed in code, 91 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -131,7 +131,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PL-HISTORY-CACHE | History cached reads report server refusals | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-cache) |
 | [x] | PL-HISTORY-FAIL | Expanded and detail history failures show unavailable | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-history-fail) |
 | [ ] | PL-CREATE-ATOMIC | Day/template creators can leave empty parents and race indexes | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-create-atomic) |
-| [ ] | PL-MARKDOWN-DELIMITERS | Coach markdown strips markers inside identifiers and arithmetic | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-markdown-delimiters) |
+| [x] | PL-MARKDOWN-DELIMITERS | Coach markdown strips markers inside identifiers and arithmetic | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-markdown-delimiters) |
 | [x] | PL-LOGIN-PASTE | Pasted six-digit OTP tolerates internal whitespace | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-login-paste) |
 | [ ] | PL-CHECKIN-CLOSED | Same-sheet pain can attach to an episode just cleared | open | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-checkin-closed) |
 | [x] | PL-ROUTE-RACE | Plan route changes reject late rows from another day | completed_code | [planning](../superpowers/plans/2026-10-03-feedback-planning.md#pl-route-race) |

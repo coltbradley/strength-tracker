@@ -220,7 +220,7 @@ Implementation boundary: Add a new SECURITY INVOKER RPC for creating the parent 
 
 ### PL-MARKDOWN-DELIMITERS: Coach markdown strips markers inside identifiers and arithmetic
 
-Status: `open`. Sources: `PLAN-13`.
+Status: `completed_code`. Sources: `PLAN-13`.
 
 Files:
 
@@ -236,12 +236,14 @@ Acceptance assertions:
 
 Implementation boundary: Require valid opening/closing delimiter boundaries before creating inline emphasis, using a bounded parser rule suited to this deliberately small markdown subset. Underscores inside identifier words remain text; stars between numeric operands remain text. Add the two reproduced cases plus normal emphasis and adjacent punctuation cases. Continue rendering React elements only, never HTML.
 
-- [ ] Add regression `PL-MARKDOWN-DELIMITERS: Coach markdown strips markers inside identifiers and arithmetic` to `pwa/src/lib/markdown.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `npm --prefix pwa test -- src/lib/markdown.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `npm --prefix pwa test -- src/lib/markdown.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `PL-MARKDOWN-DELIMITERS: Coach markdown strips markers inside identifiers and arithmetic` to `pwa/src/lib/markdown.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `npm --prefix pwa test -- src/lib/markdown.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `npm --prefix pwa test -- src/lib/markdown.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node22 RED3 regressions failed for underscored names, multiple multiplication expressions and spaced literal delimiters. GREEN16 markdown tests; integrated183 tests and full PWA typecheck passed. Pending: Real Coach response and assistive readback acceptance remains pending.
 
 <a id="pl-checkin-closed"></a>
 

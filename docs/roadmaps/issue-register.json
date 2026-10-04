@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 112,
-    "open": 92,
+    "completed_code": 113,
+    "open": 91,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -3237,7 +3237,7 @@
       "area": "platform",
       "implementation_boundary": "Capture an auth-event generation before resolveBootSession. A later SIGNED_IN, SIGNED_OUT or refresh event increments it; both provisional fallback callback and final getSession continuation stand down on mismatch. Apply the same policy in useAuth and currentUser, including cache claims. Keep INITIAL_SESSION(null) semantics. Test delayed A boot versus newer B sign-in and explicit sign-out.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on 8cefb09, commit subject: Ignore stale auth boot answers after newer events",
+      "verified_revision": "ec38883",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -3272,7 +3272,8 @@
           "title": "Initial auth resolution can overwrite a newer auth event"
         }
       ],
-      "implementation_commit_subject": "Ignore stale auth boot answers after newer events"
+      "implementation_commit_subject": "Ignore stale auth boot answers after newer events",
+      "implementation_commit": "ec38883"
     },
     {
       "canonical_id": "PLATFORM-PERSISTED-PROJECT",
@@ -6627,15 +6628,16 @@
       "source_ids": [
         "PLAN-13"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/markdown.ts:65 inline italics match paired stars/underscores anywhere in text"
       ],
       "test_evidence": [
-        "Isolated parseInline probe returned gobletsquatset with italic squat for goblet_squat_set;3*5 and4*6 became35 and46. /private/tmp/strength-planning-probes/markdown-probe.test.ts passed as defect witness."
+        "Isolated parseInline probe returned gobletsquatset with italic squat for goblet_squat_set;3*5 and4*6 became35 and46. /private/tmp/strength-planning-probes/markdown-probe.test.ts passed as defect witness.",
+        "Actual Node22 RED3 regressions failed for underscored names, multiple multiplication expressions and spaced literal delimiters. GREEN16 markdown tests; integrated183 tests and full PWA typecheck passed."
       ],
       "live_limit": "Current source and local mocks only. No production mutation, live service proof, installed phone or human acceptance in this reconciliation.",
-      "next_action": "Fix delimiter eligibility with literal-safe identifier/arithmetic cases.",
+      "next_action": "Real Coach response and assistive readback acceptance remains pending.",
       "files": [
         "pwa/src/lib/markdown.ts",
         "pwa/src/lib/markdown.test.ts"
@@ -6648,8 +6650,8 @@
       "area": "planning",
       "implementation_boundary": "Require valid opening/closing delimiter boundaries before creating inline emphasis, using a bounded parser rule suited to this deliberately small markdown subset. Underscores inside identifier words remain text; stars between numeric operands remain text. Add the two reproduced cases plus normal emphasis and adjacent punctuation cases. Continue rendering React elements only, never HTML.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on ec38883, commit subject: Preserve identifiers and arithmetic in coach text",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -6657,6 +6659,11 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "The small markdown parser recognizes emphasis only at standalone marker boundaries with nonblank content edges. Exercise identifiers and multiplication expressions keep their literal markers. Independent Luna review approved."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-planning.md#pl-markdown-delimiters",
@@ -6669,7 +6676,8 @@
           "captured_date": "2026-10-01",
           "title": "Markdown italics fire inside identifiers and arithmetic"
         }
-      ]
+      ],
+      "implementation_commit_subject": "Preserve identifiers and arithmetic in coach text"
     },
     {
       "canonical_id": "PL-LOGIN-PASTE",
