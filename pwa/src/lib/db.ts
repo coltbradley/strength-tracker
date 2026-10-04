@@ -742,7 +742,7 @@ export const cacheKeys = {
   exercises: "exercises",
   activeSession: "activeSession",
   lastActuals: (excludeSessionId?: string) =>
-    `${P.lastActuals}${excludeSessionId ?? "all"}`,
+    `${P.lastActuals}v2:${excludeSessionId ?? "all"}`,
   /** exercise ids with at least one live logged set (History's index) */
   loggedExercises: P.loggedExercises,
   prescriptions: (plannedWorkoutId: string) =>

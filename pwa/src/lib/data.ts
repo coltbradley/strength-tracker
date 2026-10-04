@@ -205,6 +205,9 @@ export function makeFetchWithCache(deps: CacheDeps) {
       }
       return { data, fromCache: false, stale: null };
     } catch (e) {
+      // A capped last-actuals walk is not an offline read: serving any cached
+      // fold here would present an incomplete history as the latest result.
+      if (e instanceof IncompleteLastActualsScanError) throw e;
       const cached = await deps.cacheGet<T>(key);
       if (cached === undefined) throw e;
       const stale = staleReason(e);
@@ -1420,6 +1423,7 @@ export type LastActuals = Record<string, LastActual>;
 
 /** One row of the last-actuals scan. */
 export interface ActualsRow {
+  id: string;
   exercise_id: string;
   load_kg: number;
   reps: number;
@@ -1433,8 +1437,20 @@ export interface ActualsRow {
 
 /** Rows per request. Also the signal for "there may be more". */
 export const ACTUALS_PAGE = 1000;
-/** Safety stop: ~1M sets is far past any human training history. */
+/** Maximum scan budget. A full final page remains incomplete until exhaustion is proved. */
 const ACTUALS_MAX_PAGES = 20;
+
+export interface ActualsCursor {
+  performed_at: string;
+  id: string;
+}
+
+export class IncompleteLastActualsScanError extends Error {
+  constructor() {
+    super(`Last-actuals history exceeded the ${ACTUALS_PAGE * ACTUALS_MAX_PAGES}-row scan budget; results are incomplete.`);
+    this.name = "IncompleteLastActualsScanError";
+  }
+}
 
 /** How many sets of one exercise "last time" quotes. A working set count
  *  past this is a drop-set marathon nobody reads back on a phone screen;
@@ -1468,11 +1484,12 @@ interface RunBuild extends LastActualSet {
  * database.
  */
 export async function scanLastActuals(
-  fetchPage: (cursor: string | null) => Promise<ActualsRow[]>,
+  fetchPage: (cursor: ActualsCursor | null) => Promise<ActualsRow[]>,
   excludeSessionId?: string,
 ): Promise<LastActuals> {
   const best: Record<string, RunBuild> = {};
   const anyType: Record<string, RunBuild> = {};
+  const seen = new Set<string>();
   const add = (into: Record<string, RunBuild>, r: ActualsRow): void => {
     const cur = into[r.exercise_id];
     const one: LastActualSet = {
@@ -1491,19 +1508,29 @@ export async function scanLastActuals(
       return;
     cur.run.push(one);
   };
-  let cursor: string | null = null;
+  let cursor: ActualsCursor | null = null;
   for (let page = 0; page < ACTUALS_MAX_PAGES; page++) {
     const rows = await fetchPage(cursor);
     if (rows.length === 0) break;
     for (const r of rows) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
       if (excludeSessionId && r.session_id === excludeSessionId) continue;
       add(anyType, r);
       if (r.set_type === "working") add(best, r);
     }
     if (rows.length < ACTUALS_PAGE) break;
-    const next = rows[rows.length - 1].performed_at;
-    // a page that cannot advance the cursor would loop forever
-    if (next === cursor) break;
+    const last = rows[rows.length - 1];
+    const next = { performed_at: last.performed_at, id: last.id };
+    // A non-advancing page is an unknown tail, not proof of exhaustion.
+    if (
+      cursor !== null && next.performed_at === cursor.performed_at &&
+      next.id === cursor.id
+    ) throw new IncompleteLastActualsScanError();
+    // A full twentieth page cannot tell us whether another page exists.
+    if (page === ACTUALS_MAX_PAGES - 1) {
+      throw new IncompleteLastActualsScanError();
+    }
     cursor = next;
   }
   // the walk is newest-first; a run is READ in the order it was performed
@@ -1615,12 +1642,17 @@ export async function getLastActuals(excludeSessionId?: string): Promise<CacheRe
     scanLastActuals(async (cursor) => {
       let q = supabase
         .from("v_live_sets")
-        .select("exercise_id,load_kg,reps,set_type,performed_at,session_id,load_entry,entered_load,entered_unit")
+        .select("id,exercise_id,load_kg,reps,set_type,performed_at,session_id,load_entry,entered_load,entered_unit")
         .order("performed_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(ACTUALS_PAGE);
-      // strict `lt` can skip rows sharing the boundary timestamp to the
-      // millisecond; `lte` would re-read the boundary row forever instead
-      if (cursor !== null) q = q.lt("performed_at", cursor);
+      // The UUID is the stable tie-breaker for sets written in the same
+      // millisecond. Both tuple parts use strict descending keyset bounds.
+      if (cursor !== null) {
+        q = q.or(
+          `performed_at.lt.${cursor.performed_at},and(performed_at.eq.${cursor.performed_at},id.lt.${cursor.id})`,
+        );
+      }
       const { data, error } = await q;
       throwIf(error);
       return (data ?? []) as ActualsRow[];

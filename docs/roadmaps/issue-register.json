@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 186,
+    "completed_code": 187,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 18,
+    "open": 17,
     "deferred": 19
   },
   "status_contract": {
@@ -12141,7 +12141,7 @@
       "area": "backend",
       "implementation_boundary": "Treat prior-turn read error as unknown instead of empty history. On token mint failure finalize/refund reserved turn according to actual provider spend, retain same recoverable turn ID and emit truthful failure. Define expiration for abandoned pre-generation reservations and test it.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on ecbd42d, commit subject: Recover coach reservations before provider generation",
+      "verified_revision": "a0d3360",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -12158,7 +12158,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-051",
-      "implementation_commit_subject": "Recover coach reservations before provider generation"
+      "implementation_commit_subject": "Recover coach reservations before provider generation",
+      "implementation_commit": "a0d3360"
     },
     {
       "canonical_id": "BE-052",
@@ -16169,13 +16170,15 @@
         "A-108",
         "A-109"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/lib/data.ts:1603 scanLastActuals uses capped helper; performed_at-only lt cursor at 1611 explicitly notes tied rows can be skipped."
       ],
-      "test_evidence": [],
+      "test_evidence": [
+        "Author RED reproduced three old timestamp/cap failures. Root reviewed composite PostgREST filter and scanner, and final data/data.lastActuals/db tests90/90 passed. New integration calls actual getLastActuals with 1,001 tied rows and asserts exact cursor/order/cache key; tests cover20k full-tail rejection and incomplete-error cache bypass. PWA typecheck passed in author and root notes batch. Log /private/tmp/strength-lastactual-final.log."
+      ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Coordinate PWA data owner, use stable timestamp+ID pagination with bounded explicit completeness and synthetic tied/capped fixtures.",
+      "next_action": "Hosted PostgREST composite-filter and phone prefill acceptance remain pending. Concurrent appends/voids are not a frozen history snapshot. The 20,000-row cap now follows the existing explicit failure path rather than silently using an incomplete result.",
       "files": [
         "pwa/src/lib/data.ts"
       ],
@@ -16204,9 +16207,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Coordinate PWA data owner, use stable timestamp+ID pagination with bounded explicit completeness and synthetic tied/capped fixtures.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on a0d3360, commit subject: Page last-time sets without skipping timestamp ties",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16214,9 +16217,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Last-time reads now use a descending timestamp/UUID keyset, UUID deduplication and an explicit 20,000-row budget. Unknown tails and non-advancing scans fail before returning or caching a partial fold; that specific error bypasses cached substitution. Cache v2 excludes old potentially truncated folds. Prefill fields are preserved."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-116"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-116",
+      "implementation_commit_subject": "Page last-time sets without skipping timestamp ties"
     },
     {
       "canonical_id": "BE-117",

@@ -697,3 +697,11 @@ Full snapshot rerun after the explicit identity fixture repair passed all
 150 PWA files and 2,189 tests. Snapshot scope is c1193fd plus ecbd42d's three
 fixture repairs, excluding later notes/backend changes. Production build passed.
 Receipt: /private/tmp/strength-feedback-v3-tests-final.log.
+
+## BE-116
+
+Last-time reads now use a descending timestamp/UUID keyset, UUID deduplication and an explicit 20,000-row budget. Unknown tails and non-advancing scans fail before returning or caching a partial fold; that specific error bypasses cached substitution. Cache v2 excludes old potentially truncated folds. Prefill fields are preserved.
+
+Author RED reproduced three old timestamp/cap failures. Root reviewed composite PostgREST filter and scanner, and final data/data.lastActuals/db tests90/90 passed. New integration calls actual getLastActuals with 1,001 tied rows and asserts exact cursor/order/cache key; tests cover20k full-tail rejection and incomplete-error cache bypass. PWA typecheck passed in author and root notes batch. Log /private/tmp/strength-lastactual-final.log.
+
+Pending: Hosted PostgREST composite-filter and phone prefill acceptance remain pending. Concurrent appends/voids are not a frozen history snapshot. The 20,000-row cap now follows the existing explicit failure path rather than silently using an incomplete result.

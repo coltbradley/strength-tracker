@@ -3,6 +3,7 @@ import {
   ACTUALS_PAGE,
   LAST_RUN_CAP,
   QueryError,
+  IncompleteLastActualsScanError,
   REPORT_WINDOW_MS,
   applyObservationDelete,
   makeFetchWithCache,
@@ -22,6 +23,7 @@ import {
 import type { AdherenceRow, TrainingMaxRow } from "./types";
 
 const row = (over: Partial<ActualsRow>): ActualsRow => ({
+  id: "00000000-0000-4000-8000-000000000001",
   exercise_id: "squat",
   load_kg: 100,
   reps: 5,
@@ -35,6 +37,7 @@ const row = (over: Partial<ActualsRow>): ActualsRow => ({
 function series(specs: Array<Partial<ActualsRow>>): ActualsRow[] {
   return specs.map((sp, i) =>
     row({
+      id: `00000000-0000-4000-8000-${(999999999999 - i).toString().padStart(12, "0")}`,
       performed_at: new Date(
         Date.UTC(2026, 7, 24, 10, 0, 1000 - i),
       ).toISOString(),
@@ -46,10 +49,15 @@ function series(specs: Array<Partial<ActualsRow>>): ActualsRow[] {
 /** page a fixed desc-ordered list the way the real keyset query does */
 function pager(all: ActualsRow[]) {
   let calls = 0;
-  const fetchPage = async (cursor: string | null) => {
+  const fetchPage = async (cursor: { performed_at: string; id: string } | null) => {
     calls++;
     const rest =
-      cursor === null ? all : all.filter((r) => r.performed_at < cursor);
+      cursor === null
+        ? all
+        : all.filter((r) =>
+            r.performed_at < cursor.performed_at ||
+            (r.performed_at === cursor.performed_at && r.id < cursor.id)
+          );
     return rest.slice(0, ACTUALS_PAGE);
   };
   return { fetchPage, pages: () => calls };
@@ -198,18 +206,76 @@ describe("scanLastActuals", () => {
     expect(p.pages()).toBe(1);
   });
 
-  it("stops rather than looping when the cursor cannot advance", async () => {
-    // every row shares one timestamp: the next page could never be narrower
+  it("walks timestamp ties using the set id as a strict cursor", async () => {
     const stuck = Array.from({ length: ACTUALS_PAGE }, (_, i) =>
-      row({ exercise_id: `e${i}`, performed_at: "2026-08-24T10:00:00.000Z" }),
+      row({
+        id: `00000000-0000-4000-8000-${(ACTUALS_PAGE - i + 1).toString().padStart(12, "0")}`,
+        exercise_id: `e${i}`,
+        performed_at: "2026-08-24T10:00:00.000Z",
+      }),
     );
+    const p = pager([
+      ...stuck,
+      row({
+        id: "00000000-0000-4000-8000-000000000001",
+        exercise_id: "old-tied-row",
+        performed_at: "2026-08-24T10:00:00.000Z",
+      }),
+    ]);
+    const out = await scanLastActuals(p.fetchPage);
+    expect(out["old-tied-row"]).toBeDefined();
+    expect(p.pages()).toBe(2);
+  });
+
+  it("rejects a full 20-page scan because the tail is unknown", async () => {
+    const rows = Array.from({ length: ACTUALS_PAGE * 20 }, (_, i) =>
+      row({
+        id: `00000000-0000-4000-8000-${(ACTUALS_PAGE * 20 - i).toString().padStart(12, "0")}`,
+        exercise_id: `lift-${i}`,
+        performed_at: new Date(Date.UTC(2026, 7, 24, 10, 0, 0) - i * 1000).toISOString(),
+      }),
+    );
+    const p = pager(rows);
+    await expect(scanLastActuals(p.fetchPage)).rejects.toThrow(/incomplete/i);
+    expect(p.pages()).toBe(20);
+  });
+
+  it("deduplicates overlapping set ids before folding the run", async () => {
+    const newest = row({
+      id: "00000000-0000-4000-8000-000000000003",
+      performed_at: "2026-08-24T10:00:03.000Z",
+      session_id: "same-day",
+      exercise_id: "squat",
+      reps: 8,
+    });
+    const middle = row({
+      id: "00000000-0000-4000-8000-000000000002",
+      performed_at: "2026-08-24T10:00:02.000Z",
+      session_id: "same-day",
+      exercise_id: "filler",
+    });
+    const duplicate = { ...newest, reps: 99 };
+    const older = row({
+      id: "00000000-0000-4000-8000-000000000001",
+      performed_at: "2026-08-24T10:00:01.000Z",
+      session_id: "same-day",
+      exercise_id: "squat",
+      reps: 6,
+    });
     let calls = 0;
     const out = await scanLastActuals(async () => {
       calls++;
-      return stuck;
+      if (calls === 1) {
+        return [newest, ...Array.from({ length: ACTUALS_PAGE - 2 }, (_, i) => ({
+          ...middle,
+          id: `00000000-0000-4000-8000-${(10000 + i).toString().padStart(12, "0")}`,
+          performed_at: new Date(Date.UTC(2026, 7, 24, 10, 0, 2) - i).toISOString(),
+          exercise_id: `filler-${i}`,
+        })), middle];
+      }
+      return [duplicate, older];
     });
-    expect(calls).toBe(2);
-    expect(Object.keys(out)).toHaveLength(ACTUALS_PAGE);
+    expect(out.squat.run?.map((set) => set.reps)).toEqual([6, 8]);
   });
 
   it("returns nothing for an empty log", async () => {
@@ -596,6 +662,15 @@ describe("fetchWithCache", () => {
     });
     return { fetchWithCache, cache, report, tick: (ms: number) => (t += ms) };
   }
+
+  it("does not turn an incomplete last-actuals scan into a cached answer", async () => {
+    const { fetchWithCache, cache, report } = harness({ history: { squat: { load_kg: 10, reps: 5 } } });
+    await expect(fetchWithCache("history", async () => {
+      throw new IncompleteLastActualsScanError();
+    })).rejects.toThrow(/incomplete/i);
+    expect(cache.history).toEqual({ squat: { load_kg: 10, reps: 5 } });
+    expect(report).not.toHaveBeenCalled();
+  });
   const offline = () => new QueryError("TypeError: Failed to fetch", null);
   const broken = () =>
     new QueryError(
