@@ -2255,7 +2255,7 @@ describe("outbox visibility", () => {
     ]);
     who = BOB;
     expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
-    expect(box.getStatus()).toMatchObject({ pending: 0, held: 0, dead: 2 });
+    expect(box.getStatus()).toMatchObject({ pending: 2, held: 2, dead: 0 });
     expect(calls).toHaveLength(4); // the parent set landed, children stay dead
     who = ALICE;
     expect(await box.retryDead()).toEqual({ requeued: 2, stuck: 0 });
@@ -2354,6 +2354,41 @@ describe("outbox visibility", () => {
     expect(entries.map((e) => e.key)).toEqual(
       [...entries.map((e) => e.key)].sort((a, b) => a - b),
     );
+  });
+
+  it("projects dead counts through ownership before exposing status", async () => {
+    let who: string | null = ALICE;
+    const db = await getDb();
+    const aliceDead = {
+      op: { kind: "insert" as const, table: "sets" as const, payload: setA },
+      created_at: new Date().toISOString(), retries: 1, last_error: "permission denied",
+      last_code: "42501", last_status: 403, status: "dead" as const, user_id: ALICE,
+    };
+    const alicePending = {
+      ...aliceDead,
+      op: { kind: "insert" as const, table: "sets" as const, payload: setB },
+      status: "pending" as const,
+      user_id: ALICE,
+    };
+    await db.add("outbox", aliceDead);
+    await db.add("outbox", alicePending);
+    const { transport } = makeTransport();
+    const box = createOutbox({ getDb, transport, currentUserId: () => who, isOnline: () => false });
+    who = BOB;
+    await box.enqueue({ kind: "insert", table: "sets", payload: { ...setB, id: "44444444-4444-4444-8444-444444444444" } });
+    await box.flush();
+
+    expect(box.getStatus()).toMatchObject({ pending: 3, dead: 0, held: 2 });
+    expect((await db.getAll("outbox")).map((row) => row.status)).toEqual(["dead", "pending", "pending"]);
+
+    who = null;
+    await box.flush();
+    expect(box.getStatus()).toMatchObject({ pending: 3, dead: 0, held: 3 });
+
+    who = ALICE;
+    await box.flush();
+    expect(box.getStatus()).toMatchObject({ pending: 2, dead: 1, held: 1 });
+    expect((await db.getAll("outbox")).map((row) => row.status)).toEqual(["dead", "pending", "pending"]);
   });
 
   it("retryDead re-queues only the failures whose answer can change", async () => {

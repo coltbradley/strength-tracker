@@ -572,11 +572,19 @@ export function createOutbox({
     let held = 0;
     for (const r of rows) {
       if (r.item.status === "receipt") continue;
+      // Ownership controls this account's projection before the persisted
+      // queue state does. A foreign dead row is still waiting for its owner
+      // on this device and must count as held, while its stored dead status
+      // remains untouched for that owner to inspect or retry.
+      if (!replayable(r.item)) {
+        pending++;
+        held++;
+        continue;
+      }
       if (r.item.status === "dead") {
         dead++;
       } else {
         pending++;
-        if (!replayable(r.item)) held++;
       }
     }
     return { pending, dead, held };

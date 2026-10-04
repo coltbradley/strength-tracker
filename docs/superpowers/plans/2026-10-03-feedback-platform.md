@@ -382,6 +382,8 @@ Implementation boundary: Make initiating owner filtering independent of queue st
 
 Implementation receipt: Actual Node22 RED exposed Alice dead payload/error to Bob and then exposed an unstamped dead row to Alice. GREEN8 focused files196tests, full PWA typecheck passed. Session/End/History readers guard redacted operations. Existing cursor audit branch ownerless replay guard inspected and retained by the new exact-owner contract; current main already supersedes the separate lb-input branch. Pending: Real two-account export/replay and installed-phone recovery acceptance remains pending. Unstamped rows require deliberate ownership recovery, never automatic assignment.
 
+Implementation receipt: Actual Node22 RED B showed pending2/dead1/held1 for A dead+A pending+B pending. GREEN81outbox tests assert B3/0/2, unknown3/0/3, A2/1/1 and unchanged durable row states. Full PWA typecheck passed with integrated changes. Pending: Real two-account export/replay and installed-phone recovery acceptance remains pending.
+
 <a id="platform-cache-post-fetch"></a>
 
 ### PLATFORM-CACHE-POST-FETCH: Cache write failure can replace successful response with stale data

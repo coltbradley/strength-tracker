@@ -125,3 +125,11 @@ Error captures receive an operation tag selected only from app-owned static labe
 Actual Node22 RED2capture-context assertions failed, GREEN14errors tests; integrated53UI tests and full PWA typecheck passed. Installed Sentry capture-context signature inspected. No live DSN enabled or remote exception submitted.
 
 Pending: Actual Sentry event-envelope and operator readback acceptance remains pending.
+
+## PLATFORM-FOREIGN-DEAD-PRIVACY
+
+Supplemental owner-first status projection prevents another account's dead rows from appearing as ordinary failures. Their persisted dead status remains unchanged and reappears for their owner. Scoped independent review approved.
+
+Actual Node22 RED B showed pending2/dead1/held1 for A dead+A pending+B pending. GREEN81outbox tests assert B3/0/2, unknown3/0/3, A2/1/1 and unchanged durable row states. Full PWA typecheck passed with integrated changes.
+
+Pending: Real two-account export/replay and installed-phone recovery acceptance remains pending.
