@@ -157,3 +157,11 @@ MCP and Coach share a reader that counts actual received bytes before parsing or
 Deno RED route requests without truthful length reached parsing/execution instead of413. Further RED valid20MiBdecoded envelope exceeded old24MiB cap, and rejecting cancellation masked413. GREEN23MCP reader/handler/protocol tests +2Coach request tests and both entrypoint typechecks. Overstated length alone does not reject a small actual body; valid large Coach envelope reaches mocked quota refusal with zero model calls.
 
 Pending: Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.
+
+## BE-013
+
+Immediately consume relay and tunnel stderr so pipe backpressure cannot stall child exit. Bytes are discarded, and lifecycle logs remain bounded structured events. Independent Luna review approved the scoped change.
+
+Actual Node 22 subprocess regression writes a marker plus 256 KiB and failed before the fix with no restart. After draining, 3/3 supervisor tests pass, including restart and cleanup of both child pairs with no marker in logs.
+
+Pending: Installed tunnel and launch-agent operation remain unverified; no runtime configuration changed.

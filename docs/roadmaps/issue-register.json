@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 123,
-    "open": 81,
+    "completed_code": 124,
+    "open": 80,
     "decision": 19,
     "needs_reproduction": 26,
     "deferred": 19
@@ -9213,7 +9213,7 @@
         "supabase/functions/mcp-server/lib/requestBody.test.ts"
       ],
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on f25eb66, commit subject: Bound streamed JSON bodies before request execution",
+      "verified_revision": "7c87db1",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -9230,7 +9230,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-011",
-      "implementation_commit_subject": "Bound streamed JSON bodies before request execution"
+      "implementation_commit_subject": "Bound streamed JSON bodies before request execution",
+      "implementation_commit": "7c87db1"
     },
     {
       "canonical_id": "BE-012",
@@ -9298,15 +9299,16 @@
         "G07-F03",
         "A-170"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "scripts/strength-tunnel-supervisor.mjs:78 both children use stderr pipe; exit loop never consumes stderr."
       ],
       "test_evidence": [
-        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03)."
+        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03).",
+        "Actual Node 22 subprocess regression writes a marker plus 256 KiB and failed before the fix with no restart. After draining, 3/3 supervisor tests pass, including restart and cleanup of both child pairs with no marker in logs."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Drain bounded diagnostics or inherit/discard child stderr, and add actual high-output child fixture.",
+      "next_action": "Installed tunnel and launch-agent operation remain unverified; no runtime configuration changed.",
       "files": [
         "scripts/strength-tunnel-supervisor.mjs"
       ],
@@ -9336,8 +9338,8 @@
       "area": "backend",
       "implementation_boundary": "Drain spawned child stderr continuously into a size-bounded redacted diagnostic sink, or configure stdio inherit/ignore according to current supervisor contract. Add a local fixture that writes beyond pipe capacity then exits; assert restart and cleanup.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 7c87db1, commit subject: Drain tunnel child stderr without forwarding it",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -9345,9 +9347,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Immediately consume relay and tunnel stderr so pipe backpressure cannot stall child exit. Bytes are discarded, and lifecycle logs remain bounded structured events. Independent Luna review approved the scoped change."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-013"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-013",
+      "implementation_commit_subject": "Drain tunnel child stderr without forwarding it"
     },
     {
       "canonical_id": "BE-014",
@@ -15693,7 +15701,7 @@
       "area": "backend",
       "implementation_boundary": "Use bounded streamed body reader before JSON parse and apply same contract to malformed/missing/false length.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on f25eb66, commit subject: Bound streamed JSON bodies before request execution",
+      "verified_revision": "7c87db1",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -15710,7 +15718,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-117",
-      "implementation_commit_subject": "Bound streamed JSON bodies before request execution"
+      "implementation_commit_subject": "Bound streamed JSON bodies before request execution",
+      "implementation_commit": "7c87db1"
     },
     {
       "canonical_id": "BE-118",

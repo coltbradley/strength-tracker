@@ -339,7 +339,7 @@ Investigation boundary: Obtain authorized test tokens for correct, other, absent
 
 ### BE-013: Tunnel child stderr is never drained
 
-Status: `open`. Sources: `G07-F03, A-170`.
+Status: `completed_code`. Sources: `G07-F03, A-170`.
 
 Files:
 
@@ -354,12 +354,14 @@ Acceptance assertions:
 
 Implementation boundary: Drain spawned child stderr continuously into a size-bounded redacted diagnostic sink, or configure stdio inherit/ignore according to current supervisor contract. Add a local fixture that writes beyond pipe capacity then exits; assert restart and cleanup.
 
-- [ ] Add regression `BE-013: Tunnel child stderr is never drained` to `scripts/strength-tunnel-supervisor.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `node --test scripts/strength-tunnel-supervisor.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `node --test scripts/strength-tunnel-supervisor.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-013: Tunnel child stderr is never drained` to `scripts/strength-tunnel-supervisor.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `node --test scripts/strength-tunnel-supervisor.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `node --test scripts/strength-tunnel-supervisor.test.mjs` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Actual Node 22 subprocess regression writes a marker plus 256 KiB and failed before the fix with no restart. After draining, 3/3 supervisor tests pass, including restart and cleanup of both child pairs with no marker in logs. Pending: Installed tunnel and launch-agent operation remain unverified; no runtime configuration changed.
 
 <a id="be-014"></a>
 

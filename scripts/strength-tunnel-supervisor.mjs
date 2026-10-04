@@ -35,6 +35,11 @@ function stop(child) {
   if (child && child.exitCode === null && !child.killed) child.kill("SIGTERM");
 }
 
+function drainStderr(child) {
+  child.stderr?.resume();
+  return child;
+}
+
 function abortSignal(signal) {
   if (!signal) return new Promise(() => {});
   if (signal.aborted) return Promise.resolve({ role: "supervisor", reason: "aborted" });
@@ -75,11 +80,11 @@ export async function supervise({
     let relay;
     let tunnel;
     try {
-      relay = spawnImpl(relayCommand[0], relayCommand.slice(1), { env: relayEnv, stdio: ["ignore", "ignore", "pipe"] });
+      relay = drainStderr(spawnImpl(relayCommand[0], relayCommand.slice(1), { env: relayEnv, stdio: ["ignore", "ignore", "pipe"] }));
       logger({ event: "relay_started" });
       await ready();
       if (signal?.aborted) break;
-      tunnel = spawnImpl(tunnelCommand[0], tunnelCommand.slice(1), { env: tunnelEnv, stdio: ["ignore", "ignore", "pipe"] });
+      tunnel = drainStderr(spawnImpl(tunnelCommand[0], tunnelCommand.slice(1), { env: tunnelEnv, stdio: ["ignore", "ignore", "pipe"] }));
       logger({ event: "tunnel_started" });
       const outcome = await Promise.race([childExit(relay, "relay"), childExit(tunnel, "tunnel"), abortSignal(signal)]);
       if (outcome.reason !== "aborted") logger({ event: "child_exited", role: outcome.role });
