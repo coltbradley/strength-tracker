@@ -93,6 +93,22 @@ export function E1rmChart({ series, goalKg }: E1rmChartProps) {
           <span key={t}>{t}</span>
         ))}
       </div>
+      <details className="chart-data">
+        <summary>View chart data</summary>
+        {goalKg !== null && <p>Goal: {formatLoad(goalKg, unit)} {unit}</p>}
+        <table>
+          <caption>Estimated one-rep max history</caption>
+          <thead><tr><th scope="col">Date</th><th scope="col">Estimated max ({unit})</th></tr></thead>
+          <tbody>
+            {series.map((point) => (
+              <tr key={point.session_id}>
+                <th scope="row">{formatShortDate(point.performed_at)} {new Date(point.performed_at).getFullYear()}</th>
+                <td>{formatLoad(point.best_e1rm_kg, unit)} {unit}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
     </div>
   );
 }

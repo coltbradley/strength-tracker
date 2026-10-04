@@ -56,6 +56,21 @@ export function VolumeChart({ weeks }: VolumeChartProps) {
         <span>{formatShortDate(shown[0].week_start)}</span>
         <span>{formatShortDate(shown[shown.length - 1].week_start)}</span>
       </div>
+      <details className="chart-data">
+        <summary>View chart data</summary>
+        <table>
+          <caption>Weekly working sets history</caption>
+          <thead><tr><th scope="col">Week starting</th><th scope="col">Working sets</th></tr></thead>
+          <tbody>
+            {shown.map((week) => (
+              <tr key={week.week_start}>
+                <th scope="row">{week.week_start}</th>
+                <td>{week.working_sets}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
     </div>
   );
 }

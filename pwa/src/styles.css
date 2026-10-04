@@ -6138,6 +6138,34 @@
     color: var(--text-dim);
   }
 
+  .chart-data {
+    margin-top: var(--s-3);
+    font-size: 13px;
+  }
+
+  .chart-data summary {
+    min-height: 44px;
+    padding-block: var(--s-3);
+    cursor: pointer;
+  }
+
+  .chart-data table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .chart-data caption {
+    text-align: left;
+    padding-block: var(--s-3);
+  }
+
+  .chart-data th,
+  .chart-data td {
+    text-align: left;
+    padding: var(--s-2) var(--s-1);
+    border-bottom: var(--bw-hair) solid var(--rule-strong-color);
+  }
+
   /* The charts are viewBox'd and scale with the column, and so does the
    * stroke: at a 680px desktop column a 1.5-unit stroke on a 340-unit viewBox
    * renders ~3 device px, heavier than the hairline rules around it, which
