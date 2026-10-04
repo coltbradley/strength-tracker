@@ -436,3 +436,19 @@ Return explicit unknown training evidence when bounded recent scans omit a candi
 Author cap regressions and trained-top/unknown-runner RED reproduced misleading evidence and clear match. GREEN19resolver/searchtests, combined32retrievaltests, Deno check/fmt passed. Root independent source review and32test rerun approved final ambiguity guard;573selected columns exist.
 
 Pending: Hosted MCP service acceptance remains pending. Recent scans are bounded and may return unknown; no all-time training assertion is made from an incomplete sample.
+
+## BE-032
+
+Use SQL session counts to identify the newest trained session without inferring emptiness from capped detailed sets. Return unresolved and incomplete history explicitly, rank all qualifying similar days before limiting, and refuse repeats before writes when history cannot be confirmed.
+
+Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert.
+
+Pending: Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.
+
+## BE-035
+
+Use SQL session counts to identify the newest trained session without inferring emptiness from capped detailed sets. Return unresolved and incomplete history explicitly, rank all qualifying similar days before limiting, and refuse repeats before writes when history cannot be confirmed.
+
+Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert.
+
+Pending: Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.

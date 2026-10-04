@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-156 consequences are completed in code, 48 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+158 consequences are completed in code, 46 are current open defects, 26 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -195,10 +195,10 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-029 | Complete paged long-program reads | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-029) |
 | [x] | BE-030 | Legacy total-load input is intentional | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-030) |
 | [x] | BE-031 | Trained-history lookup still has finite recent window | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-031) |
-| [ ] | BE-032 | Last-time bounded probing can falsely fall back | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-032) |
+| [x] | BE-032 | Last-time bounded probing can falsely fall back | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-032) |
 | [x] | BE-033 | Exercise ID collision disclosure and non-Latin slug fix | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-033) |
 | [x] | BE-034 | Local-date bodyweight bounds | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-034) |
-| [ ] | BE-035 | Similar-day candidates still cap and rank untrained clones first | open | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-035) |
+| [x] | BE-035 | Similar-day candidates still cap and rank untrained clones first | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-035) |
 | [x] | BE-036 | Ephemeral coach destructive/shared-row guards | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-036) |
 | [ ] | BE-037 | MCP timezone cache lifetime staleness | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-037) |
 | [x] | BE-038 | Volume history silently caps at 1000 rows | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-038) |

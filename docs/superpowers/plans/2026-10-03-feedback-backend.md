@@ -639,7 +639,7 @@ Implementation receipt: Author cap regressions and trained-top/unknown-runner RE
 
 ### BE-032: Last-time bounded probing can falsely fall back
 
-Status: `open`. Sources: `MCP-8, FOLLOWUP-LASTTIME-CAP`.
+Status: `completed_code`. Sources: `MCP-8, FOLLOWUP-LASTTIME-CAP`.
 
 Files:
 
@@ -656,18 +656,20 @@ Acceptance assertions:
 
 Implementation boundary: Use deterministic paged per-session existence/readback so a capped chunk or ten empty starts yields explicit unknown or continuation, never a falsely older last session. Preserve bounded response and sets_truncated signal until callers migrated.
 
-- [ ] Add regression `BE-032: Last-time bounded probing can falsely fall back` to `supabase/functions/mcp-server/lib/lastTime.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net lastTime.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net lastTime.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-032: Last-time bounded probing can falsely fall back` to `supabase/functions/mcp-server/lib/lastTime.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net lastTime.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/lib && deno test --allow-env --allow-net lastTime.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert. Pending: Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.
 
 <a id="be-035"></a>
 
 ### BE-035: Similar-day candidates still cap and rank untrained clones first
 
-Status: `open`. Sources: `MCP-14`.
+Status: `completed_code`. Sources: `MCP-14`.
 
 Files:
 
@@ -682,12 +684,14 @@ Acceptance assertions:
 
 Implementation boundary: Rank by evidence/trained usefulness and disclose considered-window cap, or page bounded query.
 
-- [ ] Add regression `BE-035: Similar-day candidates still cap and rank untrained clones first` to `supabase/functions/mcp-server/tools/find_similar_days.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net find_similar_days.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net find_similar_days.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-035: Similar-day candidates still cap and rank untrained clones first` to `supabase/functions/mcp-server/tools/find_similar_days.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net find_similar_days.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net find_similar_days.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert. Pending: Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.
 
 <a id="be-037"></a>
 

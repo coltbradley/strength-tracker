@@ -128,6 +128,9 @@ Deno.test(
           session_rpe: null,
           notes: null,
         }],
+        v_session_set_counts: [{
+          session_id: "44444444-0000-4000-8000-000000000001",
+        }],
         v_live_sets: [{
           id: "55555555-0000-4000-8000-000000000001",
           session_id: "44444444-0000-4000-8000-000000000001",
@@ -198,7 +201,11 @@ Deno.test(
           set_type: "working",
           tracking: "reps",
         }],
-        exercises: [{ id: "Dumbbell_Row", source: "curated", exercise_owners: null }],
+        exercises: [{
+          id: "Dumbbell_Row",
+          source: "curated",
+          exercise_owners: null,
+        }],
         sessions: [{
           id: "44444444-0000-4000-8000-000000000002",
           planned_workout_id: DAY2,
@@ -206,6 +213,9 @@ Deno.test(
           ended_at: null,
           session_rpe: null,
           notes: null,
+        }],
+        v_session_set_counts: [{
+          session_id: "44444444-0000-4000-8000-000000000002",
         }],
         // a total that is not a one-decimal lb number per side
         v_live_sets: [{
@@ -223,7 +233,10 @@ Deno.test(
         }],
       },
     );
-    const result = await t.run({ planned_workout_id: DAY2, scheduled_date: "2026-09-27" });
+    const result = await t.run({
+      planned_workout_id: DAY2,
+      scheduled_date: "2026-09-27",
+    });
     assertEquals(result.isError ?? false, false, result.content[0].text);
     const insert = t.calls.find((c) => c.table === "prescriptions" && c.insert);
     const [written] = insert!.insert as Record<string, unknown>[];
@@ -232,3 +245,92 @@ Deno.test(
     assertEquals(written.entered_unit, null);
   },
 );
+
+Deno.test("repeat refuses when the bounded session probe cannot prove last time", async () => {
+  const sessions = Array.from({ length: 11 }, (_, i) => ({
+    id: `empty-${i}`,
+    planned_workout_id: DAY,
+    started_at: `2026-09-${String(30 - i).padStart(2, "0")}T09:00:00Z`,
+    ended_at: null,
+    session_rpe: null,
+    notes: null,
+  }));
+  sessions.push({
+    id: "older-trained",
+    planned_workout_id: DAY,
+    started_at: "2026-08-01T09:00:00Z",
+    ended_at: null,
+    session_rpe: null,
+    notes: null,
+  });
+  const t = toolHarness(
+    registerRepeatPlannedWorkout,
+    "repeat_planned_workout",
+    {
+      planned_workouts: [{
+        id: DAY,
+        label: "Pull",
+        notes: null,
+        scheduled_date: "2026-09-20",
+        is_template: false,
+        programs: {
+          id: "33333333-0000-4000-8000-000000000001",
+          name: "Split",
+          confirmed_at: null,
+        },
+      }],
+      prescriptions: [{
+        exercise_id: "Barbell_Row",
+        position: 0,
+        sets: 3,
+        reps_min: 8,
+        reps_max: 8,
+        load_kg: 50,
+        load_pct_tm: null,
+        load_entry: "total",
+        entered_load: null,
+        entered_unit: null,
+        rest_seconds: null,
+        notes: null,
+        superset_group: null,
+        section: null,
+        set_type: "working",
+        tracking: "reps",
+      }],
+      exercises: [{
+        id: "Barbell_Row",
+        source: "curated",
+        exercise_owners: null,
+      }],
+      sessions,
+      v_session_set_counts: [{ session_id: "older-trained" }],
+      v_live_sets: [{
+        id: "old-set",
+        session_id: "older-trained",
+        exercise_id: "Barbell_Row",
+        set_index: 0,
+        set_type: "working",
+        load_kg: 80,
+        load_entry: "total",
+        entered_load: null,
+        entered_unit: null,
+        reps: 8,
+        performed_at: "2026-08-01T09:05:00Z",
+      }],
+    },
+  );
+  const result = await t.run({
+    planned_workout_id: DAY,
+    scheduled_date: "2026-10-01",
+  });
+  assertEquals(result.isError, true);
+  assertStringIncludes(result.content[0].text, "bounded read");
+  assertEquals(
+    t.calls.some((c) => c.table === "planned_workouts" && c.insert),
+    false,
+  );
+  assertEquals(
+    t.calls.some((c) => c.table === "prescriptions" && c.insert),
+    false,
+  );
+});

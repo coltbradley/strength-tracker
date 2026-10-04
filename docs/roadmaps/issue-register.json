@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 156,
+    "completed_code": 158,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 48,
+    "open": 46,
     "deferred": 19
   },
   "status_contract": {
@@ -10696,7 +10696,7 @@
       "area": "backend",
       "implementation_boundary": "Use exercise-level aggregate or label trained state as recent-window evidence.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on e87fabf, commit subject: Disclose incomplete exercise training history",
+      "verified_revision": "8f758c2",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -10713,7 +10713,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-031",
-      "implementation_commit_subject": "Disclose incomplete exercise training history"
+      "implementation_commit_subject": "Disclose incomplete exercise training history",
+      "implementation_commit": "8f758c2"
     },
     {
       "canonical_id": "BE-032",
@@ -10722,7 +10723,7 @@
         "MCP-8",
         "FOLLOWUP-LASTTIME-CAP"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/lib/lastTime.ts:121 max 10 empty-session probes and per-chunk SET_CAP at 147 can exclude a session.",
         "docs/superpowers/plans/2026-10-01-audit-remediation.md:207 integration review leaves this residual.",
@@ -10730,10 +10731,11 @@
       ],
       "test_evidence": [
         "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
-        "No currentlargefixture probe run"
+        "No currentlargefixture probe run",
+        "Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Reproduce dense chunk and >10 empty starts; page per-session existence/load selection or return explicit unknown rather than older last.",
+      "next_action": "Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.",
       "files": [
         "docs/superpowers/plans/2026-10-01-audit-remediation.md",
         "supabase/functions/mcp-server/lib/lastTime.ts",
@@ -10758,8 +10760,8 @@
       "area": "backend",
       "implementation_boundary": "Use deterministic paged per-session existence/readback so a capped chunk or ten empty starts yields explicit unknown or continuation, never a falsely older last session. Preserve bounded response and sets_truncated signal until callers migrated.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 8f758c2, commit subject: Use proven history when finding or repeating workouts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -10767,9 +10769,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Use SQL session counts to identify the newest trained session without inferring emptiness from capped detailed sets. Return unresolved and incomplete history explicitly, rank all qualifying similar days before limiting, and refuse repeats before writes when history cannot be confirmed."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-032"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-032",
+      "implementation_commit_subject": "Use proven history when finding or repeating workouts"
     },
     {
       "canonical_id": "BE-033",
@@ -10888,15 +10896,16 @@
       "source_ids": [
         "MCP-14"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/find_similar_days.ts:100 newest scheduled-day query capped at 300; final similarity/date order does not prioritize trained original."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Rank by evidence/trained usefulness and disclose considered-window cap, or page bounded query.",
+      "next_action": "Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.",
       "files": [
         "supabase/functions/mcp-server/tools/find_similar_days.ts"
       ],
@@ -10918,8 +10927,8 @@
       "area": "backend",
       "implementation_boundary": "Rank by evidence/trained usefulness and disclose considered-window cap, or page bounded query.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on 8f758c2, commit subject: Use proven history when finding or repeating workouts",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -10927,9 +10936,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Use SQL session counts to identify the newest trained session without inferring emptiness from capped detailed sets. Return unresolved and incomplete history explicitly, rank all qualifying similar days before limiting, and refuse repeats before writes when history cannot be confirmed."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-035"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-035",
+      "implementation_commit_subject": "Use proven history when finding or repeating workouts"
     },
     {
       "canonical_id": "BE-036",
