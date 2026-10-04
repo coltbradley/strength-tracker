@@ -25,6 +25,12 @@ export interface CoachTurn {
   attachments?: CoachAttachment[];
 }
 
+export interface CoachHistoryMetadata {
+  included_pairs: number;
+  omitted_pairs: number;
+  omitted_bytes: number;
+}
+
 export interface CoachEvents {
   onText: (chunk: string) => void;
   /** a tool round trip started, so the UI can say what it is doing */
@@ -33,6 +39,7 @@ export interface CoachEvents {
   onToolResult?: (name: string, isError: boolean) => void;
   /** adaptive thinking is running; nothing is written yet */
   onThinking: () => void;
+  onHistoryTrimmed?: (history: CoachHistoryMetadata) => void;
   onDone: () => void;
   onError: (message: string) => void;
   /** clean EOF before a terminal frame leaves the server turn recoverable */
@@ -147,6 +154,15 @@ export async function askCoach(
   const decoder = new TextDecoder();
   let buffer = "";
   let terminal = false;
+  let historyReported = false;
+  const reportHistory = (value: unknown) => {
+    if (historyReported || !value || typeof value !== "object" || Array.isArray(value)) return;
+    const h = value as CoachHistoryMetadata;
+    if (![h.included_pairs, h.omitted_pairs, h.omitted_bytes].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+      h.included_pairs + h.omitted_pairs > 20 || h.omitted_pairs === 0 || h.omitted_bytes === 0) return;
+    historyReported = true;
+    events.onHistoryTrimmed?.(h);
+  };
   let aborted = Boolean(signal?.aborted);
   const cancelReader = () => {
     aborted = true;
@@ -173,12 +189,15 @@ export async function askCoach(
     } catch {
       return;
     }
-    const p = parsed as { text?: string; name?: string; message?: string; is_error?: boolean };
-    if (name === "text" && p.text) events.onText(p.text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+    const p = parsed as { text?: string; name?: string; message?: string; is_error?: boolean; history?: unknown };
+    if (name === "history_trimmed") reportHistory(parsed);
+    else if (name === "text" && p.text) events.onText(p.text);
     else if (name === "thinking") events.onThinking();
     else if (name === "tool") events.onTool(p.name ?? "tool");
     else if (name === "tool_result") events.onToolResult?.(p.name ?? "tool", p.is_error !== false);
     else if (name === "done" && !terminal) {
+      reportHistory(p.history);
       terminal = true;
       events.onDone();
     } else if (name === "error" && !terminal) {

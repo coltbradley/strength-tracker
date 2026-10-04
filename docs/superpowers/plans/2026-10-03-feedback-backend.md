@@ -1173,7 +1173,7 @@ Implementation receipt: Actual Node22 RED quote injection reached the fake CLI a
 
 ### BE-058: Stored conversation has no token budget
 
-Status: `needs_reproduction`. Sources: `EDGE-11`.
+Status: `completed_code`. Sources: `EDGE-11`.
 
 Files:
 
@@ -1189,10 +1189,12 @@ Acceptance assertions:
 
 Investigation boundary: Reproduce worst supported history with mocked request and define bounded recent context policy.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `supabase/functions/coach/index.test.ts` and an explicit implementation boundary to this task before patching. Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `supabase/functions/coach/index.test.ts` and an explicit implementation boundary to this task before patching. Run `cd supabase/functions/coach && deno test --allow-env --allow-net index.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: Synthetic stored history reproduced 720060 prior bytes before the fix. Coach thread regressions prove whole-pair newest-suffix selection, multibyte counting and unchanged current turn. PWA SSE and CoachSheet tests pass 40/40, full coach tests 55/55, deno check and forced PWA typecheck pass. Notice is validated, delivered once, persisted per answer, and stale turn callbacks are ignored. Byte budget does not promise a model token cap. Pending: Hosted coach rollout and real-device conversation acceptance remain pending; existing current-turn/attachment constraints are unchanged.
 
 <a id="be-059"></a>
 

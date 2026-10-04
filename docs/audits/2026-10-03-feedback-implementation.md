@@ -873,3 +873,11 @@ Reproduced the two-write ownership race by interleaving an authenticated competi
 Local PGlite red interleaving allowed the competing owner; green RPC rolls invalid-owner inserts back and refuses competing claims with foreign SELECT empty. Permanent validate-db assertion passes. MCP 272/272 tests and deno check pass. Sequential SQL evidence does not claim overlapping Postgres backend validation.
 
 Pending: Hosted migration rollout and disposable real-service acceptance remain pending.
+
+## BE-058
+
+Reproduced unbounded stored prior turn text despite the 20-pair row cap. Bounded older UTF-8 text to 64 KiB as a contiguous suffix of complete pairs and expose omission in SSE and the corresponding persisted answer notice. Independent Luna review found no blocker.
+
+Synthetic stored history reproduced 720060 prior bytes before the fix. Coach thread regressions prove whole-pair newest-suffix selection, multibyte counting and unchanged current turn. PWA SSE and CoachSheet tests pass 40/40, full coach tests 55/55, deno check and forced PWA typecheck pass. Notice is validated, delivered once, persisted per answer, and stale turn callbacks are ignored. Byte budget does not promise a model token cap.
+
+Pending: Hosted coach rollout and real-device conversation acceptance remain pending; existing current-turn/attachment constraints are unchanged.

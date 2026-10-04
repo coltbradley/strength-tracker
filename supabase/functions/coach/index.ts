@@ -965,10 +965,12 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
     return json({ error: "Could not load earlier coach turns. Retry this same turn." }, 503);
   }
   const chronological = [...(prior ?? [])].reverse();
-  const thread = threadForModel(turns, chronological);
-  if (!Array.isArray(thread)) {
-    return json({ error: thread.error }, thread.status);
+  const modelThread = threadForModel(turns, chronological);
+  if ("error" in modelThread) {
+    return json({ error: modelThread.error }, modelThread.status);
   }
+  const thread = modelThread.turns;
+  const historyMetadata = modelThread.history;
 
   try {
     // The per-person switch, before the quota. Someone switched off should be
@@ -1105,6 +1107,9 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
         }
       };
       try {
+        if (historyMetadata.omitted_pairs > 0) {
+          send("history_trimmed", historyMetadata);
+        }
         const messages = thread.map((t) => ({
           role: t.role,
           content: toContent(t),
@@ -1131,7 +1136,10 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
           system: [
             {
               type: "text",
-              text: systemPrompt(today(), unit),
+              text: systemPrompt(today(), unit) +
+                (historyMetadata.omitted_pairs > 0
+                  ? `\n\nConversation history notice: ${historyMetadata.omitted_pairs} earlier complete turn pair(s) totaling ${historyMetadata.omitted_bytes} UTF-8 bytes were omitted to fit the stored-history limit. Do not imply you remember omitted details; ask the lifter to restate anything needed.`
+                  : ""),
               // An hour, not the 5-minute default. A lifter between sets is
               // exactly the 5-60 minute gap where the 2x write cost pays for
               // itself; at 5 minutes every question after a working set was a
@@ -1247,7 +1255,7 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
           cacheWrite: final.usage.cache_creation_input_tokens ?? 0,
         };
         stop = final.stop_reason ?? null;
-        send("done", { stop_reason: stop, usage });
+        send("done", { stop_reason: stop, usage, history: historyMetadata });
       } catch (e) {
         failed = e instanceof Error ? e.message : "The coach failed to answer";
         send("error", { message: failed });

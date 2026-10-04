@@ -172,6 +172,35 @@ beforeEach(() => {
 });
 
 describe("askCoach SSE handling", () => {
+  it("reports bounded prior-history omission once, with a done fallback", async () => {
+    const history = { included_pairs: 1, omitted_pairs: 19, omitted_bytes: 700000 };
+    const frames = `event: history_trimmed\ndata: ${JSON.stringify(history)}\n\n` +
+      `event: done\ndata: ${JSON.stringify({ history })}\n\n`;
+    vi.mocked(fetch).mockResolvedValue(sseResponse(frames));
+    const onHistoryTrimmed = vi.fn();
+    await askCoach([{ role: "user", text: "hi" }], { ...collector().events, onHistoryTrimmed });
+    expect(onHistoryTrimmed).toHaveBeenCalledExactlyOnceWith(history);
+    onHistoryTrimmed.mockClear();
+    vi.mocked(fetch).mockResolvedValue(sseResponse(`event: done\ndata: ${JSON.stringify({ history })}\n\n`));
+    await askCoach([{ role: "user", text: "hi" }], { ...collector().events, onHistoryTrimmed });
+    expect(onHistoryTrimmed).toHaveBeenCalledExactlyOnceWith(history);
+  });
+
+  it("ignores malformed omission metadata and frames after done", async () => {
+    const invalid = [null, [], { included_pairs: 1, omitted_pairs: -1, omitted_bytes: 1 },
+      { included_pairs: 21, omitted_pairs: 1, omitted_bytes: 1 },
+      { included_pairs: 1, omitted_pairs: 1, omitted_bytes: 1.5 }];
+    const frames = invalid.map((v) => `event: history_trimmed\ndata: ${JSON.stringify(v)}\n\n`).join("") +
+      'event: done\ndata: {}\n\n' +
+      'event: history_trimmed\ndata: {"included_pairs":0,"omitted_pairs":1,"omitted_bytes":90000}\n\n';
+    vi.mocked(fetch).mockResolvedValue(sseResponse(frames));
+    const onHistoryTrimmed = vi.fn();
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], { ...c.events, onHistoryTrimmed });
+    expect(onHistoryTrimmed).not.toHaveBeenCalled();
+    expect(c.done).toBe(1);
+  });
+
   it("reassembles text split across network chunks", async () => {
     const frames =
       'event: text\ndata: {"text":"Drop the last "}\n\n' +

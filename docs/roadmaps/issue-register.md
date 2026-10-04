@@ -4,7 +4,7 @@ Branch: `docs/feedback-remediation`. Reconciled 2026-10-03 against product sourc
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-208 consequences are completed in code, 2 are current open defects, 20 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+209 consequences are completed in code, 2 are current open defects, 19 need reproduction/operating proof, 19 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Completion contract
 
@@ -221,7 +221,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-055 | Coach positive tool allowlist | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
 | [x] | BE-056 | Eval transcript user ID interpolated into SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-056) |
 | [x] | BE-057 | Stored coach context replay removed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-057) |
-| [ ] | BE-058 | Stored conversation has no token budget | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-058) |
+| [x] | BE-058 | Stored conversation has no token budget | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-058) |
 | [x] | BE-059 | Coach disabled-tool header still stale | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-059) |
 | [x] | BE-060 | Push SSRF endpoint allowlist | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-060) |
 | [x] | BE-061 | Push subscription fanout remains unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-061) |

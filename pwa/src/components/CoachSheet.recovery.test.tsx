@@ -51,6 +51,25 @@ describe("CoachSheet recovery", () => {
     );
   });
 
+  it("keeps a visible omission notice on its own answer after reopen", async () => {
+    localStorage.setItem(COACH_THREAD_KEY, "[]");
+    const view = render(<MemoryRouter><CoachSheet onClose={() => {}} /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "question" } });
+    fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+    const events = vi.mocked(askCoach).mock.calls.at(-1)![1];
+    act(() => {
+      events.onHistoryTrimmed?.({ included_pairs: 1, omitted_pairs: 19, omitted_bytes: 700000 });
+      events.onText("Answer");
+      events.onDone();
+    });
+    expect(screen.getByText(/Some earlier conversation was left out/)).toBeTruthy();
+    const saved = JSON.parse(localStorage.getItem(COACH_THREAD_KEY)!);
+    expect(saved.find((m: { turnId?: string }) => m.turnId === "turn-new").historyOmitted).toBe(19);
+    view.unmount();
+    render(<MemoryRouter><CoachSheet onClose={() => {}} /></MemoryRouter>);
+    expect(screen.getByText(/Some earlier conversation was left out/)).toBeTruthy();
+  });
+
   it("FINAL-1: a recovered answer patches its own turn, not a newer one", async () => {
     render(
       <MemoryRouter>
@@ -89,6 +108,7 @@ describe("CoachSheet recovery", () => {
     fireEvent.change(screen.getByLabelText("Message to your coach"), { target: { value: "question B" } });
     fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
     act(() => {
+      firstEvents.onHistoryTrimmed?.({ included_pairs: 1, omitted_pairs: 19, omitted_bytes: 700000 });
       firstEvents.onText("late A");
       firstEvents.onTool("update_planned_workout");
       firstEvents.onToolResult?.("update_planned_workout", false);
@@ -101,6 +121,7 @@ describe("CoachSheet recovery", () => {
     const a = saved.find((m: { turnId?: string }) => m.turnId === "turn-A");
     const b = saved.find((m: { turnId?: string }) => m.turnId === "turn-B");
     expect(saved.some((m: { text?: string }) => m.text === "late A")).toBe(false);
+    expect(screen.queryByText(/Some earlier conversation was left out/)).toBeNull();
     expect(a.streaming).toBe(true);
     expect(b.streaming).toBe(true);
     expect(coachChangeMocks.publish).not.toHaveBeenCalled();

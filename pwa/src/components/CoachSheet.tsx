@@ -51,6 +51,7 @@ interface Msg extends CoachTurn {
    *  connected for can be fetched back */
   turnId?: string;
   recoverable?: boolean;
+  historyOmitted?: number;
 }
 
 function loadThread(): Msg[] {
@@ -76,6 +77,7 @@ function saveThread(msgs: Msg[]): void {
       // still being written when the phone locked, and goes to fetch it.
       ...(m.streaming ? { streaming: true } : {}),
       ...(m.recoverable ? { recoverable: true } : {}),
+      ...(m.historyOmitted ? { historyOmitted: m.historyOmitted } : {}),
       ...(m.attachments?.length
         ? { attachments: m.attachments.map((a) => ({ ...a, data: "" })) }
         : {}),
@@ -340,6 +342,8 @@ export function CoachSheet({ onClose, prefill, compose, onComposeChange }: Coach
             reportError(e, "refresh coach-written data"),
           );
         },
+        onHistoryTrimmed: (history) =>
+          patchTurn((m) => ({ ...m, historyOmitted: history.omitted_pairs })),
         onDone: () => {
           if (!isCurrent()) return;
           patchTurn((m) => ({
@@ -550,6 +554,9 @@ export function CoachSheet({ onClose, prefill, compose, onComposeChange }: Coach
               <Markdown source={m.text} />
             ) : (
               <div className="coach-text">{m.text}</div>
+            )}
+            {m.role === "assistant" && m.historyOmitted && (
+              <p className="coach-status">Some earlier conversation was left out. Restate anything the coach needs from it.</p>
             )}
             {m.role === "assistant" && !m.streaming && m.text.length > 0 && (
               <div className="coach-msg-actions">

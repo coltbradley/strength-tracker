@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 208,
+    "completed_code": 209,
     "decision": 19,
-    "needs_reproduction": 20,
+    "needs_reproduction": 19,
     "deferred": 19,
     "open": 2
   },
@@ -9421,7 +9421,7 @@
       "area": "backend",
       "implementation_boundary": "Run synchronized claim-race probe in disposable DB; if reachable, make exercise-plus-owner atomic.",
       "verified_at": "2026-10-04",
-      "verified_revision": "working tree on 20a6742, commit subject: Create custom exercises with their owner atomically",
+      "verified_revision": "8ecf9f1",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -9438,7 +9438,8 @@
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-008",
-      "implementation_commit_subject": "Create custom exercises with their owner atomically"
+      "implementation_commit_subject": "Create custom exercises with their owner atomically",
+      "implementation_commit": "8ecf9f1"
     },
     {
       "canonical_id": "BE-009",
@@ -12647,16 +12648,17 @@
       "source_ids": [
         "EDGE-11"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/coach/index.ts:1015 replays last 20 pairs with unbounded stored response size.",
         "supabase/functions/coach/lib/thread.ts:42 no cumulative token/character budget."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
+        "Synthetic stored history reproduced 720060 prior bytes before the fix. Coach thread regressions prove whole-pair newest-suffix selection, multibyte counting and unchanged current turn. PWA SSE and CoachSheet tests pass 40/40, full coach tests 55/55, deno check and forced PWA typecheck pass. Notice is validated, delivered once, persisted per answer, and stale turn callbacks are ignored. Byte budget does not promise a model token cap."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Reproduce worst supported history with mocked request and define bounded recent context policy.",
+      "next_action": "Hosted coach rollout and real-device conversation acceptance remain pending; existing current-turn/attachment constraints are unchanged.",
       "files": [
         "supabase/functions/coach/index.ts",
         "supabase/functions/coach/lib/thread.ts"
@@ -12678,9 +12680,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Reproduce worst supported history with mocked request and define bounded recent context policy.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_at": "2026-10-04",
+      "verified_revision": "working tree on 8ecf9f1, commit subject: Bound coach history and show omitted context",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12688,9 +12690,15 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-04",
+          "status": "completed_code",
+          "reason": "Reproduced unbounded stored prior turn text despite the 20-pair row cap. Bounded older UTF-8 text to 64 KiB as a contiguous suffix of complete pairs and expose omission in SSE and the corresponding persisted answer notice. Independent Luna review found no blocker."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-058"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-058",
+      "implementation_commit_subject": "Bound coach history and show omitted context"
     },
     {
       "canonical_id": "BE-059",
