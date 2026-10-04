@@ -611,7 +611,7 @@ Implementation receipt: Actual authenticated in-process tools/list regression fa
 
 ### BE-031: Trained-history lookup still has finite recent window
 
-Status: `open`. Sources: `MCP-7`.
+Status: `completed_code`. Sources: `MCP-7`.
 
 Files:
 
@@ -626,12 +626,14 @@ Acceptance assertions:
 
 Implementation boundary: Use exercise-level aggregate or label trained state as recent-window evidence.
 
-- [ ] Add regression `BE-031: Trained-history lookup still has finite recent window` to `supabase/functions/mcp-server/tools/resolve_exercises.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net resolve_exercises.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
-- [ ] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
-- [ ] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net resolve_exercises.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
-- [ ] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
-- [ ] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+- [x] Add regression `BE-031: Trained-history lookup still has finite recent window` to `supabase/functions/mcp-server/tools/resolve_exercises.test.ts`, asserting the specific outcomes above, including the witnessed failure input from evidence.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net resolve_exercises.test.ts` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
+- [x] Implement the boundary above in the listed files, preserving existing public interfaces except the explicit new contract. Coordinate linked tasks before shared-file changes.
+- [x] Run `cd supabase/functions/mcp-server/tools && deno test --allow-env --allow-net resolve_exercises.test.ts` again and confirm all collected tests pass. Run the affected package's typecheck (and DB replay/select checker for schema/read-column changes).
+- [x] Complete the stated browser/service/phone acceptance in a disposable authorized environment, or record the exact pending boundary. Mock results do not close it.
+- [x] Update this checkbox/register history with fix revision and evidence, then commit this logical change. Mark `completed_code` only after the source checks pass; mark acceptance separately.
+
+Implementation receipt: Author cap regressions and trained-top/unknown-runner RED reproduced misleading evidence and clear match. GREEN19resolver/searchtests, combined32retrievaltests, Deno check/fmt passed. Root independent source review and32test rerun approved final ambiguity guard;573selected columns exist. Pending: Hosted MCP service acceptance remains pending. Recent scans are bounded and may return unknown; no all-time training assertion is made from an incomplete sample.
 
 <a id="be-032"></a>
 

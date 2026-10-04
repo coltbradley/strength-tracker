@@ -35,3 +35,51 @@ Deno.test(
     assertEquals(trainedCall.filters.includes(`eq:user_id=${TEST_USER}`), true);
   },
 );
+
+Deno.test("BE-031: a candidate missing from a full trained-history chunk is unknown", async () => {
+  const t = toolHarness(registerSearchExercises, "search_exercises", {
+    exercise_owners: [],
+    exercises: [
+      {
+        id: "Press_A",
+        name: "Press A",
+        primary_muscles: [],
+        equipment: "barbell",
+        mechanic: null,
+        category: "strength",
+      },
+      {
+        id: "Press_B",
+        name: "Press B",
+        primary_muscles: [],
+        equipment: "barbell",
+        mechanic: null,
+        category: "strength",
+      },
+    ],
+    v_live_sets: Array.from({ length: 401 }, (_, i) => ({
+      id: `set-${i}`,
+      exercise_id: "Press_A",
+      performed_at: new Date(Date.UTC(2026, 8, 30 - i)).toISOString(),
+    })),
+    exercise_notes: [],
+    set_notes: [],
+  });
+
+  const body = payload(await t.run({ query: "press", limit: 10 }));
+  const pressA = body.exercises.find((row: { id: string }) =>
+    row.id === "Press_A"
+  );
+  const pressB = body.exercises.find((row: { id: string }) =>
+    row.id === "Press_B"
+  );
+  assertEquals(pressA.trained, true);
+  assertEquals(pressA.logged_sets, 400);
+  assertEquals(pressA.logged_sets_complete, false);
+  assertEquals(pressB.trained, null);
+  assertEquals(pressB.training_history_complete, false);
+  assertEquals(body.training_history_complete, false);
+  const read = t.calls.find((call) => call.table === "v_live_sets")!;
+  assertEquals(read.range, [0, 400]);
+  assertEquals(read.filters.includes(`eq:user_id=${TEST_USER}`), true);
+});

@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 155,
+    "completed_code": 156,
     "decision": 19,
     "needs_reproduction": 26,
-    "open": 49,
+    "open": 48,
     "deferred": 19
   },
   "status_contract": {
@@ -3972,7 +3972,7 @@
       "area": "platform",
       "implementation_boundary": "First pin the documented side-effect-free consent contract in a route-level test. If retained, do not start global outbox on direct consent entry; initialize it when entering ordinary authenticated app routes. Preserve local queued data and normal startup.",
       "verified_at": "2026-10-03",
-      "verified_revision": "working tree on e224202, commit subject: Start background syncing after ordinary app entry",
+      "verified_revision": "e87fabf",
       "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -4007,7 +4007,8 @@
           "title": "OAuth consent route starts a global outbox flush before consent is shown"
         }
       ],
-      "implementation_commit_subject": "Start background syncing after ordinary app entry"
+      "implementation_commit_subject": "Start background syncing after ordinary app entry",
+      "implementation_commit": "e87fabf"
     },
     {
       "canonical_id": "PLATFORM-BODYWEIGHT-CACHE-COMMIT",
@@ -10662,17 +10663,20 @@
       "source_ids": [
         "MCP-7"
       ],
-      "status": "open",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/resolve_exercises.ts:350 trained-map read capped at 1500; search_exercises recent-set query capped at 400."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "Author cap regressions and trained-top/unknown-runner RED reproduced misleading evidence and clear match. GREEN19resolver/searchtests, combined32retrievaltests, Deno check/fmt passed. Root independent source review and32test rerun approved final ambiguity guard;573selected columns exist."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Use exercise-level aggregate or label trained state as recent-window evidence.",
+      "next_action": "Hosted MCP service acceptance remains pending. Recent scans are bounded and may return unknown; no all-time training assertion is made from an incomplete sample.",
       "files": [
-        "supabase/functions/mcp-server/tools/resolve_exercises.ts"
+        "supabase/functions/mcp-server/tools/resolve_exercises.ts",
+        "supabase/functions/mcp-server/tools/resolve_exercises.test.ts",
+        "supabase/functions/mcp-server/tools/search_exercises.test.ts"
       ],
       "acceptance": [
         "Older actually trained movement never falsely stated as untrained; window/truncation disclosed."
@@ -10692,8 +10696,8 @@
       "area": "backend",
       "implementation_boundary": "Use exercise-level aggregate or label trained state as recent-window evidence.",
       "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "verified_revision": "working tree on e87fabf, commit subject: Disclose incomplete exercise training history",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -10701,9 +10705,15 @@
           "date": "2026-10-03",
           "status": "open",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-10-03",
+          "status": "completed_code",
+          "reason": "Return explicit unknown training evidence when bounded recent scans omit a candidate. Use cap-plus-one probes, disclose lower-bound counts, and keep sampled trained-versus-unknown variants ambiguous."
         }
       ],
-      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-031"
+      "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-031",
+      "implementation_commit_subject": "Disclose incomplete exercise training history"
     },
     {
       "canonical_id": "BE-032",

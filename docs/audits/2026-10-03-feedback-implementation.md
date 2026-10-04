@@ -428,3 +428,11 @@ Move outbox and exercise preference startup from unconditional entrypoint execut
 RED consent entry called startup once and App did not own ordinary startup. Author and independent12route/entrytests plus133outbox/prefsync tests and Node22typecheck pass. Unresolved and signed-out identity do not start the services; authenticated ordinary entry starts once.
 
 Pending: Production OAuth and installed-PWA acceptance pending. Services already started by an ordinary app entry remain active for that page lifetime; later consent navigation does not pause them.
+
+## BE-031
+
+Return explicit unknown training evidence when bounded recent scans omit a candidate. Use cap-plus-one probes, disclose lower-bound counts, and keep sampled trained-versus-unknown variants ambiguous.
+
+Author cap regressions and trained-top/unknown-runner RED reproduced misleading evidence and clear match. GREEN19resolver/searchtests, combined32retrievaltests, Deno check/fmt passed. Root independent source review and32test rerun approved final ambiguity guard;573selected columns exist.
+
+Pending: Hosted MCP service acceptance remains pending. Recent scans are bounded and may return unknown; no all-time training assertion is made from an incomplete sample.
