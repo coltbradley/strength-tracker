@@ -4211,3 +4211,52 @@ the operator. They must not be run again and the personal data must not be
 committed here. Any future correction of history follows the same shape: owner
 approval in writing, the PWA's void-plus-replacement model, a disposable
 rehearsal first, and a read-only verification after.
+
+## 2026-12-06: Native apps, adaptive training and Garmin (owner decisions)
+
+Colt approved the direction in `docs/superpowers/specs/2026-12-06-native-local-first-design.md`
+and `2026-12-06-adaptive-training-design.md`. Linear: ST-83, ST-84, ST-93,
+ST-95, ST-102, ST-106.
+
+- **Native clients.** iPhone and Mac in SwiftUI on a local-first core: a
+  durable on-device mutation log for writes, synced downloads, and Postgres
+  as the authority.
+  - No Apple Watch app; the athlete's Garmin is the wrist device.
+  - The PWA is frozen to correctness fixes, its move onto mutations, and ST-65
+    until native reaches parity.
+- **Platforms.** iPhone and Mac only. The web shrinks later to sign-in, MCP
+  OAuth consent, account and export. Revisit only if a non-Apple user appears.
+- **Account deletion** (App Store 5.1.1(v)) deletes everything through the
+  `auth.users` cascade, after offering an export. This is the one sanctioned
+  removal of a training record, and it happens only at the owner's own request.
+- **Garmin.**
+  - **Source:** the Personal API is the default run source. Its FIT is
+    byte-identical to the watch original (ST-104). USB from the Mac is the
+    fallback.
+  - **Where it runs:** a scheduled server function, with the key in Supabase
+    Vault. Colt places the key there himself.
+  - **Workouts to the watch:** over USB from the Mac until Training API access
+    exists.
+  - **The coach:** the owner's own Garmin data may reach it. Other athletes'
+    data waits for Garmin's written OK.
+- **intervals.icu is dropped** before its 2026-12-31 terms take effect.
+- **The in-app coach may draft seasons and phase changes.** None takes effect
+  until the athlete confirms it in the app, and a draft never supersedes the
+  live plan. This revises "strategy is set at a desk".
+- **Predicted finish times are allowed as labelled estimates.** This reverses
+  the refusal in `endurance-research.md`. Each estimate:
+  - shows its basis and a range;
+  - is computed in SQL;
+  - is never used as a gate or a target;
+  - is withheld (and shown as "not estimable") where the evidence does not
+    support one, for example 100 mile trail.
+- **Build order.** The owner's season (100 km/100 mi plus half/5k, strength
+  throughout) comes first, on the general season engine, so the same rules
+  serve other athletes.
+- **Strava is dropped.**
+  - No Strava integration, and the existing Strava API adapter is retired.
+  - Garmin's original files carry everything Strava's copy does and more.
+  - The Strava API needs a paid developer subscription, and its data cannot
+    reach the coach.
+  - Runs from other devices, a Strava export included, come in through the
+    generic FIT/GPX/TCX file import.
