@@ -197,7 +197,16 @@ save_secret_from_clipboard() { # save_secret_from_clipboard NAME
   fi
   if pbpaste | tr -d '\r\n' | gh secret set "$1" --repo "$REPO" >/dev/null; then
     clear_clipboard
-    ok "Saved $1 and cleared the clipboard."
+    # Prove it landed: GitHub must now report an update time within 5 minutes.
+    local updated now age
+    updated=$(gh secret list --repo "$REPO" --json name,updatedAt -q ".[] | select(.name==\"$1\") | .updatedAt" 2>/dev/null || true)
+    now=$(date -u +%s)
+    age=$(( now - $(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "${updated:-1970-01-01T00:00:00Z}" +%s 2>/dev/null || echo 0) ))
+    if [[ -z $updated ]] || ((age > 300)); then
+      err "GitHub still reports $1 as updated at ${updated:-never}; the save did not take."
+      return 1
+    fi
+    ok "Saved $1 (GitHub shows it updated at $updated) and cleared the clipboard."
   else
     clear_clipboard
     err "gh secret set $1 failed. The clipboard has been cleared."
@@ -250,7 +259,7 @@ run_deploy() { # run_deploy -> 0 pass, 1 other failure, 3 failed at the database
   if ((DRY_RUN)); then
     dry "gh workflow run deploy.yml --repo $REPO --ref main"
     dry "wait for the new run to appear, then gh run watch <id> --exit-status"
-    dry "on failure: read the failed step; if it is 'supabase db push', offer the password reset"
+    dry "on failure: read the error text; invalid token -> stop; password auth failure -> offer the password reset"
     return 0
   fi
   local before id="" waited=0
@@ -280,7 +289,14 @@ run_deploy() { # run_deploy -> 0 pass, 1 other failure, 3 failed at the database
   failed=$(failed_steps "$id")
   err "Deploy run $id failed at:"
   printf '    %s\n' "${failed:-(could not read the failed step)}" >&2
-  if printf '%s' "$failed" | grep -qiE 'db push|supabase link'; then
+  # Diagnose from the error text, not the step name: `supabase link` fails on a
+  # bad access token and on a bad database password alike.
+  local log
+  log=$(gh run view "$id" --repo "$REPO" --log-failed 2>/dev/null || true)
+  if printf '%s' "$log" | grep -qi 'invalid access token'; then
+    return 4
+  fi
+  if printf '%s' "$log" | grep -qiE 'password authentication failed|SASL|invalid password'; then
     return 3
   fi
   return 1
@@ -322,8 +338,13 @@ step_1() {
     rc=0
     run_deploy || rc=$?
     ((rc == 0)) && break
+    if ((rc == 4)); then
+      err "Supabase says the access token is invalid. The database password is not the problem."
+      info "Re-run: scripts/owner-setup.sh --step 1, generate a NEW token, copy the whole sbp_... value."
+      return 1
+    fi
     if ((rc == 3 && password_resets == 0)); then
-      warn "The database step failed. SUPABASE_DB_PASSWORD (from 2026-09-12) is probably stale too."
+      warn "Supabase rejected the database password. SUPABASE_DB_PASSWORD (from 2026-09-12) is stale."
       if ask "Reset the database password and save it as SUPABASE_DB_PASSWORD?" y; then
         password_resets=1
         copy_db_password || return 1
