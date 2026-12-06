@@ -1,0 +1,65 @@
+version: 2
+
+# Merging to main deploys production, so a Dependabot PR is held to the same
+# pull request and required checks as any other change (see
+# .github/rulesets/main.json). Version updates wait out a cooldown so a freshly
+# published, possibly compromised release is never proposed on its first day;
+# security updates ignore the cooldown and arrive as soon as they exist.
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /pwa
+      - /scripts
+      - /scripts/coach-eval
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Los_Angeles
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Edge Functions: deno.json import maps (npm: specifiers) and deno.lock.
+  # A merged update redeploys these functions, so the deno CI job is the gate.
+  - package-ecosystem: deno
+    directories:
+      - /supabase/functions/coach
+      - /supabase/functions/mcp-server
+      - /supabase/functions/push-alerts
+      - /supabase/functions/endurance-sync
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Los_Angeles
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    open-pull-requests-limit: 5
+    groups:
+      deno-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: America/Los_Angeles
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
