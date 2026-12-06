@@ -501,6 +501,18 @@ reported in March 2026 does not apply here. Whether the Starter tier
 (multi-user) also delivers originals is still unverified; repeat this check
 once Starter access exists.
 
+**Default and fallback (owner decision, 2026-12-06).**
+- **Default:** the Garmin API (Personal tier for the owner, Starter for other
+  athletes once approved) is the source for every run.
+- **Fallback:** the watch plugged into the Mac is used only when the API is
+  unavailable, a run is missing, or a tier turns out to strip fields.
+- Export Original and the account archive are manual and backfill paths only.
+
+**Open:**
+- where the pull runs (on the device vs on the server);
+- how workouts reach the watch before Training API access. The Personal API is
+  read-only.
+
 **Key-handling gotcha.** The personal API key is 133 characters. macOS's
 hidden password prompt (`security add-generic-password -w` with no value)
 silently truncates input at 128 characters, which produced a valid-looking key
