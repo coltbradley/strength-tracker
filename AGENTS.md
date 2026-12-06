@@ -825,6 +825,11 @@ null` is false: without it, saving an unrated set unrated writes a void and a
   single one refers, because a score invites a threshold the clinical literature
   does not provide. The next-morning pain check is its own row with its own
   timestamp; it is a 24-hour delayed signal and cannot be a column on the run.
+  An episode the COACH writes (`propose_injury_episode`, ST-108) is a
+  PROPOSAL: `proposed_by = 'coach'`, `confirmed_at` null, invisible to
+  `v_injury_state` / `v_symptom_episode_state` until the athlete confirms it,
+  and a trigger refuses confirmation from anything but the owner's session.
+  Never read `symptom_episodes` as facts without that filter.
   `cycle_context` / `cycle_events` are OPT-IN and nothing anywhere infers a
   cycle from anything else. Phase is never computed and may not gate a rule (its
   performance effects are small and contested); absent menstruation screens and

@@ -79,3 +79,12 @@ Deno.test("coach quotes converted loads at human precision and typed loads exact
   assertStringIncludes(lb, "nearest 5 lb");
   assertStringIncludes(PROMPT, "nearest 2.5 kg");
 });
+
+Deno.test(
+  "an injury the lifter describes is proposed, never recorded as fact",
+  () => {
+    assertStringIncludes(PROMPT, "propose_injury_episode");
+    assertStringIncludes(PROMPT, "waiting for their yes");
+    assertStringIncludes(PROMPT, "never infer or predict an injury");
+  },
+);

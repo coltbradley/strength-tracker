@@ -164,7 +164,13 @@ Read (`readOnlyHint: true`):
   for seeing a pattern across weeks without reading every check-in
 - `get_injuries(state?)`: injury episodes with their check-ins inline;
   `state` is active, quiet (open but silent for 14 days — silence, not
-  recovery) or closed, and only the lifter closes one
+  recovery) or closed, and only the lifter closes one; coach proposals the
+  lifter has not confirmed come back separately as `pending_proposals`
+- `propose_injury_episode(region, side?, onset, status, resolved_on?, note?)`:
+  writes an UNCONFIRMED episode from something the lifter said in chat
+  (current or backdated, resolved history allowed); the athlete confirms it in
+  the app and nothing treats it as an injury until then. On for the in-app
+  coach: a trigger refuses any confirmation not made by the owner's session
 - `get_volume(weeks?, since?, exercise_id?)`: weekly tonnage (load x reps,
   working sets only) and working-set counts per exercise, bucketed in the
   lifter's own timezone

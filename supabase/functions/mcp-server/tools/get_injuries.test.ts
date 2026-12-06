@@ -44,6 +44,42 @@ Deno.test(
     ]);
     assertEquals(body.data.injuries[0].checkins.length, 1);
     assertEquals(body.data.injuries[1].checkins, []);
+    assertEquals(t.calls[2].table, "v_injury_proposals");
+    assertEquals(t.calls[2].filters, [`eq:user_id=${TEST_USER}`]);
+    assertEquals(body.data.pending_proposals, []);
+  },
+);
+
+Deno.test(
+  "pending proposals are listed apart from injuries and marked unconfirmed",
+  async () => {
+    const t = toolHarness(registerGetInjuries, "get_injuries", {
+      v_injury_state: [],
+      v_injury_proposals: [
+        {
+          episode_id: "p1",
+          body_region: "Ankle",
+          side: "right",
+          opened_on: "2021-03-01",
+          closed_on: "2021-09-30",
+          status: "resolved",
+          note: "Achilles",
+        },
+      ],
+    });
+    const body = payload(await t.run({}));
+    assertEquals(body.data.injuries, []);
+    assertEquals(body.data.pending_proposals.length, 1);
+    assertEquals(
+      body.data.pending_proposals[0].confirmation,
+      "pending_athlete_confirmation",
+    );
+    assertEquals(body.metadata.pending_count, 1);
+    assertEquals(
+      t.calls.map((c) => c.table),
+      ["v_injury_state", "v_injury_proposals"],
+      "no check-in query when nothing is confirmed",
+    );
   },
 );
 
@@ -51,7 +87,11 @@ Deno.test("filters by state", async () => {
   const t = toolHarness(registerGetInjuries, "get_injuries");
   await t.run({ state: "quiet" });
   assertEquals(t.calls[0].filters.includes("eq:state=quiet"), true);
-  assertEquals(t.calls.length, 1, "no check-in query with no injuries");
+  assertEquals(
+    t.calls.map((c) => c.table),
+    ["v_injury_state", "v_injury_proposals"],
+    "no check-in query with no injuries",
+  );
   await assertRejects(() =>
     toolHarness(registerGetInjuries, "get_injuries").run({ state: "healed" }),
   );
@@ -63,4 +103,5 @@ Deno.test("explains quiet and closed, and is read-only", () => {
   const d = t.meta.description.toLowerCase();
   assertStringIncludes(d, "quiet");
   assertStringIncludes(d, "only the lifter closes");
+  assertStringIncludes(d, "not facts");
 });

@@ -440,6 +440,8 @@ const EXPECTED_ANNOTATIONS: Record<
   // or touches anything but the row named by id, so it is not destructive
   // in this table's sense (compare resolve_feedback, the same shape).
   resolve_observation: { readOnly: false, destructive: false },
+  // Additive: a new UNCONFIRMED episode; the athlete confirms it in the app.
+  propose_injury_episode: { readOnly: false, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },

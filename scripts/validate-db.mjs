@@ -5556,5 +5556,87 @@ await check("BE-123: terminal guards preserve ordered late Finish, History clean
   assertEq((await db.query(`select ended_at=$2::timestamptz+interval '1 minute' as advanced from sessions where id=$1`,[session,timestamps.finish])).rows[0].advanced,true,"documented owner watermark residual remains a decision");
 });
 
+// --- ST-108: injury history proposed from chat, confirmed by the athlete -----
+console.log("\nInjury history proposals (ST-108):");
+{
+  const athlete = await freshId(), other = await freshId();
+  await db.query(`insert into auth.users(id,email) values ($1,'injury-a@example.test'),($2,'injury-b@example.test')`, [athlete, other]);
+  // What propose_injury_episode writes: the service role, owner stamped, no auth.uid().
+  const propose = (id, owner, region, side, opened, closed, note) =>
+    asService(
+      `insert into symptom_episodes (id, user_id, body_region, side, opened_on, closed_on, note, proposed_by, confirmed_at)
+       values ($1,$2,$3,$4,$5::date,$6::date,$7,'coach',null)`,
+      [id, owner, region, side, opened, closed, note],
+    );
+  const knee = await freshId(), achilles = await freshId(), tib = await freshId();
+
+  await check("ST-108: a coach proposal is not a fact until the athlete confirms it", async () => {
+    await propose(knee, athlete, "Knee", "left", "2026-11-20", null, "patellar tendon, stairs");
+    const facts = await asUser(athlete, `select count(*)::int n from v_injury_state where episode_id = $1`, [knee]);
+    assertEq(facts.rows[0].n, 0, "v_injury_state hides the proposal");
+    const ostrc = await asUser(athlete, `select count(*)::int n from v_symptom_episode_state where episode_id = $1`, [knee]);
+    assertEq(ostrc.rows[0].n, 0, "v_symptom_episode_state hides it (the context block's CURRENTLY BOTHERING line)");
+    const pending = await asUser(athlete, `select status, note, proposed_by from v_injury_proposals where episode_id = $1`, [knee]);
+    assertEq(pending.rows, [{ status: "active", note: "patellar tendon, stairs", proposed_by: "coach" }], "visible as a proposal to its owner");
+  });
+
+  await check("ST-108: another account sees neither the proposal nor the fact", async () => {
+    const p = await asUser(other, `select count(*)::int n from v_injury_proposals where episode_id = $1`, [knee]);
+    assertEq(p.rows[0].n, 0, "proposal is owner-only");
+    const upd = await asUser(other, `update symptom_episodes set confirmed_at = now() where id = $1`, [knee]);
+    assertEq(upd.affectedRows ?? 0, 0, "another account cannot confirm it");
+    const still = await db.query(`select confirmed_at from symptom_episodes where id = $1`, [knee]);
+    assertEq(still.rows[0].confirmed_at, null, "still pending");
+  });
+
+  await check("ST-108: the coach (service role) can neither confirm nor land a confirmed proposal", async () => {
+    assertEq(await attemptCode(() => asService(`update symptom_episodes set confirmed_at = now() where id = $1`, [knee])), "42501", "service role confirm refused");
+    assertEq(await attemptCode(() => asService(
+      `insert into symptom_episodes (id, user_id, body_region, side, opened_on, proposed_by, confirmed_at)
+       values ($1,$2,'Hip','n/a',current_date,'coach',now())`, [tib, athlete])), "23514", "pre-confirmed proposal refused");
+    assertEq(await attemptCode(() => asUser(athlete,
+      `insert into symptom_episodes (id, user_id, body_region, side, opened_on, proposed_by, confirmed_at)
+       values ($1,$2,'Hip','n/a',current_date,'coach',null)`, [tib, athlete])), "42501", "the athlete does not author proposals (RLS)");
+  });
+
+  await check("ST-108: the athlete confirms; a backdated resolved history is closed, never current pain", async () => {
+    await propose(achilles, athlete, "Ankle", "right", "2021-03-01", "2021-09-30", "Achilles tendinopathy");
+    await asUser(athlete, `update symptom_episodes set confirmed_at = now() where id = any($1::uuid[])`, [[knee, achilles]]);
+    const rows = await asUser(athlete,
+      `select episode_id, opened_on::text, closed_on::text, state, proposed_by, note from v_injury_state
+        where episode_id = any($1::uuid[]) order by opened_on`, [[knee, achilles]]);
+    assertEq(rows.rows.map((r) => [r.opened_on, r.closed_on, r.state, r.proposed_by]), [
+      ["2021-03-01", "2021-09-30", "closed", "coach"],
+      ["2026-11-20", null, rows.rows[1].state, "coach"],
+    ], "backdated onset kept; resolved history is closed");
+    assert(rows.rows[1].state !== "closed", "the active knee is open (active or quiet)");
+    const open = await asUser(athlete, `select episode_id from v_symptom_episode_state where is_open and user_id = $1`, [athlete]);
+    assertEq(open.rows.map((r) => r.episode_id), [knee], "only the active knee counts as current pain");
+    const gone = await asUser(athlete, `select count(*)::int n from v_injury_proposals where user_id = $1`, [athlete]);
+    assertEq(gone.rows[0].n, 0, "confirmed rows leave the proposals view");
+    const stamp = await db.query(`select confirmed_at is not null c from symptom_episodes where id = $1`, [knee]);
+    assertEq(stamp.rows[0].c, true, "confirmed");
+  });
+
+  await check("ST-108: confirmation is one-way; a dismissed proposal vanishes and stays put", async () => {
+    assertEq(await attemptCode(() => asUser(athlete, `update symptom_episodes set confirmed_at = null where id = $1`, [knee])), "23514", "cannot unconfirm");
+    assertEq(await attemptCode(() => asUser(athlete, `update symptom_episodes set proposed_by = 'athlete' where id = $1`, [knee])), "23514", "provenance is fixed");
+    await propose(tib, athlete, "Shin", "left", "2019-06-01", "2019-12-01", "posterior tibial tendon");
+    await asUser(athlete, `update symptom_episodes set dismissed_at = now() where id = $1`, [tib]);
+    const seen = await asUser(athlete,
+      `select (select count(*) from v_injury_state where episode_id = $1)::int f,
+              (select count(*) from v_injury_proposals where episode_id = $1)::int p`, [tib]);
+    assertEq(seen.rows[0], { f: 0, p: 0 }, "dismissed is neither fact nor pending");
+    assertEq(await attemptCode(() => asUser(athlete, `update symptom_episodes set confirmed_at = now() where id = $1`, [tib])), "23514", "dismissed cannot be confirmed later");
+  });
+
+  await check("ST-108: a pain check-in's own episode is still confirmed on creation", async () => {
+    const own = await freshId();
+    await asUser(athlete, `insert into symptom_episodes (id, user_id, body_region, side, opened_on) values ($1,$2,'Hip','left',current_date)`, [own, athlete]);
+    const r = await asUser(athlete, `select state, proposed_by from v_injury_state where episode_id = $1`, [own]);
+    assertEq(r.rows, [{ state: "active", proposed_by: "athlete" }], "PWA episodes are facts immediately");
+  });
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

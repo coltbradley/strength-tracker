@@ -476,6 +476,19 @@ export interface InjuryState {
   state: "active" | "quiet" | "closed";
 }
 
+/** One row of v_injury_proposals: a coach proposal the athlete has not
+ *  answered. Not an injury on record until confirmed. */
+export interface InjuryProposal {
+  episode_id: string;
+  body_region: string;
+  side: EpisodeSide | null;
+  opened_on: string;
+  closed_on: string | null;
+  status: "active" | "resolved";
+  note: string | null;
+  proposed_at: string;
+}
+
 export interface PainCheckInsert {
   id: string;
   user_id: string;

@@ -4260,3 +4260,33 @@ ST-95, ST-102, ST-106.
     reach the coach.
   - Runs from other devices, a Strava export included, come in through the
     generic FIT/GPX/TCX file import.
+
+## 2026-12-06: Injury history is proposed from chat and confirmed by the athlete (ST-108)
+
+Branch `feat/injury-history`. On 2026-12-06 the owner told the coach about a
+knee problem and an Achilles and posterior tibial history. Nothing could record
+it: an episode was only opened by a pain check-in, dated today.
+
+- **One table, a confirmation state.** `symptom_episodes` gains `proposed_by`
+  ('athlete' | 'coach'), `confirmed_at`, `dismissed_at` and `note`
+  (`20261206020000`). A proposal is a row in the same table so that confirming
+  it does not copy it: the confirmed episode is the one later check-ins file
+  against. Existing rows were backfilled confirmed at `created_at`; a PWA insert
+  is confirmed by the column default, as a user-authored program is.
+- **A proposal is not a fact.** `v_injury_state` and `v_symptom_episode_state`
+  filter `confirmed_at is not null`; proposals are read only through
+  `v_injury_proposals`. `get_injuries` returns them under `pending_proposals`,
+  never inside `injuries`.
+- **Only the athlete confirms, structurally.** A trigger refuses a coach row
+  inserted confirmed, and refuses confirming or dismissing unless `auth.uid()`
+  is the owner, which the service-role MCP path never is. That is why
+  `propose_injury_episode` is ON for the in-app coach: an injected instruction
+  can make it propose, never make anything true. Confirmation is one-way; a
+  dismissed proposal is kept and never edited; no delete policy is added.
+- **Backdated and resolved.** onset and resolved_on are the athlete's dates; a
+  resolved history lands with `closed_on` set, so it is 'closed' and never
+  counts as current pain.
+- **No PWA screen.** `pwa/src/lib/injuryProposals.ts` holds the read and the
+  confirm/dismiss writes (direct PostgREST, online only, not the outbox: a
+  queued "yes" replayed under another account would be the wrong person
+  agreeing). The card is left for native.

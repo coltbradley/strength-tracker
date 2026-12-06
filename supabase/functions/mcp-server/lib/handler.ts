@@ -49,6 +49,7 @@ import { registerGetCheckinBuckets } from "../tools/get_checkin_buckets.ts";
 import { registerGetCheckins } from "../tools/get_checkins.ts";
 import { registerGetGoalProgress } from "../tools/get_goal_progress.ts";
 import { registerGetInjuries } from "../tools/get_injuries.ts";
+import { registerProposeInjuryEpisode } from "../tools/propose_injury_episode.ts";
 import { registerGetLiftHistory } from "../tools/get_lift_history.ts";
 import {
   registerGetProgram,
@@ -121,6 +122,10 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   // a read. All three enabled for the in-app coach — this is the mechanism
   // the spec asks it to use, not a destructive or cross-account write.
   registerCoachObservations(server, db, ctx);
+  // Injury history from chat (ST-108). Enabled for the in-app coach: it only
+  // writes a PROPOSAL, and a trigger refuses any confirmation that is not the
+  // athlete's own session, so this service-role path cannot make it a fact.
+  registerProposeInjuryEpisode(server, db, ctx);
   // C · the loop: recognise a day, repeat it forward. find_similar_days is a
   // read; repeat_planned_workout writes planned tables only, like the two
   // plan tools above it, and never sets or sessions.
