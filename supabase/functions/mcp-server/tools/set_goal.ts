@@ -4,6 +4,7 @@ import type { Db } from "../lib/db.ts";
 import { must, requireExercise } from "../lib/db.ts";
 import { assertIsoDate } from "../lib/dates.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
+import { finiteNumericColumn } from "../lib/writeValidation.ts";
 
 export function registerSetGoal(
   server: McpServer,
@@ -30,9 +31,7 @@ export function registerSetGoal(
           .describe(
             "Exercise id slug (e.g. 'Barbell_Deadlift'). Use search_exercises to find it.",
           ),
-        target_e1rm_kg: z
-          .number()
-          .positive()
+        target_e1rm_kg: finiteNumericColumn(6, 2, "target_e1rm_kg", 0.01)
           .describe("Target estimated 1RM in kg (not lb)."),
         target_date: z
           .string()

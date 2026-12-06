@@ -19,6 +19,7 @@ import { useUnit } from "../hooks/useUnit";
 import { cacheGet, cacheKeys } from "../lib/db";
 import {
   appOpenedAt,
+  BUG_REPORT_DETAIL_MAX_CHARS,
   buildBugDiagnostics,
   recentErrorLog,
   reportError,
@@ -26,7 +27,7 @@ import {
   toast,
   type BugDiagnostic,
 } from "../lib/errors";
-import { buildStamp } from "../lib/build";
+import { BUILD_SHA, BUILD_TIME, buildStamp } from "../lib/build";
 import type { ActiveSession } from "../lib/types";
 
 interface ReportBugSheetProps {
@@ -67,6 +68,8 @@ export function ReportBugSheet({
   const diagnostics = (): BugDiagnostic[] =>
     buildBugDiagnostics({
       build: buildStamp(),
+      buildSha: BUILD_SHA,
+      buildTime: BUILD_TIME,
       route,
       userId,
       online: navigator.onLine,
@@ -103,7 +106,7 @@ export function ReportBugSheet({
     setBusy(true);
     const result = await sendBugReport({
       message: text.trim(),
-      diagnostics: diagnostics(),
+      diagnostics: rows,
     });
     setBusy(false);
     if (!result.ok) {
@@ -126,14 +129,19 @@ export function ReportBugSheet({
         rows={4}
         aria-label="What went wrong"
         placeholder="What were you doing, and what happened instead?"
+        maxLength={BUG_REPORT_DETAIL_MAX_CHARS}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
+      <div className="microcopy" aria-live="polite">
+        {text.length} / {BUG_REPORT_DETAIL_MAX_CHARS} characters
+      </div>
 
       <div className="field-label">SENT WITH IT</div>
       <div className="microcopy">
-        Read from the app, not from you. Nothing you have written or logged is
-        in here.
+        The diagnostics below include account and workout identifiers. Workout
+        names and error messages may contain text you entered. Review these
+        details before sending them with your report.
       </div>
       <dl className="bug-diag">
         {rows.map((r) => (

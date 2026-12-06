@@ -92,6 +92,7 @@ import {
   cacheDelete as rawCacheDelete,
   cacheGet,
   cacheSet as rawCacheSet,
+  cacheEpochFor,
   cacheKeys,
 } from "../lib/db";
 import { readSessionPrefs, writeSessionPrefs } from "../lib/sessionPrefs";
@@ -108,12 +109,13 @@ import {
   getExactSetReceiptIds,
   getLastActuals,
   getResolvedPrescriptions,
-  getServerSessionSets,
+  readServerSessionSets,
   getSetNotesByIds,
   mergeSets,
   type LastActuals,
   type LastActualSet,
 } from "../lib/data";
+import { cacheSetSessionSets } from "../lib/db";
 import {
   bracketFor,
   buildEntries,
@@ -135,7 +137,7 @@ import {
 } from "../lib/entries";
 import { SetSchemeSheet, type SetGroup } from "../components/SetSchemeSheet";
 import { outbox } from "../lib/sync";
-import { mergeSetNotes, pendingNoteSetIds } from "../lib/setNotes";
+import { mergeSetNotes, pendingSetNotes } from "../lib/setNotes";
 import { getCurrentUserId, onUserChange } from "../lib/currentUser";
 import { readPersistedUserId } from "../lib/persistedSession";
 import {
@@ -183,7 +185,12 @@ import {
   setExerciseLoadEntry,
   setExerciseLoadStyle,
 } from "../lib/settings";
-import { readSkipsCache, type SkipRecord } from "../lib/skips";
+import {
+  areWarmupsSkipped,
+  isExerciseSkipped,
+  readSkipsCache,
+  type SkipRecord,
+} from "../lib/skips";
 import { useWakeLock } from "../hooks/useWakeLock";
 import { unlockRestCue } from "../lib/restCue";
 import {
@@ -288,8 +295,14 @@ export function Session() {
   // The kv cache is not namespaced by owner: `claimCacheFor(B)` clears it and
   // marks it B's, so a still-mounted screen that kept caching A's session would
   // leave A's sets and prescriptions under B's marker. Not while held.
-  const cacheSet = (key: string, value: unknown): Promise<void> =>
-    sessionOwnerHeld() ? Promise.resolve() : rawCacheSet(key, value);
+  const cacheSet = (
+    key: string,
+    value: unknown,
+    stillCurrent: () => boolean = () => true,
+  ): Promise<void> => {
+    const mayWrite = () => !sessionOwnerHeld() && stillCurrent();
+    return mayWrite() ? rawCacheSet(key, value, mayWrite) : Promise.resolve();
+  };
   const cacheDelete = (key: string): Promise<void> =>
     sessionOwnerHeld() ? Promise.resolve() : rawCacheDelete(key);
   const deviceUnit = useUnit();
@@ -300,6 +313,8 @@ export function Session() {
   );
   const [rx, setRx] = useState<ResolvedPrescriptionRow[]>([]);
   const [extras, setExtras] = useState<ExtraExercise[]>([]);
+  const extrasRef = useRef(extras);
+  extrasRef.current = extras;
   /**
    * Exercises being done in place of the ones the plan named, entry key ->
    * substitution. Device-local and session-scoped, the same class of fact as
@@ -315,6 +330,10 @@ export function Session() {
   const [subs, setSubs] = useState<Substitutions>({});
   /** exercise chosen mid-session, awaiting its declared scheme */
   const [declaring, setDeclaring] = useState<ExerciseRow | null>(null);
+  const declaringRef = useRef(declaring);
+  declaringRef.current = declaring;
+  const declarationSavingRef = useRef(false);
+  const [declarationSaving, setDeclarationSaving] = useState(false);
   /** name typed in the picker that matched nothing they wanted */
   const [newName, setNewName] = useState<string | null>(null);
   /** what the picker (and the create sheet behind it) is FOR: adding an
@@ -334,6 +353,9 @@ export function Session() {
   // as `exercisesFailed` below — a failure the screen tells the user about
   // instead of quietly acting on bad data.
   const [setsFailed, setSetsFailed] = useState(false);
+  const [setsStale, setSetsStale] = useState(false);
+  const setCacheReceiptRef = useRef({ sessionId: null as string | null, revision: 0, complete: false, ownerId: null as string | null });
+  const setCacheWriteRef = useRef(Promise.resolve());
   const [lastActuals, setLastActuals] = useState<LastActuals>({});
   const [equipMap, setEquipMap] = useState<Record<string, string | null>>({});
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -499,6 +521,8 @@ export function Session() {
   const [voids, setVoids] = useState<Set<string>>(new Set());
 
   const [skips, setSkips] = useState<Record<string, SkipRecord>>({});
+  const skipsRef = useRef(skips);
+  const skipWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [voidArm, setVoidArm] = useArmed();
   // The set being CORRECTED, as a draft of its own. A correction is a void
   // plus a new row at the same index (lib/corrections.ts); this is only the
@@ -528,9 +552,12 @@ export function Session() {
 
   // per-set notes (set_id -> note); "" = cleared
   const [setNotes, setSetNotes] = useState<Record<string, string>>({});
-  // Set ids whose note was written on this screen: a fresh server read that
-  // lands mid-save must not undo them before the queue shows the write.
-  const notesTouchedRef = useRef<Set<string>>(new Set());
+  const [notesReadUnknown, setNotesReadUnknown] = useState(false);
+  const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
+  const noteRevisionRef = useRef(0);
+  const localNoteEditsRef = useRef(new Map<string, { note: string; revision: number }>());
+  const noteReadGenerationRef = useRef(0);
+  const refreshSetNotesRef = useRef<((id: string, setIds: string[], ownerId: string | null) => Promise<void>) | null>(null);
   /** the set the Note sheet is open on; always a live row */
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [rpeSheetOpen, setRpeSheetOpen] = useState(false);
@@ -593,6 +620,8 @@ export function Session() {
     "This workout belongs to another account, so nothing can be logged here. Go Home and open your own workout, or sign back in as the account that started this one. Nothing already logged is lost.";
   const identityOwnerRef = useRef(identityOwner);
   const identityEpochRef = useRef(0);
+  const mountedEpochRef = useRef(0);
+  const mountedRef = useRef(false);
   const [identityRevision, setIdentityRevision] = useState(0);
   const applyIdentity = useCallback((id: string | null) => {
     if (identityOwnerRef.current === id) return;
@@ -747,6 +776,7 @@ export function Session() {
         if (set.session_id === requestedSession) ids.add(set.id);
       }
       for (const entry of entries) {
+        if (entry.op === null || entry.state === "held") continue;
         if (entry.user_id !== ownerId && entry.user_id !== undefined) continue;
         if (entry.op.kind === "insert" && entry.op.table === "sets" && entry.op.payload.session_id === requestedSession) {
           ids.add(entry.op.payload.id);
@@ -845,7 +875,11 @@ export function Session() {
     const refresh = () => { void refreshReceiptSnapshot(); };
     const stopQueue = outbox.subscribe(refresh);
     const stopSynced = outbox.subscribeSynced((op: OutboxOp, ownerId, correctionLink) => {
-      if (!ownerId || ownerId !== knownOwner() || receiptSessionRef.current !== sessionId) return;
+      if (!ownerId || ownerId !== knownOwner()) return;
+      if (op.kind === "insert" && op.table === "set_notes") {
+        void refreshSetNotesRef.current?.(sessionId, setsRef.current.map((set) => set.id), ownerId);
+      }
+      if (receiptSessionRef.current !== sessionId) return;
       let setId: string | null = null;
       let isVoid = false;
       if (op.kind === "insert" && op.table === "sets" && op.payload.session_id === sessionId) {
@@ -908,6 +942,16 @@ export function Session() {
 
   // Synchronous source of truth for logged sets.
   const setsRef = useRef<SetInsert[]>([]);
+  const localSetMutationRevisionRef = useRef(0);
+  const localSetChangesRef = useRef(new Map<string, {
+    sessionId: string;
+    revision: number;
+    row: SetInsert | null;
+  }>());
+  const recordLocalSetChange = useCallback((sessionId: string, id: string, row: SetInsert | null) => {
+    const revision = ++localSetMutationRevisionRef.current;
+    localSetChangesRef.current.set(id, { sessionId, revision, row });
+  }, []);
   const applySets = useCallback(
     (updater: (prev: SetInsert[]) => SetInsert[]): SetInsert[] => {
       setsRef.current = updater(setsRef.current);
@@ -917,10 +961,114 @@ export function Session() {
     [],
   );
 
+  const refreshSetNotes = useCallback(async (
+    id: string,
+    setIds: string[],
+    ownerId: string | null,
+  ) => {
+    const generation = ++noteReadGenerationRef.current;
+    const revisionAtStart = noteRevisionRef.current;
+    const identityEpoch = identityEpochRef.current;
+    const isCurrent = () =>
+      noteReadGenerationRef.current === generation &&
+      identityEpochRef.current === identityEpoch &&
+      sessionIdRef.current === id && knownOwner() === ownerId;
+    if (!ownerId) {
+      if (isCurrent()) setNotesReadUnknown(true);
+      return;
+    }
+    try {
+      const [fresh, entries] = await Promise.all([
+        getSetNotesByIds(setIds),
+        outbox.inspect(),
+      ]);
+      if (!isCurrent()) return;
+      const queued = pendingSetNotes(entries, ownerId);
+      const editedAfterRead = Object.fromEntries(
+        [...localNoteEditsRef.current.entries()]
+          .filter(([, edit]) => edit.revision > revisionAtStart)
+          .map(([setId, edit]) => [setId, edit.note]),
+      );
+      const next = mergeSetNotes(fresh, queued, editedAfterRead);
+      if (!isCurrent()) return;
+      setPendingNotes(queued);
+      setSetNotes(next);
+      void cacheSet(cacheKeys.sessionSetNotes(id), next, isCurrent).catch(
+        (e: unknown) => reportError(e, "cache set notes"),
+      );
+      setNotesReadUnknown(false);
+    } catch (e) {
+      if (!isCurrent()) return;
+      setNotesReadUnknown(true);
+      reportError(e, "refresh session set notes");
+    }
+  }, []);
+  refreshSetNotesRef.current = refreshSetNotes;
+
+  // Invalidate outstanding note reads after unmount. StrictMode may run this
+  // cleanup and set up the component again; every new read advances its own
+  // generation, so the fence remains usable after the replay.
+  useEffect(() => {
+    mountedRef.current = true;
+    mountedEpochRef.current += 1;
+    return () => {
+      mountedRef.current = false;
+      mountedEpochRef.current += 1;
+      noteReadGenerationRef.current += 1;
+    };
+  }, []);
+
+  const cacheSessionSetSnapshot = useCallback((id: string, rows: SetInsert[], isCurrent?: () => boolean) => {
+    const ownerId = knownOwner();
+    if (sessionOwnerHeld()) return Promise.resolve();
+    const key = cacheKeys.sessionSets(id);
+    const epoch = cacheEpochFor(key);
+    const stillCurrent = () =>
+      !sessionOwnerHeld() &&
+      knownOwner() === ownerId &&
+      sessionIdRef.current === id &&
+      cacheEpochFor(key) === epoch &&
+      isCurrent?.() !== false;
+    const task = setCacheWriteRef.current.then(async () => {
+      if (!stillCurrent()) return;
+      const receipt = setCacheReceiptRef.current;
+      const canPreserve = receipt.sessionId === id && receipt.complete && receipt.ownerId === ownerId;
+      if (canPreserve) {
+        const revision = await cacheSetSessionSets(id, rows, {
+          ownerId,
+          mode: "preserve",
+          expectedRevision: receipt.revision,
+          shouldWrite: stillCurrent,
+        });
+        if (!stillCurrent()) return;
+        if (revision !== null) setCacheReceiptRef.current = { sessionId: id, revision, complete: true, ownerId };
+        else if (setCacheReceiptRef.current.sessionId === id && setCacheReceiptRef.current.ownerId === ownerId) {
+          setCacheReceiptRef.current = { ...setCacheReceiptRef.current, complete: false };
+        }
+      } else {
+        // Local rows remain useful for display, but cannot certify that this
+        // cache contains the full server history.
+        await cacheSet(key, rows, stillCurrent);
+        if (!stillCurrent()) return;
+        setCacheReceiptRef.current = { sessionId: id, revision: 0, complete: false, ownerId };
+      }
+    });
+    setCacheWriteRef.current = task.catch((e: unknown) => reportError(e, "cache session sets"));
+    return setCacheWriteRef.current;
+  }, []);
+
   // ---- bootstrap -----------------------------------------------------------
 
   useEffect(() => {
     let cancelled = false;
+    setNotesReadUnknown(false);
+    setPendingNotes({});
+    const bootstrapOwner = knownOwner();
+    const bootstrapIdentityEpoch = identityEpochRef.current;
+    const localSetRevisionAtStart = localSetMutationRevisionRef.current;
+    const isCurrent = () => !cancelled &&
+      identityEpochRef.current === bootstrapIdentityEpoch &&
+      knownOwner() === bootstrapOwner;
     void (async () => {
       try {
         let a: ActiveSession | null | undefined;
@@ -931,7 +1079,7 @@ export function Session() {
           reportError(e, "read active session");
           a = null;
         }
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (!a) {
           setActive(null);
           return;
@@ -960,7 +1108,7 @@ export function Session() {
           getLastActuals(a.id).catch(() => ({ data: {} as LastActuals })),
           getExercises().catch(() => ({ data: [] as ExerciseRow[] })),
         ]);
-        if (cancelled) return;
+        if (!isCurrent()) return;
         // An empty prescription snapshot is usually an offline/cold start
         // that failed silently — retry now that we may be online, and heal
         // the cache so the session isn't permanently target-less.
@@ -970,13 +1118,13 @@ export function Session() {
             const fresh = await getResolvedPrescriptions(a.planned_workout_id);
             if (fresh.data.length > 0) {
               rxCached = fresh.data;
-              await cacheSet(cacheKeys.sessionRx(a.id), fresh.data);
+              await cacheSet(cacheKeys.sessionRx(a.id), fresh.data, isCurrent);
             }
           } catch {
             // still offline: by-feel logging, prefill from history
           }
         }
-        if (cancelled) return;
+        if (!isCurrent()) return;
         // rehydrate the rest clock (lost otherwise on Home round-trips and
         // page evictions); a clock past the recordable window is dropped.
         // No closed-app alert is armed here: the one scheduled before the
@@ -999,9 +1147,9 @@ export function Session() {
         }
         setRx(rxCached);
         setExtras(extrasCached ?? []);
-        const voided = new Set(voidsCached ?? []);
-        setVoids(voided);
-        setSkips(readSkipsCache(skipsCached));
+        const cachedSkips = readSkipsCache(skipsCached);
+        skipsRef.current = cachedSkips;
+        setSkips(cachedSkips);
         setSubs(subsCached ?? {});
         setSetNotes(notesCached ?? {});
         setLastActuals(actuals.data);
@@ -1015,19 +1163,47 @@ export function Session() {
         // "total" — that would silently double a per-side set's display.
         const localSets =
           (await cacheGet<SetInsert[]>(cacheKeys.sessionSets(a.id))) ?? [];
-        const [server, pending] = await Promise.all([
+        const [server, pending, pendingVoidIds] = await Promise.all([
           // orNull: a failed read with no cache is NOT an empty log. Throwing
           // lands in the catch below, which disables LOG (SESS-4 / UI-19).
-          getServerSessionSets(a.id, { orNull: true }),
+          readServerSessionSets(a.id, { isCurrent }),
           outbox.pendingSets(a.id),
+          // The cached mirror can disappear while the durable outbox still
+          // holds the user's intent. This helper filters by the current owner
+          // and deliberately includes refused voids, since a dead void still
+          // represents an explicit correction request.
+          outbox.pendingVoidIds(),
         ]);
-        if (cancelled) return;
-        if (server === null) throw new Error("session sets could not be read");
+        if (!isCurrent()) return;
+        setCacheReceiptRef.current = {
+          sessionId: a.id,
+          revision: server.cacheRevision,
+          complete: server.complete,
+          ownerId: bootstrapOwner,
+        };
+        setSetsStale(server.stale !== null && server.fromCache);
+        setSetsFailed(!server.complete || (server.data.length === 0 && !server.emptyConfirmed));
+        const localChangesDuringRead = [...localSetChangesRef.current.entries()]
+          .filter(([, change]) =>
+            change.sessionId === a.id && change.revision > localSetRevisionAtStart
+          );
+        const localAddsDuringRead = localChangesDuringRead.flatMap(([, change]) =>
+          change.row === null ? [] : [change.row]
+        );
+        const localVoidsDuringRead = localChangesDuringRead.flatMap(([id, change]) =>
+          change.row === null ? [id] : []
+        );
+        const voided = new Set([
+          ...(voidsCached ?? []),
+          ...pendingVoidIds,
+          ...localVoidsDuringRead,
+        ]);
+        setVoids(voided);
         const knownEntry = new Map<string, LoadEntry>();
-        for (const s of [...localSets, ...pending])
+        for (const s of [...localSets, ...pending, ...localAddsDuringRead])
           if (s.load_entry != null) knownEntry.set(s.id, s.load_entry);
-        const merged = applySets((prev) =>
-          mergeSets(mergeSets(server, pending), prev)
+        const merged = applySets(() =>
+          mergeSets(mergeSets(server.data, pending), localAddsDuringRead)
             .filter((s) => !voided.has(s.id))
             .map((s) =>
               s.load_entry != null
@@ -1036,49 +1212,39 @@ export function Session() {
             ),
         );
         // re-cache the repaired list; the server read just clobbered it
-        cacheSet(cacheKeys.sessionSets(a.id), merged).catch((e: unknown) =>
-          reportError(e, "cache session sets"),
-        );
-        // notes may have been written on another device — best-effort merge
-        getSetNotesByIds(merged.map((s) => s.id))
-          .then(async (fresh) => {
-            if (cancelled || Object.keys(fresh).length === 0) return;
-            // Only a note still OWED to the server beats the fresh read; an
-            // acknowledged cached copy is stale by definition (UI-21). If the
-            // queue can't be read we can't tell, so every local note is kept.
-            let owed: Set<string> | null = null;
-            try {
-              owed = pendingNoteSetIds(await outbox.inspect());
-            } catch (e) {
-              reportError(e, "read pending set notes");
-            }
-            if (cancelled) return;
-            setSetNotes((prev) => {
-              const keep = owed ?? new Set(Object.keys(prev));
-              for (const id of notesTouchedRef.current) keep.add(id);
-              const next = mergeSetNotes(fresh, prev, keep);
-              cacheSet(cacheKeys.sessionSetNotes(a.id), next).catch(
-                (e: unknown) => reportError(e, "cache set notes"),
-              );
-              return next;
-            });
-          })
-          .catch(() => undefined);
+        void cacheSessionSetSnapshot(a.id, merged, isCurrent);
+        void refreshSetNotes(a.id, merged.map((s) => s.id), bootstrapOwner);
       } catch (e) {
         reportError(e, "load session");
         // The merge never ran, so `setsRef` is empty and untrustworthy. The
         // screen still stops loading — a spinner that never resolves helps
         // nobody, and Finish, notes and navigation all still work — but LOG
         // stays disabled until a reload reads the cache successfully.
-        if (!cancelled) setSetsFailed(true);
+        if (isCurrent()) setSetsFailed(true);
       } finally {
-        if (!cancelled) setSetsLoaded(true);
+        if (isCurrent()) setSetsLoaded(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [applySets]);
+  }, [applySets, cacheSessionSetSnapshot, identityRevision, recordLocalSetChange, refreshSetNotes]);
+
+  // A note may be changed on another device while this workout stays open.
+  // Re-read when the app returns to the foreground or connectivity comes back.
+  useEffect(() => {
+    if (!sessionId) return;
+    const refresh = () => {
+      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      void refreshSetNotes(sessionId, setsRef.current.map((set) => set.id), knownOwner());
+    };
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [identityRevision, refreshSetNotes, sessionId]);
 
   useEffect(() => {
     if (active === null) navigate("/", { replace: true });
@@ -1218,7 +1384,7 @@ export function Session() {
 
   const entryDone = useCallback(
     (e: ExerciseEntry): boolean =>
-      e.key in skips || entryMet(e, setsForEntry(e)),
+      isExerciseSkipped(skips, e.key) || entryMet(e, setsForEntry(e)),
     [skips, setsForEntry],
   );
   const doneEntries = entries.filter(entryDone).length;
@@ -1250,7 +1416,7 @@ export function Session() {
     const progressOf = (e: ExerciseEntry) => ({
       progress: entryProgress(e),
       target: targetSets(e),
-      skipped: e.key in skips,
+      skipped: isExerciseSkipped(skips, e.key),
     });
     const override =
       roundNowOverride === focusSupersetPair[0].key
@@ -1284,7 +1450,7 @@ export function Session() {
         orderedEntries,
         e,
         currentKeys,
-        (x) => Boolean(skips[x.key]),
+        (x) => isExerciseSkipped(skips, x.key),
         entryDone,
       ),
     [orderedEntries, currentKeys, skips, entryDone],
@@ -1660,8 +1826,11 @@ export function Session() {
    *  the toggle on purpose, so it can decide what the toggle starts at. */
   const suggestedKind = useCallback(
     (entry: ExerciseEntry): BracketKind =>
-      warmupCount(entry) < warmupSets(entry) ? "warmup" : "working",
-    [warmupCount],
+      !areWarmupsSkipped(skips, entry.key) &&
+          warmupCount(entry) < warmupSets(entry)
+        ? "warmup"
+        : "working",
+    [skips, warmupCount],
   );
 
   const countFor = useCallback(
@@ -2125,9 +2294,19 @@ export function Session() {
       kind === "warmup"
         ? {
             progress: warmupCount(m),
-            finished: m.key in skips || warmupCount(m) >= warmupSets(m),
+            skipped:
+              isExerciseSkipped(skips, m.key) ||
+              areWarmupsSkipped(skips, m.key),
+            finished:
+              isExerciseSkipped(skips, m.key) ||
+              areWarmupsSkipped(skips, m.key) ||
+              warmupCount(m) >= warmupSets(m),
           }
-        : { progress: entryProgress(m), finished: entryDone(m) };
+        : {
+            progress: entryProgress(m),
+            skipped: isExerciseSkipped(skips, m.key),
+            finished: entryDone(m),
+          };
     const mineProgress =
       kind === "warmup" ? warmupCount(entryToLog) : entryProgress(entryToLog);
     const placement = isCircuit
@@ -2145,10 +2324,19 @@ export function Session() {
         : kind === "warmup"
           ? {
               progress: warmupCount(partner),
+              skipped:
+                isExerciseSkipped(skips, partner.key) ||
+                areWarmupsSkipped(skips, partner.key),
               finished:
-                partner.key in skips || warmupCount(partner) >= warmupSets(partner),
+                isExerciseSkipped(skips, partner.key) ||
+                areWarmupsSkipped(skips, partner.key) ||
+                warmupCount(partner) >= warmupSets(partner),
             }
-          : { progress: entryProgress(partner), finished: entryDone(partner) },
+          : {
+              progress: entryProgress(partner),
+              skipped: isExerciseSkipped(skips, partner.key),
+              finished: entryDone(partner),
+            },
     );
 
     try {
@@ -2166,6 +2354,7 @@ export function Session() {
       // LOGGED state. Every set — each superset member included — is its own
       // durable write.
       await outbox.enqueue({ kind: "insert", table: "sets", payload: set });
+      recordLocalSetChange(sessionId, set.id, set);
 
       setVoidArm(null);
       const draftKey = `${entryToLog.key}:${entryToLog.exercise_id}`;
@@ -2174,16 +2363,14 @@ export function Session() {
       setRoundNowOverride(null);
       // Logging on a skipped exercise means it happened after all, but only
       // after the set has a durable local record.
-      if (skips[entryToLog.key]) {
+      if (isExerciseSkipped(skips, entryToLog.key)) {
         const unskipped = { ...skips };
         delete unskipped[entryToLog.key];
         persistSkips(unskipped);
       }
       const next = applySets((prev) => [...prev, set]);
       setLogError(null);
-      cacheSet(cacheKeys.sessionSets(sessionId), next).catch((e: unknown) =>
-        reportError(e, "cache session sets"),
-      );
+      void cacheSessionSetSnapshot(sessionId, next);
 
       // Done-ness read from the list that now INCLUDES this set: `sets` state
       // is a render behind, and both decisions below are about the workout as
@@ -2191,7 +2378,7 @@ export function Session() {
       const doneAfter = (e: ExerciseEntry): boolean =>
         // logging on a skipped exercise un-skips it (above), so the open entry
         // is never treated as skipped here
-        (e.key in skips && e.key !== entryToLog.key) ||
+        (isExerciseSkipped(skips, e.key) && e.key !== entryToLog.key) ||
         entryMet(e, setsForEntryOf(e, next, rx, knownRxIds));
       // Mid-superset the next thing to do is the partner, not a wait and not
       // the next exercise: only a finished pair hands on.
@@ -2254,7 +2441,10 @@ export function Session() {
       ).filter((s) => s.set_type === "warmup").length;
       if (entryToLog.key === openEntry?.key)
         setSetType(
-          warmupsLogged < warmupSets(entryToLog) ? "warmup" : "working",
+          !areWarmupsSkipped(skips, entryToLog.key) &&
+              warmupsLogged < warmupSets(entryToLog)
+            ? "warmup"
+            : "working",
         );
       // The rating does NOT carry to the next set. Load and reps do, because
       // they are the plan repeating; how hard set 3 felt is not a prediction
@@ -2341,18 +2531,42 @@ export function Session() {
   };
 
   const saveDeclared = async (ex: ExerciseRow, groups: SetGroup[]) => {
-    if (!sessionId) return;
+    if (!sessionId || declarationSavingRef.current || sessionOwnerHeld()) return;
+    const requestedSession = sessionId;
+    const ownerId = knownOwner();
+    const identityEpoch = identityEpochRef.current;
+    const cacheKey = cacheKeys.sessionExtras(requestedSession);
+    const cacheEpoch = cacheEpochFor(cacheKey);
+    const isCurrent = () =>
+      sessionIdRef.current === requestedSession &&
+      identityEpochRef.current === identityEpoch &&
+      cacheEpochFor(cacheKey) === cacheEpoch &&
+      knownOwner() === ownerId && !sessionOwnerHeld();
+    declarationSavingRef.current = true;
+    setDeclarationSaving(true);
     const nextExtras: ExtraExercise[] = [
-      ...extras,
+      ...extrasRef.current.filter((entry) => entry.exercise_id !== ex.id),
       { exercise_id: ex.id, name: ex.name, scheme: groups },
     ];
-    setExtras(nextExtras);
-    await cacheSet(cacheKeys.sessionExtras(sessionId), nextExtras);
-    setDeclaring(null);
-    // the dock and Log follow the new exercise, in Focus as well as List
-    setFocusKey(`extra:${ex.id}`);
-    setOpenKey(`extra:${ex.id}`);
-    setSelectedEntryKey(`extra:${ex.id}`);
+    try {
+      await cacheSet(cacheKey, nextExtras, isCurrent);
+      if (!isCurrent()) return;
+      extrasRef.current = nextExtras;
+      setExtras(nextExtras);
+      // Closing the editor doesn't cancel an admission already submitted,
+      // but its delayed completion must not close another editor or steal focus.
+      if (declaringRef.current?.id !== ex.id) return;
+      setDeclaring(null);
+      // The dock follows only after the declaration is durable on this phone.
+      setFocusKey(`extra:${ex.id}`);
+      setOpenKey(`extra:${ex.id}`);
+      setSelectedEntryKey(`extra:${ex.id}`);
+    } catch (e) {
+      if (isCurrent()) reportError(e, "save added exercise");
+    } finally {
+      declarationSavingRef.current = false;
+      setDeclarationSaving(false);
+    }
   };
 
   // ---- corrections ---------------------------------------------------------
@@ -2467,6 +2681,17 @@ export function Session() {
     successToast?: string,
   ): Promise<boolean> => {
     if (!sessionId) return false;
+    const requestedSessionId = sessionId;
+    const ownerId = knownOwner();
+    const identityEpoch = identityEpochRef.current;
+    const mountedEpoch = mountedEpochRef.current;
+    const isCurrent = () =>
+      mountedRef.current &&
+      mountedEpochRef.current === mountedEpoch &&
+      sessionIdRef.current === requestedSessionId &&
+      identityEpochRef.current === identityEpoch &&
+      knownOwner() === ownerId &&
+      !sessionOwnerHeld();
     if (isNoopCorrection(old, correction)) return true;
     if (pendingSetMutationIdsRef.current.has(old.id)) return false;
     const next = correctedSet(old, correction);
@@ -2474,24 +2699,29 @@ export function Session() {
     pendingSetMutationIdsRef.current.add(old.id);
     setPendingEntryWrites((count) => count + 1);
     try {
-      await outbox.enqueueCorrection(sessionId, next, old.id, note);
+      await outbox.enqueueCorrection(requestedSessionId, next, old.id, note);
+      if (!isCurrent()) return false;
+      recordLocalSetChange(requestedSessionId, old.id, null);
+      recordLocalSetChange(requestedSessionId, next.id, next);
       const nextVoids = new Set(voids);
       nextVoids.add(old.id);
       setVoids(nextVoids);
-      cacheSet(cacheKeys.sessionVoids(sessionId), [...nextVoids]).catch(
+      cacheSet(cacheKeys.sessionVoids(requestedSessionId), [...nextVoids], isCurrent).catch(
         (e: unknown) => reportError(e, "cache voids"),
       );
       const nextSets = applySets((prev) =>
         prev.map((x) => (x.id === old.id ? next : x)),
       );
-      cacheSet(cacheKeys.sessionSets(sessionId), nextSets).catch((e: unknown) =>
-        reportError(e, "cache session sets"),
-      );
+      void cacheSessionSetSnapshot(requestedSessionId, nextSets, isCurrent);
       if (note) {
-        notesTouchedRef.current.add(next.id);
+        const revision = ++noteRevisionRef.current;
+        localNoteEditsRef.current.set(next.id, { note, revision });
         const nextNotes = { ...setNotes, [next.id]: note };
         delete nextNotes[old.id];
         setSetNotes(nextNotes);
+        void cacheSet(cacheKeys.sessionSetNotes(requestedSessionId), nextNotes, isCurrent).catch(
+          (e: unknown) => reportError(e, "cache corrected set note"),
+        );
       }
       if (successToast) toast(successToast);
       return true;
@@ -2598,6 +2828,7 @@ export function Session() {
       return;
     }
     pendingSetMutationIdsRef.current.delete(s.id);
+    recordLocalSetChange(sessionId, s.id, null);
     setPendingEntryWrites((count) => Math.max(0, count - 1));
     setVoidArm(null);
     if (editing?.set.id === s.id) setEditing(null);
@@ -2625,18 +2856,58 @@ export function Session() {
       (e: unknown) => reportError(e, "cache voids"),
     );
     const next = applySets((prev) => prev.filter((x) => x.id !== s.id));
-    cacheSet(cacheKeys.sessionSets(sessionId), next).catch((e: unknown) =>
-      reportError(e, "cache session sets"),
-    );
+    void cacheSessionSetSnapshot(sessionId, next);
     toast(`Set ${s.set_index + 1} removed`);
   };
 
-  const persistSkips = (next: Record<string, SkipRecord>) => {
+  const persistSkips = async (
+    next: Record<string, SkipRecord>,
+    requireDurable = false,
+  ): Promise<boolean> => {
+    const ownerId = knownOwner();
+    const requestedSession = sessionId;
+    if (!ownerId || !requestedSession || sessionOwnerHeld()) return false;
+    const identityEpoch = identityEpochRef.current;
+    const isCurrent = () =>
+      identityEpochRef.current === identityEpoch &&
+      knownOwner() === ownerId &&
+      sessionIdRef.current === requestedSession &&
+      !sessionOwnerHeld();
+    const previous = skipsRef.current;
+    const rollbackOwnChanges = () => {
+      const current = skipsRef.current;
+      const restored = { ...current };
+      const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+      for (const key of keys) {
+        if (previous[key] === next[key] || current[key] !== next[key]) continue;
+        if (previous[key] === undefined) delete restored[key];
+        else restored[key] = previous[key];
+      }
+      skipsRef.current = restored;
+      setSkips(restored);
+    };
+    // Optimistically stage the local intent so an immediate LOG tap observes
+    // the skipped warmup. The warmup path rolls this back if its cache write
+    // fails, so this state never claims a durable choice on its own.
+    skipsRef.current = next;
     setSkips(next);
-    if (sessionId)
-      cacheSet(cacheKeys.sessionSkips(sessionId), next).catch(
-        (e: unknown) => reportError(e, "cache skips"),
-      );
+    let saved = false;
+    const write = skipWriteQueueRef.current.then(async () => {
+      if (!isCurrent()) return;
+      try {
+        await cacheSet(cacheKeys.sessionSkips(requestedSession), skipsRef.current);
+        saved = isCurrent();
+      } catch (error) {
+        reportError(error, "cache skips");
+        if (requireDurable && sessionIdRef.current === requestedSession) {
+          rollbackOwnChanges();
+          toast("Workout skip choice could not be saved on this phone");
+        }
+      }
+    });
+    skipWriteQueueRef.current = write.catch(() => undefined);
+    await write;
+    return saved;
   };
 
   /** The planned id a skip is recorded against — the same one the swap
@@ -2660,18 +2931,51 @@ export function Session() {
    *  No reason attached; the hero's own Skip collects one first, below. */
   const toggleSkip = (entry: ExerciseEntry) => {
     const next = { ...skips };
-    if (next[entry.key]) delete next[entry.key];
+    if (isExerciseSkipped(next, entry.key)) delete next[entry.key];
     else next[entry.key] = skipRecordFor(entry, "exercise", null);
-    persistSkips(next);
+    void persistSkips(next);
+  };
+
+  const undoWarmupSkip = (entry: ExerciseEntry) => {
+    if (!areWarmupsSkipped(skips, entry.key)) return;
+    const next = { ...skips };
+    delete next[entry.key];
+    void persistSkips(next, true).then((saved) => {
+      if (saved)
+        draftChangeFor(entry)({
+          setType:
+            warmupCount(entry) < warmupSets(entry) ? "warmup" : "working",
+        });
+    });
   };
 
   /** The hero's Skip action, after an optional reason chip or free text. */
   const skipEntryWithReason = (entry: ExerciseEntry, reason: string | null) => {
-    persistSkips({
+    void persistSkips({
       ...skips,
       [entry.key]: skipRecordFor(entry, "exercise", reason),
+    }).then((saved) => {
+      if (saved) startRestAfterSkippedPartner(entry);
     });
-    startRestAfterSkippedPartner(entry);
+  };
+
+  /** "Already warm" is a session-local choice: remember that warmups were
+   *  skipped, then stage working without creating a set or changing progress. */
+  const skipWarmups = (entry: ExerciseEntry) => {
+    // Keep the tap responsive. If the owner-bound cache write fails, restore
+    // the automatic next kind below and leave the skip choice unclaimed.
+    draftChangeFor(entry)({ setType: "working" });
+    const requestedSession = sessionId;
+    void persistSkips({
+      ...skips,
+      [entry.key]: skipRecordFor(entry, "warmups", "Already warm"),
+    }, true).then((saved) => {
+      if (!saved && sessionIdRef.current === requestedSession)
+        draftChangeFor(entry)({
+          setType:
+            warmupCount(entry) < warmupSets(entry) ? "warmup" : "working",
+        });
+    });
   };
   /** A1 was logged mid-round and then A2 was skipped: the round closes here,
    *  so the clock and strip start from A1's set rather than staying on the
@@ -2680,7 +2984,10 @@ export function Session() {
     const pair = twoMemberSuperset(orderedEntries, skippedEntry.key);
     if (!pair) return;
     const partner = pair[0].key === skippedEntry.key ? pair[1] : pair[0];
-    if (partner.key in skips || entryProgress(partner) <= entryProgress(skippedEntry)) return;
+    if (
+      isExerciseSkipped(skips, partner.key) ||
+      entryProgress(partner) <= entryProgress(skippedEntry)
+    ) return;
     const last = newestOf(setsForEntry(partner));
     const startedAt = last ? Date.parse(last.performed_at) : NaN;
     if (!last || Number.isNaN(startedAt)) return;
@@ -2806,6 +3113,17 @@ export function Session() {
    *  durable; a failure keeps the sheet (and what was typed) open. */
   const saveNote = async (setId: string, note: string): Promise<boolean> => {
     if (!sessionId) return false;
+    const requestedSessionId = sessionId;
+    const ownerId = knownOwner();
+    const identityEpoch = identityEpochRef.current;
+    const mountedEpoch = mountedEpochRef.current;
+    const isCurrent = () =>
+      mountedRef.current &&
+      mountedEpochRef.current === mountedEpoch &&
+      sessionIdRef.current === requestedSessionId &&
+      identityEpochRef.current === identityEpoch &&
+      knownOwner() === ownerId &&
+      !sessionOwnerHeld();
     if (sessionOwnerHeld()) {
       toast("This workout belongs to another account, so a note cannot be saved here");
       return false;
@@ -2822,10 +3140,13 @@ export function Session() {
       reportError(e, "save set note");
       return false;
     }
-    notesTouchedRef.current.add(setId);
+    if (!isCurrent()) return false;
+    const revision = ++noteRevisionRef.current;
+    localNoteEditsRef.current.set(setId, { note, revision });
+    setPendingNotes((prev) => ({ ...prev, [setId]: note }));
     const next = { ...setNotes, [setId]: note };
     setSetNotes(next);
-    cacheSet(cacheKeys.sessionSetNotes(sessionId), next).catch((e: unknown) =>
+    cacheSet(cacheKeys.sessionSetNotes(requestedSessionId), next, isCurrent).catch((e: unknown) =>
       reportError(e, "cache set notes"),
     );
     return true;
@@ -3356,7 +3677,7 @@ export function Session() {
       .map((entry) => entry.op)
       .find(
         (op) =>
-          op.kind === "insert" &&
+          op !== null && op.kind === "insert" &&
           op.table === "sets" &&
           op.payload.id === waiting.originalId,
       );
@@ -3372,7 +3693,7 @@ export function Session() {
       : "The original stays live on the server until it lands.";
     return `Correction waiting to send.${was} ${tail}`;
   };
-  const receiptFor = (setId: string, announce = true, mark = false) => {
+  const receiptFor = (setId: string, announce = true, mark = false, reviewable = true) => {
     const { receipt, kind } = receiptKindOf(setId);
     return (
       <SetReceiptStatus
@@ -3381,7 +3702,7 @@ export function Session() {
         held={kind === "held"}
         announce={announce}
         mark={mark}
-        onReview={() => openReceiptReview(receipt)}
+        onReview={reviewable ? () => openReceiptReview(receipt) : undefined}
       />
     );
   };
@@ -3452,7 +3773,9 @@ export function Session() {
               position={position.text}
               text={lineForSet(set)}
               meta={meta || undefined}
-              note={setNotes[set.id] || undefined}
+              note={setNotes[set.id]
+                ? `${setNotes[set.id]}${pendingNotes[set.id] !== undefined ? " · Pending sync" : ""}`
+                : undefined}
               receipt={receiptFor(set.id, false, true)}
               pairNote={pairNoteFor(set.id)}
               // a tick has no numbers to correct
@@ -3473,8 +3796,10 @@ export function Session() {
    *  is already logged. An unprescribed entry has no plan to list, so it gets
    *  the one open row. Nothing once the entry is done or skipped. */
   const renderPlannedRows = (entry: ExerciseEntry) => {
-    if (skips[entry.key] || entryDone(entry)) return null;
-    const warmupsLeft = Math.max(0, warmupSets(entry) - warmupCount(entry));
+    if (isExerciseSkipped(skips, entry.key) || entryDone(entry)) return null;
+    const warmupsLeft = areWarmupsSkipped(skips, entry.key)
+      ? 0
+      : Math.max(0, warmupSets(entry) - warmupCount(entry));
     const workingLeft =
       workingSets(entry) > 0
         ? Math.max(0, workingSets(entry) - workingCount(entry))
@@ -3670,6 +3995,11 @@ export function Session() {
           try again. Nothing already logged is lost.
         </p>
       )}
+      {setsStale && !setsFailed && (
+        <p className="microcopy session-error" role="status">
+          Showing saved sets. Newer sets from another device may be missing.
+        </p>
+      )}
       <SetEditor
         entry={entry}
         draft={draft}
@@ -3817,13 +4147,30 @@ export function Session() {
   ) : null;
 
   const nextSetTag = (() => {
-    if (focusRoundHeading) return `NEXT SET · ${focusRoundHeading.subtitle.toUpperCase()}`;
     if (!nowEntry || !nowDraft) return "NEXT SET";
     // a finished or skipped exercise has no next set: the tag must not claim one
     if (entryDone(nowEntry)) return "RESTING";
     const position = nextPositionText(nowEntry, nowDraft);
+    if (focusSupersetPair) {
+      const member = supersetInfo.get(nowEntry.key)?.tag ?? "";
+      return `NEXT SET · ${member} · ${nowEntry.name}${position ? ` · ${position}` : ""}`;
+    }
     return position === null ? "NEXT SET" : `NEXT SET · ${position.toUpperCase()}`;
   })();
+  const workingDockTag = focusSupersetPair && nowEntry && nowDraft &&
+      !entryDone(nowEntry) && !workoutDone
+    ? (() => {
+        const member = supersetInfo.get(nowEntry.key)?.tag ?? "";
+        const position = nextPositionText(nowEntry, nowDraft);
+        return (
+          <div className="rest-dock-tag">
+            <span className="rest-dock-tag-label">
+              NOW · {member} · {nowEntry.name}{position ? ` · ${position}` : ""}
+            </span>
+          </div>
+        );
+      })()
+    : null;
   const focusDockTag =
     rest && !workoutDone ? (
       <RestDockTag
@@ -3839,7 +4186,7 @@ export function Session() {
           disarmRestAlert();
         }}
       />
-    ) : null;
+    ) : workingDockTag;
 
   // ---- the middle band -----------------------------------------------------
 
@@ -3858,6 +4205,17 @@ export function Session() {
         ? `${d.reps} reps`
         : `${load} ${unit}${v.perSide ? " each" : ""} × ${d.reps}`;
     };
+    const loggedSetForRound = (member: ExerciseEntry): SetInsert | null => {
+      const sameKind = setsForEntry(member).filter((set) =>
+        workingSets(member) > 0
+          ? set.set_type !== "warmup"
+          : set.set_type === "warmup",
+      );
+      const inRound = sameKind.filter(
+        (set) => setPositionLabel(set, setsForEntry(member)).number === roundView.roundIndex,
+      );
+      return newestOf(inRound);
+    };
     const going = roundView.nowIndex;
     const other = going === 0 ? 1 : 0;
     const otherState = roundView.states[other];
@@ -3870,22 +4228,28 @@ export function Session() {
           : otherState === "done"
             ? `${tags[1]} is already ahead. Log ${tags[0]} to catch up.`
             : `Log ${tags[0]}, then go straight to ${tags[1]}. Rest comes after.`;
-    const card = (i: 0 | 1): RoundMemberCard => ({
-      tag: tags[i],
-      name: pair[i].name,
-      line: cardLine(pair[i]),
-      state: roundView.states[i],
-      onChoose:
-        roundView.states[i] === "now" ||
-        roundView.states[i] === "skipped" ||
-        roundView.tail
-          ? undefined
-          : () => setRoundNowOverride(pair[i].key),
-      onUnskip:
-        roundView.states[i] === "skipped"
-          ? () => toggleSkip(pair[i])
-          : undefined,
-    });
+    const card = (i: 0 | 1): RoundMemberCard => {
+      const state = roundView.states[i];
+      const logged = state === "done" ? loggedSetForRound(pair[i]) : null;
+      return {
+        tag: tags[i],
+        name: pair[i].name,
+        line: logged ? lineForSet(logged) : state === "done" ? "" : cardLine(pair[i]),
+        valueRole: logged ? "logged" : "next",
+        receipt: logged ? receiptFor(logged.id, false, false, false) : undefined,
+        state,
+        onChoose:
+          state === "now" ||
+          state === "skipped" ||
+          roundView.tail
+            ? undefined
+            : () => setRoundNowOverride(pair[i].key),
+        onUnskip:
+          state === "skipped"
+            ? () => toggleSkip(pair[i])
+            : undefined,
+      };
+    };
     return {
       heading: `${tags[0]} THEN ${tags[1]} · REST AFTER ${tags[1]}`,
       cards: [card(0), card(1)] as [RoundMemberCard, RoundMemberCard],
@@ -3918,7 +4282,7 @@ export function Session() {
             draftChangeFor(nowEntry)({ setType: next }),
           onAlreadyWarm:
             nowDraft.setType === "warmup"
-              ? () => draftChangeFor(nowEntry)({ setType: "working" })
+              ? () => skipWarmups(nowEntry)
               : undefined,
         }
       : null;
@@ -3945,7 +4309,7 @@ export function Session() {
   // past the total, entries with no plan (extras) are in neither number, and
   // a SKIPPED exercise leaves both: the day reads complete when everything
   // that is still to be done is done (L6).
-  const headerEntries = entries.filter((e) => !(e.key in skips));
+  const headerEntries = entries.filter((e) => !isExerciseSkipped(skips, e.key));
   const headerTotal = headerEntries.reduce((n, e) => n + targetSets(e), 0);
   const headerDone = headerEntries.reduce(
     (n, e) => n + Math.min(entryProgress(e), targetSets(e)),
@@ -4165,7 +4529,7 @@ export function Session() {
   /** Warmup/working, how-to, the plate calculator, the per-hand toggle, skip:
    *  everything the dock shows nowhere else, for ONE entry. */
   const moreExtrasFor = (target: ExerciseEntry) => {
-    const skipped = Boolean(skips[target.key]);
+    const skipped = isExerciseSkipped(skips, target.key);
     const skipAction = (
       <button
         type="button"
@@ -4175,6 +4539,15 @@ export function Session() {
         {skipped ? "UNSKIP" : "SKIP"}
       </button>
     );
+    const undoWarmupAction = areWarmupsSkipped(skips, target.key) ? (
+      <button
+        type="button"
+        className="btn btn-ghost"
+        onClick={() => undoWarmupSkip(target)}
+      >
+        UNDO WARMUP SKIP
+      </button>
+    ) : null;
     const howToAction = (
       <button
         type="button"
@@ -4192,6 +4565,7 @@ export function Session() {
       return (
         <div className="focus-more-actions">
           {howToAction}
+          {undoWarmupAction}
           {skipAction}
         </div>
       );
@@ -4215,6 +4589,7 @@ export function Session() {
         </div>
         <div className="focus-more-actions">
           {howToAction}
+          {undoWarmupAction}
           {view.style === "plates" && (
             <button
               type="button"
@@ -4259,7 +4634,7 @@ export function Session() {
 
   /** the open List card: its logged sets, then what is left to do */
   const renderCurrent = (entry: ExerciseEntry) => {
-    const skipped = Boolean(skips[entry.key]);
+    const skipped = isExerciseSkipped(skips, entry.key);
     const complete = entryDone(entry) && !skipped;
     const removable = entry.brackets.length === 0 && setsForEntry(entry).length === 0;
     return (
@@ -4317,6 +4692,19 @@ export function Session() {
 
   return (
     <div className="session-shell">
+      {notesReadUnknown && (
+        <div className="microcopy session-error" role="status">
+          <span>Set notes could not be refreshed or their pending status checked. Saved text is shown.</span>
+          <button
+            type="button"
+            className="btn btn-outline-ink"
+            disabled={!sessionId || !knownOwner()}
+            onClick={() => sessionId && void refreshSetNotes(sessionId, setsRef.current.map((set) => set.id), knownOwner())}
+          >
+            Retry notes
+          </button>
+        </div>
+      )}
       <SessionHeaderPortal>
         <SessionHeaderControls
           done={headerDone}
@@ -4416,7 +4804,7 @@ export function Session() {
               unitNote={unitNote}
               onOpenMore={() => setMoreOpen(true)}
               onSkip={(reason) => skipEntryWithReason(nowEntry ?? focusEntry, reason)}
-              skipped={Boolean((nowEntry ?? focusEntry).key in skips)}
+              skipped={isExerciseSkipped(skips, (nowEntry ?? focusEntry).key)}
               skipReason={skips[(nowEntry ?? focusEntry).key]?.reason ?? null}
               onUnskip={() => toggleSkip(nowEntry ?? focusEntry)}
             />
@@ -4434,7 +4822,7 @@ export function Session() {
                 currentKey={nowEntry?.key ?? null}
                 entryState={entryState}
                 entryProgress={entryProgress}
-                isSkipped={(entry) => Boolean(skips[entry.key])}
+                isSkipped={(entry) => isExerciseSkipped(skips, entry.key)}
                 hasSections={hasSections}
                 supersetInfo={supersetInfo}
                 formatScheme={scheme}
@@ -4558,7 +4946,7 @@ export function Session() {
           supersetMembers={supersetMembers}
           unit={unit}
           startKg={lastActuals[declaring.id]?.load_kg ?? getPrefillFallback().loadKg}
-          busy={false}
+          busy={declarationSaving}
           onCancel={() => setDeclaring(null)}
           onSave={(groups) => void saveDeclared(declaring, groups)}
         />

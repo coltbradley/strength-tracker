@@ -65,6 +65,7 @@ export async function readFinishedSessionProof(
     }
     for (const entry of entries) {
       if (entry.user_id !== ownerId && entry.user_id !== undefined) continue;
+      if (entry.op === null) continue;
       if (
         entry.op.kind === "insert" &&
         entry.op.table === "sets" &&

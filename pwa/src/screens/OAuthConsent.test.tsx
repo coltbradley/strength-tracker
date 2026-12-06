@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
   getAuthorizationDetails: vi.fn(),
   approveAuthorization: vi.fn(),
   denyAuthorization: vi.fn(),
-  signOut: vi.fn(() => Promise.resolve({ error: null })),
+  signOut: vi.fn(async () => ({ error: null as Error | null })),
   assign: vi.fn(),
 }));
 
@@ -24,6 +24,8 @@ vi.mock("../lib/supabase", () => ({
   supabaseConfigured: true,
 }));
 vi.mock("../lib/errors", () => ({ reportError: vi.fn(), toast: vi.fn() }));
+
+import { reportError } from "../lib/errors";
 
 import { OAuthConsent } from "./OAuthConsent";
 
@@ -61,6 +63,24 @@ afterEach(() => {
 });
 
 describe("OAuthConsent", () => {
+  it.each(["resolved", "thrown"])("reports a %s local sign-out error without granting or redirecting", async (kind) => {
+    const error = new Error("Sign-out failed");
+    h.getAuthorizationDetails.mockResolvedValue({ data: DETAILS, error: null });
+    h.signOut.mockReset().mockResolvedValue({ error: null });
+    if (kind === "resolved") h.signOut.mockResolvedValueOnce({ error });
+    else h.signOut.mockRejectedValueOnce(error);
+    render(<OAuthConsent email="val@example.com" />);
+    const button = await screen.findByRole("button", { name: "Not you? Sign out" });
+    await act(async () => { fireEvent.click(button); });
+    expect(reportError).toHaveBeenCalledWith(error, "sign out");
+    expect(screen.getByText(/Signed in as val@example.com/)).toBeTruthy();
+    expect(h.assign).not.toHaveBeenCalled();
+    expect(h.approveAuthorization).not.toHaveBeenCalled();
+    expect(h.denyAuthorization).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(button); });
+    expect(h.signOut).toHaveBeenLastCalledWith({ scope: "local" });
+  });
+
   it("names the client, the destination host and the account before asking", async () => {
     h.getAuthorizationDetails.mockResolvedValue({ data: DETAILS, error: null });
     render(<OAuthConsent email="val@example.com" />);
@@ -69,6 +89,16 @@ describe("OAuthConsent", () => {
     ).toBeTruthy();
     expect(screen.getByText(/chatgpt\.com/)).toBeTruthy();
     expect(screen.getByText(/val@example\.com/)).toBeTruthy();
+    expect(screen.getByText(/never change a logged set/i)).toBeTruthy();
+  });
+
+  it("PLATFORM-CONSENT-DISCLOSURE: explains plan deletion and shared exercise edits before Allow", async () => {
+    h.getAuthorizationDetails.mockResolvedValue({ data: DETAILS, error: null });
+    render(<OAuthConsent email="val@example.com" />);
+    await screen.findByRole("button", { name: "Allow" });
+    expect(screen.getByText(/delete your programs, including confirmed plans/i)).toBeTruthy();
+    expect(screen.getByText(/edit shared exercise definitions/i)).toBeTruthy();
+    expect(screen.getByText(/delete unused custom exercises you own/i)).toBeTruthy();
     expect(screen.getByText(/never change a logged set/i)).toBeTruthy();
   });
 

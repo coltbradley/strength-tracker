@@ -2,6 +2,9 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
+import { assertIsoDate } from "../lib/dates.ts";
+import { MCP_MAX_REQUEST_BODY_BYTES } from "../lib/requestBody.ts";
+import { assertEvidenceWithinRequestLimit, trimmedText } from "../lib/writeValidation.ts";
 import {
   guard,
   jsonResult,
@@ -95,10 +98,7 @@ export function registerCoachObservations(
         topic: z
           .enum(TOPICS)
           .describe("bodyweight, fueling, recovery, lift, injury, or other."),
-        observation: z
-          .string()
-          .min(1)
-          .max(500)
+        observation: trimmedText(500, "observation")
           .describe("What was concluded, in a sentence or two."),
         recommendation: z
           .string()
@@ -126,6 +126,12 @@ export function registerCoachObservations(
     },
     (args) =>
       guard(ctx, "record_observation", async () => {
+        if (args.check_back_on !== undefined) {
+          assertIsoDate(args.check_back_on, "check_back_on");
+        }
+        if (args.evidence !== undefined) {
+          assertEvidenceWithinRequestLimit(args.evidence, MCP_MAX_REQUEST_BODY_BYTES);
+        }
         const rows = must(
           await db.client
             .from("coach_observations")
@@ -193,28 +199,34 @@ export function registerCoachObservations(
       guard(ctx, "resolve_observation", async () => {
         assertResolveShape(args.status, args.superseded_by);
 
-        const rows = must(
-          await db.client
-            .from("coach_observations")
-            .update({
-              status: args.status,
-              outcome: args.outcome ?? null,
-              superseded_by: args.superseded_by ?? null,
-              resolved_at: new Date().toISOString(),
-            })
-            .eq("id", args.id)
-            .eq("user_id", db.ownerId)
-            .select("id, topic, observation, status, outcome, superseded_by"),
-          "resolve observation",
-        ) as unknown as ObservationRow[];
-
-        if (rows.length === 0) {
+        const { data, error } = await db.client.rpc(
+          "resolve_coach_observation",
+          {
+            p_user_id: db.ownerId,
+            p_id: args.id,
+            p_status: args.status,
+            p_outcome: args.outcome ?? null,
+            p_superseded_by: args.superseded_by ?? null,
+          },
+        );
+        if (error?.code === "P0002") {
+          if (error.message === "replacement observation not found") {
+            throw new ToolError(
+              "The replacement observation was not found for this user. " +
+                "Use get_observations to choose an open observation.",
+            );
+          }
           throw new ToolError(
             `No observation with id ${args.id} belongs to this user. Use ` +
               "get_observations to get a valid id.",
           );
         }
-        return jsonResult({ data: { observation: rows[0] } });
+        if (error?.code === "22023") throw new ToolError(error.message);
+        if (error) throw new Error(`resolve observation: ${error.message}`);
+        if (data === null || typeof data !== "object") {
+          throw new Error("resolve observation: RPC returned no observation");
+        }
+        return jsonResult({ data: { observation: data as ObservationRow } });
       }),
   );
 

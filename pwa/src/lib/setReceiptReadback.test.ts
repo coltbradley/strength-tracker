@@ -6,7 +6,10 @@ const { from, calls, responses } = vi.hoisted(() => ({
   responses: new Map<string, { data: unknown[] | null; error: { message: string; code?: string } | null }>(),
 }));
 
-vi.mock("./supabase", () => ({ supabase: { from } }));
+vi.mock("./supabase", () => ({ supabase: { from, auth: {
+  getSession: vi.fn(async () => ({ data: { session: null }, error: null })),
+  onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+} } }));
 vi.mock("./sync", () => ({ outbox: {} }));
 
 function query(table: string) {

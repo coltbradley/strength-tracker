@@ -13,18 +13,32 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
+import { cacheDelete, cacheGet, cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
 import { resetAllSettings } from "../lib/settings";
 import type { ActiveSession, ResolvedPrescriptionRow, SetInsert } from "../lib/types";
+
+const extraCache = vi.hoisted(() => ({ blocked: false, write: vi.fn() }));
+vi.mock("../lib/db", async (original) => {
+  const actual = await original<typeof import("../lib/db")>();
+  return { ...actual, cacheSet: async (...args: Parameters<typeof actual.cacheSet>) => {
+    if (extraCache.blocked && args[0] === actual.cacheKeys.sessionExtras("session-aud-1")) await extraCache.write();
+    await actual.cacheSet(...args);
+  } };
+});
 
 vi.mock("../lib/data", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/data")>("../lib/data");
+  const serverSets = vi.fn(async (_sessionId: string) => [] as SetInsert[] | null);
   return {
     ...actual,
     getExercises: vi.fn(async () => ({ data: [] })),
     getLastActuals: vi.fn(async () => ({ data: {} })),
-    getServerSessionSets: vi.fn(async () => []),
+    getServerSessionSets: serverSets,
+    readServerSessionSets: async (sessionId: string) => {
+      const data = await serverSets(sessionId) as SetInsert[] | null;
+      return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+    },
     getSetNotesByIds: vi.fn(async () => ({})),
     getExactSetReceiptIds: vi.fn(async () => ({ setIds: new Set<string>(), voidIds: new Set<string>() })),
   };
@@ -38,6 +52,7 @@ vi.mock("../lib/currentUser", () => ({
 vi.mock("../lib/sync", () => ({
   outbox: {
     pendingSets: vi.fn(async () => []),
+    pendingVoidIds: vi.fn(async () => new Set<string>()),
     enqueue: vi.fn(async () => undefined),
     enqueueBatch: vi.fn(async () => undefined),
     enqueueCorrection: vi.fn(async () => undefined),
@@ -128,6 +143,8 @@ function queuedSets(): SetInsert[] {
 }
 
 beforeEach(() => {
+  extraCache.blocked = false;
+  extraCache.write.mockReset();
   globalThis.indexedDB = new IDBFactory();
   resetDbForTests();
   resetAllSettings();
@@ -317,6 +334,79 @@ describe("N4 swap in a superset targets the member the key names", () => {
 });
 
 describe("N3 Add exercise in Focus moves the dock to the new exercise", () => {
+  it("keeps submitted admission but does not steal focus after its editor closes", async () => {
+    exList();
+    await seed([rx("bench", "bench-press", "Bench Press", 60, 3)]);
+    renderSession();
+    await screen.findByRole("heading", { name: "Bench Press" });
+    await pause(80);
+    today();
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add exercise" }));
+    const picker = await screen.findByRole("dialog", { name: /ADD EXERCISE/i });
+    fireEvent.click(within(picker).getAllByText(/Dumbbell Fly/)[0]);
+    const editor = await screen.findByRole("dialog", { name: "Dumbbell Fly" });
+    let release!: () => void;
+    extraCache.blocked = true;
+    extraCache.write.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    fireEvent.click(within(editor).getByRole("button", { name: /^Add \d+ sets?$/ }));
+    fireEvent.click(within(editor).getByRole("button", { name: "CLOSE" }));
+    today();
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add exercise" }));
+    const nextPicker = await screen.findByRole("dialog", { name: /ADD EXERCISE/i });
+    fireEvent.click(within(nextPicker).getAllByText(/Back Squat/)[0]);
+    await screen.findByRole("dialog", { name: "Back Squat" });
+    await act(async () => { release(); });
+    expect(await cacheGet<unknown[]>(cacheKeys.sessionExtras(active.id))).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Bench Press" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Dumbbell Fly" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Back Squat" })).toBeTruthy();
+  });
+  it("does not publish a declaration after its cache was invalidated while saving", async () => {
+    exList();
+    await seed([rx("bench", "bench-press", "Bench Press", 60, 3)]);
+    renderSession();
+    await screen.findByRole("heading", { name: "Bench Press" });
+    await pause(80);
+    today();
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add exercise" }));
+    const picker = await screen.findByRole("dialog", { name: /ADD EXERCISE/i });
+    fireEvent.click(within(picker).getAllByText(/Dumbbell Fly/)[0]);
+    let release!: () => void;
+    extraCache.blocked = true;
+    extraCache.write.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Add \d+ sets?$/ }));
+    await cacheDelete(cacheKeys.sessionExtras(active.id));
+    await act(async () => { release(); });
+    expect(screen.getByRole("heading", { name: "Bench Press" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Add \d+ sets?$/ })).toBeTruthy();
+    expect(await cacheGet(cacheKeys.sessionExtras(active.id))).toBeUndefined();
+  });
+  it("keeps a failed declaration retryable and admits one entry across repeated taps", async () => {
+    exList();
+    await seed([rx("bench", "bench-press", "Bench Press", 60, 3)]);
+    renderSession();
+    await screen.findByRole("heading", { name: "Bench Press" });
+    await pause(80);
+    today();
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add exercise" }));
+    const picker = await screen.findByRole("dialog", { name: /ADD EXERCISE/i });
+    fireEvent.click(within(picker).getAllByText(/Dumbbell Fly/)[0]);
+    const save = await screen.findByRole("button", { name: /^Add \d+ sets?$/ });
+    let reject!: (error: Error) => void;
+    extraCache.blocked = true;
+    extraCache.write.mockImplementation(() => new Promise<void>((_r, r) => { reject = r; }));
+    act(() => { fireEvent.click(save); fireEvent.click(save); });
+    fireEvent.click(save); // after the busy-state render as well
+    expect(extraCache.write).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { name: "Bench Press" })).toBeTruthy();
+    await act(async () => { reject(new Error("quota exceeded")); });
+    expect(screen.getByRole("button", { name: /^Add \d+ sets?$/ })).toBeTruthy();
+    expect(await cacheGet(cacheKeys.sessionExtras(active.id))).toBeUndefined();
+    extraCache.write.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole("button", { name: /^Add \d+ sets?$/ }));
+    expect(await screen.findByRole("heading", { name: "Dumbbell Fly" })).toBeTruthy();
+    expect(await cacheGet<unknown[]>(cacheKeys.sessionExtras(active.id))).toHaveLength(1);
+  });
   it("picking an exercise already in the day edits and logs THAT exercise", async () => {
     exList();
     await seed([

@@ -33,7 +33,6 @@ import {
   ToolError,
 } from "../lib/errors.ts";
 import { lastTimeFor } from "../lib/lastTime.ts";
-import { log } from "../lib/log.ts";
 import { provenanceForTotal } from "../lib/setLoad.ts";
 import {
   entryOrder,
@@ -68,8 +67,16 @@ function toPrescription(r: RxRow): Prescription {
     reps_min: r.reps_min,
     reps_max: r.reps_max,
     ...(r.entered_load != null && r.entered_unit != null && r.load_entry != null
-      ? { load: { value: r.entered_load, unit: r.entered_unit, entry: r.load_entry } }
-      : r.load_kg === null ? {} : { load_kg: r.load_kg }),
+      ? {
+        load: {
+          value: r.entered_load,
+          unit: r.entered_unit,
+          entry: r.load_entry,
+        },
+      }
+      : r.load_kg === null
+      ? {}
+      : { load_kg: r.load_kg }),
     ...(r.load_pct_tm === null ? {} : { load_pct_tm: r.load_pct_tm }),
     ...(r.load_entry === null ? {} : { load_entry: r.load_entry }),
     ...(r.rest_seconds === null ? {} : { rest_seconds: r.rest_seconds }),
@@ -108,7 +115,7 @@ export function registerRepeatPlannedWorkout(
         "chat.",
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         openWorldHint: false,
       },
       inputSchema: {
@@ -128,6 +135,13 @@ export function registerRepeatPlannedWorkout(
             "Must be true when the program is CONFIRMED. Set it only after " +
               "the user approved this repeat, on this date, in chat.",
           ),
+        operation_id: z
+          .string()
+          .uuid()
+          .optional()
+          .describe(
+            "Optional stable UUID for retrying this exact repeat after an ambiguous response. Reuse only with the same source day, date, and approval flag.",
+          ),
       },
     },
     (args) =>
@@ -136,6 +150,59 @@ export function registerRepeatPlannedWorkout(
           refuseIfEphemeral(ctx, "confirm a live plan change");
         }
         assertIsoDate(args.scheduled_date, "scheduled_date");
+
+        const stableRequest = {
+          planned_workout_id: args.planned_workout_id,
+          scheduled_date: args.scheduled_date,
+          confirm_change: args.confirm_change,
+        };
+        // Only a caller-supplied id promises a retry. Check its immutable
+        // receipt before looking up the source or recalculating history, both
+        // of which may have changed after the original transaction committed.
+        if (args.operation_id) {
+          const receipt = must(
+            await db.client.rpc("lookup_plan_creation_receipt", {
+              p_user_id: db.ownerId,
+              p_operation_id: args.operation_id,
+              p_operation_kind: "mcp_repeat",
+              p_request: stableRequest,
+            }),
+            "repeat operation receipt lookup",
+          ) as {
+            planned_workout_id: string;
+            program_id: string;
+            day_index: number;
+            confirmed: boolean;
+            replayed: boolean;
+            tool_details: Record<string, unknown> & {
+              program: { id: string; name: string };
+              note?: string | null;
+            };
+            found: boolean;
+          };
+          if (receipt.found) {
+            const details = receipt.tool_details;
+            return jsonResult({
+              repeated: true,
+              operation_id: args.operation_id,
+              replayed: true,
+              ...details,
+              planned_workout_id: receipt.planned_workout_id,
+              scheduled_date: args.scheduled_date,
+              day_index: receipt.day_index,
+              program: {
+                ...details.program,
+                confirmed: receipt.confirmed,
+              },
+              note: details.note ?? (receipt.confirmed
+                ? "Live on the user's calendar now. Tell them which loads moved " +
+                  "and whether the order changed; anything in notes_to_consider " +
+                  "is a decision for you and them, not something written."
+                : "The program is not confirmed yet, so nothing changed on the " +
+                  "calendar until confirm_program."),
+            });
+          }
+        }
 
         const days = must(
           await db.client
@@ -204,19 +271,32 @@ export function registerRepeatPlannedWorkout(
 
         // Last time: sets, order, notes. Absent when the day was never
         // trained, in which case the copy is exact and the result says so.
-        const { byDay } = await lastTimeFor(db, [day.id]);
+        const { byDay, unresolved_day_ids, incomplete_set_day_ids } =
+          await lastTimeFor(db, [day.id]);
+        if (unresolved_day_ids.includes(day.id)) {
+          throw new ToolError(
+            "The last-time history for this day could not be confirmed within " +
+              "the bounded read. Nothing was written; retry later or choose a " +
+              "day whose training history is complete.",
+          );
+        }
+        if (incomplete_set_day_ids.includes(day.id)) {
+          throw new ToolError(
+            "The selected last-time session has more sets than the bounded " +
+              "read returned. Nothing was written; repeat is paused to avoid " +
+              "copying partial loads or exercise order.",
+          );
+        }
         const last = byDay.get(day.id) ?? null;
 
         // 2. order, then 1. loads. Both operate on entries (ramps), so the
         // order of the two steps does not change the numbers.
-        const reordered =
-          last === null
-            ? { rows, changed: false }
-            : reorderByPerformed(rows, firstPerformedAt(last.sets));
-        const lastLoads =
-          last === null
-            ? new Map<string, number>()
-            : lastWorkingLoads(last.sets);
+        const reordered = last === null
+          ? { rows, changed: false }
+          : reorderByPerformed(rows, firstPerformedAt(last.sets));
+        const lastLoads = last === null
+          ? new Map<string, number>()
+          : lastWorkingLoads(last.sets);
         const newLoads = refreshedLoads(reordered.rows, lastLoads);
         const loadsReplaced: {
           exercise_id: string;
@@ -257,86 +337,21 @@ export function registerRepeatPlannedWorkout(
         await assertExercisesExist(db, prescriptions);
         const tmRes = await resolveTrainingMaxes(db, prescriptions);
 
-        // day_index continues from the program's highest, counting templates
-        // and discarded days too: the unique constraint does.
-        const top = must(
-          await db.client
-            .from("planned_workouts")
-            .select("day_index")
-            .eq("user_id", db.ownerId)
-            .eq("program_id", program.id)
-            .order("day_index", { ascending: false })
-            .limit(1),
-          "day index",
-        ) as { day_index: number }[];
-        const dayIndex = (top[0]?.day_index ?? -1) + 1;
-
-        // plan_note is deliberately NOT copied: it is the user's own note about
-        // THAT day, and the new one starts blank for them to write.
-        const inserted = must(
-          await db.client
-            .from("planned_workouts")
-            .insert({
-              user_id: db.ownerId,
-              program_id: program.id,
-              day_index: dayIndex,
-              label: day.label,
-              notes: day.notes,
-              scheduled_date: args.scheduled_date,
-            })
-            .select("id")
-            .single(),
-          "insert day",
-        ) as { id: string };
-        const newId = inserted.id;
-
-        const { error: rxError } = await db.client
-          .from("prescriptions")
-          .insert(prescriptionRows(db.ownerId, newId, prescriptions));
-        if (rxError) {
-          // No transactions over PostgREST. An empty dated day would read as
-          // a DRAFT on the calendar, so it is soft-deleted the way every other
-          // planned day is — visible in Postgres, gone from every view.
-          const { error: undoError } = await db.client
-            .from("planned_workouts")
-            .update({ discarded_at: new Date().toISOString() })
-            .eq("user_id", db.ownerId)
-            .eq("id", newId);
-          if (undoError) {
-            log("error", "repeat_planned_workout_cleanup_failed", {
-              request_id: ctx.requestId,
-              tool: "repeat_planned_workout",
-              planned_workout_id: newId,
-              error: undoError.message,
-            });
-          }
-          throw new Error(`insert prescriptions: ${rxError.message}`);
-        }
-
-        const plannedOrder = entryOrder(rows);
-        const newOrder = entryOrder(finalRows);
-        return jsonResult({
-          repeated: true,
+        const operationId = args.operation_id ?? crypto.randomUUID();
+        const toolDetails = {
           from: {
             planned_workout_id: day.id,
             label: day.label,
             scheduled_date: day.scheduled_date,
             last_trained: last?.session.started_at ?? null,
           },
-          planned_workout_id: newId,
-          scheduled_date: args.scheduled_date,
-          day_index: dayIndex,
           label: day.label,
-          program: {
-            id: program.id,
-            name: program.name,
-            confirmed: program.confirmed_at !== null,
-          },
+          program: { id: program.id, name: program.name },
           adjustments: {
             loads_replaced: loadsReplaced,
             order_changed: reordered.changed,
-            order_was: plannedOrder,
-            order_now: newOrder,
+            order_was: entryOrder(rows),
+            order_now: entryOrder(finalRows),
             notes_not_copied: last?.notes_to_consider.length ?? 0,
           },
           notes_to_consider: last?.notes_to_consider ?? [],
@@ -348,10 +363,7 @@ export function registerRepeatPlannedWorkout(
             exercise_id: p.exercise_id,
             section: p.section,
             sets: p.sets,
-            reps:
-              p.reps_min === p.reps_max
-                ? `${p.reps_min}`
-                : `${p.reps_min}-${p.reps_max}`,
+            reps: p.reps_min === p.reps_max ? `${p.reps_min}` : `${p.reps_min}-${p.reps_max}`,
             load_kg: p.load_kg,
             load_pct_tm: p.load_pct_tm,
             load_entry: p.load_entry,
@@ -360,21 +372,67 @@ export function registerRepeatPlannedWorkout(
               : null,
             set_type: p.set_type,
             tracking: p.tracking,
-            superset:
-              p.superset_group == null
-                ? null
-                : String.fromCharCode(64 + p.superset_group),
+            superset: p.superset_group == null ? null : String.fromCharCode(64 + p.superset_group),
           })),
-          note:
-            last === null
-              ? "This day had never been trained, so it was copied exactly: no " +
-                "loads or order to carry forward."
-              : program.confirmed_at !== null
-                ? "Live on the user's calendar now. Tell them which loads moved " +
-                  "and whether the order changed; anything in notes_to_consider " +
-                  "is a decision for you and them, not something written."
-                : "The program is not confirmed yet, so nothing changed on the " +
-                  "calendar until confirm_program.",
+          note: last === null
+            ? "This day had never been trained, so it was copied exactly: no loads or order to carry forward."
+            : null,
+        };
+        // plan_note is deliberately NOT copied: it is the user's own note about
+        // THAT day, and the new one starts blank for them to write. All
+        // history-derived values are included in the transaction payload, while
+        // the stable request body is what replay compares after an ambiguous
+        // response.
+        const written = must(
+          await db.client.rpc("repeat_planned_workout_atomic", {
+            p_user_id: db.ownerId,
+            p_operation_id: operationId,
+            p_source_workout_id: day.id,
+            p_program_id: program.id,
+            p_confirm_change: args.confirm_change,
+            p_workout: {
+              label: day.label,
+              notes: day.notes,
+              scheduled_date: args.scheduled_date,
+              request: stableRequest,
+              tool_details: toolDetails,
+            },
+            p_prescriptions: prescriptionRows(
+              db.ownerId,
+              "00000000-0000-4000-8000-000000000000",
+              prescriptions,
+            ),
+          }),
+          "repeat planned workout atomically",
+        ) as {
+          planned_workout_id: string;
+          program_id: string;
+          day_index: number;
+          confirmed: boolean;
+          replayed: boolean;
+          tool_details: typeof toolDetails;
+        };
+        const newId = written.planned_workout_id;
+        const dayIndex = written.day_index;
+        const details = written.tool_details;
+        return jsonResult({
+          repeated: true,
+          operation_id: operationId,
+          replayed: written.replayed,
+          ...details,
+          planned_workout_id: newId,
+          scheduled_date: args.scheduled_date,
+          day_index: dayIndex,
+          program: {
+            ...details.program,
+            confirmed: written.confirmed,
+          },
+          note: details.note ?? (written.confirmed
+            ? "Live on the user's calendar now. Tell them which loads moved " +
+              "and whether the order changed; anything in notes_to_consider " +
+              "is a decision for you and them, not something written."
+            : "The program is not confirmed yet, so nothing changed on the " +
+              "calendar until confirm_program."),
         });
       }),
   );

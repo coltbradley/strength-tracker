@@ -25,7 +25,7 @@ export function registerConfirmProgram(
         "to confirm it. Confirmation is one-way.",
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         openWorldHint: false,
       },
       inputSchema: {

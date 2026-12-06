@@ -71,6 +71,19 @@ test("the PWA build emits build.json from VITE_BUILD_SHA", async () => {
   assert.match(cfg, /VITE_BUILD_SHA/);
 });
 
+test("BE-088: deploy samples the build clock and separates package version from source SHA", async () => {
+  const text = await yaml();
+  assert.match(text, /id: build_metadata/);
+  assert.match(text, /node scripts\/build-metadata\.mjs >> "\$GITHUB_OUTPUT"/);
+  assert.match(text, /VITE_APP_VERSION: \$\{\{ steps\.build_metadata\.outputs\.version \}\}/);
+  assert.match(text, /VITE_BUILD_SHA: \$\{\{ steps\.build_metadata\.outputs\.sha \}\}/);
+  assert.match(text, /VITE_BUILD_TIME: \$\{\{ steps\.build_metadata\.outputs\.built_at \}\}/);
+  assert.equal(text.includes("github.event.repository.updated_at"), false);
+  const cfg = await readFile(join(root, "pwa/vite.config.ts"), "utf8");
+  assert.match(cfg, /built_at: process\.env\.VITE_BUILD_TIME/);
+  assert.match(cfg, /package_version: process\.env\.VITE_APP_VERSION/);
+});
+
 test("INFRA-1: push-alerts deploys with the gateway JWT check off, pinned in both places", async () => {
   const text = await yaml();
   assert.match(text, /supabase functions deploy push-alerts --no-verify-jwt/);

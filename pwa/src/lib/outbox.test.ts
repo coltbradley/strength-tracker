@@ -335,7 +335,7 @@ describe("outbox", () => {
     online = true;
     await box.flush();
     expect(await box.inspect()).toMatchObject([
-      { user_id: "alice", state: "held" },
+      { user_id: null, op: null, last_error: null, state: "held" },
     ]);
     expect(box.getStatus()).toMatchObject({ held: 1 });
     expect(calls).toEqual([]);
@@ -370,8 +370,8 @@ describe("outbox", () => {
     online = true;
     await box.flush();
     expect(await box.inspect()).toMatchObject([
-      { user_id: "alice" },
-      { user_id: "alice" },
+      { user_id: null, op: null },
+      { user_id: null, op: null },
     ]);
     expect(box.getStatus()).toMatchObject({ held: 2 });
     expect(calls).toEqual([]);
@@ -422,9 +422,9 @@ describe("outbox", () => {
     online = true;
     await box.flush();
     expect(await box.inspect()).toMatchObject([
-      { user_id: "alice" },
-      { user_id: "alice" },
-      { user_id: "alice" },
+      { user_id: null, op: null },
+      { user_id: null, op: null },
+      { user_id: null, op: null },
     ]);
     expect(box.getStatus()).toMatchObject({ held: 3 });
     expect(calls).toEqual([]);
@@ -994,6 +994,179 @@ describe("outbox", () => {
     });
   });
 
+  it("coalesces flush requests during a transient failure and drains newly committed work", async () => {
+    let releaseFirst!: (error: TransportError | null) => void;
+    let startedFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => { startedFirst = resolve; });
+    let first = true;
+    let keepFailing = true;
+    const calls: Call[] = [];
+    const transport: OutboxTransport = {
+      async insert(table, payload) {
+        calls.push({ kind: "insert", table, payload });
+        if (first) {
+          first = false;
+          startedFirst();
+          return new Promise<TransportError | null>((resolve) => { releaseFirst = resolve; });
+        }
+        if (keepFailing) return netErr();
+        return null;
+      },
+      async update(table, id, patch) {
+        calls.push({ kind: "update", table, payload: { id, patch } });
+        return null;
+      },
+    };
+    const outbox = createOutbox({ getDb, transport, isOnline: () => online, retryDelaysMs: [] });
+    await seed(outbox, [{ kind: "insert", table: "sets", payload: setA }]);
+    online = true;
+    let syncingWalks = 0;
+    let wasSyncing = false;
+    outbox.subscribe(() => {
+      const isSyncing = outbox.getStatus().state === "syncing";
+      if (isSyncing && !wasSyncing) syncingWalks += 1;
+      wasSyncing = isSyncing;
+    });
+
+    const waiters = [outbox.flush()];
+    await firstStarted;
+    const lateOps = Array.from({ length: 10 }, (_, index) => ({
+      kind: "insert" as const,
+      table: "sets" as const,
+      payload: makeSet(`44444444-4444-4444-8444-${String(index).padStart(12, "0")}`, index + 2),
+    }));
+    for (const op of lateOps) await outbox.enqueue(op);
+    for (let index = 0; index < 10; index++) waiters.push(outbox.flush());
+
+    releaseFirst(netErr());
+    await Promise.all(waiters);
+
+    expect(calls).toHaveLength(2); // failed head, then one coalesced retry of that head
+    expect(syncingWalks).toBe(2); // one initial pass and one coalesced follow-up
+    expect(outbox.getStatus().pending).toBe(11);
+    keepFailing = false;
+    await outbox.flush();
+    expect(calls).toHaveLength(13);
+    expect(outbox.getStatus().pending).toBe(0);
+  });
+
+  it("keeps a joined flush waiter pending until work admitted mid-pass is sent", async () => {
+    let releaseFirst!: (error: TransportError | null) => void;
+    let startedFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => { startedFirst = resolve; });
+    const calls: Call[] = [];
+    let first = true;
+    const transport: OutboxTransport = {
+      async insert(table, payload) {
+        calls.push({ kind: "insert", table, payload });
+        if (first) {
+          first = false;
+          startedFirst();
+          return new Promise<TransportError | null>((resolve) => { releaseFirst = resolve; });
+        }
+        return null;
+      },
+      async update(table, id, patch) {
+        calls.push({ kind: "update", table, payload: { id, patch } });
+        return null;
+      },
+    };
+    const outbox = createOutbox({ getDb, transport, isOnline: () => online, retryDelaysMs: [] });
+    await seed(outbox, [{ kind: "insert", table: "sets", payload: setA }]);
+    online = true;
+
+    const activeWaiter = outbox.flush();
+    await firstStarted;
+    await outbox.enqueue({ kind: "insert", table: "sets", payload: setB });
+    const joinedWaiter = outbox.flush();
+    let joinedSettled = false;
+    void joinedWaiter.then(() => { joinedSettled = true; });
+
+    releaseFirst(null);
+    await Promise.all([activeWaiter, joinedWaiter]);
+
+    expect(joinedSettled).toBe(true);
+    expect(calls.map((call) => (call.payload as SetInsert).id)).toEqual([setA.id, setB.id]);
+    expect(outbox.getStatus().pending).toBe(0);
+  });
+
+  it("does not lose a flush that joins between loop exit and promise cleanup", async () => {
+    const calls: Call[] = [];
+    const transport: OutboxTransport = {
+      async insert(table, payload) {
+        calls.push({ kind: "insert", table, payload });
+        return null;
+      },
+      async update(table, id, patch) {
+        calls.push({ kind: "update", table, payload: { id, patch } });
+        return null;
+      },
+    };
+    const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    let outbox!: ReturnType<typeof build>;
+    let lateWaiter: Promise<void> | null = null;
+    let resolveLateWaiter!: () => void;
+    const lateWaiterIssued = new Promise<void>((resolve) => { resolveLateWaiter = resolve; });
+    let injectLateCommit = false;
+
+    // Put one durable admission after the first pass has finished, but arrange
+    // its flush call after the coordinator's loop check and before the
+    // promise.finally cleanup runs. This is the narrow handoff race where a
+    // caller could otherwise join a promise that has no pass left to perform.
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        locks: {
+          request: (_name: string, _options: unknown, callback: () => Promise<void>) => {
+            const pass = callback();
+            if (!injectLateCommit) return pass;
+            return new Promise<void>((resolve, reject) => {
+              pass.then(async () => {
+                try {
+                  injectLateCommit = false;
+                  const db = await getDb();
+                  const tx = db.transaction("outbox", "readwrite");
+                  await tx.store.add({
+                    op: { kind: "insert", table: "sets", payload: setB },
+                    created_at: new Date().toISOString(),
+                    revision: 0,
+                    retries: 0,
+                    last_error: null,
+                    status: "pending",
+                  });
+                  await tx.done;
+                  resolve();
+                  queueMicrotask(() => queueMicrotask(() => {
+                    lateWaiter = outbox.flush();
+                    resolveLateWaiter();
+                  }));
+                } catch (error) {
+                  reject(error);
+                }
+              }, reject);
+            });
+          },
+        },
+      },
+    });
+
+    try {
+      outbox = build(transport);
+      await seed(outbox, [{ kind: "insert", table: "sets", payload: setA }]);
+      online = true;
+      injectLateCommit = true;
+      const activeWaiter = outbox.flush();
+      await lateWaiterIssued;
+      await Promise.all([activeWaiter, lateWaiter!]);
+
+      expect(calls.map((call) => (call.payload as SetInsert).id)).toEqual([setA.id, setB.id]);
+      expect(outbox.getStatus().pending).toBe(0);
+    } finally {
+      if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
+      else Reflect.deleteProperty(globalThis, "navigator");
+    }
+  });
+
   it("keeps a session close that matched no row visible and retryable (A-91)", async () => {
     // The update transport asks for the row back with .single(); PostgREST
     // answers a zero-row match with 406 / PGRST116. Treating that as success
@@ -1121,6 +1294,263 @@ describe("outbox", () => {
       // an ACK happened in this run: the chip's sheet may quote its time
       lastSyncedAt: expect.any(Number),
     });
+  });
+
+  it("does not resurrect an ACK-deleted row after another context fails", async () => {
+    online = false;
+    let releaseA!: (value: TransportError | null) => void;
+    let signalA!: () => void;
+    const enteredA = new Promise<void>((resolve) => { signalA = resolve; });
+    const delayedA: OutboxTransport = {
+      async insert() {
+        signalA();
+        return await new Promise((resolve) => { releaseA = resolve; });
+      },
+      async update() { return null; },
+    };
+    const successfulB: OutboxTransport = {
+      async insert() { return null; },
+      async update() { return null; },
+    };
+    const a = createOutbox({ getDb, transport: delayedA, isOnline: () => online });
+    const b = createOutbox({ getDb, transport: successfulB, isOnline: () => online });
+    await a.enqueue({ kind: "insert", table: "sets", payload: setA });
+    await a.flush();
+
+    online = true;
+    const flushA = a.flush();
+    await enteredA;
+    await b.flush(); // the lease prevents a second request while A owns flush
+    const db = await getDb();
+    await db.delete("outbox", (await db.getAllKeys("outbox"))[0]); // B's ACK delete
+    expect(await db.getAll("outbox")).toHaveLength(0);
+
+    releaseA(netErr("late failure from context A"));
+    await flushA;
+    expect(await db.getAll("outbox")).toHaveLength(0);
+  });
+
+  it("serializes old and new notes across contexts and sends the newer note last", async () => {
+    online = false;
+    let releaseOld!: (value: TransportError | null) => void;
+    let enteredOld!: () => void;
+    const oldStarted = new Promise<void>((resolve) => { enteredOld = resolve; });
+    const oldTransport: OutboxTransport = {
+      async insert(_table, payload) {
+        if ((payload as { note?: string }).note === "older") {
+          enteredOld();
+          return await new Promise((resolve) => { releaseOld = resolve; });
+        }
+        return null;
+      },
+      async update() { return null; },
+    };
+    const calls: string[] = [];
+    const newTransport: OutboxTransport = {
+      async insert(_table, payload) { calls.push((payload as { note: string }).note); return null; },
+      async update() { return null; },
+    };
+    const a = createOutbox({ getDb, transport: oldTransport, isOnline: () => online });
+    const b = createOutbox({ getDb, transport: newTransport, isOnline: () => online });
+    await a.enqueue({ kind: "insert", table: "set_notes", payload: { set_id: setA.id, note: "older" } });
+    await a.flush();
+    online = true;
+    const flushA = a.flush();
+    await oldStarted;
+    await b.enqueue({ kind: "insert", table: "set_notes", payload: { set_id: setA.id, note: "newer" } });
+    await b.flush();
+    expect(calls).toEqual([]);
+    releaseOld(netErr("older note timed out"));
+    await flushA;
+    await b.flush();
+    expect(calls).toEqual(["older", "newer"]);
+  });
+
+  it("recovers a flush lease left behind by a crashed context", async () => {
+    const { calls, transport } = makeTransport();
+    const box = build(transport);
+    await box.enqueue({ kind: "insert", table: "sets", payload: setA });
+    const db = await getDb();
+    await db.put("kv", { owner: "crashed-context", expiresAt: Date.now() - 1 }, "__outbox_flush_lease__");
+    online = true;
+    await box.flush();
+    expect(calls).toHaveLength(1);
+    expect(await db.getAll("outbox")).toHaveLength(0);
+  });
+
+  it("preserves only a live coordination lease when sign-out clears cached data", async () => {
+    const db = await getDb();
+    const lease = { owner: "active-flusher", expiresAt: Date.now() + 30_000 };
+    await db.put("kv", lease, "__outbox_flush_lease__");
+    await db.put("kv", 123, `__outbox_note_clock__:${setA.id}`);
+    await db.put("kv", { private: "cached" }, "user-cache");
+    await cacheClearAll();
+    expect(await db.get("kv", "__outbox_flush_lease__")).toEqual(lease);
+    expect(await db.get("kv", `__outbox_note_clock__:${setA.id}`)).toBeUndefined();
+    expect(await db.get("kv", "user-cache")).toBeUndefined();
+  });
+
+  it("stamps notes once at enqueue and preserves the stamp across a late lease race", async () => {
+    online = false;
+    let releaseOld!: (value: TransportError | null) => void;
+    let enteredOld!: () => void;
+    const oldStarted = new Promise<void>((resolve) => { enteredOld = resolve; });
+    const server = new Map<string, { note: string; updated_at: string }>();
+    const apply = (payload: unknown) => {
+      const row = payload as { set_id: string; note: string; updated_at: string };
+      const prior = server.get(row.set_id);
+      if (!prior || row.updated_at > prior.updated_at) server.set(row.set_id, row);
+    };
+    const aTransport: OutboxTransport = {
+      async insert(_table, payload) {
+        const row = payload as { note: string };
+        if (row.note === "older") {
+          enteredOld();
+          return await new Promise((resolve) => { releaseOld = (error) => { if (!error) apply(payload); resolve(error); }; });
+        }
+        apply(payload);
+        return null;
+      },
+      async update() { return null; },
+    };
+    const bTransport: OutboxTransport = {
+      async insert(_table, payload) { apply(payload); return null; },
+      async update() { return null; },
+    };
+    const a = createOutbox({ getDb, transport: aTransport, isOnline: () => online });
+    const b = createOutbox({ getDb, transport: bTransport, isOnline: () => online });
+    await a.enqueue({ kind: "insert", table: "set_notes", payload: { set_id: setA.id, note: "older" } });
+    const db = await getDb();
+    const oldItem = (await db.getAll("outbox"))[0];
+    expect((oldItem.op as Extract<OutboxOp, { table: "set_notes" }>).payload.updated_at).toBeTruthy();
+    online = true;
+    const flushA = a.flush();
+    await oldStarted;
+    await b.enqueue({ kind: "insert", table: "set_notes", payload: { set_id: setA.id, note: "newer" } });
+    const queued = await db.getAll("outbox");
+    const newer = queued.find((item) => (item.op as Extract<OutboxOp, { table: "set_notes" }>).payload.note === "newer")!;
+    const newerStamp = (newer.op as Extract<OutboxOp, { table: "set_notes" }>).payload.updated_at!;
+    await db.put("kv", { owner: "expired", expiresAt: Date.now() - 1 }, "__outbox_flush_lease__");
+    await b.flush();
+    expect(server.get(setA.id)?.note).toBe("newer");
+    releaseOld(null); // older server request resolves after the new note won
+    await flushA;
+    expect(server.get(setA.id)?.note).toBe("newer");
+    expect(Date.parse((oldItem.op as Extract<OutboxOp, { table: "set_notes" }>).payload.updated_at!))
+      .toBeLessThan(Date.parse(newerStamp));
+  });
+
+  it("stamps session fields at enqueue and advances overlapping fields independently", async () => {
+    const { transport } = makeTransport();
+    const box = build(transport);
+    await box.enqueue({
+      kind: "update",
+      table: "sessions",
+      id: session.id,
+      patch: { session_rpe: 6 },
+    });
+    await box.enqueue({
+      kind: "update",
+      table: "sessions",
+      id: session.id,
+      patch: {
+        ended_at: "2026-08-25T11:00:00.000Z",
+        session_rpe: 8,
+        bodyweight_kg: 70,
+        notes: "finished note",
+      },
+    });
+
+    const rows = await (await getDb()).getAll("outbox");
+    const first = rows[0].session_patch_timestamps!;
+    const finish = rows[1].session_patch_timestamps!;
+    expect(first.session_rpe).toBeTruthy();
+    expect(finish.ended_at).toBeTruthy();
+    expect(finish.bodyweight_kg).toBeTruthy();
+    expect(finish.notes).toBeTruthy();
+    expect(Date.parse(finish.session_rpe!)).toBeGreaterThan(Date.parse(first.session_rpe!));
+  });
+
+  it("stamps session updates in a batch and preserves their stamps across retries", async () => {
+    const attempts: Array<{ id: string; stamp?: string }> = [];
+    let failFirst = true;
+    const transport: OutboxTransport = {
+      async insert() { return null; },
+      async update(_table, id, _patch, context) {
+        attempts.push({ id, stamp: context?.sessionPatchTimestamps?.session_rpe });
+        if (failFirst) {
+          failFirst = false;
+          return netErr("transient session patch failure");
+        }
+        return null;
+      },
+    };
+    const box = createOutbox({ getDb, transport, isOnline: () => online, currentUserId: () => "alice" });
+    await box.enqueueBatch([
+      { kind: "update", table: "sessions", id: session.id, patch: { session_rpe: 5 } },
+      { kind: "update", table: "sessions", id: session.id, patch: { session_rpe: 8 } },
+    ]);
+    const rowsBeforeFlush = await (await getDb()).getAll("outbox");
+    const [olderStamp, newerStamp] = rowsBeforeFlush.map((item) => item.session_patch_timestamps?.session_rpe);
+    expect(olderStamp).toBeTruthy();
+    expect(newerStamp).toBeTruthy();
+    expect(Date.parse(newerStamp!)).toBeGreaterThan(Date.parse(olderStamp!));
+
+    // Drain the enqueue-triggered offline flush before changing connectivity.
+    await box.flush();
+    online = true;
+    await box.flush();
+    await box.flush();
+    expect(attempts).toEqual([
+      { id: session.id, stamp: olderStamp },
+      { id: session.id, stamp: olderStamp },
+      { id: session.id, stamp: newerStamp },
+    ]);
+  });
+
+  it("passes the original created_at for a legacy note with no stamp", async () => {
+    online = false;
+    const createdAt = "2026-09-01T12:34:56.000Z";
+    let received: { updated_at?: string; createdAt?: string } = {};
+    const transport: OutboxTransport = {
+      async insert(_table, payload, context) {
+        received = {
+          updated_at: (payload as { updated_at?: string }).updated_at,
+          createdAt: context?.createdAt,
+        };
+        return null;
+      },
+      async update() { return null; },
+    };
+    const box = createOutbox({ getDb, transport, isOnline: () => online });
+    const db = await getDb();
+    await db.add("outbox", {
+      op: { kind: "insert", table: "set_notes", payload: { set_id: setA.id, note: "legacy" } },
+      created_at: createdAt,
+      retries: 0,
+      last_error: null,
+      status: "pending",
+    });
+    online = true;
+    await box.flush();
+    expect(received).toEqual({ createdAt });
+  });
+
+  it("keeps the enqueue-time note timestamp unchanged across retries", async () => {
+    online = false;
+    const { calls, transport } = makeTransport([netErr("first attempt"), null]);
+    const box = build(transport);
+    await box.enqueue({ kind: "insert", table: "set_notes", payload: { set_id: setA.id, note: "same note" } });
+    await box.flush();
+    online = true;
+    await box.flush();
+    const queued = await (await getDb()).getAll("outbox");
+    const queuedOp = queued[0].op as Extract<OutboxOp, { kind: "insert"; table: "set_notes" }>;
+    const originalStamp = queuedOp.payload.updated_at;
+    await box.flush();
+    expect(calls).toHaveLength(2);
+    expect((calls[0].payload as { updated_at?: string }).updated_at).toBe(originalStamp);
+    expect((calls[1].payload as { updated_at?: string }).updated_at).toBe(originalStamp);
   });
 
   it("network-failed items keep retry count and last error, never dropped", async () => {
@@ -1404,6 +1834,19 @@ describe("outbox", () => {
     expect(await outbox.pendingVoidIds()).toEqual(new Set([setA.id]));
   });
 
+  it("pendingVoidIds is scoped to the initiating account and recovers for its owner", async () => {
+    const alice = "aaaaaaaa-1111-4111-8111-111111111111";
+    const bob = "bbbbbbbb-2222-4222-8222-222222222222";
+    let who: string | null = alice;
+    const { transport } = makeTransport();
+    const outbox = createOutbox({ getDb, transport, currentUserId: () => who });
+    await outbox.enqueue({ kind: "insert", table: "set_voids", payload: { set_id: setA.id } });
+    who = bob;
+    expect(await outbox.pendingVoidIds()).toEqual(new Set());
+    who = alice;
+    expect(await outbox.pendingVoidIds()).toEqual(new Set([setA.id]));
+  });
+
   it("pendingVoidIds is empty when nothing is queued", async () => {
     const { transport } = makeTransport();
     const outbox = build(transport);
@@ -1564,6 +2007,41 @@ describe("outbox identity", () => {
     expect(entry).toMatchObject({ state: "held", user_id: null });
   });
 
+  it("holds an unstamped legacy dead row for both accounts and unknown identity", async () => {
+    let who: string | null = ALICE;
+    const { calls, transport } = makeTransport();
+    const db = await getDb();
+    const legacy = {
+      op: { kind: "insert" as const, table: "sets" as const, payload: setA },
+      created_at: "2026-08-01T10:00:00.000Z",
+      retries: 4,
+      last_error: "permission denied for table sets",
+      last_code: "42501",
+      last_status: 403,
+      status: "dead" as const,
+    };
+    const key = await db.add("outbox", legacy);
+    const box = createOutbox({
+      getDb,
+      transport,
+      isOnline: () => true,
+      currentUserId: () => who,
+    });
+
+    for (const owner of [ALICE, BOB, null] as const) {
+      who = owner;
+      const [entry] = await box.inspect();
+      expect(entry).toMatchObject({ state: "held", op: null, user_id: null, last_error: null });
+      expect(await box.pendingSets(setA.session_id)).toEqual([]);
+      expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
+      await box.flush();
+      expect(calls).toEqual([]);
+    }
+
+    expect(await db.get("outbox", key)).toEqual(legacy);
+    expect((await db.get("outbox", key))?.user_id).toBeUndefined();
+  });
+
   it("stamps the device's persisted owner when live identity is not known yet (A-90)", async () => {
     let who: string | null = null;
     const { calls, transport } = makeTransport();
@@ -1589,7 +2067,7 @@ describe("outbox identity", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("still replays a legacy item that predates owner stamping", async () => {
+  it("keeps legacy queue replay only for an explicitly single-user outbox", async () => {
     const { calls, transport } = makeTransport();
     const db = await getDb();
     await db.add("outbox", {
@@ -1607,7 +2085,6 @@ describe("outbox identity", () => {
       getDb,
       transport,
       isOnline: () => true,
-      currentUserId: () => ALICE,
     });
     await box.flush();
     expect(calls).toHaveLength(1);
@@ -1722,9 +2199,9 @@ describe("outbox identity", () => {
     expect((await db.getAll("outbox"))[0].user_id).toBe(ALICE);
   });
 
-  it("treats an item queued before multi-user as the current user's", async () => {
+  it("holds an item queued before multi-user when identity is available", async () => {
     // Items already in the outbox on the day this shipped carry no owner.
-    // Refusing to flush them would strand real sets forever.
+    // With multiple identities available, no account can claim the row safely.
     const { calls, transport } = makeTransport();
     const db = await getDb();
     await db.add("outbox", {
@@ -1745,7 +2222,9 @@ describe("outbox identity", () => {
       currentUserId: () => BOB,
     });
     await box.flush();
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(0);
+    expect(await box.inspect()).toMatchObject([{ state: "held", op: null }]);
+    expect((await db.getAll("outbox")).length).toBe(1);
   });
 });
 
@@ -2123,7 +2602,7 @@ describe("outbox visibility", () => {
     expect(await box.repairDeadLoadSet(rows[0].key, setA)).toBe(false);
     expect(await box.repairDeadLoadSet(rows[1].key, authored)).toBe(false);
     expect(calls).toHaveLength(2);
-    expect((await box.inspect()).map((r) => r.state)).toEqual(["dead", "dead"]);
+    expect((await box.inspect()).map((r) => r.state)).toEqual(["dead", "held"]);
   });
 
   it("repairs a failed set before retrying its refused void and note in queue order", async () => {
@@ -2205,11 +2684,11 @@ describe("outbox visibility", () => {
       "set_notes",
     ]);
     who = BOB;
-    expect(await box.retryDead()).toEqual({ requeued: 2, stuck: 0 });
+    expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
     expect(box.getStatus()).toMatchObject({ pending: 2, held: 2, dead: 0 });
-    expect(calls).toHaveLength(4); // neither child was sent as Bob
+    expect(calls).toHaveLength(4); // the parent set landed, children stay dead
     who = ALICE;
-    await box.flush();
+    expect(await box.retryDead()).toEqual({ requeued: 2, stuck: 0 });
 
     expect(calls.map((c) => c.table)).toEqual([
       "sets",
@@ -2226,7 +2705,8 @@ describe("outbox visibility", () => {
       entered_unit: null,
     });
     expect(calls[4].payload).toEqual(voidRow);
-    expect(calls[5].payload).toEqual(noteRow);
+    expect(calls[5].payload).toMatchObject(noteRow);
+    expect((calls[5].payload as { updated_at?: string }).updated_at).toBeTruthy();
     expect(await box.inspect()).toEqual([]);
     expect(await box.pendingVoidIds()).toEqual(new Set());
   });
@@ -2297,13 +2777,49 @@ describe("outbox visibility", () => {
     expect(entries[1]).toMatchObject({
       cause: null,
       retryable: false,
-      user_id: BOB,
+      user_id: null,
+      op: null,
     });
     expect(entries[2]).toMatchObject({ cause: null, user_id: ALICE });
     // Replay order is the queue order, and the view shows it that way.
     expect(entries.map((e) => e.key)).toEqual(
       [...entries.map((e) => e.key)].sort((a, b) => a - b),
     );
+  });
+
+  it("projects dead counts through ownership before exposing status", async () => {
+    let who: string | null = ALICE;
+    const db = await getDb();
+    const aliceDead = {
+      op: { kind: "insert" as const, table: "sets" as const, payload: setA },
+      created_at: new Date().toISOString(), retries: 1, last_error: "permission denied",
+      last_code: "42501", last_status: 403, status: "dead" as const, user_id: ALICE,
+    };
+    const alicePending = {
+      ...aliceDead,
+      op: { kind: "insert" as const, table: "sets" as const, payload: setB },
+      status: "pending" as const,
+      user_id: ALICE,
+    };
+    await db.add("outbox", aliceDead);
+    await db.add("outbox", alicePending);
+    const { transport } = makeTransport();
+    const box = createOutbox({ getDb, transport, currentUserId: () => who, isOnline: () => false });
+    who = BOB;
+    await box.enqueue({ kind: "insert", table: "sets", payload: { ...setB, id: "44444444-4444-4444-8444-444444444444" } });
+    await box.flush();
+
+    expect(box.getStatus()).toMatchObject({ pending: 3, dead: 0, held: 2 });
+    expect((await db.getAll("outbox")).map((row) => row.status)).toEqual(["dead", "pending", "pending"]);
+
+    who = null;
+    await box.flush();
+    expect(box.getStatus()).toMatchObject({ pending: 3, dead: 0, held: 3 });
+
+    who = ALICE;
+    await box.flush();
+    expect(box.getStatus()).toMatchObject({ pending: 2, dead: 1, held: 1 });
+    expect((await db.getAll("outbox")).map((row) => row.status)).toEqual(["dead", "pending", "pending"]);
   });
 
   it("retryDead re-queues only the failures whose answer can change", async () => {
@@ -2363,6 +2879,113 @@ describe("outbox visibility", () => {
     expect(rows[0].user_id).toBe(BOB);
     expect(rows[0].status).toBe("pending");
     expect(box.getStatus()).toMatchObject({ pending: 1, held: 1, dead: 0 });
+  });
+
+  it("keeps a foreign dead row private and recovers it only for its owner", async () => {
+    let who: string | null = ALICE;
+    let online = false;
+    const { calls, transport } = makeTransport([rlsErr]);
+    const box = createOutbox({
+      getDb,
+      transport,
+      isOnline: () => online,
+      currentUserId: () => who,
+      stampUserId: () => who,
+    });
+
+    await box.enqueue({ kind: "insert", table: "sets", payload: setA });
+    online = true;
+    await box.flush();
+    expect(box.getStatus().dead).toBe(1);
+
+    who = BOB;
+    online = false;
+    const bobSet = { ...setB, session_id: session.id };
+    await box.enqueue({ kind: "insert", table: "sets", payload: bobSet });
+
+    const entries = await box.inspect();
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ state: "held", op: null, last_error: null, user_id: null, retryable: false });
+    expect(entries[1]).toMatchObject({ state: "waiting", op: { payload: bobSet } });
+    expect(await box.pendingSets(session.id)).toEqual([bobSet]);
+    expect(await box.pendingVoidIds()).toEqual(new Set());
+    expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
+    expect(calls).toHaveLength(1);
+
+    who = null;
+    expect(await box.inspect()).toMatchObject([
+      { state: "held", op: null, user_id: null },
+      { state: "held", op: null, user_id: null },
+    ]);
+    expect(await box.pendingSets(session.id)).toEqual([]);
+    expect(await box.retryDead()).toEqual({ requeued: 0, stuck: 0 });
+
+    who = ALICE;
+    online = true;
+    const aliceEntries = await box.inspect();
+    expect(aliceEntries[0]).toMatchObject({ state: "dead", op: { payload: setA }, user_id: ALICE });
+    expect(await box.retryDead()).toEqual({ requeued: 1, stuck: 0 });
+    expect(await (await getDb()).getAll("outbox")).toHaveLength(1);
+    who = BOB;
+    await box.flush();
+    expect(await (await getDb()).getAll("outbox")).toHaveLength(0);
+    expect(calls.map((call) => (call.payload as SetInsert).id)).toEqual([setA.id, setA.id, setB.id]);
+  });
+
+  it("drops an owner-bound inspection if identity changes during the read", async () => {
+    let who: string | null = ALICE;
+    let resolveDb!: (db: Database) => void;
+    const pendingDb = new Promise<Database>((resolve) => { resolveDb = resolve; });
+    const db = await getDb();
+    await db.add("outbox", {
+      op: { kind: "insert", table: "sets", payload: setA },
+      created_at: new Date().toISOString(),
+      retries: 0,
+      status: "dead",
+      user_id: ALICE,
+      last_error: "private failure",
+      last_code: "42501",
+      last_status: 403,
+    } satisfies OutboxItem);
+    const { transport } = makeTransport();
+    const box = createOutbox({
+      getDb: () => pendingDb,
+      transport,
+      currentUserId: () => who,
+    });
+
+    const inspection = box.inspect();
+    who = BOB;
+    resolveDb(db);
+    expect(await inspection).toEqual([]);
+  });
+
+  it("does not retry an owner's dead row after identity changes during the read", async () => {
+    const bob = "bbbbbbbb-2222-4222-8222-222222222222";
+    const alice = "aaaaaaaa-1111-4111-8111-111111111111";
+    let who: string | null = bob;
+    let resolveDb!: (db: Database) => void;
+    const pendingDb = new Promise<Database>((resolve) => { resolveDb = resolve; });
+    const db = await getDb();
+    const key = await db.add("outbox", {
+      op: { kind: "insert", table: "sets", payload: setB },
+      created_at: new Date().toISOString(),
+      retries: 0,
+      status: "dead",
+      user_id: bob,
+      last_error: "permission denied",
+      last_code: "42501",
+      last_status: 403,
+    } satisfies OutboxItem);
+    const { calls, transport } = makeTransport();
+    const box = createOutbox({ getDb: () => pendingDb, transport, currentUserId: () => who });
+
+    const retry = box.retryDead();
+    who = alice;
+    resolveDb(db);
+    expect(await retry).toEqual({ requeued: 0, stuck: 0 });
+    expect((await db.get("outbox", key))?.status).toBe("dead");
+    expect(calls).toEqual([]);
   });
 
   it("a dead item with no recorded cause is still offered a retry", async () => {
@@ -2523,7 +3146,7 @@ describe("successful operation subscribers", () => {
     unsubscribe();
 
     expect(events).toEqual([{ op, ownerId: ALICE }]);
-    expect(legacyCallback).toHaveBeenCalledWith(op);
+    expect(legacyCallback).toHaveBeenCalledWith(op, ALICE);
     expect(calls).toHaveLength(1);
   });
 
@@ -2609,7 +3232,7 @@ describe("successful operation subscribers", () => {
 
     expect(calls).toHaveLength(1);
     expect(await box.inspect()).toMatchObject([
-      { user_id: ALICE, state: "held" },
+      { user_id: null, op: null, state: "held" },
     ]);
   });
 

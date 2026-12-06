@@ -16,6 +16,23 @@ export interface SkipRecord {
   reason: string | null;
 }
 
+/** Whether this entry was skipped entirely. A warmups-only choice leaves its
+ *  working sets and exercise progress available. */
+export function isExerciseSkipped(
+  skips: Record<string, SkipRecord>,
+  entryKey: string,
+): boolean {
+  return skips[entryKey]?.scope === "exercise";
+}
+
+/** Whether the lifter chose to bypass the prescribed warmups for this entry. */
+export function areWarmupsSkipped(
+  skips: Record<string, SkipRecord>,
+  entryKey: string,
+): boolean {
+  return skips[entryKey]?.scope === "warmups";
+}
+
 /**
  * `cacheKeys.sessionSkips` predates this: a session still open across the
  * deploy that shipped it has a plain array of skipped entry KEYS cached, with

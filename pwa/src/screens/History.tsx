@@ -46,7 +46,7 @@ import {
   setGoal,
   getObservations,
   getRecentSets,
-  getServerSessionSets,
+  readServerSessionSets,
   getSessionMeta,
   getSetNotesForExercise,
   getWeeklyVolume,
@@ -78,9 +78,11 @@ import {
   formatSessionDate,
 } from "../lib/format";
 import { cacheGet, cacheKeys } from "../lib/db";
-import { getCurrentUserId } from "../lib/currentUser";
+import { getCurrentUserId, onUserChange } from "../lib/currentUser";
 import { outbox } from "../lib/sync";
 import type { OutboxEntry } from "../lib/outbox";
+import { mergeSetNotes, pendingSetNotes } from "../lib/setNotes";
+import { onCoachDataChanged } from "../lib/coachChanges";
 import { useUnit } from "../hooks/useUnit";
 import { type Unit } from "../lib/units";
 import { convertedLoadValue, formatLoad } from "../lib/displayLoad";
@@ -172,7 +174,7 @@ function useOnline(): boolean {
 function unsentSetsOf(entries: OutboxEntry[]): (PendingSetRef & SetInsert)[] {
   const out: (PendingSetRef & SetInsert)[] = [];
   for (const e of entries) {
-    if (e.state === "held") continue;
+    if (e.state === "held" || e.op === null) continue;
     if (e.op.kind === "insert" && e.op.table === "sets") {
       out.push(e.op.payload as PendingSetRef & SetInsert);
     }
@@ -222,6 +224,11 @@ export function History({ userId }: { userId: string }) {
   /** session_id -> what each prescription in it asked for */
   const [planned, setPlanned] = useState<Map<string, RxOutcome[]>>(new Map());
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [pendingNoteIds, setPendingNoteIds] = useState<Set<string>>(new Set());
+  const [notesStale, setNotesStale] = useState(false);
+  const [notesUnknown, setNotesUnknown] = useState(false);
+  const [notesOwner, setNotesOwner] = useState<string | null>(getCurrentUserId());
+  const historyOwnerEpoch = useRef(0);
   const [stale, setStale] = useState<StaleReason | null>(null);
   const [discardArm, setDiscardArm] = useArmed();
   const [voidArm, setVoidArm] = useArmed();
@@ -252,6 +259,9 @@ export function History({ userId }: { userId: string }) {
   const [openFailed, setOpenFailed] = useState(false);
   /** the session log could not be read and nothing is drawn */
   const [logFailed, setLogFailed] = useState(false);
+  const [logComplete, setLogComplete] = useState(true);
+  const [logStale, setLogStale] = useState<StaleReason | null>(null);
+  const [openStale, setOpenStale] = useState(false);
   /** the selected lift's detail reads failed: its empty charts mean
    *  "unavailable", not "never trained" (UI-15) */
   const [detailFailed, setDetailFailed] = useState(false);
@@ -343,13 +353,20 @@ export function History({ userId }: { userId: string }) {
     let cancelled = false;
     setLogLoading(true);
     setWeekLoading(true);
+    setLogStale(null);
+    setLogComplete(true);
     void (async () => {
       try {
         const discarded = await outbox.pendingDiscardIds();
         const log = await getSessionLog(discarded);
         if (cancelled) return;
         setSessions(log.data);
-        setLogFailed(false);
+        // An empty offline legacy array is not proof that the account has no
+        // finished sessions. Preserve the unavailable state instead of
+        // presenting the empty-history copy.
+        setLogFailed(!log.complete && log.data.length === 0);
+        setLogComplete(log.complete);
+        setLogStale(log.stale);
       } catch (e) {
         // leave whatever is on screen: a refetch that cannot reach the server
         // must not blank the log it already drew
@@ -398,23 +415,23 @@ export function History({ userId }: { userId: string }) {
   }, []);
 
   // The open session's sets. Loaded on demand rather than with the list: a
-  // day is only ever opened one at a time, and twenty days of sets is a read
-  // nobody asked for. `getServerSessionSets` is the existing helper and
-  // already caches per session and falls back to that cache offline.
+  // day is only ever opened one at a time. The detailed reader keeps stale
+  // cache rows distinct from a server-confirmed complete history.
   useEffect(() => {
     if (openId === null) return;
     let cancelled = false;
     setOpenSets(undefined);
     setOpenFailed(false);
+    setOpenStale(false);
     void (async () => {
       try {
         // orNull: a failed read with no cache is NOT an empty session
-        const [rows, voided] = await Promise.all([
-          getServerSessionSets(openId, { orNull: true }),
+        const [read, voided] = await Promise.all([
+          readServerSessionSets(openId),
           outbox.pendingVoidIds(),
         ]);
         if (cancelled) return;
-        if (rows === null) {
+        if (!read.complete && !read.fromCache) {
           setOpenFailed(true);
           reportError(
             new Error("session sets unavailable"),
@@ -424,7 +441,8 @@ export function History({ userId }: { userId: string }) {
         }
         // v_live_sets has already dropped voids that LANDED; this subtracts
         // the ones still in the outbox, exactly as the per-exercise list does
-        setOpenSets(liveSets(rows, voided));
+        setOpenSets(liveSets(read.data, voided));
+        setOpenStale(read.stale !== null || !read.complete);
       } catch (e) {
         if (cancelled) return;
         setOpenFailed(true);
@@ -441,6 +459,37 @@ export function History({ userId }: { userId: string }) {
 
   useEffect(() => {
     if (!selected) return;
+    const refresh = () => {
+      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      setReloadTick((tick) => tick + 1);
+    };
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [selected]);
+
+  useEffect(() => onUserChange((ownerId) => {
+    historyOwnerEpoch.current += 1;
+    setMeta({});
+    setNotes({});
+    setPendingNoteIds(new Set());
+    setNotesOwner(ownerId);
+    setNotesStale(false);
+    setNotesUnknown(true);
+    setReloadTick((tick) => tick + 1);
+  }), []);
+
+  useEffect(() => onCoachDataChanged((domains) => {
+    if (!domains.includes("goals")) return;
+    goalsGen.current += 1;
+    setReloadTick((tick) => tick + 1);
+  }), []);
+
+  useEffect(() => {
+    if (!selected) return;
     let cancelled = false;
     // switching exercise: drop the previous lift's data rather than leaving
     // it on screen under the new lift's name. A reloadTick refetch keeps it,
@@ -451,9 +500,25 @@ export function History({ userId }: { userId: string }) {
       setRecent([]);
       setMeta({});
       setNotes({});
+      setPendingNoteIds(new Set());
+      setNotesStale(false);
+      setNotesUnknown(false);
       setPlanned(new Map());
     }
     shownFor.current = selected;
+    const ownerAtRead = getCurrentUserId();
+    const ownerEpochAtRead = historyOwnerEpoch.current;
+    const isCurrentOwnerRead = () =>
+      !cancelled &&
+      historyOwnerEpoch.current === ownerEpochAtRead &&
+      getCurrentUserId() === ownerAtRead;
+    if (notesOwner !== ownerAtRead) {
+      setMeta({});
+      setNotes({});
+      setPendingNoteIds(new Set());
+      setNotesOwner(ownerAtRead);
+      setNotesUnknown(true);
+    }
     setDetailLoading(true);
     setDetailFailed(false);
     void (async () => {
@@ -502,13 +567,13 @@ export function History({ userId }: { userId: string }) {
         // post-workout notes + sRPE for the visible sessions; cached so
         // notes read back offline too
         const ids = [...new Set(live.map((s) => s.session_id))];
-        getSessionMeta(selected, ids)
+        (ownerAtRead ? getSessionMeta(selected, ids) : Promise.reject(new Error("history owner is unknown")))
           .then((m) => {
-            if (!cancelled) setMeta(m.data);
+            if (isCurrentOwnerRead()) setMeta(m.data);
           })
           .catch((e: unknown) => {
             // a swallowed failure here silently loses the post-workout note
-            if (!cancelled) reportError(e, "load session notes");
+            if (isCurrentOwnerRead()) reportError(e, "load session notes");
           });
         // prescribed-vs-achieved for the sessions on screen; best effort,
         // because an unreachable v_adherence must not blank the set list
@@ -519,16 +584,33 @@ export function History({ userId }: { userId: string }) {
           .catch((e: unknown) => {
             if (!cancelled) reportError(e, "load adherence");
           });
-        getSetNotesForExercise(
-          selected,
-          live.map((s) => s.id),
-        )
-          .then((n) => {
-            if (!cancelled) setNotes(n.data);
-          })
-          .catch((e: unknown) => {
-            if (!cancelled) reportError(e, "load set notes");
-          });
+        try {
+          const noteIds = live.map((s) => s.id);
+          if (!ownerAtRead) {
+            setNotesUnknown(true);
+            return;
+          }
+          const n = await getSetNotesForExercise(selected, noteIds);
+          const queue = await outbox.inspect();
+          if (!isCurrentOwnerRead()) return;
+          const queuedNotes = ownerAtRead
+            ? pendingSetNotes(queue, ownerAtRead)
+            : null;
+          if (queuedNotes === null) {
+            setNotesUnknown(true);
+            return;
+          }
+          setNotes(mergeSetNotes(n.data, queuedNotes, {}));
+          setNotesOwner(ownerAtRead);
+          setPendingNoteIds(new Set(Object.keys(queuedNotes)));
+          setNotesStale(n.fromCache || n.stale !== null);
+          setNotesUnknown(false);
+        } catch (e) {
+          if (isCurrentOwnerRead()) {
+            setNotesUnknown(true);
+            reportError(e, "load set notes or pending queue");
+          }
+        }
       } catch (e) {
         // state is left untouched on failure, so a refetch that cannot reach
         // the server keeps showing what was already on screen
@@ -543,12 +625,14 @@ export function History({ userId }: { userId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [selected, reloadTick]);
+  }, [selected, reloadTick, notesOwner]);
 
   const selectedName = useMemo(
     () => nameOf(exercises, selected ?? ""),
     [exercises, selected],
   );
+  const historyDataBelongsToCurrentOwner =
+    notesOwner !== null && notesOwner === getCurrentUserId();
 
   const goal = useMemo(
     () => goals.find((g) => g.exercise_id === selected) ?? null,
@@ -766,7 +850,9 @@ export function History({ userId }: { userId: string }) {
       // same race as voidPastSet: the queued patch has to reach the server
       // before the refetch asks it what is still live
       await outbox.flush();
-      const outcome = discardOutcome(await outbox.inspect(), sessionId);
+      const outcome = discardOutcome((await outbox.inspect()).filter(
+        (entry): entry is OutboxEntry & { op: NonNullable<OutboxEntry["op"]> } => entry.op !== null,
+      ), sessionId);
       // the discard touches EVERY exercise trained that day, not just the one
       // on screen — clear the whole per-exercise cache family so stale
       // offline reads can't resurrect it
@@ -1125,6 +1211,19 @@ export function History({ userId }: { userId: string }) {
             )}
           </section>
           {armedNote(selected)}
+          {notesUnknown && (
+            <div className="microcopy" role="status">
+              <span>Set notes or their pending status could not be checked. Shown notes may be out of date.</span>{" "}
+              <button type="button" className="btn" onClick={() => setReloadTick((tick) => tick + 1)}>
+                Retry notes
+              </button>
+            </div>
+          )}
+          {notesStale && !notesUnknown && (
+            <p className="microcopy" role="status">
+              Showing saved set notes. Reconnect to check for newer notes.
+            </p>
+          )}
           {!goal &&
             detailE1 === null &&
             !detailLoading &&
@@ -1247,7 +1346,7 @@ export function History({ userId }: { userId: string }) {
                             .join(" · ")}
                         </div>
                       )}
-                      {meta[sessionId]?.notes && (
+                      {historyDataBelongsToCurrentOwner && meta[sessionId]?.notes && (
                         <div className="detail-note">
                           <span className="detail-note-label">NOTE</span>
                           {meta[sessionId].notes}
@@ -1285,9 +1384,10 @@ export function History({ userId }: { userId: string }) {
                               voidArmed={voidArm === s.id}
                               onArmVoid={() => setVoidArm(s.id)}
                             />
-                            {notes[s.id] && (
+                            {historyDataBelongsToCurrentOwner && notes[s.id] && (
                               <div className="set-note-preview">
                                 {notes[s.id]}
+                                {pendingNoteIds.has(s.id) && " · Pending on this phone"}
                               </div>
                             )}
                           </div>
@@ -1305,7 +1405,7 @@ export function History({ userId }: { userId: string }) {
           history — same component, same behaviour as the identical row
           on Today, rendered regardless of `bare` for the same reason
           Today doesn't gate it on having a program either. */}
-      {selected === null && <BodyweightRow />}
+      {selected === null && <BodyweightRow manage={selected === null} />}
 
       {selected === null && !bare && (
         <>
@@ -1373,6 +1473,21 @@ export function History({ userId }: { userId: string }) {
             <div className="section-head">
               <span className="field-label">SESSIONS</span>
             </div>
+            {!logComplete && sessions.length > 0 && (
+              <p className="cache-note" role="status">
+                Showing the recent sessions available. Older sessions may be missing.
+              </p>
+            )}
+            {logStale !== null && sessions.length > 0 && (
+              <p className={`cache-note${logStale === "error" ? " cache-note-error" : ""}`} role="status">
+                {logStale === "offline" ? "Offline. Showing saved sessions." : "Couldn’t refresh sessions. Showing saved data."}
+              </p>
+            )}
+            {openStale && (
+              <p className="cache-note" role="status">
+                Showing saved sets. Newer sets may be missing.
+              </p>
+            )}
             <SessionList
               sessions={sessions}
               loading={logLoading}

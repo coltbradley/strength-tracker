@@ -19,10 +19,12 @@ import {
   cacheGet,
   cacheKeys,
   cacheSet,
+  cacheSetSessionSets,
   getDb,
   resetDbForTests,
   type Database,
 } from "../lib/db";
+import * as dbModule from "../lib/db";
 import { createOutbox, type OutboxTransport } from "../lib/outbox";
 import { getUnit, resetAllSettings, setSetting } from "../lib/settings";
 import { onToast } from "../lib/errors";
@@ -52,11 +54,17 @@ import type {
 vi.mock("../lib/data", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/data")>("../lib/data");
+  const serverSets = vi.fn(async (_sessionId: string) => [] as SetInsert[] | null);
+  const readSetSnapshot = vi.fn(async (sessionId: string) => {
+    const data = await serverSets(sessionId) as SetInsert[] | null;
+    return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+  });
   return {
     ...actual,
     getExercises: vi.fn(async () => ({ data: [] })),
     getLastActuals: vi.fn(async () => ({ data: {} })),
-    getServerSessionSets: vi.fn(async () => []),
+    getServerSessionSets: serverSets,
+    readServerSessionSets: readSetSnapshot,
     getSetNotesByIds: vi.fn(async () => ({})),
     getExactSetReceiptIds: vi.fn(async () => ({ setIds: new Set<string>(), voidIds: new Set<string>() })),
   };
@@ -87,6 +95,7 @@ vi.mock("../lib/sessionPrefs", async () => {
 vi.mock("../lib/sync", () => ({
   outbox: {
     pendingSets: vi.fn(async () => []),
+    pendingVoidIds: vi.fn(async () => new Set<string>()),
     enqueue: vi.fn(async () => undefined),
     enqueueBatch: vi.fn(async () => undefined),
     enqueueCorrection: vi.fn(async () => undefined),
@@ -105,7 +114,7 @@ vi.mock("../lib/sync", () => ({
 import { Session } from "./Session";
 import * as sessionPrefs from "../lib/sessionPrefs";
 import { outbox } from "../lib/sync";
-import { getExercises, getExactSetReceiptIds, getLastActuals, getServerSessionSets, getSetNotesByIds } from "../lib/data";
+import { getExercises, getExactSetReceiptIds, getLastActuals, getServerSessionSets, getSetNotesByIds, readServerSessionSets } from "../lib/data";
 
 const active: ActiveSession = {
   id: "session-focus-1",
@@ -172,6 +181,11 @@ function dockValue(card: "reps" | "load" | "duration"): string {
 }
 
 const NOTE_PLACEHOLDER = "Anything worth remembering about this set…";
+function queuedSessionSetId(): string | undefined {
+  return vi.mocked(outbox.enqueue).mock.calls
+    .map(([op]) => op.kind === "insert" && op.table === "sets" ? op.payload.id : undefined)
+    .find((id): id is string => Boolean(id));
+}
 const TODAY = /^Today's workout,/;
 
 /** The ☰ count in the header opens Today's workout, where the unit lives. */
@@ -293,6 +307,10 @@ beforeEach(async () => {
   vi.mocked(getExercises).mockReset();
   vi.mocked(getLastActuals).mockReset();
   vi.mocked(getServerSessionSets).mockReset();
+  vi.mocked(readServerSessionSets).mockReset().mockImplementation(async (sessionId) => {
+    const data = await vi.mocked(getServerSessionSets)(sessionId, { orNull: true });
+    return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+  });
   vi.mocked(getExactSetReceiptIds).mockReset();
   vi.mocked(getExactSetReceiptIds).mockResolvedValue({ setIds: new Set(), voidIds: new Set() });
   receiptIdentity.userId = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -303,6 +321,9 @@ beforeEach(async () => {
   vi.mocked(outbox.inspect).mockResolvedValue([]);
   vi.mocked(outbox.correctionLinks).mockReset();
   vi.mocked(outbox.correctionLinks).mockResolvedValue({});
+  vi.mocked(outbox.pendingVoidIds).mockReset().mockResolvedValue(new Set());
+  // Each case owns its pending rows; restoreAllMocks does not reset vi.fn implementations.
+  vi.mocked(outbox.pendingSets).mockReset().mockResolvedValue([]);
   vi.mocked(outbox.subscribe).mockReset();
   vi.mocked(outbox.subscribe).mockReturnValue(() => undefined);
   vi.mocked(outbox.subscribeSynced).mockReset();
@@ -1095,13 +1116,198 @@ describe("Session focus presentation", () => {
     vi.mocked(getServerSessionSets).mockResolvedValue([old]);
     vi.mocked(getSetNotesByIds).mockResolvedValue({ [old.id]: "Server copy" });
     vi.mocked(outbox.inspect).mockResolvedValue([
-      { op: { kind: "insert", table: "set_notes", payload: { set_id: old.id, note: "Typed offline" } }, table: "set_notes", state: "waiting" },
+      { op: { kind: "insert", table: "set_notes", payload: { set_id: old.id, note: "Typed offline" } }, table: "set_notes", user_id: receiptIdentity.userId, state: "waiting" },
     ] as never);
     render(<MemoryRouter><Session /></MemoryRouter>);
 
     fireEvent.click(await screen.findByRole("button", { name: "Note" }));
     const note = (await screen.findByPlaceholderText(NOTE_PLACEHOLDER)) as HTMLTextAreaElement;
     expect(note.value).toBe("Typed offline");
+  });
+
+  it("SS-NOTES-MOUNT: a completed local edit no longer hides a later other-device note", async () => {
+    resetDbForTests();
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 1)]);
+    vi.mocked(getSetNotesByIds).mockResolvedValue({});
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Note" }));
+    const editor = await screen.findByPlaceholderText(NOTE_PLACEHOLDER);
+    fireEvent.change(editor, { target: { value: "My earlier note" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
+    const setId = queuedSessionSetId();
+    expect(setId).toBeTruthy();
+    vi.mocked(getSetNotesByIds).mockResolvedValue({ [setId!]: "New note from another phone" });
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(async () => expect(
+      (await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))?.[setId!],
+    ).toBe("New note from another phone"));
+  });
+
+  it("keeps a note edited while a cross-device refresh is in flight", async () => {
+    resetDbForTests();
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 1)]);
+    vi.mocked(getSetNotesByIds).mockResolvedValue({});
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", { name: "Note" });
+    let resolveFresh!: (notes: Record<string, string>) => void;
+    vi.mocked(getSetNotesByIds).mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve; }));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await vi.waitFor(() => expect(resolveFresh).toBeTypeOf("function"));
+    fireEvent.click(screen.getByRole("button", { name: "Note" }));
+    fireEvent.change(await screen.findByPlaceholderText(NOTE_PLACEHOLDER), { target: { value: "Edited during refresh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await vi.waitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
+    const setId = queuedSessionSetId();
+    await act(async () => { resolveFresh({ [setId!]: "Older server text" }); });
+    fireEvent.click(screen.getByRole("button", { name: "Note" }));
+    expect((await screen.findByPlaceholderText(NOTE_PLACEHOLDER) as HTMLTextAreaElement).value).toBe("Edited during refresh");
+  });
+
+  it("reports failed cross-device note refresh and leaves the saved text available for retry", async () => {
+    resetDbForTests();
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 1)]);
+    vi.mocked(getSetNotesByIds).mockResolvedValue({});
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Note" }));
+    fireEvent.change(await screen.findByPlaceholderText(NOTE_PLACEHOLDER), { target: { value: "Cached note" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
+    vi.mocked(getSetNotesByIds).mockRejectedValue(new Error("note query failed"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(await screen.findByText(/Set notes could not be refreshed/)).toBeTruthy();
+    expect(consoleError).toHaveBeenCalledWith("[refresh session set notes]", expect.any(Error));
+    const setId = queuedSessionSetId();
+    expect((await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))?.[setId!]).toBe("Cached note");
+    consoleError.mockRestore();
+    vi.mocked(getSetNotesByIds).mockResolvedValue({ [setId!]: "Recovered server note" });
+    fireEvent.click(screen.getByRole("button", { name: "Retry notes" }));
+    await waitFor(async () => expect(
+      (await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))?.[setId!],
+    ).toBe("Recovered server note"));
+    expect(screen.queryByText(/Set notes could not be refreshed/)).toBeNull();
+  });
+
+  it("does not publish a late note read after the owner changes A→B→A", async () => {
+    resetDbForTests();
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 1)]);
+    vi.mocked(getSetNotesByIds).mockResolvedValue({});
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    let resolveFresh!: (notes: Record<string, string>) => void;
+    vi.mocked(getSetNotesByIds).mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve; }));
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(resolveFresh).toBeTypeOf("function"));
+    const previousOwner = receiptIdentity.userId;
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    await act(async () => { for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId); });
+    receiptIdentity.userId = previousOwner;
+    await act(async () => { for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId); });
+    await act(async () => { resolveFresh({ "foreign-set": "late A note" }); });
+    expect(await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))
+      .not.toEqual({ "foreign-set": "late A note" });
+    receiptIdentity.userId = previousOwner;
+  });
+
+  it("keeps notes unknown when the pending-note queue read fails", async () => {
+    resetDbForTests();
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 1)]);
+    await cacheSet(cacheKeys.sessionSetNotes(active.id), { "cached-set": "Queued text" });
+    vi.mocked(getSetNotesByIds).mockResolvedValue({ "cached-set": "Server copy" });
+    vi.mocked(outbox.inspect).mockRejectedValue(new Error("queue unavailable"));
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByText(/Set notes could not be refreshed or their pending status checked/)).toBeTruthy();
+    expect(await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))
+      .toEqual({ "cached-set": "Queued text" });
+  });
+
+  it("does not cache a note write that finishes after the account changes", async () => {
+    resetDbForTests();
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 1)]);
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    let resolveNoteWrite!: () => void;
+    vi.mocked(outbox.enqueue).mockImplementationOnce(() => new Promise<void>((resolve) => { resolveNoteWrite = resolve; }));
+    fireEvent.click(await screen.findByRole("button", { name: "Note" }));
+    fireEvent.change(await screen.findByPlaceholderText(NOTE_PLACEHOLDER), { target: { value: "A private note" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(resolveNoteWrite).toBeTypeOf("function"));
+    const ownerA = receiptIdentity.userId;
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    await act(async () => { for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId); });
+    await act(async () => { resolveNoteWrite(); });
+    expect(await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))
+      .not.toMatchObject({ [queuedSessionSetId() ?? "missing"]: "A private note" });
+    receiptIdentity.userId = ownerA;
+  });
+
+  it("does not cache a note write that finishes after Session unmounts", async () => {
+    resetDbForTests();
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 2)]);
+    const view = render(<MemoryRouter><Session /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    let resolveNoteWrite!: () => void;
+    vi.mocked(outbox.enqueue).mockImplementationOnce(() => new Promise<void>((resolve) => { resolveNoteWrite = resolve; }));
+    fireEvent.click(await screen.findByRole("button", { name: "Note" }));
+    fireEvent.change(await screen.findByPlaceholderText(NOTE_PLACEHOLDER), { target: { value: "Late private note" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(resolveNoteWrite).toBeTypeOf("function"));
+    view.unmount();
+    await act(async () => { resolveNoteWrite(); });
+    expect(await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))
+      .not.toMatchObject({ [queuedSessionSetId() ?? "missing"]: "Late private note" });
+  });
+
+  it("does not cache a corrected note under a new account after admission", async () => {
+    resetDbForTests();
+    const old: SetInsert = {
+      id: "correction-owner-fence", session_id: active.id, exercise_id: "bench-press",
+      prescription_id: "bench", set_index: 0, set_type: "working", load_kg: 30,
+      reps: 8, performed_at: "2026-09-12T12:05:00.000Z", rest_seconds_actual: null,
+      load_entry: "total", rpe: null,
+    };
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 2)], [old]);
+    await cacheSet(cacheKeys.sessionSetNotes(active.id), { [old.id]: "Keep this cue" });
+    vi.mocked(getServerSessionSets).mockResolvedValue([old]);
+    vi.mocked(getSetNotesByIds).mockResolvedValue({ [old.id]: "Keep this cue" });
+    let resolveCorrection!: () => void;
+    vi.mocked(outbox.enqueueCorrection).mockImplementationOnce(() => new Promise<void>((resolve) => { resolveCorrection = resolve; }));
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Fix last" }));
+    fireEvent.click(fixSheet().getByRole("button", { name: "increase load by 2.5 kg" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    await waitFor(() => expect(resolveCorrection).toBeTypeOf("function"));
+    const replacementId = vi.mocked(outbox.enqueueCorrection).mock.calls[0]?.[1].id;
+    const ownerA = receiptIdentity.userId;
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    await act(async () => { for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId); });
+    await act(async () => { resolveCorrection(); });
+    const notes = await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id));
+    expect(notes?.[replacementId ?? "missing"]).toBeUndefined();
+    receiptIdentity.userId = ownerA;
+  });
+
+  it("invalidates a pending note refresh when the Session unmounts", async () => {
+    resetDbForTests();
+    await seed("reps", [prescription("bench", "bench-press", "Bench Press", "reps", null, 1)]);
+    vi.mocked(getSetNotesByIds).mockResolvedValue({});
+    const view = render(<MemoryRouter><Session /></MemoryRouter>);
+    let resolveFresh!: (notes: Record<string, string>) => void;
+    vi.mocked(getSetNotesByIds).mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve; }));
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(resolveFresh).toBeTypeOf("function"));
+    view.unmount();
+    await act(async () => { resolveFresh({ "late-set": "Late note" }); });
+    expect(await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))
+      .not.toEqual({ "late-set": "Late note" });
   });
 
   it("locks move arrows during a correction write and restores them when it settles", async () => {
@@ -1234,6 +1440,9 @@ describe("Session focus presentation", () => {
     };
     await seed("reps", [prescription()], [old]);
     await cacheSet(cacheKeys.sessionSetNotes(active.id), { [old.id]: "Grip felt uneven" });
+    vi.mocked(outbox.inspect).mockResolvedValue([
+      { op: { kind: "insert", table: "set_notes", payload: { set_id: old.id, note: "Grip felt uneven" } }, table: "set_notes", user_id: receiptIdentity.userId, state: "waiting" },
+    ] as never);
     vi.mocked(getServerSessionSets).mockResolvedValue([old]);
     vi.mocked(outbox.enqueueCorrection).mockRejectedValueOnce(new Error("disk full"));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -1320,6 +1529,47 @@ describe("Session focus presentation", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it("does not write an incomplete set-cache snapshot after the account changes while the write is queued", async () => {
+    const old: SetInsert = {
+      id: "bench-void-owner-switch", session_id: active.id, exercise_id: "bench-press",
+      prescription_id: "bench", set_index: 0, set_type: "working",
+      load_kg: 30, reps: 8, performed_at: "2026-09-12T12:05:00.000Z",
+      rest_seconds_actual: null, load_entry: "total", rpe: null,
+    };
+    await seed("reps", [prescription()], [old]);
+    vi.mocked(getServerSessionSets).mockResolvedValue([old]);
+    vi.mocked(readServerSessionSets).mockResolvedValue({
+      data: [old], complete: false, emptyConfirmed: false, fromCache: true, stale: "offline", cacheRevision: 0,
+    });
+    const actualCacheSet = dbModule.cacheSet;
+    const cacheWriteStarted = vi.fn();
+    let releaseCacheWrite!: () => void;
+    let firstSessionSetWrite = true;
+    vi.spyOn(dbModule, "cacheSet").mockImplementation(async (key, value, shouldWrite) => {
+      if (key === cacheKeys.sessionSets(active.id) && firstSessionSetWrite) {
+        firstSessionSetWrite = false;
+        cacheWriteStarted();
+        await new Promise<void>((resolve) => { releaseCacheWrite = resolve; });
+      }
+      return actualCacheSet(key, value, shouldWrite);
+    });
+
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "List" }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Void logged set 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm void logged set 1/ }));
+    await waitFor(() => expect(cacheWriteStarted).toHaveBeenCalled());
+
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    act(() => {
+      for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId);
+    });
+    await act(async () => { releaseCacheWrite(); });
+
+    expect(await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id))).toEqual([old]);
   });
 
   it("keeps a corrected stepper load consistent after changing to pounds", async () => {
@@ -1520,20 +1770,78 @@ describe("Session focus presentation", () => {
   it("SESS-4: a session-set read that failed with no cache leaves LOG disabled", async () => {
     resetDbForTests();
     // null is the orNull signal for "could not read"; [] would be "no sets".
-    vi.mocked(getServerSessionSets).mockResolvedValue(null as never);
+    vi.mocked(readServerSessionSets).mockResolvedValue({ data: [], complete: false, emptyConfirmed: false, fromCache: false, stale: "offline", cacheRevision: 0 });
     await seed();
     render(<MemoryRouter><Session /></MemoryRouter>);
 
     await screen.findByText(/could not be read from this device/i);
-    expect(vi.mocked(getServerSessionSets)).toHaveBeenCalledWith(
-      expect.any(String),
-      { orNull: true },
-    );
+    expect(vi.mocked(readServerSessionSets)).toHaveBeenCalledWith(expect.any(String), expect.any(Object));
     const held = screen.getByRole("button", { name: /log unavailable/i }) as HTMLButtonElement;
     expect(held.disabled).toBe(true);
     fireEvent.click(held);
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(vi.mocked(outbox.enqueue)).not.toHaveBeenCalled();
+  });
+
+  it("SS-SESSION-PAGINATION: a complete cached nonempty history stays usable with a stale notice", async () => {
+    const saved = receiptSet();
+    await seedReceiptSets(saved);
+    vi.mocked(readServerSessionSets).mockResolvedValue({
+      data: [saved], complete: true, emptyConfirmed: false,
+      fromCache: true, stale: "offline", cacheRevision: 2,
+    });
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByText(/Showing saved sets\. Newer sets from another device may be missing\./)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "LOG SET" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("SS-SESSION-PAGINATION: cached zero sets never confirm an empty history", async () => {
+    await seed();
+    vi.mocked(readServerSessionSets).mockResolvedValue({
+      data: [], complete: true, emptyConfirmed: false,
+      fromCache: true, stale: "offline", cacheRevision: 1,
+    });
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "LOG UNAVAILABLE" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "LOG UNAVAILABLE" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("SS-SESSION-PAGINATION: a fresh server snapshot does not resurrect a stale cached row", async () => {
+    const old = receiptSet();
+    await seedReceiptSets(old);
+    await dbModule.cacheDelete(cacheKeys.sessionSets(active.id));
+    await cacheSetSessionSets(active.id, [old], {
+      ownerId: receiptOwner, mode: "server", expectedRevision: 0,
+    });
+    vi.mocked(readServerSessionSets).mockResolvedValue({
+      data: [], complete: true, emptyConfirmed: true,
+      fromCache: false, stale: null, cacheRevision: 1,
+    });
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await screen.findByRole("button", { name: "LOG SET" });
+    await waitFor(async () => expect(await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id))).toEqual([]));
+    expect(screen.queryByRole("button", { name: /^Correct logged set 1/ })).toBeNull();
+  });
+
+  it("SS-SESSION-PAGINATION: preserves a local set admitted while a fresh read is pending", async () => {
+    const old = receiptSet();
+    await seedReceiptSets(old);
+    let release!: (value: Awaited<ReturnType<typeof readServerSessionSets>>) => void;
+    vi.mocked(readServerSessionSets)
+      .mockResolvedValueOnce({ data: [old], complete: true, emptyConfirmed: false, fromCache: false, stale: null, cacheRevision: 1 })
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await screen.findByRole("button", { name: "LOG SET" });
+    await inList();
+    await screen.findByRole("button", { name: /^Correct logged set 1/ });
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    receiptIdentity.userId = null;
+    act(() => { for (const listener of receiptIdentity.listeners) listener(null); });
+    await waitFor(() => expect(readServerSessionSets).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(outbox.enqueue).toHaveBeenCalledTimes(1));
+    release({ data: [], complete: true, emptyConfirmed: true, fromCache: false, stale: null, cacheRevision: 2 });
+    expect(await screen.findByRole("button", { name: /2 of 2 sets done/ })).toBeTruthy();
   });
 
   it("keeps tick-only focus navigation and logging on the same entry", async () => {
@@ -1792,6 +2100,83 @@ async function seedReceiptSets(...sets: SetInsert[]) {
 }
 
 describe("Session per-set receipts", () => {
+  it("keeps a queued correction void hidden after the cached void mirror is missing", async () => {
+    const original = receiptSet(receiptOriginalId);
+    const replacement = receiptSet("queued-correction-replacement-0001");
+    await seedReceiptSets(original);
+    vi.mocked(outbox.pendingSets).mockResolvedValue([replacement]);
+    vi.mocked(outbox.pendingVoidIds).mockResolvedValue(new Set([original.id]));
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await inList();
+    await waitFor(() => expect(outbox.pendingVoidIds).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: /^Correct logged set 1/ })).toBeTruthy();
+    await waitFor(() => expect(getExactSetReceiptIds).toHaveBeenCalledWith(
+      active.id, receiptOwner, expect.arrayContaining([replacement.id]),
+    ));
+    expect(vi.mocked(getExactSetReceiptIds).mock.calls.at(-1)?.[2]).not.toContain(original.id);
+  });
+
+  it("fails closed when durable pending void IDs cannot be read", async () => {
+    const original = receiptSet(receiptOriginalId);
+    await seedReceiptSets(original);
+    vi.mocked(outbox.pendingVoidIds).mockRejectedValue(new Error("queue read unavailable"));
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByText("LOG UNAVAILABLE")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Correct logged set 1/ })).toBeNull();
+  });
+
+  it("does not publish a pending void result after the account changes", async () => {
+    const original = receiptSet(receiptOriginalId);
+    await seedReceiptSets(original);
+    vi.mocked(getServerSessionSets)
+      .mockResolvedValueOnce([original] as any)
+      .mockResolvedValue([] as any);
+    let resolveVoids!: (ids: Set<string>) => void;
+    vi.mocked(outbox.pendingVoidIds).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveVoids = resolve; }),
+    );
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await waitFor(() => expect(resolveVoids).toBeTypeOf("function"));
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    await act(async () => {
+      for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId);
+      resolveVoids(new Set([original.id]));
+    });
+    await waitFor(() => expect(getServerSessionSets).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: /^Correct logged set 1/ })).toBeNull();
+  });
+
+  it("does not persist a bootstrap set snapshot whose cache write resumes after an account switch", async () => {
+    const original = receiptSet(receiptOriginalId);
+    await seedReceiptSets(original);
+    await dbModule.cacheDelete(cacheKeys.sessionSets(active.id));
+    vi.mocked(getServerSessionSets)
+      .mockResolvedValueOnce([original] as any)
+      .mockResolvedValue([] as any);
+    const writeReached = vi.fn();
+    let releaseWrite!: () => void;
+    let heldSessionSetsWrite = false;
+    const actualCacheSet = dbModule.cacheSetSessionSets;
+    vi.spyOn(dbModule, "cacheSetSessionSets").mockImplementation(async (sessionId, rows, options) => {
+      if (sessionId === active.id && !heldSessionSetsWrite) {
+        heldSessionSetsWrite = true;
+        writeReached();
+        await new Promise<void>((resolve) => { releaseWrite = resolve; });
+      }
+      return await actualCacheSet(sessionId, rows, options);
+    });
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await waitFor(() => expect(writeReached).toHaveBeenCalled());
+    receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
+    act(() => {
+      for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId);
+    });
+    await waitFor(() => expect(getServerSessionSets).toHaveBeenCalledTimes(2));
+    await act(async () => { releaseWrite(); });
+    const cached = await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id));
+    expect(cached?.some((set) => set.id === original.id)).toBeFalsy();
+  });
+
   it("shows On this phone for a committed queued set, then Review after reload when only cache remains", async () => {
     const set = receiptSet();
     await seedReceiptSets(set);
@@ -2056,6 +2441,143 @@ describe("Session per-set receipts", () => {
 });
 
 describe("Focus movement scene integration", () => {
+  it("keeps a later skip when Already warm cache persistence fails", async () => {
+    resetDbForTests();
+    const firstWarmup = {
+      ...prescription("squat-warmup", "back-squat", "Back Squat", "reps", null, 1),
+      position: 0,
+      set_type: "warmup" as const,
+      load_kg: 20,
+      resolved_load_kg: 20,
+    };
+    const working = {
+      ...prescription("squat-working", "back-squat", "Back Squat", "reps", null, 2),
+      position: 1,
+      set_type: "working" as const,
+      load_kg: 60,
+      resolved_load_kg: 60,
+    };
+    const partner = prescription("row", "back-row", "Back Row", "reps", null, 1);
+    await seed("reps", [firstWarmup, working, partner]);
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Back Squat" });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+
+    const actualCacheSet = dbModule.cacheSet;
+    let rejectFirstWrite!: (error: Error) => void;
+    let heldFirstSkipWrite = false;
+    const skipCacheKey = cacheKeys.sessionSkips(active.id);
+    vi.spyOn(dbModule, "cacheSet").mockImplementation((key, value) => {
+      if (key === skipCacheKey && !heldFirstSkipWrite) {
+        heldFirstSkipWrite = true;
+        return new Promise<void>((_resolve, reject) => { rejectFirstWrite = reject; });
+      }
+      return actualCacheSet(key, value);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Already warm" }));
+    await waitFor(() => expect(rejectFirstWrite).toBeTypeOf("function"));
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Back Row(, selected)? — / }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    fireEvent.click(screen.getByRole("button", { name: /more options for Back Row/i }));
+    fireEvent.click(screen.getByRole("button", { name: "SKIP" }));
+    expect(screen.getByRole("button", { name: "UNSKIP" })).toBeTruthy();
+
+    await act(async () => { rejectFirstWrite(new Error("disk full")); });
+    await waitFor(async () => {
+      expect(await cacheGet<Record<string, { scope: string }>>(skipCacheKey)).toEqual({
+        row: expect.objectContaining({ scope: "exercise" }),
+      });
+    });
+    expect(screen.getByRole("button", { name: "UNSKIP" })).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it("SS-WARMUP: Already warm stays selected through logs, navigation, and reload", async () => {
+    resetDbForTests();
+    setSetting("autoStartRest", false);
+    const firstWarmup = {
+      ...prescription("squat-warmup", "back-squat", "Back Squat", "reps", null, 1),
+      position: 0,
+      set_type: "warmup" as const,
+      load_kg: 20,
+      resolved_load_kg: 20,
+    };
+    const working = {
+      ...prescription("squat-working", "back-squat", "Back Squat", "reps", null, 3),
+      position: 1,
+      set_type: "working" as const,
+      load_kg: 60,
+      resolved_load_kg: 60,
+    };
+    const partner = prescription("row", "back-row", "Back Row", "reps", null, 1);
+    await seed("reps", [firstWarmup, working, partner]);
+    render(<MemoryRouter><Session /></MemoryRouter>);
+
+    await screen.findByRole("heading", { name: "Back Squat" });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    fireEvent.click(screen.getByRole("button", { name: "Already warm" }));
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(await cacheGet<Record<string, { scope: string }>>(cacheKeys.sessionSkips(active.id))).toMatchObject({
+      "squat-warmup": { scope: "warmups" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "warmup" }));
+    expect(screen.getByRole("button", { name: "LOG WARMUP" })).toBeTruthy();
+    expect(await cacheGet<Record<string, { scope: string }>>(cacheKeys.sessionSkips(active.id))).toMatchObject({
+      "squat-warmup": { scope: "warmups" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /more options for/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "UNDO WARMUP SKIP" }));
+    await waitFor(async () => expect(await cacheGet(cacheKeys.sessionSkips(active.id))).toEqual({}));
+    fireEvent.click(screen.getByRole("button", { name: "CLOSE" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "warmup" }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Already warm" }));
+    expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(outbox.enqueue).toHaveBeenCalledTimes(1));
+    expect(firstQueuedSet()).toMatchObject({ set_type: "working", exercise_id: "back-squat" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 450)); });
+    fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
+    await waitFor(() => expect(outbox.enqueue).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(outbox.enqueue).mock.calls).toHaveLength(2);
+    expect(vi.mocked(outbox.enqueue).mock.calls[0]?.[0]).toMatchObject({
+      kind: "insert", table: "sets",
+      payload: { set_type: "working", set_index: 0 },
+    });
+    expect(vi.mocked(outbox.enqueue).mock.calls[1]?.[0]).toMatchObject({
+      kind: "insert", table: "sets",
+      payload: { set_type: "working", set_index: 1 },
+    });
+    expect(await cacheGet<Record<string, { scope: string }>>(cacheKeys.sessionSkips(active.id))).toMatchObject({
+      "squat-warmup": { scope: "warmups" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Back Row(, selected)? — / }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    expect(await screen.findByRole("heading", { name: "Back Row" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Back Squat(, selected)? — / }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    expect(await screen.findByRole("heading", { name: "Back Squat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true");
+
+    cleanup();
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "Back Squat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "working" }).getAttribute("aria-pressed")).toBe("true");
+    expect(outbox.enqueue).toHaveBeenCalledTimes(2);
+  });
+
   it("updates with the controlled draft, survives List, and advances to the current bracket cue", async () => {
     const first = {
       ...prescription("squat-warmup-1", "squat", "Squat", "reps", null, 1),

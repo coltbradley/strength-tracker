@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { mergeSetNotes, pendingNoteSetIds } from "./setNotes";
+import { mergeSetNotes, pendingSetNotes } from "./setNotes";
 import type { OutboxEntry } from "./outbox";
 
-const entry = (table: string, set_id: string): OutboxEntry =>
+const entry = (table: string, set_id: string, note = "x", user_id = "owner-a"): OutboxEntry =>
   ({
-    op: { kind: "insert", table, payload: { set_id, note: "x" } },
+    op: { kind: "insert", table, payload: { set_id, note } },
     table,
+    user_id,
   }) as never;
 
 describe("mergeSetNotes", () => {
@@ -13,30 +14,37 @@ describe("mergeSetNotes", () => {
     expect(
       mergeSetNotes(
         { a: "Newer server note" },
-        { a: "Older cached note" },
-        new Set(),
+        {},
+        {},
       ),
     ).toEqual({ a: "Newer server note" });
   });
 
   it("UI-21: a note still owed to the server keeps its local text", () => {
     expect(
-      mergeSetNotes({ a: "server" }, { a: "typed offline" }, new Set(["a"])),
+      mergeSetNotes({ a: "server" }, { a: "typed offline" }, {}),
     ).toEqual({ a: "typed offline" });
   });
 
-  it("keeps a local note the server does not list, and adds new server notes", () => {
+  it("lets a later fresh server read remove an acknowledged note absent on the server", () => {
     expect(
-      mergeSetNotes({ b: "other device" }, { a: "in flight" }, new Set()),
-    ).toEqual({
-      a: "in flight",
-      b: "other device",
-    });
+      mergeSetNotes({ b: "other device" }, {}, {}),
+    ).toEqual({ b: "other device" });
   });
 
-  it("pendingNoteSetIds picks only set_notes inserts", () => {
+  it("keeps a local edit made after this fresh read started", () => {
     expect(
-      pendingNoteSetIds([entry("set_notes", "a"), entry("set_voids", "b")]),
-    ).toEqual(new Set(["a"]));
+      mergeSetNotes({ a: "other device" }, {}, { a: "edited during read" }),
+    ).toEqual({ a: "edited during read" });
+  });
+
+  it("pendingSetNotes picks only current-owner set_notes inserts", () => {
+    expect(
+      pendingSetNotes([
+        entry("set_notes", "a", "current owner"),
+        entry("set_notes", "b", "foreign owner", "owner-b"),
+        entry("set_voids", "c"),
+      ], "owner-a"),
+    ).toEqual({ a: "current owner" });
   });
 });

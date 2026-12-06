@@ -9,6 +9,9 @@ import {
   ToolError,
 } from "../lib/errors.ts";
 
+export const FEEDBACK_DETAIL_MAX_CHARS = 4_000;
+export const FEEDBACK_CONTEXT_MAX_CHARS = 16_000;
+
 /**
  * The assistant's way of saying "I could not do that".
  *
@@ -57,6 +60,7 @@ export function registerFeedback(
           ),
         title: z
           .string()
+          .trim()
           .min(1)
           .max(200)
           .describe(
@@ -65,10 +69,18 @@ export function registerFeedback(
           ),
         detail: z
           .string()
+          .max(
+            FEEDBACK_DETAIL_MAX_CHARS,
+            `Feedback detail must be ${FEEDBACK_DETAIL_MAX_CHARS} characters or fewer.`,
+          )
           .optional()
           .describe("What is needed, and why the current shape cannot do it."),
         context: z
           .string()
+          .max(
+            FEEDBACK_CONTEXT_MAX_CHARS,
+            `Feedback context must be ${FEEDBACK_CONTEXT_MAX_CHARS} characters or fewer.`,
+          )
           .optional()
           .describe(
             "What you were doing when you hit this — the coach's actual " +
@@ -88,7 +100,7 @@ export function registerFeedback(
               title: args.title.trim(),
               detail: args.detail ?? null,
               context: args.context ?? null,
-              source: "claude",
+              source: ctx.ephemeral === true ? "in_app_coach" : "mcp",
             })
             .select("id, created_at"),
           "feedback",

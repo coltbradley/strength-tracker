@@ -16,6 +16,7 @@ import { resolveBootSession } from "./persistedSession";
 
 let userId: string | null = null;
 const listeners = new Set<(id: string | null) => void>();
+let authEventGeneration = 0;
 
 function set(next: string | null): void {
   if (next === userId) return;
@@ -34,10 +35,13 @@ function set(next: string | null): void {
 // the stored identity is used after a short wait rather than after the ~25 s
 // a dead-network refresh takes, because a set logged in that window would be
 // stamped null and HELD (NEW-CORE-1). The real answer, when it arrives, wins.
+const bootGeneration = authEventGeneration;
 resolveBootSession(
   () => supabase.auth.getSession(),
   isAuthRetryableFetchError,
-  (session) => set(session?.user?.id ?? null),
+  (session) => {
+    if (bootGeneration === authEventGeneration) set(session?.user?.id ?? null);
+  },
   // errors.ts imports the outbox, which imports this module: load it lazily
   // so the cycle never exists at evaluation time.
   (e) =>
@@ -48,6 +52,7 @@ supabase.auth.onAuthStateChange((event, session) => {
   // the boot answer above handles knowing the difference (CORE-1). A real
   // sign-out arrives as SIGNED_OUT.
   if (event === "INITIAL_SESSION" && session === null) return;
+  authEventGeneration++;
   set(session?.user?.id ?? null);
 });
 

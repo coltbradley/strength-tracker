@@ -11,7 +11,7 @@
 // equipment drives the plate maths and the per-side default, muscles drive
 // grouping, mechanic and category are how it reads back. Everything else the
 // seed carries is decoration here and is left at a sane default.
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Sheet } from "./Sheet";
 import { addCustomExercise } from "../lib/data";
 import { rank } from "../lib/fuzzy";
@@ -70,7 +70,8 @@ export function NewExerciseSheet({
   onClose,
 }: NewExerciseSheetProps) {
   const [name, setName] = useState(initialName);
-  const [equipment, setEquipment] = useState<string>("dumbbell");
+  const [equipment, setEquipment] = useState<(typeof EQUIPMENT)[number] | null>(null);
+  const equipmentHintId = useId();
   const [muscle, setMuscle] = useState<string>("shoulders");
   const [compound, setCompound] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,7 +88,7 @@ export function NewExerciseSheet({
   );
 
   const save = () => {
-    if (busy) return;
+    if (busy || equipment === null || name.trim().length === 0) return;
     setBusy(true);
     addCustomExercise({
       name,
@@ -140,20 +141,22 @@ export function NewExerciseSheet({
       )}
 
       <div className="field-label">WHAT IT USES</div>
-      <div className="seg">
+      <div className="seg" role="group" aria-label="What it uses" aria-describedby={equipmentHintId}>
         {EQUIPMENT.map((eq) => (
           <button
             key={eq}
             type="button"
             className={`seg-btn ${equipment === eq ? "seg-on" : ""}`}
+            aria-pressed={equipment === eq}
             onClick={() => setEquipment(eq)}
           >
             {eq.toUpperCase()}
           </button>
         ))}
       </div>
-      <div className="microcopy">
-        Sets the plate maths and whether weights are typed per side.
+      <div className="microcopy" id={equipmentHintId}>
+        Choose equipment, or Other if you're unsure. This sets the plate maths
+        and whether weights are typed per side.
       </div>
 
       <div className="field-label">MAIN MUSCLE</div>
@@ -191,7 +194,7 @@ export function NewExerciseSheet({
       <button
         type="button"
         className="btn btn-primary btn-block"
-        disabled={busy || name.trim().length === 0}
+        disabled={busy || equipment === null || name.trim().length === 0}
         aria-busy={busy}
         onClick={save}
       >

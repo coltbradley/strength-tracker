@@ -119,6 +119,19 @@ export interface BugDiagnostic {
   value: string;
 }
 
+export const BUG_REPORT_DETAIL_MAX_CHARS = 4_000;
+export const BUG_REPORT_CONTEXT_MAX_CHARS = 16_000;
+export const BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS = 512;
+const DIAGNOSTIC_TRUNCATION_MARKER = "… [truncated]";
+
+function boundDiagnosticValue(value: string): string {
+  if (value.length <= BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS) return value;
+  return `${value.slice(
+    0,
+    BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS - DIAGNOSTIC_TRUNCATION_MARKER.length,
+  )}${DIAGNOSTIC_TRUNCATION_MARKER}`;
+}
+
 /**
  * What the app knows about itself at the moment someone hits report.
  *
@@ -128,6 +141,8 @@ export interface BugDiagnostic {
  */
 export interface BugFacts {
   build: string;
+  buildSha?: string | null;
+  buildTime?: string | null;
   route: string;
   userId: string | null;
   online: boolean;
@@ -183,6 +198,8 @@ function duration(ms: number): string {
 export function buildBugDiagnostics(f: BugFacts): BugDiagnostic[] {
   return [
     { label: "App version", value: f.build },
+    { label: "Source commit", value: f.buildSha ?? "unknown (local build)" },
+    { label: "Built at (UTC)", value: f.buildTime ?? "unknown (local build)" },
     { label: "Screen you were on", value: routeLabel(f.route) },
     {
       label: "Workout in progress",
@@ -231,7 +248,10 @@ export function buildBugDiagnostics(f: BugFacts): BugDiagnostic[] {
     { label: "Signed in as", value: f.userId ?? "signed out" },
     { label: "Recent errors", value: f.recentErrors },
     { label: "Browser", value: f.userAgent },
-  ];
+  ].map((diagnostic) => ({
+    ...diagnostic,
+    value: boundDiagnosticValue(diagnostic.value),
+  }));
 }
 
 export interface BugReport {
@@ -261,6 +281,12 @@ export async function sendBugReport(
   report: BugReport,
 ): Promise<BugReportResult> {
   const message = report.message.trim();
+  if (message.length > BUG_REPORT_DETAIL_MAX_CHARS) {
+    return {
+      ok: false,
+      message: `Keep the report to ${BUG_REPORT_DETAIL_MAX_CHARS} characters or fewer.`,
+    };
+  }
   const title = message.replace(/\s+/g, " ").slice(0, 200);
   if (!title) {
     return { ok: false, message: "Describe the problem before sending it." };
@@ -269,6 +295,12 @@ export async function sendBugReport(
   const context = report.diagnostics
     .map((diagnostic) => `${diagnostic.label}: ${diagnostic.value}`)
     .join("\n");
+  if (context.length > BUG_REPORT_CONTEXT_MAX_CHARS) {
+    return {
+      ok: false,
+      message: "The report diagnostics are too long to save. Review them and try again.",
+    };
+  }
 
   try {
     // Queued like a set, not inserted directly: sync noise reading as
@@ -328,6 +360,42 @@ export interface ReportErrorOptions {
   toast?: boolean;
 }
 
+// Remote tags accept only app-owned operation labels, never arbitrary context
+// text. Add new fixed labels here when adding a reportError caller. Unknown or
+// user-derived context stays available locally and is tagged "other" remotely.
+const SENTRY_OPERATIONS = new Set([
+  "add exercise", "cache active session for start", "cache rest clock", "cache session sets",
+  "cache session targets for start", "cache set notes", "cache skips", "cache substitutions",
+  "cache voids", "check active workout", "check discard status", "checkin memory extraction",
+  "clear cache for signed-in user", "clear rest clock", "close injury", "coach",
+  "coach context", "coach request", "coach stream", "confirm session is empty",
+  "correct set load", "delete coach observation", "delete template", "discard open session",
+  "discard session", "end session", "export", "export the write queue",
+  "finish session cleanup", "flush finished session", "getCoachAccess", "load adherence",
+  "load bodyweight", "load check-ins", "load coach observations", "load exercise demo",
+  "load exercises", "load goals", "load history", "load injuries",
+  "load plan", "load prescriptions", "load record index", "load reviewable sessions",
+  "load session", "load session log", "load session notes", "load session sets",
+  "load set notes", "load templates", "load training maxes", "load unrated session",
+  "load week state", "load weekly summary", "load workouts", "mirror bug report to Sentry",
+  "move workout to today", "oauth.approve", "oauth.deny", "oauth.getAuthorizationDetails",
+  "oauth.listGrants", "oauth.revokeGrant", "plan a day", "prefetch exercise list",
+  "prefetch last actuals", "queue bug report", "queue exercise setting", "queue set",
+  "rate session", "read active session", "read exact set receipt evidence", "read file",
+  "read finished session receipts", "read last bodyweight", "read open session for report", "read pending set notes",
+  "read session preferences", "read session summary", "read settings", "read the signed-in user",
+  "read the stored session", "read the write queue", "read unsent sets", "record bodyweight",
+  "recover coach answer", "recover open session", "refresh goals", "refresh set receipt queue snapshot",
+  "remove set", "remove training max", "repair failed set", "repair failed sets",
+  "rest alert cancel", "rest alert permission", "rest alert schedule", "rest alert state",
+  "rest alert subscribe", "rest alert test", "rest alert unsubscribe", "rest alerts",
+  "restore end-of-session draft", "retry active session cache", "retry failed writes", "save check-in",
+  "save end-of-session draft", "save session order", "save session unit", "save set note",
+  "save settings", "save training max", "share the write queue", "sign out",
+  "skip session rating", "start session", "uncaught", "unhandled rejection",
+  "use template", "verify code",
+]);
+
 export function reportError(
   err: unknown,
   context?: string,
@@ -336,7 +404,9 @@ export function reportError(
   const prefix = context ? `[${context}]` : "[error]";
   console.error(prefix, err);
   try {
-    sentry?.captureException(err);
+    sentry?.captureException(err, {
+      tags: { operation: context && SENTRY_OPERATIONS.has(context) ? context : "other" },
+    });
   } catch {
     // never let error reporting throw
   }

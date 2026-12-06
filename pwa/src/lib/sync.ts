@@ -12,6 +12,7 @@ import { dropRefusedExercisePref } from "./settings";
 import {
   createOutbox,
   type OutboxTransport,
+  type OutboxTransportContext,
   type TransportError,
 } from "./outbox";
 
@@ -27,8 +28,8 @@ function toTransportError(
   };
 }
 
-const transport: OutboxTransport = {
-  async insert(table, payload) {
+export const transport: OutboxTransport = {
+  async insert(table, payload, context) {
     const onConflict =
       table === "set_voids" || table === "set_notes"
         ? "set_id"
@@ -37,18 +38,47 @@ const transport: OutboxTransport = {
           : "id";
     // set_notes MERGES on replay rather than ignoring the duplicate: a set
     // note is a last-write-wins edit, not an append-only training record.
+    // The outbox lease serializes same-origin work while held. set_notes also
+    // carries an enqueue-time stamp, and its trigger rejects a late older
+    // request after a lease expires. exercise_prefs has its own equivalent
+    // server-side guard.
     // exercise_prefs merges for the same reason; the `exercise_prefs_lww`
     // trigger drops a replay older than what the server already holds.
     const merges = table === "set_notes" || table === "exercise_prefs";
+    const row = payload as Record<string, unknown>;
+    // New note stamps are persisted at enqueue and survive retries. Legacy
+    // rows have no payload stamp, so use their original queue creation time,
+    // never the time this replay happens to reach the server.
+    const stampedPayload = table === "set_notes"
+      ? { ...row, updated_at: row.updated_at ?? context?.createdAt }
+      : row;
     const { error, status } = await supabase
       .from(table)
-      .upsert(payload as Record<string, unknown>, {
+      .upsert(stampedPayload, {
         onConflict,
         ignoreDuplicates: !merges,
       });
     return toTransportError(error, status ?? null);
   },
-  async update(table, id, patch) {
+  async update(table, id, patch, context) {
+    if (table === "sessions") {
+      const patchFields = patch as Record<string, unknown>;
+      const fieldTimestamps = Object.fromEntries(Object.keys(patchFields).map((field) => [
+        field,
+        context?.sessionPatchTimestamps?.[field as keyof NonNullable<OutboxTransportContext["sessionPatchTimestamps"]>] ??
+          context?.createdAt,
+      ]));
+      const { data, error } = await supabase.rpc("apply_session_patch", {
+        p_session_id: id,
+        p_patch: patchFields,
+        p_field_timestamps: fieldTimestamps,
+        p_precondition: "none",
+      });
+      if (error) return toTransportError(error, null);
+      return data === true
+        ? null
+        : { message: "Session patch matched no owned row or precondition", code: "PGRST116", status: 406 };
+    }
     const { error, status } = await supabase
       .from(table)
       .update(patch as Record<string, unknown>)
@@ -95,9 +125,9 @@ export const outbox = createOutbox({
   // A checkins row with a note, once the SERVER has it, is worth reading for
   // a standing fact. Fire-and-forget and best-effort by design (see
   // notifyCheckinMemory): the check-in already saved, this rides along after.
-  onSynced: (op: OutboxOp) => {
+  onSynced: (op: OutboxOp, ownerId: string | null) => {
     if (op.kind === "insert" && op.table === "checkins" && op.payload.note) {
-      notifyCheckinMemory();
+      notifyCheckinMemory(ownerId);
     }
   },
   // The server refused a pref for good (the exercise is gone or not this

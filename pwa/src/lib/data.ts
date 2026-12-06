@@ -10,14 +10,26 @@ import {
   cacheSet,
   cacheDelete,
   cacheDeleteByPrefix,
+  cacheGetSessionSets,
+  cacheSetSessionSets,
   cacheEpochFor,
   cacheFamilies,
   cacheKeys,
 } from "./db";
 import { reportError } from "./errors";
-import { storedSessionIsLive } from "./persistedSession";
+import { readPersistedUserId, storedSessionIsLive } from "./persistedSession";
+import { getCurrentUserId } from "./currentUser";
+import { captureSessionCleanupFence, cleanupClosedSessionCaches } from "./sessionCleanup";
+import {
+  clearPlanCreate,
+  getOrCreatePlanCreate,
+  getPendingPlanCreate,
+  listPendingPlanCreates,
+  type PlanCreateAction,
+} from "./planCreateOperation";
 import { outbox } from "./sync";
 import { uuid } from "./uuid";
+import { MAX_BODYWEIGHT_KG, toStoredKg } from "./units";
 import { countRefreshed, refreshedLoads } from "./templateLoads";
 import {
   PRESCRIPTION_COPY_COLUMNS,
@@ -124,7 +136,7 @@ export function worstStale(
 
 interface CacheDeps {
   cacheGet: <T>(key: string) => Promise<T | undefined>;
-  cacheSet: (key: string, value: unknown) => Promise<void>;
+  cacheSet: (key: string, value: unknown, shouldWrite?: () => boolean) => Promise<void>;
   report: (e: unknown, context: string) => void;
   now?: () => number;
   /**
@@ -191,10 +203,19 @@ export function makeFetchWithCache(deps: CacheDeps) {
         return { data, fromCache: false, stale: null };
       }
       if (deps.epoch === undefined || deps.epoch(key) === epoch) {
-        await deps.cacheSet(key, data);
+        try {
+          await deps.cacheSet(key, data, () => deps.epoch === undefined || deps.epoch(key) === epoch);
+        } catch (e) {
+          // The server already answered. A cache failure cannot turn that
+          // answer into an older value or a failed network read.
+          deps.report(e, "cache fresh response");
+        }
       }
       return { data, fromCache: false, stale: null };
     } catch (e) {
+      // A capped last-actuals walk is not an offline read: serving any cached
+      // fold here would present an incomplete history as the latest result.
+      if (e instanceof IncompleteLastActualsScanError) throw e;
       const cached = await deps.cacheGet<T>(key);
       if (cached === undefined) throw e;
       const stale = staleReason(e);
@@ -215,6 +236,8 @@ export function makeFetchWithCache(deps: CacheDeps) {
 const demoMode = import.meta.env.VITE_DEMO === "1";
 
 const sessionLive = () => demoMode || storedSessionIsLive();
+/** Shared with sessionHistory for its enveloped, paged session-log read. */
+export const hasLiveSessionForReads = () => sessionLive();
 
 /** The configured wrapper (epoch + session-live guards). Shared with
  *  sessionHistory.ts so no read builds an unguarded copy. */
@@ -498,48 +521,151 @@ export async function isPlannedDayLocked(
   return (data ?? []).length > 0;
 }
 
+interface PlannedWorkoutCreateRequest {
+  programId: string | null;
+  createConfirmedProgram: boolean;
+  workout: {
+    label?: string | null;
+    notes?: string | null;
+    plan_note?: string | null;
+    scheduled_date?: string | null;
+    is_template?: boolean;
+  };
+  prescriptions: PrescriptionInsert[];
+  refreshed?: number;
+}
+
+interface PlannedWorkoutCreateResult {
+  plannedWorkoutId: string;
+  programId: string;
+  dayIndex: number;
+  replayed: boolean;
+}
+
+/** Persist an owner-bound plan operation before sending its exact bytes. */
+async function createPlannedWorkoutAtomically(
+  action: PlanCreateAction,
+  intent: string,
+  build: (operationId: string) => Promise<PlannedWorkoutCreateRequest> | PlannedWorkoutCreateRequest,
+): Promise<PlannedWorkoutCreateResult & { request: PlannedWorkoutCreateRequest }> {
+  const ownerId = getCurrentUserId();
+  if (!ownerId) throw new Error("A signed-in account is required to create a planned workout");
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("Creating a planned workout requires a connection");
+  }
+  const fence = captureSessionCleanupFence(ownerId);
+  try {
+    const pending = await getOrCreatePlanCreate<PlannedWorkoutCreateRequest>(action, intent, build);
+    if (pending.ownerId !== ownerId || !fence.isCurrent()) {
+      throw new Error("The account changed while preparing this planned workout; retry when it is active again");
+    }
+    const { data, error } = await supabase.rpc("create_planned_workout_atomic", {
+      p_user_id: ownerId,
+      p_operation_id: pending.operationId,
+      p_program_id: pending.payload.programId,
+      p_create_confirmed_program: pending.payload.createConfirmedProgram,
+      p_workout: pending.payload.workout,
+      p_prescriptions: pending.payload.prescriptions,
+    });
+    throwIf(error);
+    if (!fence.isCurrent()) {
+      throw new Error("The account changed while saving this planned workout; its saved retry is held for its original account");
+    }
+    const result = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    if (
+      !result || typeof result.planned_workout_id !== "string" ||
+      typeof result.program_id !== "string" || typeof result.day_index !== "number"
+    ) {
+      throw new Error("The server did not confirm the planned workout creation");
+    }
+    await invalidatePlanCaches(result.planned_workout_id);
+    if (!fence.isCurrent()) {
+      throw new Error("The account changed while refreshing the plan; retry when the original account is active");
+    }
+    await clearPlanCreate(action, intent, pending.operationId);
+    return {
+      plannedWorkoutId: result.planned_workout_id,
+      programId: result.program_id,
+      dayIndex: result.day_index,
+      replayed: result.replayed === true,
+      request: pending.payload,
+    };
+  } finally {
+    fence.release();
+  }
+}
+
+/** Explicitly abandon a saved ambiguous create; this does not delete server data. */
+export async function cancelPendingPlannedWorkoutCreation(
+  action: PlanCreateAction,
+  intent: string,
+): Promise<boolean> {
+  return clearPlanCreate(action, intent);
+}
+
+/** Retry the saved exact request without rereading the source template/day.
+ *  This is the recovery path after an ambiguous response, even if the source
+ *  was deleted before the user could retry. */
+export async function retryPendingPlannedWorkoutCreation(
+  action: PlanCreateAction,
+  intent: string,
+): Promise<PlannedWorkoutCreateResult> {
+  const pending = await getPendingPlanCreate<PlannedWorkoutCreateRequest>(action, intent);
+  if (!pending) throw new Error("There is no saved plan write to retry");
+  const result = await createPlannedWorkoutAtomically(action, intent, () => pending.payload);
+  return {
+    plannedWorkoutId: result.plannedWorkoutId,
+    programId: result.programId,
+    dayIndex: result.dayIndex,
+    replayed: result.replayed,
+  };
+}
+
+export async function getPendingPlannedWorkoutCreations(): Promise<{
+  action: PlanCreateAction;
+  intent: string;
+  operationId: string;
+  payload: PlannedWorkoutCreateRequest;
+  createdAt: number;
+}[]> {
+  const pending = await listPendingPlanCreates<PlannedWorkoutCreateRequest>();
+  return pending.map(({ action, intent, operationId, payload, createdAt }) => ({
+    action,
+    intent,
+    operationId,
+    payload,
+    createdAt,
+  }));
+}
+
 /** Copy a workout (and its prescriptions) onto another calendar date, at the
  *  end of the program's day order. */
 export async function duplicatePlannedWorkout(
   workout: PlannedWorkoutRow,
   targetDate: string | null,
 ): Promise<string> {
-  const { data: maxRows, error: mErr } = await supabase
-    .from("planned_workouts")
-    .select("day_index")
-    .eq("program_id", workout.program_id)
-    .order("day_index", { ascending: false })
-    .limit(1);
-  throwIf(mErr);
-  const nextIndex = ((maxRows?.[0]?.day_index as number | undefined) ?? -1) + 1;
-
-  const newId = uuid();
-  const { error: wErr } = await supabase.from("planned_workouts").insert({
-    id: newId,
-    program_id: workout.program_id,
-    day_index: nextIndex,
-    label: workout.label,
-    notes: workout.notes,
-    plan_note: workout.plan_note,
-    scheduled_date: targetDate,
-  });
-  throwIf(wErr);
-
   const { data: rx, error: rErr } = await supabase
     .from("prescriptions")
     .select(PRESCRIPTION_COPY_COLUMNS)
     .eq("planned_workout_id", workout.id)
     .order("position");
   throwIf(rErr);
-  if (rx && rx.length > 0) {
-    const rows = (rx as unknown as PrescriptionCopySource[]).map((r) =>
-      copyPrescriptionRow(r, { id: uuid(), planned_workout_id: newId }),
-    );
-    const { error: iErr } = await supabase.from("prescriptions").insert(rows);
-    throwIf(iErr);
-  }
-  await invalidatePlanCaches();
-  return newId;
+  const intent = `${workout.id}:${targetDate ?? "undated"}`;
+  const result = await createPlannedWorkoutAtomically("duplicate", intent, (operationId) => ({
+    programId: workout.program_id,
+    createConfirmedProgram: false,
+    workout: {
+      label: workout.label,
+      notes: workout.notes,
+      plan_note: workout.plan_note,
+      scheduled_date: targetDate,
+      is_template: false,
+    },
+    prescriptions: ((rx ?? []) as unknown as PrescriptionCopySource[]).map((r) =>
+      copyPrescriptionRow(r, { id: uuid(), planned_workout_id: operationId }),
+    ),
+  }));
+  return result.plannedWorkoutId;
 }
 
 /**
@@ -752,36 +878,20 @@ export async function saveWorkoutAsTemplate(
   name: string,
   rx: ResolvedPrescriptionRow[],
 ): Promise<string> {
-  const { data: maxRows, error: mErr } = await supabase
-    .from("planned_workouts")
-    .select("day_index")
-    .eq("program_id", workout.program_id)
-    .order("day_index", { ascending: false })
-    .limit(1);
-  throwIf(mErr);
-  const dayIndex =
-    ((maxRows ?? [])[0] as { day_index: number } | undefined)?.day_index ?? -1;
-
-  const id = uuid();
-  const { error } = await supabase.from("planned_workouts").insert({
-    id,
-    program_id: workout.program_id,
-    day_index: dayIndex + 1,
-    label: name,
-    is_template: true,
-    scheduled_date: null,
-  });
-  throwIf(error);
-
-  if (rx.length > 0) {
-    const rows: PrescriptionInsert[] = rx.map((r, i) =>
-      copyPrescriptionRow(r, { id: uuid(), planned_workout_id: id, position: i }),
-    );
-    const { error: rxErr } = await supabase.from("prescriptions").insert(rows);
-    throwIf(rxErr);
-  }
-  await invalidatePlanCaches();
-  return id;
+  const templateName = name.trim();
+  const result = await createPlannedWorkoutAtomically(
+    "save-template",
+    `${workout.id}:${templateName}`,
+    (operationId) => ({
+      programId: workout.program_id,
+      createConfirmedProgram: false,
+      workout: { label: templateName, is_template: true, scheduled_date: null },
+      prescriptions: rx.map((r, i) =>
+        copyPrescriptionRow(r, { id: uuid(), planned_workout_id: operationId, position: i }),
+      ),
+    }),
+  );
+  return result.plannedWorkoutId;
 }
 
 export interface AppliedTemplate {
@@ -807,79 +917,69 @@ export interface AppliedTemplate {
  */
 export async function applyTemplate(
   templateId: string,
-  programId: string,
+  programId: string | null,
   date: string,
   lastActuals: LastActuals,
 ): Promise<AppliedTemplate> {
-  const { data: tpl, error: tErr } = await supabase
-    .from("planned_workouts")
-    .select("label")
-    .eq("id", templateId)
-    .single();
-  throwIf(tErr);
-
-  const { data: rxRows, error: rErr } = await supabase
-    .from("prescriptions")
-    .select(PRESCRIPTION_COPY_COLUMNS)
-    .eq("planned_workout_id", templateId)
-    .order("position");
-  throwIf(rErr);
-
-  const { data: maxRows, error: mErr } = await supabase
-    .from("planned_workouts")
-    .select("day_index")
-    .eq("program_id", programId)
-    .order("day_index", { ascending: false })
-    .limit(1);
-  throwIf(mErr);
-  const dayIndex =
-    ((maxRows ?? [])[0] as { day_index: number } | undefined)?.day_index ?? -1;
-
-  const workoutId = uuid();
-  const { error: wErr } = await supabase.from("planned_workouts").insert({
-    id: workoutId,
-    program_id: programId,
-    day_index: dayIndex + 1,
-    label: (tpl as { label: string | null } | null)?.label ?? null,
-    scheduled_date: date,
-    is_template: false,
-  });
-  throwIf(wErr);
-
-  const src = (rxRows ?? []) as unknown as (PrescriptionInsert & {
-    superset_group: number | null;
-    load_entry: LoadEntry | null;
-    set_type: SetType;
-  })[];
-  // The unit of refresh is the RAMP, not the row: overwriting every row with
-  // the last actual turns a 60/85/112.5 build-up into three identical sets.
-  // See lib/templateLoads.ts for the rule and what it deliberately skips.
-  const next = refreshedLoads(src, lastActuals);
-  const refreshed = countRefreshed(next);
-  const rows = src.map((r, i) => {
-    const total = next[i] ?? r.load_kg;
-    // A refreshed total keeps its authored unit only when a number the lifter
-    // could have typed reproduces it exactly; otherwise the total stands
-    // alone (null provenance), never a rounded claim beside a different kg.
-    const authored =
-      next[i] != null && r.entered_unit != null && r.load_entry != null
-        ? provenanceForTotal(next[i], r.entered_unit, r.load_entry)
-        : next[i] == null
-          ? { entered_load: r.entered_load ?? null, entered_unit: r.entered_unit ?? null }
-          : { entered_load: null, entered_unit: null };
-    const row = copyPrescriptionRow(
-      { ...r, load_kg: total, ...authored },
-      { id: uuid(), planned_workout_id: workoutId },
-    );
-    assertAcceptedAuthoredLoad(row, "prescriptions", "prescription");
-    return row;
-  });
-  if (rows.length > 0) {
-    const { error: iErr } = await supabase.from("prescriptions").insert(rows);
-    throwIf(iErr);
-  }
-  await invalidatePlanCaches(workoutId);
-  return { workoutId, refreshed, total: rows.length };
+  const result = await createPlannedWorkoutAtomically(
+    "apply-template",
+    // Program choice is part of the durable payload. Excluding it from this
+    // intent key lets an ambiguous default-plan create replay after reload,
+    // when the just-created confirmed program is now visible in Today.
+    `${templateId}:${date}`,
+    async (operationId) => {
+      const { data: tpl, error: tErr } = await supabase
+        .from("planned_workouts")
+        .select("label")
+        .eq("id", templateId)
+        .single();
+      throwIf(tErr);
+      const { data: rxRows, error: rErr } = await supabase
+        .from("prescriptions")
+        .select(PRESCRIPTION_COPY_COLUMNS)
+        .eq("planned_workout_id", templateId)
+        .order("position");
+      throwIf(rErr);
+      const src = (rxRows ?? []) as unknown as (PrescriptionInsert & {
+        superset_group: number | null;
+        load_entry: LoadEntry | null;
+        set_type: SetType;
+      })[];
+      const next = refreshedLoads(src, lastActuals);
+      const refreshed = countRefreshed(next);
+      const prescriptions = src.map((r, i) => {
+        const total = next[i] ?? r.load_kg;
+        const authored =
+          next[i] != null && r.entered_unit != null && r.load_entry != null
+            ? provenanceForTotal(next[i], r.entered_unit, r.load_entry)
+            : next[i] == null
+              ? { entered_load: r.entered_load ?? null, entered_unit: r.entered_unit ?? null }
+              : { entered_load: null, entered_unit: null };
+        const row = copyPrescriptionRow(
+          { ...r, load_kg: total, ...authored },
+          { id: uuid(), planned_workout_id: operationId },
+        );
+        assertAcceptedAuthoredLoad(row, "prescriptions", "prescription");
+        return row;
+      });
+      return {
+        programId,
+        createConfirmedProgram: programId === null,
+        workout: {
+          label: (tpl as { label: string | null } | null)?.label ?? null,
+          scheduled_date: date,
+          is_template: false,
+        },
+        prescriptions,
+        refreshed,
+      };
+    },
+  );
+  return {
+    workoutId: result.plannedWorkoutId,
+    refreshed: result.request.refreshed ?? 0,
+    total: result.request.prescriptions.length,
+  };
 }
 
 /** Delete a saved template. Days applied from it are copies and survive. */
@@ -1043,69 +1143,22 @@ export async function createPlannedWorkout(
   scheduledDate: string,
   label: string,
 ): Promise<string> {
-  const programId = await ensureConfirmedProgramId();
-  return createPlannedWorkoutIn(programId, scheduledDate, label);
-}
-
-/**
- * The newest confirmed program's id, creating a plain confirmed one when the
- * user has none. Split out so a caller that only needs a program to put a day
- * INTO (applying a template) does not first mint a throwaway dated day just to
- * learn the program id (PLAN-4).
- */
-export async function ensureConfirmedProgramId(): Promise<string> {
-  const { data: programs, error: pErr } = await supabase
-    .from("programs")
-    .select("id")
-    .not("confirmed_at", "is", null)
-    .is("discarded_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1);
-  throwIf(pErr);
-
-  let programId = (programs ?? [])[0]?.id as string | undefined;
-  if (programId === undefined) {
-    const created = uuid();
-    const { error } = await supabase.from("programs").insert({
-      id: created,
-      name: "My plan",
-      source_note: "Created in the app",
-      confirmed_at: new Date().toISOString(),
-    });
-    throwIf(error);
-    programId = created;
-  }
-  return programId;
-}
-
-async function createPlannedWorkoutIn(
-  programId: string,
-  scheduledDate: string,
-  label: string,
-): Promise<string> {
-  // `unique (program_id, day_index)` — take the next free index in this program.
-  const { data: siblings, error: sErr } = await supabase
-    .from("planned_workouts")
-    .select("day_index")
-    .eq("program_id", programId)
-    .order("day_index", { ascending: false })
-    .limit(1);
-  throwIf(sErr);
-  const dayIndex = ((siblings ?? [])[0]?.day_index ?? -1) + 1;
-
-  const id = uuid();
-  const { error } = await supabase.from("planned_workouts").insert({
-    id,
-    program_id: programId,
-    day_index: dayIndex,
-    // null, never "": an empty string is not null, so `label ?? fallback`
-    // would not fire and the day would render with a blank heading.
-    label: label.trim().length === 0 ? null : label.trim(),
-    scheduled_date: scheduledDate,
-  });
-  throwIf(error);
-  await invalidatePlanCaches();
-  return id;
+  const normalizedLabel = label.trim();
+  const result = await createPlannedWorkoutAtomically(
+    "manual",
+    `${scheduledDate}:${normalizedLabel}`,
+    () => ({
+      programId: null,
+      createConfirmedProgram: true,
+      workout: {
+        label: normalizedLabel.length === 0 ? null : normalizedLabel,
+        scheduled_date: scheduledDate,
+        is_template: false,
+      },
+      prescriptions: [],
+    }),
+  );
+  return result.plannedWorkoutId;
 }
 
 // ---- workout completion ----------------------------------------------------
@@ -1281,6 +1334,7 @@ export async function deleteTrainingMax(id: string): Promise<void> {
 async function invalidateTmCaches(): Promise<void> {
   await cacheDelete(cacheKeys.trainingMaxes);
   await cacheDeleteByPrefix(cacheFamilies.planResolved);
+  await cacheDeleteByPrefix(cacheFamilies.futurePlanPrescriptions);
 }
 
 // ---- exercises -------------------------------------------------------------
@@ -1408,6 +1462,7 @@ export type LastActuals = Record<string, LastActual>;
 
 /** One row of the last-actuals scan. */
 export interface ActualsRow {
+  id: string;
   exercise_id: string;
   load_kg: number;
   reps: number;
@@ -1421,8 +1476,20 @@ export interface ActualsRow {
 
 /** Rows per request. Also the signal for "there may be more". */
 export const ACTUALS_PAGE = 1000;
-/** Safety stop: ~1M sets is far past any human training history. */
+/** Maximum scan budget. A full final page remains incomplete until exhaustion is proved. */
 const ACTUALS_MAX_PAGES = 20;
+
+export interface ActualsCursor {
+  performed_at: string;
+  id: string;
+}
+
+export class IncompleteLastActualsScanError extends Error {
+  constructor() {
+    super(`Last-actuals history exceeded the ${ACTUALS_PAGE * ACTUALS_MAX_PAGES}-row scan budget; results are incomplete.`);
+    this.name = "IncompleteLastActualsScanError";
+  }
+}
 
 /** How many sets of one exercise "last time" quotes. A working set count
  *  past this is a drop-set marathon nobody reads back on a phone screen;
@@ -1456,11 +1523,12 @@ interface RunBuild extends LastActualSet {
  * database.
  */
 export async function scanLastActuals(
-  fetchPage: (cursor: string | null) => Promise<ActualsRow[]>,
+  fetchPage: (cursor: ActualsCursor | null) => Promise<ActualsRow[]>,
   excludeSessionId?: string,
 ): Promise<LastActuals> {
   const best: Record<string, RunBuild> = {};
   const anyType: Record<string, RunBuild> = {};
+  const seen = new Set<string>();
   const add = (into: Record<string, RunBuild>, r: ActualsRow): void => {
     const cur = into[r.exercise_id];
     const one: LastActualSet = {
@@ -1479,19 +1547,29 @@ export async function scanLastActuals(
       return;
     cur.run.push(one);
   };
-  let cursor: string | null = null;
+  let cursor: ActualsCursor | null = null;
   for (let page = 0; page < ACTUALS_MAX_PAGES; page++) {
     const rows = await fetchPage(cursor);
     if (rows.length === 0) break;
     for (const r of rows) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
       if (excludeSessionId && r.session_id === excludeSessionId) continue;
       add(anyType, r);
       if (r.set_type === "working") add(best, r);
     }
     if (rows.length < ACTUALS_PAGE) break;
-    const next = rows[rows.length - 1].performed_at;
-    // a page that cannot advance the cursor would loop forever
-    if (next === cursor) break;
+    const last = rows[rows.length - 1];
+    const next = { performed_at: last.performed_at, id: last.id };
+    // A non-advancing page is an unknown tail, not proof of exhaustion.
+    if (
+      cursor !== null && next.performed_at === cursor.performed_at &&
+      next.id === cursor.id
+    ) throw new IncompleteLastActualsScanError();
+    // A full twentieth page cannot tell us whether another page exists.
+    if (page === ACTUALS_MAX_PAGES - 1) {
+      throw new IncompleteLastActualsScanError();
+    }
     cursor = next;
   }
   // the walk is newest-first; a run is READ in the order it was performed
@@ -1603,12 +1681,17 @@ export async function getLastActuals(excludeSessionId?: string): Promise<CacheRe
     scanLastActuals(async (cursor) => {
       let q = supabase
         .from("v_live_sets")
-        .select("exercise_id,load_kg,reps,set_type,performed_at,session_id,load_entry,entered_load,entered_unit")
+        .select("id,exercise_id,load_kg,reps,set_type,performed_at,session_id,load_entry,entered_load,entered_unit")
         .order("performed_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(ACTUALS_PAGE);
-      // strict `lt` can skip rows sharing the boundary timestamp to the
-      // millisecond; `lte` would re-read the boundary row forever instead
-      if (cursor !== null) q = q.lt("performed_at", cursor);
+      // The UUID is the stable tie-breaker for sets written in the same
+      // millisecond. Both tuple parts use strict descending keyset bounds.
+      if (cursor !== null) {
+        q = q.or(
+          `performed_at.lt.${cursor.performed_at},and(performed_at.eq.${cursor.performed_at},id.lt.${cursor.id})`,
+        );
+      }
       const { data, error } = await q;
       throwIf(error);
       return (data ?? []) as ActualsRow[];
@@ -1675,7 +1758,7 @@ export interface OpenSessionPort {
   queuedSetCount(sessionId: string): Promise<number>;
 }
 
-const supabaseOpenSessions: OpenSessionPort = {
+export const supabaseOpenSessions: OpenSessionPort = {
   async listOpen() {
     const { data, error } = await supabase
       .from("sessions")
@@ -1697,26 +1780,28 @@ const supabaseOpenSessions: OpenSessionPort = {
     return (data?.[0]?.performed_at as string | undefined) ?? null;
   },
   async complete(sessionId, endedAt) {
-    const { error } = await supabase
-      .from("sessions")
-      .update({ ended_at: endedAt })
-      .eq("id", sessionId)
-      .is("ended_at", null);
+    const timestamps = await outbox.nextSessionPatchTimestamps(sessionId, ["ended_at"]);
+    const { error } = await supabase.rpc("apply_session_patch", {
+      p_session_id: sessionId,
+      p_patch: { ended_at: endedAt },
+      p_field_timestamps: timestamps,
+      p_precondition: "ended_at_null",
+    });
     throwIf(error);
   },
   async discard(sessionId, discardedAt) {
     // Conditional on the session still being open, like complete() above:
     // the listOpen() snapshot can be stale, and another device may have
     // finished this session since (A-204).
-    const { data, error } = await supabase
-      .from("sessions")
-      .update({ discarded_at: discardedAt })
-      .eq("id", sessionId)
-      .is("ended_at", null)
-      .is("discarded_at", null)
-      .select("id");
+    const timestamps = await outbox.nextSessionPatchTimestamps(sessionId, ["discarded_at"]);
+    const { data, error } = await supabase.rpc("apply_session_patch", {
+      p_session_id: sessionId,
+      p_patch: { discarded_at: discardedAt },
+      p_field_timestamps: timestamps,
+      p_precondition: "open",
+    });
     throwIf(error);
-    return (data ?? []).length > 0;
+    return data === true;
   },
   async closedState(sessionId) {
     const { data, error } = await supabase
@@ -1746,6 +1831,10 @@ export async function syncOpenSessions(
   pendingUpdateIds: Set<string> = new Set(),
   port: OpenSessionPort = supabaseOpenSessions,
 ): Promise<OpenSessionSync> {
+  const ownerId = getCurrentUserId() ?? readPersistedUserId();
+  const fence = captureSessionCleanupFence(ownerId);
+  let expectedPointer = activeId;
+  try {
   const open = (await port.listOpen()).filter(
     (s) => !pendingUpdateIds.has(s.id),
   );
@@ -1774,6 +1863,18 @@ export async function syncOpenSessions(
       // belong to this session, and ended_at only says the day is over.
       await port.complete(s.id, last > s.started_at ? last : s.started_at);
       autoCompleted++;
+      const cleaned = await cleanupClosedSessionCaches({
+        fence,
+        sessionId: s.id,
+        expectedActiveSessionId: expectedPointer,
+        disposition: "auto-completed",
+        plannedWorkoutId: s.planned_workout_id ?? null,
+        clearActivePointer: activeId === s.id,
+      });
+      if (cleaned && activeId === s.id) {
+        clearedActive = true;
+        expectedPointer = null;
+      }
     } else if (s.id === activeId) {
       // Only the device that STARTED the session may discard it. Both
       // "empty" signals above are local truths dressed as global ones:
@@ -1786,10 +1887,20 @@ export async function syncOpenSessions(
       // Owning the active pointer is the one piece of evidence that the
       // absent outbox is OUR absent outbox.
       const discarded = await port.discard(s.id, new Date().toISOString());
-      await cacheDeleteByPrefix(cacheFamilies.sessionClosed);
+      if (discarded) autoDiscarded++;
+      const cleaned = await cleanupClosedSessionCaches({
+        fence,
+        sessionId: s.id,
+        expectedActiveSessionId: expectedPointer,
+        disposition: "auto-discarded",
+        clearActivePointer: true,
+      });
+      if (cleaned) {
+        clearedActive = true;
+        expectedPointer = null;
+      }
       // false: it was closed elsewhere after the snapshot. Closed either way,
       // so the pointer below still goes, but it was not thrown away here.
-      if (discarded) autoDiscarded++;
     } else {
       // Someone else's open session that looks empty from here. Leave it
       // OPEN: its own device will either flush its sets (after which any
@@ -1797,10 +1908,6 @@ export async function syncOpenSessions(
       // open is a card on Today; a wrongly discarded one is training that
       // only SQL can find again.
       continue;
-    }
-    if (activeId === s.id) {
-      await cacheDelete(cacheKeys.activeSession);
-      clearedActive = true;
     }
   }
 
@@ -1811,8 +1918,17 @@ export async function syncOpenSessions(
   if (activeId !== null && !clearedActive) {
     const row = await port.closedState(activeId);
     if (row && (row.ended_at !== null || row.discarded_at !== null)) {
-      await cacheDelete(cacheKeys.activeSession);
+      if (!await cleanupClosedSessionCaches({
+        fence,
+        sessionId: activeId,
+        expectedActiveSessionId: expectedPointer,
+        disposition: row.discarded_at !== null ? "discarded" : "auto-completed",
+        clearActivePointer: true,
+      })) {
+        return { autoCompleted, autoDiscarded, clearedActive, orphan: null };
+      }
       clearedActive = true;
+      expectedPointer = null;
     }
   }
 
@@ -1825,6 +1941,9 @@ export async function syncOpenSessions(
     ) ?? null;
 
   return { autoCompleted, autoDiscarded, clearedActive, orphan };
+  } finally {
+    fence.release();
+  }
 }
 
 // ---- session meta (History renders the post-workout note + sRPE) -----------
@@ -1838,19 +1957,69 @@ export interface SessionMetaRow {
   bodyweight_kg?: number | null;
 }
 
+/** Scope overlapping History reads independently while retaining each cache
+ * family prefix for invalidation. */
+export function historyReadCacheKey(
+  prefix: "sessionMeta" | "setNotes",
+  ownerId: string,
+  exerciseId: string,
+  ids: readonly string[],
+): string {
+  return `${prefix}:${ownerId}:${exerciseId}:${[...new Set(ids)].sort().join(",")}`;
+}
+
+function historyReadOwner(): string | null {
+  return getCurrentUserId() ?? readPersistedUserId();
+}
+
+/** Recheck ownership before serving cache and inside delayed cache writes. */
+async function readOwnerHistory<T>(key: string, ownerId: string, read: () => Promise<T>): Promise<CacheRead<T>> {
+  const fence = captureSessionCleanupFence(ownerId);
+  const assertOwner = () => {
+    if (!fence.isCurrent()) throw new Error("The account changed while reading history notes");
+  };
+  try {
+    assertOwner();
+    const scopedRead = makeFetchWithCache({
+      cacheGet: async <R>(cacheKey: string) => {
+        assertOwner();
+        const cached = await cacheGet<R>(cacheKey);
+        assertOwner();
+        return cached;
+      },
+      cacheSet: (cacheKey, value, shouldWrite) =>
+        cacheSet(cacheKey, value, () => fence.isCurrent() && shouldWrite?.() !== false),
+      epoch: cacheEpochFor,
+      sessionLive: hasLiveSessionForReads,
+      report: reportError,
+    });
+    const result = await scopedRead(key, async () => {
+      const result = await read();
+      assertOwner();
+      return result;
+    });
+    assertOwner();
+    return result;
+  } finally { fence.release(); }
+}
+
 /** Notes/sRPE/bodyweight for the sessions behind one exercise's history,
  *  cached under `sessionMeta:<exerciseId>` so they read back offline too. */
 export async function getSessionMeta(
   exerciseId: string,
   ids: string[],
 ): Promise<CacheRead<Record<string, SessionMetaRow>>> {
-  return fetchWithCache(cacheKeys.sessionMeta(exerciseId), async () => {
+  const ownerId = historyReadOwner();
+  if (!ownerId) throw new Error("cannot read history metadata without a known owner");
+  return readOwnerHistory(historyReadCacheKey("sessionMeta", ownerId, exerciseId, ids), ownerId, async () => {
     if (ids.length === 0) return {};
     const { data, error } = await supabase
       .from("sessions")
       .select("id,session_rpe,notes,bodyweight_kg")
       .in("id", ids);
     throwIf(error);
+    if (data === null || (data.length === 0 && !hasLiveSessionForReads()))
+      throw new QueryError("Session notes could not be authenticated", null);
     return Object.fromEntries(
       ((data ?? []) as SessionMetaRow[]).map((r) => [
         r.id,
@@ -1876,6 +2045,8 @@ export async function getSetNotesByIds(
     .select("set_id,note")
     .in("set_id", ids);
   throwIf(error);
+  if (data === null || (data.length === 0 && !hasLiveSessionForReads()))
+    throw new QueryError("Set notes could not be authenticated", null);
   return Object.fromEntries(
     ((data ?? []) as { set_id: string; note: string }[]).map((r) => [
       r.set_id,
@@ -1884,20 +2055,22 @@ export async function getSetNotesByIds(
   );
 }
 
-/** History variant, cached under `setNotes:<exerciseId>` for offline. */
+/** History variant, cached by exercise and stable requested set-id scope. */
 export async function getSetNotesForExercise(
   exerciseId: string,
   ids: string[],
 ): Promise<CacheRead<Record<string, string>>> {
-  return fetchWithCache(cacheKeys.setNotes(exerciseId), () =>
+  const ownerId = historyReadOwner();
+  if (!ownerId) throw new Error("cannot read history notes without a known owner");
+  return readOwnerHistory(historyReadCacheKey("setNotes", ownerId, exerciseId, ids), ownerId, () =>
     getSetNotesByIds(ids),
   );
 }
 
 // ---- session sets (server + cache; caller merges outbox pending) -----------
 
-/** No session has this many sets; the cap only bounds a pathological read. */
-const SESSION_SET_CAP = 500;
+/** Each page stays below PostgREST's default response cap. */
+export const SESSION_SET_PAGE_SIZE = 500;
 
 /**
  * Authoritative count of a session's live (non-voided) sets, straight from
@@ -1909,18 +2082,23 @@ export async function countServerSessionSets(
   sessionId: string,
 ): Promise<number> {
   const { data, error } = await supabase
-    .from("v_live_sets")
-    .select("id")
+    .from("v_session_set_counts")
+    .select("session_id,total_sets")
     .eq("session_id", sessionId)
-    .limit(SESSION_SET_CAP);
+    .maybeSingle();
   throwIf(error);
   // An empty answer with no live session is RLS filtering an anon request,
   // not a confirmed zero (CORE-2). Unknown, so throw like an unreachable
   // server: End then does not lead with Discard.
-  if ((data ?? []).length === 0 && !sessionLive()) {
+  if (data === null && !sessionLive()) {
     throw new Error("empty session count without a live session");
   }
-  return (data ?? []).length;
+  const row = data as { session_id: string; total_sets: number | string } | null;
+  const count = row === null ? 0 : Number(row.total_sets);
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new Error("invalid session set count");
+  }
+  return count;
 }
 
 /**
@@ -1946,14 +2124,159 @@ export function resolveSessionSetCount(
   return { count: server, authoritative: true };
 }
 
+export interface SessionSetsRead extends CacheRead<SetInsert[]> {
+  /** The rows form a complete snapshot from the server or a verified receipt. */
+  complete: boolean;
+  /** True only for a complete authenticated server response containing zero rows. */
+  emptyConfirmed: boolean;
+  /** CAS token for the coherent session cache pair. */
+  cacheRevision: number;
+}
+
+function sessionCacheOwner(): string | null {
+  return getCurrentUserId() ?? readPersistedUserId();
+}
+
+function unknownSessionSets(
+  revision: number,
+  stale: StaleReason,
+): SessionSetsRead {
+  return {
+    data: [],
+    complete: false,
+    emptyConfirmed: false,
+    fromCache: false,
+    stale,
+    cacheRevision: revision,
+  };
+}
+
+/** A full owner-fenced paged read, with freshness and completeness preserved. */
+export async function readServerSessionSets(
+  sessionId: string,
+  options: { isCurrent?: () => boolean } = {},
+): Promise<SessionSetsRead> {
+  const key = cacheKeys.sessionSets(sessionId);
+  const epoch = cacheEpochFor(key);
+  const ownerId = sessionCacheOwner();
+  const stillCurrent = () =>
+    cacheEpochFor(key) === epoch &&
+    sessionCacheOwner() === ownerId &&
+    options.isCurrent?.() !== false;
+  const cached = await cacheGetSessionSets<SetInsert>(sessionId, ownerId);
+  if (!stillCurrent()) return unknownSessionSets(cached.revision, "error");
+  try {
+    const rows: SetInsert[] = [];
+    const seenSetIds = new Set<string>();
+    for (let from = 0; ; from += SESSION_SET_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("v_live_sets")
+        .select(SET_COLUMNS)
+        .eq("session_id", sessionId)
+        .order("performed_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + SESSION_SET_PAGE_SIZE - 1);
+      throwIf(error);
+      const page = (data ?? []) as SetInsert[];
+      // Offset pagination is not a frozen snapshot. A concurrent insert can
+      // shift a row across the page boundary, so one append-only set UUID may
+      // appear twice in the merged read. Preserve first-seen order and count
+      // each durable row once in both the returned data and its receipt.
+      for (const row of page) {
+        if (seenSetIds.has(row.id)) continue;
+        seenSetIds.add(row.id);
+        rows.push(row);
+      }
+      if (page.length < SESSION_SET_PAGE_SIZE) break;
+    }
+    // Empty with no live session is the anon-key RLS shape (CORE-2): a failed
+    // read, not "zero sets". Take the catch path; never overwrite the cache.
+    if (rows.length === 0 && !sessionLive()) {
+      throw new QueryError("empty session sets without a live session", null);
+    }
+    if (!stillCurrent()) return unknownSessionSets(cached.revision, "error");
+    let writtenRevision: number | null = null;
+    let cacheWriteFailed = false;
+    try {
+      writtenRevision = await cacheSetSessionSets(sessionId, rows, {
+        ownerId,
+        mode: "server",
+        expectedRevision: cached.revision,
+        shouldWrite: stillCurrent,
+      });
+    } catch (e) {
+      // A complete server read remains authoritative for this render even if
+      // IndexedDB is unavailable. Do not downgrade fresh rows to stale cache.
+      reportError(e, "cache fresh session sets");
+      cacheWriteFailed = true;
+    }
+    if (!stillCurrent()) return unknownSessionSets(cached.revision, "error");
+    if (cacheWriteFailed) {
+      return {
+        data: rows,
+        complete: true,
+        emptyConfirmed: rows.length === 0,
+        fromCache: false,
+        stale: null,
+        cacheRevision: cached.revision,
+      };
+    }
+    if (writtenRevision === null) {
+      // Another same-session writer won the CAS. Prefer its newer coherent
+      // cache if it has a receipt; otherwise the complete network result is
+      // still safe to render but will not be treated as a cache baseline.
+      const latest = await cacheGetSessionSets<SetInsert>(sessionId, ownerId);
+      if (!stillCurrent()) return unknownSessionSets(latest.revision, "error");
+      if (latest.complete && latest.rows !== undefined && stillCurrent()) {
+        return {
+          data: latest.rows,
+          complete: true,
+          emptyConfirmed: false,
+          fromCache: true,
+          stale: null,
+          cacheRevision: latest.revision,
+        };
+      }
+      return {
+        data: rows,
+        complete: true,
+        emptyConfirmed: rows.length === 0,
+        fromCache: false,
+        stale: null,
+        cacheRevision: latest.revision,
+      };
+    }
+    return {
+      data: rows,
+      complete: true,
+      emptyConfirmed: rows.length === 0,
+      fromCache: false,
+      stale: null,
+      cacheRevision: writtenRevision,
+    };
+  } catch (e) {
+    if (!stillCurrent()) return unknownSessionSets(cached.revision, staleReason(e));
+    const latest = await cacheGetSessionSets<SetInsert>(sessionId, ownerId);
+    if (!stillCurrent()) return unknownSessionSets(latest.revision, staleReason(e));
+    const stale = staleReason(e);
+    if (stale === "error") {
+      reportError(e, "couldn’t refresh session sets");
+    }
+    return {
+      data: latest.rows ?? [],
+      complete: latest.complete,
+      emptyConfirmed: false,
+      fromCache: latest.rows !== undefined,
+      stale,
+      cacheRevision: latest.revision,
+    };
+  }
+}
+
+/** Compatibility adapter. New write-enabling callers must use the metadata API. */
 export async function getServerSessionSets(
   sessionId: string,
 ): Promise<SetInsert[]>;
-/**
- * `orNull`: a caller that must not turn "could not read" into "zero sets"
- * (Train's in-progress count) gets `null` on a failed read with no cache, and
- * the failure is NOT toasted: that screen has nothing to retry.
- */
 export async function getServerSessionSets(
   sessionId: string,
   opts: { orNull: true },
@@ -1962,29 +2285,20 @@ export async function getServerSessionSets(
   sessionId: string,
   opts?: { orNull?: boolean },
 ): Promise<SetInsert[] | null> {
-  const key = cacheKeys.sessionSets(sessionId);
-  try {
-    const { data, error } = await supabase
-      .from("v_live_sets")
-      .select(SET_COLUMNS)
-      .eq("session_id", sessionId)
-      .order("performed_at");
-    throwIf(error);
-    const rows = (data ?? []) as SetInsert[];
-    // Empty with no live session is the anon-key RLS shape (CORE-2): a failed
-    // read, not "zero sets". Take the catch path; never overwrite the cache.
-    if (rows.length === 0 && !sessionLive()) {
-      throw new Error("empty session sets without a live session");
-    }
-    await cacheSet(key, rows);
-    return rows;
-  } catch (e) {
-    const cached = await cacheGet<SetInsert[]>(key);
-    if (cached) return cached;
-    if (opts?.orNull) return null;
-    reportError(e, "load session sets");
-    return [];
+  const result = await readServerSessionSets(sessionId);
+  if (!result.complete && !result.fromCache && opts?.orNull) return null;
+  if (result.data.length === 0 && !result.emptyConfirmed && opts?.orNull) {
+    return null;
   }
+  if (
+    result.stale !== null &&
+    result.data.length === 0 &&
+    !result.emptyConfirmed &&
+    !opts?.orNull
+  ) {
+    reportError(new Error("session sets unavailable"), "load session sets");
+  }
+  return result.data;
 }
 
 /** server/cached sets + locally queued sets, deduped by id, in time order. */
@@ -2372,6 +2686,8 @@ export interface BodyweightPoint {
   weight_kg: number;
   /** which table it came from; the UI says "before training" off this */
   source: "log" | "session";
+  /** Row identity in the source table. Old cache entries may not carry it. */
+  source_id?: string;
 }
 
 /** Enough to answer "today" and "last time", with room for a trend later. */
@@ -2381,10 +2697,13 @@ export async function getBodyweight(): Promise<{
   data: BodyweightPoint[];
   fromCache: boolean;
 }> {
-  return fetchWithCache(cacheKeys.bodyweight, async () => {
+  const ownerId = historyReadOwner();
+  if (!ownerId) throw new Error("Cannot read bodyweight without a known owner");
+  return readOwnerHistory(cacheKeys.bodyweight, ownerId, async () => {
     const { data, error } = await supabase
       .from("v_bodyweight")
-      .select("measured_at,weight_kg,source")
+      .select("measured_at,weight_kg,source,source_id,user_id")
+      .eq("user_id", ownerId)
       .order("measured_at", { ascending: false })
       .limit(BODYWEIGHT_WINDOW);
     throwIf(error);
@@ -2408,15 +2727,33 @@ export async function getBodyweight(): Promise<{
  */
 export async function cacheBodyweightPoint(
   point: BodyweightPoint,
+  epoch = cacheEpochFor(cacheKeys.bodyweight),
 ): Promise<void> {
-  const cached = await cacheGet<BodyweightPoint[]>(cacheKeys.bodyweight);
-  if (cached === undefined) return; // nothing to patch; the next read fetches
-  await cacheSet(
-    cacheKeys.bodyweight,
-    [point, ...cached]
-      .sort((a, b) => b.measured_at.localeCompare(a.measured_at))
-      .slice(0, BODYWEIGHT_WINDOW),
-  );
+  const ownerId = historyReadOwner();
+  if (!ownerId) return;
+  const fence = captureSessionCleanupFence(ownerId);
+  const stillCurrent = () =>
+    fence.isCurrent() && cacheEpochFor(cacheKeys.bodyweight) === epoch;
+  try {
+    if (!stillCurrent()) return;
+    const cached = await cacheGet<BodyweightPoint[]>(cacheKeys.bodyweight);
+    if (cached === undefined || !stillCurrent()) return;
+    await cacheSet(
+      cacheKeys.bodyweight,
+      [
+        ...cached.filter((row) =>
+          !point.source_id || row.source_id !== point.source_id ||
+          row.source !== point.source
+        ),
+        point,
+      ]
+        .sort((a, b) => b.measured_at.localeCompare(a.measured_at))
+        .slice(0, BODYWEIGHT_WINDOW),
+      stillCurrent,
+    );
+  } finally {
+    fence.release();
+  }
 }
 
 /**
@@ -2427,19 +2764,133 @@ export async function cacheBodyweightPoint(
 export async function recordBodyweight(
   weightKg: number,
   measuredAt: string = new Date().toISOString(),
-): Promise<BodyweightPoint> {
-  const point: BodyweightPoint = {
+): Promise<BodyweightPoint & { operationId: string }> {
+  const operationId = uuid();
+  const epoch = cacheEpochFor(cacheKeys.bodyweight);
+  const ownerId = historyReadOwner();
+  const fence = captureSessionCleanupFence(ownerId);
+  const point: BodyweightPoint & { operationId: string } = {
+    operationId,
+    source_id: operationId,
     measured_at: measuredAt,
     weight_kg: weightKg,
     source: "log",
   };
-  await outbox.enqueue({
-    kind: "insert",
-    table: "bodyweight_log",
-    payload: { id: uuid(), measured_at: measuredAt, weight_kg: weightKg },
-  });
-  await cacheBodyweightPoint(point);
-  return point;
+  try {
+    await outbox.enqueue({
+      kind: "insert",
+      table: "bodyweight_log",
+      payload: { id: operationId, measured_at: measuredAt, weight_kg: weightKg },
+    });
+    try {
+      if (fence.isCurrent()) await cacheBodyweightPoint(point, epoch);
+    } catch (e) {
+      // The durable queue row is the measurement. Cache maintenance cannot
+      // turn it into a failed save that invites a new UUID on retry.
+      reportError(e, "cache bodyweight");
+    }
+    return point;
+  } finally {
+    fence.release();
+  }
+}
+
+function requireOnlineBodyweightOwner(): {
+  ownerId: string;
+  fence: ReturnType<typeof captureSessionCleanupFence>;
+} {
+  const ownerId = getCurrentUserId();
+  if (!ownerId) throw new Error("A known account is required to change a weigh-in");
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("Changing a weigh-in requires a connection");
+  }
+  const fence = captureSessionCleanupFence(ownerId);
+  if (!fence.isCurrent()) {
+    fence.release();
+    throw new Error("The account changed before this weigh-in could be changed");
+  }
+  return { ownerId, fence };
+}
+
+function assertBodyweightFence(
+  fence: ReturnType<typeof captureSessionCleanupFence>,
+): void {
+  if (!fence.isCurrent()) {
+    throw new Error("The account changed while this weigh-in was being saved");
+  }
+}
+
+/** Correct one standalone log row online. Session measurements have no write path here. */
+export async function correctBodyweight(
+  sourceId: string,
+  weightKg: number,
+): Promise<{ data: BodyweightPoint[]; fromCache: boolean }> {
+  if (!Number.isFinite(weightKg) || weightKg < 1 || weightKg > MAX_BODYWEIGHT_KG) {
+    throw new Error(`Bodyweight must be between 1 and ${MAX_BODYWEIGHT_KG} kg`);
+  }
+  weightKg = toStoredKg(weightKg);
+  const { ownerId, fence } = requireOnlineBodyweightOwner();
+  try {
+    const { data: changed, error } = await supabase
+      .from("bodyweight_log")
+      .update({ weight_kg: weightKg })
+      .eq("user_id", ownerId)
+      .eq("id", sourceId)
+      .select("id,measured_at,weight_kg")
+      .maybeSingle();
+    throwIf(error);
+    assertBodyweightFence(fence);
+    if (!changed) {
+      throw new Error("This weigh-in did not update. It may need to sync first");
+    }
+    const refreshed = await getBodyweight();
+    assertBodyweightFence(fence);
+    const point = refreshed.data.find((row) =>
+      row.source === "log" && row.source_id === sourceId
+    );
+    if (
+      refreshed.fromCache || !point || point.weight_kg !== weightKg ||
+      point.measured_at !== changed.measured_at
+    ) {
+      throw new Error("The server did not confirm this weigh-in correction");
+    }
+    return refreshed;
+  } finally {
+    fence.release();
+  }
+}
+
+/** Remove one standalone log row online, then confirm its absence from the union view. */
+export async function removeBodyweight(
+  sourceId: string,
+): Promise<{ data: BodyweightPoint[]; fromCache: boolean }> {
+  const { ownerId, fence } = requireOnlineBodyweightOwner();
+  try {
+    const { data: removed, error } = await supabase
+      .from("bodyweight_log")
+      .delete()
+      .eq("user_id", ownerId)
+      .eq("id", sourceId)
+      .select("id")
+      .maybeSingle();
+    throwIf(error);
+    assertBodyweightFence(fence);
+    if (!removed) {
+      throw new Error("This weigh-in could not be removed. It may need to sync first");
+    }
+    const refreshed = await getBodyweight();
+    assertBodyweightFence(fence);
+    if (
+      refreshed.fromCache || refreshed.data.some((row) =>
+        row.source === "log" && row.source_id === sourceId
+      )
+    ) {
+      throw new Error("The server did not confirm this weigh-in removal");
+    }
+    return refreshed;
+  } finally {
+    fence.release();
+  }
 }
 
 // ---- coach observations (History's "What the coach is watching") -------

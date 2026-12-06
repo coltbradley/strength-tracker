@@ -166,6 +166,26 @@ Deno.test("tools/list advertises every tool with a usable schema", async () => {
   }
 });
 
+Deno.test("tool discovery discloses live activation and repeat effects", async () => {
+  const res = await authed(rpc({ jsonrpc: "2.0", id: 25, method: "tools/list" }));
+  const { result } = await res.json();
+  const tools = new Map(result.tools.map((tool: {
+    name: string;
+    annotations: { readOnlyHint?: boolean; destructiveHint?: boolean };
+  }) => [tool.name, tool.annotations] as const));
+  for (const name of ["confirm_program", "confirm_training_plan", "repeat_planned_workout", "set_training_plan"]) {
+    assertEquals(tools.get(name), {
+      readOnlyHint: false, destructiveHint: true, openWorldHint: false,
+    }, `${name} can change the active plan`);
+  }
+  assertEquals(tools.get("upsert_program"), {
+    readOnlyHint: false, destructiveHint: false, openWorldHint: false,
+  }, "a new unconfirmed program remains a draft");
+  assertEquals(tools.get("get_training_plan"), {
+    readOnlyHint: true, destructiveHint: false, openWorldHint: false,
+  }, "reading a plan remains read-only");
+});
+
 Deno.test("a browser preflight succeeds without credentials", async () => {
   // OPTIONS carries no Authorization header by design. Answering it with 401
   // is what makes a connector fail with an unexplained "cannot connect".
@@ -377,9 +397,9 @@ Deno.test(
 
 // What each tool may do to data that already exists. destructive = it can
 // delete or overwrite something the lifter or another account already has.
-// Additive writes (a new unconfirmed program, a dated training max row that
-// does not replace another date) are not destructive. Keep in step with the
-// tool's own write; a wrong "false" here removes a confirmation prompt.
+// A new unconfirmed program is a draft. One-way activation and a repeat that
+// can immediately extend a confirmed calendar are consequential live writes.
+// Hints let clients distinguish those effects; approval gates remain separate.
 const EXPECTED_ANNOTATIONS: Record<
   string,
   { readOnly: boolean; destructive: boolean }
@@ -407,9 +427,9 @@ const EXPECTED_ANNOTATIONS: Record<
   find_similar_days: { readOnly: true, destructive: false },
   get_training_plan: { readOnly: true, destructive: false },
   upsert_program: { readOnly: false, destructive: false },
-  confirm_program: { readOnly: false, destructive: false },
-  repeat_planned_workout: { readOnly: false, destructive: false },
-  confirm_training_plan: { readOnly: false, destructive: false },
+  confirm_program: { readOnly: false, destructive: true },
+  repeat_planned_workout: { readOnly: false, destructive: true },
+  confirm_training_plan: { readOnly: false, destructive: true },
   remember: { readOnly: false, destructive: false },
   update_memory: { readOnly: false, destructive: false },
   submit_feedback: { readOnly: false, destructive: false },

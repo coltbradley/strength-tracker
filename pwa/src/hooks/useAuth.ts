@@ -28,14 +28,18 @@ export function useAuth(): AuthState {
 
   useEffect(() => {
     let cancelled = false;
+    let authEventGeneration = 0;
     // Claim first, render after. The Shell mounts keyed by user and reads the
     // cache at once; setting state before the claim finished let a new user's
     // screens read the previous user's cached data (CORE-4). Claims are
-    // serialized and each settle chains on its own, so state is applied in
-    // the order the answers arrived.
-    const settle = (session: Session | null) => {
+    // serialized, and the event generation below prevents an older answer
+    // from publishing state after a newer auth event.
+    const settle = (session: Session | null, generation: number) => {
+      if (cancelled || generation !== authEventGeneration) return;
       void claim(session?.user?.id ?? null).then(() => {
-        if (!cancelled) setState({ loading: false, session });
+        if (!cancelled && generation === authEventGeneration) {
+          setState({ loading: false, session });
+        }
       });
     };
 
@@ -58,10 +62,11 @@ export function useAuth(): AuthState {
     // emit INITIAL_SESSION on subscribe, but the cache is read by screens the
     // moment they mount, so the claim must not depend on one event arriving.
     // It is idempotent: a no-op whenever the user has not changed.
+    const bootGeneration = authEventGeneration;
     const cancelBoot = resolveBootSession(
       () => supabase.auth.getSession(),
       isAuthRetryableFetchError,
-      (session) => settle(session),
+      (session) => settle(session, bootGeneration),
       (e) => reportError(e, "read the stored session"),
     );
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
@@ -72,13 +77,14 @@ export function useAuth(): AuthState {
       // above sees the error and knows which kind of null it is, so it owns
       // the cold-start null; a real sign-out arrives as SIGNED_OUT.
       if (event === "INITIAL_SESSION" && session === null) return;
+      const generation = ++authEventGeneration;
       // The device cache belongs to exactly one person. Signing out used to
       // leave everything the app had cached — programs, sessions, sets,
       // training maxes, coach notes — readable in IndexedDB for whoever opened
       // it next, and a token expiring followed by a different sign-in did the
       // same with no sign-out in between. Claiming it on every transition
       // covers both, and is a no-op when the user has not changed.
-      settle(session);
+      settle(session, generation);
     });
     return () => {
       cancelled = true;

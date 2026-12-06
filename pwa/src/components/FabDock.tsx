@@ -4,9 +4,9 @@
 // works underground on purpose — sets queue and sync later — but the coach is
 // an API call and simply cannot. A disabled button that says why is honest;
 // one that looks live and fails after a spinner is not.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useOnline } from "../hooks/useFabDrag";
-import { CoachSheet } from "./CoachSheet";
+import { CoachSheet, type CoachCompose } from "./CoachSheet";
 import { ReportBugSheet } from "./ReportBugSheet";
 import { onCoachOpen } from "../lib/coachOpen";
 import { getCoachAccess } from "../lib/coachAccess";
@@ -15,9 +15,10 @@ import { toast } from "../lib/errors";
 interface FabDockProps {
   userId: string | null;
   route: string;
+  routeKey?: string;
 }
 
-export function FabDock({ userId, route }: FabDockProps) {
+export function FabDock({ userId, route, routeKey }: FabDockProps) {
   const online = useOnline();
   const [open, setOpen] = useState<"coach" | "bug" | null>(null);
   // The per-person switch (coach_access). Starts ON and stays on unless a row
@@ -28,6 +29,12 @@ export function FabDock({ userId, route }: FabDockProps) {
   const [coachOff, setCoachOff] = useState<string | null>(null);
   /** a first turn a screen asked to have sent when the coach opens */
   const [prefill, setPrefill] = useState<string | undefined>(undefined);
+  const [compose, setCompose] = useState<CoachCompose>({ draft: "", attachments: [] });
+
+  useLayoutEffect(() => {
+    setOpen(null);
+    setPrefill(undefined);
+  }, [routeKey ?? route]);
 
   useEffect(() => {
     let live = true;
@@ -140,7 +147,14 @@ export function FabDock({ userId, route }: FabDockProps) {
         </button>
       </div>
 
-      {open === "coach" && <CoachSheet onClose={close} prefill={prefill} />}
+      {open === "coach" && (
+        <CoachSheet
+          onClose={close}
+          prefill={prefill}
+          compose={compose}
+          onComposeChange={setCompose}
+        />
+      )}
       {open === "bug" && (
         <ReportBugSheet userId={userId} route={route} onClose={close} />
       )}

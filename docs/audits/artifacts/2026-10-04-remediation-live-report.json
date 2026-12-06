@@ -1,0 +1,8171 @@
+{
+ "label": "final-90ece18",
+ "baseUrl": "http://127.0.0.1:5173",
+ "pwaDir": "/private/tmp/strength-verify-feedback-v5/pwa",
+ "startedAt": "2026-10-04T10:34:33.167Z",
+ "patches": [
+  {
+   "name": "resolved-view-entered-load",
+   "applied": true
+  },
+  {
+   "name": "expose-engine",
+   "applied": true
+  }
+ ],
+ "scenarios": [
+  {
+   "name": "barbell-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "squat: lb-authored 135 lb warmup in lb",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "before squat warmup unchanged",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "after squat warmup unchanged",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 135 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: kg-authored 100 kg working in lb",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Squat · warmup 1 · 135 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: step up from prescription",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Squat · warmup 1 · 135 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat working after +step",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 135 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat working after +step",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 225 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: two steps down",
+     "unit": "lb",
+     "shown": 215,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Squat · set 1 · 225 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat working after -2 steps",
+     "unit": "lb",
+     "shown": 215,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 225 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat working after -2 steps",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 215 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: reopened after the plan is complete",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 215 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: typed 225 lb",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 215 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra typed 225",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 215 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra typed 225",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 225 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: typed 44.1 lb",
+     "unit": "lb",
+     "shown": 44.1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 225 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra typed 44.1",
+     "unit": "lb",
+     "shown": 44.1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 225 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra typed 44.1",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 4 · 44.1 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra typed 137.5 (not plate-able exactly in lb)",
+     "unit": "lb",
+     "shown": 137.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 4 · 44.1 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra typed 137.5 (not plate-able exactly in lb)",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 5 · 137.5 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 6,
+   "serverRows": {
+    "sets": 6
+   }
+  },
+  {
+   "name": "bench-unit-switch-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 170.9 lb × 5",
+     "issues": []
+    },
+    {
+     "desc": "bench: kg-authored 102.5 kg in lb",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 170.9 lb × 5",
+     "issues": []
+    },
+    {
+     "desc": "before bench prescription unchanged",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 170.9 lb × 5",
+     "issues": []
+    },
+    {
+     "desc": "after bench prescription unchanged",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 1 · 225 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "bench: stepped in lb, switched to kg mid-draft",
+     "unit": "kg",
+     "shown": 104.3,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": 102.5,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Bench Press · set 1 · 102.1 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before bench logged after switching lb->kg",
+     "unit": "kg",
+     "shown": 104.3,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": 102.5,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 1 · 102.1 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after bench logged after switching lb->kg",
+     "unit": "kg",
+     "shown": 104.33,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": 102.5,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 2 · 104.3 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "bench: back to lb, step down",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Bench Press · set 2 · 230 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before bench step in lb after round trip",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 2 · 230 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after bench step in lb after round trip",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 3 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "bench: typed 100 kg then switched to lb",
+     "unit": "lb",
+     "shown": 220.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 3 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before bench typed in kg logged in lb view",
+     "unit": "lb",
+     "shown": 220.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 3 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after bench typed in kg logged in lb view",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 4 · 220.5 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 4,
+   "serverRows": {
+    "sets": 4
+   }
+  },
+  {
+   "name": "rdl-lb-authored-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 215 lb × 8",
+     "issues": []
+    },
+    {
+     "desc": "rdl: lb-authored 225 lb in lb",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 215 lb × 8",
+     "issues": []
+    },
+    {
+     "desc": "before rdl prescription unchanged",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 215 lb × 8",
+     "issues": []
+    },
+    {
+     "desc": "after rdl prescription unchanged",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 1 · 225 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before rdl +step",
+     "unit": "lb",
+     "shown": 230,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 1 · 225 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after rdl +step",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 2 · 230 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before rdl extra -2 steps",
+     "unit": "lb",
+     "shown": 215,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 2 · 230 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after rdl extra -2 steps",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 3 · 215 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 3,
+   "serverRows": {
+    "sets": 3
+   }
+  },
+  {
+   "name": "plate-sheet-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet opened (prescription target)",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: typed target 315 lb",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base stepped down once",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": 40,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base typed 0",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      10,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base typed 75 lb",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "dock after typing target 315 lb on the plate sheet",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "before squat with typed target 315 lb and base 75",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "after squat with typed target 315 lb and base 75",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      25,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 315 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: bar restored",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 315 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 1,
+   "serverRows": {
+    "sets": 1
+   }
+  },
+  {
+   "name": "plate-sheet-via-more-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet opened (prescription target)",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: typed target 315 lb",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base stepped down once",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": 40,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base typed 0",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      10,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base typed 75 lb",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "dock after typing target 315 lb on the plate sheet",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "before squat with typed target 315 lb and base 75",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "after squat with typed target 315 lb and base 75",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      25,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 315 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: bar restored",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 315 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 1,
+   "serverRows": {
+    "sets": 1
+   }
+  },
+  {
+   "name": "plate-sweep-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 44.5 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 44.5,
+     "sub": null,
+     "stage": null,
+     "plates": [],
+     "closest": 45,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 45 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 45,
+     "sub": null,
+     "stage": null,
+     "plates": [],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 47.5 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 47.5,
+     "sub": null,
+     "stage": null,
+     "plates": [],
+     "closest": 45,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 50 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 50,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      2.5
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 95 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 95,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 100.5 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 100.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      2.5
+     ],
+     "closest": 100,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 115 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 115,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      35
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 125 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 125,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      35,
+      5
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 133 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 133,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      35,
+      5,
+      2.5
+     ],
+     "closest": 130,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 135 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 137.5 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 137.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": 135,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 145 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      5
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 185 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 185,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      25
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 205 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 205,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 222.2 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 222.2,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": 220,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 225 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 225.4 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 225.4,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": 225,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 245 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 245,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      10
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 275 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 275,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      25
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 315 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 365 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 365,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      25
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 405 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 405,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 455 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 455,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      45,
+      25
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 500 lb on a 45 lb bar",
+     "unit": "lb",
+     "shown": 500,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 100 lb on a 0 lb base",
+     "unit": "lb",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      5
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 135 lb on a 0 lb base",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      10,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 137.5 lb on a 0 lb base",
+     "unit": "lb",
+     "shown": 137.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      10,
+      10,
+      2.5
+     ],
+     "closest": 135,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 225 lb on a 0 lb base",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      10,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 315 lb on a 0 lb base",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      10,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 100 lb on a 75 lb base",
+     "unit": "lb",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 135 lb on a 75 lb base",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 137.5 lb on a 75 lb base",
+     "unit": "lb",
+     "shown": 137.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5
+     ],
+     "closest": 135,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 225 lb on a 75 lb base",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 315 lb on a 75 lb base",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 75,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    }
+   ],
+   "setCount": 0,
+   "serverRows": {
+    "sets": 0
+   }
+  },
+  {
+   "name": "leg-press-sled-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 300,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "leg press: lb-authored 300 lb in lb",
+     "unit": "lb",
+     "shown": 300,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before leg press prescription unchanged",
+     "unit": "lb",
+     "shown": 300,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after leg press prescription unchanged",
+     "unit": "lb",
+     "shown": 300,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Leg Press · set 1 · 300 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before leg press typed",
+     "unit": "lb",
+     "shown": 410,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Leg Press · set 1 · 300 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after leg press typed",
+     "unit": "lb",
+     "shown": 410,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Leg Press · set 2 · 410 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 2,
+   "serverRows": {
+    "sets": 2
+   }
+  },
+  {
+   "name": "stack-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "lat pulldown: kg-authored 72.5 kg in lb",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "lat pulldown: switched lb->kg untouched",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before lat pulldown logged after lb->kg switch, number untouched",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after lat pulldown logged after lb->kg switch, number untouched",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 72.5 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "lat pulldown: switched back to lb",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 159.8 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before lat pulldown prescription unchanged after round trip",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 159.8 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after lat pulldown prescription unchanged after round trip",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 160 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before lat pulldown +step",
+     "unit": "lb",
+     "shown": 165,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 160 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after lat pulldown +step",
+     "unit": "lb",
+     "shown": 165,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 165 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before lat pulldown typed",
+     "unit": "lb",
+     "shown": 130,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 165 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after lat pulldown typed",
+     "unit": "lb",
+     "shown": 130,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 4 · 130 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 4,
+   "serverRows": {
+    "sets": 4
+   }
+  },
+  {
+   "name": "dumbbell-per-side-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 50,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "db press: 50 lb/side authored in lb",
+     "unit": "lb",
+     "shown": 50,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before db press prescription unchanged",
+     "unit": "lb",
+     "shown": 50,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after db press prescription unchanged",
+     "unit": "lb",
+     "shown": 50,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 1 · 50 lb/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before db press +step",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 1 · 50 lb/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after db press +step",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 2 · 55 lb/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before db press typed per hand",
+     "unit": "lb",
+     "shown": 50,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 2 · 55 lb/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after db press typed per hand",
+     "unit": "lb",
+     "shown": 50,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 3 · 50 lb/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "db press: toggled to ONE TOTAL WEIGHT",
+     "unit": "lb",
+     "shown": 50,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 3 · 50 lb/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "db press: typed total",
+     "unit": "lb",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 3 · 50 lb/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before db press typed as one total weight",
+     "unit": "lb",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 3 · 50 lb/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after db press typed as one total weight",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 4 · 100 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 4,
+   "serverRows": {
+    "sets": 4
+   }
+  },
+  {
+   "name": "bodyweight-plus-load-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 7 reps",
+     "issues": []
+    },
+    {
+     "desc": "pullups: bodyweight",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 7 reps",
+     "issues": []
+    },
+    {
+     "desc": "before pullups bodyweight",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 7 reps",
+     "issues": []
+    },
+    {
+     "desc": "after pullups bodyweight",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Pullups · set 1 · 6 reps",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "pullups: added load stepped to + 10 lb added",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Pullups · set 1 · 6 reps",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before pullups weighted (stepped)",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Pullups · set 1 · 6 reps",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after pullups weighted (stepped)",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Pullups · set 2 · 6 reps · +10 lb added",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 2,
+   "serverRows": {
+    "sets": 2
+   }
+  },
+  {
+   "name": "superset-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "superset round 1 shown in lb",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 1 A1 typed",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 1 A1 typed",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 1 A2 as prescribed",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 1 A2 as prescribed",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 1 · 60 lb × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "superset: round 2 after switching lb->kg",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 1 · 27.2 kg × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 2 A1 (switched to kg)",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 1 · 27.2 kg × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 2 A1 (switched to kg)",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 2 A2 (switched to kg)",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 2 A2 (switched to kg)",
+     "unit": "kg",
+     "shown": 24.95,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 2 · 27.5 kg × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 3 A1",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 2 · 60.6 lb × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 3 A1",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 3 A2",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 3 A2",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    }
+   ],
+   "setCount": 6,
+   "serverRows": {
+    "sets": 6
+   }
+  },
+  {
+   "name": "superset-from-warmup-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "first exercise open with a staged warmup",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "jumped to the superset",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 1 A1 after jumping from a warmup exercise",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 1 A1 after jumping from a warmup exercise",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 1 A2",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 1 A2",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 1 · 60 lb × 12",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 2,
+   "serverRows": {
+    "sets": 2
+   }
+  },
+  {
+   "name": "corrections-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 319.7 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "deadlift: %TM prescription in lb",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 319.7 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "before deadlift %TM unchanged",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 319.7 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "after deadlift %TM unchanged",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 320 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "correction opened in kg (set logged in lb)",
+     "unit": "kg",
+     "shown": 145.2,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 145.2 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "correction: typed 142.5 kg",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 145.2 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction typed 142.5 kg",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 145.2 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction typed 142.5 kg",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 142.5 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "correction: fine step",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 142.5 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction after fine step",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 142.5 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction after fine step",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 145 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction reps only",
+     "unit": "lb",
+     "shown": 319.7,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 319.7 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction reps only",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 319.7 lb × 4",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction after a step (the unit switch is not reachable while a correction sheet is open)",
+     "unit": "lb",
+     "shown": 325,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 319.7 lb × 4",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction after a step (the unit switch is not reachable while a correction sheet is open)",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 325 lb × 4",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction no-op",
+     "unit": "lb",
+     "shown": 325,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 325 lb × 4",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction no-op",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 325 lb × 4",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 5,
+   "serverRows": {
+    "sets": 5
+   }
+  },
+  {
+   "name": "mid-rest-unit-switch-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 20,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 33.1 lb/side × 9",
+     "issues": []
+    },
+    {
+     "desc": "hammer curls legacy 17.5 kg (no authored pair) in lb",
+     "unit": "lb",
+     "shown": 20,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 33.1 lb/side × 9",
+     "issues": []
+    },
+    {
+     "desc": "before hammer curls unchanged",
+     "unit": "lb",
+     "shown": 20,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 33.1 lb/side × 9",
+     "issues": []
+    },
+    {
+     "desc": "after hammer curls unchanged",
+     "unit": "lb",
+     "shown": 20,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 1 · 20 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "hammer curls: unit switched during rest",
+     "unit": "kg",
+     "shown": 8.75,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 1 · 9.1 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before hammer curls next set after mid-rest switch",
+     "unit": "kg",
+     "shown": 8.75,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 1 · 9.1 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after hammer curls next set after mid-rest switch",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 2 · 8.75 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before hammer curls extra set",
+     "unit": "lb",
+     "shown": 40,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 2 · 19.3 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after hammer curls extra set",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 3 · 40 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 3,
+   "serverRows": {
+    "sets": 3
+   }
+  },
+  {
+   "name": "boundary-typed-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 99999 lb (total)",
+     "unit": "lb",
+     "shown": 99999,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 99999 lb total",
+     "unit": "lb",
+     "shown": 99999,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 99999 lb total",
+     "unit": "lb",
+     "shown": 99999,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 2500 lb (total)",
+     "unit": "lb",
+     "shown": 2500,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 2500 lb total",
+     "unit": "lb",
+     "shown": 2500,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 2500 lb total",
+     "unit": "lb",
+     "shown": 2500,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 0.01 lb (total)",
+     "unit": "lb",
+     "shown": 0.01,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 0.01 lb total",
+     "unit": "lb",
+     "shown": 0.01,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 0.01 lb total",
+     "unit": "lb",
+     "shown": 0.01,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 1.005 lb (total)",
+     "unit": "lb",
+     "shown": 1.005,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 1.005 lb total",
+     "unit": "lb",
+     "shown": 1.005,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 1.005 lb total",
+     "unit": "lb",
+     "shown": 1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 1.005 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 225.55 lb (total)",
+     "unit": "lb",
+     "shown": 225.55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 1.005 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 225.55 lb total",
+     "unit": "lb",
+     "shown": 225.55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 1.005 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 225.55 lb total",
+     "unit": "lb",
+     "shown": 225.6,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 225.55 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 22046 lb (total)",
+     "unit": "lb",
+     "shown": 22046,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 225.55 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 22046 lb total",
+     "unit": "lb",
+     "shown": 22046,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 225.55 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 22046 lb total",
+     "unit": "lb",
+     "shown": 22046,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 225.55 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 1.005 lb (per hand)",
+     "unit": "lb",
+     "shown": 1.005,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 225.55 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 1.005 lb per hand",
+     "unit": "lb",
+     "shown": 1.005,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 225.55 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 1.005 lb per hand",
+     "unit": "lb",
+     "shown": 1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Dumbbell Bicep Curl · set 1 · 1.005 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 13000 lb (per hand)",
+     "unit": "lb",
+     "shown": 13000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Dumbbell Bicep Curl · set 1 · 1.005 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 13000 lb per hand",
+     "unit": "lb",
+     "shown": 13000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Dumbbell Bicep Curl · set 1 · 1.005 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 13000 lb per hand",
+     "unit": "lb",
+     "shown": 13000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Dumbbell Bicep Curl · set 1 · 1.005 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 3,
+   "serverRows": {
+    "sets": 3
+   }
+  },
+  {
+   "name": "offline-sync-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "before offline squat set A",
+     "unit": "lb",
+     "shown": 185,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      25
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "after offline squat set A",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 185 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before offline squat set B (unit switched)",
+     "unit": "kg",
+     "shown": 102.1,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": 100,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 83.9 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after offline squat set B (unit switched)",
+     "unit": "kg",
+     "shown": 102.06,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": 100,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 102.1 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 2,
+   "serverRows": {
+    "sets": 2
+   }
+  },
+  {
+   "name": "extra-sets-and-finish-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "before squat planned set 1",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "after squat planned set 1",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 135 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat planned set 2",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 135 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat planned set 2",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat planned set 3",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat planned set 3",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat reopened after the plan is complete",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra set 1",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra set 1",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra set 2 after +step",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 220 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra set 2 after +step",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 4 · 225 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "finish / end screen",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 5,
+   "serverRows": {
+    "sets": 5
+   }
+  },
+  {
+   "name": "finish-record-lb",
+   "unit": "lb",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "before record: squat warmup",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": 45,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 242.5 lb × 4",
+     "issues": []
+    },
+    {
+     "desc": "after record: squat warmup",
+     "unit": "lb",
+     "shown": 220,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      35,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 135 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before record: squat working typed",
+     "unit": "lb",
+     "shown": 227.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": 225,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 135 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after record: squat working typed",
+     "unit": "lb",
+     "shown": 227.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": 225,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 227.5 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before record: squat working +step",
+     "unit": "lb",
+     "shown": 230,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 227.5 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after record: squat working +step",
+     "unit": "lb",
+     "shown": 225,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 230 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "end screen",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after end session",
+     "unit": "lb",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 3,
+   "serverRows": {
+    "sets": 3
+   }
+  },
+  {
+   "name": "barbell-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "squat: lb-authored 135 lb warmup in kg",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "before squat warmup unchanged",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "after squat warmup unchanged",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 60 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: kg-authored 100 kg working in kg",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Squat · warmup 1 · 60 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: step up from prescription",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Squat · warmup 1 · 60 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat working after +step",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 60 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat working after +step",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: two steps down",
+     "unit": "kg",
+     "shown": 97.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      10,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Squat · set 1 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat working after -2 steps",
+     "unit": "kg",
+     "shown": 97.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      10,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat working after -2 steps",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 97.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: reopened after the plan is complete",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 97.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: typed 102.5 kg",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 97.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra typed 102.5",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 97.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra typed 102.5",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat: typed 44.1 kg",
+     "unit": "kg",
+     "shown": 44.1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra typed 44.1",
+     "unit": "kg",
+     "shown": 44.1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra typed 44.1",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 4 · 44.1 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra typed 137.5 (not plate-able exactly in lb)",
+     "unit": "kg",
+     "shown": 137.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 4 · 44.1 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra typed 137.5 (not plate-able exactly in lb)",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 5 · 137.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 6,
+   "serverRows": {
+    "sets": 6
+   }
+  },
+  {
+   "name": "bench-unit-switch-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 77.5 kg × 5",
+     "issues": []
+    },
+    {
+     "desc": "bench: kg-authored 102.5 kg in kg",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 77.5 kg × 5",
+     "issues": []
+    },
+    {
+     "desc": "before bench prescription unchanged",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 77.5 kg × 5",
+     "issues": []
+    },
+    {
+     "desc": "after bench prescription unchanged",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 1 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "bench: stepped in kg, switched to lb mid-draft",
+     "unit": "lb",
+     "shown": 231.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      2.5
+     ],
+     "closest": 230,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Bench Press · set 1 · 226 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before bench logged after switching kg->lb",
+     "unit": "lb",
+     "shown": 231.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      2.5
+     ],
+     "closest": 230,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 1 · 226 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after bench logged after switching kg->lb",
+     "unit": "lb",
+     "shown": 231.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      2.5
+     ],
+     "closest": 230,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 2 · 231.5 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "bench: back to kg, step down",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": true,
+     "lastSet": "Barbell Bench Press · set 2 · 105 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before bench step in kg after round trip",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 2 · 105 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after bench step in kg after round trip",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 3 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "bench: typed 225 lb then switched to kg",
+     "unit": "kg",
+     "shown": 102.1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 3 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before bench typed in lb logged in kg view",
+     "unit": "kg",
+     "shown": 102.1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 3 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after bench typed in lb logged in kg view",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Bench Press · set 4 · 102.1 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 4,
+   "serverRows": {
+    "sets": 4
+   }
+  },
+  {
+   "name": "rdl-lb-authored-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 97.5 kg × 8",
+     "issues": []
+    },
+    {
+     "desc": "rdl: lb-authored 225 lb in kg",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 97.5 kg × 8",
+     "issues": []
+    },
+    {
+     "desc": "before rdl prescription unchanged",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 97.5 kg × 8",
+     "issues": []
+    },
+    {
+     "desc": "after rdl prescription unchanged",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 1 · 102.5 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before rdl +step",
+     "unit": "kg",
+     "shown": 105,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 1 · 102.5 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after rdl +step",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 2 · 105 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before rdl extra -2 steps",
+     "unit": "kg",
+     "shown": 97.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 2 · 105 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after rdl extra -2 steps",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Romanian Deadlift · set 3 · 97.5 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 3,
+   "serverRows": {
+    "sets": 3
+   }
+  },
+  {
+   "name": "plate-sheet-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet opened (prescription target)",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: typed target 142.5 kg",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base stepped down once",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 17.5,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base typed 0",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      20,
+      1.25
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base typed 35 kg",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "dock after typing target 142.5 kg on the plate sheet",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "before squat with typed target 142.5 kg and base 35",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "after squat with typed target 142.5 kg and base 35",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 142.5 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: bar restored",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 142.5 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 1,
+   "serverRows": {
+    "sets": 1
+   }
+  },
+  {
+   "name": "plate-sheet-via-more-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet opened (prescription target)",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: typed target 142.5 kg",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base stepped down once",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 17.5,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base typed 0",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      20,
+      1.25
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: base typed 35 kg",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "dock after typing target 142.5 kg on the plate sheet",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "before squat with typed target 142.5 kg and base 35",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "after squat with typed target 142.5 kg and base 35",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 142.5 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "plate sheet: bar restored",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 142.5 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 1,
+   "serverRows": {
+    "sets": 1
+   }
+  },
+  {
+   "name": "plate-sweep-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 19 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 19,
+     "sub": null,
+     "stage": null,
+     "plates": [],
+     "closest": 20,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 20 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 20,
+     "sub": null,
+     "stage": null,
+     "plates": [],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 20.5 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 20.5,
+     "sub": null,
+     "stage": null,
+     "plates": [],
+     "closest": 20,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 22.5 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 22.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 25 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      2.5
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 30 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 30,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      5
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 40 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 40,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      10
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 57.3 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 57.3,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      15,
+      2.5
+     ],
+     "closest": 55,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 60 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 61.2 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 61.2,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": 60,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 62.5 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 62.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 70 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 70,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 82.5 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 82.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 100 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 100.1 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 100.1,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": 100,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 102.5 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 120 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 120,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 142.4 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 142.4,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10
+     ],
+     "closest": 140,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 142.5 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 180 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 180,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 200 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 200,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      25,
+      15
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 227.5 kg on a 20 kg bar",
+     "unit": "kg",
+     "shown": 227.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      25,
+      25,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 60 kg on a 0 kg base",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 61.2 kg on a 0 kg base",
+     "unit": "kg",
+     "shown": 61.2,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5
+     ],
+     "closest": 60,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 100 kg on a 0 kg base",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 142.5 kg on a 0 kg base",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      20,
+      1.25
+     ],
+     "closest": null,
+     "base": 0,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 60 kg on a 35 kg base",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 61.2 kg on a 35 kg base",
+     "unit": "kg",
+     "shown": 61.2,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      10,
+      2.5
+     ],
+     "closest": 60,
+     "base": 35,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 100 kg on a 35 kg base",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5,
+      2.5
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "sweep 142.5 kg on a 35 kg base",
+     "unit": "kg",
+     "shown": 142.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      2.5,
+      1.25
+     ],
+     "closest": null,
+     "base": 35,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    }
+   ],
+   "setCount": 0,
+   "serverRows": {
+    "sets": 0
+   }
+  },
+  {
+   "name": "leg-press-sled-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "leg press: lb-authored 300 lb in kg",
+     "unit": "kg",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before leg press prescription unchanged",
+     "unit": "kg",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after leg press prescription unchanged",
+     "unit": "kg",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Leg Press · set 1 · 135 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before leg press typed",
+     "unit": "kg",
+     "shown": 185,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Leg Press · set 1 · 135 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after leg press typed",
+     "unit": "kg",
+     "shown": 185,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Leg Press · set 2 · 185 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 2,
+   "serverRows": {
+    "sets": 2
+   }
+  },
+  {
+   "name": "stack-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "lat pulldown: kg-authored 72.5 kg in kg",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "lat pulldown: switched kg->lb untouched",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before lat pulldown logged after kg->lb switch, number untouched",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after lat pulldown logged after kg->lb switch, number untouched",
+     "unit": "lb",
+     "shown": 160,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 160 lb × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "lat pulldown: switched back to kg",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 72.6 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before lat pulldown prescription unchanged after round trip",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 72.6 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after lat pulldown prescription unchanged after round trip",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 72.5 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before lat pulldown +step",
+     "unit": "kg",
+     "shown": 75,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 72.5 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after lat pulldown +step",
+     "unit": "kg",
+     "shown": 75,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 75 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before lat pulldown typed",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 75 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after lat pulldown typed",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 4 · 60 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 4,
+   "serverRows": {
+    "sets": 4
+   }
+  },
+  {
+   "name": "dumbbell-per-side-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 22.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "db press: 50 lb/side authored in kg",
+     "unit": "kg",
+     "shown": 22.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before db press prescription unchanged",
+     "unit": "kg",
+     "shown": 22.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after db press prescription unchanged",
+     "unit": "kg",
+     "shown": 22.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 1 · 22.5 kg/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before db press +step",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 1 · 22.5 kg/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after db press +step",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 2 · 25 kg/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before db press typed per hand",
+     "unit": "kg",
+     "shown": 22.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 2 · 25 kg/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after db press typed per hand",
+     "unit": "kg",
+     "shown": 22.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 3 · 22.5 kg/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "db press: toggled to ONE TOTAL WEIGHT",
+     "unit": "kg",
+     "shown": 22.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 3 · 22.5 kg/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "db press: typed total",
+     "unit": "kg",
+     "shown": 45,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 3 · 22.5 kg/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before db press typed as one total weight",
+     "unit": "kg",
+     "shown": 45,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 3 · 22.5 kg/side × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after db press typed as one total weight",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Seated Dumbbell Press · set 4 · 45 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 4,
+   "serverRows": {
+    "sets": 4
+   }
+  },
+  {
+   "name": "bodyweight-plus-load-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 7 reps",
+     "issues": []
+    },
+    {
+     "desc": "pullups: bodyweight",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 7 reps",
+     "issues": []
+    },
+    {
+     "desc": "before pullups bodyweight",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 7 reps",
+     "issues": []
+    },
+    {
+     "desc": "after pullups bodyweight",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Pullups · set 1 · 6 reps",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "pullups: added load stepped to + 5 kg added",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Pullups · set 1 · 6 reps",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before pullups weighted (stepped)",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Pullups · set 1 · 6 reps",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after pullups weighted (stepped)",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Pullups · set 2 · 6 reps · +5 kg added",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 2,
+   "serverRows": {
+    "sets": 2
+   }
+  },
+  {
+   "name": "superset-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "superset round 1 shown in kg",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 1 A1 typed",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 1 A1 typed",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 1 A2 as prescribed",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 1 A2 as prescribed",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 1 · 27.5 kg × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "superset: round 2 after switching kg->lb",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 1 · 60.6 lb × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 2 A1 (switched to lb)",
+     "unit": "lb",
+     "shown": 55,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 1 · 60.6 lb × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 2 A1 (switched to lb)",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 2 A2 (switched to lb)",
+     "unit": "lb",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 2 A2 (switched to lb)",
+     "unit": "lb",
+     "shown": 55.1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 2 · 60 lb × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 3 A1",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 2 · 27.2 kg × 12",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 3 A1",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 3 A2",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 3 A2",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    }
+   ],
+   "setCount": 6,
+   "serverRows": {
+    "sets": 6
+   }
+  },
+  {
+   "name": "superset-from-warmup-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "first exercise open with a staged warmup",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "jumped to the superset",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 1 A1 after jumping from a warmup exercise",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 1 A1 after jumping from a warmup exercise",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before superset round 1 A2",
+     "unit": "kg",
+     "shown": 27.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after superset round 1 A2",
+     "unit": "kg",
+     "shown": 25,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Triceps Pushdown · set 1 · 27.5 kg × 12",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 2,
+   "serverRows": {
+    "sets": 2
+   }
+  },
+  {
+   "name": "corrections-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 145 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "deadlift: %TM prescription in kg",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 145 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "before deadlift %TM unchanged",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 145 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "after deadlift %TM unchanged",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 145 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "correction opened in lb (set logged in kg)",
+     "unit": "lb",
+     "shown": 319.7,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 319.7 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "correction: typed 315 lb",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 319.7 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction typed 315 lb",
+     "unit": "lb",
+     "shown": 315,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 319.7 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction typed 315 lb",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 315 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "correction: fine step",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 315 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction after fine step",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 315 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction after fine step",
+     "unit": "lb",
+     "shown": 320,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45,
+      45,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 320 lb × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction reps only",
+     "unit": "kg",
+     "shown": 145.2,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 145.2 kg × 3",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction reps only",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 145.2 kg × 4",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction after a step (the unit switch is not reachable while a correction sheet is open)",
+     "unit": "kg",
+     "shown": 147.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 145.2 kg × 4",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction after a step (the unit switch is not reachable while a correction sheet is open)",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 147.5 kg × 4",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before correction no-op",
+     "unit": "kg",
+     "shown": 147.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 147.5 kg × 4",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after correction no-op",
+     "unit": "kg",
+     "shown": 145,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      25,
+      10,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Deadlift · set 1 · 147.5 kg × 4",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 5,
+   "serverRows": {
+    "sets": 5
+   }
+  },
+  {
+   "name": "mid-rest-unit-switch-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 8.75,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 15 kg/side × 9",
+     "issues": []
+    },
+    {
+     "desc": "hammer curls legacy 17.5 kg (no authored pair) in kg",
+     "unit": "kg",
+     "shown": 8.75,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 15 kg/side × 9",
+     "issues": []
+    },
+    {
+     "desc": "before hammer curls unchanged",
+     "unit": "kg",
+     "shown": 8.75,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": "Last time · 15 kg/side × 9",
+     "issues": []
+    },
+    {
+     "desc": "after hammer curls unchanged",
+     "unit": "kg",
+     "shown": 8.75,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 1 · 8.75 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "hammer curls: unit switched during rest",
+     "unit": "lb",
+     "shown": 20,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 1 · 19.3 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before hammer curls next set after mid-rest switch",
+     "unit": "lb",
+     "shown": 20,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 1 · 19.3 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after hammer curls next set after mid-rest switch",
+     "unit": "lb",
+     "shown": 135,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 2 · 20 lb/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before hammer curls extra set",
+     "unit": "kg",
+     "shown": 17.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 2 · 9.1 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after hammer curls extra set",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Hammer Curls · set 3 · 17.5 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 3,
+   "serverRows": {
+    "sets": 3
+   }
+  },
+  {
+   "name": "boundary-typed-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 72.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 1.005 kg (total)",
+     "unit": "kg",
+     "shown": 1.005,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 1.005 kg total",
+     "unit": "kg",
+     "shown": 1.005,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 1.005 kg total",
+     "unit": "kg",
+     "shown": 1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 1.005 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 0.145 kg (total)",
+     "unit": "kg",
+     "shown": 0.145,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 1.005 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 0.145 kg total",
+     "unit": "kg",
+     "shown": 0.145,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 1 · 1.005 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 0.145 kg total",
+     "unit": "kg",
+     "shown": 0.14,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 0.145 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 12.345 kg (total)",
+     "unit": "kg",
+     "shown": 12.345,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 0.145 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 12.345 kg total",
+     "unit": "kg",
+     "shown": 12.345,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 2 · 0.145 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 12.345 kg total",
+     "unit": "kg",
+     "shown": 12.35,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 10000 kg (total)",
+     "unit": "kg",
+     "shown": 10000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 10000 kg total",
+     "unit": "kg",
+     "shown": 10000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 10000 kg total",
+     "unit": "kg",
+     "shown": 10000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 99999 kg (total)",
+     "unit": "kg",
+     "shown": 99999,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 99999 kg total",
+     "unit": "kg",
+     "shown": 99999,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 99999 kg total",
+     "unit": "kg",
+     "shown": 99999,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 2500 kg (total)",
+     "unit": "kg",
+     "shown": 2500,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 2500 kg total",
+     "unit": "kg",
+     "shown": 2500,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 2500 kg total",
+     "unit": "kg",
+     "shown": 2500,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 0.01 kg (total)",
+     "unit": "kg",
+     "shown": 0.01,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 0.01 kg total",
+     "unit": "kg",
+     "shown": 0.01,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 3 · 12.345 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 0.01 kg total",
+     "unit": "kg",
+     "shown": 0.01,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 4 · 0.01 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 9999.9 kg (total)",
+     "unit": "kg",
+     "shown": 9999.9,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 4 · 0.01 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 9999.9 kg total",
+     "unit": "kg",
+     "shown": 9999.9,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 4 · 0.01 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 9999.9 kg total",
+     "unit": "kg",
+     "shown": 9999.9,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 4 · 0.01 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 1.005 kg (per hand)",
+     "unit": "kg",
+     "shown": 1.005,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 4 · 0.01 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 1.005 kg per hand",
+     "unit": "kg",
+     "shown": 1.005,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Lat Pulldown · set 4 · 0.01 kg × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 1.005 kg per hand",
+     "unit": "kg",
+     "shown": 1,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Dumbbell Bicep Curl · set 1 · 1.005 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "typed 6000 kg (per hand)",
+     "unit": "kg",
+     "shown": 6000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Dumbbell Bicep Curl · set 1 · 1.005 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before typed boundary 6000 kg per hand",
+     "unit": "kg",
+     "shown": 6000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Dumbbell Bicep Curl · set 1 · 1.005 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after typed boundary 6000 kg per hand",
+     "unit": "kg",
+     "shown": 6000,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Dumbbell Bicep Curl · set 1 · 1.005 kg/side × 10",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 5,
+   "serverRows": {
+    "sets": 5
+   }
+  },
+  {
+   "name": "offline-sync-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "before offline squat set A",
+     "unit": "kg",
+     "shown": 82.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      5,
+      1.25
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "after offline squat set A",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 82.5 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before offline squat set B (unit switched)",
+     "unit": "lb",
+     "shown": 226,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": 225,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 181.9 lb × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after offline squat set B (unit switched)",
+     "unit": "lb",
+     "shown": 226,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      45,
+      45
+     ],
+     "closest": 225,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 226 lb × 5",
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 2,
+   "serverRows": {
+    "sets": 2
+   }
+  },
+  {
+   "name": "extra-sets-and-finish-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "before squat planned set 1",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "after squat planned set 1",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 60 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat planned set 2",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 60 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat planned set 2",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat planned set 3",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat planned set 3",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "squat reopened after the plan is complete",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra set 1",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra set 1",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before squat extra set 2 after +step",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 3 · 100 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after squat extra set 2 after +step",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 4 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "finish / end screen",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 5,
+   "serverRows": {
+    "sets": 5
+   }
+  },
+  {
+   "name": "finish-record-kg",
+   "unit": "kg",
+   "steps": [
+    {
+     "desc": "session started",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "before record: squat warmup",
+     "unit": "kg",
+     "shown": 60,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      20
+     ],
+     "closest": null,
+     "base": 20,
+     "plateChecked": true,
+     "lastSet": null,
+     "lastPerf": "Last time · 110 kg × 4",
+     "issues": []
+    },
+    {
+     "desc": "after record: squat warmup",
+     "unit": "kg",
+     "shown": 100,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 60 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before record: squat working typed",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · warmup 1 · 60 kg × 8",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after record: squat working typed",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "before record: squat working +step",
+     "unit": "kg",
+     "shown": 105,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      2.5
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 1 · 102.5 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after record: squat working +step",
+     "unit": "kg",
+     "shown": 102.5,
+     "sub": null,
+     "stage": null,
+     "plates": [
+      25,
+      15,
+      1.25
+     ],
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": "Barbell Squat · set 2 · 105 kg × 5",
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "end screen",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    },
+    {
+     "desc": "after end session",
+     "unit": "kg",
+     "shown": null,
+     "sub": null,
+     "stage": null,
+     "plates": null,
+     "closest": null,
+     "base": null,
+     "plateChecked": false,
+     "lastSet": null,
+     "lastPerf": null,
+     "issues": []
+    }
+   ],
+   "setCount": 3,
+   "serverRows": {
+    "sets": 3
+   }
+  }
+ ],
+ "consoleErrors": [
+  {
+   "run": "boundary-typed-lb",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 99999 lb is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at htt"
+  },
+  {
+   "run": "boundary-typed-lb",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 2500 lb is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at http"
+  },
+  {
+   "run": "boundary-typed-lb",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 0.01 lb is too small to store.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:131:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at http://127."
+  },
+  {
+   "run": "boundary-typed-lb",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 22046 lb is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at htt"
+  },
+  {
+   "run": "boundary-typed-lb",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 13000 lb is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at htt"
+  },
+  {
+   "run": "offline-sync-lb",
+   "type": "error",
+   "text": "[read exact set receipt evidence] QueryError: TypeError: Failed to fetch\n    at throwIf (http://127.0.0.1:5173/src/lib/data.ts:125:11)\n    at getExactSetReceiptIds (http://127.0.0.1:5173/src/lib/data.ts:136:3)\n    at async http://127.0.0.1:5173/src/screens/Session.tsx:522:23"
+  },
+  {
+   "run": "offline-sync-lb",
+   "type": "error",
+   "text": "[read exact set receipt evidence] QueryError: TypeError: Failed to fetch\n    at throwIf (http://127.0.0.1:5173/src/lib/data.ts:125:11)\n    at getExactSetReceiptIds (http://127.0.0.1:5173/src/lib/data.ts:136:3)\n    at async http://127.0.0.1:5173/src/screens/Session.tsx:522:23"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 10000 kg is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at htt"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 99999 kg is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at htt"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 2500 kg is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at http"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 9999.9 kg is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at ht"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "type": "error",
+   "text": "[queue set] LoadIntegrityError: 6000 kg is more than a load can hold.\n    at buildSetLoad (http://127.0.0.1:5173/src/lib/setLoad.ts:135:11)\n    at buildSetInsert (http://127.0.0.1:5173/src/screens/Session.tsx:1427:103)\n    at logSet (http://127.0.0.1:5173/src/screens/Session.tsx:1518:19)\n    at http"
+  },
+  {
+   "run": "offline-sync-kg",
+   "type": "error",
+   "text": "[read exact set receipt evidence] QueryError: TypeError: Failed to fetch\n    at throwIf (http://127.0.0.1:5173/src/lib/data.ts:125:11)\n    at getExactSetReceiptIds (http://127.0.0.1:5173/src/lib/data.ts:136:3)\n    at async http://127.0.0.1:5173/src/screens/Session.tsx:522:23"
+  },
+  {
+   "run": "offline-sync-kg",
+   "type": "error",
+   "text": "[read exact set receipt evidence] QueryError: TypeError: Failed to fetch\n    at throwIf (http://127.0.0.1:5173/src/lib/data.ts:125:11)\n    at getExactSetReceiptIds (http://127.0.0.1:5173/src/lib/data.ts:136:3)\n    at async http://127.0.0.1:5173/src/screens/Session.tsx:522:23"
+  }
+ ],
+ "mockGaps": [],
+ "mismatches": [
+  {
+   "run": "bench-unit-switch-lb",
+   "step": "bench prescription unchanged",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 102.5 kg (102.5 kg), logged untouched as 102.06 kg (225 lb); drift -0.44 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/bench-unit-switch-lb-001-bench-prescription-unchanged.png"
+  },
+  {
+   "run": "stack-lb",
+   "step": "lat pulldown prescription unchanged after round trip",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 72.5 kg (72.5 kg), logged untouched as 72.57 kg (160 lb); drift 0.07 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/stack-lb-001-lat-pulldown-prescription-unchanged-afte.png"
+  },
+  {
+   "run": "superset-lb",
+   "step": "superset round 2 A2 (switched to kg)",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 27.22 kg (60 lb), logged untouched as 27.5 kg (27.5 kg); drift 0.28 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/superset-lb-001-superset-round-2-A2-switched-to-kg-.png"
+  },
+  {
+   "run": "superset-lb",
+   "step": "superset round 3 A1",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 25 kg (25 kg), logged untouched as 24.95 kg (55 lb); drift -0.05 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/superset-lb-002-superset-round-3-A1.png"
+  },
+  {
+   "run": "mid-rest-unit-switch-lb",
+   "step": "hammer curls unchanged",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 17.5 kg (? ), logged untouched as 18.14 kg (20 lb); drift 0.64 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/mid-rest-unit-switch-lb-001-hammer-curls-unchanged.png"
+  },
+  {
+   "run": "boundary-typed-lb",
+   "step": "typed boundary 99999 lb total",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"99999 lb is more than a load can hold. / queue set: 99999 lb is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-lb-001-no-write-typed-boundary-99999-lb-total.png"
+  },
+  {
+   "run": "boundary-typed-lb",
+   "step": "typed boundary 2500 lb total",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"2500 lb is more than a load can hold. / queue set: 99999 lb is more than a load can hold. / queue set: 2500 lb is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-lb-002-no-write-typed-boundary-2500-lb-total.png"
+  },
+  {
+   "run": "boundary-typed-lb",
+   "step": "typed boundary 0.01 lb total",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"0.01 lb is too small to store. / queue set: 99999 lb is more than a load can hold. / queue set: 2500 lb is more than a load can hold. / queue set: 0.01 lb is too small to store.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-lb-003-no-write-typed-boundary-0-01-lb-total.png"
+  },
+  {
+   "run": "boundary-typed-lb",
+   "step": "typed boundary 22046 lb total",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"22046 lb is more than a load can hold. / queue set: 22046 lb is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-lb-004-no-write-typed-boundary-22046-lb-total.png"
+  },
+  {
+   "run": "boundary-typed-lb",
+   "step": "typed boundary 13000 lb per hand",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"13000 lb is more than a load can hold. / queue set: 13000 lb is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-lb-005-no-write-typed-boundary-13000-lb-per-han.png"
+  },
+  {
+   "run": "barbell-kg",
+   "step": "squat warmup unchanged",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 61.23 kg (135 lb), logged untouched as 60 kg (60 kg); drift -1.23 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/barbell-kg-001-squat-warmup-unchanged.png"
+  },
+  {
+   "run": "rdl-lb-authored-kg",
+   "step": "rdl prescription unchanged",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 102.06 kg (225 lb), logged untouched as 102.5 kg (102.5 kg); drift 0.44 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/rdl-lb-authored-kg-001-rdl-prescription-unchanged.png"
+  },
+  {
+   "run": "leg-press-sled-kg",
+   "step": "leg press prescription unchanged",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 136.08 kg (300 lb), logged untouched as 135 kg (135 kg); drift -1.08 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/leg-press-sled-kg-001-leg-press-prescription-unchanged.png"
+  },
+  {
+   "run": "stack-kg",
+   "step": "lat pulldown logged after kg->lb switch, number untouched",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 72.5 kg (72.5 kg), logged untouched as 72.57 kg (160 lb); drift 0.07 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/stack-kg-001-lat-pulldown-logged-after-kg-lb-switch-n.png"
+  },
+  {
+   "run": "dumbbell-per-side-kg",
+   "step": "db press prescription unchanged",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 45.36 kg (50 lb), logged untouched as 45 kg (22.5 kg); drift -0.36 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/dumbbell-per-side-kg-001-db-press-prescription-unchanged.png"
+  },
+  {
+   "run": "superset-kg",
+   "step": "superset round 2 A1 (switched to lb)",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 25 kg (25 kg), logged untouched as 24.95 kg (55 lb); drift -0.05 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/superset-kg-001-superset-round-2-A1-switched-to-lb-.png"
+  },
+  {
+   "run": "superset-kg",
+   "step": "superset round 3 A2",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 27.22 kg (60 lb), logged untouched as 27.5 kg (27.5 kg); drift 0.28 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/superset-kg-002-superset-round-3-A2.png"
+  },
+  {
+   "run": "mid-rest-unit-switch-kg",
+   "step": "hammer curls next set after mid-rest switch",
+   "kind": "authored-drift",
+   "severity": "info",
+   "detail": "prescribed 17.5 kg (? ), logged untouched as 18.14 kg (20 lb); drift 0.64 kg (within half a step: the nearest loadable value)",
+   "shot": "shots-live-final-90ece18/mid-rest-unit-switch-kg-001-hammer-curls-next-set-after-mid-rest-swi.png"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "step": "typed boundary 10000 kg total",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"10000 kg is more than a load can hold. / queue set: 10000 kg is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-kg-001-no-write-typed-boundary-10000-kg-total.png"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "step": "typed boundary 99999 kg total",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"99999 kg is more than a load can hold. / queue set: 10000 kg is more than a load can hold. / queue set: 99999 kg is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-kg-002-no-write-typed-boundary-99999-kg-total.png"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "step": "typed boundary 2500 kg total",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"2500 kg is more than a load can hold. / queue set: 10000 kg is more than a load can hold. / queue set: 99999 kg is more than a load can hold. / queue set: 2500 kg is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-kg-003-no-write-typed-boundary-2500-kg-total.png"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "step": "typed boundary 9999.9 kg total",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"9999.9 kg is more than a load can hold. / queue set: 2500 kg is more than a load can hold. / queue set: 9999.9 kg is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-kg-004-no-write-typed-boundary-9999-9-kg-total.png"
+  },
+  {
+   "run": "boundary-typed-kg",
+   "step": "typed boundary 6000 kg per hand",
+   "kind": "log-refused",
+   "severity": "info",
+   "detail": "the UI refused the set: \"6000 kg is more than a load can hold. / queue set: 6000 kg is more than a load can hold.\"",
+   "shot": "shots-live-final-90ece18/boundary-typed-kg-005-no-write-typed-boundary-6000-kg-per-hand.png"
+  }
+ ],
+ "notes": [
+  "barbell-lb: UI flavor workout-sheet",
+  "bench-unit-switch-lb: UI flavor workout-sheet",
+  "rdl-lb-authored-lb: UI flavor workout-sheet",
+  "plate-sheet-lb: UI flavor workout-sheet",
+  "plate-sheet-via-more-lb: UI flavor workout-sheet",
+  "plate-sweep-lb: UI flavor workout-sheet",
+  "leg-press-sled-lb: UI flavor workout-sheet",
+  "stack-lb: UI flavor workout-sheet",
+  "dumbbell-per-side-lb: UI flavor workout-sheet",
+  "bodyweight-plus-load-lb: UI flavor workout-sheet",
+  "superset-lb: UI flavor workout-sheet",
+  "superset-from-warmup-lb: UI flavor workout-sheet",
+  "corrections-lb: UI flavor workout-sheet",
+  "mid-rest-unit-switch-lb: UI flavor workout-sheet",
+  "boundary-typed-lb: UI flavor workout-sheet",
+  "offline-sync-lb: UI flavor workout-sheet",
+  "offline-sync-lb: offline outbox after 2 sets = [{\"table\":\"sets\",\"status\":\"pending\",\"retries\":0,\"err\":null},{\"table\":\"sets\",\"status\":\"pending\",\"retries\":0,\"err\":null}]",
+  "offline-sync-lb: reconnect -> outbox []; offline sets present on the (mock) server before/after reconnect: 0/2 of 2",
+  "extra-sets-and-finish-lb: UI flavor workout-sheet",
+  "extra-sets-and-finish-lb: \"+ Extra set\" offered after the plan was complete = true",
+  "extra-sets-and-finish-lb: end screen text = SET ✓ COACH REPORT ⚙ That’s the session. 0 MIN · 5 SETS LOGGED · 1 OF 12 EXERCISES ✓ ON SERVER 5 ◐ ON PHONE 0 How hard was it overall? 0 1 2 3 4 5 6 7 8 9 10 + Bodyweight + Note End session Sets still on this phone keep sending after you end. ‹ Back",
+  "finish-record-lb: UI flavor workout-sheet",
+  "finish-record-lb: no bodyweight control on the end screen",
+  "finish-record-lb: record screen text = SET ✓ COACH REPORT ⚙ ‹ Record Barbell Squat GOAL · ESTIMATED 1RM 352.7 lb 80.2% OF GOAL − + ◆ Pinned E1RM · LB LATEST 268.3 LB AUG SEPT OCT View chart data WEEKLY WORKING SETS 2,288 LB THIS WEEK 8/3 9/28 View chart data RECENT SETS SUN 4 OCT DISCARD PLANNED 2×5 @ 220.5 lb 1 135 lb × 8 warmup ✕ 2 227.5 lb × 5 working ✕ 3 230 lb × 5 working ✕ MON 21 SEPT DISCARD 1 88.2 lb × 8 warmup ✕ 2 132.3 lb × 5 warmup ✕ 3 209.4 lb × 5 working ✕ 4 242.5 lb × 5 working ✕ 5 242.5 lb × 4 working ✕ MON 14 SEPT DISCARD 1 88.2 lb × 8 warmup ✕ 2 132.3 lb × 5 warmup ✕ 3 203.9 lb × 5 working ✕ 4 237 lb × 5 working ✕ 5 237 lb × 4 working ✕ MON 7 SEPT DISCARD 1 88.2 lb × 8 warmup ✕ 2 132.3 lb × 5 warmup ✕ 3 192.9 lb × 5 working ✕ 4 226 lb × 5 working ✕ MON 31 AUG DISCARD 1 88.2 lb × 8 warmup ✕ 2 132.3 lb × 5 warmup ✕ 3 192.9 lb × 5 working ✕ 4 226 lb × 5 working ✕ 5 226 lb × 4 working ✕ MON 24 AUG DISCARD 1 88.2 ",
+  "barbell-kg: UI flavor workout-sheet",
+  "bench-unit-switch-kg: UI flavor workout-sheet",
+  "rdl-lb-authored-kg: UI flavor workout-sheet",
+  "plate-sheet-kg: UI flavor workout-sheet",
+  "plate-sheet-via-more-kg: UI flavor workout-sheet",
+  "plate-sweep-kg: UI flavor workout-sheet",
+  "leg-press-sled-kg: UI flavor workout-sheet",
+  "stack-kg: UI flavor workout-sheet",
+  "dumbbell-per-side-kg: UI flavor workout-sheet",
+  "bodyweight-plus-load-kg: UI flavor workout-sheet",
+  "superset-kg: UI flavor workout-sheet",
+  "superset-from-warmup-kg: UI flavor workout-sheet",
+  "corrections-kg: UI flavor workout-sheet",
+  "mid-rest-unit-switch-kg: UI flavor workout-sheet",
+  "boundary-typed-kg: UI flavor workout-sheet",
+  "offline-sync-kg: UI flavor workout-sheet",
+  "offline-sync-kg: offline outbox after 2 sets = [{\"table\":\"sets\",\"status\":\"pending\",\"retries\":0,\"err\":null},{\"table\":\"sets\",\"status\":\"pending\",\"retries\":0,\"err\":null}]",
+  "offline-sync-kg: reconnect -> outbox []; offline sets present on the (mock) server before/after reconnect: 0/2 of 2",
+  "extra-sets-and-finish-kg: UI flavor workout-sheet",
+  "extra-sets-and-finish-kg: \"+ Extra set\" offered after the plan was complete = true",
+  "extra-sets-and-finish-kg: end screen text = SET ✓ COACH REPORT ⚙ That’s the session. 0 MIN · 5 SETS LOGGED · 1 OF 12 EXERCISES ✓ ON SERVER 5 ◐ ON PHONE 0 How hard was it overall? 0 1 2 3 4 5 6 7 8 9 10 + Bodyweight + Note End session Sets still on this phone keep sending after you end. ‹ Back",
+  "finish-record-kg: UI flavor workout-sheet",
+  "finish-record-kg: no bodyweight control on the end screen",
+  "finish-record-kg: record screen text = SET ✓ COACH REPORT ⚙ ‹ Record Barbell Squat GOAL · ESTIMATED 1RM 160 kg 80.2% OF GOAL − + ◆ Pinned E1RM · KG LATEST 122.5 KG AUG SEPT OCT View chart data WEEKLY WORKING SETS 1,038 KG THIS WEEK 8/3 9/28 View chart data RECENT SETS SUN 4 OCT DISCARD PLANNED 2×5 @ 100 kg 1 60 kg × 8 warmup ✕ 2 102.5 kg × 5 working ✕ 3 105 kg × 5 working ✕ MON 21 SEPT DISCARD 1 40 kg × 8 warmup ✕ 2 60 kg × 5 warmup ✕ 3 95 kg × 5 working ✕ 4 110 kg × 5 working ✕ 5 110 kg × 4 working ✕ MON 14 SEPT DISCARD 1 40 kg × 8 warmup ✕ 2 60 kg × 5 warmup ✕ 3 92.5 kg × 5 working ✕ 4 107.5 kg × 5 working ✕ 5 107.5 kg × 4 working ✕ MON 7 SEPT DISCARD 1 40 kg × 8 warmup ✕ 2 60 kg × 5 warmup ✕ 3 87.5 kg × 5 working ✕ 4 102.5 kg × 5 working ✕ MON 31 AUG DISCARD 1 40 kg × 8 warmup ✕ 2 60 kg × 5 warmup ✕ 3 87.5 kg × 5 working ✕ 4 102.5 kg × 5 working ✕ 5 102.5 kg × 4 working ✕ MON 24 AUG DISCARD 1 40 kg × 8 warmup ✕ 2 60 kg × 5"
+ ],
+ "finishedAt": "2026-10-04T10:43:24.966Z"
+}

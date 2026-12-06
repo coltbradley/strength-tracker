@@ -170,6 +170,11 @@ export function Sheet({
       const opener = openerRef.current;
       if (opener instanceof HTMLElement && document.contains(opener)) {
         opener.focus({ preventScroll: true });
+      } else if (openSheets === 0) {
+        // A route change can remove the control that opened a global sheet.
+        // Leave focus on the current route instead of the document body (or
+        // trying to return into the outgoing screen).
+        document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
       }
     };
   }, []);

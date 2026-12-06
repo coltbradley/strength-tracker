@@ -43,6 +43,7 @@ vi.mock("../lib/supabase", () => ({
 import { useAuth } from "./useAuth";
 import { cacheGet, cacheSet, getDb, resetDbForTests } from "../lib/db";
 import * as dbModule from "../lib/db";
+import { getCurrentUserId } from "../lib/currentUser";
 
 /** Node 26 defines its own `localStorage` global that shadows jsdom's and is
  *  unusable without --localstorage-file; an in-memory one works on every Node. */
@@ -88,8 +89,10 @@ function emit(event: string, session: Session | null) {
 beforeEach(() => {
   // Only the timers under test: fake-indexeddb schedules on setImmediate.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubEnv("VITE_SUPABASE_URL", "https://test.supabase.co");
   stubMemoryStorage();
-  auth.listeners.length = 0;
+  // Keep currentUser's module-level listener, which is installed when imports
+  // are evaluated before beforeEach. useAuth listeners are removed by cleanup.
   auth.getSession.mockReset();
   globalThis.indexedDB = new IDBFactory();
   resetDbForTests();
@@ -298,5 +301,46 @@ describe("CORE-4: the UI waits for the cache claim", () => {
     });
     expect(result.current.session?.user.id).toBe("user-B");
     expect(await cacheGet("plan")).toBeUndefined();
+  });
+});
+
+describe("PLATFORM-AUTH-BOOT-ORDER: delayed boot cannot undo a newer event", () => {
+  it("keeps a newer sign-in when the older getSession answer arrives", async () => {
+    seedStored("user-A");
+    await getDb();
+    await cacheSet("plan", { owner: "A" });
+    let resolve!: (v: unknown) => void;
+    auth.getSession.mockReturnValue(new Promise((r) => (resolve = r)));
+    const { result } = renderHook(() => useAuth());
+
+    act(() => emit("SIGNED_IN", storedSession("user-B")));
+    await flush();
+    expect(result.current.session?.user.id).toBe("user-B");
+    expect(getCurrentUserId()).toBe("user-B");
+    expect(localStorage.getItem(OWNER)).toBe("user-B");
+
+    await act(async () => {
+      resolve({ data: { session: storedSession("user-A") }, error: null });
+      await advance(0);
+    });
+    expect(result.current.session?.user.id).toBe("user-B");
+    expect(getCurrentUserId()).toBe("user-B");
+    expect(localStorage.getItem(OWNER)).toBe("user-B");
+  });
+
+  it("does not let a pending provisional timer reclaim the stored owner after sign-out", async () => {
+    seedStored("user-A");
+    auth.getSession.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useAuth());
+    act(() => emit("SIGNED_OUT", null));
+    await flush();
+    expect(result.current.session).toBeNull();
+    expect(getCurrentUserId()).toBeNull();
+    expect(localStorage.getItem(OWNER)).toBeNull();
+
+    await act(async () => { await advance(3000); });
+    expect(result.current.session).toBeNull();
+    expect(getCurrentUserId()).toBeNull();
+    expect(localStorage.getItem(OWNER)).toBeNull();
   });
 });

@@ -20,11 +20,7 @@ import { must } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 import { chunk, inChunks } from "../lib/chunk.ts";
 import { lastTimeFor } from "../lib/lastTime.ts";
-import {
-  jaccard,
-  orderDiffers,
-  SIMILARITY_THRESHOLD,
-} from "../lib/loop.ts";
+import { jaccard, orderDiffers, SIMILARITY_THRESHOLD } from "../lib/loop.ts";
 
 /** How many planned days to consider, newest first. A year of four-a-week is
  *  about 200; beyond that the day is old enough that "the same day" has
@@ -92,7 +88,11 @@ export function registerFindSimilarDays(
           .default(5)
           .describe("Most matches to return, newest first. Default 5."),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
     },
     (args) =>
       guard(ctx, "find_similar_days", async () => {
@@ -111,9 +111,12 @@ export function registerFindSimilarDays(
             .gt("exercise_count", 0)
             .order("scheduled_date", { ascending: false, nullsFirst: false })
             .order("day_index", { ascending: false })
-            .limit(DAY_SCAN),
+            .order("id", { ascending: true })
+            .range(0, DAY_SCAN),
           "planned days",
         ) as unknown as DayRow[];
+        const daysTruncated = days.length > DAY_SCAN;
+        days.splice(DAY_SCAN);
         if (days.length === 0) {
           return jsonResult({
             data: { query: { exercise_ids: query }, matches: [] },
@@ -157,8 +160,7 @@ export function registerFindSimilarDays(
             const planned = exercisesByDay.get(d.id) ?? [];
             return { day: d, planned, similarity: jaccard(query, planned) };
           })
-          .filter((m) => m.similarity >= SIMILARITY_THRESHOLD)
-          .slice(0, args.limit);
+          .filter((m) => m.similarity >= SIMILARITY_THRESHOLD);
 
         if (matched.length === 0) {
           return jsonResult({
@@ -166,12 +168,50 @@ export function registerFindSimilarDays(
             metadata: {
               threshold: SIMILARITY_THRESHOLD,
               days_considered: days.length,
-              note: "No planned day shares enough of these exercises. This " +
-                "is a new day: write it with upsert_program (or add it to an " +
-                "existing program with update_planned_workout).",
+              days_truncated: daysTruncated,
+              note: daysTruncated
+                ? "No matching day was found in the most recent 300 planned days. " +
+                  "Older days may still match; do not treat this result as proof " +
+                  "that the workout is new."
+                : "No planned day shares enough of these exercises. This " +
+                  "is a new day: write it with upsert_program (or add it to an " +
+                  "existing program with update_planned_workout).",
             },
           });
         }
+
+        const {
+          byDay: lastTime,
+          sets_truncated,
+          unresolved_day_ids,
+          incomplete_set_day_ids,
+        } = await lastTimeFor(
+          db,
+          matched.map((m) => m.day.id),
+        );
+        const unresolvedDays = new Set(unresolved_day_ids);
+        const incompleteDays = new Set(incomplete_set_day_ids);
+        matched.sort((a, b) => {
+          const at = lastTime.get(a.day.id);
+          const bt = lastTime.get(b.day.id);
+          const rank = (id: string, value: typeof at) =>
+            value ? 0 : unresolvedDays.has(id) ? 1 : 2;
+          const stateDiff = rank(a.day.id, at) - rank(b.day.id, bt);
+          if (stateDiff) return stateDiff;
+          if (at && bt) {
+            const recent = bt.session.started_at.localeCompare(
+              at.session.started_at,
+            );
+            if (recent) return recent;
+          }
+          return (b.day.scheduled_date ?? "").localeCompare(
+            a.day.scheduled_date ?? "",
+          ) ||
+            b.day.day_index - a.day.day_index ||
+            a.day.id.localeCompare(b.day.id);
+        });
+        const totalMatches = matched.length;
+        matched.splice(args.limit);
 
         const programIds = [...new Set(matched.map((m) => m.day.program_id))];
         const programs = await inChunks<{
@@ -185,11 +225,6 @@ export function registerFindSimilarDays(
             .eq("user_id", db.ownerId)
             .in("id", ids));
         const programById = new Map(programs.map((p) => [p.id, p] as const));
-
-        const { byDay: lastTime, sets_truncated } = await lastTimeFor(
-          db,
-          matched.map((m) => m.day.id),
-        );
 
         // Names for every exercise the answer mentions, so the reader is not
         // handed slugs. The user's own plan only names exercises they can see.
@@ -238,6 +273,11 @@ export function registerFindSimilarDays(
               notes_to_consider: last.notes_to_consider,
               other_notes: last.other_notes,
             },
+            last_time_status: last === null
+              ? unresolvedDays.has(m.day.id) ? "unknown" : "never_trained"
+              : incompleteDays.has(m.day.id)
+              ? "incomplete"
+              : "trained",
           };
         });
 
@@ -246,9 +286,16 @@ export function registerFindSimilarDays(
           metadata: {
             threshold: SIMILARITY_THRESHOLD,
             days_considered: days.length,
+            days_truncated: daysTruncated,
+            total_matches: totalMatches,
+            matches_truncated: totalMatches > matched.length,
             sets_truncated,
-            note: "Most recent first. `last_time` is null for a day that was " +
-              "planned but never trained. To schedule a match again, call " +
+            unresolved_day_ids,
+            note:
+              "Known trained days rank first, newest training first, then " +
+              "days with unresolved history, then days confirmed never trained. " +
+              "last_time_status unknown means the bounded read could not prove " +
+              "whether the day was trained. To schedule a match again, call " +
               "repeat_planned_workout with its planned_workout_id and the new " +
               "date; it carries last time's working loads and performed order " +
               "forward and returns notes_to_consider for you to act on. Write " +

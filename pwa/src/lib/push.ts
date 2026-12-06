@@ -25,7 +25,33 @@ import { supabase } from "./supabase";
 import { createTimeoutFetch } from "./timeoutFetch";
 import { reportError, toast } from "./errors";
 
-export type PushState = "unsupported" | "denied" | "off" | "on";
+export type PushState = "unsupported" | "unknown" | "off" | "on";
+export type NotificationPermissionState = NotificationPermission | "unsupported";
+export type PushRevocationState = "none" | "pending" | "held" | "unavailable";
+
+export interface PushSettingsState {
+  device: PushState;
+  serverRevocation: PushRevocationState;
+}
+
+export interface PushUnsubscribeResult {
+  device: PushState;
+  serverRevocation: "confirmed" | "pending" | "held" | "unknown";
+  problem: "identity" | "storage" | "server" | "browser" | null;
+}
+
+const PENDING_REVOCATIONS_KEY = "strengthLog.push-revocations.v1";
+const MAX_PENDING_REVOCATIONS = 32;
+
+interface PendingRevocation {
+  ownerId: string;
+  endpoint: string;
+}
+
+interface AuthSnapshot {
+  ownerId: string;
+  accessToken: string;
+}
 
 function endpoint(route: string): string {
   const base = import.meta.env.VITE_SUPABASE_URL ?? "";
@@ -51,6 +77,17 @@ export function pushSupported(): boolean {
   }
 }
 
+/** Read the browser's current permission without prompting. */
+export function notificationPermission(): NotificationPermissionState {
+  try {
+    return typeof Notification === "undefined"
+      ? "unsupported"
+      : Notification.permission;
+  } catch {
+    return "unsupported";
+  }
+}
+
 async function registration(): Promise<ServiceWorkerRegistration | null> {
   if (!pushSupported()) return null;
   try {
@@ -70,13 +107,110 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   }
 }
 
-/** The four honest states the Settings row can show. */
+/** The actual browser subscription state; notification permission is separate. */
 export async function pushState(): Promise<PushState> {
   if (!pushSupported()) return "unsupported";
-  if (Notification.permission === "denied") return "denied";
-  const reg = await registration();
-  if (!reg) return "unsupported";
-  return (await currentSubscription()) ? "on" : "off";
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return "unsupported";
+    return (await reg.pushManager.getSubscription()) ? "on" : "off";
+  } catch {
+    // A rejected browser read is not evidence that the subscription is gone.
+    return "unknown";
+  }
+}
+
+function readPendingRevocations(): PendingRevocation[] | null {
+  try {
+    const raw = globalThis.localStorage.getItem(PENDING_REVOCATIONS_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const records: PendingRevocation[] = [];
+    for (const value of parsed) {
+      if (
+        typeof value !== "object" || value === null ||
+        typeof (value as PendingRevocation).ownerId !== "string" ||
+        (value as PendingRevocation).ownerId.length === 0 ||
+        typeof (value as PendingRevocation).endpoint !== "string" ||
+        (value as PendingRevocation).endpoint.length === 0
+      ) return null;
+      records.push(value as PendingRevocation);
+    }
+    return records;
+  } catch {
+    return null;
+  }
+}
+
+function storePendingRevocation(record: PendingRevocation): boolean {
+  const records = readPendingRevocations();
+  if (!records) return false;
+  const next = records.filter((item) =>
+    item.ownerId !== record.ownerId || item.endpoint !== record.endpoint
+  );
+  if (next.length >= MAX_PENDING_REVOCATIONS) return false;
+  next.push(record);
+  try {
+    globalThis.localStorage.setItem(PENDING_REVOCATIONS_KEY, JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function removePendingRevocation(record: PendingRevocation): boolean {
+  const records = readPendingRevocations();
+  if (!records) return false;
+  const next = records.filter((item) =>
+    item.ownerId !== record.ownerId || item.endpoint !== record.endpoint
+  );
+  try {
+    if (next.length === 0) globalThis.localStorage.removeItem(PENDING_REVOCATIONS_KEY);
+    else globalThis.localStorage.setItem(PENDING_REVOCATIONS_KEY, JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function authSnapshot(): Promise<AuthSnapshot | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const session = data.session;
+    const ownerId = session?.user?.id;
+    const accessToken = session?.access_token;
+    return typeof ownerId === "string" && ownerId.length > 0 &&
+        typeof accessToken === "string" && accessToken.length > 0
+      ? { ownerId, accessToken }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function revocationState(
+  records: PendingRevocation[] | null,
+  ownerId: string | null,
+): PushRevocationState {
+  if (!records) return "unavailable";
+  if (records.length === 0) return "none";
+  if (!ownerId) return "held";
+  return records.some((record) => record.ownerId === ownerId) ? "pending" : "held";
+}
+
+/** Current device subscription plus any durable server cleanup intent. */
+export async function readPushSettingsState(): Promise<PushSettingsState> {
+  const device = await pushState();
+  const records = readPendingRevocations();
+  if (!records || records.length === 0) {
+    return { device, serverRevocation: revocationState(records, null) };
+  }
+  const auth = await authSnapshot();
+  return {
+    device,
+    serverRevocation: revocationState(records, auth?.ownerId ?? null),
+  };
 }
 
 // ---- transport --------------------------------------------------------------
@@ -103,8 +237,9 @@ async function bearer(): Promise<string | null> {
 async function call(
   route: string,
   init: { method: "GET" | "POST"; body?: unknown; signal?: AbortSignal },
+  accessToken?: string | null,
 ): Promise<Response | null> {
-  const token = await bearer();
+  const token = accessToken === undefined ? await bearer() : accessToken;
   if (!token) return null;
   const headers: Record<string, string> = { authorization: `Bearer ${token}` };
   if (init.body !== undefined) headers["content-type"] = "application/json";
@@ -163,9 +298,9 @@ export async function subscribeToRestAlerts(): Promise<PushState> {
     permission = await Notification.requestPermission();
   } catch (e) {
     reportError(e, "rest alert permission");
-    return Notification.permission === "denied" ? "denied" : "off";
+    return await pushState();
   }
-  if (permission !== "granted") return permission === "denied" ? "denied" : "off";
+  if (permission !== "granted") return await pushState();
 
   const reg = await registration();
   if (!reg) return "unsupported";
@@ -196,33 +331,155 @@ export async function subscribeToRestAlerts(): Promise<PushState> {
     reportError(e, "rest alert subscribe");
     // A browser subscription the server never heard of would show ON for an
     // alert that can never arrive. Undo it.
-    if (sub) await sub.unsubscribe().catch(() => undefined);
-    return "off";
+    if (sub) await sub.unsubscribe().catch(() => false);
+    return await pushState();
   }
 }
 
-/** Turn closed-app alerts off for this device. Best-effort on the server
- *  side; the browser subscription is dropped regardless. */
-export async function unsubscribeFromRestAlerts(): Promise<PushState> {
-  const sub = await currentSubscription();
-  if (!sub) return await pushState();
+/** Turn this device's alerts off without losing an unconfirmed server revoke. */
+export async function unsubscribeFromRestAlerts(): Promise<PushUnsubscribeResult> {
+  if (!pushSupported()) {
+    const status = await readPushSettingsState();
+    return {
+      device: status.device,
+      serverRevocation: status.serverRevocation === "pending"
+        ? "pending"
+        : status.serverRevocation === "held"
+          ? "held"
+          : "unknown",
+      problem: null,
+    };
+  }
+  let reg: ServiceWorkerRegistration | undefined;
+  let sub: PushSubscription | null;
+  try {
+    reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      const status = await readPushSettingsState();
+      return {
+        device: status.device,
+        serverRevocation: status.serverRevocation === "pending"
+          ? "pending"
+          : status.serverRevocation === "held"
+            ? "held"
+            : "unknown",
+        problem: null,
+      };
+    }
+    sub = await reg.pushManager.getSubscription();
+  } catch (e) {
+    reportSilently(e, "read rest alert subscription before unsubscribe");
+    return {
+      device: "unknown",
+      serverRevocation: "unknown",
+      problem: "browser",
+    };
+  }
+  if (!sub) {
+    const status = await readPushSettingsState();
+    return {
+      device: status.device,
+      serverRevocation: status.serverRevocation === "pending"
+        ? "pending"
+        : status.serverRevocation === "held"
+          ? "held"
+          : "unknown",
+      problem: null,
+    };
+  }
+
+  // Capture identity and token together. The server remains the authority,
+  // while this pair prevents a later account from retrying someone else's
+  // endpoint with its own credential.
+  const auth = await authSnapshot();
+  if (!auth) {
+    return {
+      device: await pushState(),
+      serverRevocation: "unknown",
+      problem: "identity",
+    };
+  }
+
+  const record = { ownerId: auth.ownerId, endpoint: sub.endpoint };
+  let serverRevocation: PushUnsubscribeResult["serverRevocation"] = "confirmed";
+  let problem: PushUnsubscribeResult["problem"] = null;
   try {
     const res = await call("unsubscribe", {
       method: "POST",
       body: { endpoint: sub.endpoint },
-    });
-    if (res && !res.ok) throw new Error(await errorOf(res));
+    }, auth.accessToken);
+    if (!res || !res.ok) throw new Error("push server unsubscribe failed");
+    if (!removePendingRevocation(record)) {
+      serverRevocation = "unknown";
+      problem = "storage";
+    }
   } catch (e) {
-    // The server row stays live but no browser subscription backs it, so
-    // nothing arrives; the function revokes it on the first 410.
+    // Save before dropping the only endpoint we can use to revoke server state.
+    if (!storePendingRevocation(record)) {
+      reportSilently(new Error("push revocation could not be saved"), "rest alert unsubscribe");
+      return {
+        device: await pushState(),
+        serverRevocation: "unknown",
+        problem: "storage",
+      };
+    }
+    serverRevocation = "pending";
+    problem = "server";
     reportSilently(e, "rest alert unsubscribe");
   }
+
+  let browserUnsubscribed = false;
   try {
-    await sub.unsubscribe();
+    browserUnsubscribed = await sub.unsubscribe();
   } catch (e) {
-    reportError(e, "rest alert unsubscribe");
+    reportSilently(e, "rest alert unsubscribe");
   }
-  return await pushState();
+  const device = await pushState();
+  if (!browserUnsubscribed && device === "on") problem = "browser";
+  const records = readPendingRevocations();
+  const liveAuth = records?.length ? await authSnapshot() : null;
+  const currentRevocation = revocationState(records, liveAuth?.ownerId ?? null);
+  if (currentRevocation === "pending") serverRevocation = "pending";
+  else if (currentRevocation === "held") serverRevocation = "held";
+  else if (currentRevocation === "unavailable") serverRevocation = "unknown";
+  return { device, serverRevocation, problem };
+}
+
+/** Retry only durable revocations owned by the currently authenticated user. */
+export async function retryPendingPushRevocations(): Promise<PushSettingsState> {
+  const records = readPendingRevocations();
+  const device = await pushState();
+  if (!records) return { device, serverRevocation: "unavailable" };
+  if (records.length === 0) return { device, serverRevocation: "none" };
+
+  const auth = await authSnapshot();
+  if (!auth) return { device, serverRevocation: "held" };
+
+  for (const record of records) {
+    if (record.ownerId !== auth.ownerId) continue;
+    try {
+      const res = await call("unsubscribe", {
+        method: "POST",
+        body: { endpoint: record.endpoint },
+      }, auth.accessToken);
+      if (!res?.ok) {
+        reportSilently(new Error("push server unsubscribe retry failed"), "rest alert unsubscribe retry");
+        continue;
+      }
+      if (!removePendingRevocation(record)) {
+        reportSilently(new Error("push revocation could not be cleared"), "rest alert unsubscribe retry");
+      }
+    } catch (e) {
+      reportSilently(e, "rest alert unsubscribe retry");
+    }
+  }
+
+  const remaining = readPendingRevocations();
+  const after = remaining?.length ? await authSnapshot() : null;
+  return {
+    device: await pushState(),
+    serverRevocation: revocationState(remaining, after?.ownerId ?? null),
+  };
 }
 
 // ---- schedule / cancel (from the session screen, never awaited on LOG) -----------

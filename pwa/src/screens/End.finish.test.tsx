@@ -16,6 +16,10 @@ const navigateMock = vi.fn();
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigateMock }));
 vi.mock("../hooks/useUnit", () => ({ useUnit: () => "kg" }));
 vi.mock("../lib/errors", () => ({ reportError: vi.fn(), toast: vi.fn() }));
+vi.mock("../lib/currentUser", () => ({
+  getCurrentUserId: () => "owner-a",
+  onUserChange: () => () => undefined,
+}));
 
 const flush = vi.fn().mockResolvedValue(undefined);
 const pendingSets = vi.fn().mockResolvedValue([]);

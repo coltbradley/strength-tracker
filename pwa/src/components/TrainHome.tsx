@@ -481,6 +481,12 @@ export function TrainHome({
           <Link
             className="btn btn-secondary btn-block train-go"
             to={`/plan/${workout.workout.id}`}
+            state={{
+              planReturn: {
+                pathname: "/",
+                date: workout.workout.scheduled_date,
+              },
+            }}
           >
             Fill in this day
           </Link>

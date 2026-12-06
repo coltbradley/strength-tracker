@@ -17,6 +17,16 @@ programs. Claude parses, analyzes, and proposes. The app captures.
 
 ## Before you start: inventory work already in flight
 
+For bug and historical-audit work, start with `docs/roadmaps/issue-register.md`
+and its JSON evidence before reopening an old finding. The source index maps
+feedback UUIDs and A/G/domain aliases to canonical consequences. Preserve
+completed implementation separately from phone/service acceptance; reopen the
+same ID with current evidence instead of creating a duplicate. The execution
+entry point is `docs/superpowers/plans/2026-10-03-feedback-remediation.md`
+(read its "Handoff" section first). Work is tracked in Linear, team Strength
+Tracker (ST); each issue title starts with its register ID, and the register
+stays the evidence record, updated in the same change that closes the issue.
+
 Do this at the start of every new piece of work, before planning or writing
 code. On 2026-10-01 the same redesign ("Version D") was implemented twice in
 one day, on `codex/version-d-light-plan` and on `feat/live-workout-d`, because
@@ -369,9 +379,11 @@ null` is false: without it, saving an unrated set unrated writes a void and a
   different answer per reader; null there IS the answer ("unmodified since it
   was seeded"), not a placeholder; and neither seed's ON CONFLICT clause names
   them, so no re-seed writes them back. A `before update` trigger stamps them,
-  an explicitly supplied `updated_by` beats `auth.uid()` so the service-role
-  path can name the token's user, and an update that changes nothing stamps
-  nothing. They are an AUDIT TRAIL and nothing else: no policy, no view and no
+  the authenticated `auth.uid()` always wins. The service-role path with
+  no live auth identity may explicitly supply the token user in `updated_by`;
+  omitting it clears attribution instead of inheriting the previous actor.
+  Metadata-only changes preserve the previous stamp, and an update that
+  changes no content stamps nothing (20261004020000). They are an AUDIT TRAIL and nothing else: no policy, no view and no
   MCP guard may branch on `updated_by`. It answers "who touched this", never
   "whose is this" — ownership remains `exercise_owners` and only
   `exercise_owners`, which is exactly the distinction `source` failed to make.
@@ -965,8 +977,8 @@ node scripts/check-release-ledger.mjs
 
 # edge functions (Deno — install via denoland/setup-deno or the Deno CLI)
 cd supabase/functions/mcp-server && deno check index.ts && deno test --allow-env --allow-net
-cd supabase/functions/coach && deno check index.ts && deno test
-cd supabase/functions/push-alerts && deno check index.ts && deno test lib/
+cd supabase/functions/coach && deno check index.ts && deno test --allow-env
+cd supabase/functions/push-alerts && deno check index.ts && deno test --allow-env
 cd supabase/functions/endurance-sync && deno check index.ts && deno test normalize.test.ts
 
 # pwa

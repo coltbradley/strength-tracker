@@ -384,7 +384,7 @@ interface QueueEntry {
     payload?: unknown;
     id?: string;
     patch?: unknown;
-  };
+  } | null;
   created_at: string | null;
   retries: number;
   last_error: string | null;
@@ -398,32 +398,35 @@ export function buildQueueExport(
   entries: readonly QueueEntry[],
   exerciseNames: Record<string, string>,
   appVersion: string,
+  currentOwnerId: string | null = null,
 ): QueueExportBundle {
   const summary = { waiting: 0, held: 0, dead: 0 };
   const items = entries.map((e, i): QueueExportItem => {
-    summary[e.state] += 1;
+    const privateToAnotherOwner = currentOwnerId === null || (e.user_id !== undefined && e.user_id !== currentOwnerId);
+    const redacted = e.state === "held" || privateToAnotherOwner || e.op === null;
+    const state = redacted ? "held" : e.state;
+    summary[state] += 1;
     // A held write belongs to another account (or to nobody this phone could
     // name). It is counted so the file is honest about what is on the device,
     // and nothing else: a shared phone must not hand one person another's
     // training (A-148). Its owner exports it after signing in here.
-    if (e.state === "held") {
+    if (redacted || !e.op) {
       return {
         position: i,
-        state: e.state,
+        state,
         cause: null,
         retryable: false,
         queued_at: e.created_at,
         queued_by: null,
         attempts: e.retries,
         last_error: null,
-        operation: `${e.op.kind} ${e.op.table}`,
+        operation: e.op ? `${e.op.kind} ${e.op.table}` : "held write",
         row: null,
       };
     }
     // An update's patch alone does not say WHAT it patches, so the target id
     // goes in beside it; an insert's payload already carries its own.
-    const row =
-      e.op.kind === "insert"
+    const row = e.op.kind === "insert"
         ? e.op.payload
         : { id: e.op.id, ...(e.op.patch as Record<string, unknown>) };
     const exerciseId = (row as { exercise_id?: unknown } | null)?.exercise_id;

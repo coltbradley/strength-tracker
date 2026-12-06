@@ -233,6 +233,7 @@ export function pendingCheckins(
   const out: CheckinRow[] = [];
   for (const e of entries) {
     if (e.user_id !== userId) continue;
+    if (e.op === null) continue;
     if (e.op.kind !== "insert" || e.op.table !== "checkins") continue;
     const p = e.op.payload;
     out.push({
@@ -275,6 +276,7 @@ export function withPending(
   const byId = new Map(injuries.map((e) => [e.episode_id, { ...e }]));
   for (const e of entries) {
     if (e.user_id !== userId) continue;
+    if (e.op === null) continue;
     const op = e.op;
     if (op.kind === "insert" && op.table === "symptom_episodes") {
       if (!byId.has(op.payload.id)) {
@@ -294,6 +296,7 @@ export function withPending(
   }
   for (const e of entries) {
     if (e.user_id !== userId) continue;
+    if (e.op === null) continue;
     const op = e.op;
     if (
       op.kind === "insert" &&

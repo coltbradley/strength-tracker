@@ -4,16 +4,6 @@
 
 const EVENT = "plan:changed";
 
-/** Tools that can create, expose, or materially change a workout card. */
-export function isWorkoutWritingTool(tool: string): boolean {
-  return (
-    tool === "upsert_program" ||
-    tool === "confirm_program" ||
-    tool === "update_planned_workout" ||
-    tool === "repeat_planned_workout"
-  );
-}
-
 /** Tell mounted plan consumers that the coach may have changed the schedule. */
 export function notifyPlanChanged(target: EventTarget = window): void {
   target.dispatchEvent(new Event(EVENT));

@@ -1,11 +1,99 @@
 // deno test --allow-env --allow-net tools/memory.test.ts
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
-import { TEST_USER, toolHarness } from "../lib/testing.ts";
+import {
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+} from "jsr:@std/assert@^1";
+import { type FakeError, TEST_USER, toolHarness } from "../lib/testing.ts";
 import { registerMemory } from "./memory.ts";
 
 const MEMORY_ID = "aaaaaaaa-0000-4000-8000-000000000001";
-const h = (name: string, fixtures = {}) =>
-  toolHarness(registerMemory, name, fixtures);
+const h = (
+  name: string,
+  fixtures = {},
+  owner = TEST_USER,
+  errors?: Record<string, FakeError>,
+) =>
+  toolHarness(
+    registerMemory,
+    name,
+    fixtures,
+    owner,
+    undefined,
+    errors ? { errors } : {},
+  );
+
+Deno.test("get_memory defaults to a bounded, deterministic first page", async () => {
+  const t = h("get_memory", { coach_memory: [{ id: MEMORY_ID }] });
+  const result = await t.run({});
+  assertEquals(t.calls[0].filters.includes(`eq:user_id=${TEST_USER}`), true);
+  assertEquals(t.calls[0].range, [0, 100]); // 100 rows plus the sentinel
+  assertEquals(t.calls[0].order, [
+    { column: "kind", ascending: true },
+    { column: "updated_at", ascending: false },
+    { column: "id", ascending: true },
+  ]);
+  assertStringIncludes(result.content.at(-1)?.text ?? "", '"page_size": 100');
+  assertStringIncludes(result.content.at(-1)?.text ?? "", '"snapshot": false');
+});
+
+Deno.test("get_memory reports a sentinel and next offset for another page", async () => {
+  const fixtures = Array.from({ length: 14 }, (_, i) => ({ id: `id-${i}` }));
+  const otherOwner = "00000000-0000-4000-8000-000000000099";
+  const t = h("get_memory", { coach_memory: fixtures }, otherOwner);
+  const result = await t.run({ offset: 10, page_size: 3 });
+  assertEquals(t.calls[0].range, [10, 13]);
+  assertEquals(t.calls[0].filters.includes(`eq:user_id=${otherOwner}`), true);
+  assertStringIncludes(result.content.at(-1)?.text ?? "", '"has_more": true');
+  assertStringIncludes(result.content.at(-1)?.text ?? "", '"next_offset": 13');
+  assertEquals(
+    JSON.parse(result.content.at(-1)?.text ?? "{}").data.memory.length,
+    3,
+  );
+
+  const next = await t.run({ offset: 13, page_size: 3 });
+  assertEquals(t.calls[1].range, [13, 16]);
+  assertStringIncludes(next.content.at(-1)?.text ?? "", '"has_more": false');
+  assertEquals(
+    JSON.parse(next.content.at(-1)?.text ?? "{}").data.memory.length,
+    1,
+  );
+  const metadata = JSON.parse(next.content.at(-1)?.text ?? "{}").metadata;
+  assertEquals(metadata.end_reached, true);
+  assertEquals(metadata.coverage.complete, false);
+  assertEquals(metadata.coverage.scope, "page");
+});
+
+Deno.test("get_memory does not call an arbitrary-offset end page complete memory", async () => {
+  const t = h("get_memory", { coach_memory: [] });
+  const result = await t.run({ offset: 200, page_size: 3 });
+  const metadata = JSON.parse(result.content.at(-1)?.text ?? "{}").metadata;
+  assertEquals(metadata.has_more, false);
+  assertEquals(metadata.end_reached, true);
+  assertEquals(metadata.coverage.complete, false);
+  assertEquals(metadata.coverage.scope, "page");
+});
+
+Deno.test("get_memory rejects page sizes outside its supported bounds", async () => {
+  const t = h("get_memory");
+  await assertRejects(() => t.run({ page_size: 201 }));
+  await assertRejects(() => t.run({ offset: -1 }));
+});
+
+Deno.test("get_memory surfaces read failure instead of claiming an empty page", async () => {
+  const t = h("get_memory", {}, TEST_USER, {
+    coach_memory: { message: "offline" },
+  });
+  const result = await t.run({});
+  assertEquals(result.isError, true);
+});
+
+Deno.test("remember and update_memory reject whitespace-only facts after trimming", async () => {
+  const remember = h("remember");
+  await assertRejects(() => remember.run({ kind: "injury", fact: "   " }));
+  const update = h("update_memory");
+  await assertRejects(() => update.run({ id: MEMORY_ID, fact: "   " }));
+});
 
 Deno.test("update_memory patches one owned fact and stamps updated_at", async () => {
   const t = h("update_memory", {

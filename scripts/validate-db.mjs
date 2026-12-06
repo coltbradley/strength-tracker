@@ -67,6 +67,25 @@ if (migrations.length === 0) throw new Error("no migrations found");
 console.log(`migrations: ${migrations.join(", ")}`);
 for (const m of migrations) await db.exec(await readFile(join(migDir, m), "utf8"));
 
+// Capture migration privileges before the harness's broad platform fixture grant.
+const pushRepairMigrationPrivileges = (await db.query(`select
+  has_table_privilege('anon','push_subscription_revocations','select') as anon,
+  has_table_privilege('authenticated','push_subscription_revocations','select') as authed,
+  has_table_privilege('service_role','push_subscription_revocations','select') as svc`)).rows[0];
+
+const pushDeliveryMigrationPrivileges = (await db.query(`select
+  has_table_privilege('anon','rest_alert_deliveries','select') as anon,
+  has_table_privilege('authenticated','rest_alert_deliveries','select') as authed,
+  has_table_privilege('service_role','rest_alert_deliveries','select') as svc`)).rows[0];
+
+const planReceiptMigrationPrivileges = (await db.query(`select
+  has_table_privilege('anon','plan_creation_receipts','select') as anon,
+  has_table_privilege('authenticated','plan_creation_receipts','select') as own_read,
+  has_table_privilege('authenticated','plan_creation_receipts','update') as own_update,
+  has_table_privilege('authenticated','plan_creation_receipts','delete') as own_delete,
+  has_table_privilege('service_role','plan_creation_receipts','update') as svc_update,
+  has_table_privilege('service_role','plan_creation_receipts','delete') as svc_delete`)).rows[0];
+
 // platform-equivalent grants (Supabase grants these to `authenticated`)
 await db.exec(`
   grant usage on schema public, auth to authenticated;
@@ -394,6 +413,14 @@ const asUser = async (uid, sql, params) => {
     return await db.query(sql, params);
   } finally {
     await db.exec(`reset role; select set_config('app.user_id', '', false);`);
+  }
+};
+const asService = async (sql, params) => {
+  await db.exec(`set role service_role`);
+  try {
+    return await db.query(sql, params);
+  } finally {
+    await db.exec(`reset role`);
   }
 };
 
@@ -1012,7 +1039,7 @@ await check("any session reference keeps its plan locked after end or discard", 
   `);
   await asUser(OWNER, `update sessions set notes = 'done without sets'
     where id = '${emptySession}'`);
-  await asUser(OWNER, `update sessions set ended_at = now()
+  await asUser(OWNER, `update sessions set ended_at = ended_at
     where id = '${emptySession}'`);
   await asUser(OWNER, `update sessions set discarded_at = now() where id = '${emptySession}'`);
 
@@ -1102,7 +1129,7 @@ await check("set_notes: upsert own, reject cross-user, view exposes superset", a
   );
   const upd = await asUser(
     OWNER,
-    `update set_notes set note = 'bar speed fine actually' where set_id = '55555555-0000-4000-8000-000000000002'`,
+    `update set_notes set note = 'bar speed fine actually', updated_at = now() where set_id = '55555555-0000-4000-8000-000000000002'`,
   );
   assertEq(upd.affectedRows ?? 0, 1, "note editable");
   let rejected = false;
@@ -1120,6 +1147,120 @@ await check("set_notes: upsert own, reject cross-user, view exposes superset", a
   );
   if (!("superset_group" in col.rows[0]))
     throw new Error("superset_group missing from v_resolved_prescriptions");
+});
+
+await check("set_notes: server rejects stale and equal timestamp edits", async () => {
+  const setId = "55555555-0000-4000-8000-000000000004";
+  const newerStamp = new Date(Date.now() - 10_000).toISOString();
+  const olderStamp = new Date(Date.now() - 20_000).toISOString();
+  await asUser(OWNER, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ('${setId}', '${OWNER}', 'newer note', '${newerStamp}')
+    on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`);
+  await asUser(OWNER, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ('${setId}', '${OWNER}', 'newer note', '${newerStamp}')
+    on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`);
+  await asUser(OWNER, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ('${setId}', '${OWNER}', 'late older note', '${olderStamp}')
+    on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`);
+  await asUser(OWNER, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ('${setId}', '${OWNER}', 'equal-time competing note', '${newerStamp}')
+    on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`);
+  const current = await asUser(OWNER, `select note, updated_at = '${newerStamp}'::timestamptz as preserved from set_notes where set_id = '${setId}'`);
+  assertEq(current.rows[0].note, "newer note", "first accepted equal-time value wins");
+  assertEq(current.rows[0].preserved, true, "stale writes preserve the accepted timestamp");
+  for (const badStamp of ["infinity", "-infinity", new Date(Date.now() + 2 * 86_400_000).toISOString()]) {
+    let refused = false;
+    try {
+      await asUser(OWNER, `update set_notes set note = 'invalid timestamp', updated_at = '${badStamp}' where set_id = '${setId}'`);
+    } catch (error) {
+      refused = error.code === "23514";
+      if (!refused) throw error;
+    }
+    if (!refused) throw new Error(`accepted invalid set_notes.updated_at ${badStamp}`);
+  }
+});
+
+await check("session patch RPC fences each field independently", async () => {
+  const sessionId = "44444444-0000-4000-8000-000000000053";
+  await db.exec(`insert into sessions (id, user_id, planned_workout_id, started_at)
+    values ('${sessionId}', '${OWNER}', '22222222-0000-4000-8000-000000000001', now() - interval '1 hour')`);
+  const oldStamp = new Date(Date.now() - 30_000).toISOString();
+  const newStamp = new Date(Date.now() - 20_000).toISOString();
+  const newRating = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId, JSON.stringify({ session_rpe: 8 }), JSON.stringify({ session_rpe: newStamp })]);
+  assertEq(newRating.rows[0].applied, true, "new rating accepted");
+  const lateFinish = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId,
+      JSON.stringify({ ended_at: oldStamp, session_rpe: 5, notes: "finish note" }),
+      JSON.stringify({ ended_at: oldStamp, session_rpe: oldStamp, notes: oldStamp })]);
+  assertEq(lateFinish.rows[0].applied, true, "late finish applies its independent fields");
+  const oldRating = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId, JSON.stringify({ session_rpe: 5 }), JSON.stringify({ session_rpe: oldStamp })]);
+  assertEq(oldRating.rows[0].applied, true, "stale rating is a successful no-op");
+  const equalRating = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId, JSON.stringify({ session_rpe: 9 }), JSON.stringify({ session_rpe: newStamp })]);
+  assertEq(equalRating.rows[0].applied, true, "equal timestamp is an idempotent no-op");
+  const row = await asUser(OWNER, `select ended_at is not null as ended, session_rpe, notes
+    from sessions where id = '${sessionId}'`);
+  assertEq(row.rows, [{ ended: true, session_rpe: 8, notes: "finish note" }],
+    "late Finish fields survive without overwriting the newer rating");
+  const stranger = await asUser(OTHER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none') as applied`,
+    [sessionId, JSON.stringify({ session_rpe: 2 }), JSON.stringify({ session_rpe: newStamp })]);
+  assertEq(stranger.rows[0].applied, false, "another owner cannot patch this session");
+  for (const [patch, timestamps, expectedCode, label] of [
+    [{ session_rpe: 4 }, { notes: newStamp }, "22023", "mismatched timestamp keys"],
+    [{ notes: "x", unknown_field: "y" }, { notes: newStamp, unknown_field: newStamp }, "22023", "unknown patch key"],
+    [{ notes: "x" }, { notes: "infinity" }, "23514", "nonfinite timestamp"],
+    [{ notes: "x" }, { notes: "not-a-time" }, "22023", "malformed timestamp"],
+    [{ notes: "x" }, { notes: new Date(Date.now() + 2 * 86_400_000).toISOString() }, "23514", "far-future timestamp"],
+  ]) {
+    let refused = false;
+    try {
+      await asUser(OWNER,
+        `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'none')`,
+        [sessionId, JSON.stringify(patch), JSON.stringify(timestamps)]);
+    } catch (error) {
+      refused = error.code === expectedCode;
+      if (!refused) throw error;
+    }
+    if (!refused) throw new Error(`session patch accepted ${label}`);
+  }
+});
+
+await check("session patch RPC preserves reconciliation preconditions and execute boundary", async () => {
+  const sessionId = "44444444-0000-4000-8000-000000000054";
+  await db.exec(`insert into sessions (id, user_id, planned_workout_id, started_at, ended_at)
+    values ('${sessionId}', '${OWNER}', '22222222-0000-4000-8000-000000000001', now() - interval '1 hour', now())`);
+  const stamp = new Date(Date.now() - 10_000).toISOString();
+  const complete = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'ended_at_null') as applied`,
+    [sessionId, JSON.stringify({ ended_at: stamp }), JSON.stringify({ ended_at: stamp })]);
+  assertEq(complete.rows[0].applied, false, "complete still requires ended_at IS NULL");
+  const alreadyOpenDiscardedId = "44444444-0000-4000-8000-000000000055";
+  await db.exec(`insert into sessions (id, user_id, planned_workout_id, started_at, discarded_at)
+    values ('${alreadyOpenDiscardedId}', '${OWNER}', '22222222-0000-4000-8000-000000000001', now() - interval '1 hour', now())`);
+  const discardClosed = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'open') as applied`,
+    [alreadyOpenDiscardedId, JSON.stringify({ discarded_at: stamp }), JSON.stringify({ discarded_at: stamp })]);
+  assertEq(discardClosed.rows[0].applied, false, "discard still requires ended_at and discarded_at IS NULL");
+  const alreadyEndedId = "44444444-0000-4000-8000-000000000056";
+  await db.exec(`insert into sessions (id, user_id, planned_workout_id, started_at, ended_at)
+    values ('${alreadyEndedId}', '${OWNER}', '22222222-0000-4000-8000-000000000001', now() - interval '1 hour', now())`);
+  const discardEnded = await asUser(OWNER,
+    `select apply_session_patch($1, $2::jsonb, $3::jsonb, 'open') as applied`,
+    [alreadyEndedId, JSON.stringify({ discarded_at: stamp }), JSON.stringify({ discarded_at: stamp })]);
+  assertEq(discardEnded.rows[0].applied, false, "discard rejects a session that is already ended");
+  const fn = await db.query(`select prosecdef, proconfig from pg_proc where oid = 'public.apply_session_patch(uuid,jsonb,jsonb,text)'::regprocedure`);
+  assertEq(fn.rows[0].prosecdef, false, "RPC is invoker security");
+  assertEq(await db.query(`select has_function_privilege('anon', 'public.apply_session_patch(uuid,jsonb,jsonb,text)', 'EXECUTE') as allowed`)
+    .then((r) => r.rows[0].allowed), false, "anon execute is revoked");
+  assertEq(await db.query(`select has_function_privilege('authenticated', 'public.apply_session_patch(uuid,jsonb,jsonb,text)', 'EXECUTE') as allowed`)
+    .then((r) => r.rows[0].allowed), true, "authenticated can execute the owner-scoped RPC");
 });
 
 await check("auth.uid() default stamps user_id on insert", async () => {
@@ -1350,6 +1491,76 @@ await check("a user_config row overrides the default for THAT user only", async 
   assertEq(r.rows[0].other, "Europe/Berlin", "other gets their own zone");
 });
 
+await check("BE-098: invalid timezone is rejected before it can be persisted", async () => {
+  const previousOwnerZone = await db.query(`select tz from user_config where user_id = '${OWNER}'`);
+  let rejected = false;
+  try {
+    try {
+      await asUser(OWNER, `insert into user_config (user_id, tz) values ('${OWNER}', 'Not/A_Real_Zone')`);
+    } catch {
+      rejected = true;
+    }
+    assertEq(rejected, true, "invalid zone write is rejected");
+    const stored = await db.query(`select count(*)::int as n from user_config where user_id = '${OWNER}'`);
+    assertEq(stored.rows[0].n, 0, "invalid zone never persists");
+  } finally {
+    if (previousOwnerZone.rows[0]) {
+      await db.exec(`update user_config set tz = '${previousOwnerZone.rows[0].tz}' where user_id = '${OWNER}'`);
+    } else {
+      await db.exec(`delete from user_config where user_id = '${OWNER}'`);
+    }
+  }
+});
+
+await check("BE-098: legacy invalid overrides and defaults fall back without changing rows", async () => {
+  const previousDefault = await db.query(`select value from app_config where key = 'tz'`);
+  const previousOwnerZone = await db.query(`select tz from user_config where user_id = '${OWNER}'`);
+  try {
+    // Simulate a legacy row that predates the write guard. No user row is
+    // repaired by the migration or by app_tz().
+    await db.exec(`alter table user_config disable trigger all`);
+    await db.exec(`insert into user_config (user_id, tz) values ('${OWNER}', 'Not/A_Real_Zone')
+                   on conflict (user_id) do update set tz = excluded.tz`);
+    await db.exec(`alter table user_config enable trigger all`);
+    await db.exec(`update app_config set value = 'America/Los_Angeles' where key = 'tz'`);
+    const rowFallback = await db.query(
+      `select app_tz('${OWNER}'::uuid) as zone,
+              ('2026-10-04T00:30:00Z'::timestamptz at time zone app_tz('${OWNER}'::uuid))::date::text as day`,
+    );
+    assertEq(rowFallback.rows[0], { zone: "America/Los_Angeles", day: "2026-10-03" }, "legacy row falls back to configured zone for owner bucketing");
+
+    await db.exec(`update app_config set value = 'Also/Not_Real' where key = 'tz'`);
+    const defaultFallback = await db.query(
+      `select app_tz('${OWNER}'::uuid) as zone,
+              ('2026-10-04T00:30:00Z'::timestamptz at time zone app_tz('${OWNER}'::uuid))::date::text as day`,
+    );
+    assertEq(defaultFallback.rows[0], { zone: "UTC", day: "2026-10-04" }, "invalid configured default falls back to UTC");
+    const unchanged = await db.query(`select tz from user_config where user_id = '${OWNER}'`);
+    assertEq(unchanged.rows[0].tz, "Not/A_Real_Zone", "legacy value is not silently repaired");
+  } finally {
+    await db.exec(`alter table user_config enable trigger all`);
+    if (previousOwnerZone.rows[0]) {
+      await db.exec(`update user_config set tz = '${previousOwnerZone.rows[0].tz}' where user_id = '${OWNER}'`);
+    } else {
+      await db.exec(`delete from user_config where user_id = '${OWNER}'`);
+    }
+    await db.exec(`update app_config set value = '${previousDefault.rows[0].value}' where key = 'tz'`);
+  }
+});
+
+await check("PL-COACH-SPEND-DAY: account clock matches SQL owner bucketing and exposes one owner", async () => {
+  const row = await asUser(OTHER, `select user_id, day::text,
+    day = (now() at time zone app_tz('${OTHER}'::uuid))::date as matches
+    from v_coach_spend_clock`);
+  assertEq(row.rows.length, 1, "one authenticated clock row");
+  assertEq(row.rows[0].user_id, OTHER, "clock belongs to caller");
+  assertEq(row.rows[0].matches, true, "clock uses row owner's SQL timezone");
+  const foreign = await asUser(OWNER, `select * from v_coach_spend_clock where user_id = '${OTHER}'`);
+  assertEq(foreign.rows.length, 0, "caller cannot request another owner's clock");
+  const anonymous = await db.query(`select * from v_coach_spend_clock`);
+  assertEq(anonymous.rows.length, 0, "no known auth owner means no clock row");
+});
+
 await check("user_config is private: no reading or writing another user's zone", async () => {
   const read = await asUser(OWNER, `select count(*)::int as n from user_config`);
   assertEq(read.rows[0].n, 0, "owner cannot see other's row");
@@ -1548,6 +1759,61 @@ await check("a custom exercise can only be edited or deleted by its owner", asyn
   assertEq(seededUpd.affectedRows ?? 0, 0, "the shared library is not editable");
 });
 
+await check("BE-108: authenticated exercise edits cannot forge or metadata-only change the actor stamp", async () => {
+  await db.exec(`insert into exercises (id, name, primary_muscles, source)
+                 values ('Audit_Actor_Probe', 'Audit Actor Probe', array['quadriceps'], 'custom');
+                 insert into exercise_owners (exercise_id, user_id) values ('Audit_Actor_Probe', '${OWNER}');`);
+  try {
+    const metadataOnly = await asUser(
+      OWNER,
+      `update exercises set updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+    );
+    assertEq(metadataOnly.affectedRows ?? 0, 1, "owner can submit metadata-only update for trigger defense");
+    let row = await db.query(`select updated_at, updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0], { updated_at: null, updated_by: null }, "metadata-only actor forgery is ignored and does not stamp");
+
+    await asUser(
+      OWNER,
+      `update exercises set name = 'Audit Actor Probe Edited', updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+    );
+    row = await db.query(`select updated_at, updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, OWNER, "authenticated identity wins over supplied foreign actor");
+    assert(row.rows[0].updated_at !== null, "real edit receives a timestamp");
+
+    await asService(
+      `update exercises set name = 'Audit Actor Probe MCP', updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+    );
+    row = await db.query(`select updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, OTHER, "service role may preserve its explicit token actor");
+
+    await asService(
+      `update exercises set name = 'Audit Actor Probe MCP Repeat', updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+    );
+    row = await db.query(`select updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, OTHER, "explicit actor remains correct when the same token edits again");
+
+    await asService(
+      `update exercises set name = 'Audit Actor Probe Unattributed' where id = 'Audit_Actor_Probe'`,
+    );
+    row = await db.query(`select updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, null, "service edit without an explicit actor does not inherit stale attribution");
+
+    await db.exec(`set role service_role; select set_config('app.user_id', '${OWNER}', false);`);
+    try {
+      await db.query(
+        `update exercises set name = 'Audit Actor Probe Authenticated Service', updated_by = '${OTHER}' where id = 'Audit_Actor_Probe'`,
+      );
+    } finally {
+      await db.exec(`reset role; select set_config('app.user_id', '', false);`);
+    }
+    row = await db.query(`select updated_by from exercises where id = 'Audit_Actor_Probe'`);
+    assertEq(row.rows[0].updated_by, OWNER, "live auth identity takes precedence even under service role");
+  } finally {
+    await db.exec(`delete from exercise_owners where exercise_id = 'Audit_Actor_Probe';
+                   delete from exercises where id = 'Audit_Actor_Probe';`);
+  }
+});
+
 await check("mcp_tokens is invisible to authenticated users entirely", async () => {
   await db.exec(
     `insert into mcp_tokens (token_sha256, user_id, label)
@@ -1728,7 +1994,7 @@ await check("deleting a template takes its prescriptions, not any session", asyn
   assertEq(after.rows[0].n, before.rows[0].n, "sessions untouched");
 });
 
-console.log("\nfeedback (Claude's channel for what it could not do):");
+console.log("\nfeedback bounds and provenance:");
 
 await check("kind is a closed set", async () => {
   let rejected = false;
@@ -1784,6 +2050,45 @@ await check("deleting a user takes their feedback with them", async () => {
                  delete from auth.users where id = '00000000-0000-4000-8000-00000000000a';`);
   const r = await db.query(`select count(*)::int as n from feedback where title = 'temp'`);
   assertEq(r.rows[0].n, 0, "feedback cascades");
+});
+
+await check("feedback accepts bounded MCP provenance and preserves historical sources", async () => {
+  await db.exec(`
+    insert into feedback (user_id, kind, title, source, detail, context) values
+      ('${OWNER}', 'bug', 'mcp source fixture', 'mcp', repeat('d', 4000), repeat('c', 16000)),
+      ('${OWNER}', 'bug', 'coach source fixture', 'in_app_coach', null, null),
+      ('${OWNER}', 'bug', 'claude source fixture', 'claude', null, null),
+      ('${OWNER}', 'bug', 'user source fixture', 'user', null, null)
+  `);
+  const rows = await db.query(
+    `select source from feedback where title in
+      ('mcp source fixture', 'coach source fixture', 'claude source fixture', 'user source fixture')
+     order by title`,
+  );
+  assertEq(rows.rows.map((row) => row.source), ["claude", "in_app_coach", "mcp", "user"], "source vocabulary");
+});
+
+await check("feedback database rejects oversized detail and context", async () => {
+  let detailRejected = false;
+  try {
+    await db.exec(`insert into feedback (user_id, kind, title, detail) values ('${OWNER}', 'bug', 'oversize detail fixture', repeat('d', 4001))`);
+  } catch {
+    detailRejected = true;
+  }
+  if (!detailRejected) throw new Error("detail beyond 4000 characters was accepted");
+
+  let contextRejected = false;
+  try {
+    await db.exec(`insert into feedback (user_id, kind, title, context) values ('${OWNER}', 'bug', 'oversize context fixture', repeat('c', 16001))`);
+  } catch {
+    contextRejected = true;
+  }
+  if (!contextRejected) throw new Error("context beyond 16000 characters was accepted");
+
+  const leaked = await db.query(
+    `select count(*)::int as n from feedback where title in ('oversize detail fixture', 'oversize context fixture')`,
+  );
+  assertEq(leaked.rows[0].n, 0, "failed inserts left no feedback rows");
 });
 
 console.log("\nprograms are soft-deleted (nothing a model writes is unrecoverable):");
@@ -3605,6 +3910,150 @@ await check("owner can delete their own observation", async () => {
   assertEq(del.affectedRows ?? 0, 1, "owner delete allowed");
 });
 
+console.log("\nBE-042: atomic observation resolution:");
+
+const OBS_A = "88888888-0000-4000-8000-000000000110";
+const OBS_B = "88888888-0000-4000-8000-000000000111";
+const OBS_FOREIGN = "88888888-0000-4000-8000-000000000112";
+const OBS_SELF = "88888888-0000-4000-8000-000000000113";
+const OBS_FOREIGN_SOURCE = "88888888-0000-4000-8000-000000000114";
+const OBS_CLOSED_TARGET = "88888888-0000-4000-8000-000000000116";
+const OBS_CYCLE_SOURCE = "88888888-0000-4000-8000-000000000117";
+const OBS_CYCLE_TARGET = "88888888-0000-4000-8000-000000000118";
+const OBS_RESOLVE = "88888888-0000-4000-8000-000000000119";
+await db.exec(`
+  insert into coach_observations
+    (id, user_id, topic, observation, recommendation, evidence, status, resolved_at)
+  values
+    ('${OBS_A}', '${OWNER}', 'lift', 'Original conclusion', 'Original recommendation', '{"quoted":1}', 'open', null),
+    ('${OBS_B}', '${OWNER}', 'lift', 'Replacement conclusion', null, '{"quoted":2}', 'open', null),
+    ('${OBS_FOREIGN}', '${OTHER}', 'lift', 'Private replacement', null, '{}', 'open', null),
+    ('${OBS_SELF}', '${OWNER}', 'other', 'Self target source', null, '{}', 'open', null),
+    ('${OBS_FOREIGN_SOURCE}', '${OWNER}', 'other', 'Foreign target source', null, '{}', 'open', null),
+    ('${OBS_CLOSED_TARGET}', '${OWNER}', 'other', 'Closed target', null, '{}', 'resolved', now()),
+    ('${OBS_CYCLE_SOURCE}', '${OWNER}', 'other', 'Cycle source', null, '{}', 'open', null),
+    ('${OBS_CYCLE_TARGET}', '${OWNER}', 'other', 'Legacy linked open target', null, '{}', 'open', null),
+    ('${OBS_RESOLVE}', '${OWNER}', 'recovery', 'Conclusion remains visible', 'Ask before the next block', '{"fueling": "steady"}', 'open', null);
+  update coach_observations set superseded_by = '${OBS_CYCLE_SOURCE}'
+   where id = '${OBS_CYCLE_TARGET}';
+`);
+
+await check("BE-042: resolver is invoker-only and service-role callable", async () => {
+  const r = await db.query(`
+    select p.prosecdef as security_definer,
+           has_function_privilege('anon', p.oid, 'EXECUTE') as anon_can_execute,
+           has_function_privilege('authenticated', p.oid, 'EXECUTE') as user_can_execute,
+           has_function_privilege('service_role', p.oid, 'EXECUTE') as service_can_execute,
+           pg_get_functiondef(p.oid) as definition
+      from pg_proc p
+     where p.oid = to_regprocedure('public.resolve_coach_observation(uuid,uuid,text,text,uuid)')
+  `);
+  assertEq(r.rows.length, 1, "one atomic resolver exists");
+  assertEq(r.rows[0].security_definer, false, "RPC is SECURITY INVOKER");
+  assertEq(r.rows[0].anon_can_execute, false, "anon cannot call resolver");
+  assertEq(r.rows[0].user_can_execute, false, "authenticated cannot call resolver");
+  assertEq(r.rows[0].service_can_execute, true, "service role can call resolver");
+  assert(r.rows[0].definition.includes("pg_advisory_xact_lock"), "per-owner transaction lock is present");
+  assert((r.rows[0].definition.match(/for update/gi) ?? []).length >= 2, "source and target are locked");
+});
+
+await check("BE-042: supersession preserves original evidence and identical replay is idempotent", async () => {
+  const sql = `select public.resolve_coach_observation($1, $2, 'superseded', $3, $4) as row`;
+  const args = [OWNER, OBS_A, "Replaced after check-back", OBS_B];
+  const first = (await asService(sql, args)).rows[0].row;
+  assertEq(first.status, "superseded", "status changed");
+  assertEq(first.outcome, "Replaced after check-back", "outcome stored");
+  assertEq(first.superseded_by, OBS_B, "replacement id stored");
+  assertEq(first.observation, "Original conclusion", "original text retained");
+  assertEq(first.recommendation, "Original recommendation", "original recommendation retained");
+  assertEq(first.evidence, { quoted: 1 }, "frozen evidence retained");
+  assertEq(typeof first.resolved_at, "string", "resolution time recorded");
+  const replay = (await asService(sql, args)).rows[0].row;
+  assertEq(replay, first, "identical retry returns the exact committed row");
+});
+
+await check("BE-042: normal resolution retains the original observation and evidence", async () => {
+  const r = await asService(
+    `select public.resolve_coach_observation($1, $2, 'resolved', $3, null) as row`,
+    [OWNER, OBS_RESOLVE, "The trend was intentional"],
+  );
+  const row = r.rows[0].row;
+  assertEq(row.status, "resolved", "status changed");
+  assertEq(row.outcome, "The trend was intentional", "outcome stored");
+  assertEq(row.superseded_by, null, "ordinary resolution has no replacement");
+  assertEq(row.observation, "Conclusion remains visible", "original observation retained");
+  assertEq(row.recommendation, "Ask before the next block", "original recommendation retained");
+  assertEq(row.evidence, { fueling: "steady" }, "frozen evidence retained");
+});
+
+await check("BE-042: self, unknown, foreign, closed-target and cycle links are refused", async () => {
+  const attempts = [
+    [OWNER, OBS_SELF, "self", OBS_SELF],
+    [OWNER, OBS_FOREIGN_SOURCE, "unknown target", "88888888-0000-4000-8000-000000000199"],
+    [OWNER, OBS_FOREIGN_SOURCE, "foreign target", OBS_FOREIGN],
+    [OWNER, OBS_FOREIGN_SOURCE, "closed target", OBS_CLOSED_TARGET],
+    [OWNER, OBS_CYCLE_SOURCE, "cycle", OBS_CYCLE_TARGET],
+    [OWNER, "88888888-0000-4000-8000-000000000198", "unknown source", OBS_B],
+    [OWNER, OBS_FOREIGN, "foreign source", OBS_B],
+  ];
+  for (const [owner, id, outcome, target] of attempts) {
+    let refused = false;
+    try {
+      await asService(
+        `select public.resolve_coach_observation($1, $2, 'superseded', $3, $4)`,
+        [owner, id, outcome, target],
+      );
+    } catch {
+      refused = true;
+    }
+    assertEq(refused, true, `${outcome} link must be refused`);
+  }
+  const unchanged = await db.query(
+    `select status, superseded_by from coach_observations where id in ('${OBS_SELF}', '${OBS_FOREIGN_SOURCE}', '${OBS_CYCLE_SOURCE}') order by id`,
+  );
+  assertEq(unchanged.rows, [
+    { status: "open", superseded_by: null },
+    { status: "open", superseded_by: null },
+    { status: "open", superseded_by: null },
+  ], "refusals leave all source observations open");
+
+  for (const [status, target] of [["superseded", null], ["resolved", OBS_B]]) {
+    let refused = false;
+    try {
+      await asService(
+        `select public.resolve_coach_observation($1, $2, $3, null, $4)`,
+        [OWNER, OBS_FOREIGN_SOURCE, status, target],
+      );
+    } catch {
+      refused = true;
+    }
+    assertEq(refused, true, `${status} target shape is enforced in the database`);
+  }
+});
+
+await check("BE-042: terminal observations reject changed outcomes", async () => {
+  let refused = false;
+  try {
+    await asService(
+      `select public.resolve_coach_observation($1, $2, 'resolved', 'different outcome', null)`,
+      [OWNER, OBS_A],
+    );
+  } catch {
+    refused = true;
+  }
+  assertEq(refused, true, "changed terminal resolution must be refused");
+  const stored = await db.query(
+    `select status, outcome, superseded_by, observation, evidence from coach_observations where id = '${OBS_A}'`,
+  );
+  assertEq(stored.rows[0], {
+    status: "superseded",
+    outcome: "Replaced after check-back",
+    superseded_by: OBS_B,
+    observation: "Original conclusion",
+    evidence: { quoted: 1 },
+  }, "terminal row is immutable and retains its text/evidence");
+});
+
 console.log("\nv_trend_digest (trends without recomputation):");
 
 await db.exec(`
@@ -4414,6 +4863,698 @@ await check("DB-13: no SECURITY DEFINER function in public is executable by anon
     });
   }
 }
+
+// --- feedback backend: owner-scoped references and finite measures --------
+console.log("\nfeedback backend owner/reference and finite-value regressions:");
+const FB_A = "00000000-0000-4000-8000-00000000fb01";
+const FB_B = "00000000-0000-4000-8000-00000000fb02";
+await db.exec(`insert into auth.users (id, email) values ('${FB_A}', 'fb-a@example.test'), ('${FB_B}', 'fb-b@example.test') on conflict do nothing`);
+const freshId = async () => (await db.query("select gen_random_uuid() as id")).rows[0].id;
+const attemptCode = async (run) => {
+  try { await run(); return "accepted"; } catch (e) { return e.code ?? "error"; }
+};
+
+await check("BE-005: all six composite SET NULL references preserve the required owner", async () => {
+  const expected = [
+    ["sessions", "sessions_planned_workout_user_fkey", "planned_workout_id"],
+    ["sets", "sets_prescription_user_fkey", "prescription_id"],
+    ["session_skips", "session_skips_prescription_user_fkey", "prescription_id"],
+    ["checkins", "checkins_session_user_fkey", "session_id"],
+    ["pain_checks", "pain_checks_session_user_fkey", "session_id"],
+    ["activities", "activities_planned_workout_user_fkey", "planned_workout_id"],
+  ];
+  const catalog = await db.query(`select conrelid::regclass::text as child, conname,
+    pg_get_constraintdef(oid) as definition from pg_constraint where contype = 'f'`);
+  const expectedNames = new Set(expected.map(([child, name]) => `${child}.${name}`));
+  const compositeSetNull = catalog.rows
+    .filter((item) => expectedNames.has(`${item.child}.${item.conname}`))
+    .filter((item) => item.definition.includes("ON DELETE SET NULL"))
+    .map((item) => `${item.child}.${item.conname}`).sort();
+  assertEq(compositeSetNull, [...expectedNames].sort(), "exact composite SET NULL catalog coverage");
+  for (const [child, name, nullableColumn] of expected) {
+    const row = catalog.rows.find((item) => item.child === child && item.conname === name);
+    assert(row, `missing ${child}.${name}`);
+    assert(row.definition.includes(`ON DELETE SET NULL (${nullableColumn})`), `${child}.${name} must null only ${nullableColumn}: ${row.definition}`);
+  }
+
+  const program = await freshId();
+  const template = await freshId();
+  const activity = await freshId();
+  await db.exec(`insert into programs (id, user_id, name) values ('${program}', '${FB_A}', 'BE005 template');
+    insert into planned_workouts (id, user_id, program_id, day_index, label, is_template)
+      values ('${template}', '${FB_A}', '${program}', 0, 'BE005 template', true);
+    insert into activities (id, user_id, source, external_id, sport, started_at, elapsed_s, planned_workout_id)
+      values ('${activity}', '${FB_A}', 'manual', 'be005-template', 'Walk', now(), 0, '${template}')`);
+  const deleted = await db.query(`delete from planned_workouts where id = '${template}' returning id`);
+  assertEq(deleted.rows.length, 1, "unused template delete succeeds");
+  const retained = await db.query(`select planned_workout_id, user_id from activities where id = '${activity}'`);
+  assertEq(retained.rows[0], { planned_workout_id: null, user_id: FB_A }, "activity retains owner and clears only nullable parent");
+
+  const program2 = await freshId(), template2 = await freshId(), prescription = await freshId();
+  const session2 = await freshId(), session3 = await freshId();
+  const checkin = await freshId(), painCheck = await freshId(), skip = await freshId();
+  await db.exec(`insert into programs (id,user_id,name) values ('${program2}','${FB_A}','BE005 retained child');
+    insert into planned_workouts (id,user_id,program_id,day_index,label,is_template)
+      values ('${template2}','${FB_A}','${program2}',0,'BE005 retained child',true);
+    insert into prescriptions (id,user_id,planned_workout_id,exercise_id,position,sets,reps_min,reps_max)
+      values ('${prescription}','${FB_A}','${template2}','Barbell_Squat',0,3,5,5);
+    insert into sessions (id,user_id,started_at,discarded_at) values ('${session2}','${FB_A}',now(),now());
+    insert into sessions (id,user_id,started_at,discarded_at) values ('${session3}','${FB_A}',now(),now());
+    insert into checkins (id,user_id,kind,session_id) values ('${checkin}','${FB_A}','spontaneous','${session3}');
+    insert into pain_checks (id,user_id,phase,nrs_0_10,session_id) values ('${painCheck}','${FB_A}','next_morning',2,'${session3}');
+    insert into session_skips (id,user_id,session_id,prescription_id,exercise_id,scope)
+      values ('${skip}','${FB_A}','${session2}','${prescription}','Barbell_Squat','exercise')`);
+  await db.query(`delete from planned_workouts where id = '${template2}'`);
+  const retainedSkip = await db.query(`select user_id, prescription_id from session_skips where id='${skip}'`);
+  assertEq(retainedSkip.rows[0], { user_id: FB_A, prescription_id: null }, "skip owner survives and only prescription reference clears");
+  await db.query(`delete from sessions where id='${session3}'`);
+  const retainedCheckins = await db.query(`select
+    (select session_id from checkins where id='${checkin}') as checkin_session,
+    (select user_id from checkins where id='${checkin}') as checkin_owner,
+    (select session_id from pain_checks where id='${painCheck}') as pain_session,
+    (select user_id from pain_checks where id='${painCheck}') as pain_owner`);
+  assertEq(retainedCheckins.rows[0], {
+    checkin_session: null, checkin_owner: FB_A, pain_session: null, pain_owner: FB_A,
+  }, "check-in and pain-check owners survive session deletion");
+
+  const usedProgram = await freshId();
+  const usedDay = await freshId();
+  const usedSession = await freshId();
+  await db.exec(`insert into programs (id, user_id, name) values ('${usedProgram}', '${FB_A}', 'BE005 used day');
+    insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date)
+      values ('${usedDay}', '${FB_A}', '${usedProgram}', 0, 'BE005 used day', current_date);
+    insert into sessions (id, user_id, planned_workout_id, started_at)
+      values ('${usedSession}', '${FB_A}', '${usedDay}', now())`);
+  assertEq(await attemptCode(() => db.query(`delete from planned_workouts where id = '${usedDay}'`)), "55000", "used-day history guard is unchanged");
+});
+
+await check("BE-006: all eight remaining parent references are owner-scoped", async () => {
+  const expected = [
+    ["plan_phases", "plan_phases_plan_user_fkey"],
+    ["programs", "programs_phase_user_fkey"],
+    ["activities", "activities_duplicate_user_fkey"],
+    ["pain_checks", "pain_checks_episode_user_fkey"],
+    ["pain_checks", "pain_checks_activity_user_fkey"],
+    ["checkins", "checkins_episode_user_fkey"],
+    ["checkins", "checkins_activity_user_fkey"],
+    ["coach_observations", "coach_observations_superseded_user_fkey"],
+  ];
+  const catalog = await db.query(`select conrelid::regclass::text as child, conname,
+    pg_get_constraintdef(oid) as definition from pg_constraint where contype = 'f'`);
+  for (const [child, name] of expected) {
+    const row = catalog.rows.find((item) => item.child === child && item.conname === name);
+    assert(row, `missing ${child}.${name}`);
+    assert(row.definition.includes(", user_id)"), `${child}.${name} must include owner in child and parent key: ${row.definition}`);
+  }
+  const uniqueKeys = await db.query(`select conrelid::regclass::text as parent, conname
+    from pg_constraint where contype = 'u' and conname in
+      ('training_plans_id_user', 'plan_phases_id_user', 'activities_id_user', 'coach_observations_id_user')`);
+  assertEq(uniqueKeys.rows.length, 4, "unique referenced parent keys");
+
+  const planA = await freshId(), planB = await freshId();
+  const phaseA = await freshId(), phaseB = await freshId();
+  const programA = await freshId(), programB = await freshId();
+  await db.exec(`insert into training_plans (id,user_id,objective,starts_on,ends_on) values
+    ('${planA}','${FB_A}','A plan','2026-10-01','2026-10-31'), ('${planB}','${FB_B}','B plan','2026-10-01','2026-10-31');
+    insert into plan_phases (id,user_id,plan_id,position,name,starts_on,ends_on) values
+    ('${phaseA}','${FB_A}','${planA}',0,'A phase','2026-10-01','2026-10-31'),
+    ('${phaseB}','${FB_B}','${planB}',0,'B phase','2026-10-01','2026-10-31');
+    insert into programs (id,user_id,name,phase_id) values ('${programA}','${FB_A}','A program','${phaseA}'), ('${programB}','${FB_B}','B program','${phaseB}')`);
+
+  const crossPhaseInsert = await attemptCode(() => asUser(FB_A, `insert into plan_phases (user_id,plan_id,position,name,starts_on,ends_on)
+    values ('${FB_A}','${planB}',1,'cross plan','2026-11-01','2026-11-30')`));
+  assertEq(crossPhaseInsert, "23503", "authenticated A cannot insert a phase under B's plan");
+  const crossPhaseUpdate = await attemptCode(() => asUser(FB_A, `update plan_phases set plan_id='${planB}', position=9 where id='${phaseA}'`));
+  assertEq(crossPhaseUpdate, "23503", "authenticated A cannot move a phase under B's plan");
+  assertEq((await asUser(FB_A, `insert into plan_phases (user_id,plan_id,position,name,starts_on,ends_on)
+    values ('${FB_A}','${planA}',1,'same owner','2026-11-01','2026-11-30') returning id`)).rows.length, 1, "same-owner phase link remains valid");
+
+  const activityA = await freshId(), activityB = await freshId();
+  await asUser(FB_B, `insert into activities (id,user_id,source,external_id,sport,started_at,elapsed_s)
+    values ('${activityB}','${FB_B}','manual','be006-b','Walk',now(),0)`);
+  const crossProgramUpdate = await attemptCode(() => asUser(FB_A, `update programs set phase_id='${phaseB}' where id='${programA}'`));
+  assertEq(crossProgramUpdate, "23503", "authenticated A cannot attach a program to B's phase");
+  assertEq((await asUser(FB_A, `update programs set phase_id='${phaseA}' where id='${programA}' returning id`)).rows.length, 1, "same-owner program link remains valid");
+
+  const crossActivity = await attemptCode(() => asUser(FB_A, `insert into activities
+    (id,user_id,source,external_id,sport,started_at,elapsed_s,duplicate_of)
+    values ('${activityA}','${FB_A}','manual','be006-cross','Walk',now(),0,'${activityB}')`));
+  assertEq(crossActivity, "23503", "authenticated A cannot mark B's activity as duplicate");
+  const activityOwn = await freshId();
+  await asUser(FB_A, `insert into activities (id,user_id,source,external_id,sport,started_at,elapsed_s)
+    values ('${activityOwn}','${FB_A}','manual','be006-own-target','Ride',now(),0)`);
+  await asUser(FB_A, `insert into activities (id,user_id,source,external_id,sport,started_at,elapsed_s,duplicate_of)
+    values ('${activityA}','${FB_A}','manual','be006-own-link','Walk',now() + interval '1 hour',0,'${activityOwn}')`);
+
+  const episodeB = await freshId(), episodeA = await freshId();
+  await asUser(FB_B, `insert into symptom_episodes (id,user_id,body_region,opened_on) values ('${episodeB}','${FB_B}','Knee',current_date)`);
+  await asUser(FB_A, `insert into symptom_episodes (id,user_id,body_region,opened_on) values ('${episodeA}','${FB_A}','Shoulder',current_date)`);
+  const activityOwner = await freshId();
+  await asUser(FB_A, `insert into activities (id,user_id,source,external_id,sport,started_at,elapsed_s)
+    values ('${activityOwner}','${FB_A}','manual','be006-own-activity','Walk',now(),0)`);
+  const crossCheckinEpisodeId = await freshId();
+  const ownCheckinEpisodeId = await freshId();
+  const crossCheckinActivityId = await freshId();
+  const ownCheckinActivityId = await freshId();
+  assertEq(await attemptCode(() => asUser(FB_A, `insert into checkins (id,user_id,kind,tags,training_impact,episode_id)
+    values ('${crossCheckinEpisodeId}','${FB_A}','spontaneous','{pain}','modified','${episodeB}')`)), "23503", "check-in cannot link another owner's episode");
+  assertEq((await asUser(FB_A, `insert into checkins (id,user_id,kind,tags,training_impact,episode_id)
+    values ('${ownCheckinEpisodeId}','${FB_A}','spontaneous','{pain}','modified','${episodeA}') returning id`)).rows.length, 1, "same-owner check-in episode link works");
+  assertEq(await attemptCode(() => asUser(FB_A, `insert into checkins (id,user_id,kind,activity_id)
+    values ('${crossCheckinActivityId}','${FB_A}','spontaneous','${activityB}')`)), "23503", "check-in cannot link another owner's activity");
+  assertEq((await asUser(FB_A, `insert into checkins (id,user_id,kind,activity_id)
+    values ('${ownCheckinActivityId}','${FB_A}','spontaneous','${activityOwner}') returning id`)).rows.length, 1, "same-owner check-in activity link works");
+
+  const crossPainEpisodeId = await freshId();
+  const ownPainEpisodeId = await freshId();
+  const crossPainActivityId = await freshId();
+  const ownPainActivityId = await freshId();
+  assertEq(await attemptCode(() => asUser(FB_A, `insert into pain_checks (id,user_id,phase,nrs_0_10,episode_id)
+    values ('${crossPainEpisodeId}','${FB_A}','during',2,'${episodeB}')`)), "23503", "pain check cannot link another owner's episode");
+  assertEq((await asUser(FB_A, `insert into pain_checks (id,user_id,phase,nrs_0_10,episode_id)
+    values ('${ownPainEpisodeId}','${FB_A}','during',2,'${episodeA}') returning id`)).rows.length, 1, "same-owner pain-check episode link works");
+  assertEq(await attemptCode(() => asUser(FB_A, `insert into pain_checks (id,user_id,phase,nrs_0_10,activity_id)
+    values ('${crossPainActivityId}','${FB_A}','during',2,'${activityB}')`)), "23503", "pain check cannot link another owner's activity");
+  assertEq((await asUser(FB_A, `insert into pain_checks (id,user_id,phase,nrs_0_10,activity_id)
+    values ('${ownPainActivityId}','${FB_A}','during',2,'${activityOwner}') returning id`)).rows.length, 1, "same-owner pain-check activity link works");
+
+  const observationA = await freshId(), observationB = await freshId();
+  await db.exec(`set role service_role;
+    insert into coach_observations (id,user_id,topic,observation) values
+      ('${observationA}','${FB_A}','other','A observation'), ('${observationB}','${FB_B}','other','B observation');
+    reset role`);
+  const crossObsId = await freshId(), ownObsId = await freshId();
+  assertEq(await attemptCode(() => db.exec(`set role service_role;
+    insert into coach_observations (id,user_id,topic,observation,superseded_by)
+    values ('${crossObsId}','${FB_A}','other','cross-owner','${observationB}'); reset role`)), "23503", "service-role observation cannot point to another owner's observation");
+  await db.exec(`set role service_role;
+    insert into coach_observations (id,user_id,topic,observation,superseded_by)
+    values ('${ownObsId}','${FB_A}','other','same-owner','${observationA}'); reset role`);
+
+  const triggers = await db.query(`select tgname from pg_trigger where not tgisinternal and tgname in
+    ('plan_phases_no_overlap','activities_measurements_readonly','activities_dedup')`);
+  assertEq(triggers.rows.length, 3, "existing phase/measurement/dedup guards remain present");
+});
+
+await check("BE-007: finite guards cover goal target and all five activity numeric measurements", async () => {
+  const badValues = ["NaN", "Infinity", "-Infinity"];
+  const goalCodes = [];
+  for (let i = 0; i < badValues.length; i++) {
+    const code = await attemptCode(() => asUser(FB_A, `insert into goals (user_id,exercise_id,target_e1rm_kg)
+      values ('${FB_A}','Barbell_Deadlift','${badValues[i]}')`));
+    goalCodes.push(code);
+    await db.query(`delete from goals where user_id='${FB_A}' and exercise_id='Barbell_Deadlift'`);
+  }
+  assertEq(goalCodes[0], "23514", "goal NaN rejected by CHECK");
+  assert(goalCodes[1] === "23514" || goalCodes[1] === "22003", `goal +Infinity rejected by CHECK or numeric range: ${goalCodes[1]}`);
+  assert(goalCodes[2] === "23514" || goalCodes[2] === "22003", `goal -Infinity rejected by CHECK or numeric range: ${goalCodes[2]}`);
+
+  const fields = ["distance_m", "ascent_m", "descent_m", "avg_power_w", "avg_cadence"];
+  let counter = 0;
+  for (const field of fields) {
+    for (const invalid of badValues) {
+      const external = `be007-${field}-${counter++}`;
+      const code = await attemptCode(() => asUser(FB_A, `insert into activities
+        (user_id,source,external_id,sport,started_at,elapsed_s,${field})
+        values ('${FB_A}','manual','${external}','Walk',now(),0,'${invalid}')`));
+      const expected = invalid === "NaN" ? "23514" : "22003";
+      assertEq(code, expected, `${field} rejects ${invalid}`);
+    }
+  }
+  const targetMax = await asUser(FB_A, `insert into goals (user_id,exercise_id,target_e1rm_kg)
+    values ('${FB_A}','Barbell_Deadlift',9999.99) returning target_e1rm_kg`);
+  assertEq(targetMax.rows[0].target_e1rm_kg, "9999.99", "finite goal upper bound remains allowed");
+  await db.query(`delete from goals where user_id='${FB_A}' and exercise_id='Barbell_Deadlift'`);
+  const targetMin = await asUser(FB_A, `insert into goals (user_id,exercise_id,target_e1rm_kg)
+    values ('${FB_A}','Barbell_Deadlift',0.01) returning target_e1rm_kg`);
+  assertEq(targetMin.rows[0].target_e1rm_kg, "0.01", "finite goal lower bound remains allowed");
+  await db.query(`delete from goals where user_id='${FB_A}' and exercise_id='Barbell_Deadlift'`);
+  const upper = { distance_m: 99999999.9, ascent_m: 9999999.9, descent_m: 9999999.9, avg_power_w: 99999.9, avg_cadence: 9999.9 };
+  for (const [field, value] of Object.entries(upper)) {
+    const external = `be007-valid-${field}`;
+    await asUser(FB_A, `insert into activities (user_id,source,external_id,sport,started_at,elapsed_s,${field})
+      values ('${FB_A}','manual','${external}','Walk',now(),0,${value})`);
+    const lowerExternal = `be007-valid-zero-${field}`;
+    await asUser(FB_A, `insert into activities (user_id,source,external_id,sport,started_at,elapsed_s,${field})
+      values ('${FB_A}','manual','${lowerExternal}','Walk',now() + interval '1 hour',0,0)`);
+  }
+  const definerChanges = await db.query(`select count(*)::int as n from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='public' and p.prosecdef and p.proname in
+      ('be005_preserve_parent_owner','be006_owner_link_guard','be007_finite_guard')`);
+  assertEq(definerChanges.rows[0].n, 0, "no SECURITY DEFINER guard functions introduced");
+  const nulls = await asUser(FB_A, `insert into activities (user_id,source,external_id,sport,started_at,elapsed_s)
+    values ('${FB_A}','manual','be007-nullable','Walk',now(),0) returning distance_m,ascent_m,descent_m,avg_power_w,avg_cadence`);
+  assertEq(Object.values(nulls.rows[0]), [null, null, null, null, null], "unknown nullable measurements remain null");
+});
+
+// BE-051: pre-generation reservation recovery, never refund unknown spend.
+await check("BE-051: reservation lifecycle RPCs are invoker and service-only", async () => {
+  const result = await db.query(`select proname, prosecdef,
+    has_function_privilege('anon', oid, 'execute') as anon,
+    has_function_privilege('authenticated', oid, 'execute') as authed,
+    has_function_privilege('service_role', oid, 'execute') as svc
+    from pg_proc where proname in
+      ('reserve_coach_turn','begin_coach_turn_generation','release_coach_turn_reservation')
+    order by proname`);
+  assertEq(result.rows.length, 3, "all lifecycle functions exist");
+  for (const row of result.rows)
+    assertEq([row.prosecdef, row.anon, row.authed, row.svc], [false,false,false,true], row.proname);
+});
+
+await check("BE-051: exact pre-generation release permits same-ID retry, not foreign release", async () => {
+  const turnId = await freshId();
+  await db.exec("set role service_role");
+  try {
+    const reserve = () => db.query(`select reserve_coach_turn('${FB_A}','${turnId}',100000,1000000000) as j`);
+    assertEq((await reserve()).rows[0].j, {ok:true}, "first reservation");
+    assertEq((await db.query(`select release_coach_turn_reservation('${FB_B}','${turnId}') as state`)).rows[0].state, "missing", "foreign release cannot delete reservation");
+    assertEq((await db.query(`select begin_coach_turn_generation('${FB_B}','${turnId}') as ok`)).rows[0].ok, false, "foreign marker cannot start it");
+    assertEq((await db.query(`select release_coach_turn_reservation('${FB_A}','${turnId}') as state`)).rows[0].state, "released", "exact setup refund");
+    assertEq((await reserve()).rows[0].j, {ok:true}, "same turn can retry");
+    assertEq((await db.query(`select begin_coach_turn_generation('${FB_A}','${turnId}') as ok`)).rows[0].ok, true, "generation marker admitted");
+    assertEq((await db.query(`select begin_coach_turn_generation('${FB_A}','${turnId}') as ok`)).rows[0].ok, false, "cannot start twice");
+    assertEq((await db.query(`select release_coach_turn_reservation('${FB_A}','${turnId}') as state`)).rows[0].state, "generating", "unknown provider spend retained");
+  } finally { await db.exec("reset role"); }
+});
+
+await check("BE-051: expiration removes only this owner's aged pre-generation reservations", async () => {
+  const expired = await freshId(), generating = await freshId(), settled = await freshId(), foreign = await freshId();
+  await db.exec("set role service_role");
+  try {
+    await db.exec(`insert into coach_usage(user_id,turn_id,model,kind,input_tokens,output_tokens,reservation_state,created_at) values
+      ('${FB_A}','${expired}','reserved','turn',0,0,'reserved',now()-interval '16 minutes'),
+      ('${FB_A}','${generating}','reserved','turn',0,0,'generating',now()-interval '16 minutes'),
+      ('${FB_A}','${settled}','claude-test','turn',10,5,'settled',now()-interval '16 minutes'),
+      ('${FB_B}','${foreign}','reserved','turn',0,0,'reserved',now()-interval '16 minutes')`);
+    assertEq((await db.query(`select reserve_coach_turn('${FB_A}','${expired}',100000,1000000000) as j`)).rows[0].j, {ok:true}, "expired exact turn re-admitted");
+    const result = await db.query(`select turn_id,reservation_state,created_at > now()-interval '1 minute' as fresh
+      from coach_usage where turn_id in ('${expired}','${generating}','${settled}','${foreign}')`);
+    assertEq(result.rows.length, 4, "fresh retry and all non-expirable witnesses remain");
+    const fresh = result.rows.find((row) => row.turn_id === expired);
+    assertEq([fresh.reservation_state, fresh.fresh], ['reserved',true], "expired placeholder replaced");
+    for (const [id,state] of [[generating,'generating'],[settled,'settled'],[foreign,'reserved']]) {
+      const row=result.rows.find((row)=>row.turn_id===id);
+      assertEq([row.reservation_state,row.fresh],[state,false],"non-expirable row unchanged");
+    }
+    assertEq((await db.query(`select release_coach_turn_reservation('${FB_A}','${settled}') as state`)).rows[0].state, "settled", "actual usage cannot be refunded");
+  } finally { await db.exec("reset role"); }
+});
+
+// BE-066/068: execute the replacement and durable repair contracts in PostgreSQL.
+await check("BE-066/068: service-only invoker RPCs and private repair table", async () => {
+  assertEq(pushRepairMigrationPrivileges, {anon:false,authed:false,svc:true}, "migration table grants");
+  const rows = (await db.query(`select proname,prosecdef,proconfig,
+    has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('authenticated',oid,'execute') as authed,
+    has_function_privilege('service_role',oid,'execute') as svc
+    from pg_proc where proname in ('replace_rest_alert','queue_push_subscription_revocation','retry_push_subscription_revocation')`)).rows;
+  assertEq(rows.length,3,"three service RPCs");
+  for (const row of rows) {
+    assertEq([row.prosecdef,row.anon,row.authed,row.svc],[false,false,false,true],row.proname);
+    assert(row.proconfig.includes('search_path=public, pg_temp'),"pinned search path");
+  }
+});
+await check("BE-066: replacement rolls back failure and exact replay never cancels a newer row", async () => {
+  const first=await freshId(), next=await freshId(), bad=await freshId();
+  await db.exec("set role service_role");
+  try {
+    const call=(id,label="rest") => db.query(`select replace_rest_alert('${id}','${FB_A}','rest','2099-01-01T00:00:00Z','${label}') as id`);
+    assertEq((await call(first)).rows[0].id,first,"first result");
+    let refused=false; try { await call(bad,'x'.repeat(241)); } catch { refused=true; }
+    assert(refused,"label constraint refused replacement");
+    assertEq((await db.query(`select cancelled_at is null as live from rest_alerts where id='${first}'`)).rows[0].live,true,"old alert preserved by rollback");
+    await call(next); await call(first);
+    const rows=(await db.query(`select id,cancelled_at is null as live from rest_alerts where id in ('${first}','${next}')`)).rows;
+    assertEq(rows.find(r=>r.id===first).live,false,"old request stays cancelled");
+    assertEq(rows.find(r=>r.id===next).live,true,"new request survives replay");
+    refused=false; try { await call(first,"different"); } catch { refused=true; }
+    assert(refused,"mismatched UUID payload refused");
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-068: revocation repair survives DB failure, rejects foreign queue, and retries exact row", async () => {
+  const sub=await freshId();
+  await db.query(`insert into push_subscriptions(id,user_id,endpoint,p256dh,auth) values
+    ('${sub}','${FB_A}','https://fcm.googleapis.com/fcm/send/be068-${sub}','${'A'.repeat(87)}','${'B'.repeat(22)}')`);
+  let refused=false;
+  try { await db.query(`select queue_push_subscription_revocation('${sub}','${FB_B}',410::smallint)`); } catch { refused=true; }
+  assert(refused,"foreign owner cannot queue revocation");
+  const job=(await db.query(`select queue_push_subscription_revocation('${sub}','${FB_A}',410::smallint) as id`)).rows[0].id;
+  await db.exec(`create function be068_block() returns trigger language plpgsql as $$ begin raise exception 'temporary failure' using errcode='40001'; end $$;
+    create trigger be068_block before update on push_subscriptions for each row execute function be068_block()`);
+  try {
+    assertEq((await db.query(`select retry_push_subscription_revocation('${job}') as state`)).rows[0].state,'pending',"failure retained");
+    const row=(await db.query(`select attempts,last_error_code from push_subscription_revocations where id='${job}'`)).rows[0];
+    assertEq(row,{attempts:1,last_error_code:'40001'},"bounded error witness retained");
+  } finally { await db.exec("drop trigger be068_block on push_subscriptions; drop function be068_block()"); }
+  assertEq((await db.query(`select retry_push_subscription_revocation('${job}') as state`)).rows[0].state,'resolved',"same job retried");
+  assertEq((await db.query(`select revoked_at is not null as revoked from push_subscriptions where id='${sub}'`)).rows[0].revoked,true,"subscription revoked");
+  assertEq((await db.query(`select count(*)::int as n from push_subscription_revocations where id='${job}'`)).rows[0].n,0,"repair removed after success");
+});
+
+// Actual PostgreSQL contracts, not mocked PostgREST responses.
+await check("BE-049/050: extraction RPCs are ordinary invoker and service-only", async () => {
+  const rows=(await db.query(`select proname,prosecdef,proconfig,
+    has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('authenticated',oid,'execute') as authed,
+    has_function_privilege('service_role',oid,'execute') as svc
+    from pg_proc where proname in ('reserve_coach_extraction','begin_coach_extraction','release_coach_extraction','complete_coach_extraction')`)).rows;
+  assertEq(rows.length,4,"four extraction functions");
+  for (const r of rows) {
+    assertEq([r.prosecdef,r.anon,r.authed,r.svc],[false,false,false,true],r.proname);
+    assert(r.proconfig.includes('search_path=public, pg_temp'),"pinned search path");
+  }
+});
+await check("BE-049: full owner aggregate beyond 1000 rows and pending bounds govern admission", async () => {
+  const owner=await freshId(), op=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into coach_usage(user_id,model,kind,input_tokens,output_tokens)
+    select '${owner}','test','turn',5,1 from generate_series(1,1501);
+    insert into coach_usage(user_id,model,kind,input_tokens,output_tokens,created_at)
+    values ('${owner}','old','turn',100000,100000,now()-interval '31 days')`);
+  await db.exec("set role service_role");
+  try {
+    const reserve=(id,limit)=>db.query(`select reserve_coach_extraction('${owner}','${id}',500,10,$1) as j`,[limit]);
+    assertEq((await reserve(op,3111)).rows[0].j,{ok:false,reason:'monthly_limit'},"all 1501 usage rows counted");
+    assertEq((await reserve(op,3112)).rows[0].j,{ok:true},"exact bound admitted, old usage excluded");
+    assertEq((await reserve(await freshId(),3112)).rows[0].j,{ok:false,reason:'monthly_limit'},"pending extraction included");
+    assertEq((await db.query(`select release_coach_extraction('${FB_B}','${op}') as s`)).rows[0].s,'missing',"foreign refund refused");
+    assertEq((await db.query(`select begin_coach_extraction('${owner}','${op}') as ok`)).rows[0].ok,true,"provider boundary");
+    assertEq((await db.query(`select release_coach_extraction('${owner}','${op}') as s`)).rows[0].s,'generating',"unknown provider spend held");
+    assertEq(await attemptCode(()=>db.query(`select reserve_coach_extraction('${owner}','${op}',null,1,100000)`)),'22023',"null input bound refused");
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-050/111: facts, usage and source stamps roll back together and replay exact receipt", async () => {
+  const owner=await freshId(), op=await freshId(), claim=await freshId(), note=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into checkins(id,user_id,kind,note,recorded_at)
+    values ('${note}','${owner}','spontaneous','Original note','2026-10-01T12:00:00Z')`);
+  const sources=[{table:'checkins',id:note,version:'2026-10-01T12:00:00Z',recorded_at:'2026-10-01T12:00:00Z',text:'Original note',claim_id:claim}];
+  const facts=[{kind:'context',fact:'Standing fact',source_item_table:'checkins',source_item_id:note,source_item_version:sources[0].version,source_fact_index:0}];
+  const finish=(hash='a'.repeat(64))=>db.query(`select complete_coach_extraction($1,$2,10,3,5,$3,null,$4::jsonb,$5::jsonb) as j`,[owner,op,hash,JSON.stringify(sources),JSON.stringify(facts)]);
+  await db.exec("set role service_role");
+  try {
+    await db.query(`update checkins set memory_claim_id='${claim}',memory_claimed_until=now()+interval '10 minutes' where id='${note}'`);
+    await db.query(`select reserve_coach_extraction('${owner}','${op}',100,100,100000)`);
+    await db.query(`select begin_coach_extraction('${owner}','${op}')`);
+    await db.query(`update checkins set memory_claimed_until=now()-interval '1 second' where id='${note}'`);
+    assertEq(await attemptCode(finish),'40001',"expired source claim refused");
+    assertEq((await db.query(`select count(*)::int as n from coach_memory where user_id='${owner}'`)).rows[0].n,0,"fact rollback");
+    assertEq((await db.query(`select reservation_state from coach_usage where operation_id='${op}'`)).rows[0].reservation_state,'generating',"usage rollback");
+    await db.query(`update checkins set memory_claimed_until=now()+interval '10 minutes' where id='${note}'`);
+    sources[0].text='Wrong source version';
+    assertEq(await attemptCode(finish),'40001',"exact source text enforced");
+    sources[0].text='Original note';
+    assertEq((await finish()).rows[0].j,{ok:true,inserted:1,replayed:false},"atomic completion");
+    assertEq((await finish()).rows[0].j,{ok:true,inserted:0,replayed:true},"exact committed result replay");
+    assertEq(await attemptCode(()=>finish('b'.repeat(64))),'23514',"different receipt refused");
+    assertEq((await db.query(`select count(*)::int as n from coach_memory where user_id='${owner}'`)).rows[0].n,1,"one standing fact");
+    assertEq((await db.query(`select memory_extracted_at is not null as done,memory_claim_id from checkins where id='${note}'`)).rows[0],{done:true,memory_claim_id:null},"source completed and lease cleared");
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-050: set-note metadata lease bypasses only service-role equal-stamp LWW, not client notes", async () => {
+  const owner=await freshId(), session=await freshId(), set=await freshId(), claim=await freshId(),op=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into sessions(id,user_id,started_at) values ('${session}','${owner}',now()-interval '1 hour');
+    insert into sets(id,user_id,session_id,exercise_id,set_index,set_type,load_kg,reps)
+    values ('${set}','${owner}','${session}','Barbell_Deadlift',0,'working',100,5);
+    insert into set_notes(set_id,user_id,note,updated_at) values ('${set}','${owner}','Keep exact note','2026-10-01T12:00:00Z')`);
+  assertEq((await asUser(owner,`update set_notes set note='Stale overwrite',updated_at='2026-10-01T12:00:00Z' where set_id='${set}' returning note`)).rows.length,0,"client equal stamp still refused");
+  await db.exec("set role service_role");
+  try {
+    assertEq((await db.query(`update set_notes set memory_claim_id='${claim}',memory_claimed_until=now()+interval '10 minutes' where set_id='${set}' returning updated_at`)).rows.length,1,"metadata-only claim works in actual trigger");
+    const sources=[{table:'set_notes',id:set,version:'2026-10-01T12:00:00Z',recorded_at:'2026-10-01T12:00:00Z',text:'Keep exact note',claim_id:claim}];
+    await db.query(`select reserve_coach_extraction('${owner}','${op}',100,100,100000)`);
+    await db.query(`select begin_coach_extraction('${owner}','${op}')`);
+    await db.query(`select complete_coach_extraction($1,$2,10,0,5,$3,null,$4::jsonb,'[]'::jsonb)`,[owner,op,'c'.repeat(64),JSON.stringify(sources)]);
+    assertEq((await db.query(`select note,memory_extracted_at is not null as done,updated_at::text from set_notes where set_id='${set}'`)).rows[0],{note:'Keep exact note',done:true,updated_at:'2026-10-01 12:00:00+00'},"empty-fact result stamps original note without changing version");
+  } finally { await db.exec("reset role"); }
+});
+
+await check("BE-061/062/065: delivery state is private and RPCs are service-only invoker", async () => {
+  assertEq(pushDeliveryMigrationPrivileges,{anon:false,authed:false,svc:true},"private per-device receipts");
+  const rows=(await db.query(`select proname,prosecdef,
+    has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('authenticated',oid,'execute') as authed,
+    has_function_privilege('service_role',oid,'execute') as svc from pg_proc where proname in
+    ('register_push_subscription','claim_rest_alert_delivery','prepare_rest_alert_delivery_page','start_rest_alert_device_attempt','finish_rest_alert_device_attempt','finish_rest_alert_delivery_claim','recover_closed_delivery_attempts')`)).rows;
+  assertEq(rows.length,7,"seven delivery functions");
+  for(const r of rows) assertEq([r.prosecdef,r.anon,r.authed,r.svc],[false,false,false,true],r.proname);
+});
+await check("BE-061: registration caps ten devices, refresh does not consume capacity, reassignment is scoped", async () => {
+  const owner=await freshId(), other=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}'),('${other}')`);
+  await db.exec("set role service_role");
+  try {
+    const register=(id,slot)=>db.query(`select register_push_subscription($1,$2,$3,$4,'test') as s`,[id,`https://fcm.googleapis.com/fcm/send/cap-${owner}-${slot}`,'A'.repeat(87),'B'.repeat(22)]);
+    for(let i=0;i<10;i++) assertEq((await register(owner,i)).rows[0].s,'registered',`device ${i}`);
+    assertEq((await register(owner,10)).rows[0].s,'capacity',"eleventh refused");
+    assertEq((await register(owner,0)).rows[0].s,'registered',"exact refresh remains legal");
+    assertEq((await register(other,0)).rows[0].s,'registered',"reassignment changes exact owner");
+    assertEq((await register(owner,10)).rows[0].s,'registered',"released slot becomes available");
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-062/065: exact claims fence send state, recovery never repeats accepted or ambiguous device", async () => {
+  const owner=await freshId(), alert=await freshId(), sub=await freshId(),claim=await freshId(),attempt=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into push_subscriptions(id,user_id,endpoint,p256dh,auth) values
+    ('${sub}','${owner}','https://fcm.googleapis.com/fcm/send/receipt-${sub}','${'A'.repeat(87)}','${'B'.repeat(22)}');
+    insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${alert}','${owner}','rest',now()-interval '1 second','test')`);
+  await db.exec("set role service_role");
+  try {
+    const claimCall=(id)=>db.query(`select claim_rest_alert_delivery('${alert}','${id}',now(),30) as j`);
+    const page=()=>db.query(`select * from prepare_rest_alert_delivery_page('${alert}','${claim}',now(),50)`);
+    const start=()=>db.query(`select start_rest_alert_device_attempt('${alert}','${claim}','${sub}','${attempt}',now(),30) as j`);
+    const finish=()=>db.query(`select finish_rest_alert_delivery_claim('${alert}','${claim}',now(),null,null,true,0) as j`);
+    assertEq((await claimCall(claim)).rows[0].j.status,'claimed',"claimed once");
+    assertEq((await claimCall(await freshId())).rows[0].j.status,'busy',"second worker held");
+    const rows=(await page()).rows; assertEq(rows.length,1,"one receipted device");
+    assertEq(rows[0].subscription_id,sub,"wire subscription id");
+    assertEq((await start()).rows[0].j.status,'started',"provider start admitted");
+    assertEq((await start()).rows[0].j.status,'not_eligible',"same attempt cannot start twice");
+    assertEq((await db.query(`select finish_rest_alert_device_attempt('${alert}','${claim}','${sub}','${attempt}','sent',201::smallint,null,null,now()) as ok`)).rows[0].ok,true,"exact provider result");
+    assertEq((await finish()).rows[0].j.status,'sent',"parent finalized from accepted device");
+    assertEq(await attemptCode(page),'40001',"cleared claim cannot page again");
+    assertEq((await start()).rows[0].j.status,'stale_claim',"cleared claim cannot send again");
+    assertEq((await finish()).rows[0].j.status,'stale_claim',"cleared claim cannot finalize again");
+    for (const mode of ['cancelled','expired']) {
+      const a=await freshId(),c=await freshId();
+      await db.query(`insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${a}','${owner}','rest',now()-interval '1 second','test')`);
+      await db.query(`select claim_rest_alert_delivery('${a}','${c}',now(),30)`);
+      await db.query(`update rest_alerts set ${mode==='cancelled'?'cancelled_at=now()':"delivery_lease_until=now()-interval '1 second'"} where id='${a}'`);
+      assertEq(await attemptCode(()=>db.query(`select * from prepare_rest_alert_delivery_page('${a}','${c}',now(),50)`)),'40001',`${mode} cannot page`);
+      assertEq((await db.query(`select finish_rest_alert_delivery_claim('${a}','${c}',now(),null,null,true,0) as j`)).rows[0].j.status,'stale_claim',`${mode} cannot finalize`);
+    }
+  } finally { await db.exec("reset role"); }
+});
+await check("BE-062: legacy fanout has stable bounded pages and truthful expiry count", async () => {
+  const owner=await freshId(), alert=await freshId(), claim=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into push_subscriptions(user_id,endpoint,p256dh,auth)
+    select '${owner}','https://fcm.googleapis.com/fcm/send/legacy-${owner}-'||g,'${'A'.repeat(87)}','${'B'.repeat(22)}' from generate_series(1,55) g;
+    insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${alert}','${owner}','rest',now()-interval '1 second','test')`);
+  await db.exec("set role service_role");
+  try {
+    await db.query(`select claim_rest_alert_delivery('${alert}','${claim}',now(),30)`);
+    const rows=(await db.query(`select * from prepare_rest_alert_delivery_page('${alert}','${claim}',now(),50)`)).rows;
+    assertEq(rows.length,50,"bounded first page");
+    assert(rows.every(r=>r.has_more&&r.remaining_count===5),"remaining legacy devices explicit");
+    await db.query(`update rest_alerts set delivery_lease_until=now()-interval '1 second',fire_at=now()-interval '61 seconds' where id='${alert}'`);
+    assertEq((await db.query(`select claim_rest_alert_delivery('${alert}','${await freshId()}',now(),30) as j`)).rows[0].j.status,'expired',"deadline closes legacy remainder");
+    assertEq((await db.query(`select delivery_unattempted from rest_alerts where id='${alert}'`)).rows[0].delivery_unattempted,55,"all unattempted devices counted, not page remainder only");
+  } finally { await db.exec("reset role"); }
+});
+
+await check("BE-065: cancellation records known result, reaps expired unknown sends, and enforces original deadline", async () => {
+  const owner=await freshId(), sub=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into push_subscriptions(id,user_id,endpoint,p256dh,auth) values
+    ('${sub}','${owner}','https://fcm.googleapis.com/fcm/send/cancel-${sub}','${'A'.repeat(87)}','${'B'.repeat(22)}')`);
+  await db.exec("set role service_role");
+  try {
+    const make = async()=> {
+      const a=await freshId(),c=await freshId(),t=await freshId();
+      await db.query(`insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${a}','${owner}','rest',now()-interval '1 second','test')`);
+      await db.query(`select claim_rest_alert_delivery('${a}','${c}',now(),30)`);
+      await db.query(`select * from prepare_rest_alert_delivery_page('${a}','${c}',now(),50)`);
+      return {a,c,t};
+    };
+    const known=await make();
+    await db.query(`select start_rest_alert_device_attempt('${known.a}','${known.c}','${sub}','${known.t}',now(),30)`);
+    await db.query(`update rest_alerts set cancelled_at=now() where id='${known.a}'`);
+    assertEq((await db.query(`select finish_rest_alert_device_attempt('${known.a}','${known.c}','${sub}','${known.t}','sent',201::smallint,null,null,now()) as ok`)).rows[0].ok,true,"known acceptance is retained after cancellation");
+    const unknown=await make(), live=await make();
+    for(const item of [unknown,live]) {
+      await db.query(`select start_rest_alert_device_attempt('${item.a}','${item.c}','${sub}','${item.t}',now(),30)`);
+      await db.query(`update rest_alerts set cancelled_at=now() where id='${item.a}'`);
+    }
+    await db.query(`update rest_alert_deliveries set lease_until=now()-interval '1 second' where alert_id='${unknown.a}'`);
+    assertEq((await db.query(`select recover_closed_delivery_attempts(now(),100) as n`)).rows[0].n,1,"only expired cancelled attempt recovered");
+    assertEq((await db.query(`select status from rest_alert_deliveries where alert_id='${unknown.a}'`)).rows[0].status,'ambiguous',"unknown acceptance stays terminal");
+    assertEq((await db.query(`select status from rest_alert_deliveries where alert_id='${live.a}'`)).rows[0].status,'sending',"live attempt untouched");
+    assertEq((await db.query(`select recover_closed_delivery_attempts(now(),100) as n`)).rows[0].n,0,"terminal recovery not repeated");
+    assertEq(await attemptCode(()=>db.query(`select recover_closed_delivery_attempts(now(),null)`)),'22023',"null cannot unbound recovery");
+    const deadline=await make();
+    await db.query(`update rest_alerts set fire_at=now()-interval '61 seconds' where id='${deadline.a}'`);
+    assertEq((await db.query(`select start_rest_alert_device_attempt('${deadline.a}','${deadline.c}','${sub}','${deadline.t}',now(),30) as j`)).rows[0].j.status,'expired',"long batch never starts late rest attempt");
+    assertEq((await db.query(`select attempt_count from rest_alert_deliveries where alert_id='${deadline.a}'`)).rows[0].attempt_count,0,"expired pre-send does not count as provider attempt");
+  } finally { await db.exec("reset role"); }
+});
+
+await check("BE-050: authenticated clients cannot forge extraction markers or pin claims", async () => {
+  const note=await freshId(),session=await freshId(),set=await freshId();
+  await db.exec(`insert into checkins(id,user_id,kind,note) values ('${note}','${FB_A}','spontaneous','Owner note');
+    insert into sessions(id,user_id,notes) values ('${session}','${FB_A}','Session note');
+    insert into sets(id,user_id,session_id,exercise_id,set_index,set_type,load_kg,reps)
+    values ('${set}','${FB_A}','${session}','Barbell_Deadlift',0,'working',100,5);
+    insert into set_notes(set_id,user_id,note) values ('${set}','${FB_A}','Set note')`);
+  for(const sql of [
+    `update checkins set memory_extracted_at=now() where id='${note}'`,
+    `update checkins set memory_claim_id=gen_random_uuid(),memory_claimed_until=now()+interval '1 day' where id='${note}'`,
+    `update set_notes set updated_at=updated_at+interval '1 second',note='Newer',memory_extracted_at=now() where set_id='${set}'`,
+    `update sessions set notes_memory_extracted_at=now() where id='${session}'`,
+    `insert into checkins(id,user_id,kind,memory_extracted_at) values(gen_random_uuid(),'${FB_A}','spontaneous',now())`
+  ]) assertEq(await attemptCode(()=>asUser(FB_A,sql)),'42501',"service-only metadata enforced through owner RLS");
+  assertEq((await asUser(FB_A,`update checkins set note='Legitimate owner edit' where id='${note}' returning note`)).rows[0].note,'Legitimate owner edit',"owner source edit preserved");
+});
+
+await check("BE-008: custom exercise and owner are one service-only invoker transaction", async () => {
+  const r=(await db.query(`select prosecdef,
+    has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('authenticated',oid,'execute') as authed,
+    has_function_privilege('service_role',oid,'execute') as svc
+    from pg_proc where proname='add_custom_exercise'`)).rows[0];
+  assertEq(r,{prosecdef:false,anon:false,authed:false,svc:true},"ordinary invoker service-only");
+  const id=`be008-${await freshId()}`,bad=`be008-${await freshId()}`,missing=await freshId();
+  const call=(exercise,owner)=>db.query(`select add_custom_exercise($1,$2,'Private test',array['chest'],array[]::text[],'barbell',null,null,'strength','beginner',array['Test step']) as id`,[owner,exercise]);
+  await db.exec("set role service_role");
+  try {
+    assertEq((await call(id,FB_A)).rows[0].id,id,"exercise created and owned together");
+    assertEq(await attemptCode(()=>call(bad,missing)),'23503',"invalid owner rolls complete transaction back");
+  } finally { await db.exec("reset role"); }
+  assertEq(await attemptCode(()=>asUser(FB_B,`insert into exercise_owners(exercise_id,user_id) values ('${id}','${FB_B}')`)),'23505',"competing account cannot steal post-commit row");
+  assertEq((await asUser(FB_B,`select id from exercises where id='${id}'`)).rows.length,0,"foreign exercise remains invisible");
+  assertEq((await db.query(`select user_id from exercise_owners where exercise_id='${id}'`)).rows[0].user_id,FB_A,"intended owner persists");
+  assertEq((await db.query(`select count(*)::int as n from exercises where id='${bad}'`)).rows[0].n,0,"no unowned fragment after failure");
+});
+
+await check("PL-CREATE-ATOMIC: receipt permissions, owner scoping and exact replay survive template deletion", async () => {
+  assertEq(planReceiptMigrationPrivileges,{anon:false,own_read:true,own_update:false,own_delete:false,svc_update:false,svc_delete:false},"receipt ACL before platform fixture grants");
+  const acl=(await db.query(`select proname,prosecdef,has_function_privilege('anon',oid,'execute') as anon,has_function_privilege('authenticated',oid,'execute') as authed,has_function_privilege('service_role',oid,'execute') as svc from pg_proc where proname in ('create_planned_workout_atomic','lookup_plan_creation_receipt','write_program_atomic','repeat_planned_workout_atomic') order by proname`)).rows;
+  assertEq(acl,[{proname:'create_planned_workout_atomic',prosecdef:false,anon:false,authed:true,svc:true},{proname:'lookup_plan_creation_receipt',prosecdef:false,anon:false,authed:false,svc:true},{proname:'repeat_planned_workout_atomic',prosecdef:false,anon:false,authed:false,svc:true},{proname:'write_program_atomic',prosecdef:false,anon:false,authed:false,svc:true}],"ordinary invoker role boundaries");
+  const program=await freshId(),op=await freshId();
+  await db.query(`insert into programs(id,user_id,name,confirmed_at) values ($1,$2,'Atomic template',now())`,[program,FB_A]);
+  const workout={label:'Saved template',is_template:true},rx=[{exercise_id:'Barbell_Squat',position:0,sets:2,reps_min:5,reps_max:5,load_entry:'total',load_kg:100,entered_load:100,entered_unit:'kg',section:'Activation',superset_group:1,notes:'Cue'}];
+  const args=[FB_A,op,program,false,JSON.stringify(workout),JSON.stringify(rx)];
+  const call=(args)=>asUser(FB_A,`select create_planned_workout_atomic($1,$2,$3,$4,$5::jsonb,$6::jsonb) as r`,args);
+  const first=(await call(args)).rows[0].r;
+  assertEq(first.planned_workout_id,op,"client UUID accepted");
+  const copy=(await db.query(`select set_type,tracking,section,superset_group,entered_load::text,entered_unit,notes from prescriptions where planned_workout_id=$1`,[op])).rows[0];
+  assertEq(copy,{set_type:'working',tracking:'reps',section:'Activation',superset_group:1,entered_load:'100.000',entered_unit:'kg',notes:'Cue'},"copy fields and explicit defaults");
+  assertEq((await call(args)).rows[0].r,{...first,replayed:true},"same request returns exact first result");
+  assertEq(await attemptCode(()=>call([...args.slice(0,4),JSON.stringify({...workout,label:'Changed'}),args[5]])),'22023',"UUID cannot name changed request");
+  assertEq(await attemptCode(()=>asUser(FB_B,`select create_planned_workout_atomic($1,$2,$3,$4,$5::jsonb,$6::jsonb)`,args)),'42501',"foreign owner RPC refused");
+  assertEq((await asUser(FB_B,`select operation_id from plan_creation_receipts where operation_id=$1`,[op])).rows.length,0,"receipt hidden from foreign account");
+  await asUser(FB_A,`delete from planned_workouts where id=$1`,[op]);
+  assertEq((await call(args)).rows[0].r,{...first,replayed:true},"hard-deleted template still returns durable receipt");
+  assertEq((await db.query(`select count(*)::int as n from planned_workouts where id=$1`,[op])).rows[0].n,0,"retry does not resurrect deleted template");
+});
+
+await check("PL-CREATE-ATOMIC: invalid prescription rolls back new parent, day and receipt", async () => {
+  const owner=await freshId(),op=await freshId();
+  await db.query(`insert into auth.users(id,email) values ($1,'atomic-rollback@example.test')`,[owner]);
+  const call=(workout,rx)=>asUser(owner,`select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,$4::jsonb)`,[owner,op,JSON.stringify(workout),JSON.stringify(rx)]);
+  assertEq(await attemptCode(()=>call({scheduled_date:'2026-10-10'},[{exercise_id:'missing-atomic-exercise',position:0,sets:1,reps_min:5,reps_max:5,load_entry:'total'}])),'23503',"foreign key failure is actual SQL rollback");
+  assertEq((await db.query(`select (select count(*) from programs where user_id=$1)::int as parents,(select count(*) from planned_workouts where user_id=$1)::int as days,(select count(*) from plan_creation_receipts where user_id=$1)::int as receipts`,[owner])).rows[0],{parents:0,days:0,receipts:0},"no fragments survive");
+  assertEq(await attemptCode(()=>call(null,[])),'22023',"null day payload refused before any write");
+  const first=(await asUser(owner,`select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,'[]'::jsonb) as r`,[owner,op,JSON.stringify({scheduled_date:'2026-10-10'})])).rows[0].r;
+  const second=(await asUser(owner,`select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,'[]'::jsonb) as r`,[owner,await freshId(),JSON.stringify({scheduled_date:'2026-10-11'})])).rows[0].r;
+  assertEq(second.program_id,first.program_id,"one default confirmed parent");
+  assertEq([first.day_index,second.day_index],[0,1],"distinct serialized allocation");
+});
+
+await check("BE-018: whole-program rollback preserves old draft and repeat allocates/replays exact result", async () => {
+  const owner=await freshId(),old=await freshId(),op=await freshId();
+  await db.query(`insert into auth.users(id,email) values ($1,'atomic-program@example.test')`,[owner]);
+  await db.query(`insert into programs(id,user_id,name) values ($1,$2,'Atomic program')`,[old,owner]);
+  const rx=[{exercise_id:'Barbell_Squat',position:0,sets:1,reps_min:5,reps_max:5,load_entry:'total',load_kg:100}];
+  const payload={name:'Atomic program',workouts:[{day_index:0,scheduled_date:'2026-10-10',prescriptions:rx},{day_index:2,scheduled_date:'2026-10-12',prescriptions:[{...rx[0],exercise_id:'missing-atomic-exercise'}]}]};
+  await db.exec("set role service_role");
+  try {
+    const call=(p)=>db.query(`select write_program_atomic($1,$2,null,false,$3::jsonb) as r`,[owner,op,JSON.stringify(p)]);
+    assertEq(await attemptCode(()=>call(payload)),'23503',"second-day error rolls back all days");
+    assertEq((await db.query(`select count(*)::int as n from programs where user_id=$1 and discarded_at is null`,[owner])).rows[0].n,1,"old draft still active");
+    assertEq((await db.query(`select count(*)::int as n from plan_creation_receipts where user_id=$1`,[owner])).rows[0].n,0,"failed program has no receipt");
+    assertEq(await attemptCode(()=>call({name:'Atomic program'})),'22023',"missing workouts refused without draft retirement");
+    payload.workouts[1].prescriptions=rx;
+    const first=(await call(payload)).rows[0].r;
+    assertEq(first.day_index_map.map((w)=>w.written),[0,2],"explicit program gaps retained");
+    assertEq((await call(payload)).rows[0].r,{...first,replayed:true},"program exact retry does not duplicate days");
+    assertEq(await attemptCode(()=>call({...payload,name:'Different program'})),'22023',"different program request cannot reuse UUID");
+    const repeat=await freshId(),source=first.day_index_map[0].planned_workout_id;
+    const request={planned_workout_id:source,scheduled_date:'2026-10-14',confirm_change:false};
+    const day={scheduled_date:'2026-10-14',request,tool_details:{notes_to_consider:['Original receipt']}};
+    const again=(w)=>db.query(`select repeat_planned_workout_atomic($1,$2,$3,$4,false,$5::jsonb,$6::jsonb) as r`,[owner,repeat,source,first.program_id,JSON.stringify(w),JSON.stringify(rx)]);
+    const accepted=(await again(day)).rows[0].r;
+    assertEq(accepted.day_index,3,"repeat appends after parent max index");
+    await db.query(`update planned_workouts set discarded_at=now() where id=$1`,[source]);
+    assertEq((await again(day)).rows[0].r,{...accepted,replayed:true},"source retirement cannot destroy SQL replay");
+    const lookup=(kind,req)=>db.query(`select lookup_plan_creation_receipt($1,$2,$3,$4::jsonb) as r`,[owner,repeat,kind,JSON.stringify(req)]);
+    const recovered=(await lookup('mcp_repeat',request)).rows[0].r;
+    assertEq(recovered.found,true,"early lookup finds operation");
+    delete recovered.found;
+    assertEq(recovered,{...accepted,replayed:true},"early lookup returns original result without source preflight");
+    assertEq(await attemptCode(()=>lookup(null,request)),'22023',"null operation kind refused");
+    assertEq(await attemptCode(()=>lookup('mcp_repeat',{...request,scheduled_date:'2026-10-15'})),'22023',"early lookup changed request refused");
+    assertEq(await attemptCode(()=>again({...day,scheduled_date:'2026-10-15'})),'22023',"repeat changed date refused");
+  } finally { await db.exec("reset role"); }
+});
+
+await check("BE-115: template conversion obeys dateless and historical-reference boundaries", async () => {
+  const p=await freshId(),unused=await freshId(),used=await freshId();
+  await db.query(`insert into programs(id,user_id,name) values ($1,$2,'Template boundaries')`,[p,FB_A]);
+  for(const [id,index] of [[unused,0],[used,1]]) await db.query(`insert into planned_workouts(id,user_id,program_id,day_index,scheduled_date) values ($1,$2,$3,$4,'2026-10-04')`,[id,FB_A,p,index]);
+  assertEq(await attemptCode(()=>asUser(FB_A,`update planned_workouts set is_template=true where id=$1`,[unused])),'23514',"dated template refused");
+  await asUser(FB_A,`update planned_workouts set is_template=true,scheduled_date=null where id=$1`,[unused]);
+  assertEq((await db.query(`select is_template,scheduled_date from planned_workouts where id=$1`,[unused])).rows[0],{is_template:true,scheduled_date:null},"unused day may become dateless template");
+  const session=await freshId();
+  await db.query(`insert into sessions(id,user_id,planned_workout_id,started_at) values ($1,$2,$3,now())`,[session,FB_A,used]);
+  for(const ended of [false,true]) {
+    if(ended) await db.query(`update sessions set ended_at=started_at+interval '1 minute' where id=$1`,[session]);
+    assertEq(await attemptCode(()=>asUser(FB_A,`update planned_workouts set is_template=true,scheduled_date=null where id=$1`,[used])),'55000',`${ended?'ended':'open'} session keeps historical day on calendar`);
+  }
+});
+
+await check("BE-123: terminal guards preserve ordered late Finish, History cleanup and late-set restoration", async () => {
+  const owner=await freshId(),session=await freshId(),discarded=await freshId();
+  await db.query(`insert into auth.users(id,email) values ($1,'lifecycle-boundary@example.test')`,[owner]);
+  await db.query(`insert into sessions(id,user_id,started_at,ended_at,ended_at_updated_at,session_rpe,session_rpe_updated_at,notes,notes_updated_at)
+    values ($1,$2,now()-interval '2 hours',now()-interval '1 hour',now()-interval '30 minutes',8,now(),'Current note',now())`,[session,owner]);
+  const initial=(await db.query(`select started_at,ended_at from sessions where id=$1`,[session])).rows[0];
+  for(const patch of ["ended_at=null","ended_at=ended_at+interval '1 minute'","started_at=started_at-interval '1 minute'"]) {
+    assertEq(await attemptCode(()=>asUser(owner,`update sessions set ${patch} where id=$1`,[session])),'23514',`direct ${patch} refused`);
+  }
+  await asUser(owner,`update sessions set ended_at=ended_at where id=$1`,[session]);
+  const timestamps=(await db.query(`select (now()-interval '10 minutes') as finish,now() as stamp,(now()-interval '1 minute') as older`)).rows[0];
+  const patch={ended_at:timestamps.finish,session_rpe:2,notes:'Stale note'};
+  const stamps={ended_at:timestamps.stamp,session_rpe:timestamps.older,notes:timestamps.older};
+  assertEq((await asUser(owner,`select apply_session_patch($1,$2::jsonb,$3::jsonb,'none') as applied`,[session,JSON.stringify(patch),JSON.stringify(stamps)])).rows[0].applied,true,"newer offline Finish can follow auto-completion");
+  const finished=(await db.query(`select started_at,ended_at,session_rpe,notes from sessions where id=$1`,[session])).rows[0];
+  assertEq(finished,{started_at:initial.started_at,ended_at:timestamps.finish,session_rpe:8,notes:'Current note'},"finish advances, independently newer fields survive");
+  assertEq((await asUser(owner,`select apply_session_patch($1,$2::jsonb,$3::jsonb,'none') as applied`,[session,JSON.stringify(patch),JSON.stringify(stamps)])).rows[0].applied,true,"exact repeat is idempotent");
+  assertEq(await attemptCode(()=>asUser(owner,`select apply_session_patch($1,'{"ended_at":null}'::jsonb,jsonb_build_object('ended_at',now()+interval '1 minute'),'none')`,[session])),'23514',"newer stamp cannot reopen finished session");
+  await asUser(owner,`update sessions set discarded_at=now() where id=$1`,[session]);
+  assertEq((await db.query(`select ended_at is not null as finished,discarded_at is not null as discarded from sessions where id=$1`,[session])).rows[0],{finished:true,discarded:true},"History may discard completed empty session");
+  assertEq(await attemptCode(()=>asUser(owner,`update sessions set discarded_at=null where id=$1`,[session])),'23514',"ordinary update cannot clear discard");
+  await db.query(`insert into sessions(id,user_id,started_at,discarded_at) values ($1,$2,now()-interval '1 hour',now())`,[discarded,owner]);
+  assertEq(await attemptCode(()=>asUser(owner,`update sessions set started_at=started_at-interval '1 minute' where id=$1`,[discarded])),'23514',"discarded start stays fixed");
+  await asUser(owner,`insert into sets(id,user_id,session_id,exercise_id,set_index,set_type,load_kg,reps) values ($1,$2,$3,'Barbell_Squat',0,'working',100,5)`,[await freshId(),owner,discarded]);
+  assertEq((await db.query(`select ended_at,discarded_at from sessions where id=$1`,[discarded])).rows[0],{ended_at:null,discarded_at:null},"sanctioned late set restores only discard");
+  // Explicit remaining decision: current owner table grants also permit a
+  // caller to provide the advanced watermark itself. Do not call that an
+  // RPC-only boundary until privileges are redesigned and late Finish proved.
+  await asUser(owner,`update sessions set ended_at=ended_at+interval '1 minute',ended_at_updated_at=ended_at_updated_at+interval '1 minute' where id=$1`,[session]);
+  assertEq((await db.query(`select ended_at=$2::timestamptz+interval '1 minute' as advanced from sessions where id=$1`,[session,timestamps.finish])).rows[0].advanced,true,"documented owner watermark residual remains a decision");
+});
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

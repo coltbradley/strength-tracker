@@ -3,9 +3,7 @@ import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
 import { App } from "./App";
 import { cacheGet, cacheKeys } from "./lib/db";
-import { installGlobalHandlers, initSentry } from "./lib/errors";
-import { outbox } from "./lib/sync";
-import { exercisePrefsSync } from "./lib/exercisePrefsSyncApp";
+import { initSentry, installGlobalHandlers } from "./lib/errors";
 import { startTheme } from "./lib/theme";
 import { createUpdateGate } from "./lib/swUpdate";
 import "./styles.css";
@@ -16,10 +14,6 @@ import "./styles.css";
 startTheme();
 installGlobalHandlers();
 void initSentry();
-outbox.start(); // flush on app start + 'online' events
-// per-exercise prefs: queue local changes, merge the server's on start,
-// sign-in and return to the foreground (lib/exercisePrefsSync.ts)
-exercisePrefsSync.start();
 
 // Clear the app icon badge whenever the app is actually looked at.
 //
@@ -36,7 +30,13 @@ exercisePrefsSync.start();
 function clearBadge(): void {
   try {
     const n = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
-    void n.clearAppBadge?.().catch(() => {});
+    void (async () => {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      for (const notification of await registration?.getNotifications() ?? []) {
+        notification.close();
+      }
+      await n.clearAppBadge?.();
+    })().catch(() => {});
   } catch {
     // Decoration.
   }

@@ -3410,6 +3410,26 @@
     min-width: 0;
   }
 
+  /* A short viewport or taller text uses the existing outer scroll host.
+   * The editor stays in the document flow, so it cannot cover a receipt. */
+  .focus-shell:has(.focus-deck--flow),
+  .focus-deck--flow {
+    flex: none;
+  }
+
+  .focus-deck--flow .focus-middle-wrap,
+  .focus-deck--flow .focus-middle {
+    flex: none;
+  }
+
+  .focus-deck--flow .focus-middle {
+    overflow-y: visible;
+  }
+
+  .focus-deck--flow .focus-dock {
+    position: static;
+  }
+
   /* Band one: what this is and where you are. */
   .focus-deck-status {
     flex: none;
@@ -3524,9 +3544,9 @@
   }
 
   .focus-more-cue {
-    position: absolute;
-    right: 0;
-    bottom: var(--s-2);
+    flex: none;
+    align-self: flex-end;
+    margin-bottom: var(--s-2);
     padding: var(--s-1) var(--s-4);
     border-radius: var(--radius-pill);
     background: var(--paper-raised);
@@ -3763,7 +3783,8 @@
 
   .dock-num-body {
     flex: 1;
-    min-width: 0;
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -4228,6 +4249,8 @@
   }
 
   .rest-dock-tag-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--focus-set-current);
     font-family: var(--font-mono);
     font-size: calc(var(--demo-text-scale, 1) * var(--fs-meta));
@@ -4236,6 +4259,7 @@
   }
 
   .rest-dock-tag .text-link {
+    flex: none;
     align-self: center;
   }
 
@@ -4375,12 +4399,16 @@
   }
 
   @media (max-width: 359px) {
+    .dock-row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
     .focus-dock {
       padding-inline: var(--s-4);
     }
 
     .dock-num-step {
-      flex-basis: 40px;
+      flex-basis: var(--tap-min);
     }
 
     .dock-num-value {
@@ -6108,6 +6136,34 @@
     font-family: var(--font-mono);
     font-size: calc(var(--demo-text-scale, 1) * var(--fs-micro));
     color: var(--text-dim);
+  }
+
+  .chart-data {
+    margin-top: var(--s-3);
+    font-size: 13px;
+  }
+
+  .chart-data summary {
+    min-height: 44px;
+    padding-block: var(--s-3);
+    cursor: pointer;
+  }
+
+  .chart-data table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .chart-data caption {
+    text-align: left;
+    padding-block: var(--s-3);
+  }
+
+  .chart-data th,
+  .chart-data td {
+    text-align: left;
+    padding: var(--s-2) var(--s-1);
+    border-bottom: var(--bw-hair) solid var(--rule-strong-color);
   }
 
   /* The charts are viewBox'd and scale with the column, and so does the
@@ -8883,3 +8939,6 @@
     color: var(--danger);
   }
 }
+
+.bw-history { list-style: none; padding: 0; margin: var(--s-8) 0 0; display: grid; gap: var(--s-8); }
+.bw-history > li { display: grid; gap: var(--s-6); }

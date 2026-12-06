@@ -9,6 +9,7 @@
 
 import { assertEquals, assertThrows } from "jsr:@std/assert@^1";
 import { ToolError } from "../lib/errors.ts";
+import { payload, toolHarness } from "../lib/testing.ts";
 import {
   assertResolvableNames,
   type LibraryRow,
@@ -16,6 +17,7 @@ import {
   resolveNames,
   type TrainedFact,
 } from "./resolve_exercises.ts";
+import { registerResolveExercises } from "./resolve_exercises.ts";
 
 const ME = "00000000-0000-4000-8000-000000000001";
 const SOMEONE_ELSE = "00000000-0000-4000-8000-000000000002";
@@ -159,6 +161,27 @@ Deno.test("what the lifter trains wins, and wins clearly", () => {
   assertEquals(out[0].alternatives, undefined);
 });
 
+Deno.test("BE-031: an unknown competitor cannot be inferred untrained from a capped scan", () => {
+  const trained = trainedMap([[
+    "Barbell_Squat",
+    "2026-09-01T18:00:00Z",
+    42,
+  ]]);
+  const out = resolveNames(["squat"], LIBRARY, trained, ME, false);
+  assertEquals(out[0].status, "ambiguous");
+  assertEquals(out[0].exercise_id, "Barbell_Squat");
+  assertEquals(out[0].trained, true);
+  assertEquals(out[0].alternatives?.[0].exercise_id, "Front_Squat");
+  assertEquals(out[0].alternatives?.[0].trained, null);
+});
+
+Deno.test("an exact unique match stays clear when other history is unknown", () => {
+  const out = resolveNames(["bench press"], LIBRARY, new Map(), ME, false);
+  assertEquals(out[0].status, "ok");
+  assertEquals(out[0].exercise_id, "Bench_Press");
+  assertEquals(out[0].trained, null);
+});
+
 Deno.test("two untrained variants are ambiguous, with the runners-up", () => {
   // Nothing separates these but the alphabet, and winning on the alphabet is
   // how a plan quietly ends up on the wrong squat.
@@ -184,6 +207,30 @@ Deno.test("two trained variants are ambiguous however recent one is", () => {
   assertEquals(out[0].exercise_id, "Barbell_Squat");
   assertEquals(out[0].alternatives?.[0].exercise_id, "Front_Squat");
   assertEquals(out[0].alternatives?.[0].trained, true);
+});
+
+Deno.test("BE-031: an older match outside the bounded set sample is unknown", async () => {
+  const history = Array.from({ length: 1501 }, (_, i) => ({
+    id: `set-${i}`,
+    exercise_id: i === 1500 ? "Barbell_Squat" : "Other_Lift",
+    performed_at: new Date(Date.UTC(2026, 8, 30 - i)).toISOString(),
+  }));
+  const t = toolHarness(registerResolveExercises, "resolve_exercises", {
+    exercises: [seeded("Barbell_Squat", "Barbell Squat")],
+    v_live_sets: history,
+  });
+
+  const body = payload(await t.run({ names: ["barbell squat"] }));
+  const result = body.data.resolved[0];
+  assertEquals(result.exercise_id, "Barbell_Squat");
+  assertEquals(result.trained, null);
+  assertEquals(body.metadata.trained_history_complete, false);
+  assertEquals(body.metadata.trained_sets_observed, 1500);
+  const reads = t.calls.filter((call) => call.table === "v_live_sets");
+  assertEquals(reads.map((call) => call.range), [[0, 999], [1000, 1500]]);
+  for (const read of reads) {
+    assertEquals(read.filters.includes(`eq:user_id=${ME}`), true);
+  }
 });
 
 Deno.test("an exact name settles it on its own", () => {
@@ -232,8 +279,13 @@ Deno.test("a repeated name is answered twice, not deduped away", () => {
 });
 
 Deno.test("MCP-6: a trained variant beyond the 20th alphabetical match still wins", () => {
-  const many = Array.from({ length: 30 }, (_, i) =>
-    seeded(`Press_${String(i).padStart(2, "0")}`, `Press ${String(i).padStart(2, "0")}`)
+  const many = Array.from(
+    { length: 30 },
+    (_, i) =>
+      seeded(
+        `Press_${String(i).padStart(2, "0")}`,
+        `Press ${String(i).padStart(2, "0")}`,
+      ),
   );
   const [entry] = resolveNames(
     ["press"],

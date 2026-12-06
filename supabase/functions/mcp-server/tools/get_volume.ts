@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
+import { PAGE } from "../lib/chunk.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 
@@ -104,15 +105,23 @@ export function registerGetVolume(
         floors.sort();
         const from = floors[floors.length - 1];
 
-        let q = db.client
-          .from("v_weekly_volume")
-          .select("exercise_id, week_start, working_sets, tonnage_kg")
-          .eq("user_id", db.ownerId)
-          .gte("week_start", from)
-          .order("week_start", { ascending: false })
-          .limit(1000);
-        if (args.exercise_id) q = q.eq("exercise_id", args.exercise_id);
-        const rows = must(await q, "weekly volume");
+        // Each exercise-week is one SQL-derived row. The exercise key breaks
+        // same-week ties so range pages are deterministic across the cap.
+        const rows: Record<string, unknown>[] = [];
+        for (let offset = 0;; offset += PAGE) {
+          let q = db.client
+            .from("v_weekly_volume")
+            .select("exercise_id, week_start, working_sets, tonnage_kg")
+            .eq("user_id", db.ownerId)
+            .gte("week_start", from)
+            .order("week_start", { ascending: false })
+            .order("exercise_id", { ascending: true })
+            .range(offset, offset + PAGE - 1);
+          if (args.exercise_id) q = q.eq("exercise_id", args.exercise_id);
+          const page = must(await q, "weekly volume");
+          rows.push(...page);
+          if (page.length < PAGE) break;
+        }
 
         return jsonResult({
           data: { weeks: rows },

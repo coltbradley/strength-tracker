@@ -30,6 +30,7 @@ describe("buildQueueExport", () => {
       [entry("waiting", "me", "mine"), entry("held", "someone-else", "theirs")],
       { Barbell_Squat: "Barbell Squat" },
       "test",
+      "me",
     );
 
     expect(bundle.summary).toEqual({ waiting: 1, held: 1, dead: 0 });
@@ -40,5 +41,29 @@ describe("buildQueueExport", () => {
     expect(theirs).not.toHaveProperty("exercise_name");
     expect(JSON.stringify(theirs)).not.toContain("someone-else");
     expect(JSON.stringify(theirs)).not.toContain("theirs");
+  });
+
+  it("redacts foreign dead rows and every row while identity is unknown", () => {
+    const foreignDead = { ...entry("dead", "alice", "alice-secret"), last_error: "private failure" };
+    const ownWaiting = entry("waiting", "bob", "bob-row");
+    const asBob = buildQueueExport(
+      [foreignDead, ownWaiting],
+      { Barbell_Squat: "Barbell Squat" },
+      "test",
+      "bob",
+    );
+    expect(asBob.summary).toEqual({ waiting: 1, held: 1, dead: 0 });
+    expect(asBob.items[0]).toMatchObject({ state: "held", row: null, queued_by: null, last_error: null, cause: null, retryable: false });
+    expect(JSON.stringify(asBob.items[0])).not.toContain("alice");
+    expect(JSON.stringify(asBob.items[0])).not.toContain("alice-secret");
+    expect(asBob.items[1].row).toMatchObject({ id: "bob-row" });
+
+    const unknown = buildQueueExport(
+      [ownWaiting],
+      {},
+      "test",
+      null,
+    );
+    expect(unknown.items[0]).toMatchObject({ state: "held", row: null, queued_by: null });
   });
 });

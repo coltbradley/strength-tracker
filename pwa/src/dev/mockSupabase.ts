@@ -1091,10 +1091,96 @@ function demoSession(): Row {
   };
 }
 
+const SESSION_PATCH_FIELDS = [
+  "ended_at",
+  "session_rpe",
+  "bodyweight_kg",
+  "notes",
+  "discarded_at",
+] as const;
+const SESSION_PATCH_PRECONDITIONS = ["none", "ended_at_null", "open"] as const;
+
+function runRpc(engine: Engine, name: string, args: Record<string, unknown>): Result {
+  if (engine.offline) return fail(OFFLINE_ERROR, 0);
+  if (name !== "apply_session_patch") {
+    return fail({
+      message: `mockSupabase: unsupported RPC "${name}"`,
+      code: "0A000",
+      details: "",
+      hint: "",
+    }, 501);
+  }
+
+  const patch = args.p_patch;
+  const timestamps = args.p_field_timestamps;
+  const precondition = args.p_precondition;
+  if (
+    !patch || typeof patch !== "object" || Array.isArray(patch) || Object.keys(patch).length === 0 ||
+    !timestamps || typeof timestamps !== "object" || Array.isArray(timestamps) ||
+    !SESSION_PATCH_PRECONDITIONS.includes(precondition as typeof SESSION_PATCH_PRECONDITIONS[number])
+  ) {
+    return fail({ message: "invalid session patch request", code: "22023", details: "", hint: "" }, 400);
+  }
+
+  const patchFields = Object.keys(patch);
+  const timestampFields = Object.keys(timestamps);
+  if (
+    patchFields.some((field) => !SESSION_PATCH_FIELDS.includes(field as typeof SESSION_PATCH_FIELDS[number])) ||
+    timestampFields.some((field) => !SESSION_PATCH_FIELDS.includes(field as typeof SESSION_PATCH_FIELDS[number])) ||
+    [...patchFields].sort().join("\0") !== [...timestampFields].sort().join("\0")
+  ) {
+    return fail({
+      message: "session patch fields and timestamp fields must match the allowlist",
+      code: "22023",
+      details: "",
+      hint: "",
+    }, 400);
+  }
+
+  const stamps = timestamps as Record<string, unknown>;
+  const parsedStamps = new Map<string, number>();
+  for (const field of patchFields) {
+    const stamp = stamps[field];
+    const parsed = typeof stamp === "string" ? Date.parse(stamp) : Number.NaN;
+    if (!Number.isFinite(parsed)) {
+      return fail({ message: "invalid session patch timestamp", code: "22023", details: "", hint: "" }, 400);
+    }
+    if (parsed > Date.now() + 24 * 60 * 60 * 1000) {
+      return fail({ message: "session patch timestamp is more than a day in the future", code: "23514", details: "", hint: "" }, 400);
+    }
+    parsedStamps.set(field, parsed);
+  }
+
+  const session = engine.store.sessions.find(
+    (row) => row.id === args.p_session_id && row.user_id === DEMO_USER_ID,
+  );
+  if (!session) return ok(false);
+  if (precondition === "ended_at_null" && session.ended_at !== null && session.ended_at !== undefined) return ok(false);
+  if (
+    precondition === "open" &&
+    ((session.ended_at !== null && session.ended_at !== undefined) ||
+      (session.discarded_at !== null && session.discarded_at !== undefined))
+  ) return ok(false);
+
+  const patchValues = patch as Record<string, unknown>;
+  for (const field of patchFields) {
+    const stampKey = `${field}_updated_at`;
+    const previous = session[stampKey];
+    const previousTime = typeof previous === "string" ? Date.parse(previous) : Number.NEGATIVE_INFINITY;
+    const stamp = stamps[field] as string;
+    if (parsedStamps.get(field)! > previousTime) {
+      session[field] = patchValues[field];
+      session[stampKey] = stamp;
+    }
+  }
+  return ok(true);
+}
+
 // ---- factory ----------------------------------------------------------------
 
 export interface MockSupabase {
   from(table: string): MockQuery;
+  rpc(name: string, args: Record<string, unknown>): Promise<Result>;
   auth: Record<string, unknown>;
   /** escape hatch for poking at the demo store from the console */
   __demo: { scenario: DemoScenario; store: DemoStore };
@@ -1177,6 +1263,7 @@ export async function createMockSupabase(): Promise<MockSupabase> {
 
   const client: MockSupabase = {
     from: (table: string) => createQuery(engine, table),
+    rpc: (name, args) => Promise.resolve().then(() => runRpc(engine, name, args)),
     auth,
     __demo: { scenario, store },
   };

@@ -3,7 +3,7 @@
 // every unreadable store, must come back null and put the app on its old
 // behaviour rather than on a half-parsed session.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readPersistedSession,
   readPersistedUserId,
@@ -11,6 +11,8 @@ import {
 } from "./persistedSession";
 
 const KEY = "sb-abcdefghijklmnop-auth-token";
+const PROJECT_REF = "abcdefghijklmnop";
+const PROJECT_URL = `https://${PROJECT_REF}.supabase.co`;
 
 /** The smallest thing that behaves like Storage. Injected rather than using a
  *  jsdom global, because jsdom only grants localStorage to a real origin and
@@ -36,10 +38,13 @@ const session = (over: Record<string, unknown> = {}) => ({
   user: { id: "00000000-0000-4000-8000-000000000001", email: "a@b.test" },
   ...over,
 });
+const jwt = (payload: Record<string, unknown>) =>
+  `${btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${btoa(JSON.stringify(payload))}.signature`;
 
 let store: Storage;
 beforeEach(() => {
   store = fakeStore();
+  vi.stubEnv("VITE_SUPABASE_URL", PROJECT_URL);
 });
 
 describe("readPersistedSession", () => {
@@ -114,11 +119,74 @@ describe("readPersistedSession", () => {
     expect(readPersistedUserId(undefined)).toBeNull();
   });
 
-  it("still reads the pre-2.x key name", () => {
+  it("does not adopt the unscoped pre-2.x key name", () => {
     store.setItem("supabase.auth.token", JSON.stringify(session()));
+    expect(readPersistedUserId(store)).toBeNull();
+  });
+
+  it("uses only the configured project's key in either insertion order", () => {
+    const foreignKey = "sb-foreignprojectref-auth-token";
+    const foreign = session({
+      user: { id: "00000000-0000-4000-8000-000000000099" },
+    });
+    store.setItem(foreignKey, JSON.stringify(foreign));
+    store.setItem(KEY, JSON.stringify(session()));
     expect(readPersistedUserId(store)).toBe(
       "00000000-0000-4000-8000-000000000001",
     );
+
+    const reversed = fakeStore();
+    reversed.setItem(KEY, JSON.stringify(session()));
+    reversed.setItem(foreignKey, JSON.stringify(foreign));
+    expect(readPersistedUserId(reversed)).toBe(
+      "00000000-0000-4000-8000-000000000001",
+    );
+
+    const foreignOnly = fakeStore({ [foreignKey]: JSON.stringify(foreign) });
+    expect(readPersistedUserId(foreignOnly)).toBeNull();
+  });
+
+  it("rejects a token whose issuer names another project", () => {
+    store.setItem(
+      KEY,
+      JSON.stringify(session({ access_token: jwt({ iss: "https://foreign.supabase.co/auth/v1" }) })),
+    );
+    expect(readPersistedSession(store)).toBeNull();
+  });
+
+  it("rejects malformed JWT payloads but permits a configured-key legacy token without issuer", () => {
+    store.setItem(KEY, JSON.stringify(session({ access_token: "header.%%%%.signature" })));
+    expect(readPersistedSession(store)).toBeNull();
+
+    store.setItem(KEY, JSON.stringify(session({ access_token: "legacy-access-token" })));
+    expect(readPersistedUserId(store)).toBe(
+      "00000000-0000-4000-8000-000000000001",
+    );
+  });
+
+  it("accepts an issuer matching the configured Supabase project", () => {
+    const token = jwt({ iss: `${PROJECT_URL}/auth/v1` });
+    store.setItem(KEY, JSON.stringify(session({ access_token: token })));
+    expect(readPersistedUserId(store)).toBe(
+      "00000000-0000-4000-8000-000000000001",
+    );
+  });
+
+  it("returns null if the default localStorage accessor throws", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("SecurityError");
+      },
+    });
+    try {
+      expect(() => readPersistedSession()).not.toThrow();
+      expect(readPersistedSession()).toBeNull();
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+      else delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
   });
 });
 
@@ -142,5 +210,30 @@ describe("storedSessionIsLive (CORE-2)", () => {
   it("cannot prove anonymity without an expiry or without storage, so it says live", () => {
     expect(storedSessionIsLive(withExpiry(undefined), NOW)).toBe(true);
     expect(storedSessionIsLive(null as unknown as Storage, NOW)).toBe(true);
+  });
+
+  it("does not call a foreign project's token request-live", () => {
+    const foreignToken = jwt({ iss: "https://foreign.supabase.co/auth/v1" });
+    const foreign = fakeStore({
+      [KEY]: JSON.stringify(session({ access_token: foreignToken, expires_at: NOW / 1000 + 600 })),
+    });
+    expect(storedSessionIsLive(foreign, NOW)).toBe(false);
+  });
+
+  it("does not throw when the default localStorage accessor throws", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("SecurityError");
+      },
+    });
+    try {
+      expect(() => storedSessionIsLive()).not.toThrow();
+      expect(storedSessionIsLive()).toBe(false);
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+      else delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
   });
 });

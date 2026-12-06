@@ -6,7 +6,10 @@
 // nulls rather than lying about a commit.
 const ENV = import.meta.env as unknown as Record<string, string | undefined>;
 
-export const APP_VERSION = ENV.VITE_APP_VERSION ?? "0.1.0";
+// Package version and deployed release identity are separate facts. The SHA
+// identifies this release even when the package version hasn't been bumped.
+export const PACKAGE_VERSION = ENV.VITE_APP_VERSION ?? "0.1.0";
+export const APP_VERSION = PACKAGE_VERSION;
 export const BUILD_SHA = ENV.VITE_BUILD_SHA ?? null;
 export const BUILD_TIME = ENV.VITE_BUILD_TIME ?? null;
 

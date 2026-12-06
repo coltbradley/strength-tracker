@@ -1,5 +1,14 @@
 # Consolidated roadmap, 2026-09-19
 
+## Issue reconciliation, 2026-10-03
+
+Current bug status is in the [canonical issue register](issue-register.md),
+with source/test evidence and separate live acceptance. The
+[implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md)
+covers today's reports and every indexed historical finding. Read that current
+mapping before rebuilding an older fix. The dated release/phase facts below
+remain historical receipts and activation gates.
+
 ## Version D, 2026-10-01
 
 The nine scoped light-redesign tasks are merged to `main` (integration recorded in `docs/decisions.md`, 2026-10-01); the whole-branch review and its final durability fixes were complete at source `125d203` (1,178 tests, typecheck/build and scoped re-review pass). See the [local evidence report](../superpowers/plans/2026-10-01-version-d-local-verification.md) for current scope and acceptance limits. Production proof for phone and new-data acceptance is still unperformed, and the merge does not change the historical deployed facts below or close Phase 2 phone/server acceptance. Old failed-record recovery is waived; new-write durability remains required.

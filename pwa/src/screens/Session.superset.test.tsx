@@ -20,11 +20,16 @@ import type { ActiveSession, ResolvedPrescriptionRow, SetInsert } from "../lib/t
 vi.mock("../lib/data", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/data")>("../lib/data");
+  const serverSets = vi.fn(async (_sessionId: string) => [] as SetInsert[] | null);
   return {
     ...actual,
     getExercises: vi.fn(async () => ({ data: [] })),
     getLastActuals: vi.fn(async () => ({ data: {} })),
-    getServerSessionSets: vi.fn(async () => []),
+    getServerSessionSets: serverSets,
+    readServerSessionSets: async (sessionId: string) => {
+      const data = await serverSets(sessionId) as SetInsert[] | null;
+      return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+    },
     getSetNotesByIds: vi.fn(async () => ({})),
     getExactSetReceiptIds: vi.fn(async () => ({ setIds: new Set<string>(), voidIds: new Set<string>() })),
   };
@@ -38,6 +43,7 @@ vi.mock("../lib/currentUser", () => ({
 vi.mock("../lib/sync", () => ({
   outbox: {
     pendingSets: vi.fn(async () => []),
+    pendingVoidIds: vi.fn(async () => new Set<string>()),
     enqueue: vi.fn(async () => undefined),
     enqueueBatch: vi.fn(async () => undefined),
     enqueueCorrection: vi.fn(async () => undefined),
@@ -207,9 +213,11 @@ describe("Session supersets", () => {
     expect(queuedSets()[1]).toMatchObject({ exercise_id: "barbell-row", set_index: 0 });
     // rest comes after the round's last member
     expect(await screen.findByRole("timer", { name: /^rest timer/ })).toBeTruthy();
-    // said once in the header and once on the dock tag, not a third time (D9)
+    // The header describes the round; the dock identifies the next member's
+    // exercise and its own set position, including unequal member targets.
     expect(screen.queryByText(/Next: Superset A/)).toBeNull();
-    expect(screen.getAllByText(/round 2 of 2/i).length).toBe(2);
+    expect(screen.getByText("round 2 of 2")).toBeTruthy();
+    expect(screen.getByText("NEXT SET · A1 · Bench Press · set 2 of 2")).toBeTruthy();
     expect(queuedSets()[0]!.id).not.toBe(queuedSets()[1]!.id);
   });
 
@@ -466,6 +474,42 @@ describe("Session supersets", () => {
     expect(screen.queryByRole("button", { name: "Log A2" })).toBeNull();
     await logMember("A1", 3);
     expect(queuedSets()[2]).toMatchObject({ exercise_id: "bench-press", set_index: 1 });
+    expect(queuedSets()[2]!.rest_seconds_actual).toBeTypeOf("number");
+  });
+
+  it("SS-FINAL-REST: keeps the last equal-target pair together and records the second gap as null", async () => {
+    const prior = (exerciseId: string, index: number): SetInsert => ({
+      id: `${exerciseId}-${index}`,
+      session_id: active.id,
+      exercise_id: exerciseId,
+      prescription_id: exerciseId === "bench-press" ? "bench" : "row",
+      set_index: index,
+      set_type: "working",
+      load_kg: 20,
+      reps: 5,
+      performed_at: `2026-09-12T12:0${index}:00.000Z`,
+      rest_seconds_actual: null,
+      load_entry: "total",
+      rpe: null,
+    });
+    await seed(pair(3), [
+      prior("bench-press", 0),
+      prior("bench-press", 1),
+      prior("barbell-row", 0),
+      prior("barbell-row", 1),
+      prior("barbell-row", 2),
+    ]);
+    await cacheSet(cacheKeys.sessionRest(active.id), {
+      startedAt: Date.now() - 60_000,
+      targetSeconds: 90,
+      forLabel: "Barbell Row set 3",
+    });
+    renderSession();
+    expect(await screen.findByText("round 3 of 3")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Log A1" })).toBeTruthy();
+    await logMember("A1", 1);
+
+    expect(queuedSets()[0]!.rest_seconds_actual).toBeNull();
   });
 
   it("un-skips a member from its card, and logging it counts again", async () => {

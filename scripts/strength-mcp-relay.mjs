@@ -107,7 +107,13 @@ export function createRelayServer({ upstreamUrl, token, logger = () => {}, fetch
 
   return http.createServer(async (request, response) => {
     const startedAt = Date.now();
-    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    let path;
+    try {
+      path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    } catch {
+      logger({ event: "relay_request", method: request.method ?? "UNKNOWN", status: 400, duration_ms: Date.now() - startedAt });
+      return textResponse(response, 400, "bad request");
+    }
     if (isBrowserOrForeignRequest(request.headers)) {
       logger({ event: "relay_refused", reason: "browser_or_foreign_host", duration_ms: Date.now() - startedAt });
       return textResponse(response, 403, "forbidden");
@@ -132,6 +138,26 @@ export function createRelayServer({ upstreamUrl, token, logger = () => {}, fetch
 
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), UPSTREAM_HEADERS_TIMEOUT_MS);
+    let clientDisconnected = false;
+    let upstreamStream;
+    const cancelUpstream = () => {
+      clientDisconnected = true;
+      abort.abort();
+      upstreamStream?.destroy();
+    };
+    const cleanup = () => {
+      clearTimeout(timer);
+      request.off("aborted", cancelUpstream);
+      response.off("close", onResponseClose);
+      response.off("finish", cleanup);
+    };
+    const onResponseClose = () => {
+      if (!response.writableFinished) cancelUpstream();
+      cleanup();
+    };
+    request.once("aborted", cancelUpstream);
+    response.once("close", onResponseClose);
+    response.once("finish", cleanup);
     try {
       const headers = forwardHeaders(request);
       headers.set("authorization", `Bearer ${token}`);
@@ -148,14 +174,20 @@ export function createRelayServer({ upstreamUrl, token, logger = () => {}, fetch
       if (!upstreamResponse.body) {
         response.end();
       } else {
-        Readable.fromWeb(upstreamResponse.body).on("error", () => response.destroy()).pipe(response);
+        upstreamStream = Readable.fromWeb(upstreamResponse.body);
+        upstreamStream.on("error", () => response.destroy());
+        upstreamStream.pipe(response);
       }
       logger({ event: "relay_request", method: "POST", status: upstreamResponse.status, duration_ms: Date.now() - startedAt });
     } catch {
-      clearTimeout(timer);
-      logger({ event: "relay_request", method: "POST", status: 502, duration_ms: Date.now() - startedAt });
-      if (!response.headersSent) textResponse(response, 502, "upstream unavailable");
-      else response.destroy();
+      cleanup();
+      if (!clientDisconnected) {
+        logger({ event: "relay_request", method: "POST", status: 502, duration_ms: Date.now() - startedAt });
+        if (!response.destroyed) {
+          if (!response.headersSent) textResponse(response, 502, "upstream unavailable");
+          else response.destroy();
+        }
+      }
     }
   });
 }

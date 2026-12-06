@@ -1,18 +1,20 @@
 //   deno test --allow-env --allow-net tools/coach_observations.test.ts
 import {
   assertEquals,
+  assertRejects,
   assertStringIncludes,
   assertThrows,
 } from "jsr:@std/assert@^1";
 import { ToolError } from "../lib/errors.ts";
-import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
+import { assertEvidenceWithinRequestLimit } from "../lib/writeValidation.ts";
+import { payload, TEST_USER, toolHarness, type HarnessOptions } from "../lib/testing.ts";
 import {
   assertResolveShape,
   registerCoachObservations,
 } from "./coach_observations.ts";
 
-const h = (name: string, fixtures = {}) =>
-  toolHarness(registerCoachObservations, name, fixtures);
+const h = (name: string, fixtures = {}, opts: HarnessOptions = {}) =>
+  toolHarness(registerCoachObservations, name, fixtures, TEST_USER, undefined, opts);
 
 // --- assertResolveShape (pure) -----------------------------------------------
 
@@ -81,38 +83,92 @@ Deno.test("passes evidence through untouched when given", async () => {
   assertEquals(insert.evidence, { bw_28d_slope_kg_per_week: -0.45 });
 });
 
+Deno.test("BE-023: observation write trims text and rejects blank or oversized text before DB", async () => {
+  for (const observation of ["   ", "x".repeat(501)]) {
+    const t = h("record_observation");
+    await assertRejects(() => t.run({ topic: "lift", observation }));
+    assertEquals(t.calls.length, 0);
+  }
+  const accepted = h("record_observation", { coach_observations: [{ id: "x" }] });
+  await accepted.run({ topic: "lift", observation: "  Squat feels stronger.  " });
+  assertEquals((accepted.calls[0]!.insert as Record<string, unknown>).observation, "Squat feels stronger.");
+});
+
+Deno.test("BE-023: observation dates use real calendar validation before DB", async () => {
+  const t = h("record_observation");
+  const result = await t.run({
+    topic: "lift",
+    observation: "Squat feels stronger.",
+    check_back_on: "2026-02-30",
+  });
+  assertEquals(result.isError, true);
+  assertStringIncludes(result.content[0]!.text, "check_back_on");
+  assertEquals(t.calls.length, 0);
+});
+
+Deno.test("BE-023: evidence byte checks use UTF-8 and a caller-supplied existing request ceiling", () => {
+  assertThrows(
+    () => assertEvidenceWithinRequestLimit({ note: "é" }, 10),
+    ToolError,
+    "bytes",
+  );
+});
+
 Deno.test("record_observation is not read-only", () => {
   assertEquals(h("record_observation").meta.readOnly, false);
 });
 
 // --- resolve_observation -------------------------------------------------------
 
-Deno.test("resolves scoped to id and owner, stamping resolved_at", async () => {
-  const t = h("resolve_observation", {
-    coach_observations: [
-      { id: "aaaaaaaa-0000-4000-8000-000000000001", status: "resolved" },
-    ],
+Deno.test("resolves through the atomic owner-scoped RPC", async () => {
+  const id = "aaaaaaaa-0000-4000-8000-000000000001";
+  const t = h("resolve_observation", {}, {
+    rpc: {
+      resolve_coach_observation: (args) => ({
+        data: {
+          id,
+          user_id: TEST_USER,
+          status: "resolved",
+          outcome: "Fueling was intentional; bodyweight stable since",
+          superseded_by: null,
+          observation: "Bodyweight was down",
+          recommendation: "Ask first",
+          evidence: { bw_slope: -0.45 },
+          resolved_at: "2026-10-04T12:00:00Z",
+        },
+      }),
+    },
   });
-  await t.run({
-    id: "aaaaaaaa-0000-4000-8000-000000000001",
+  const result = payload(await t.run({
+    id,
     status: "resolved",
     outcome: "Fueling was intentional; bodyweight stable since",
-  });
-  assertEquals(t.calls[0].filters.includes(`eq:user_id=${TEST_USER}`), true);
-  assertEquals(
-    t.calls[0].filters.includes("eq:id=aaaaaaaa-0000-4000-8000-000000000001"),
-    true,
-  );
-  const update = t.calls[0].update as Record<string, unknown>;
-  assertEquals(update.status, "resolved");
-  assertEquals(update.superseded_by, null);
-  assertEquals(typeof update.resolved_at, "string");
+  }));
+  assertEquals(t.calls.length, 0, "resolution is not a read-then-update pair");
+  assertEquals(t.rpcCalls, [{
+    name: "resolve_coach_observation",
+    args: {
+      p_user_id: TEST_USER,
+      p_id: id,
+      p_status: "resolved",
+      p_outcome: "Fueling was intentional; bodyweight stable since",
+      p_superseded_by: null,
+    },
+  }]);
+  assertEquals(result.data.observation.observation, "Bodyweight was down");
+  assertEquals(result.data.observation.evidence, { bw_slope: -0.45 });
 });
 
 Deno.test(
-  "no matching row is a ToolError naming get_observations",
+  "unknown or foreign source is a ToolError naming get_observations",
   async () => {
-    const t = h("resolve_observation", { coach_observations: [] });
+    const t = h("resolve_observation", {}, {
+      rpc: {
+        resolve_coach_observation: () => ({
+          error: { code: "P0002", message: "observation not found" },
+        }),
+      },
+    });
     const result = await t.run({
       id: "aaaaaaaa-0000-4000-8000-000000000099",
       status: "resolved",
@@ -125,7 +181,7 @@ Deno.test(
 Deno.test(
   "superseded without superseded_by is refused before any write",
   async () => {
-    const t = h("resolve_observation", { coach_observations: [{ id: "x" }] });
+    const t = h("resolve_observation");
     const result = await t.run({
       id: "aaaaaaaa-0000-4000-8000-000000000001",
       status: "superseded",
@@ -134,10 +190,54 @@ Deno.test(
     assertEquals(
       t.calls.length,
       0,
-      "nothing was queried before the validation failed",
+      "nothing was called before validation failed",
     );
+    assertEquals(t.rpcCalls.length, 0);
   },
 );
+
+Deno.test("terminal-state and invalid-link refusals are surfaced to the coach", async () => {
+  const t = h("resolve_observation", {}, {
+    rpc: {
+      resolve_coach_observation: () => ({
+        error: { code: "22023", message: "observation is already terminal" },
+      }),
+    },
+  });
+  const result = await t.run({
+    id: "aaaaaaaa-0000-4000-8000-000000000001",
+    status: "resolved",
+    outcome: "changed result",
+  });
+  assertEquals(result.isError, true);
+  assertStringIncludes(result.content[0].text, "terminal");
+});
+
+Deno.test("concurrent inverse requests delegate validation to separate atomic RPC calls", async () => {
+  const first = "aaaaaaaa-0000-4000-8000-000000000001";
+  const second = "aaaaaaaa-0000-4000-8000-000000000002";
+  const requests: Record<string, unknown>[] = [];
+  const options: HarnessOptions = {
+    rpc: {
+      resolve_coach_observation: (args) => {
+        requests.push(args as Record<string, unknown>);
+        return requests.length === 1
+          ? { data: { id: first, status: "superseded", superseded_by: second } }
+          : { error: { code: "22023", message: "Superseding this observation would create a cycle." } };
+      },
+    },
+  };
+  const a = h("resolve_observation", {}, options);
+  const b = h("resolve_observation", {}, options);
+  const results = await Promise.all([
+    a.run({ id: first, status: "superseded", superseded_by: second }),
+    b.run({ id: second, status: "superseded", superseded_by: first }),
+  ]);
+  assertEquals(requests.length, 2);
+  assertEquals(requests.map((call) => call.p_user_id), [TEST_USER, TEST_USER]);
+  assertEquals(results.filter((result) => result.isError).length, 1);
+  assertEquals(a.calls.length + b.calls.length, 0, "callers do not run preflight reads");
+});
 
 // --- get_observations -----------------------------------------------------------
 
