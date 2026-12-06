@@ -110,15 +110,7 @@ Actual Node22 new disclosure regression failed, GREEN3ReportBugSheet tests plus 
 
 Pending: Installed-phone disclosure and human privacy acceptance remain pending.
 
-## PLATFORM-SENTRY-CONTEXT
-
-Error captures receive an operation tag selected only from app-owned static labels. Arbitrary context becomes other remotely; local console/toast/recent-error context remains unchanged. Independent Luna review approved. BE-119 is the same A-146 consequence and uses this one shared implementation.
-
-Actual Node22 RED2capture-context assertions failed, GREEN14errors tests; integrated53UI tests and full PWA typecheck passed. Installed Sentry capture-context signature inspected. No live DSN enabled or remote exception submitted.
-
-Pending: Actual Sentry event-envelope and operator readback acceptance remains pending.
-
-## BE-119
+## PLATFORM-SENTRY-CONTEXT, BE-119
 
 Error captures receive an operation tag selected only from app-owned static labels. Arbitrary context becomes other remotely; local console/toast/recent-error context remains unchanged. Independent Luna review approved. BE-119 is the same A-146 consequence and uses this one shared implementation.
 
@@ -142,15 +134,7 @@ Actual Node22 RED changed skip UUIDs on partial-admission retry. Controlled regr
 
 Pending: Installed-phone interrupted Finish and exact remote close/skip receipts remain pending; retained snapshot is local recovery evidence.
 
-## BE-011
-
-MCP and Coach share a reader that counts actual received bytes before parsing or execution. MCP retains24MiB; Coach uses32MiB to fit existing20MiB decoded attachments after base64 plus bounded escaped thread text. Cancellation is best-effort and preserves typed413. Independent review caught budget/cancel issues and scoped re-review approved their fixes.
-
-Deno RED route requests without truthful length reached parsing/execution instead of413. Further RED valid20MiBdecoded envelope exceeded old24MiB cap, and rejecting cancellation masked413. GREEN23MCP reader/handler/protocol tests +2Coach request tests and both entrypoint typechecks. Overstated length alone does not reject a small actual body; valid large Coach envelope reaches mocked quota refusal with zero model calls.
-
-Pending: Deployed Edge HTTP body refusal and valid attachment/JSON-RPC acceptance remain pending; no function was deployed or model request sent.
-
-## BE-117
+## BE-011, BE-117
 
 MCP and Coach share a reader that counts actual received bytes before parsing or execution. MCP retains24MiB; Coach uses32MiB to fit existing20MiB decoded attachments after base64 plus bounded escaped thread text. Cancellation is best-effort and preserves typed413. Independent review caught budget/cancel issues and scoped re-review approved their fixes.
 
@@ -182,15 +166,7 @@ ActualChromeRED812x402middle16px with dock overlap. Component adaptive-mode RED1
 
 Pending: Native iPhone keyboard, home-indicator safe area, service-worker update and human acceptance remain pending. Desktop viewport resize/text emulation do not close those gates.
 
-## BE-014
-
-The relay cancels upstream header waits and response streams when its caller disconnects, removes lifecycle listeners on completion, and catches malformed request targets before dispatch. Independent Luna review approved both linked consequences.
-
-Actual Node22 loopback RED6passed2failed: pre-header disconnect did not abort and rawPOST // caused unhandled InvalidURL. GREEN8relay tests pass, including streamed-body cancellation, normal completion and valid request after malformed target. Independent reviewer reran8/8 with authorized loopback.
-
-Pending: Installed tunnel relay and hosted MCP service acceptance remain pending; no runtime configuration or deployment changed.
-
-## BE-086
+## BE-014, BE-086
 
 The relay cancels upstream header waits and response streams when its caller disconnects, removes lifecycle listeners on completion, and catches malformed request targets before dispatch. Independent Luna review approved both linked consequences.
 
@@ -252,7 +228,7 @@ Node22 second-phase author174 focused tests and independent94 tests passed. Full
 
 Pending: Deploy the additive set-note and session-field migrations before this client; verify deployed PostgREST and real two-context/phone/offline behavior. Demo support is only an approximation; no migration was deployed.
 
-## COACH-STREAM-OWNER
+## COACH-STREAM-OWNER, BE-046, BE-047, BE-054
 
 Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status.
 
@@ -260,31 +236,7 @@ Author RED-to-GREEN regressions and final independent review passed33 Coach tran
 
 Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
 
-## BE-046
-
-Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status.
-
-Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed.
-
-Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
-
-## BE-047
-
-Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status.
-
-Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed.
-
-Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
-
-## BE-054
-
-Fence callbacks to their exact active turn and generation; Stop and unexpected stream termination retain the original turn for read-only recovery. Announce concise lifecycle status.
-
-Author RED-to-GREEN regressions and final independent review passed33 Coach transport/Sheet tests; final review batch40tests including mock/sync passed. Stop/reopen, stale A versus B, unmount, separate recovery epoch, EOF/read rejection, post-terminal frames and status semantics are covered. PWA typecheck passed.
-
-Pending: Verify against a deployed disposable coach turn and real VoiceOver/phone behavior; no paid model request or live service acceptance was performed.
-
-## DOCS-CURRENT-CONTRACT-DRIFT
+## DOCS-CURRENT-CONTRACT-DRIFT, BE-110, BE-059
 
 Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence.
 
@@ -292,31 +244,7 @@ Two independent document review passes approved after code-only template and his
 
 Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
 
-## BE-110
-
-Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence.
-
-Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly.
-
-Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
-
-## BE-059
-
-Replace stale single-user, magic-link and deployment descriptions with current source contracts, and correct the disabled coach tool header. Preserve historical snapshots as historical evidence.
-
-Two independent document review passes approved after code-only template and historical-advisor wording corrections. Actual in-process MCP tools/list returned42 tools; architecture inventory matches including update_memory. Protocol/OAuth24tests passed; deployment/env/tool checks19passed. Workflow, Login, owner-local timezone cache, session replay RPC and six disabled tool entries inspected directly.
-
-Pending: Dashboard auth/advisor and Actions secret configuration require current service readback before release. BE-037 timezone cache lifetime remains deferred; docs describe its existing behavior, not a code fix. No configuration or deployment was changed.
-
-## PL-EXIT-ROUTE
-
-Show explicit retryable Plan read failures without inventing a zero count; retain same-day refresh data and fence superseded loads. Preserve and validate Program/Train origin and date, save open drafts and replace the editor route when leaving.
-
-RED cold-read failures reproduced indefinite Loading and route assertions reproduced wrong Train return. Exact Node22 author134 tests across7Plan/Today/TrainHome files passed; independent final137tests across8filespassed including14active-session tests after repairing the faithful router mock. PWA typecheckpassed. Running disposable demo Program Edit→Done planning returned /program?date=2026-10-03, Back remained Program without reopening editor. Screenshot docs/audits/artifacts/2026-10-03-plan-program-return.jpg. Used-day lock and failed-draft-save tests passed.
-
-Pending: Phone and deployed service acceptance remain pending. Cold failures are controlled tests; no production read failure was forced. The demo routing check does not validate database writes.
-
-## PL-FAILED-READ
+## PL-EXIT-ROUTE, PL-FAILED-READ
 
 Show explicit retryable Plan read failures without inventing a zero count; retain same-day refresh data and fence superseded loads. Preserve and validate Program/Train origin and date, save open drafts and replace the editor route when leaving.
 
@@ -397,23 +325,7 @@ RED2failed1passed reproduced cache read/write rejection after one admitted measu
 
 Pending: Installed-phone storage failure and account-switch acceptance remains pending. No real measurements were recorded.
 
-## UI-ROUTE-FOCUS
-
-Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page.
-
-Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved.
-
-Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.
-
-## UI-GLOBAL-MODAL-ROUTE
-
-Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page.
-
-Author RED reproduced static titles, silent wildcard Train, persistent dialogs and overwritten prefill drafts. Independent review36route/Fab/Coach/Sheet/navigationtests and Node22typecheck passed after exact router-title matching followup. Browser verified Settings Back closure, Coach draft surviving navigation and reopen, unknown URL/title retained, and recovery-link focus reaching Train main. Screenshots route-coach-draft and route-not-found saved.
-
-Pending: Installed-phone and assistive technology acceptance remains pending. Coach composition survives client navigation within the user shell, not reload; no paid coach calls or live account changes were made.
-
-## UI-UNKNOWN-ROUTE
+## UI-ROUTE-FOCUS, UI-GLOBAL-MODAL-ROUTE, UI-UNKNOWN-ROUTE
 
 Match titles and accessible main names to router paths, move focus when navigation removes its control, close global sheets on Back/Forward, retain unsent coach composition within the user shell, and show an explicit unknown-address recovery page.
 
@@ -437,7 +349,7 @@ Author cap regressions and trained-top/unknown-runner RED reproduced misleading 
 
 Pending: Hosted MCP service acceptance remains pending. Recent scans are bounded and may return unknown; no all-time training assertion is made from an incomplete sample.
 
-## BE-032
+## BE-032, BE-035
 
 Use SQL session counts to identify the newest trained session without inferring emptiness from capped detailed sets. Return unresolved and incomplete history explicitly, rank all qualifying similar days before limiting, and refuse repeats before writes when history cannot be confirmed.
 
@@ -445,23 +357,7 @@ Author regressions cover bounded empty-session probes, over-cap details, trained
 
 Pending: Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.
 
-## BE-035
-
-Use SQL session counts to identify the newest trained session without inferring emptiness from capped detailed sets. Return unresolved and incomplete history explicitly, rank all qualifying similar days before limiting, and refuse repeats before writes when history cannot be confirmed.
-
-Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert.
-
-Pending: Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.
-
-## PLATFORM-SETTINGS-CROSS-TAB
-
-Refresh the latest durable envelope before edits, merge stamped exercise preferences, publish preference values and owner together, and distinguish saved, temporary and account-held outcomes. Preserve unsaved intent without overwriting another account and consume safely adopted first-account intent.
-
-Author and independent139tests across settings, sync, load conventions and SettingsSheet pass; Node22typecheck passes. Multiple review rounds reproduced stale whole-map overwrite, nonatomic owner adoption, failed A-write replay over B, foreign reset and false held state after first claim. Final guards cover unknown identity, unchanged-base retry, device settings while account work held, read/write failures and exact first-claim adoption.
-
-Pending: Installed-browser cross-tab/account and storage failure acceptance remains pending. localStorage does not offer compare-and-swap for truly simultaneous writes; sequential refresh, merge and owner-hold boundaries are covered by controlled tests.
-
-## PLATFORM-SETTINGS-PERSIST-RESULT
+## PLATFORM-SETTINGS-CROSS-TAB, PLATFORM-SETTINGS-PERSIST-RESULT
 
 Refresh the latest durable envelope before edits, merge stamped exercise preferences, publish preference values and owner together, and distinguish saved, temporary and account-held outcomes. Preserve unsaved intent without overwriting another account and consume safely adopted first-account intent.
 
@@ -477,15 +373,7 @@ RED14tests1failed: repeated taps started two cache writes. GREEN115tests across 
 
 Pending: Installed-phone storage failure and user acceptance remain pending. Closing an editor does not cancel an already-submitted save. Full suite needs the separately tracked test followup; no real training was changed.
 
-## BE-040
-
-Reviewed feedback API, PWA queue admission and additive database contract now reject oversized new reports; source labels distinguish external MCP from verified in-app coach without rewriting historical rows.
-
-Task32 author and independent review approved. RED MCP 2 passed/3 failed; GREEN MCP 6/6. Exact Node22 focused PWA 160/160 and typecheck passed. Independent PWA 21/21, local DB replay passed, selected columns 573 passed. Read-only live aggregate: 54 rows, zero beyond new limits. API/PWA count UTF-16 code units, DB char_length counts codepoints, so clients are stricter for astral characters.
-
-Pending: Recheck existing device outboxes for oversized historical reports before applying migration; export/edit recovery may be needed. Recheck live data at release, deploy schema before functions/app, and verify connected submissions and phone UI. No live migration or submission performed.
-
-## BE-041
+## BE-040, BE-041
 
 Reviewed feedback API, PWA queue admission and additive database contract now reject oversized new reports; source labels distinguish external MCP from verified in-app coach without rewriting historical rows.
 
@@ -577,7 +465,7 @@ RED4/4: Pacific evening showed next UTC day, differing device/account date showe
 
 Pending: Deploy schema before client and verify Pacific evening and differing account/device timezone with hosted coach spend. No live DDL, paid coach request, or billing change was performed.
 
-## UI-NOTIFICATION-PERMISSION
+## UI-NOTIFICATION-PERMISSION, BE-125
 
 Settings refreshes actual notification permission on open, focus and visible foreground without prompting, separately from browser subscription state. Failed reads stay unknown. Server revoke failure retains an owner-scoped endpoint before browser unsubscribe, with explicit authenticated retry; storage failure retains the browser subscription and false unsubscribe cannot claim off. Root reviewed failure/owner paths and required the unknown browser-state and post-permission refresh regressions.
 
@@ -585,39 +473,7 @@ Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 
 
 Pending: Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.
 
-## BE-125
-
-Settings refreshes actual notification permission on open, focus and visible foreground without prompting, separately from browser subscription state. Failed reads stay unknown. Server revoke failure retains an owner-scoped endpoint before browser unsubscribe, with explicit authenticated retry; storage failure retains the browser subscription and false unsubscribe cannot claim off. Root reviewed failure/owner paths and required the unknown browser-state and post-permission refresh regressions.
-
-Author RED8 failures with17 baseline passes. GREEN: exact Node22 push.test.ts27 + SettingsSheet.test.tsx17, 44/44; fullPWA tsc -b --force passed. Tests cover reopen/focus/visibility permission, actual subscription under denied permission, browser read failure, server500, browserfalse, reload retry, storage failure and held/foreign cleanup.
-
-Pending: Installed-browser permission change, physical unsubscribe, hosted revoke readback and retry after reload remain pending. Cross-tab storage concurrency is unverified. No permission prompt, physical unsubscribe or live push write was performed.
-
-## SS-SESSION-PAGINATION
-
-Session sets are paged deterministically and UUID-deduplicated, with owner-scoped atomic completeness receipts beside the legacy cache array. Session, Today and Record distinguish complete nonempty cache from unknown/legacy/cached-zero reads. The recent log fills slots past pending discards and uses SQL aggregate counts. Review found and fixed cache-write failures preferring old rows, delayed account changes, stale voided row resurrection, missing generic-write fences, and post-discard completeness. Independent Luna review approved the repaired source.
-
-RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness.
-
-Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
-
-## PLATFORM-SESSION-STALE-FALLBACK
-
-Session sets are paged deterministically and UUID-deduplicated, with owner-scoped atomic completeness receipts beside the legacy cache array. Session, Today and Record distinguish complete nonempty cache from unknown/legacy/cached-zero reads. The recent log fills slots past pending discards and uses SQL aggregate counts. Review found and fixed cache-write failures preferring old rows, delayed account changes, stale voided row resurrection, missing generic-write fences, and post-discard completeness. Independent Luna review approved the repaired source.
-
-RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness.
-
-Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
-
-## RECORD-LOG-DISCARD-FILL
-
-Session sets are paged deterministically and UUID-deduplicated, with owner-scoped atomic completeness receipts beside the legacy cache array. Session, Today and Record distinguish complete nonempty cache from unknown/legacy/cached-zero reads. The recent log fills slots past pending discards and uses SQL aggregate counts. Review found and fixed cache-write failures preferring old rows, delayed account changes, stale voided row resurrection, missing generic-write fences, and post-discard completeness. Independent Luna review approved the repaired source.
-
-RED regressions covered pagination/count caps and all reviewer failure paths; overlapping pages returned502 rows instead of501 before UUID dedupe. GREEN: author18files312tests before finaldedup; final root16files273/273 including finaldedup and all changed callers; independent reviewer16files306/306 at prior snapshot; fullPWA tsc -b --force passed. Tests cover cached-zero/legacy/nonempty receipt admission, owner/epoch/CAS changes, fresh-cache failure, local during-read admission, remote voided cache exclusion, aggregate2500sets and discarded cached20→19 completeness.
-
-Pending: Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.
-
-## RECORD-LOG-SET-COUNT
+## SS-SESSION-PAGINATION, PLATFORM-SESSION-STALE-FALLBACK, RECORD-LOG-DISCARD-FILL, RECORD-LOG-SET-COUNT
 
 Session sets are paged deterministically and UUID-deduplicated, with owner-scoped atomic completeness receipts beside the legacy cache array. Session, Today and Record distinguish complete nonempty cache from unknown/legacy/cached-zero reads. The recent log fills slots past pending discards and uses SQL aggregate counts. Review found and fixed cache-write failures preferring old rows, delayed account changes, stale voided row resurrection, missing generic-write fences, and post-discard completeness. Independent Luna review approved the repaired source.
 
@@ -706,7 +562,7 @@ Author RED reproduced three old timestamp/cap failures. Root reviewed composite 
 
 Pending: Hosted PostgREST composite-filter and phone prefill acceptance remain pending. Concurrent appends/voids are not a frozen history snapshot. The 20,000-row cap now follows the existing explicit failure path rather than silently using an incomplete result.
 
-## SS-NOTES-MOUNT
+## SS-NOTES-MOUNT, RECORD-UNSENT-NOTES, RECORD-CACHE-SCOPE, PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY
 
 Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown.
 
@@ -714,39 +570,7 @@ Author baseline replay witnessed five real note-refresh/cache-scope failures. Ro
 
 Pending: Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.
 
-## RECORD-UNSENT-NOTES
-
-Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown.
-
-Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log.
-
-Pending: Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.
-
-## RECORD-CACHE-SCOPE
-
-Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown.
-
-Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log.
-
-Pending: Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.
-
-## PLATFORM-CROSS-DEVICE-NOTE-TELEMETRY
-
-Session notes refresh on foreground, online and exact acknowledgment with per-read revisions instead of permanent touched-set protection. Only current-owner pending writes and edits admitted during that read override fresh server text. Record labels pending notes; note/session-metadata caches include owner and requested ID scope. Owner-transition, mounted-generation and cache-epoch fences reject stale callbacks. Unknown note or queue reads report context and offer Retry. Anonymous empty responses preserve cache as stale unknown.
-
-Author baseline replay witnessed five real note-refresh/cache-scope failures. Root review added anonymous-empty and A-B-A reader regressions that failed2/4 before repairing per-call owner/cache predicates. Final root setNotes/data.notes/Session.focus/History.record suite136/136 and fullPWA typecheck passed; independent note/data review72/72 (includes overlapping tests) approved final repair. Cache writes use delayed predicate guards; durable admissions survive unmount/account change without late UI/cache publication. Logs /private/tmp/strength-note-owner-red.log, /private/tmp/strength-notes-final.log, /private/tmp/strength-notes-final-type.log.
-
-Pending: Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.
-
-## BE-066
-
-Alert replacement now uses one service-only transaction and exact request identity; expired push subscriptions retain owner-scoped retry metadata and stay excluded while revocation retries.
-
-2026-10-04: author red regressions 0/4 against prior source; root Deno 21/21 push-alert tests passed, author Deno typecheck passed. Root full PostgreSQL-in-WASM migration replay passed including three service privilege, rollback/replay, and failed-revoke recovery assertions. Real concurrent hosted transactions and provider delivery remain pending.
-
-Pending: Apply additive migration and paired edge release in an authorized environment; validate concurrent arm/schedule and real 404/410 recovery. Existing PWA calls omit stable request_id, so HTTP replay identity is not claimed. Total database outage cannot guarantee durable revoke admission.
-
-## BE-068
+## BE-066, BE-068
 
 Alert replacement now uses one service-only transaction and exact request identity; expired push subscriptions retain owner-scoped retry metadata and stay excluded while revocation retries.
 
@@ -794,7 +618,7 @@ Fresh npm audit baseline: 4 affected packages (2 high,2 moderate); official main
 
 Pending: Hosted CI install/test/build with patched lockfile; no installed phone acceptance required for the test-runner upgrade. Shared local node_modules is still the prior runner while in-flight agents finish; final clean install is isolated.
 
-## HEALTH-CHECKIN-MEMORY-RETRY
+## HEALTH-CHECKIN-MEMORY-RETRY, BE-049, BE-050, BE-111
 
 Owner-stamped durable client retry and exact server source leases now separate a saved check-in from its later coach-memory update. The server reserves the complete prompt bound using full owner SQL usage, then commits facts, actual usage and exact source completion together. Source edits/expired claims roll back the whole receipt. Clients cannot forge extraction markers; metadata-only service updates preserve note LWW.
 
@@ -802,55 +626,7 @@ Client Node22 focused6files128tests pass, including503 recovery across process r
 
 Pending: Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.
 
-## BE-049
-
-Owner-stamped durable client retry and exact server source leases now separate a saved check-in from its later coach-memory update. The server reserves the complete prompt bound using full owner SQL usage, then commits facts, actual usage and exact source completion together. Source edits/expired claims roll back the whole receipt. Clients cannot forge extraction markers; metadata-only service updates preserve note LWW.
-
-Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval.
-
-Pending: Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.
-
-## BE-050
-
-Owner-stamped durable client retry and exact server source leases now separate a saved check-in from its later coach-memory update. The server reserves the complete prompt bound using full owner SQL usage, then commits facts, actual usage and exact source completion together. Source edits/expired claims roll back the whole receipt. Clients cannot forge extraction markers; metadata-only service updates preserve note LWW.
-
-Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval.
-
-Pending: Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.
-
-## BE-111
-
-Owner-stamped durable client retry and exact server source leases now separate a saved check-in from its later coach-memory update. The server reserves the complete prompt bound using full owner SQL usage, then commits facts, actual usage and exact source completion together. Source edits/expired claims roll back the whole receipt. Clients cannot forge extraction markers; metadata-only service updates preserve note LWW.
-
-Client Node22 focused6files128tests pass, including503 recovery across process replacement/cache owner change,429 delay,403 retryable disabled-coach contract, oversized413 reason, identity ABA, later ACK coalescing and owner-only visible retry. Genuine RED: legacy public API ignored503;403contract test blocked retry; real set-note LWW initially suppressed service claim. Coach Deno full suite54/54 pass. Real PostgreSQL/PGlite replay asserts1501usage-row aggregate+reserved weight,exact budget boundary,foreign refund refusal,generating held,atomic fact/usage/stamp rollback on expiry/text mismatch,exact receipt replay and rejection of changed receipt,zero-fact set-note completion,authenticated marker/lease refusal. Logs /private/tmp/strength-health-paired-client-green.log, /private/tmp/strength-memory-server-reviewed.log, /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review fixed retryable403 and client metadata forgery before approval.
-
-Pending: Deploy both PWA and coach/migrations; disposable provider/service and installed-phone retry acceptance. Legacy pre-lease stamps require an evidenced recovery list; BE118 processed-note re-extraction policy remains unresolved. Existing normal chat reservations carry zero token bounds, so this closes serialized extraction admission, not a hard cap across concurrent new chat spend. Unknown provider spend remains held, never refunded blindly.
-
-## BE-061
-
-Registration is serialized and limited to10 active devices per owner; each invocation sends at most50 endpoints at concurrency3. Stable per-device receipts, exact parent leases and bounded retries preserve successes and terminal unknown acceptance instead of blindly resending. Remaining TTL uses the original rest deadline. Cancelled known attempts retain their result; expired unknown closed attempts are reaped as ambiguous. Push requests reject redirects after endpoint validation.
-
-Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion.
-
-Pending: Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.
-
-## BE-062
-
-Registration is serialized and limited to10 active devices per owner; each invocation sends at most50 endpoints at concurrency3. Stable per-device receipts, exact parent leases and bounded retries preserve successes and terminal unknown acceptance instead of blindly resending. Remaining TTL uses the original rest deadline. Cancelled known attempts retain their result; expired unknown closed attempts are reaped as ambiguous. Push requests reject redirects after endpoint validation.
-
-Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion.
-
-Pending: Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.
-
-## BE-065
-
-Registration is serialized and limited to10 active devices per owner; each invocation sends at most50 endpoints at concurrency3. Stable per-device receipts, exact parent leases and bounded retries preserve successes and terminal unknown acceptance instead of blindly resending. Remaining TTL uses the original rest deadline. Cancelled known attempts retain their result; expired unknown closed attempts are reaped as ambiguous. Push requests reject redirects after endpoint validation.
-
-Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion.
-
-Pending: Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.
-
-## BE-069
+## BE-061, BE-062, BE-065, BE-069
 
 Registration is serialized and limited to10 active devices per owner; each invocation sends at most50 endpoints at concurrency3. Stable per-device receipts, exact parent leases and bounded retries preserve successes and terminal unknown acceptance instead of blindly resending. Remaining TTL uses the original rest deadline. Cancelled known attempts retain their result; expired unknown closed attempts are reaped as ambiguous. Push requests reject redirects after endpoint validation.
 
@@ -882,15 +658,7 @@ Synthetic stored history reproduced 720060 prior bytes before the fix. Coach thr
 
 Pending: Hosted coach rollout and real-device conversation acceptance remain pending; existing current-turn/attachment constraints are unchanged.
 
-## PL-CREATE-ATOMIC
-
-Creation now commits parent, days and prescriptions together, with parent locks before day-index allocation and durable owner-scoped operation receipts. PWA saves exact pending payloads; MCP repeat recovers its receipt before source/history reads. Independent review approved after fixing source-deletion replay.
-
-Focused Node22 plan/recovery tests 17/17 and forced PWA typecheck pass; MCP upsert/repeat 10/10 pass. Permanent full-chain PGlite tests prove default-parent/day/prescription rollback, whole multi-day rollback retaining prior draft, exact replay after template deletion without resurrection, changed UUID requests refused, service-only MCP and receipt ACLs, owner scope, stable parent allocation and repeat lookup before source preflight. Full validate-db passes. SQL execution is sequential PGlite; overlapping real Postgres transactions remain a separate service gate.
-
-Pending: Hosted migrations, real concurrent Postgres callers and installed-phone recovery remain pending. MCP ambiguous retries require the caller-supplied stable operation_id; omission creates a fresh operation and cannot promise replay.
-
-## BE-018
+## PL-CREATE-ATOMIC, BE-018
 
 Creation now commits parent, days and prescriptions together, with parent locks before day-index allocation and durable owner-scoped operation receipts. PWA saves exact pending payloads; MCP repeat recovers its receipt before source/history reads. Independent review approved after fixing source-deletion replay.
 
