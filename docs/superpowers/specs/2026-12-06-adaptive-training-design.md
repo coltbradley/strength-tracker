@@ -92,7 +92,7 @@ marathon or 5k, with strength trained throughout and sometimes leading.
 | Decision | Source |
 | --- | --- |
 | **Evidence tags decide authority.** STRONG/MODERATE may gate; CONVENTION is a visible default that **the athlete may override, with the override logged**; WEAK is only reported. | research.md:13-23 |
-| **The refusals list stands:** no ACWR, TSB/CTL/ATL, composite readiness, injury prediction from passive signals, 10% rule, vendor recovery percentages, sleep staging, injury-prevention claims for strength, or predicted finish time. | research.md:25-93 |
+| **The refusals list stands:** no ACWR, TSB/CTL/ATL, composite readiness, injury prediction from passive signals, 10% rule, vendor recovery percentages, sleep staging, injury-prevention claims for strength, or predicted finish time (**REVISED 2026-12-06:** now allowed as a labelled estimate, see section 17). | research.md:25-93 |
 | **Two state variables.** Fitness returns fast; tissue tolerance is slow. Return from a gap is gated on the slow one. | research.md:95-121 |
 | **Session RPE × duration** is the cross-modality load unit, stored with the time it was collected. | research.md:214 |
 | **Injury is self-reported, never predicted.** Escalation is on persistence; red flags refer. | decisions.md:2579-2600 |
@@ -645,21 +645,22 @@ Strength is never blocked by any of the steps below.
 saying endurance is deferred until after M4 changes to "server-side endurance
 runs from M2; app surfaces in M6".
 
-## 17. Open decisions
+## 17. Decisions
 
-1. **Garmin.**
-   - Use the Personal API for the owner now, and apply for Starter.
-   - Hold Garmin-origin values, raw and derived, back from Claude until Garmin
-     answers in writing?
-2. **intervals.icu by 2026-12-31:** keep it owner-only, or move to OAuth now?
-3. **Strava:** archive import only, after quoting the clauses?
-4. **The in-app coach drafting seasons,** confirmed by the athlete, never
-   superseding on draft?
-5. **Predicted finish times:** keep the refusal and show goal pace and CS
-   instead?
-6. **Streams:** raw FIT in object storage plus per-channel arrays?
-7. **Archetype order:** the owner's season, then couch-to-5k, then
-   strength-only and hybrid?
+**Decided 2026-12-06** (`docs/decisions.md`):
+- **Garmin:** Personal API by default on a server schedule, key in Vault;
+  workouts over USB; the owner's Garmin data may reach the coach.
+- **intervals.icu** is dropped.
+- **The coach** drafts seasons that the athlete confirms in the app.
+- **Predicted finish times** are shown as labelled estimates with their basis
+  and range, never as gates or targets, and withheld where the evidence cannot
+  support one (e.g. 100 mile trail). This **revises the refusals list.**
+- **Build order:** the owner's season first, on the general engine, so it
+  serves other athletes unchanged.
+- **Streams:** raw FIT files in object storage plus per-channel arrays
+  (default accepted).
+
+**Still open:** Strava (section 3.2); see ST-95.
 
 ## Sources
 

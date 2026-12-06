@@ -2,8 +2,7 @@
 
 - **Branch:** `feat/native-local-first`
 - **Date:** 2026-12-06 (revision 2: research and adversarial review folded in)
-- **Status:** Proposed. On approval, record the decision in `docs/decisions.md`.
-  Nothing here is built.
+- **Status:** Approved 2026-12-06 (`docs/decisions.md`). Nothing is built yet.
 - **Tracking:** Linear project "Native apps on a local-first core" (team ST).
 - **Spike plan:** `docs/superpowers/plans/2026-12-06-sync-spike.md`
 - **Evidence:** four research and review passes on 2026-12-06 (competitor apps,
@@ -733,6 +732,10 @@ before any app UI exists.
 | `coach_access` uncertain is ON | Kept. |
 
 ## 14. Open questions (decide in M1)
+
+**Decided 2026-12-06:** Q1 (iPhone and Mac only) and Q3 (account deletion
+deletes everything after offering an export).
+
 
 1. **Platforms.** Do both lifters use iPhone, and does anyone (now, or through
    open sign-up) need Android or a non-Apple desktop? This decides whether the
