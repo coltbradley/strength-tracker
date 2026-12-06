@@ -14,6 +14,9 @@ Planning commit: `72c26d0` on `docs/feedback-remediation`, base `260fc91`. Execu
 
 ## Handoff, 2026-12-06 (start here)
 
+> **Superseded as the starting point:** read `docs/roadmaps/2026-12-06-forward-plan.md`
+> first. This release is its step 1 (M0).
+
 Work is tracked in Linear, team Strength Tracker (ST). Project "Feedback remediation release" (P-ST-62) holds everything below; "Deferred activation gates" (P-ST-63) holds the 19 deferred entries. "Foundations before the next build" (P-ST-64) holds the 2026-12-06 review's findings outside the register: the in-app confirm gap (ST-65), the migration rehearsal that blocks ST-2 (ST-64), repo and CI hygiene, docs consolidation and new feature candidates. Each issue title starts with its canonical register ID. The register (`docs/roadmaps/issue-register.json`) stays the evidence record: update it in the same change that closes the Linear issue.
 
 State: every ordinary implementation task in this plan is done in code and verified locally (see "Final local verification" below). The work is on `fix/feedback-remediation`, open as PR #16 against `main`, with 18 new migrations (`20261003000000` to `20261004140000`). It has not reached production or a phone.
