@@ -171,6 +171,16 @@ Read (`readOnlyHint: true`):
 - `get_training_maxes()`: the training max currently in effect per lift, so
   a %TM prescription can be resolved without asking the lifter for a number
   the database already has
+- `get_strength_status(weeks?, block_start?, exercise_id?)`: strength block
+  status from three SQL views (20261206010000): weekly fractional working
+  sets per muscle (`v_weekly_fractional_sets`, primary 1, secondary 0.5,
+  under ~4 a week marked), current like-with-like fatigue flags
+  (`v_strength_fatigue_flags`: e1RM down twice, RPE +1 at a fixed load and
+  reps over two rated sessions, missed rep floor twice — they propose, never
+  act), and per-lift gate inputs from the block start to the latest session
+  (`v_strength_gate_inputs`: rolling best-of-3 e1RM change, rep PR at a
+  fixed load, RPE change at a fixed load and reps — null when unrated, never
+  failed — and working sets done and planned as two counts, never divided)
 - `get_week_summary(weeks?, since?)`: one row per ISO week — sessions
   finished, working sets, tonnage, average sRPE, and planned days against
   planned days done as two COUNTS, deliberately never a percentage
