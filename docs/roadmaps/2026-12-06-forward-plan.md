@@ -23,7 +23,9 @@ does what.
 | --- | --- | --- | --- |
 | 1 | Rotate `SUPABASE_ACCESS_TOKEN` in the GitHub secrets, then re-run deploy. Production is running the 2026-10-01 PWA against the 2026-12-06 schema. | Colt, then an agent | ST-2 |
 | 2 | Confirm `build.json` names `main` and the Edge Functions are current | Agent | ST-2 |
-| 3 | Delete the intervals.icu personal key and disable its ingest **before 2026-12-30** | Colt's go, then an agent | ST-102 |
+| 2b | **Hotfix the live regression.** `app_tz()` scans `pg_timezone_names` on every row since today's migration apply, so 11 views time out (trends, week summary, coach spend, current TM). Add a new migration that validates timezones at write time only, plus a performance check in `validate-db`. Deploy it with step 1. | Agent | ST-107 |
+| 2c | Observability: mcp-server and coach errors and statement timeouts reach Sentry (they don't today), and early 400s are logged | Agent | ST-71 |
+| 3 | **Export intervals.icu history first** (it holds the only copy of 2026 scale weight, wellness and ground-contact data), then delete the personal key and disable its ingest **before 2026-12-30** | Colt's go, then an agent | ST-102 |
 | 4 | Put the Garmin Personal API key into Supabase Vault, from the clipboard (it is 133 characters, and the hidden prompt truncates at 128) | Colt | ST-94 |
 | 5 | Make deploy run the backend checks itself and protect `main` | Agent, with Colt's go | ST-66, ST-23 |
 | 6 | Acceptance kit, then phone acceptance of the 212 fixes, data-integrity items first | Agent, then Colt on the phone | ST-76, ST-3–6 |
@@ -35,7 +37,7 @@ None of these needs app UI or a sync-engine choice.
 | Track | First steps, in order | Linear |
 | --- | --- | --- |
 | **A. Contract foundation (M2)** | (1) Shared test vectors from the PWA's pure libraries. (2) Write inventory plus a check. (3) Cut AGENTS.md down; turn prose rules into checks. (4) The `mutations` schema and ledger, then session mutations. (5) Move the PWA onto mutations. (6) `confirm_program` (ST-65). (7) Coach context built server-side. | ST-88, ST-73/74/77, ST-65 |
-| **B. Training data and rules** | (1) Strength views: goals, fractional sets per muscle, fatigue flags, e1RM gate. These need only existing tables, so start here. (2) Data foundation: server-side Garmin pull, FIT and streams, origin policy, file import, dedupe; retire the intervals.icu and Strava adapters. (3) Guardrails and gates engine. | ST-103, ST-96, ST-97 |
+| **B. Training data and rules** | (1) Strength views: goals, fractional sets per muscle, fatigue flags, e1RM gate, prescription roles, non-e1RM benchmarks. These need only existing tables, so start here. (1b) Injury history from chat, confirmed by the athlete (ST-108); the pain gates depend on it. (1c) Scale bodyweight and running-dynamics import (ST-109). (2) Data foundation: server-side Garmin pull, FIT and streams, origin policy, file import, dedupe; retire the intervals.icu and Strava adapters. (3) Guardrails and gates engine. | ST-103, ST-108, ST-109, ST-96, ST-97 |
 | **C. Sync spike (M3)** | PowerSync and our own PostgREST pull, both built locally on the real schema, then a go/no-go entry | ST-87 (ST-85 only if PowerSync wins) |
 
 ## 3. Then: the native app and the season engine
@@ -46,9 +48,35 @@ None of these needs app UI or a sync-engine choice.
 | 8 | Seasons and phases: the owner's 100 km/100 mi plus half/5k season first, on the general engine; the coach proposes, the athlete confirms | Guardrails engine, ST-65 | ST-98 |
 | 9 | Workouts to the watch over USB from the Mac, with honest receipts | Seasons | ST-99 |
 | 10 | Light-touch listening and the adaptation loop | Seasons | ST-100 |
+| 10b | Weekly continuity view, activity annotations (fuelling, shoes, HR source), race debriefs | Seasons | ST-110, ST-111, ST-112 |
 | 11 | Close the old write paths (M5) | PWA on mutations plus the drain cutoff | ST-88 |
 | 12 | Native training screens (M6): Today with runs, run detail, season timeline, zones | M4, delivery | ST-101 |
 | 13 | Native parity and the Mac app (M7); shrink the web (M8) | M4 | ST-91, ST-92 |
+
+## 3b. What real use has shown (feedback audit, 2026-12-06)
+
+An audit of the app's 50 open feedback entries, Sentry and the Supabase logs
+found:
+- **30 reports are fixed in code but not deployed.** Users still see them until
+  step 1, so phone acceptance matters more than more code.
+- **1 live regression** (ST-107).
+- **8 gaps,** now filed as ST-108 to ST-114 plus a scope addition to ST-103.
+
+Patterns the native build must prevent:
+1. **Schema shipping ahead of clients and checks.** Every view gets a
+   performance budget, tested on production-shaped data.
+2. **Load, unit and plate display** (5 reports over three builds). Shared
+   vectors and the live load-sync harness from day one.
+3. **Unclear session state:** which member is active, whether rest is real,
+   whether a skipped warm-up stuck, whether a correction saved (15 reports).
+   Specify these as vectors, not UI judgement.
+4. **Layout under rest, scroll and landscape** (9 reports). Explicit
+   size-class acceptance.
+5. **The coach could not record facts it heard** (injuries, race debriefs,
+   fuelling, gear). Propose-and-confirm covers all of them.
+6. **Incidents are found by users, not monitoring.** Fixed by ST-71.
+
+The setup steps for Colt are in `2026-12-06-setup-checklist.md`.
 
 ## 4. Waiting on Colt
 
