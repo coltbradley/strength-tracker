@@ -535,6 +535,20 @@ HealthKit weight is **imported through `log_bodyweight`** with provenance
   mutations into PGlite.
 - **UI:** XCUITest for the session flow; snapshot tests for both themes and
   Dynamic Type sizes.
+- **Lessons from real use (feedback audit, 2026-12-06):**
+  - **Performance budget.** Every SQL view and RPC the app reads has a budget,
+    asserted on a production-shaped dataset. A "validation" migration made 11
+    views time out in production (ST-107), and PGlite on tiny data could not
+    see it.
+  - **Session state as vectors.** Which superset member is active, whether rest
+    is real, whether a skipped warm-up stays skipped, and the LAST SET receipt
+    are specified as shared vectors, not left to UI judgement. They were 15 of
+    43 app reports.
+  - **Size-class acceptance.** The session screen and dock are accepted at
+    compact height, in landscape, and with a Live Activity showing. Layout under
+    rest, scroll and landscape produced 9 reports.
+  - **Load display.** The decimals and plate sweeps run as vectors from day one
+    (5 reports across three builds).
 
 ## 10. Delivery
 
