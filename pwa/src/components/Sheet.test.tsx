@@ -66,6 +66,35 @@ describe("Sheet", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("focuses the current main when a route removes the sheet opener", () => {
+    appRoot();
+    function RouteChange() {
+      const [open, setOpen] = useState(false);
+      const [changed, setChanged] = useState(false);
+      return (
+        <>
+          <main tabIndex={-1}>
+            {!changed && <button onClick={() => setOpen(true)}>open route sheet</button>}
+            {changed && <h1>New route</h1>}
+          </main>
+          {open && (
+            <Sheet title="GLOBAL" onClose={() => setOpen(false)}>
+              <button onClick={() => { setChanged(true); setOpen(false); }}>Navigate away</button>
+            </Sheet>
+          )}
+        </>
+      );
+    }
+    render(<RouteChange />);
+    const opener = screen.getByRole("button", { name: "open route sheet" });
+    opener.focus();
+    fireEvent.click(opener);
+    const main = document.querySelector("main") as HTMLElement;
+    fireEvent.click(screen.getByRole("button", { name: "Navigate away" }));
+    expect(screen.getByRole("heading", { name: "New route" })).toBeTruthy();
+    expect(document.activeElement).toBe(main);
+  });
+
   it("closes on Escape, on the backdrop, and on CLOSE — but not on a click inside", () => {
     const onClose = vi.fn();
     const { container } = render(

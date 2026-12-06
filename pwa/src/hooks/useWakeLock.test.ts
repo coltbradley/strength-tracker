@@ -193,3 +193,74 @@ describe("useWakeLock", () => {
     expect(() => unmount()).not.toThrow();
   });
 });
+
+
+describe("pending wake-lock requests", () => {
+  function deferredLock() {
+    let resolve!: (value: FakeSentinel) => void;
+    const promise = new Promise<FakeSentinel>((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+
+  it("does not request duplicate locks while a visible request is pending", async () => {
+    setVisibility("visible");
+    const pending = deferredLock();
+    const request = vi.fn(() => pending.promise);
+    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    const { unmount } = renderHook(() => useWakeLock(true));
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(request).toHaveBeenCalledTimes(1);
+    const lock = { release: vi.fn(() => Promise.resolve()) };
+    await act(async () => { pending.resolve(lock); await pending.promise; });
+    unmount();
+    expect(lock.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases an old pending lock after hide and reacquires for the visible generation", async () => {
+    setVisibility("visible");
+    const pending = deferredLock();
+    const current = { release: vi.fn(() => Promise.resolve()) };
+    const request = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(current);
+    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    const { unmount } = renderHook(() => useWakeLock(true));
+    setVisibility("hidden");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    setVisibility("visible");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(request).toHaveBeenCalledTimes(1);
+    const stale = { release: vi.fn(() => Promise.resolve()) };
+    await act(async () => { pending.resolve(stale); await pending.promise; });
+    await settle();
+    expect(stale.release).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(current.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases a request answered while hidden without acquiring another hidden lock", async () => {
+    setVisibility("visible");
+    const pending = deferredLock();
+    const request = vi.fn(() => pending.promise);
+    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    renderHook(() => useWakeLock(true));
+    setVisibility("hidden");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    const stale = { release: vi.fn(() => Promise.resolve()) };
+    await act(async () => { pending.resolve(stale); await pending.promise; });
+    expect(stale.release).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases a request answered after disabling the hook", async () => {
+    setVisibility("visible");
+    const pending = deferredLock();
+    const request = vi.fn(() => pending.promise);
+    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    const { rerender } = renderHook(({ enabled }) => useWakeLock(enabled), { initialProps: { enabled: true } });
+    rerender({ enabled: false });
+    const stale = { release: vi.fn(() => Promise.resolve()) };
+    await act(async () => { pending.resolve(stale); await pending.promise; });
+    expect(stale.release).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});

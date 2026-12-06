@@ -567,37 +567,41 @@ data survives updates (IndexedDB is untouched).
 
 ## Automating the Supabase half
 
-`deploy.yml` can push migrations and deploy both edge functions itself, in
+`deploy.yml` can push migrations and deploy all four edge functions itself, in
 front of the Pages publish, so the client can never ship ahead of its schema.
-It requires three repository settings. A push that touches `supabase/` without
-all three fails the supabase job and Pages does not publish. A push touching
-only `pwa/` still skips the Supabase job and publishes straight away. All three
-have been set since 2026-09-12.
+It requires the three Supabase settings below. A push touching `supabase/` or
+`pwa/` runs the Supabase job; missing settings fail that job and block Pages.
+A PWA-only push re-runs `db push` and function deployment, so a failed earlier
+schema deploy cannot be skipped. The PWA build also requires its two runtime
+variables. This describes the checked-in workflow, not a fresh readback of
+the repository's current Actions settings.
 
 | Setting                 | Kind     | Where it comes from                                                                                                                    |
 | ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `SUPABASE_ACCESS_TOKEN` | secret   | Supabase dashboard → Account → Access Tokens. Scope it to this one project if the dashboard offers it.                                 |
 | `SUPABASE_DB_PASSWORD`  | secret   | The database password from project creation (Settings → Database). `db push` needs it; the access token alone does not reach Postgres. |
-| `SUPABASE_PROJECT_REF`  | variable | The project ref. Not secret, so a variable, but it stays out of the repo like every other ref.                                         |
+| `SUPABASE_PROJECT_REF`  | variable | The project ref. Public deployment identifier, not a credential. |
+| `VITE_SUPABASE_URL` | variable | The project's public API URL. `scripts/check-pwa-env.mjs` checks it before the PWA build. |
+| `VITE_SUPABASE_ANON_KEY` | variable | The public client key. RLS authorizes access; this key is included in the client bundle. |
 
 Add them under Settings → Secrets and variables → Actions. The next push that
 touches `supabase/` runs `supabase db push`, then deploys `mcp-server`
 (`--no-verify-jwt`), `coach`, `push-alerts` and `endurance-sync`, and only
-after all of them does the Pages job start. A push touching only `pwa/` skips the Supabase job and
-publishes straight away; a push touching only `supabase/` deploys the schema
+after all of them does the Pages job start when PWA files changed. A push
+touching only `supabase/` deploys the schema
 and functions and does NOT republish the client, so nobody's phone offers an
 update for a build that did not change.
 
-What this trades away: a migration goes to production with no human between
-the merge and the database. That is acceptable here for three specific
-reasons, none of which is "it will probably be fine". Operators should run
+After merge, this workflow can apply migrations without another human gate.
+Operators must review each migration's data changes, locks and rollback path,
+and run
 `node scripts/validate-db.mjs` locally before merge (PGlite replays the
 migration chain); that is not GitHub Actions CI, which does not run here.
-Migrations are
-append-only by rule, so there is no destructive statement to fire; and
-`db push` applies only what the remote has not seen, so a re-run changes
-nothing. What is bought is that the failure mode this project has hit twice
-(client first, schema later) stops being possible.
+Append-only migration files preserve history; they can still contain
+destructive SQL. `db push` applies only pending migrations, so re-running an
+already applied chain does not reapply those files. Schema-first publishing
+reduces the risk of a new client reaching an old schema, but a successful
+deploy does not prove a migration preserved all data or that a phone updated.
 
 The exercise seeds stay by hand on purpose. They rewrite hundreds of rows in a
 shared table, and "the seed changed" is a decision to re-seed, not a side

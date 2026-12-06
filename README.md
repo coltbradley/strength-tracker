@@ -71,6 +71,13 @@ npm --prefix scripts install
 node scripts/validate-db.mjs           # runs migrations+seed+fixtures in PGlite
 ```
 
+## Local runtime
+
+Use Node 22, matching CI. With nvm, run `nvm install` and `nvm use`
+from the repository root before installing the PWA or scripts dependencies.
+The `.nvmrc` file selects the major version, and both packages declare the
+same supported range. CI reads that file too.
+
 ## Docs
 
 - [docs/spec.md](docs/spec.md): original technical direction
@@ -82,7 +89,9 @@ node scripts/validate-db.mjs           # runs migrations+seed+fixtures in PGlite
 - [docs/roadmaps/2026-09-19-consolidated-roadmap.md](docs/roadmaps/2026-09-19-consolidated-roadmap.md):
   active product and release roadmap (current phase and status are in it).
 - [docs/roadmaps/release-ledger.md](docs/roadmaps/release-ledger.md):
-  stop-release finding status
+  historical stop-release evidence. For current bug completion and residual work,
+  start with [the issue register](docs/roadmaps/issue-register.md) and
+  [the remediation plan](docs/superpowers/plans/2026-10-03-feedback-remediation.md).
 
 ## License
 

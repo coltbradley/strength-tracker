@@ -177,6 +177,12 @@ export interface SessionDiscardPatch {
 }
 
 export type SessionPatch = SessionEndPatch | SessionDiscardPatch;
+export type SessionPatchField =
+  | "ended_at"
+  | "session_rpe"
+  | "bodyweight_kg"
+  | "notes"
+  | "discarded_at";
 
 /** Append-only correction: hides one set from every view. */
 export interface SetVoidInsert {
@@ -203,6 +209,8 @@ export interface SessionSkipInsert {
 export interface SetNoteUpsert {
   set_id: string;
   note: string;
+  /** Client enqueue timestamp, held fixed across retries for last-write-wins. */
+  updated_at?: string;
 }
 
 /**

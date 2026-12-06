@@ -15,7 +15,11 @@ const session = (id: string, started_at: string) => ({
   session_rpe: null,
   notes: null,
 });
-const set = (id: string, session_id: string, exercise_id = "Barbell_Squat") => ({
+const set = (
+  id: string,
+  session_id: string,
+  exercise_id = "Barbell_Squat",
+) => ({
   id,
   session_id,
   exercise_id,
@@ -36,12 +40,14 @@ Deno.test("MCP-8: an empty newer session does not mask the real last session", a
       session("real-old", "2026-09-10T09:00:00Z"),
     ],
     v_live_sets: [set("s1", "real-old")],
+    v_session_set_counts: [{ session_id: "real-old" }],
     exercises: [{ id: "Barbell_Squat", name: "Barbell Squat" }],
   });
-  const { byDay } = await lastTimeFor(db, [DAY]);
+  const { byDay, unresolved_day_ids } = await lastTimeFor(db, [DAY]);
   const last = byDay.get(DAY);
   assertEquals(last?.session.id, "real-old");
   assertEquals(last?.sets.length, 1);
+  assertEquals(unresolved_day_ids, []);
 });
 
 Deno.test("MCP-8: a day whose only sessions are empty reads as never trained", async () => {
@@ -60,10 +66,45 @@ Deno.test("MCP-8: the newest session WITH sets wins when both have sets", async 
       session("old", "2026-09-10T09:00:00Z"),
     ],
     v_live_sets: [set("a", "new"), set("b", "old")],
+    v_session_set_counts: [{ session_id: "new" }, { session_id: "old" }],
     exercises: [{ id: "Barbell_Squat", name: "Barbell Squat" }],
   });
   const { byDay } = await lastTimeFor(db, [DAY]);
   assertEquals(byDay.get(DAY)?.session.id, "new");
+});
+
+Deno.test("bounded empty-session probes never fall back to an older day", async () => {
+  const ids = Array.from({ length: 11 }, (_, i) => `empty-${i}`);
+  const sessions = ids.map((id, i) =>
+    session(id, `2026-09-${String(30 - i).padStart(2, "0")}T09:00:00Z`)
+  );
+  sessions.push(session("older-trained", "2026-09-01T09:00:00Z"));
+  const { db } = dbWith({
+    sessions,
+    v_session_set_counts: [{ session_id: "older-trained" }],
+    v_live_sets: [set("older-set", "older-trained")],
+    exercises: [{ id: "Barbell_Squat", name: "Barbell Squat" }],
+  });
+  const result = await lastTimeFor(db, [DAY]);
+  assertEquals(result.byDay.has(DAY), false);
+  assertEquals(result.unresolved_day_ids, [DAY]);
+});
+
+Deno.test("a selected session with more than the set cap is explicitly incomplete", async () => {
+  const rows = Array.from({ length: 1001 }, (_, i) => ({
+    ...set(`set-${String(i).padStart(4, "0")}`, "large-session"),
+    performed_at: new Date(Date.UTC(2026, 8, 30, 10, 0, -i)).toISOString(),
+  }));
+  const { db } = dbWith({
+    sessions: [session("large-session", "2026-09-30T09:00:00Z")],
+    v_session_set_counts: [{ session_id: "large-session" }],
+    v_live_sets: rows,
+    exercises: [{ id: "Barbell_Squat", name: "Barbell Squat" }],
+  });
+  const result = await lastTimeFor(db, [DAY]);
+  assertEquals(result.byDay.get(DAY)?.sets.length, 1000);
+  assertEquals(result.sets_truncated, true);
+  assertEquals(result.incomplete_set_day_ids, [DAY]);
 });
 
 Deno.test("MCP-4: lastTimeFor chunks a long day-id list", async () => {

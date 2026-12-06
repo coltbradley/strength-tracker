@@ -36,6 +36,7 @@ import {
   getSetting,
   MAX_STAMP_SKEW_MS,
   replaceExercisePrefsState,
+  setExercisePrefWriteIdentityProvider,
   subscribeExercisePrefWrites,
   type ExercisePref,
   type ExercisePrefs,
@@ -236,6 +237,7 @@ export function pendingKey(exerciseId: string, updatedAt: string): string {
 export function createExercisePrefsSync(
   deps: ExercisePrefsSyncDeps,
 ): ExercisePrefsSync {
+  const clearWriteIdentity = setExercisePrefWriteIdentityProvider(deps.currentUserId);
   const now = deps.now ?? (() => Date.now());
   const interval = deps.foregroundIntervalMs ?? 5 * 60_000;
   let chain: Promise<void> = Promise.resolve();
@@ -373,6 +375,7 @@ export function createExercisePrefsSync(
     },
     stop() {
       for (const off of unsubs.splice(0)) off();
+      clearWriteIdentity();
       started = false;
     },
   };

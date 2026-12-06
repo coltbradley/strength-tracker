@@ -8,8 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./supabase", () => ({
   supabase: {
     auth: {
-      getSession: () =>
-        Promise.resolve({ data: { session: { access_token: "test-jwt" } } }),
+      getSession: () => Promise.resolve({ data: { session: h.session } }),
     },
   },
 }));
@@ -18,14 +17,24 @@ vi.mock("./errors", () => ({ reportError: vi.fn(), toast: vi.fn() }));
 import { reportError, toast } from "./errors";
 import {
   cancelRestAlert,
+  notificationPermission,
   pushState,
   pushSupported,
+  readPushSettingsState,
+  retryPendingPushRevocations,
   scheduleRestAlert,
   sendRestAlertTest,
   subscribeToRestAlerts,
   unsubscribeFromRestAlerts,
   urlBase64ToUint8Array,
 } from "./push";
+
+const h = vi.hoisted(() => ({
+  session: { access_token: "test-jwt", user: { id: "owner-A" } } as {
+    access_token: string;
+    user: { id: string };
+  } | null,
+}));
 
 interface FakeSub {
   endpoint: string;
@@ -51,7 +60,7 @@ let sub: FakeSub | null;
 let subscribeCalls: { applicationServerKey?: unknown; userVisibleOnly?: boolean }[];
 const reg = {
   pushManager: {
-    getSubscription: () => Promise.resolve(sub),
+    getSubscription: () => Promise.resolve(sub && !sub.unsubscribed ? sub : null),
     subscribe: (o: { applicationServerKey?: unknown; userVisibleOnly?: boolean }) => {
       subscribeCalls.push(o);
       sub = fakeSub();
@@ -71,7 +80,7 @@ function installBrowser(
   const permission = opts.permission ?? "granted";
   vi.stubGlobal("Notification", {
     permission,
-    requestPermission: () => Promise.resolve(permission),
+    requestPermission: vi.fn(() => Promise.resolve(permission)),
   });
 }
 
@@ -79,6 +88,16 @@ function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json" },
+  });
+}
+
+function stubMemoryStorage(): void {
+  const values = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, String(value)),
+    removeItem: (key: string) => values.delete(key),
+    clear: () => values.clear(),
   });
 }
 
@@ -102,8 +121,12 @@ function calls(): { route: string; init: RequestInit | undefined }[] {
 }
 
 beforeEach(() => {
+  h.session = { access_token: "test-jwt", user: { id: "owner-A" } };
   sub = null;
   subscribeCalls = [];
+  reg.pushManager.getSubscription = () => Promise.resolve(sub && !sub.unsubscribed ? sub : null);
+  stubMemoryStorage();
+  localStorage.clear();
   vi.stubGlobal("fetch", vi.fn());
   vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
   vi.mocked(toast).mockClear();
@@ -124,11 +147,41 @@ describe("pushSupported / pushState", () => {
 
   it("reports the four honest states", async () => {
     installBrowser({ permission: "denied" });
-    expect(await pushState()).toBe("denied");
+    expect(await pushState()).toBe("off");
+    expect(notificationPermission()).toBe("denied");
     installBrowser();
     expect(await pushState()).toBe("off");
+    expect(notificationPermission()).toBe("granted");
     sub = fakeSub();
     expect(await pushState()).toBe("on");
+  });
+
+  it("reads permission without asking and reports unsupported permission APIs", async () => {
+    installBrowser({ permission: "default" });
+    expect(notificationPermission()).toBe("default");
+    expect(Notification.requestPermission).not.toHaveBeenCalled();
+    vi.stubGlobal("Notification", undefined);
+    expect(notificationPermission()).toBe("unsupported");
+  });
+
+  it("keeps an unreadable browser subscription distinct from off", async () => {
+    installBrowser();
+    const existing = fakeSub();
+    sub = existing;
+    reg.pushManager.getSubscription = () => Promise.reject(new Error("browser read failed"));
+
+    expect(await pushState()).toBe("unknown");
+    expect(await readPushSettingsState()).toEqual({
+      device: "unknown",
+      serverRevocation: "none",
+    });
+    expect(await unsubscribeFromRestAlerts()).toEqual({
+      device: "unknown",
+      serverRevocation: "unknown",
+      problem: "browser",
+    });
+    expect(existing.unsubscribed).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -269,7 +322,7 @@ describe("cancelRestAlert", () => {
 describe("subscribeToRestAlerts", () => {
   it("stops at a refused permission without touching the network", async () => {
     installBrowser({ permission: "denied" });
-    expect(await subscribeToRestAlerts()).toBe("denied");
+    expect(await subscribeToRestAlerts()).toBe("off");
     expect(fetch).not.toHaveBeenCalled();
     expect(subscribeCalls).toHaveLength(0);
   });
@@ -318,8 +371,146 @@ describe("unsubscribeFromRestAlerts", () => {
         return jsonResponse({ ok: true }, 200);
       },
     });
-    expect(await unsubscribeFromRestAlerts()).toBe("off");
+    expect(await unsubscribeFromRestAlerts()).toEqual({
+      device: "off",
+      serverRevocation: "confirmed",
+      problem: null,
+    });
     expect(s.unsubscribed).toBe(true);
+  });
+
+  it("keeps the endpoint and reports storage failure if revocation cannot be made durable", async () => {
+    installBrowser();
+    const s = fakeSub();
+    sub = s;
+    server({ unsubscribe: () => jsonResponse({ error: "offline" }, 500) });
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => { throw new Error("storage full"); },
+    });
+
+    const result = await unsubscribeFromRestAlerts();
+    expect(result).toEqual({
+      device: "on",
+      serverRevocation: "unknown",
+      problem: "storage",
+    });
+    expect(s.unsubscribed).toBe(false);
+  });
+
+  it("turns the device off but keeps an owner-scoped server revocation pending after a server failure", async () => {
+    installBrowser();
+    const s = fakeSub();
+    sub = s;
+    server({ unsubscribe: () => jsonResponse({ error: "offline" }, 500) });
+
+    const result = await unsubscribeFromRestAlerts();
+    expect(result).toEqual({
+      device: "off",
+      serverRevocation: "pending",
+      problem: "server",
+    });
+    expect(s.unsubscribed).toBe(true);
+    expect(localStorage.getItem("strengthLog.push-revocations.v1")).toContain("owner-A");
+    expect(localStorage.getItem("strengthLog.push-revocations.v1")).toContain(s.endpoint);
+  });
+
+  it("reports another account's retained cleanup as held after this account succeeds", async () => {
+    installBrowser();
+    sub = fakeSub();
+    server({ unsubscribe: () => jsonResponse({ error: "offline" }, 500) });
+    await unsubscribeFromRestAlerts();
+
+    h.session = { access_token: "user-B-token", user: { id: "owner-B" } };
+    sub = fakeSub();
+    server({ unsubscribe: () => jsonResponse({ ok: true }, 200) });
+    expect(await unsubscribeFromRestAlerts()).toEqual({
+      device: "off",
+      serverRevocation: "held",
+      problem: null,
+    });
+    expect(await readPushSettingsState()).toEqual({
+      device: "off",
+      serverRevocation: "held",
+    });
+  });
+
+  it("keeps an old account's pending revocation through a switch and retries only after that owner returns", async () => {
+    installBrowser();
+    const s = fakeSub();
+    sub = s;
+    server({ unsubscribe: () => jsonResponse({ error: "offline" }, 500) });
+    await unsubscribeFromRestAlerts();
+
+    h.session = null;
+    vi.mocked(fetch).mockClear();
+    expect(await readPushSettingsState()).toEqual({
+      device: "off",
+      serverRevocation: "held",
+    });
+    expect(await retryPendingPushRevocations()).toEqual({
+      device: "off",
+      serverRevocation: "held",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+
+    h.session = { access_token: "user-B-token", user: { id: "owner-B" } };
+    server({ unsubscribe: () => jsonResponse({ ok: true }, 200) });
+    vi.mocked(fetch).mockClear();
+    expect(await readPushSettingsState()).toEqual({
+      device: "off",
+      serverRevocation: "held",
+    });
+    expect(await retryPendingPushRevocations()).toEqual({
+      device: "off",
+      serverRevocation: "held",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+
+    h.session = { access_token: "user-A-token", user: { id: "owner-A" } };
+    expect(await retryPendingPushRevocations()).toEqual({
+      device: "off",
+      serverRevocation: "none",
+    });
+    expect(calls().map((call) => call.route)).toEqual(["unsubscribe"]);
+    expect(calls()[0].init?.headers).toMatchObject({
+      authorization: "Bearer user-A-token",
+    });
+    expect(localStorage.getItem("strengthLog.push-revocations.v1")).toBeNull();
+  });
+
+  it("retains the pending record after retry fails and clears it after server success", async () => {
+    installBrowser();
+    sub = fakeSub();
+    server({ unsubscribe: () => jsonResponse({ error: "offline" }, 500) });
+    await unsubscribeFromRestAlerts();
+    server({ unsubscribe: () => jsonResponse({ error: "still offline" }, 500) });
+    expect(await retryPendingPushRevocations()).toEqual({
+      device: "off",
+      serverRevocation: "pending",
+    });
+    expect(localStorage.getItem("strengthLog.push-revocations.v1")).not.toBeNull();
+
+    server({ unsubscribe: () => jsonResponse({ ok: true }, 200) });
+    expect(await retryPendingPushRevocations()).toEqual({
+      device: "off",
+      serverRevocation: "none",
+    });
+    expect(localStorage.getItem("strengthLog.push-revocations.v1")).toBeNull();
+  });
+
+  it("does not report device-off when the browser unsubscribe resolves false", async () => {
+    installBrowser();
+    const s = fakeSub();
+    s.unsubscribe = () => Promise.resolve(false);
+    sub = s;
+    server({ unsubscribe: () => jsonResponse({ ok: true }, 200) });
+    expect(await unsubscribeFromRestAlerts()).toEqual({
+      device: "on",
+      serverRevocation: "confirmed",
+      problem: "browser",
+    });
+    expect(await pushState()).toBe("on");
   });
 });
 

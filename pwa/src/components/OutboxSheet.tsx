@@ -42,6 +42,7 @@ import type { DeadKind, OutboxEntry } from "../lib/outbox";
 import type { OutboxOp } from "../lib/db";
 import { repairAuthoredLoad } from "../lib/setLoad";
 import type { SetInsert } from "../lib/types";
+import { getCurrentUserId } from "../lib/currentUser";
 
 const num = (n: number) => String(Math.round(n * 1000) / 1000);
 
@@ -214,10 +215,11 @@ export function OutboxSheet({
     };
   }, []);
 
-  const dead = entries.filter((e) => e.state === "dead");
+  const usableEntries = entries.filter((e): e is OutboxEntry & { op: OutboxOp } => e.op !== null);
+  const dead = usableEntries.filter((e) => e.state === "dead");
   const held = entries.filter((e) => e.state === "held");
-  const waiting = entries.filter((e) => e.state === "waiting");
-  const queuedSetIds = new Set(entries.flatMap((e) =>
+  const waiting = usableEntries.filter((e) => e.state === "waiting");
+  const queuedSetIds = new Set(usableEntries.flatMap((e) =>
     e.op.kind === "insert" && e.op.table === "sets" ? [e.op.payload.id] : []));
   const retryable = dead.filter((e) => e.retryable && !(e.op.kind === "insert" &&
     (e.op.table === "set_voids" || e.op.table === "set_notes") &&
@@ -291,7 +293,7 @@ export function OutboxSheet({
     // native file share gives the lifter a Save to Files choice. It must be
     // called during the click's user activation, before an IndexedDB await.
     const rows = entries;
-    const bundle = buildQueueExport(rows, names, APP_VERSION);
+    const bundle = buildQueueExport(rows, names, APP_VERSION, getCurrentUserId());
     const filename = exportFilename("json", "unsynced");
     const json = JSON.stringify(bundle, null, 2);
     const file = new File([json], filename, { type: "application/json" });
@@ -315,7 +317,7 @@ export function OutboxSheet({
     outbox
       .inspect()
       .then((current) => {
-        const currentBundle = buildQueueExport(current, names, APP_VERSION);
+        const currentBundle = buildQueueExport(current, names, APP_VERSION, getCurrentUserId());
         downloadText(filename, "application/json", JSON.stringify(currentBundle, null, 2));
         return saveSnapshot(current);
       })
@@ -705,7 +707,7 @@ function QueueList({
       {shown.map((e) => (
         <li key={e.key} className="queue-item">
           <span className="queue-item-name">
-            {describeOp(e.op, names, e.state)}
+          {e.op ? describeOp(e.op, names, e.state) : "Another account's write"}
           </span>
           <span className="queue-item-age">
             {e.created_at === null

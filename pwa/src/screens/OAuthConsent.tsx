@@ -85,6 +85,15 @@ export function OAuthConsent({ email }: { email: string | null }) {
     window.location.assign(data.redirect_url);
   };
 
+  const signOut = async () => {
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+    } catch (error) {
+      reportError(error, "sign out");
+    }
+  };
+
   if (state.kind === "expired") {
     return (
       <main className="oauth-consent">
@@ -119,6 +128,11 @@ export function OAuthConsent({ email }: { email: string | null }) {
         It will read your training history and can write plans, goals, training
         maxes and notes. It can never change a logged set.
       </p>
+      <p className="oauth-consent-body">
+        It can delete your programs, including confirmed plans after your
+        approval. It can also add exercises, edit shared exercise definitions
+        that other people use, and delete unused custom exercises you own.
+      </p>
       <p className="microcopy">
         Signed in as {email ?? "this account"}. After you choose, you go back to{" "}
         <strong>{host ?? "the app"}</strong>.
@@ -141,7 +155,7 @@ export function OAuthConsent({ email }: { email: string | null }) {
         <button
           type="button"
           className="btn btn-ghost btn-block"
-          onClick={() => void supabase.auth.signOut({ scope: "local" })}
+          onClick={() => void signOut()}
         >
           Not you? Sign out
         </button>

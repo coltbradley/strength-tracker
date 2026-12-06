@@ -12,6 +12,7 @@
 import { LoadPicture, type LoadPictureModel } from "./LoadPicture";
 import type { RoundCardState } from "../../lib/sessionFocus";
 import type { Unit } from "../../lib/units";
+import type { ReactNode } from "react";
 
 export type RoundMemberState = RoundCardState;
 
@@ -20,6 +21,10 @@ export interface RoundMemberCard {
   name: string;
   /** "135 lb × 8", already formatted */
   line: string;
+  /** logged quotes describe a completed row; next quotes describe the staged draft */
+  valueRole: "logged" | "next";
+  /** receipt for the exact logged row shown above */
+  receipt?: ReactNode;
   state: RoundMemberState;
   /** present while the member can be chosen as the next one to log */
   onChoose?(): void;
@@ -63,7 +68,12 @@ export function SupersetRound({
             <span className="ss-card-tag">{m.tag}</span>
             <span className="ss-card-body">
               <b className="ss-card-name">{m.name}</b>
-              <span className="ss-card-line">{m.line}</span>
+              {m.line && (
+                <span className="ss-card-line">
+                  {m.valueRole === "next" ? `Next · ${m.line}` : m.line}
+                </span>
+              )}
+              {m.receipt}
             </span>
             <span className="ss-card-state" aria-hidden="true">
               {STATE_TEXT[m.state]}

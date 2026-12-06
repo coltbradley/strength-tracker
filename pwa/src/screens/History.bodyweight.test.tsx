@@ -64,6 +64,7 @@ vi.mock("../lib/data", async () => {
     getE1rmSeries: vi.fn(),
     getRecentSets: vi.fn(),
     getServerSessionSets: vi.fn(),
+    readServerSessionSets: vi.fn().mockResolvedValue({ data: [], complete: true, emptyConfirmed: true, fromCache: false, stale: null, cacheRevision: 1 }),
     getSessionMeta: vi.fn(),
     getSetNotesForExercise: vi.fn(),
     getWeeklyVolume: vi.fn(),
@@ -117,6 +118,7 @@ beforeEach(() => {
   vi.mocked(getSessionLog).mockResolvedValue({
     data: [],
     fromCache: false,
+    complete: true,
     stale: null,
   });
   vi.mocked(getWeeklySummary).mockResolvedValue({

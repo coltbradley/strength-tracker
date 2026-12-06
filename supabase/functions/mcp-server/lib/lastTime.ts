@@ -8,12 +8,8 @@
 // lifter corrected would carry the typo forward.
 
 import type { Db } from "./db.ts";
-import { inChunks } from "./chunk.ts";
-import {
-  type LoggedSet,
-  performedOrder,
-  readsAsInstruction,
-} from "./loop.ts";
+import { chunk, inChunks, PAGE } from "./chunk.ts";
+import { type LoggedSet, performedOrder, readsAsInstruction } from "./loop.ts";
 
 export interface LastTimeSet extends LoggedSet {
   set_id: string;
@@ -73,97 +69,194 @@ interface SetRow {
 
 /** PostgREST answers at most 1000 rows; a handful of sessions is far below
  *  that, but the cap is reported rather than trusted. */
-const SET_CAP = 1000;
+const SET_CAP = PAGE;
+const SESSION_CAP = PAGE;
+const MAX_ROUNDS = 10;
 
 /**
  * The most recent non-discarded session against each of `plannedWorkoutIds`,
- * with its sets, adherence and notes. Days never trained are absent from the
- * map. Every read is scoped to db.ownerId in code: this is the service role.
+ * with its sets, adherence and notes. `unresolved_day_ids` distinguishes a
+ * bounded/inconclusive read from a day confirmed to have no trained session.
+ * `incomplete_set_day_ids` marks chosen sessions whose returned sets are a
+ * bounded prefix. Every read is owner-scoped because this is the service role.
  */
 export async function lastTimeFor(
   db: Db,
   plannedWorkoutIds: string[],
-): Promise<{ byDay: Map<string, LastTime>; sets_truncated: boolean }> {
+): Promise<{
+  byDay: Map<string, LastTime>;
+  sets_truncated: boolean;
+  unresolved_day_ids: string[];
+  incomplete_set_day_ids: string[];
+}> {
   const byDay = new Map<string, LastTime>();
-  if (plannedWorkoutIds.length === 0) return { byDay, sets_truncated: false };
-
-  // Day ids come from find_similar_days (up to 300), so the list is chunked.
-  // Each chunk is its own request; the newest-first order is restored here.
-  const sessions = (
-    await inChunks<SessionRow>(
-      plannedWorkoutIds,
-      "sessions against planned days",
-      (ids) =>
-        db.client
-          .from("sessions")
-          .select(
-            "id, planned_workout_id, started_at, ended_at, session_rpe, notes",
-          )
-          .eq("user_id", db.ownerId)
-          .is("discarded_at", null)
-          .in("planned_workout_id", ids)
-          .order("started_at", { ascending: false }),
-    )
-  ).sort((a, b) => (a.started_at < b.started_at ? 1 : -1));
-
-  // Candidates per day, newest first. A session with no live sets (an
-  // abandoned start, or a foreign empty session the sweep leaves OPEN) is not
-  // "last time": it would mask the real previous session and carry no loads
-  // forward. So walk back, a round at a time, until a day finds a session
-  // that has sets. Bounded: a day with more than MAX_ROUNDS empty sessions
-  // reads as untrained rather than costing unbounded queries.
-  const candidates = new Map<string, SessionRow[]>();
-  for (const s of sessions) {
-    const list = candidates.get(s.planned_workout_id);
-    if (list === undefined) candidates.set(s.planned_workout_id, [s]);
-    else list.push(s);
+  if (plannedWorkoutIds.length === 0) {
+    return {
+      byDay,
+      sets_truncated: false,
+      unresolved_day_ids: [],
+      incomplete_set_day_ids: [],
+    };
   }
-  const MAX_ROUNDS = 10;
-  const latest = new Map<string, SessionRow>();
-  const setRows: SetRow[] = [];
-  let truncated = false;
-  let pending = new Map<string, number>(
-    [...candidates.keys()].map((dayId) => [dayId, 0]),
-  );
-  for (let round = 0; round < MAX_ROUNDS && pending.size > 0; round++) {
-    const probe = new Map<string, string>(); // session id -> day id
-    for (const [dayId, idx] of pending) {
-      probe.set(candidates.get(dayId)![idx].id, dayId);
-    }
-    // Newest first with a cap, then re-sorted: a capped ascending read would
-    // drop the NEWEST sets of the session being carried forward.
-    const got = await inChunks<SetRow>(
-      [...probe.keys()],
-      "last time's sets",
-      (ids) =>
-        db.client
-          .from("v_live_sets")
-          .select(
-            "id, session_id, exercise_id, set_index, set_type, load_kg, " +
-              "load_entry, reps, performed_at, entered_load, entered_unit",
-          )
-          .eq("user_id", db.ownerId)
-          .in("session_id", ids)
-          .order("performed_at", { ascending: false })
-          .limit(SET_CAP),
+
+  // Read a bounded page plus one row to detect whether a chunk was clipped by
+  // its scan budget. Stable grouping order lets us identify which day groups
+  // may continue beyond the page; no omitted session can be treated as empty.
+  const candidates = new Map<string, SessionRow[]>();
+  const sessionUncertain = new Set<string>();
+  for (const ids of chunk(plannedWorkoutIds)) {
+    const build = (from: number, to: number) =>
+      db.client
+        .from("sessions")
+        .select(
+          "id, planned_workout_id, started_at, ended_at, session_rpe, notes",
+        )
+        .eq("user_id", db.ownerId)
+        .is("discarded_at", null)
+        .in("planned_workout_id", ids)
+        .order("planned_workout_id", { ascending: true })
+        .order("started_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to);
+    const first = await inChunks<SessionRow>(
+      ids,
+      "sessions against planned days",
+      () => build(0, SESSION_CAP - 1),
     );
-    if (got.length >= SET_CAP) truncated = true;
-    const withSets = new Set(got.map((r) => r.session_id));
-    const next = new Map<string, number>();
-    for (const [dayId, idx] of pending) {
-      const cand = candidates.get(dayId)![idx];
-      if (withSets.has(cand.id)) {
-        latest.set(dayId, cand);
-      } else if (idx + 1 < candidates.get(dayId)!.length) {
-        next.set(dayId, idx + 1);
+    let overflow: SessionRow[] = [];
+    if (first.length === SESSION_CAP) {
+      overflow = await inChunks<SessionRow>(
+        ids,
+        "sessions against planned days",
+        () => build(SESSION_CAP, SESSION_CAP),
+      );
+    }
+    const ordered = first.sort((a, b) =>
+      a.planned_workout_id.localeCompare(b.planned_workout_id) ||
+      b.started_at.localeCompare(a.started_at) || a.id.localeCompare(b.id)
+    );
+    for (const s of ordered) {
+      const list = candidates.get(s.planned_workout_id);
+      if (list === undefined) candidates.set(s.planned_workout_id, [s]);
+      else list.push(s);
+    }
+    if (overflow.length > 0) {
+      const tail = ordered[ordered.length - 1]!.planned_workout_id;
+      const firstOverflow = overflow[0]!.planned_workout_id;
+      for (const id of ids) {
+        if (id > tail && id >= firstOverflow) sessionUncertain.add(id);
+        else if (id === tail && firstOverflow === tail) {
+          sessionUncertain.add(id);
+        }
       }
     }
-    setRows.push(...got.filter((r) => latest.get(probe.get(r.session_id)!)?.id === r.session_id));
-    pending = next;
   }
-  if (latest.size === 0) return { byDay, sets_truncated: false };
+
+  // This existing SQL view emits one row per live session with sets. It proves
+  // existence without allowing one large session to consume the row cap and
+  // hide another candidate's sets.
+  const candidateSessions = [...candidates.values()].flatMap((rows) =>
+    rows.slice(0, MAX_ROUNDS)
+  );
+  const setBearingRows = await inChunks<{ session_id: string }>(
+    candidateSessions.map((s) => s.id),
+    "last-time session set counts",
+    (ids) =>
+      db.client.from("v_session_set_counts")
+        .select("session_id")
+        .eq("user_id", db.ownerId)
+        .in("session_id", ids),
+  );
+  const sessionsWithSets = new Set(setBearingRows.map((r) => r.session_id));
+  const latest = new Map<string, SessionRow>();
+  const unresolved = new Set<string>();
+  for (const dayId of plannedWorkoutIds) {
+    const rows = candidates.get(dayId) ?? [];
+    const probes = rows.slice(0, MAX_ROUNDS);
+    const found = probes.find((s) => sessionsWithSets.has(s.id));
+    if (found) latest.set(dayId, found);
+    else if (probes.length >= MAX_ROUNDS || sessionUncertain.has(dayId)) {
+      unresolved.add(dayId);
+    }
+  }
+
+  if (latest.size === 0) {
+    return {
+      byDay,
+      sets_truncated: false,
+      unresolved_day_ids: plannedWorkoutIds.filter((id) => unresolved.has(id)),
+      incomplete_set_day_ids: [],
+    };
+  }
+
+  const setRows: SetRow[] = [];
+  const incompleteSetDays = new Set<string>();
+  const sessionToDay = new Map(
+    [...latest].map(([dayId, s]) => [s.id, dayId] as const),
+  );
+  // Detailed sets are also bounded per 100-session query chunk. The session
+  // aggregate above already proved which candidate was newest; if a details
+  // page ends before one selected session is complete, callers get an explicit
+  // incomplete marker and must not repeat it as if the set list were whole.
+  for (const ids of chunk([...latest.values()].map((s) => s.id))) {
+    const build = (from: number, to: number) =>
+      db.client
+        .from("v_live_sets")
+        .select(
+          "id, session_id, exercise_id, set_index, set_type, load_kg, load_entry, reps, performed_at, entered_load, entered_unit",
+        )
+        .eq("user_id", db.ownerId)
+        .in("session_id", ids)
+        .order("session_id", { ascending: true })
+        .order("performed_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to);
+    const first = await inChunks<SetRow>(
+      ids,
+      "last time's sets",
+      () => build(0, SET_CAP - 1),
+    );
+    setRows.push(...first);
+    if (first.length === SET_CAP) {
+      const overflow = await inChunks<SetRow>(
+        ids,
+        "last time's sets",
+        () => build(SET_CAP, SET_CAP),
+      );
+      if (overflow.length > 0) {
+        const tail = first[first.length - 1]!.session_id;
+        const probe = overflow[0]!.session_id;
+        for (const sessionId of ids) {
+          if (sessionId > tail || (sessionId === tail && probe === tail)) {
+            const dayId = sessionToDay.get(sessionId);
+            if (dayId) incompleteSetDays.add(dayId);
+          }
+        }
+      }
+    }
+  }
+  for (const [dayId, sessionRow] of latest) {
+    if (!setRows.some((r) => r.session_id === sessionRow.id)) {
+      latest.delete(dayId);
+      unresolved.add(dayId);
+    }
+  }
+  if (latest.size === 0) {
+    return {
+      byDay,
+      sets_truncated: incompleteSetDays.size > 0,
+      unresolved_day_ids: plannedWorkoutIds.filter((id) => unresolved.has(id)),
+      incomplete_set_day_ids: plannedWorkoutIds.filter((id) =>
+        incompleteSetDays.has(id)
+      ),
+    };
+  }
   setRows.sort((a, b) =>
-    a.performed_at < b.performed_at ? -1 : a.performed_at > b.performed_at ? 1 : 0
+    a.performed_at < b.performed_at
+      ? -1
+      : a.performed_at > b.performed_at
+      ? 1
+      : 0
   );
   const sessionIds = [...latest.values()].map((s) => s.id);
 
@@ -260,5 +353,12 @@ export async function lastTimeFor(
       other_notes: noted.filter((x) => !readsAsInstruction(x.note)).map(toNote),
     });
   }
-  return { byDay, sets_truncated: truncated };
+  return {
+    byDay,
+    sets_truncated: incompleteSetDays.size > 0,
+    unresolved_day_ids: plannedWorkoutIds.filter((id) => unresolved.has(id)),
+    incomplete_set_day_ids: plannedWorkoutIds.filter((id) =>
+      incompleteSetDays.has(id)
+    ),
+  };
 }

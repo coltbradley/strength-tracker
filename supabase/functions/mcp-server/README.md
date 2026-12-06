@@ -3,7 +3,10 @@
 MCP server for the strength tracker, running as a Supabase Edge Function.
 Streamable HTTP, stateless (every POST is independent, no session ids). Claude
 connects through `mcp-remote` with a **per-user** bearer token from
-`scripts/issue-mcp-token.mjs` and gets the tools listed below.
+`scripts/issue-mcp-token.mjs`, or a client uses Supabase OAuth sign-in and
+consent. OAuth access tokens must carry `client_id` and are verified with
+Auth; ordinary PWA session JWTs are refused. Both paths resolve one caller
+per request, and each tool filters and stamps that caller's owner ID.
 
 Read (`readOnlyHint`): `search_exercises`, `resolve_exercises` (the same
 lookup for many names at once, in one round trip), `get_lift_history`,
@@ -19,7 +22,9 @@ Write: `upsert_program` (always unconfirmed), `confirm_program`,
 
 It can never write `sessions`, `sets`, `set_voids` or `set_notes`: those belong
 to the PWA. See [docs/architecture.md](../../../docs/architecture.md) for what
-each tool does.
+each tool does. The lists above are a summary. The full inventory is the
+42-tool surface in that architecture document, verified by the MCP protocol
+tests against `tools/list`.
 
 ## Env vars
 
@@ -39,9 +44,9 @@ step 3 (`issue-mcp-token.mjs`). The legacy shared `MCP_SECRET` /
 supabase functions deploy mcp-server --no-verify-jwt
 ```
 
-`--no-verify-jwt` is required: requests carry the MCP bearer token, not a
-Supabase JWT. The function does its own auth (constant-time check) before
-anything else.
+`--no-verify-jwt` is required because static MCP bearer tokens are not
+Supabase JWTs. The function resolves either the bearer digest in
+`mcp_tokens` or the supported OAuth token before running a tool.
 
 The function reads one piece of database config: `app_config.tz`, the lifter's
 home timezone. It is the same row the SQL views read through `app_tz()`, and it

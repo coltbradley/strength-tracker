@@ -2,6 +2,7 @@
 
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
 import { toolHarness } from "../lib/testing.ts";
+import { payload } from "../lib/testing.ts";
 import { registerRepeatPlannedWorkout } from "./repeat_planned_workout.ts";
 
 const DAY = "22222222-0000-4000-8000-000000000001";
@@ -128,6 +129,9 @@ Deno.test(
           session_rpe: null,
           notes: null,
         }],
+        v_session_set_counts: [{
+          session_id: "44444444-0000-4000-8000-000000000001",
+        }],
         v_live_sets: [{
           id: "55555555-0000-4000-8000-000000000001",
           session_id: "44444444-0000-4000-8000-000000000001",
@@ -143,21 +147,143 @@ Deno.test(
           entered_unit: "lb",
         }],
       },
+      undefined,
+      undefined,
+      { rpc: { lookup_plan_creation_receipt: () => ({ data: { found: false } }), repeat_planned_workout_atomic: (args) => ({ data: {
+        planned_workout_id: "66666666-0000-4000-8000-000000000001",
+        program_id: "33333333-0000-4000-8000-000000000001",
+        day_index: 3,
+        confirmed: false,
+        tool_details: (args as { p_workout: { tool_details: unknown } }).p_workout.tool_details,
+        replayed: false,
+      } }) } },
     );
 
     const result = await t.run({
       planned_workout_id: NEW_DAY,
       scheduled_date: "2026-09-27",
+      operation_id: "00000000-0000-4000-8000-000000000088",
     });
     assertEquals(result.isError ?? false, false, result.content[0].text);
-    const insert = t.calls.find((c) => c.table === "prescriptions" && c.insert);
-    const [written] = insert!.insert as Record<string, unknown>[];
+    const rpc = t.rpcCalls.find((call) => call.name === "repeat_planned_workout_atomic")!;
+    const [written] = (rpc.args as { p_prescriptions: Record<string, unknown>[] }).p_prescriptions;
     assertEquals(written.load_kg, 29.94);
     assertEquals(written.load_entry, "per_side");
     assertEquals(written.entered_unit, "lb");
     assertEquals(written.entered_load, 33);
+    const firstArgs = rpc.args as Record<string, unknown>;
+    assertEquals(firstArgs.p_operation_id, "00000000-0000-4000-8000-000000000088");
+    assertEquals(t.calls.some((call) => call.insert !== undefined), false);
+
+    await t.run({
+      planned_workout_id: NEW_DAY,
+      scheduled_date: "2026-09-27",
+      operation_id: "00000000-0000-4000-8000-000000000088",
+    });
+    const retryArgs = t.rpcCalls.filter((call) => call.name === "repeat_planned_workout_atomic")[1]!.args as Record<string, unknown>;
+    assertEquals(retryArgs.p_operation_id, firstArgs.p_operation_id);
+    assertEquals(retryArgs.p_workout, firstArgs.p_workout);
+    assertEquals(retryArgs.p_prescriptions, firstArgs.p_prescriptions);
   },
 );
+
+Deno.test("caller operation receipt replays after source day is deleted", async () => {
+  const sourceDays = [{
+    id: DAY,
+    label: "Pull",
+    notes: null,
+    scheduled_date: "2026-09-20",
+    is_template: false,
+    programs: {
+      id: "33333333-0000-4000-8000-000000000001",
+      name: "Four Day Split",
+      confirmed_at: null,
+    },
+  }];
+  const prescriptions = [{
+    exercise_id: "Barbell_Row",
+    position: 0,
+    sets: 3,
+    reps_min: 8,
+    reps_max: 8,
+    load_kg: 40,
+    load_pct_tm: null,
+    load_entry: null,
+    entered_load: null,
+    entered_unit: null,
+    rest_seconds: null,
+    notes: null,
+    superset_group: null,
+    section: null,
+    set_type: "working",
+    tracking: "reps",
+  }];
+  let committed: Record<string, unknown> | null = null;
+  const operationId = "00000000-0000-4000-8000-0000000000c1";
+  const t = toolHarness(
+    registerRepeatPlannedWorkout,
+    "repeat_planned_workout",
+    {
+      planned_workouts: sourceDays,
+      prescriptions,
+      exercises: [{ id: "Barbell_Row", source: "curated", exercise_owners: null }],
+      sessions: [],
+      v_session_set_counts: [],
+      v_live_sets: [],
+    },
+    undefined,
+    undefined,
+    {
+      rpc: {
+        lookup_plan_creation_receipt: () => ({ data: committed ? { ...committed, found: true } : { found: false } }),
+        repeat_planned_workout_atomic: (args) => {
+          const value = args as {
+            p_workout: { tool_details: Record<string, unknown> };
+            p_program_id: string;
+          };
+          committed = {
+            planned_workout_id: "66666666-0000-4000-8000-0000000000c1",
+            program_id: value.p_program_id,
+            day_index: 3,
+            confirmed: false,
+            replayed: false,
+            tool_details: value.p_workout.tool_details,
+          };
+          // Model commit followed by a lost response.
+          return { error: { message: "response lost after commit" } };
+        },
+      },
+    },
+  );
+
+  const first = await t.run({
+    planned_workout_id: DAY,
+    scheduled_date: "2026-09-27",
+    operation_id: operationId,
+  });
+  assertEquals(first.isError, true);
+  assertEquals(committed !== null, true);
+
+  sourceDays.splice(0);
+  prescriptions.splice(0);
+  const callsBeforeRetry = t.calls.length;
+  const retry = await t.run({
+    planned_workout_id: DAY,
+    scheduled_date: "2026-09-27",
+    operation_id: operationId,
+  });
+  assertEquals(retry.isError ?? false, false, retry.content[0].text);
+  assertEquals(payload(retry).replayed, true);
+  assertEquals(payload(retry).planned_workout_id, "66666666-0000-4000-8000-0000000000c1");
+  assertEquals(t.calls.length, callsBeforeRetry, "receipt hit must precede all source reads");
+  const lookup = t.rpcCalls.filter((call) => call.name === "lookup_plan_creation_receipt");
+  assertEquals(lookup.length, 2);
+  assertEquals((lookup[1]!.args as Record<string, unknown>).p_request, {
+    planned_workout_id: DAY,
+    scheduled_date: "2026-09-27",
+    confirm_change: false,
+  });
+});
 
 Deno.test(
   "repeat keeps the kg total and drops the authored pair when no typed number reproduces it",
@@ -198,7 +324,11 @@ Deno.test(
           set_type: "working",
           tracking: "reps",
         }],
-        exercises: [{ id: "Dumbbell_Row", source: "curated", exercise_owners: null }],
+        exercises: [{
+          id: "Dumbbell_Row",
+          source: "curated",
+          exercise_owners: null,
+        }],
         sessions: [{
           id: "44444444-0000-4000-8000-000000000002",
           planned_workout_id: DAY2,
@@ -206,6 +336,9 @@ Deno.test(
           ended_at: null,
           session_rpe: null,
           notes: null,
+        }],
+        v_session_set_counts: [{
+          session_id: "44444444-0000-4000-8000-000000000002",
         }],
         // a total that is not a one-decimal lb number per side
         v_live_sets: [{
@@ -222,13 +355,115 @@ Deno.test(
           entered_unit: null,
         }],
       },
+      undefined,
+      undefined,
+      { rpc: { lookup_plan_creation_receipt: () => ({ data: { found: false } }), repeat_planned_workout_atomic: (args) => ({ data: {
+        planned_workout_id: "66666666-0000-4000-8000-000000000002",
+        program_id: "33333333-0000-4000-8000-000000000001",
+        day_index: 3,
+        confirmed: false,
+        tool_details: (args as { p_workout: { tool_details: unknown } }).p_workout.tool_details,
+        replayed: false,
+      } }) } },
     );
-    const result = await t.run({ planned_workout_id: DAY2, scheduled_date: "2026-09-27" });
+    const result = await t.run({
+      planned_workout_id: DAY2,
+      scheduled_date: "2026-09-27",
+    });
     assertEquals(result.isError ?? false, false, result.content[0].text);
-    const insert = t.calls.find((c) => c.table === "prescriptions" && c.insert);
-    const [written] = insert!.insert as Record<string, unknown>[];
+    const rpc = t.rpcCalls.find((call) => call.name === "repeat_planned_workout_atomic")!;
+    const [written] = (rpc.args as { p_prescriptions: Record<string, unknown>[] }).p_prescriptions;
     assertEquals(written.load_kg, 30.01);
     assertEquals(written.entered_load, null);
     assertEquals(written.entered_unit, null);
   },
 );
+
+Deno.test("repeat refuses when the bounded session probe cannot prove last time", async () => {
+  const sessions = Array.from({ length: 11 }, (_, i) => ({
+    id: `empty-${i}`,
+    planned_workout_id: DAY,
+    started_at: `2026-09-${String(30 - i).padStart(2, "0")}T09:00:00Z`,
+    ended_at: null,
+    session_rpe: null,
+    notes: null,
+  }));
+  sessions.push({
+    id: "older-trained",
+    planned_workout_id: DAY,
+    started_at: "2026-08-01T09:00:00Z",
+    ended_at: null,
+    session_rpe: null,
+    notes: null,
+  });
+  const t = toolHarness(
+    registerRepeatPlannedWorkout,
+    "repeat_planned_workout",
+    {
+      planned_workouts: [{
+        id: DAY,
+        label: "Pull",
+        notes: null,
+        scheduled_date: "2026-09-20",
+        is_template: false,
+        programs: {
+          id: "33333333-0000-4000-8000-000000000001",
+          name: "Split",
+          confirmed_at: null,
+        },
+      }],
+      prescriptions: [{
+        exercise_id: "Barbell_Row",
+        position: 0,
+        sets: 3,
+        reps_min: 8,
+        reps_max: 8,
+        load_kg: 50,
+        load_pct_tm: null,
+        load_entry: "total",
+        entered_load: null,
+        entered_unit: null,
+        rest_seconds: null,
+        notes: null,
+        superset_group: null,
+        section: null,
+        set_type: "working",
+        tracking: "reps",
+      }],
+      exercises: [{
+        id: "Barbell_Row",
+        source: "curated",
+        exercise_owners: null,
+      }],
+      sessions,
+      v_session_set_counts: [{ session_id: "older-trained" }],
+      v_live_sets: [{
+        id: "old-set",
+        session_id: "older-trained",
+        exercise_id: "Barbell_Row",
+        set_index: 0,
+        set_type: "working",
+        load_kg: 80,
+        load_entry: "total",
+        entered_load: null,
+        entered_unit: null,
+        reps: 8,
+        performed_at: "2026-08-01T09:05:00Z",
+      }],
+    },
+  );
+  const result = await t.run({
+    planned_workout_id: DAY,
+    scheduled_date: "2026-10-01",
+  });
+  assertEquals(result.isError, true);
+  assertStringIncludes(result.content[0].text, "bounded read");
+  assertEquals(
+    t.calls.some((c) => c.table === "planned_workouts" && c.insert),
+    false,
+  );
+  assertEquals(
+    t.calls.some((c) => c.table === "prescriptions" && c.insert),
+    false,
+  );
+});

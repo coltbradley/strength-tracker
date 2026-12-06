@@ -23,6 +23,27 @@ describe("inline", () => {
     expect(parseInline("3*5 at 100")).toEqual([text("3*5 at 100")]);
   });
 
+  it("preserves underscores inside exercise identifiers", () => {
+    expect(parseInline("Use goblet_squat_set after bent_over_row")).toEqual([
+      text("Use goblet_squat_set after bent_over_row"),
+    ]);
+  });
+
+  it("preserves multiple multiplication signs in one set scheme", () => {
+    expect(parseInline("Do 3*5 and 4*6")).toEqual([text("Do 3*5 and 4*6")]);
+  });
+
+  it("recognizes emphasis beside punctuation without consuming spaced markers", () => {
+    expect(parseInline("(*slow*), _steady_; **heavy**!")).toEqual([
+      text("("), { type: "italic", text: "slow" }, text("), "),
+      { type: "italic", text: "steady" }, text("; "),
+      { type: "bold", text: "heavy" }, text("!"),
+    ]);
+    expect(parseInline("* spaced * and __ spaced __")).toEqual([
+      text("* spaced * and __ spaced __"),
+    ]);
+  });
+
   it("bold is not mistaken for two italics", () => {
     expect(parseInline("**heavy**")).toEqual([{ type: "bold", text: "heavy" }]);
   });

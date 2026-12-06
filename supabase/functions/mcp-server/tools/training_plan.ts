@@ -24,6 +24,7 @@ import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must, visibleExerciseIds } from "../lib/db.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
+import { trimmedSingleLineName, trimmedText } from "../lib/writeValidation.ts";
 import {
   guard,
   jsonResult,
@@ -33,10 +34,7 @@ import {
 } from "../lib/errors.ts";
 
 const phaseSchema = z.object({
-  name: z
-    .string()
-    .min(1)
-    .max(60)
+  name: trimmedSingleLineName(60, "phase name")
     .describe("Short name, e.g. 'Accumulation', 'Intensification', 'Peak'."),
   starts_on: z
     .string()
@@ -445,10 +443,7 @@ export function registerSetTrainingPlan(
         openWorldHint: false,
       },
       inputSchema: {
-        objective: z
-          .string()
-          .min(1)
-          .max(1000)
+        objective: trimmedText(1000, "objective")
           .describe(
             "Where this person is going, in a sentence or two: 'Squat 200 kg " +
               "by March; keep the press moving; stay under 90 kg bodyweight'. " +
@@ -636,7 +631,7 @@ export function registerConfirmTrainingPlan(
         "set_training_plan.",
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         openWorldHint: false,
       },
       inputSchema: {

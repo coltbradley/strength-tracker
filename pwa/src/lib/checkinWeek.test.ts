@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   BUCKETS,
   buildGrid,
+  buildGridFromCheckins,
   dayCounts,
   defaultDayIndex,
   energyShade,
   formatMean,
 } from "./checkinWeek";
+import { localDateOf } from "./checkinHistory";
 import type { BucketRow } from "./checkinHistory";
+import { mergeCheckins } from "./checkins";
+import type { CheckinRow } from "./types";
 
 const MON = "2026-09-07";
 
@@ -60,6 +64,36 @@ describe("buildGrid", () => {
   it("ignores rows outside the week", () => {
     const g = buildGrid([row({ local_date: "2026-09-14" })], MON);
     expect(g.flat().every((c) => c.kind === "empty")).toBe(true);
+  });
+
+  it("buckets one deduplicated server-plus-queue set by device-local day and time", () => {
+    const at = (hour: number) => {
+      const d = new Date(2026, 8, 9, hour);
+      return d.toISOString();
+    };
+    const rowFor = (id: string, hour: number, energy: number | null): CheckinRow => ({
+      id,
+      recorded_at: at(hour),
+      note: null,
+      energy,
+      tags: [],
+      training_impact: null,
+      episode_id: null,
+    });
+    const pending = [
+      rowFor("m-energy", 9, 4), rowFor("m-none", 10, null),
+      rowFor("d-energy", 12, 3), rowFor("d-none", 15, null),
+      rowFor("e-energy", 17, 2), rowFor("e-none", 20, null),
+      rowFor("acked", 18, 5),
+    ];
+    const server = [rowFor("acked", 18, 5)];
+    const merged = mergeCheckins(server, pending);
+    const grid = buildGridFromCheckins(merged, MON, localDateOf);
+    expect(grid[0][2]).toEqual({ kind: "energy", mean: 4, label: "4", n: 2, percent: energyShade(4).percent });
+    expect(grid[1][2]).toEqual({ kind: "energy", mean: 3, label: "3", n: 2, percent: energyShade(3).percent });
+    expect(grid[2][2]).toEqual({ kind: "energy", mean: 3.5, label: "3.5", n: 3, percent: energyShade(3.5).percent });
+    expect(merged).toHaveLength(7);
+    expect(merged.filter((r) => localDateOf(r.recorded_at) === "2026-09-09")).toHaveLength(7);
   });
 });
 

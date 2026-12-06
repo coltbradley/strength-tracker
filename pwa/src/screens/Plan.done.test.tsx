@@ -35,6 +35,7 @@ const {
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigate,
   useParams: () => ({ id: "workout-1" }),
+  useLocation: () => ({ pathname: "/program", search: "?date=2099-09-23", state: null }),
 }));
 vi.mock("../lib/data", () => ({
   applyPlanEdit: (...a: unknown[]) => applyPlanEdit(...a),
@@ -163,7 +164,7 @@ describe("UI-01: Done planning does not drop an open draft", () => {
     fireEvent.click(screen.getByRole("button", { name: "sets plus" }));
     fireEvent.click(screen.getByRole("button", { name: "Done planning" }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/", { replace: true }));
     expect(applyPlanEdit).toHaveBeenCalledTimes(1);
     expect(applyPlanEdit.mock.calls[0]![2]).toMatchObject({
       targetId: "curl-0",
@@ -191,8 +192,35 @@ describe("UI-01: Done planning does not drop an open draft", () => {
     render(<Plan />);
     await screen.findByRole("button", { name: /Biceps curl/ });
     fireEvent.click(screen.getByRole("button", { name: "Done planning" }));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/", { replace: true }));
     expect(applyPlanEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe("PL-FAILED-READ: plan reads distinguish failure from empty", () => {
+  it("offers retry after a cold workout-list failure", async () => {
+    getPlannedWorkouts
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ data: { programs: [], workouts: [workout] } });
+    render(<Plan />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't load your plan/i);
+    fireEvent.click(screen.getByRole("button", { name: /retry loading plan/i }));
+    expect(await screen.findByRole("button", { name: /Biceps curl/i })).toBeTruthy();
+    expect(getPlannedWorkouts).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows unavailable prescriptions, then retries without claiming zero exercises", async () => {
+    getResolvedPrescriptions
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ data: [rx("curl", "Biceps curl", 0)] });
+    render(<Plan />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't load exercises/i);
+    const exerciseHeading = screen.getByText("EXERCISES").parentElement!;
+    expect(exerciseHeading.textContent).not.toContain("0");
+    expect(screen.getByRole("button", { name: "Add exercise" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /retry loading exercises/i }));
+    expect(await screen.findByRole("button", { name: /Biceps curl/i })).toBeTruthy();
+    expect(getResolvedPrescriptions).toHaveBeenCalledTimes(2);
   });
 });
 

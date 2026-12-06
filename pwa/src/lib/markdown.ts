@@ -45,10 +45,19 @@ export function parseInline(src: string): Inline[] {
     }
   };
 
+  // This deliberately small subset recognizes standalone emphasis, not
+  // delimiters inside identifiers or arithmetic. Marker runs cannot be
+  // reinterpreted as shorter inner spans when their outer boundary is invalid.
+  const wordOrMarker = /[\p{L}\p{N}_*]/u;
+  const validEmphasis = (span: RegExpExecArray): boolean =>
+    !wordOrMarker.test(src[i - 1] ?? "") &&
+    !wordOrMarker.test(src[i + span[0].length] ?? "") &&
+    !/^\s|\s$/.test(span[1]!);
+
   while (i < src.length) {
     const rest = src.slice(i);
     const bold = /^\*\*([^*]+)\*\*/.exec(rest) ?? /^__([^_]+)__/.exec(rest);
-    if (bold) {
+    if (bold && validEmphasis(bold)) {
       flush();
       out.push({ type: "bold", text: bold[1]! });
       i += bold[0].length;
@@ -62,7 +71,7 @@ export function parseInline(src: string): Inline[] {
       continue;
     }
     const italic = /^\*([^*\n]+)\*/.exec(rest) ?? /^_([^_\n]+)_/.exec(rest);
-    if (italic) {
+    if (italic && validEmphasis(italic)) {
       flush();
       out.push({ type: "italic", text: italic[1]! });
       i += italic[0].length;

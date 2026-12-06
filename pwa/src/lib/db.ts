@@ -16,6 +16,7 @@ import type {
   SetInsert,
   SetNoteUpsert,
   SetVoidInsert,
+  SessionPatchField,
   SymptomEpisodeInsert,
 } from "./types";
 
@@ -152,9 +153,13 @@ export interface OutboxItem {
     replacement_id: string;
     original_id: string;
   };
+  /** Incremented by conditional queue mutations to reject stale flusher writes. */
+  revision?: number;
+  /** Immutable enqueue-order stamps for mutable session fields. */
+  session_patch_timestamps?: Partial<Record<SessionPatchField, string>>;
 }
 
-interface StrengthDB extends DBSchema {
+export interface StrengthDB extends DBSchema {
   outbox: { key: number; value: OutboxItem };
   kv: { key: string; value: unknown };
 }
@@ -222,6 +227,143 @@ export async function cacheGet<T>(key: string): Promise<T | undefined> {
   return (await db.get("kv", key)) as T | undefined;
 }
 
+interface SessionSetsReceipt {
+  version: 1;
+  sessionId: string;
+  ownerId: string | null;
+  revision: number;
+  rowCount: number;
+  complete: boolean;
+}
+
+export interface SessionSetsCacheRead<T> {
+  rows: T[] | undefined;
+  complete: boolean;
+  revision: number;
+}
+
+const sessionSetsReceiptKey = (sessionId: string) =>
+  "sessionSetsReceipt:" + sessionId;
+
+function sessionIdFromSetCacheKey(key: string): string | null {
+  return key.startsWith("sessionSets:")
+    ? key.slice("sessionSets:".length)
+    : null;
+}
+
+function validSessionSetsReceipt(
+  value: unknown,
+  sessionId: string,
+): value is SessionSetsReceipt {
+  if (typeof value !== "object" || value === null) return false;
+  const receipt = value as Partial<SessionSetsReceipt>;
+  return receipt.version === 1 &&
+    receipt.sessionId === sessionId &&
+    typeof receipt.revision === "number" &&
+    Number.isInteger(receipt.revision) &&
+    receipt.revision >= 0 &&
+    typeof receipt.rowCount === "number" &&
+    Number.isInteger(receipt.rowCount) &&
+    receipt.rowCount >= 0 &&
+    typeof receipt.complete === "boolean" &&
+    (receipt.ownerId === null || typeof receipt.ownerId === "string");
+}
+
+/** Read the session's array and completeness receipt from one IDB snapshot.
+ * Legacy arrays remain displayable but never prove a complete baseline. */
+export async function cacheGetSessionSets<T>(
+  sessionId: string,
+  ownerId: string | null,
+): Promise<SessionSetsCacheRead<T>> {
+  const db = await getDb();
+  const tx = db.transaction("kv", "readonly");
+  const [rowsValue, receiptValue] = await Promise.all([
+    tx.store.get(cacheKeys.sessionSets(sessionId)),
+    tx.store.get(sessionSetsReceiptKey(sessionId)),
+  ]);
+  await tx.done;
+  const rows = Array.isArray(rowsValue) ? rowsValue as T[] : undefined;
+  const receipt = validSessionSetsReceipt(receiptValue, sessionId)
+    ? receiptValue
+    : null;
+  const coherent =
+    rows !== undefined &&
+    receipt !== null &&
+    receipt.ownerId === ownerId &&
+    receipt.rowCount === rows.length &&
+    rows.every((row) =>
+      typeof row === "object" &&
+      row !== null &&
+      (row as { session_id?: unknown }).session_id === sessionId
+    );
+  const ownerMismatch =
+    receipt !== null &&
+    receipt.ownerId !== null &&
+    receipt.ownerId !== ownerId;
+  return {
+    rows: ownerMismatch ? undefined : rows,
+    complete: coherent && receipt.complete,
+    revision: receipt?.revision ?? 0,
+  };
+}
+
+/** Atomically update the array and its read receipt. Server mode establishes a
+ * complete snapshot after a full paged read. Preserve mode is a CAS update
+ * from an already complete same-owner snapshot; generic writes invalidate it. */
+export async function cacheSetSessionSets<T>(
+  sessionId: string,
+  rows: readonly T[],
+  options: {
+    ownerId: string | null;
+    mode: "server" | "preserve";
+    expectedRevision: number;
+    shouldWrite?: () => boolean;
+  },
+): Promise<number | null> {
+  if (
+    !rows.every((row) =>
+      typeof row === "object" &&
+      row !== null &&
+      (row as { session_id?: unknown }).session_id === sessionId
+    )
+  ) {
+    throw new Error("session set cache contains a row for another session");
+  }
+  const db = await getDb();
+  const tx = db.transaction("kv", "readwrite");
+  const receiptKey = sessionSetsReceiptKey(sessionId);
+  const raw = await tx.store.get(receiptKey);
+  const prior = validSessionSetsReceipt(raw, sessionId) ? raw : null;
+  const revision = prior?.revision ?? 0;
+  const currentOwner = prior?.ownerId ?? null;
+  const canWrite =
+    options.shouldWrite?.() !== false &&
+    revision === options.expectedRevision &&
+    (options.mode === "server" ||
+      (prior?.complete === true && currentOwner === options.ownerId));
+  if (!canWrite) {
+    tx.abort();
+    try {
+      await tx.done;
+    } catch {
+      // An intentional CAS abort is represented by null.
+    }
+    return null;
+  }
+  const nextRevision = revision + 1;
+  await tx.store.put([...rows], cacheKeys.sessionSets(sessionId));
+  await tx.store.put({
+    version: 1,
+    sessionId,
+    ownerId: options.ownerId,
+    revision: nextRevision,
+    rowCount: rows.length,
+    complete: true,
+  } satisfies SessionSetsReceipt, receiptKey);
+  await tx.done;
+  return nextRevision;
+}
+
 /**
  * Invalidation epochs, so a read that was in flight when its key was dropped
  * can tell and decline to write its (now stale) answer back (CORE-3). A prefix
@@ -249,15 +391,82 @@ function bumpPrefixes(prefixes: readonly string[]): void {
   for (const p of prefixes) prefixEpochs.set(p, epochTick);
 }
 
-export async function cacheSet(key: string, value: unknown): Promise<void> {
+export async function cacheSet(
+  key: string,
+  value: unknown,
+  shouldWrite: () => boolean = () => true,
+): Promise<void> {
   const db = await getDb();
+  const sessionId = sessionIdFromSetCacheKey(key);
+  if (sessionId !== null) {
+    const tx = db.transaction("kv", "readwrite");
+    if (!shouldWrite()) {
+      tx.abort();
+      try {
+        await tx.done;
+      } catch {
+        // A stale guarded write is intentionally skipped.
+      }
+      return;
+    }
+    const receiptKey = sessionSetsReceiptKey(sessionId);
+    const raw = await tx.store.get(receiptKey);
+    if (!shouldWrite()) {
+      tx.abort();
+      try {
+        await tx.done;
+      } catch {
+        // The captured owner/epoch changed while the receipt was read.
+      }
+      return;
+    }
+    const prior = validSessionSetsReceipt(raw, sessionId) ? raw : null;
+    const array = Array.isArray(value) ? value : [];
+    await tx.store.put(value, key);
+    await tx.store.put({
+      version: 1,
+      sessionId,
+      ownerId: prior?.ownerId ?? null,
+      revision: (prior?.revision ?? 0) + 1,
+      rowCount: array.length,
+      complete: false,
+    } satisfies SessionSetsReceipt, receiptKey);
+    await tx.done;
+    return;
+  }
+  if (!shouldWrite()) return;
   await db.put("kv", value, key);
 }
 
-export async function cacheDelete(key: string): Promise<void> {
-  bumpPrefixes([key]);
+export async function cacheDelete(
+  key: string,
+  shouldDelete: () => boolean = () => true,
+): Promise<void> {
+  if (!shouldDelete()) return;
   const db = await getDb();
-  await db.delete("kv", key);
+  if (!shouldDelete()) return;
+  bumpPrefixes([key]);
+  const sessionId = sessionIdFromSetCacheKey(key);
+  if (sessionId !== null) {
+    const tx = db.transaction("kv", "readwrite");
+    if (!shouldDelete()) {
+      await tx.done;
+      return;
+    }
+    await Promise.all([
+      tx.store.delete(key),
+      tx.store.delete(sessionSetsReceiptKey(sessionId)),
+    ]);
+    await tx.done;
+    return;
+  }
+  const tx = db.transaction("kv", "readwrite");
+  if (!shouldDelete()) {
+    await tx.done;
+    return;
+  }
+  await tx.store.delete(key);
+  await tx.done;
 }
 
 /** Drop every cache entry whose key starts with one of the prefixes.
@@ -265,14 +474,125 @@ export async function cacheDelete(key: string): Promise<void> {
  *  touches every exercise's history caches). */
 export async function cacheDeleteByPrefix(
   prefixes: readonly string[],
+  shouldDelete: () => boolean = () => true,
 ): Promise<void> {
-  bumpPrefixes(prefixes);
+  if (!shouldDelete()) return;
   const db = await getDb();
-  const keys = await db.getAllKeys("kv");
+  if (!shouldDelete()) return;
+  const tx = db.transaction("kv", "readwrite");
+  const keys = await tx.store.getAllKeys();
+  if (!shouldDelete()) {
+    await tx.done;
+    return;
+  }
+  bumpPrefixes(prefixes);
   for (const key of keys) {
-    if (typeof key === "string" && prefixes.some((p) => key.startsWith(p))) {
-      await db.delete("kv", key);
+    if (!shouldDelete()) {
+      await tx.done;
+      return;
     }
+    if (typeof key === "string" && prefixes.some((p) => key.startsWith(p))) {
+      void tx.store.delete(key);
+      const sessionId = sessionIdFromSetCacheKey(key);
+      if (sessionId !== null) void tx.store.delete(sessionSetsReceiptKey(sessionId));
+    }
+  }
+  await tx.done;
+}
+
+export interface SessionCacheCloseMutation {
+  sessionId: string;
+  expectedActiveSessionId: string | null;
+  shouldCommit: () => boolean;
+  deleteKeys?: readonly string[];
+  deletePrefixes?: readonly string[];
+  writes?: readonly { key: string; value: unknown }[];
+  /** Add one ID to each existing array cache under this prefix. */
+  appendUniqueToPrefix?: { prefix: string; value: string };
+  clearActivePointer?: boolean;
+}
+
+/**
+ * Atomically apply cache cleanup for a closed session. The expected pointer
+ * and caller-supplied owner/epoch predicate are checked inside the same
+ * IndexedDB transaction as every deletion and write, so a stale Finish cannot
+ * erase or republish state after a replacement session or account arrives.
+ */
+export async function cacheCommitSessionClose(
+  options: SessionCacheCloseMutation,
+): Promise<boolean> {
+  const db = await getDb();
+  const tx = db.transaction("kv", "readwrite");
+  const done = tx.done;
+  void done.catch(() => undefined);
+  const abort = async (): Promise<false> => {
+    try {
+      tx.abort();
+    } catch {
+      // It may already have auto-aborted on a failed request.
+    }
+    try {
+      await done;
+    } catch {
+      // An intentional stale-fence abort or failed transaction.
+    }
+    return false;
+  };
+
+  try {
+    const active = await tx.store.get(cacheKeys.activeSession) as
+      | { id?: unknown }
+      | undefined;
+    const activeId = typeof active?.id === "string" ? active.id : null;
+    if (!options.shouldCommit() || activeId !== options.expectedActiveSessionId)
+      return await abort();
+
+    const keys = await tx.store.getAllKeys();
+    if (!options.shouldCommit()) return await abort();
+    const writes = [...(options.writes ?? [])];
+    if (options.appendUniqueToPrefix) {
+      const { prefix, value } = options.appendUniqueToPrefix;
+      for (const key of keys) {
+        if (typeof key !== "string" || !key.startsWith(prefix)) continue;
+        const current = await tx.store.get(key);
+        if (!options.shouldCommit()) return await abort();
+        const ids = Array.isArray(current) ? current as string[] : [];
+        if (!ids.includes(value)) writes.push({ key, value: [...ids, value] });
+      }
+    }
+
+    const deleteKeys = new Set(options.deleteKeys ?? []);
+    const deletePrefixes = options.deletePrefixes ?? [];
+    if (deletePrefixes.length > 0) {
+      for (const key of keys) {
+        if (
+          typeof key === "string" &&
+          deletePrefixes.some((prefix) => key.startsWith(prefix))
+        ) deleteKeys.add(key);
+      }
+    }
+    for (const key of deleteKeys) {
+      await tx.store.delete(key);
+      const sessionId = sessionIdFromSetCacheKey(key);
+      if (sessionId !== null) await tx.store.delete(sessionSetsReceiptKey(sessionId));
+    }
+    for (const write of writes) await tx.store.put(write.value, write.key);
+    const clearedActivePointer = options.clearActivePointer && activeId === options.sessionId;
+    if (clearedActivePointer) await tx.store.delete(cacheKeys.activeSession);
+    if (!options.shouldCommit()) return await abort();
+    await done;
+
+    const invalidated = new Set<string>([
+      ...deleteKeys,
+      ...deletePrefixes,
+      ...writes.map((write) => write.key),
+    ]);
+    if (clearedActivePointer) invalidated.add(cacheKeys.activeSession);
+    if (invalidated.size > 0) bumpPrefixes([...invalidated]);
+    return true;
+  } catch (error) {
+    await abort();
+    throw error;
   }
 }
 
@@ -293,7 +613,27 @@ export async function cacheClearAll(): Promise<void> {
   epochTick += 1;
   clearEpoch = epochTick;
   const db = await getDb();
-  await db.clear("kv");
+  // The outbox lease is coordination state, not user cache. Preserve a live
+  // lease across sign-out so another tab cannot start a concurrent flush in
+  // the middle of cache clearing; expired crash residue is cleared normally.
+  const tx = db.transaction("kv", "readwrite");
+  const leaseKey = "__outbox_flush_lease__";
+  const lease = await tx.store.get(leaseKey) as
+    | { owner: string; expiresAt: number }
+    | undefined;
+  // Extraction intent is owner-stamped coordination metadata, no note text.
+  // Holding it across an account change lets its owner recover without a new ACK.
+  const ownerPendingEntries: [string, unknown][] = [];
+  for (const key of await tx.store.getAllKeys()) {
+    if (
+      typeof key === "string" &&
+      (key.startsWith("checkinMemoryRetry:") || key.startsWith("planCreateOperation:"))
+    ) ownerPendingEntries.push([key, await tx.store.get(key)]);
+  }
+  await tx.store.clear();
+  for (const [key, value] of ownerPendingEntries) await tx.store.put(value, key);
+  if (lease && lease.expiresAt > Date.now()) await tx.store.put(lease, leaseKey);
+  await tx.done;
   for (const key of LOCAL_CACHE_KEYS) {
     try {
       storage()?.removeItem(key);
@@ -440,7 +780,7 @@ export const cacheKeys = {
   exercises: "exercises",
   activeSession: "activeSession",
   lastActuals: (excludeSessionId?: string) =>
-    `${P.lastActuals}${excludeSessionId ?? "all"}`,
+    `${P.lastActuals}v2:${excludeSessionId ?? "all"}`,
   /** exercise ids with at least one live logged set (History's index) */
   loggedExercises: P.loggedExercises,
   prescriptions: (plannedWorkoutId: string) =>
@@ -467,6 +807,9 @@ export const cacheKeys = {
   /** staged End-screen input (sRPE / bodyweight / note), so a trip back to
    *  the session and forward again does not lose what was typed */
   sessionEndDraft: (sessionId: string) => `sessionEndDraft:${sessionId}`,
+  /** Stable Finish admission snapshot, isolated by the cache owner and session. */
+  sessionFinish: (ownerId: string, sessionId: string) =>
+    `sessionFinish:${ownerId}:${sessionId}`,
   /** Session-owned choices live by owner and session, outside derived cache families. */
   sessionPrefs: (ownerId: string, sessionId: string) =>
     `sessionPrefs:${ownerId}:${sessionId}`,
@@ -521,6 +864,8 @@ export const cacheKeys = {
  * `db.test.ts` fails if it joins none, because it pins the exact survivors.
  */
 export const cacheFamilies = {
+  /** Future planned prescription reads, excluding a live session's start snapshot. */
+  futurePlanPrescriptions: [P.prescriptions],
   /** derived from a session's SETS: changes whenever a set is logged,
    *  voided, or leaves via a discard */
   sessionDerived: [
@@ -551,6 +896,6 @@ export const cacheFamilies = {
    * the same reason.
    */
   sessionClosed: [P.doneWorkouts, P.bodyweight],
-  /** carries a resolved training max, so any TM write invalidates it */
-  planResolved: [P.prescriptions, P.sessionRx],
+  /** live-session snapshot, invalidated only by its session lifecycle */
+  planResolved: [P.sessionRx],
 } as const;

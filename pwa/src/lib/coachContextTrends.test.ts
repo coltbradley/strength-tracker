@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./supabase", () => ({ supabase: {} }));
+vi.mock("./currentUser", () => ({ getCurrentUserId: () => "owner-a", onUserChange: () => () => undefined }));
 vi.mock("./settings", () => ({
   getUnit: () => "kg",
   getWeekStartsOn: () => 1,

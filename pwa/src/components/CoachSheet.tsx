@@ -29,7 +29,7 @@ import {
 } from "../lib/coach";
 import { reportError, toast } from "../lib/errors";
 import { COACH_THREAD_KEY } from "../lib/db";
-import { isWorkoutWritingTool, notifyPlanChanged } from "../lib/planChanges";
+import { coachWriteDomainsForTool, notifyCoachDataChanged } from "../lib/coachChanges";
 import { useNavigate } from "react-router-dom";
 
 /** The thread key lives in lib/db.ts, beside the cache-clearing path that has
@@ -50,6 +50,8 @@ interface Msg extends CoachTurn {
   /** the id this turn was asked under, so an answer this device did not stay
    *  connected for can be fetched back */
   turnId?: string;
+  recoverable?: boolean;
+  historyOmitted?: number;
 }
 
 function loadThread(): Msg[] {
@@ -74,6 +76,8 @@ function saveThread(msgs: Msg[]): void {
       // Kept deliberately: on reopen this is how the app knows an answer was
       // still being written when the phone locked, and goes to fetch it.
       ...(m.streaming ? { streaming: true } : {}),
+      ...(m.recoverable ? { recoverable: true } : {}),
+      ...(m.historyOmitted ? { historyOmitted: m.historyOmitted } : {}),
       ...(m.attachments?.length
         ? { attachments: m.attachments.map((a) => ({ ...a, data: "" })) }
         : {}),
@@ -92,20 +96,55 @@ interface CoachSheetProps {
    *  answers about this training are context a review benefits from, and
    *  MAX_TURNS bounds what the API is billed for either way. */
   prefill?: string;
+  /** Unsent composition owned by the shell so it survives route changes. */
+  compose?: CoachCompose;
+  onComposeChange?: (next: CoachCompose) => void;
 }
 
-export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
+export interface CoachCompose {
+  draft: string;
+  attachments: CoachAttachment[];
+}
+
+export function CoachSheet({ onClose, prefill, compose, onComposeChange }: CoachSheetProps) {
   const navigate = useNavigate();
   const [msgs, setMsgs] = useState<Msg[]>(loadThread);
-  const [draft, setDraft] = useState("");
-  const [files, setFiles] = useState<CoachAttachment[]>([]);
+  const [draft, setDraft] = useState(compose?.draft ?? "");
+  const [files, setFiles] = useState<CoachAttachment[]>(compose?.attachments ?? []);
+  const composeRef = useRef<CoachCompose>({
+    draft: compose?.draft ?? "",
+    attachments: compose?.attachments ?? [],
+  });
   const [busy, setBusy] = useState(false);
+  const [liveStatus, setLiveStatus] = useState("");
   const [spend, setSpend] = useState<CoachSpend | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const generation = useRef(0);
+  const recoveryGeneration = useRef(0);
+  const activeTurn = useRef<string | null>(null);
   const planWrite = useRef(false);
   const [planReady, setPlanReady] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  const publishCompose = (next: CoachCompose) => {
+    composeRef.current = next;
+    setDraft(next.draft);
+    setFiles(next.attachments);
+    onComposeChange?.(next);
+  };
+  const changeDraft = (next: string) =>
+    publishCompose({ ...composeRef.current, draft: next });
+  const changeFiles = (next: CoachAttachment[]) =>
+    publishCompose({ ...composeRef.current, attachments: next });
+
+  useEffect(() => () => {
+    ++generation.current;
+    ++recoveryGeneration.current;
+    activeTurn.current = null;
+    abort.current?.abort();
+    abort.current = null;
+  }, []);
 
   // Follow the stream only when already at the bottom. Scrolling someone back
   // down while they are reading an earlier answer is the single most annoying
@@ -160,6 +199,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
               return {
                 ...m,
                 streaming: false,
+                recoverable: false,
                 tool: null,
                 thinking: false,
                 text: outcome.text,
@@ -170,6 +210,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
             // stays set, so the next open looks again) and say what is known.
             return {
               ...m,
+              recoverable: true,
               tool: null,
               thinking: false,
               text:
@@ -225,12 +266,16 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
         reportError(e, "read file");
       }
     }
-    setFiles((prev) => [...prev, ...next]);
+    changeFiles([...composeRef.current.attachments, ...next]);
   };
 
   /** Send `text` with `attachments` as the lifter's turn. The compose box
    *  calls this with the draft; a prefilled opening calls it directly. */
-  const sendTurn = (text: string, attachments: CoachAttachment[]) => {
+  const sendTurn = (
+    text: string,
+    attachments: CoachAttachment[],
+    options: { preserveCompose?: boolean } = {},
+  ) => {
     if ((!text && attachments.length === 0) || busy) return;
 
     const mine: Msg = {
@@ -241,24 +286,28 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
     // The placeholder assistant turn goes in immediately so the thread never
     // looks like it swallowed the question.
     const turnId = newTurnId();
+    const requestGeneration = ++generation.current;
+    activeTurn.current = turnId;
     const history = [...msgs, mine];
     setMsgs([
       ...history,
       { role: "assistant", text: "", streaming: true, turnId },
     ]);
-    setDraft("");
-    setFiles([]);
+    if (!options.preserveCompose) publishCompose({ draft: "", attachments: [] });
     setBusy(true);
+    setLiveStatus("Generating answer");
     planWrite.current = false;
     setPlanReady(false);
 
     const ctrl = new AbortController();
     abort.current = ctrl;
 
-    const patchLast = (fn: (m: Msg) => Msg) =>
-      setMsgs((prev) =>
-        prev.map((m, i) => (i === prev.length - 1 ? fn(m) : m)),
-      );
+    const isCurrent = () =>
+      generation.current === requestGeneration && activeTurn.current === turnId;
+    const patchTurn = (fn: (m: Msg) => Msg) => {
+      if (!isCurrent()) return;
+      setMsgs((prev) => prev.map((m) => m.turnId === turnId ? fn(m) : m));
+    };
 
     void askCoach(
       history.map(({ role, text: t, attachments }) => ({
@@ -268,38 +317,68 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
       })),
       {
         onText: (chunk) =>
-          patchLast((m) => ({
+          patchTurn((m) => ({
             ...m,
             text: m.text + chunk,
             tool: null,
             thinking: false,
           })),
-        onThinking: () => patchLast((m) => ({ ...m, thinking: true })),
-        onTool: (name) => {
-          if (isWorkoutWritingTool(name)) planWrite.current = true;
-          patchLast((m) => ({ ...m, tool: name, thinking: false }));
+        onThinking: () => {
+          if (!isCurrent()) return;
+          setLiveStatus("Thinking through your question");
+          patchTurn((m) => ({ ...m, thinking: true }));
         },
+        onTool: (name) => {
+          if (!isCurrent()) return;
+          setLiveStatus(`Checking your ${label(name)}`);
+          patchTurn((m) => ({ ...m, tool: name, thinking: false }));
+        },
+        onToolResult: (name, isError) => {
+          if (!isCurrent() || isError) return;
+          const domains = coachWriteDomainsForTool(name);
+          if (domains.length === 0) return;
+          if (domains.includes("program")) planWrite.current = true;
+          void notifyCoachDataChanged(domains, window, isCurrent).catch((e: unknown) =>
+            reportError(e, "refresh coach-written data"),
+          );
+        },
+        onHistoryTrimmed: (history) =>
+          patchTurn((m) => ({ ...m, historyOmitted: history.omitted_pairs })),
         onDone: () => {
-          patchLast((m) => ({
+          if (!isCurrent()) return;
+          patchTurn((m) => ({
             ...m,
             streaming: false,
+            recoverable: false,
             tool: null,
             thinking: false,
           }));
           if (planWrite.current) {
-            notifyPlanChanged();
             setPlanReady(true);
           }
+          setLiveStatus("Answer complete");
+          activeTurn.current = null;
           setBusy(false);
         },
         onError: (message) => {
-          patchLast((m) => ({
+          if (!isCurrent()) return;
+          patchTurn((m) => ({
             ...m,
             streaming: false,
+            recoverable: false,
             tool: null,
             thinking: false,
             text: m.text ? `${m.text}\n\n(${message})` : message,
           }));
+          setLiveStatus("The coach couldn't finish that answer");
+          activeTurn.current = null;
+          setBusy(false);
+        },
+        onInterrupted: () => {
+          if (!isCurrent()) return;
+          patchTurn((m) => ({ ...m, streaming: true, recoverable: true }));
+          setLiveStatus("Answer interrupted. You can fetch the completed answer.");
+          activeTurn.current = null;
           setBusy(false);
         },
       },
@@ -321,11 +400,8 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
     if (prefillSent.current || !prefill) return;
     prefillSent.current = true;
     const last = msgs[msgs.length - 1];
-    if (busy || last?.streaming) {
-      setDraft(prefill);
-      return;
-    }
-    sendTurn(prefill, []);
+    if (busy || last?.streaming) return;
+    sendTurn(prefill, [], { preserveCompose: true });
     // Once, on open. sendTurn closes over the thread at that moment, which is
     // exactly the thread the review should be appended to.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -335,14 +411,19 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
    *  is kept rather than thrown away — and the server finishes and records the
    *  turn regardless, so the full text is recoverable. */
   const stop = () => {
+    const stoppedTurn = activeTurn.current;
+    ++generation.current;
+    activeTurn.current = null;
     abort.current?.abort();
     setBusy(false);
+    setLiveStatus("Answer stopped. You can fetch the completed answer.");
     setMsgs((prev) =>
-      prev.map((m, i) =>
-        i === prev.length - 1
+      prev.map((m) =>
+        m.turnId === stoppedTurn
           ? {
               ...m,
-              streaming: false,
+              streaming: true,
+              recoverable: true,
               tool: null,
               thinking: false,
               text: m.text || "(stopped)",
@@ -352,6 +433,35 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
     );
   };
 
+  const fetchCompleted = async (turnId: string) => {
+    const lookupGeneration = ++recoveryGeneration.current;
+    setLiveStatus("Fetching completed answer");
+    const outcome = await pollForAnswer(turnId);
+    if (recoveryGeneration.current !== lookupGeneration) return;
+    setMsgs((prev) => prev.map((m) => {
+      if (m.turnId !== turnId) return m;
+      if (outcome.kind === "answer")
+        return { ...m, text: outcome.text, streaming: false, recoverable: false, tool: null, thinking: false };
+      return { ...m, recoverable: true };
+    }));
+    setLiveStatus(outcome.kind === "answer"
+      ? "Answer complete"
+      : outcome.kind === "pending"
+        ? "Answer is still being prepared. Fetch it again in a moment."
+        : "Could not check this answer. Try fetching it again.");
+  };
+
+  const discardRecoverable = (turnId: string) => {
+    ++recoveryGeneration.current;
+    setMsgs((prev) => {
+      const answerIndex = prev.findIndex((m) => m.turnId === turnId);
+      if (answerIndex < 0) return prev;
+      const questionIndex = answerIndex - 1;
+      return prev.filter((_, index) => index !== answerIndex && index !== questionIndex);
+    });
+    setLiveStatus("Interrupted answer discarded");
+  };
+
   /** Ask the last question again: the failed answer AND the question leave the
    *  thread and the question goes back in the box, so Ask sends it once. */
   const retry = () => {
@@ -359,8 +469,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
     const back = rewindForRetry(msgs);
     if (!back) return;
     setMsgs(back.thread);
-    setDraft(back.draft);
-    setFiles(back.attachments);
+    publishCompose({ draft: back.draft, attachments: back.attachments });
     if (back.droppedFiles.length > 0)
       toast(
         `Re-attach ${back.droppedFiles.join(", ")} — files aren't kept after a reload`,
@@ -370,6 +479,9 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
 
   const clear = () => {
     abort.current?.abort();
+    ++generation.current;
+    ++recoveryGeneration.current;
+    activeTurn.current = null;
     setMsgs([]);
     setBusy(false);
     try {
@@ -394,6 +506,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
       }
     >
       <div className="coach-thread" ref={threadRef}>
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</div>
         {msgs.length === 0 && (
           <>
             <div className="microcopy">
@@ -414,7 +527,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
                   key={q}
                   type="button"
                   className="chip"
-                  onClick={() => setDraft(q)}
+                    onClick={() => changeDraft(q)}
                 >
                   {q}
                 </button>
@@ -442,6 +555,9 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
             ) : (
               <div className="coach-text">{m.text}</div>
             )}
+            {m.role === "assistant" && m.historyOmitted && (
+              <p className="coach-status">Some earlier conversation was left out. Restate anything the coach needs from it.</p>
+            )}
             {m.role === "assistant" && !m.streaming && m.text.length > 0 && (
               <div className="coach-msg-actions">
                 <button
@@ -467,13 +583,19 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
                 )}
               </div>
             )}
-            {m.streaming && (
+            {m.streaming && !m.recoverable && (
               <div className="coach-status">
                 {m.tool
                   ? `checking your ${label(m.tool)}…`
                   : m.thinking
                     ? "thinking it through…"
                     : "…"}
+              </div>
+            )}
+            {m.recoverable && m.turnId && (
+              <div className="coach-msg-actions">
+                <button type="button" className="coach-msg-action" onClick={() => void fetchCompleted(m.turnId!)}>Fetch completed answer</button>
+                <button type="button" className="coach-msg-action" onClick={() => discardRecoverable(m.turnId!)}>Discard interrupted turn</button>
               </div>
             )}
           </div>
@@ -489,7 +611,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
               type="button"
               className="chip chip-on"
               aria-label={`remove ${a.name}`}
-              onClick={() => setFiles((p) => p.filter((_, j) => j !== i))}
+              onClick={() => changeFiles(composeRef.current.attachments.filter((_, j) => j !== i))}
             >
               {a.name} ✕
             </button>
@@ -528,7 +650,7 @@ export function CoachSheet({ onClose, prefill }: CoachSheetProps) {
           aria-label="Message to your coach"
           placeholder="Squat felt heavy today — should I drop the last set?"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => changeDraft(e.target.value)}
           onKeyDown={(e) => {
             // Enter inserts a newline on a phone, where it is the only way to
             // get one. Cmd/Ctrl+Enter sends, for anyone on a keyboard.

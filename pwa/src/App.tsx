@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
+  matchPath,
   NavLink,
   Route,
   Routes,
@@ -22,9 +23,30 @@ import { setSentryUser } from "./lib/errors";
 import { OAuthConsent } from "./screens/OAuthConsent";
 import { isConsentPath } from "./lib/oauthConsent";
 import { SessionHeaderSlotContext } from "./components/session/SessionHeader";
+import { outbox } from "./lib/sync";
+import { exercisePrefsSync } from "./lib/exercisePrefsSyncApp";
+
+import { CheckInSheet } from "./components/CheckInSheet";
+import { useLocalToday } from "./hooks/useLocalToday";
+import { startCheckinMemoryRetry } from "./lib/checkinMemory";
+
+let backgroundServicesStarted = false;
+
+function startBackgroundServicesOnce(): void {
+  if (backgroundServicesStarted) return;
+  // Set the guard before starting either service. React StrictMode replays
+  // effects in development, and outbox.start intentionally has no public
+  // stop/restart contract; adding listeners twice would flush twice.
+  backgroundServicesStarted = true;
+  outbox.start();
+  exercisePrefsSync.start();
+  startCheckinMemoryRetry();
+}
 
 function Shell({ userId }: { userId: string }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
+  const today = useLocalToday();
   // The topbar's session slot (see SessionHeader.tsx). A state, not a ref, so
   // Session re-renders once the node exists and can portal into it.
   const [sessionSlot, setSessionSlot] = useState<HTMLElement | null>(null);
@@ -32,6 +54,71 @@ function Shell({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const topbar = useRef<HTMLElement>(null);
   const tabbar = useRef<HTMLElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const lastMainFocus = useRef<Element | null>(null);
+  const priorLocation = useRef(location);
+
+  useEffect(() => {
+    startBackgroundServicesOnce();
+  }, []);
+
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.source !== navigator.serviceWorker?.controller) return;
+      if (
+        event.data?.type === "OPEN_HEALTH_CHECKIN" &&
+        ["ostrc_weekly", "next_morning_pain"].includes(event.data.kind)
+      ) setHealthOpen(true);
+    };
+    navigator.serviceWorker?.addEventListener("message", receive);
+    return () =>
+      navigator.serviceWorker?.removeEventListener("message", receive);
+  }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (
+      ["ostrc_weekly", "next_morning_pain"].includes(
+        params.get("checkin") ?? "",
+      )
+    ) {
+      setHealthOpen(true);
+      params.delete("checkin");
+      navigate({ pathname: location.pathname, search: params.toString() }, {
+        replace: true,
+      });
+    }
+  }, [location.pathname, location.search, navigate]);
+
+  const title = routeTitle(location.pathname);
+  useLayoutEffect(() => {
+    document.title = `${title} · Strength Log`;
+    const previous = priorLocation.current;
+    if (previous.key !== location.key) {
+      setSettingsOpen(false);
+      if (
+        previous.pathname !== location.pathname &&
+        lastMainFocus.current !== null &&
+        !document.contains(lastMainFocus.current)
+      ) {
+        main.current?.focus({ preventScroll: true });
+      }
+      priorLocation.current = location;
+    }
+  }, [location, title]);
+
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (target === document.body) return;
+      if (target instanceof Element && main.current?.contains(target)) {
+        lastMainFocus.current = target;
+      } else {
+        lastMainFocus.current = null;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
 
   // Publish the topbar's height so fixed overlays can sit UNDER it instead of
   // over it. Toasts are the caller: anchored to the viewport top they covered
@@ -82,27 +169,33 @@ function Shell({ userId }: { userId: string }) {
   return (
     <div className="shell">
       <header className="topbar" ref={topbar}>
-        {inSession ? (
-          // Session's own controls (☰ count, Focus | List) take the wordmark's
-          // place; Home stays reachable through Session's own leave flow.
-          <div className="topbar-session" ref={setSessionSlot} />
-        ) : (
-          <button
-            type="button"
-            className="topbar-title"
-            aria-label="go to Train"
-            onClick={() => navigate("/")}
-          >
-            SET
-          </button>
-        )}
+        {inSession
+          ? (
+            // Session's own controls (☰ count, Focus | List) take the wordmark's
+            // place; Home stays reachable through Session's own leave flow.
+            <div className="topbar-session" ref={setSessionSlot} />
+          )
+          : (
+            <button
+              type="button"
+              className="topbar-title"
+              aria-label="go to Train"
+              onClick={() => navigate("/")}
+            >
+              SET
+            </button>
+          )}
         <div
           className="topbar-right"
           role="group"
           aria-label="Support and recovery"
         >
           <SyncStatus />
-          <FabDock userId={userId} route={location.pathname} />
+          <FabDock
+            userId={userId}
+            route={location.pathname}
+            routeKey={location.key}
+          />
           <button
             type="button"
             className="gear-btn"
@@ -114,7 +207,21 @@ function Shell({ userId }: { userId: string }) {
         </div>
       </header>
 
-      <main className={inSession ? "content content-session" : "content"}>
+      {healthOpen && (
+        <CheckInSheet
+          key={userId}
+          userId={userId}
+          localDate={today}
+          onClose={() => setHealthOpen(false)}
+        />
+      )}
+
+      <main
+        ref={main}
+        className={inSession ? "content content-session" : "content"}
+        tabIndex={-1}
+        aria-label={title}
+      >
         <Routes>
           <Route
             path="/"
@@ -135,10 +242,7 @@ function Shell({ userId }: { userId: string }) {
           <Route path="/history" element={<History userId={userId} />} />
           <Route path="/end" element={<End />} />
           <Route path="/plan/:id" element={<Plan />} />
-          <Route
-            path="*"
-            element={<Today userId={userId} presentation="train" />}
-          />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
 
@@ -147,20 +251,23 @@ function Shell({ userId }: { userId: string }) {
           <NavLink
             to="/"
             end
-            className={({ isActive }) => `tab ${isActive ? "tab-on" : ""}`}
+            className={({ isActive }) =>
+              `tab ${isActive ? "tab-on" : ""}`}
           >
             Train
           </NavLink>
           <NavLink
             to="/program"
             end
-            className={({ isActive }) => `tab ${isActive ? "tab-on" : ""}`}
+            className={({ isActive }) =>
+              `tab ${isActive ? "tab-on" : ""}`}
           >
             Program
           </NavLink>
           <NavLink
             to="/history"
-            className={({ isActive }) => `tab ${isActive ? "tab-on" : ""}`}
+            className={({ isActive }) =>
+              `tab ${isActive ? "tab-on" : ""}`}
           >
             Record
           </NavLink>
@@ -173,6 +280,32 @@ function Shell({ userId }: { userId: string }) {
       />
       <Toasts />
     </div>
+  );
+}
+
+function routeTitle(pathname: string): string {
+  if (matchPath({ path: "/", end: true }, pathname)) return "Train";
+  if (matchPath({ path: "/program", end: true }, pathname)) return "Program";
+  if (matchPath({ path: "/history", end: true }, pathname)) return "Record";
+  if (matchPath({ path: "/session", end: true }, pathname)) return "Session";
+  if (matchPath({ path: "/end", end: true }, pathname)) {
+    return "Workout complete";
+  }
+  if (matchPath({ path: "/plan/:id", end: true }, pathname)) return "Plan";
+  return "Page not found";
+}
+
+function NotFound() {
+  return (
+    <section className="page-not-found" aria-labelledby="not-found-title">
+      <h1 id="not-found-title">Page not found</h1>
+      <p>This address doesn't match a page in Strength Log.</p>
+      <nav aria-label="Not found navigation">
+        <NavLink to="/">Train</NavLink>
+        <NavLink to="/program">Program</NavLink>
+        <NavLink to="/history">Record</NavLink>
+      </nav>
+    </section>
   );
 }
 
@@ -218,14 +351,16 @@ export function App() {
 
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
-      {/* Keyed by user, so a change of person REMOUNTS the whole shell.
+      {
+        /* Keyed by user, so a change of person REMOUNTS the whole shell.
           Supabase does not always emit SIGNED_OUT between two people on one
           phone — a token can simply expire and the next sign-in be somebody
           else (db.ts names this exact case when it clears the device cache).
           Without the key, React keeps every screen's state across that
           boundary: Today's program, week strip, DONE marks, RESUME banner and
           the coach's notes would all still be the previous person's, sitting
-          under the new person's name. */}
+          under the new person's name. */
+      }
       <Shell key={session.user.id} userId={session.user.id} />
     </BrowserRouter>
   );

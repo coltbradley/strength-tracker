@@ -22,7 +22,8 @@
 // the only reason left to call get_program before editing a day.
 
 import { cacheGet, cacheKeys } from "./db";
-import { getTrainingPlan, type TrainingPlanRead } from "./data";
+import { getTrainingPlan, hasLiveSessionForReads, type TrainingPlanRead } from "./data";
+import { getCurrentUserId, onUserChange } from "./currentUser";
 import { supabase } from "./supabase";
 import { getUnit, getWeekStartsOn } from "./settings";
 import type { Unit } from "./units";
@@ -294,19 +295,105 @@ async function finishedWorkoutIds(
 }
 
 /**
- * Standing facts about this lifter. Empty rather than throwing: answering with
- * less beats not answering.
+ * Standing facts about this lifter. An unavailable read is unknown, never proof
+ * that no constraints exist. No cached facts are substituted for a current read.
  */
-async function standingFacts(): Promise<{ kind: string; fact: string }[]> {
+// This is a read/injection budget, not a retention or storage quota. Query at
+// most 40 facts plus one sentinel per kind, then keep the rendered standing-
+// memory section within 12k characters and disclose every omitted category.
+const STANDING_FACTS_PER_KIND_CAP = 40;
+const STANDING_FACTS_QUERY_LIMIT = STANDING_FACTS_PER_KIND_CAP + 1;
+export const STANDING_FACTS_CONTEXT_LIMIT = 12_000;
+const STANDING_FACTS_KINDS = ["injury", "constraint", "preference", "context"] as const;
+let standingFactsOwnerRevision = 0;
+onUserChange(() => { standingFactsOwnerRevision += 1; });
+type StandingFactKind = (typeof STANDING_FACTS_KINDS)[number];
+type StandingFact = { id: string; kind: StandingFactKind; fact: string; updated_at: string };
+type StandingCoverage = Record<StandingFactKind, { fetched: number; hasMore: boolean }>;
+type StandingFactsResult =
+  | { known: true; facts: StandingFact[]; coverage: StandingCoverage }
+  | { known: false };
+
+async function standingFacts(): Promise<StandingFactsResult> {
   try {
-    const { data } = await supabase
-      .from("coach_memory")
-      .select("kind, fact")
-      .order("kind");
-    return (data ?? []) as { kind: string; fact: string }[];
+    const ownerAtStart = getCurrentUserId();
+    const revisionAtStart = standingFactsOwnerRevision;
+    const pages = await Promise.all(STANDING_FACTS_KINDS.map(async (kind) => {
+      const { data, error } = await supabase
+        .from("coach_memory")
+        .select("id, kind, fact, updated_at")
+        .eq("kind", kind)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: true })
+        .limit(STANDING_FACTS_QUERY_LIMIT);
+      if (error || data === null) throw new Error("standing memory unavailable");
+      const fetched = data as StandingFact[];
+      return {
+        kind,
+        rows: fetched.slice(0, STANDING_FACTS_PER_KIND_CAP),
+        hasMore: fetched.length > STANDING_FACTS_PER_KIND_CAP,
+      };
+    }));
+    if (getCurrentUserId() !== ownerAtStart || standingFactsOwnerRevision !== revisionAtStart) throw new Error("account changed during memory read");
+    // RLS can return [] for an expired or missing auth token. That is not
+    // evidence that this person's memory is empty.
+    if (!hasLiveSessionForReads() && pages.every((page) => page.rows.length === 0 && !page.hasMore)) {
+      throw new Error("memory read was not authenticated");
+    }
+    const priority = (kind: StandingFactKind) =>
+      kind === "injury" || kind === "constraint" ? 0 : 1;
+    const facts = pages.flatMap((page) => page.rows).sort((a, b) =>
+      (priority(a.kind) - priority(b.kind)) ||
+      (b.updated_at ?? "").localeCompare(a.updated_at ?? "") || (a.id ?? "").localeCompare(b.id ?? "")
+    );
+    const coverage = Object.fromEntries(pages.map((page) => [page.kind, {
+      fetched: page.rows.length,
+      hasMore: page.hasMore,
+    }])) as StandingCoverage;
+    return { known: true, facts, coverage };
   } catch {
-    return [];
+    return { known: false };
   }
+}
+
+function standingFactsContext(standing: Extract<StandingFactsResult, { known: true }>): string {
+  if (standing.facts.length === 0 && STANDING_FACTS_KINDS.every((kind) => !standing.coverage[kind].hasMore)) {
+    return "STANDING FACTS: none recorded in the current read.";
+  }
+
+  const included: Record<StandingFactKind, number> = {
+    injury: 0, constraint: 0, preference: 0, context: 0,
+  };
+  const rendered: string[] = [];
+  let used = "WHAT YOU ALREADY KNOW ABOUT THEM:\n".length;
+  // Reserve space for bounded per-kind coverage and advice instructions.
+  const factsBudget = STANDING_FACTS_CONTEXT_LIMIT - 1_500;
+  for (const m of standing.facts) {
+    const line = `  - [${m.kind}] ${m.fact}`;
+    if (used + line.length + 1 > factsBudget) continue;
+    rendered.push(line);
+    included[m.kind] += 1;
+    used += line.length + 1;
+  }
+  const coverageLines = STANDING_FACTS_KINDS.map((kind) => {
+    const item = standing.coverage[kind];
+    const omitted = item.fetched - included[kind];
+    const more = item.hasMore ? "; at least one more row was not loaded" : "";
+    return `  - ${kind}: included ${included[kind]}, omitted ${omitted}${more}`;
+  });
+  const incomplete = STANDING_FACTS_KINDS.some((kind) =>
+    standing.coverage[kind].hasMore || included[kind] < standing.coverage[kind].fetched
+  );
+  const criticalIncomplete = (["injury", "constraint"] as const).some((kind) =>
+    standing.coverage[kind].hasMore || included[kind] < standing.coverage[kind].fetched
+  );
+  const ending = incomplete
+    ? `\nSTANDING FACTS OMITTED (coverage is incomplete):\n${coverageLines.join("\n")}\n` +
+      (criticalIncomplete
+        ? "Page `get_memory` for remaining facts and confirm relevant current injuries and constraints before giving constraint-sensitive training advice. These bounded facts are not the full memory."
+        : "Page `get_memory` for remaining facts before giving memory-sensitive advice. These bounded facts are not the full memory.")
+    : "\n(Use `remember` when they tell you something standing and new, and `forget` when one of these stops being true.)";
+  return `WHAT YOU ALREADY KNOW ABOUT THEM:\n${rendered.join("\n")}${ending}`;
 }
 
 /**
@@ -541,14 +628,15 @@ export async function buildCoachContext(): Promise<string> {
     ),
   ]);
 
-  const facts = await memory;
-  if (facts.length > 0) {
-    lines.push("\nWHAT YOU ALREADY KNOW ABOUT THEM:");
-    for (const m of facts) lines.push(`  - [${m.kind}] ${m.fact}`);
+  const standing = await memory;
+  if (!standing.known) {
     lines.push(
-      "  (Use `remember` when they tell you something standing and new, " +
-        "and `forget` when one of these stops being true.)",
+      "\nSTANDING FACTS UNAVAILABLE: the current read failed; no cached facts were used. " +
+      "Do not assume there are no constraints. Retry `get_memory` once, then ask the lifter " +
+      "about relevant constraints before giving constraint-sensitive training advice if the read still fails.",
     );
+  } else {
+    lines.push("\n" + standingFactsContext(standing));
   }
 
   // Anything currently hurting.

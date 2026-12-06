@@ -16,18 +16,38 @@ vi.mock("./settings", () => ({
 
 /** Rows the fake Supabase hands back, keyed by table. */
 const rows: Record<string, unknown[]> = {};
+const readFailures: Record<string, "returned" | "thrown"> = {};
+const identity = vi.hoisted(() => ({ live: true }));
+vi.mock("./data", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./data")>();
+  return { ...actual, hasLiveSessionForReads: () => identity.live };
+});
 vi.mock("./supabase", () => {
   // Every builder method returns the builder; awaiting it resolves the table's
   // fixture. Enough for reads with .select/.in/.is/.not/.order, which is all
   // this module does.
   const builder = (table: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "in", "is", "not", "order", "eq", "or", "limit"]) {
+    const filters: [string, unknown][] = [];
+    let rowLimit: number | undefined;
+    for (const m of ["select", "in", "is", "not", "order", "or"]) {
       b[m] = () => b;
     }
+    b.eq = (column: string, value: unknown) => { filters.push([column, value]); return b; };
+    b.limit = (value: number) => { rowLimit = value; return b; };
     b.then = (
-      resolve: (v: { data: unknown[]; error: null }) => unknown,
-    ): unknown => resolve({ data: rows[table] ?? [], error: null });
+      resolve: (v: { data: unknown[]; error: unknown }) => unknown,
+    ): unknown => {
+      if (readFailures[table] === "thrown") throw new Error("unreachable");
+      let result = rows[table] ?? [];
+      if (table === "coach_memory") {
+        for (const [column, value] of filters) {
+          result = result.filter((row) => (row as Record<string, unknown>)[column] === value);
+        }
+      }
+      if (rowLimit !== undefined) result = result.slice(0, rowLimit);
+      return resolve({ data: result, error: readFailures[table] === "returned" ? { message: "unavailable" } : null });
+    };
     return b;
   };
   // The module reaches `./data` for the plan line now, and that pulls in
@@ -46,7 +66,7 @@ vi.mock("./supabase", () => {
   };
 });
 
-import { buildCoachContext, formatWeek, weekDayState } from "./coachContext";
+import { buildCoachContext, formatWeek, STANDING_FACTS_CONTEXT_LIMIT, weekDayState } from "./coachContext";
 import { cacheKeys, cacheSet, resetDbForTests } from "./db";
 import type { PlannedWorkoutRow } from "./types";
 
@@ -196,13 +216,83 @@ describe("formatWeek", () => {
 
 describe("buildCoachContext", () => {
   beforeEach(async () => {
+    identity.live = true;
     globalThis.indexedDB = new IDBFactory();
     resetDbForTests();
     for (const k of Object.keys(rows)) delete rows[k];
+    for (const k of Object.keys(readFailures)) delete readFailures[k];
     // Date only. Faking the timer queue as well stalls fake-indexeddb, which
     // every cache read below goes through.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 8, 9, 10, 0, 0)); // local Wed 2026-09-09
+  });
+
+  it.each(["returned", "thrown"] as const)("discloses %s standing-memory failure before constraint-sensitive advice", async (failure) => {
+    readFailures.coach_memory = failure;
+    const context = await buildCoachContext();
+    expect(context).toContain("STANDING FACTS UNAVAILABLE");
+    expect(context).toContain("Do not assume there are no constraints");
+    expect(context).toContain("get_memory");
+    expect(context).toContain("before giving constraint-sensitive training advice");
+    expect(context).not.toContain("WHAT YOU ALREADY KNOW ABOUT THEM");
+  });
+
+  it("distinguishes a successful empty memory read from an unavailable read", async () => {
+    const context = await buildCoachContext();
+    expect(context).not.toContain("STANDING FACTS UNAVAILABLE");
+    rows.coach_memory = [{ kind: "constraint", fact: "Use neutral grip" }];
+    expect(await buildCoachContext()).toContain("[constraint] Use neutral grip");
+  });
+
+  it("keeps injury and constraint facts ahead of lower-priority memory and reports capped coverage", async () => {
+    rows.coach_memory = [
+      ...Array.from({ length: 43 }, (_, i) => ({ id: `preference-${i}`, kind: "preference", fact: `Preference ${i} ${"p".repeat(250)}`, updated_at: `2026-09-${String(9 - (i % 8)).padStart(2, "0")}T00:00:00Z` })),
+      { id: "injury-1", kind: "injury", fact: "Avoid overhead pressing for shoulder impingement", updated_at: "2026-09-09T00:00:00Z" },
+      { id: "constraint-1", kind: "constraint", fact: "No barbell equipment", updated_at: "2026-09-09T00:00:00Z" },
+    ];
+    const context = await buildCoachContext();
+    expect(context).toContain("[injury] Avoid overhead pressing for shoulder impingement");
+    expect(context).toContain("[constraint] No barbell equipment");
+    expect(context).toContain("coverage is incomplete");
+    expect(context).toContain("Page `get_memory`");
+    expect(context).toContain("before giving memory-sensitive advice");
+    expect(context).not.toContain("Preference 42");
+    expect(context.match(/\[preference\]/g)?.length ?? 0).toBeLessThan(40);
+    expect(context).toContain("STANDING FACTS OMITTED");
+    const start = context.indexOf("\nWHAT YOU ALREADY KNOW ABOUT THEM:");
+    const end = context.indexOf("\nTRENDS:", start);
+    expect(context.slice(start + 1, end).length).toBeLessThanOrEqual(STANDING_FACTS_CONTEXT_LIMIT);
+  });
+
+  it("requires memory paging and current constraint confirmation when critical facts do not fit", async () => {
+    rows.coach_memory = [
+      ...Array.from({ length: 40 }, (_, i) => ({
+        id: `injury-${String(i).padStart(2, "0")}`,
+        kind: "injury",
+        fact: `Injury fact ${i} ${"i".repeat(280)}`,
+        updated_at: `2026-09-${String(9 - (i % 8)).padStart(2, "0")}T00:00:00Z`,
+      })),
+      { id: "constraint-1", kind: "constraint", fact: "No barbell equipment", updated_at: "2026-09-09T00:00:00Z" },
+    ];
+    const context = await buildCoachContext();
+    expect(context).toContain("STANDING FACTS OMITTED (coverage is incomplete)");
+    expect(context).toContain("Page `get_memory` for remaining facts");
+    expect(context).toContain("confirm relevant current injuries and constraints before giving constraint-sensitive training advice");
+    expect(context).toContain("No barbell equipment");
+  });
+
+  it("keeps a successfully empty memory read explicit", async () => {
+    const context = await buildCoachContext();
+    expect(context).toContain("STANDING FACTS: none recorded in the current read.");
+    expect(context).not.toContain("STANDING FACTS UNAVAILABLE");
+  });
+
+  it("does not treat an anonymous RLS-empty memory response as known empty", async () => {
+    identity.live = false;
+    const context = await buildCoachContext();
+    expect(context).toContain("STANDING FACTS UNAVAILABLE");
+    expect(context).toContain("Do not assume there are no constraints");
+    expect(context).not.toContain("STANDING FACTS: none recorded");
   });
 
   it("carries the week when no session is running", async () => {

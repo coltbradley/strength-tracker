@@ -93,7 +93,9 @@ const ALERT_KINDS = {
 type AlertKind = keyof typeof ALERT_KINDS;
 
 function readKind(v: unknown): AlertKind {
-  return typeof v === "string" && v in ALERT_KINDS ? (v as AlertKind) : "rest";
+  return typeof v === "string" && Object.hasOwn(ALERT_KINDS, v)
+    ? (v as AlertKind)
+    : "rest";
 }
 
 self.addEventListener("push", (event) => {
@@ -106,10 +108,9 @@ self.addEventListener("push", (event) => {
   }
   const kind = readKind(data.kind);
   const fallback = ALERT_KINDS[kind];
-  const title =
-    typeof data.title === "string" && data.title.length > 0
-      ? data.title
-      : fallback.title;
+  const title = typeof data.title === "string" && data.title.length > 0
+    ? data.title
+    : fallback.title;
   const body = typeof data.body === "string" ? data.body : fallback.body;
 
   // `tag` collapses a backlog into one notification and `renotify` makes a
@@ -129,31 +130,7 @@ self.addEventListener("push", (event) => {
         data,
       } as NotificationOptions);
 
-      // The app icon badge. iOS 16.4+ honours this for a home-screen web app,
-      // and only while notification permission is granted -- which it is, or
-      // this handler would not be running. Feature-detected because the API is
-      // absent on older iOS and on some desktop browsers, and a missing badge
-      // must never cost the notification that came with it.
-      //
-      // The count comes from the server, which is the only side that can know
-      // how many things are actually waiting. Defaults to 1: one notification
-      // just arrived, so the badge is at least that. Wrapped because a badge is
-      // decoration and the notification is the message.
-      const badge =
-        typeof data.badge === "number" && Number.isFinite(data.badge)
-          ? Math.max(0, Math.min(99, Math.round(data.badge)))
-          : 1;
-      try {
-        if ("setAppBadge" in self.navigator) {
-          await (
-            self.navigator as WorkerNavigator & {
-              setAppBadge(n?: number): Promise<void>;
-            }
-          ).setAppBadge(badge);
-        }
-      } catch {
-        // Never let the badge break the alert.
-      }
+      await updateUnreadBadge();
     })(),
   );
 });
@@ -162,34 +139,45 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(
     (async () => {
-      // Acting on it is reading it. Clearing here as well as on foreground
-      // covers the case where the app was already open behind the lock screen
-      // and never fires a visibility change.
-      try {
-        if ("clearAppBadge" in self.navigator) {
-          await (
-            self.navigator as WorkerNavigator & {
-              clearAppBadge(): Promise<void>;
-            }
-          ).clearAppBadge();
-        }
-      } catch {
-        // Decoration, again.
-      }
-      // Bring back the app if it is open anywhere; otherwise open it at the
-      // scope root, which is Today. The session, if one is running, is one tap
-      // away there and its rest strip already shows the right number.
-      const clients = await self.clients.matchAll({
+      await updateUnreadBadge();
+      const scope = new URL(self.registration.scope);
+      const clients = (await self.clients.matchAll({
         type: "window",
-        includeUncontrolled: true,
-      });
-      const target =
-        clients.find((c) => c.visibilityState === "visible") ?? clients[0];
+        includeUncontrolled: false,
+      }))
+        .filter((client) => {
+          const url = new URL(client.url);
+          return url.origin === scope.origin &&
+            url.pathname.startsWith(scope.pathname);
+        });
+      const target = clients.find((client) =>
+        client.visibilityState === "visible"
+      ) ?? clients[0];
+      const kind = readKind(event.notification.data?.kind);
       if (target) {
         await target.focus();
+        if (kind !== "rest") {
+          target.postMessage({ type: "OPEN_HEALTH_CHECKIN", kind });
+        }
         return;
       }
-      await self.clients.openWindow(self.registration.scope);
+      const destination = new URL(scope);
+      if (kind !== "rest") destination.searchParams.set("checkin", kind);
+      await self.clients.openWindow(destination.href);
     })(),
   );
 });
+
+/** Badge counts unread displayed notifications, not guessed server work.
+ * Foreground means read-all; a click closes only the selected notification. */
+async function updateUnreadBadge(): Promise<void> {
+  try {
+    const count = (await self.registration.getNotifications()).length;
+    const badge = self.navigator as WorkerNavigator & {
+      setAppBadge?: (n: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (count === 0) await badge.clearAppBadge?.();
+    else await badge.setAppBadge?.(Math.min(99, count));
+  } catch { /* Optional decoration must not prevent delivery or opening. */ }
+}

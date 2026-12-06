@@ -9,6 +9,7 @@ const card = (over: Partial<RoundMemberCard>): RoundMemberCard => ({
   tag: "A1",
   name: "Bench Press",
   line: "60 kg × 5",
+  valueRole: "next",
   state: "now",
   ...over,
 });
@@ -33,6 +34,7 @@ describe("SupersetRound", () => {
     );
     expect(screen.getByRole("group", { name: "A1 Bench Press, 60 kg × 5, done this round" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "A2 Row, 60 kg × 5, now" })).toBeTruthy();
+    expect(screen.getAllByText("Next · 60 kg × 5")).toHaveLength(2);
   });
 
   it("makes a pending, non-NOW card a button that chooses it next", () => {

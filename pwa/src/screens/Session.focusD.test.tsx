@@ -18,11 +18,16 @@ import type { ActiveSession, ResolvedPrescriptionRow, SetInsert } from "../lib/t
 vi.mock("../lib/data", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/data")>("../lib/data");
+  const serverSets = vi.fn(async (_sessionId: string) => [] as SetInsert[] | null);
   return {
     ...actual,
     getExercises: vi.fn(async () => ({ data: [] })),
     getLastActuals: vi.fn(async () => ({ data: {} })),
-    getServerSessionSets: vi.fn(async () => []),
+    getServerSessionSets: serverSets,
+    readServerSessionSets: async (sessionId: string) => {
+      const data = await serverSets(sessionId) as SetInsert[] | null;
+      return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+    },
     getSetNotesByIds: vi.fn(async () => ({})),
     getExactSetReceiptIds: vi.fn(async () => ({ setIds: new Set<string>(), voidIds: new Set<string>() })),
   };
@@ -36,6 +41,7 @@ vi.mock("../lib/currentUser", () => ({
 vi.mock("../lib/sync", () => ({
   outbox: {
     pendingSets: vi.fn(async () => []),
+    pendingVoidIds: vi.fn(async () => new Set<string>()),
     enqueue: vi.fn(async () => undefined),
     enqueueBatch: vi.fn(async () => undefined),
     enqueueCorrection: vi.fn(async () => undefined),
@@ -152,6 +158,83 @@ afterEach(() => {
 });
 
 describe("Session focus rest panel", () => {
+  it("names the next superset member after the round ends and keeps End rest now intact", async () => {
+    const pair = [
+      { ...rx("face-pull", "face-pull", "Face Pull", 25, 2), position: 0, superset_group: 1 },
+      { ...rx("triceps-pushdown", "triceps-pushdown", "Triceps Pushdown", 30, 2), position: 1, superset_group: 1 },
+    ];
+    const previousA1: SetInsert = {
+      id: "pair-face-pull-round-1",
+      session_id: active.id,
+      exercise_id: "face-pull",
+      prescription_id: "face-pull",
+      set_index: 0,
+      set_type: "working",
+      load_kg: 25,
+      reps: 5,
+      performed_at: "2026-09-12T12:10:00.000Z",
+      rest_seconds_actual: 90,
+    };
+    await seed(pair, [previousA1]);
+    renderSession();
+    await screen.findByRole("heading", { name: "Superset A" });
+    await settle();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Log A2$/ }));
+    await vi.waitFor(() => expect(queuedSets()).toHaveLength(1));
+
+    expect(await screen.findByText("NEXT SET · A1 · Face Pull · set 2 of 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "End rest now ›" })).toBeTruthy();
+  });
+
+  it("labels the active second superset member while working", async () => {
+    const pair = [
+      { ...rx("face-pull", "face-pull", "Face Pull", 25, 2), position: 0, superset_group: 1 },
+      { ...rx("triceps-pushdown", "triceps-pushdown", "Triceps Pushdown", 30, 2), position: 1, superset_group: 1 },
+    ];
+    await seed(pair);
+    renderSession();
+    await screen.findByRole("heading", { name: "Superset A" });
+    await settle();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Log A1$/ }));
+
+    expect(await screen.findByText("NOW · A2 · Triceps Pushdown · set 1 of 2")).toBeTruthy();
+  });
+
+  it("does not claim a next set after the workout ends", async () => {
+    const pair = [
+      { ...rx("face-pull", "face-pull", "Face Pull", 25, 1), position: 0, superset_group: 1 },
+      { ...rx("triceps-pushdown", "triceps-pushdown", "Triceps Pushdown", 30, 1), position: 1, superset_group: 1 },
+    ];
+    const completed: SetInsert[] = pair.map((row, index) => ({
+      id: `pair-completed-${index}`,
+      session_id: active.id,
+      exercise_id: row.exercise_id,
+      prescription_id: row.id,
+      set_index: 0,
+      set_type: "working",
+      load_kg: row.load_kg!,
+      reps: 5,
+      performed_at: `2026-09-12T12:0${index}:00.000Z`,
+      rest_seconds_actual: null,
+    }));
+    await seed(pair, completed);
+    renderSession();
+    await settle();
+    expect(screen.queryByText(/^(NEXT SET|NOW) ·/)).toBeNull();
+  });
+
+  it("does not claim a next set when the focused entry is skipped", async () => {
+    await seed([rx("face-pull", "face-pull", "Face Pull", 25, 1)]);
+    renderSession();
+    await screen.findByRole("heading", { name: "Face Pull" });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    fireEvent.click(screen.getByRole("button", { name: "No reason" }));
+    expect(screen.queryByText(/^(NEXT SET|NOW) ·/)).toBeNull();
+  });
+
   it("replaces the picture with the rest clock and the set just saved, tagging the dock as the NEXT set", async () => {
     equipment(["bench-press", "Bench Press", "barbell"]);
     await seed([rx("bench", "bench-press", "Bench Press", 60)]);

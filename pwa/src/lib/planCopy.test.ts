@@ -1,19 +1,83 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A tiny in-memory PostgREST: enough of select/eq/order/limit/insert to watch
-// what the three day-copying paths read and what they write.
+// A tiny in-memory PostgREST plus atomic RPC model for plan-copy paths.
 type Row = Record<string, unknown>;
-const { tables, from } = vi.hoisted(() => ({
+const state = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   from: vi.fn(),
+  rpc: vi.fn(),
+  owner: "owner-a" as string | null,
+  operations: new Map<string, { ownerId: string; action: string; intent: string; operationId: string; payload: unknown }>(),
+  nextOperation: 1,
 }));
+const { tables, from, rpc } = state;
 
-vi.mock("./supabase", () => ({ supabase: { from } }));
+vi.mock("./supabase", () => ({ supabase: { from: state.from, auth: {
+  getSession: vi.fn(async () => ({ data: { session: null }, error: null })),
+  onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+}, rpc: state.rpc } }));
+vi.mock("./currentUser", () => ({ getCurrentUserId: () => state.owner, onUserChange: () => () => undefined }));
+vi.mock("./sessionCleanup", () => ({
+  captureSessionCleanupFence: (ownerId: string | null) => ({
+    isCurrent: () => ownerId !== null && ownerId === state.owner,
+    release: () => undefined,
+  }),
+  cleanupClosedSessionCaches: vi.fn(),
+}));
+vi.mock("./planCreateOperation", () => ({
+  getPendingPlanCreate: async (action: string, intent: string) => {
+    const ownerId = state.owner;
+    if (!ownerId) throw new Error("no owner");
+    return state.operations.get(`${ownerId}:${action}:${intent}`);
+  },
+  listPendingPlanCreates: async () => [...state.operations.values()].filter((o) => o.ownerId === state.owner),
+  getOrCreatePlanCreate: async (action: string, intent: string, build: (operationId: string) => unknown) => {
+    const ownerId = state.owner;
+    if (!ownerId) throw new Error("no owner");
+    const key = `${ownerId}:${action}:${intent}`;
+    const existing = state.operations.get(key);
+    if (existing) return existing;
+    const operationId = `00000000-0000-4000-8000-${String(state.nextOperation++).padStart(12, "0")}`;
+    const value = { ownerId, action, intent, operationId, payload: await build(operationId) };
+    state.operations.set(key, value);
+    return value;
+  },
+  clearPlanCreate: async (action: string, intent: string, operationId?: string) => {
+    const ownerId = state.owner;
+    if (!ownerId) return false;
+    const key = `${ownerId}:${action}:${intent}`;
+    const value = state.operations.get(key);
+    if (!value || (operationId && value.operationId !== operationId)) return false;
+    state.operations.delete(key);
+    return true;
+  },
+}));
 vi.mock("./sync", () => ({ outbox: {} }));
 vi.mock("./db", async (orig) => ({
   ...(await orig<typeof import("./db")>()),
   cacheDelete: async () => {},
+  cacheDeleteByPrefix: async () => {},
 }));
+
+function atomicCreate(_name: string, args: Record<string, unknown>) {
+  const operationId = args.p_operation_id as string;
+  const old = (tables.planned_workouts ?? []).find((row) => row.id === operationId);
+  if (old) return { data: { planned_workout_id: old.id, program_id: old.program_id, day_index: old.day_index, replayed: true }, error: null };
+  let programId = args.p_program_id as string | null;
+  if (!programId) {
+    programId = "created-program";
+    tables.programs = [...(tables.programs ?? []), { id: programId, confirmed_at: "now" }];
+  }
+  const siblings = (tables.planned_workouts ?? []).filter((row) => row.program_id === programId);
+  const dayIndex = Math.max(-1, ...siblings.map((row) => row.day_index as number)) + 1;
+  const workout = args.p_workout as Row;
+  tables.planned_workouts = [...(tables.planned_workouts ?? []), {
+    ...workout, id: operationId, user_id: args.p_user_id, program_id: programId, day_index: dayIndex,
+  }];
+  const prescriptions = args.p_prescriptions as Row[];
+  tables.prescriptions = [...(tables.prescriptions ?? []), ...prescriptions];
+  return { data: { planned_workout_id: operationId, program_id: programId, day_index: dayIndex, replayed: false }, error: null };
+}
 
 function builder(table: string) {
   let rows = tables[table] ?? (tables[table] = []);
@@ -71,12 +135,15 @@ function builder(table: string) {
 }
 const calls: { table: string; rows: Row[] }[] = [];
 from.mockImplementation((t: string) => builder(t));
+rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => atomicCreate(name, args));
 
 import {
   applyTemplate,
   duplicatePlannedWorkout,
-  ensureConfirmedProgramId,
+  createPlannedWorkout,
   saveWorkoutAsTemplate,
+  cancelPendingPlannedWorkoutCreation,
+  retryPendingPlannedWorkoutCreation,
 } from "./data";
 import type { PlannedWorkoutRow, ResolvedPrescriptionRow } from "./types";
 
@@ -172,6 +239,10 @@ const workout = {
 
 beforeEach(() => {
   calls.length = 0;
+  rpc.mockClear();
+  state.operations.clear();
+  state.nextOperation = 1;
+  state.owner = "owner-a";
   for (const k of Object.keys(tables)) delete tables[k];
   tables.planned_workouts = [
     { id: "w1", program_id: "p1", day_index: 0, label: "Lower" },
@@ -180,7 +251,9 @@ beforeEach(() => {
 });
 
 const inserted = (table: string) =>
-  calls.filter((c) => c.table === table).flatMap((c) => c.rows);
+  table === "prescriptions"
+    ? tables.prescriptions!.filter((r) => r.planned_workout_id !== "w1")
+    : calls.filter((c) => c.table === table).flatMap((c) => c.rows);
 
 describe("PLAN-1: duplicating a day keeps its structure", () => {
   it("copies set_type, section, tracking and superset_group", async () => {
@@ -246,22 +319,117 @@ describe("PLAN-2: template round trip keeps its structure", () => {
       new Set(applied.map((r) => Object.keys(r).sort().join())),
     ).toHaveProperty("size", 1);
   });
-});
 
-describe("PLAN-4: a template needs a program, not a throwaway day", () => {
-  it("creates only the program when none exists", async () => {
-    tables.programs = [];
-    const id = await ensureConfirmedProgramId();
-    expect(inserted("programs")).toHaveLength(1);
-    expect(inserted("programs")[0]).toMatchObject({ id });
-    expect(inserted("planned_workouts")).toHaveLength(0);
+  it("replays default-plan template creation after reload reveals the new program", async () => {
+    tables.planned_workouts = [
+      ...tables.planned_workouts!,
+      { id: "tpl-a", program_id: "p1", day_index: 1, label: "Template", is_template: true },
+    ];
+    tables.prescriptions = [...tables.prescriptions!, ...dayRows("tpl-a")];
+    const realRpc = rpc.getMockImplementation()!;
+    let first = true;
+    rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      const result = await realRpc(name, args);
+      if (first) {
+        first = false;
+        return { data: null, error: { message: "response lost", code: null } };
+      }
+      return result;
+    });
+
+    await expect(applyTemplate("tpl-a", null, "2026-10-19", {})).rejects.toThrow("response lost");
+    const firstArgs = rpc.mock.calls[0]![1] as Record<string, unknown>;
+    const operationId = firstArgs.p_operation_id;
+    // Today now sees the parent created by the first transaction, but that
+    // must not turn the retry into a new operation.
+    await applyTemplate("tpl-a", "created-program", "2026-10-19", {});
+    const retryArgs = rpc.mock.calls[1]![1] as Record<string, unknown>;
+    expect(retryArgs.p_operation_id).toBe(operationId);
+    expect(retryArgs.p_program_id).toBeNull();
+    expect(tables.planned_workouts!.filter((r) => r.id === operationId)).toHaveLength(1);
   });
 
-  it("reuses the newest confirmed program", async () => {
-    tables.programs = [
-      { id: "p9", confirmed_at: "x", discarded_at: null, created_at: "1" },
+  it("retries the saved template copy after the template and prescriptions were deleted", async () => {
+    tables.planned_workouts = [
+      ...tables.planned_workouts!,
+      { id: "tpl-gone", program_id: "p1", day_index: 1, label: "Saved Pull", is_template: true },
     ];
-    expect(await ensureConfirmedProgramId()).toBe("p9");
-    expect(inserted("programs")).toHaveLength(0);
+    tables.prescriptions = [...tables.prescriptions!, ...dayRows("tpl-gone")];
+    const realRpc = rpc.getMockImplementation()!;
+    let first = true;
+    rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      const result = await realRpc(name, args);
+      if (first) {
+        first = false;
+        return { data: null, error: { message: "response lost", code: null } };
+      }
+      return result;
+    });
+
+    await expect(applyTemplate("tpl-gone", "p1", "2026-10-19", {})).rejects.toThrow("response lost");
+    const firstArgs = rpc.mock.calls[0]![1] as Record<string, unknown>;
+    const operationId = firstArgs.p_operation_id;
+    const queriesBeforeRetry = from.mock.calls.length;
+    tables.planned_workouts = tables.planned_workouts!.filter((r) => r.id !== "tpl-gone");
+    tables.prescriptions = tables.prescriptions!.filter((r) => r.planned_workout_id !== "tpl-gone");
+
+    const intent = "tpl-gone:2026-10-19";
+    const retried = await retryPendingPlannedWorkoutCreation("apply-template", intent);
+    expect(retried.plannedWorkoutId).toBe(operationId);
+    expect(from.mock.calls.length).toBe(queriesBeforeRetry);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect((rpc.mock.calls[1]![1] as Record<string, unknown>).p_operation_id).toBe(operationId);
+    expect(tables.planned_workouts!.filter((r) => r.id === operationId)).toHaveLength(1);
+  });
+});
+
+describe("PLAN-4: confirmed parent and manual day are one operation", () => {
+  it("creates the default confirmed program and dated day in one RPC", async () => {
+    tables.programs = [];
+    const id = await createPlannedWorkout("2026-10-26", "Arms");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    const [name, args] = rpc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(name).toBe("create_planned_workout_atomic");
+    expect(args).toMatchObject({
+      p_user_id: "owner-a",
+      p_program_id: null,
+      p_create_confirmed_program: true,
+      p_workout: { label: "Arms", scheduled_date: "2026-10-26" },
+      p_prescriptions: [],
+    });
+    expect(tables.programs).toHaveLength(1);
+    expect(tables.planned_workouts).toHaveLength(2);
+    expect(tables.planned_workouts![1]).toMatchObject({ id, program_id: "created-program" });
+  });
+
+  it("reuses the exact durable operation after an ambiguous response", async () => {
+    const realRpc = rpc.getMockImplementation()!;
+    let first = true;
+    rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      const result = await realRpc(name, args);
+      if (first) {
+        first = false;
+        return { data: null, error: { message: "response lost", code: null } };
+      }
+      return result;
+    });
+    await expect(createPlannedWorkout("2026-10-27", "Arms")).rejects.toThrow("response lost");
+    const firstArgs = rpc.mock.calls[0]![1] as Record<string, unknown>;
+    const committedId = firstArgs.p_operation_id;
+    expect(tables.planned_workouts).toHaveLength(2);
+
+    const resultId = await createPlannedWorkout("2026-10-27", "Arms");
+    const secondArgs = rpc.mock.calls[1]![1] as Record<string, unknown>;
+    expect(secondArgs.p_operation_id).toBe(committedId);
+    expect(secondArgs.p_workout).toEqual(firstArgs.p_workout);
+    expect(resultId).toBe(committedId);
+    expect(tables.planned_workouts).toHaveLength(2);
+  });
+
+  it("only explicit cancellation clears an unresolved operation", async () => {
+    rpc.mockImplementationOnce(async () => ({ data: null, error: { message: "offline", code: null } }));
+    await expect(createPlannedWorkout("2026-10-28", "Arms")).rejects.toThrow("offline");
+    expect(await cancelPendingPlannedWorkoutCreation("manual", "2026-10-28:Arms")).toBe(true);
+    expect(await cancelPendingPlannedWorkoutCreation("manual", "2026-10-28:Arms")).toBe(false);
   });
 });

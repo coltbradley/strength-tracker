@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
-import { inChunks } from "../lib/chunk.ts";
+import { chunk } from "../lib/chunk.ts";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
 import {
@@ -13,6 +13,8 @@ import { safeFilterTerm } from "../lib/filters.ts";
 
 /** Candidates ranked before the cut to `limit`. */
 const CANDIDATE_CAP = 300;
+/** Recent rows per candidate chunk, plus one probe row to prove truncation. */
+const TRAINED_SET_CAP = 400;
 
 export function registerSearchExercises(
   server: McpServer,
@@ -61,7 +63,11 @@ export function registerSearchExercises(
           .default(20)
           .describe("Max results to return. Default 20, max 50."),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
     },
     (args) =>
       guard(ctx, "search_exercises", async () => {
@@ -103,8 +109,9 @@ export function registerSearchExercises(
               : "source.neq.custom",
           );
         if (args.equipment) query = query.eq("equipment", args.equipment);
-        if (args.muscle)
+        if (args.muscle) {
           query = query.contains("primary_muscles", [args.muscle]);
+        }
 
         // Rank BEFORE cutting. Cutting to `limit` alphabetically first meant a
         // broad term ("press", "squat") could push the variant the lifter
@@ -123,21 +130,25 @@ export function registerSearchExercises(
         // up prescribing three squats that are the same squat. What the lifter
         // has ACTUALLY trained is the signal: it is the movement they have a
         // bar loaded for, a history in, and a working weight for.
-        const trained = await inChunks<{
-          exercise_id: string;
-          performed_at: string;
-        }>(
-          candidateIds,
-          "trained exercises",
-          (ids) =>
-            db.client
+        const trained: { exercise_id: string; performed_at: string }[] = [];
+        const historyCompleteByExercise = new Map<string, boolean>();
+        for (const ids of chunk(candidateIds)) {
+          const page = must(
+            await db.client
               .from("v_live_sets")
               .select("exercise_id, performed_at")
               .eq("user_id", db.ownerId)
               .in("exercise_id", ids)
               .order("performed_at", { ascending: false })
-              .limit(400),
-        );
+              .order("exercise_id", { ascending: true })
+              .order("id", { ascending: true })
+              .range(0, TRAINED_SET_CAP),
+            "trained exercises",
+          ) as unknown as { exercise_id: string; performed_at: string }[];
+          const complete = page.length <= TRAINED_SET_CAP;
+          for (const id of ids) historyCompleteByExercise.set(id, complete);
+          trained.push(...page.slice(0, TRAINED_SET_CAP));
+        }
 
         const lastTrained = new Map<string, string>();
         const setCount = new Map<string, number>();
@@ -171,33 +182,35 @@ export function registerSearchExercises(
         const [standing, setNotes] = ids.length === 0
           ? [[], []]
           : await Promise.all([
-              must(
-                await db.client
-                  .from("exercise_notes")
-                  .select("exercise_id, note")
-                  .eq("user_id", db.ownerId)
-                  .in("exercise_id", ids),
-                "exercise notes",
-              ) as unknown as { exercise_id: string; note: string }[],
-              // The lifter's own words from the gym floor, newest first. Capped
-              // hard: this is context for a decision, not a transcript.
-              must(
-                await db.client
-                  .from("set_notes")
-                  .select("note, updated_at, sets!inner(exercise_id)")
-                  .eq("user_id", db.ownerId)
-                  .in("sets.exercise_id", ids)
-                  .order("updated_at", { ascending: false })
-                  .limit(60),
-                "set notes",
-              ) as unknown as {
-                note: string;
-                updated_at: string;
-                sets: { exercise_id: string };
-              }[],
-            ]);
+            must(
+              await db.client
+                .from("exercise_notes")
+                .select("exercise_id, note")
+                .eq("user_id", db.ownerId)
+                .in("exercise_id", ids),
+              "exercise notes",
+            ) as unknown as { exercise_id: string; note: string }[],
+            // The lifter's own words from the gym floor, newest first. Capped
+            // hard: this is context for a decision, not a transcript.
+            must(
+              await db.client
+                .from("set_notes")
+                .select("note, updated_at, sets!inner(exercise_id)")
+                .eq("user_id", db.ownerId)
+                .in("sets.exercise_id", ids)
+                .order("updated_at", { ascending: false })
+                .limit(60),
+              "set notes",
+            ) as unknown as {
+              note: string;
+              updated_at: string;
+              sets: { exercise_id: string };
+            }[],
+          ]);
 
-        const standingBy = new Map(standing.map((n) => [n.exercise_id, n.note]));
+        const standingBy = new Map(
+          standing.map((n) => [n.exercise_id, n.note]),
+        );
         const recentBy = new Map<string, string[]>();
         for (const n of setNotes) {
           const id = n.sets?.exercise_id;
@@ -213,12 +226,21 @@ export function registerSearchExercises(
           const note = standingBy.get(r.id);
           const recent = recentBy.get(r.id);
           const last = lastTrained.get(r.id);
+          const historyComplete = historyCompleteByExercise.get(r.id) ?? true;
           return {
             ...r,
+            trained: last !== undefined ? true : historyComplete ? false : null,
+            training_history_complete: historyComplete,
             ...(note ? { note } : {}),
-            ...(recent && recent.length > 0 ? { recent_set_notes: recent } : {}),
+            ...(recent && recent.length > 0
+              ? { recent_set_notes: recent }
+              : {}),
             ...(last
-              ? { last_trained: last, logged_sets: setCount.get(r.id) ?? 0 }
+              ? {
+                last_trained: last,
+                logged_sets: setCount.get(r.id) ?? 0,
+                logged_sets_complete: historyComplete,
+              }
               : {}),
           };
         });
@@ -226,9 +248,15 @@ export function registerSearchExercises(
         return jsonResult({
           count: enriched.length,
           exercises: enriched,
+          training_history_complete: [...historyCompleteByExercise.values()]
+            .every(Boolean),
           guidance:
-            "Results are ordered by what this lifter actually trains: entries " +
-            "with `last_trained` are movements they have logged, most recent " +
+            "Results are ordered by what this lifter's recent log shows: " +
+            "`trained` true means observed, false means the queried history " +
+            "was complete, and null means a capped chunk leaves it unknown. " +
+            "When `training_history_complete` is false, `logged_sets` is a " +
+            "lower bound. Entries with `last_trained` are observed movements, " +
+            "most recent " +
             "first. PREFER THOSE. The library holds many near-identical " +
             "variants of the same movement, and picking an untrained one " +
             "splits their history and gives them nothing to compare against. " +

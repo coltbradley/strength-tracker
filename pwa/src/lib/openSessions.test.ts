@@ -13,7 +13,12 @@
 
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const identity = vi.hoisted(() => ({ ownerId: "owner-a" as string | null }));
+vi.mock("./currentUser", () => ({
+  getCurrentUserId: () => identity.ownerId,
+  onUserChange: () => () => undefined,
+}));
 import {
   syncOpenSessions,
   type OpenSessionPort,
@@ -79,10 +84,24 @@ beforeEach(async () => {
   // are about what survives in the cache
   globalThis.indexedDB = new IDBFactory();
   resetDbForTests();
+  identity.ownerId = "owner-a";
   await cacheSet(cacheKeys.doneWorkouts("prog1"), ["pw1"]);
 });
 
 describe("syncOpenSessions", () => {
+  it("does not claim a replacement active pointer was cleared during server close", async () => {
+    await cacheSet(cacheKeys.activeSession, { id: "sess-old" });
+    const s = session();
+    const { port } = makePort([s], { [s.id]: "2026-08-26T19:00:00.000Z" });
+    const complete = port.complete;
+    port.complete = async (id, at) => {
+      await complete(id, at);
+      await cacheSet(cacheKeys.activeSession, { id: "replacement" });
+    };
+    const r = await syncOpenSessions("sess-old", localDayOf, TODAY, new Set(), port);
+    expect(r.clearedActive).toBe(false);
+    expect(await cacheGet(cacheKeys.activeSession)).toEqual({ id: "replacement" });
+  });
   // The bug this guards: "empty" was read off the SERVER alone. A session
   // logged offline has no server-side sets yet, so yesterday's real workout
   // was soft-deleted and the sets then flushed into a discarded session —
@@ -150,6 +169,7 @@ describe("syncOpenSessions", () => {
     // device that made it, which is the one holding the active pointer
     const s = session();
     const { port, calls } = makePort([s]);
+    await cacheSet(cacheKeys.activeSession, { id: s.id });
     const r = await syncOpenSessions(s.id, localDayOf, TODAY, new Set(), port);
     expect(r.autoDiscarded).toBe(1);
     expect(r.autoCompleted).toBe(0);
@@ -189,6 +209,7 @@ describe("syncOpenSessions", () => {
   });
 
   it("does not count a discard that found the session already closed elsewhere (A-204)", async () => {
+    await cacheSet(cacheKeys.activeSession, { id: "sess-old" });
     // The snapshot said open and empty; by the time the discard ran, another
     // device had completed it. The conditional update changes no row, and a
     // session somebody finished must not be reported (or treated) as thrown away.
@@ -206,6 +227,7 @@ describe("syncOpenSessions", () => {
   });
 
   it("still discards the device's OWN empty session from yesterday", async () => {
+    await cacheSet(cacheKeys.activeSession, { id: "sess-old" });
     // the guard is about foreign sessions only: an accidental start on THIS
     // device must still not leave the planned day looking trained
     const s = session();
@@ -336,6 +358,7 @@ describe("syncOpenSessions", () => {
       a: "2026-08-26T19:30:00.000Z",
     });
     // "b" is this device's own start, so the empty one is ours to discard
+    await cacheSet(cacheKeys.activeSession, { id: "b" });
     const r = await syncOpenSessions("b", localDayOf, TODAY, new Set(), port);
     expect(r.autoCompleted).toBe(1);
     expect(r.autoDiscarded).toBe(1);

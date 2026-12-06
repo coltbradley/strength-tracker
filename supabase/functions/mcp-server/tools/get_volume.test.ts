@@ -28,11 +28,17 @@ interface Recorded {
   /** `op:column=value`, in the order the tool chained them. */
   filters: string[];
   limit: number | null;
+  range: [number, number] | null;
+  order: { column: string; ascending: boolean }[];
 }
 
 /** The chainable, awaitable stand-in for a PostgREST query builder. */
 class FakeQuery {
-  constructor(private readonly rec: Recorded) {}
+  constructor(
+    private readonly rec: Recorded,
+    private readonly rows: Record<string, unknown>[],
+    private readonly failFrom?: number,
+  ) {}
   select(columns: string) {
     this.rec.columns = columns;
     return this;
@@ -45,17 +51,37 @@ class FakeQuery {
     this.rec.filters.push(`gte:${column}=${value}`);
     return this;
   }
-  order(_column: string, _opts: unknown) {
+  order(column: string, opts: { ascending?: boolean } = {}) {
+    this.rec.order.push({ column, ascending: opts.ascending !== false });
     return this;
   }
   limit(n: number) {
     this.rec.limit = n;
     return this;
   }
+  range(from: number, to: number) {
+    this.rec.range = [from, to];
+    return this;
+  }
   // Awaited by must(); a query that was never awaited is a query the tool
   // forgot to run, and would show up as a missing recording.
-  then(resolve: (r: { data: unknown[]; error: null }) => unknown) {
-    return Promise.resolve({ data: [], error: null }).then(resolve);
+  then(resolve: (r: { data: unknown[]; error: { message: string } | null }) => unknown) {
+    if (this.failFrom !== undefined && this.rec.range?.[0] === this.failFrom)
+      return Promise.resolve({ data: [], error: { message: "later page failed" } }).then(resolve);
+    const filtered = this.rows.filter((row) => this.rec.filters.every((filter) => {
+      const [operation, ...rest] = filter.split(":");
+      const [column, value] = rest.join(":").split("=");
+      return operation === "eq" ? String(row[column]) === value : String(row[column]) >= value;
+    })).sort((a, b) => {
+      for (const { column, ascending } of this.rec.order) {
+        const comparison = String(a[column]).localeCompare(String(b[column]));
+        if (comparison) return ascending ? comparison : -comparison;
+      }
+      return 0;
+    });
+    const from = this.rec.range?.[0] ?? 0;
+    const requested = this.rec.range ? this.rec.range[1] - from + 1 : this.rec.limit ?? 1000;
+    return Promise.resolve({ data: filtered.slice(from, from + Math.min(requested, 1000)), error: null }).then(resolve);
   }
 }
 
@@ -70,13 +96,13 @@ interface ToolResult {
  * where `weeks` stopped carrying a default) is part of what is under test
  * rather than something the test quietly bypasses.
  */
-function harness(tz = "UTC", ownerId: string = USER) {
+function harness(tz = "UTC", ownerId: string = USER, rows: Record<string, unknown>[] = [], failFrom?: number) {
   const calls: Recorded[] = [];
   const client = {
     from(table: string) {
-      const rec: Recorded = { table, columns: "", filters: [], limit: null };
+      const rec: Recorded = { table, columns: "", filters: [], limit: null, range: null, order: [] };
       calls.push(rec);
-      return new FakeQuery(rec);
+      return new FakeQuery(rec, rows, failFrom);
     },
     // The lookback is counted back from the LIFTER's today, so the tool asks
     // the database for their timezone first. appTz caches per ownerId at
@@ -149,9 +175,45 @@ function gteOn(rec: Recorded, column: string): string {
 
 function payload(res: ToolResult): {
   metadata: { since: string; count: number };
+  data: { weeks: Record<string, unknown>[] };
 } {
   return JSON.parse(res.content[res.content.length - 1].text);
 }
+
+const volumeRows = (count: number) => Array.from({ length: count }, (_, i) => ({
+  user_id: USER, exercise_id: `exercise_${String(i).padStart(4, "0")}`,
+  week_start: "2026-09-28", working_sets: 3, tonnage_kg: i + 1,
+})).reverse();
+
+Deno.test("volume returns every exercise-week past the server row cap with stable ties", async () => {
+  const rows = volumeRows(1305);
+  const h = harness("UTC", USER, [...rows, { ...rows[0], user_id: "another-owner" }]);
+  const result = payload(await h.run({ since: "2026-01-01" }));
+  assertEquals(result.metadata.count, 1305);
+  assertEquals(result.data.weeks.map((row) => row.exercise_id), [...rows].reverse().map((row) => row.exercise_id));
+  assertEquals(h.calls.map((call) => call.range), [[0, 999], [1000, 1999]]);
+  for (const call of h.calls) {
+    assertEquals(call.filters.includes(`eq:user_id=${USER}`), true);
+    assertEquals(call.order, [{ column: "week_start", ascending: false }, { column: "exercise_id", ascending: true }]);
+  }
+});
+
+Deno.test("an exact full volume page checks for the next page, and keeps exercise filtering", async () => {
+  const rows = volumeRows(1000).map((row, i) => ({ ...row, exercise_id: "Barbell_Squat", week_start: new Date(Date.UTC(2000, 0, 3 + i * 7)).toISOString().slice(0, 10) }));
+  const h = harness("UTC", USER, rows);
+  const result = payload(await h.run({ since: "1999-01-01", exercise_id: "Barbell_Squat" }));
+  assertEquals(result.metadata.count, 1000);
+  assertEquals(h.calls.length, 2);
+  assertEquals(h.calls.every((call) => call.filters.includes("eq:exercise_id=Barbell_Squat")), true);
+});
+
+Deno.test("a later volume page failure is an error rather than a complete partial answer", async () => {
+  const h = harness("UTC", USER, volumeRows(1305), 1000);
+  const result = await h.run({ since: "2026-01-01" });
+  assertEquals(result.isError, true);
+  assertStringIncludes(result.content[0].text, "Unexpected server error");
+  assertEquals(result.content[0].text.includes('"weeks"'), false);
+});
 
 Deno.test("no since: the twelve-week default, unchanged", async () => {
   // The behaviour every existing caller has. `since` is additive or it is a
@@ -163,7 +225,8 @@ Deno.test("no since: the twelve-week default, unchanged", async () => {
   assertEquals(h.calls[0].table, "v_weekly_volume");
   assertEquals(h.calls[0].filters[0], `eq:user_id=${USER}`);
   assertEquals(gteOn(h.calls[0], "week_start"), weeksAgo(12));
-  assertEquals(h.calls[0].limit, 1000);
+  assertEquals(h.calls[0].limit, null);
+  assertEquals(h.calls[0].range, [0, 999]);
   assertEquals(payload(res).metadata.since, weeksAgo(12));
 });
 

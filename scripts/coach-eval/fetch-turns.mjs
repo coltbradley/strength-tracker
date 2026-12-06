@@ -22,8 +22,8 @@ function arg(k, d) {
 }
 
 const user = arg("user");
-if (!user) {
-  console.error("--user <uuid> is required (see auth.users, or coach_usage.user_id)");
+if (!user || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user)) {
+  console.error("--user must be a UUID (see auth.users, or coach_usage.user_id)");
   process.exit(1);
 }
 const out = join(here, arg("out", "valentine-turns.json"));

@@ -71,6 +71,38 @@ class MemoryStorage implements Storage {
   }
 }
 
+class FailingStorage extends MemoryStorage {
+  failWrites = false;
+  failReads = false;
+  override setItem(key: string, value: string): void {
+    if (this.failWrites) throw new Error("storage write failed");
+    super.setItem(key, value);
+  }
+  override getItem(key: string): string | null {
+    if (this.failReads) throw new Error("storage read failed");
+    return super.getItem(key);
+  }
+}
+
+class InterleavingStorage extends MemoryStorage {
+  onWrite: (() => void) | null = null;
+  override setItem(key: string, value: string): void {
+    super.setItem(key, value);
+    this.onWrite?.();
+  }
+}
+
+function dispatchSettingsStorage(target: EventTarget, storage: Storage): void {
+  const event = new Event("storage");
+  Object.defineProperties(event, {
+    key: { value: ENVELOPE },
+    newValue: { value: storage.getItem(ENVELOPE) },
+    oldValue: { value: null },
+    storageArea: { value: storage },
+  });
+  target.dispatchEvent(event);
+}
+
 function envelope(): { v: number; values: Record<string, unknown> } {
   return JSON.parse(localStorage.getItem(ENVELOPE) ?? "null") as {
     v: number;
@@ -257,9 +289,9 @@ describe("validators", () => {
   });
 
   it("rejects an invalid write and keeps the old value", () => {
-    expect(setSetting("defaultRest", 99999)).toBe(false);
+    expect(setSetting("defaultRest", 99999).accepted).toBe(false);
     expect(getDefaultRestSeconds()).toBe(120);
-    expect(setSetting("unit", "stone" as never)).toBe(false);
+    expect(setSetting("unit", "stone" as never).accepted).toBe(false);
     expect(getUnit()).toBe("kg");
   });
 
@@ -504,6 +536,528 @@ describe("reset and subscription", () => {
   });
 });
 
+describe("cross-tab settings and persistence outcomes", () => {
+  it("publishes a first pref and its owner in one write before another account can claim it", async () => {
+    const storage = new InterleavingStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    tabA.getExercisePrefsSyncState();
+    tabA.setExercisePrefWriteIdentityProvider(() => "alice");
+
+    vi.resetModules();
+    const tabB = await import("./settings");
+    tabB.getExercisePrefsSyncState();
+
+    let claimed = false;
+    const observed: Array<Record<string, unknown>> = [];
+    storage.onWrite = () => {
+      observed.push(JSON.parse(storage.getItem(ENVELOPE) ?? "null") as Record<string, unknown>);
+      if (claimed) return;
+      claimed = true;
+      // Mirror claimFor(BOB)'s synchronous ownership transition at the exact
+      // point another context can observe a just-written envelope.
+      tabB.reloadSettings();
+      const sync = tabB.getExercisePrefsSyncState();
+      if (sync.owner === null) {
+        tabB.replaceExercisePrefsState(tabB.getSetting("exercisePrefs"), {
+          owner: "bob",
+          stamps: sync.stamps,
+        });
+      } else {
+        tabB.replaceExercisePrefsState({}, { owner: "bob", stamps: {} });
+      }
+    };
+
+    tabA.setExercisePref("squat", { restSeconds: 90 });
+
+    expect(claimed).toBe(true);
+    expect(tabB.getExercisePrefsSyncState().owner).toBe("bob");
+    expect(tabB.getExercisePref("squat")).toEqual({});
+    expect((observed[0].values as Record<string, unknown>)).toMatchObject({
+      exercisePrefs: { squat: { restSeconds: 90 } },
+      exercisePrefsSync: {
+        owner: "alice",
+        stamps: { squat: expect.any(String) },
+      },
+    });
+    expect(envelope().values).toMatchObject({
+      exercisePrefs: {},
+      exercisePrefsSync: { owner: "bob", stamps: {} },
+    });
+  });
+
+  it("holds Alice's failed preference retry and reset after Bob claims the envelope", async () => {
+    const storage = new FailingStorage();
+    const tabAWindow = new EventTarget();
+    const tabBWindow = new EventTarget();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", tabAWindow);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    tabA.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabA.replaceExercisePrefsState(
+      { squat: { restSeconds: 60 } },
+      { owner: "alice", stamps: { squat: "2026-10-01T00:00:00.000Z" } },
+    );
+
+    storage.failWrites = true;
+    const localWrites: unknown[] = [];
+    tabA.subscribeExercisePrefWrites((...args) => localWrites.push(args));
+    tabA.setExercisePref("squat", { restSeconds: 90 });
+    expect(localWrites).toHaveLength(1); // original local write is stamped for Alice
+    expect(tabA.getSettingsPersistenceState()).toBe("temporary");
+    expect(envelope().values.exercisePrefs).toEqual({ squat: { restSeconds: 60 } });
+
+    storage.failWrites = false;
+    vi.stubGlobal("window", tabBWindow);
+    vi.resetModules();
+    const tabB = await import("./settings");
+    tabB.replaceExercisePrefsState(
+      { bench: { restSeconds: 120 } },
+      { owner: "bob", stamps: { bench: "2026-10-02T00:00:00.000Z" } },
+    );
+
+    dispatchSettingsStorage(tabAWindow, storage);
+    expect(tabA.getExercisePrefsSyncState().owner).toBe("bob");
+    expect(tabA.getSetting("exercisePrefs")).toEqual({ bench: { restSeconds: 120 } });
+    expect(tabA.retrySettingsPersistence()).toEqual({ persistence: "held" });
+    expect(tabA.getSettingsPersistenceState()).toBe("held");
+    expect(envelope().values).toMatchObject({
+      exercisePrefs: { bench: { restSeconds: 120 } },
+      exercisePrefsSync: {
+        owner: "bob",
+        stamps: { bench: "2026-10-02T00:00:00.000Z" },
+      },
+    });
+    expect(localWrites).toHaveLength(1); // storage events and retry are not local writes
+    expect(tabA.resetAllSettings()).toEqual({ persistence: "held" });
+    expect(envelope().values).toMatchObject({
+      exercisePrefs: { bench: { restSeconds: 120 } },
+      exercisePrefsSync: { owner: "bob", stamps: { bench: expect.any(String) } },
+    });
+
+    // Even if Alice explicitly claims again later, the old write was based on
+    // an envelope whose owner changed to Bob, so it must stay held rather
+    // than revive when the owner string cycles back.
+    tabA.replaceExercisePrefsState({}, { owner: "alice", stamps: {} });
+    tabA.reloadSettings();
+    expect(tabA.getExercisePrefsSyncState().owner).toBe("alice");
+    expect(tabA.getSetting("exercisePrefs")).toEqual({});
+    expect(tabA.getSettingsPersistenceState()).toBe("held");
+  });
+
+  it("retries a failed preference pair when its owner and durable base are unchanged", async () => {
+    const storage = new FailingStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const settings = await import("./settings");
+    settings.setExercisePrefWriteIdentityProvider(() => "alice");
+    settings.replaceExercisePrefsState(
+      { squat: { restSeconds: 60 } },
+      { owner: "alice", stamps: { squat: "2026-10-01T00:00:00.000Z" } },
+    );
+
+    storage.failWrites = true;
+    settings.setExercisePref("squat", { restSeconds: 90 });
+    storage.failWrites = false;
+    settings.setExercisePrefWriteIdentityProvider(() => null);
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "held" });
+    expect(envelope().values.exercisePrefs).toEqual({ squat: { restSeconds: 60 } });
+    settings.setExercisePrefWriteIdentityProvider(() => "alice");
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "saved" });
+    expect(envelope().values).toMatchObject({
+      exercisePrefs: { squat: { restSeconds: 90 } },
+      exercisePrefsSync: { owner: "alice", stamps: { squat: expect.any(String) } },
+    });
+  });
+
+  it("retries a failed account claim when its original owner base is unchanged", async () => {
+    const storage = new FailingStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const settings = await import("./settings");
+    settings.setExercisePrefWriteIdentityProvider(() => "bob");
+    settings.replaceExercisePrefsState(
+      { squat: { restSeconds: 60 } },
+      { owner: "alice", stamps: { squat: "2026-10-01T00:00:00.000Z" } },
+    );
+
+    storage.failWrites = true;
+    settings.replaceExercisePrefsState({}, { owner: "bob", stamps: {} });
+    expect(settings.getSettingsPersistenceState()).toBe("temporary");
+    storage.failWrites = false;
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "saved" });
+    expect(envelope().values).toMatchObject({
+      exercisePrefs: {},
+      exercisePrefsSync: { owner: "bob", stamps: {} },
+    });
+  });
+
+  it("consumes a failed unowned preference intent when its first account claim adopts it", async () => {
+    const storage = new FailingStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const settings = await import("./settings");
+    settings.setExercisePrefWriteIdentityProvider(() => null);
+    storage.failWrites = true;
+    settings.setExercisePref("squat", { restSeconds: 90 });
+    expect(settings.getSettingsPersistenceState()).toBe("temporary");
+    expect(localStorage.getItem(ENVELOPE)).toBeNull();
+
+    const adoptedPrefs = settings.getSetting("exercisePrefs");
+    const adoptedStamps = settings.getExercisePrefsSyncState().stamps;
+    storage.failWrites = false;
+    settings.setExercisePrefWriteIdentityProvider(() => "alice");
+    settings.replaceExercisePrefsState(adoptedPrefs, {
+      owner: "alice",
+      stamps: adoptedStamps,
+    });
+
+    expect(envelope().values).toMatchObject({
+      exercisePrefs: { squat: { restSeconds: 90 } },
+      exercisePrefsSync: { owner: "alice", stamps: { squat: expect.any(String) } },
+    });
+    expect(settings.getSettingsPersistenceState()).toBe("saved");
+  });
+
+  it("saves unrelated device settings while retaining another owner's held pref intent", async () => {
+    const storage = new FailingStorage();
+    const tabAWindow = new EventTarget();
+    const tabBWindow = new EventTarget();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", tabAWindow);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    tabA.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabA.replaceExercisePrefsState(
+      { squat: { restSeconds: 60 } },
+      { owner: "alice", stamps: { squat: "2026-10-01T00:00:00.000Z" } },
+    );
+    storage.failWrites = true;
+    tabA.setExercisePref("squat", { restSeconds: 90 });
+
+    storage.failWrites = false;
+    vi.stubGlobal("window", tabBWindow);
+    vi.resetModules();
+    const tabB = await import("./settings");
+    tabB.replaceExercisePrefsState(
+      { bench: { restSeconds: 120 } },
+      { owner: "bob", stamps: { bench: "2026-10-02T00:00:00.000Z" } },
+    );
+    dispatchSettingsStorage(tabAWindow, storage);
+
+    expect(tabA.setSetting("defaultRest", 240)).toEqual({
+      accepted: true,
+      persistence: "held",
+    });
+    expect(envelope().values).toMatchObject({
+      defaultRest: 240,
+      exercisePrefs: { bench: { restSeconds: 120 } },
+      exercisePrefsSync: { owner: "bob", stamps: { bench: expect.any(String) } },
+    });
+  });
+
+  it("does not let an Alice tab write into a Bob-owned prefs envelope", async () => {
+    const storage = new MemoryStorage();
+    const tabAWindow = new EventTarget();
+    const tabBWindow = new EventTarget();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", tabAWindow);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    tabA.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabA.getExercisePrefsSyncState();
+
+    vi.stubGlobal("window", tabBWindow);
+    vi.resetModules();
+    const tabB = await import("./settings");
+    tabB.setExercisePrefWriteIdentityProvider(() => "bob");
+    tabB.replaceExercisePrefsState({}, { owner: "bob", stamps: {} });
+    dispatchSettingsStorage(tabAWindow, storage);
+
+    tabA.setExercisePref("squat", { restSeconds: 90 });
+    dispatchSettingsStorage(tabBWindow, storage);
+    expect(tabB.getExercisePref("squat")).toEqual({});
+    expect(envelope().values.exercisePrefsSync).toMatchObject({ owner: "bob", stamps: {} });
+  });
+
+  it("merges whole-state reconciliation with a pref already durable in another tab", async () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    tabA.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabA.replaceExercisePrefsState(
+      { squat: { restSeconds: 90 } },
+      { owner: "alice", stamps: { squat: "2026-10-01T00:00:00.000Z" } },
+    );
+    const stalePrefs = tabA.getSetting("exercisePrefs");
+    const staleSync = tabA.getExercisePrefsSyncState();
+
+    vi.resetModules();
+    const tabB = await import("./settings");
+    tabB.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabB.setExercisePref("bench", { restSeconds: 120 });
+
+    tabA.replaceExercisePrefsState(stalePrefs, staleSync);
+    expect(envelope().values.exercisePrefs).toMatchObject({
+      squat: { restSeconds: 90 },
+      bench: { restSeconds: 120 },
+    });
+    expect((envelope().values.exercisePrefsSync as { stamps: Record<string, string> }).stamps).toHaveProperty("bench");
+  });
+
+  it("refreshes cleanup and refusal snapshots before removing one exercise", async () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    tabA.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabA.replaceExercisePrefsState(
+      { gone: { restSeconds: 60 } },
+      { owner: "alice", stamps: { gone: "2026-10-01T00:00:00.000Z" } },
+    );
+    tabA.getSetting("exercisePrefs");
+    tabA.getExercisePrefsSyncState();
+
+    vi.resetModules();
+    const tabB = await import("./settings");
+    tabB.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabB.setExercisePref("bench", { restSeconds: 120 });
+
+    expect(tabA.dropRefusedExercisePref("gone", "2026-10-01T00:00:00.000Z")).toBe(true);
+    expect(envelope().values.exercisePrefs).toEqual({ bench: { restSeconds: 120 } });
+    expect((envelope().values.exercisePrefsSync as { stamps: Record<string, string> }).stamps).toHaveProperty("bench");
+  });
+
+  it("prunes stale exercise snapshots without deleting a newer tab's pref", async () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    tabA.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabA.replaceExercisePrefsState(
+      { removed: { restSeconds: 60 } },
+      { owner: "alice", stamps: { removed: "2026-10-01T00:00:00.000Z" } },
+    );
+    tabA.getSetting("exercisePrefs");
+
+    vi.resetModules();
+    const tabB = await import("./settings");
+    tabB.setExercisePrefWriteIdentityProvider(() => "alice");
+    tabB.setExercisePref("bench", { restSeconds: 120 });
+
+    expect(tabA.pruneExercisePrefs(["bench"])).toBe(1);
+    expect(envelope().values.exercisePrefs).toEqual({ bench: { restSeconds: 120 } });
+    expect((envelope().values.exercisePrefsSync as { stamps: Record<string, string> }).stamps).toHaveProperty("bench");
+  });
+
+  it.each(["unit then rest", "rest then unit"]) (
+    "merges stale independent fields and refreshes both tabs (%s)",
+    async (order) => {
+      const storage = new MemoryStorage();
+      const tabAWindow = new EventTarget();
+      const tabBWindow = new EventTarget();
+      vi.stubGlobal("localStorage", storage);
+      vi.stubGlobal("window", tabAWindow);
+      vi.resetModules();
+      const tabA = await import("./settings");
+      expect(tabA.getUnit()).toBe("kg");
+
+      vi.stubGlobal("window", tabBWindow);
+      vi.resetModules();
+      const tabB = await import("./settings");
+      expect(tabB.getDefaultRestSeconds()).toBe(120);
+
+      if (order === "unit then rest") {
+        tabA.setSetting("unit", "lb");
+        tabB.setSetting("defaultRest", 180);
+      } else {
+        tabB.setSetting("defaultRest", 180);
+        tabA.setSetting("unit", "lb");
+      }
+
+      dispatchSettingsStorage(tabAWindow, storage);
+      dispatchSettingsStorage(tabBWindow, storage);
+      expect(tabA.getUnit()).toBe("lb");
+      expect(tabA.getDefaultRestSeconds()).toBe(180);
+      expect(tabB.getUnit()).toBe("lb");
+      expect(tabB.getDefaultRestSeconds()).toBe(180);
+    },
+  );
+
+  it("merges stale per-unit inventory edits inside a shared setting key", async () => {
+    const storage = new MemoryStorage();
+    const tabAWindow = new EventTarget();
+    const tabBWindow = new EventTarget();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", tabAWindow);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    vi.stubGlobal("window", tabBWindow);
+    vi.resetModules();
+    const tabB = await import("./settings");
+
+    expect(tabA.addPlate("kg", 1.75)).toBe(true);
+    expect(tabB.addPlate("lb", lbToKg(3.5))).toBe(true);
+    expect(tabA.addBar("kg", 2.5)).toBe(true);
+    expect(tabB.addBar("lb", lbToKg(5))).toBe(true);
+
+    const saved = envelope().values;
+    expect((saved.plates as { kg: number[] }).kg).toContain(1.75);
+    expect((saved.plates as { lb: number[] }).lb).toContain(lbToKg(3.5));
+    expect((saved.bars as { kg: number[] }).kg).toContain(2.5);
+    expect((saved.bars as { lb: number[] }).lb).toContain(lbToKg(5));
+  });
+
+  it("keeps exercise owner and per-exercise stamps when a stale tab changes one pref", async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(ENVELOPE, JSON.stringify({
+      v: 2,
+      values: {
+        exercisePrefs: { squat: { restSeconds: 90 } },
+        exercisePrefsSync: { owner: "user-1", stamps: { squat: "2026-10-01T00:00:00.000Z" } },
+      },
+    }));
+    const tabAWindow = new EventTarget();
+    const tabBWindow = new EventTarget();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", tabAWindow);
+    vi.resetModules();
+    const tabA = await import("./settings");
+    tabA.setExercisePrefWriteIdentityProvider(() => "user-1");
+    tabA.getExercisePrefsSyncState();
+    vi.stubGlobal("window", tabBWindow);
+    vi.resetModules();
+    const tabB = await import("./settings");
+    tabB.setExercisePrefWriteIdentityProvider(() => "user-1");
+    tabB.getExercisePrefsSyncState();
+
+    const localWrites: string[] = [];
+    const off = tabB.subscribeExercisePrefWrites((id) => localWrites.push(id));
+    tabA.setExercisePref("squat", { restSeconds: 120 });
+    dispatchSettingsStorage(tabBWindow, storage);
+    expect(localWrites).toEqual([]);
+    tabB.setExercisePref("bench", { restSeconds: 180 });
+
+    const saved = envelope().values;
+    expect(saved.exercisePrefs).toEqual({
+      squat: { restSeconds: 120 },
+      bench: { restSeconds: 180 },
+    });
+    expect(saved.exercisePrefsSync).toMatchObject({
+      owner: "user-1",
+      stamps: {
+        squat: expect.any(String),
+        bench: expect.any(String),
+      },
+    });
+    expect(localWrites).toEqual(["bench"]);
+    off();
+  });
+
+  it("reports temporary set, reset, and reset-all writes and retries them", async () => {
+    const storage = new FailingStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const settings = await import("./settings");
+
+    settings.setSetting("defaultRest", 210);
+    storage.failWrites = true;
+    const setResult = settings.setSetting("defaultRest", 240);
+    expect(setResult).toEqual({ accepted: true, persistence: "temporary" });
+    expect(settings.getDefaultRestSeconds()).toBe(240);
+    expect(envelope().values.defaultRest).toBe(210);
+    storage.failWrites = false;
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "saved" });
+    expect(envelope().values.defaultRest).toBe(240);
+
+    storage.setItem(ENVELOPE, JSON.stringify({ v: 2, values: { defaultRest: 300 } }));
+    settings.reloadSettings();
+    storage.failWrites = true;
+    expect(settings.resetSetting("defaultRest")).toEqual({ persistence: "temporary" });
+    expect(settings.getDefaultRestSeconds()).toBe(120);
+    expect(envelope().values.defaultRest).toBe(300);
+    storage.failWrites = false;
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "saved" });
+    expect(envelope().values).not.toHaveProperty("defaultRest");
+
+    storage.setItem(ENVELOPE, JSON.stringify({ v: 2, values: { unit: "lb", defaultRest: 300 } }));
+    settings.reloadSettings();
+    storage.failWrites = true;
+    expect(settings.resetAllSettings()).toEqual({ persistence: "temporary" });
+    expect(settings.getUnit()).toBe("kg");
+    expect(envelope().values.unit).toBe("lb");
+    storage.failWrites = false;
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "saved" });
+    expect(envelope().values).toEqual({});
+  });
+
+  it("keeps failed fields through a storage event while applying unrelated changes", async () => {
+    const storage = new FailingStorage();
+    storage.setItem(ENVELOPE, JSON.stringify({ v: 2, values: { unit: "kg", defaultRest: 120 } }));
+    const eventTarget = new EventTarget();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", eventTarget);
+    vi.resetModules();
+    const settings = await import("./settings");
+    settings.getUnit();
+    storage.failWrites = true;
+    settings.setSetting("defaultRest", 240);
+
+    storage.failWrites = false;
+    storage.setItem(ENVELOPE, JSON.stringify({ v: 2, values: { unit: "lb", defaultRest: 120 } }));
+    dispatchSettingsStorage(eventTarget, storage);
+    expect(settings.getUnit()).toBe("lb");
+    expect(settings.getDefaultRestSeconds()).toBe(240);
+
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "saved" });
+    expect(envelope().values).toMatchObject({ unit: "lb", defaultRest: 240 });
+  });
+
+  it("keeps reset-all intent through a failed field edit, storage event, and retry", async () => {
+    const storage = new FailingStorage();
+    storage.setItem(ENVELOPE, JSON.stringify({ v: 2, values: { unit: "lb", defaultRest: 300 } }));
+    const eventTarget = new EventTarget();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", eventTarget);
+    vi.resetModules();
+    const settings = await import("./settings");
+    storage.failWrites = true;
+    expect(settings.resetAllSettings()).toEqual({ persistence: "temporary" });
+
+    expect(settings.setSetting("defaultRest", 240)).toEqual({ accepted: true, persistence: "temporary" });
+    storage.failWrites = false;
+    storage.setItem(ENVELOPE, JSON.stringify({ v: 2, values: { unit: "lb", defaultRest: 300, weekStartsOn: 0 } }));
+    dispatchSettingsStorage(eventTarget, storage);
+    expect(settings.getUnit()).toBe("kg");
+    expect(settings.getDefaultRestSeconds()).toBe(240);
+
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "saved" });
+    expect(envelope().values).toMatchObject({ defaultRest: 240 });
+    expect(envelope().values).not.toHaveProperty("weekStartsOn");
+    expect(envelope().values).not.toHaveProperty("unit");
+  });
+
+  it("does not overwrite an unreadable envelope and merges its later retry", async () => {
+    const storage = new FailingStorage();
+    storage.setItem(ENVELOPE, JSON.stringify({ v: 2, values: { unit: "kg", defaultRest: 120 } }));
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    const settings = await import("./settings");
+    settings.getUnit();
+    storage.setItem(ENVELOPE, JSON.stringify({ v: 2, values: { unit: "lb", defaultRest: 180, weekStartsOn: 0 } }));
+    storage.failReads = true;
+
+    expect(settings.setSetting("defaultRest", 240)).toEqual({ accepted: true, persistence: "temporary" });
+    expect(settings.getUnit()).toBe("kg");
+    storage.failReads = false;
+    expect(settings.retrySettingsPersistence()).toEqual({ persistence: "saved" });
+    expect(envelope().values).toMatchObject({ unit: "lb", defaultRest: 240, weekStartsOn: 0 });
+  });
+});
+
 describe("firstRunDismissed", () => {
   it("defaults to false, so a fresh install is offered the card", () => {
     expect(getFirstRunDismissed()).toBe(false);
@@ -615,14 +1169,14 @@ describe("appearance", () => {
   it("defaults to light and accepts the three choices", () => {
     expect(getSetting("appearance")).toBe("light");
     for (const v of ["dark", "system", "light"] as const) {
-      expect(setSetting("appearance", v)).toBe(true);
+      expect(setSetting("appearance", v).accepted).toBe(true);
       expect(getSetting("appearance")).toBe(v);
     }
   });
 
   it("rejects anything else without writing", () => {
     setSetting("appearance", "dark");
-    expect(setSetting("appearance", "sepia" as never)).toBe(false);
+    expect(setSetting("appearance", "sepia" as never).accepted).toBe(false);
     expect(getSetting("appearance")).toBe("dark");
   });
 

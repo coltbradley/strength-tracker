@@ -23,14 +23,14 @@ function ownerMatches(entry: OutboxEntry, ownerId: string): boolean {
 }
 
 function opMatchesSet(entry: OutboxEntry, setId: string): boolean {
-  return entry.op.kind === "insert" && entry.op.table === "sets" &&
+  return entry.op !== null && entry.op.kind === "insert" && entry.op.table === "sets" &&
     entry.op.payload.id === setId;
 }
 
 function opMatchesVoid(entry: OutboxEntry, setId: string): boolean {
   // set_voids is keyed by the original set UUID in payload.set_id. There is
   // no void-row UUID to compare against a set receipt.
-  return entry.op.kind === "insert" && entry.op.table === "set_voids" &&
+  return entry.op !== null && entry.op.kind === "insert" && entry.op.table === "set_voids" &&
     entry.op.payload.set_id === setId;
 }
 

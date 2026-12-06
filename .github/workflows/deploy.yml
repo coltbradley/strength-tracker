@@ -151,6 +151,9 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      - name: stamp the source and build clock
+        id: build_metadata
+        run: node scripts/build-metadata.mjs >> "$GITHUB_OUTPUT"
       - run: npm run build
         working-directory: pwa
         env:
@@ -165,9 +168,9 @@ jobs:
           VITE_SENTRY_DSN: https://fc68a697d5ac1c02ab435cdddf18677e@o4512002739601408.ingest.us.sentry.io/4512002743730176
           # The build stamp the About row and every bug report quote. Without
           # these a report says "0.1.0" for every build ever shipped.
-          VITE_APP_VERSION: ${{ github.ref_name }}
-          VITE_BUILD_SHA: ${{ github.sha }}
-          VITE_BUILD_TIME: ${{ github.event.repository.updated_at }}
+          VITE_APP_VERSION: ${{ steps.build_metadata.outputs.version }}
+          VITE_BUILD_SHA: ${{ steps.build_metadata.outputs.sha }}
+          VITE_BUILD_TIME: ${{ steps.build_metadata.outputs.built_at }}
       - run: npm test -- --run
         working-directory: pwa
       - uses: peaceiris/actions-gh-pages@v4

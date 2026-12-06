@@ -4080,3 +4080,134 @@ Ids refer to `docs/audits/2026-10-01-repository-audit.md`; the plan is
 - **Steppers keep a stable accessible name** and carry the value through
   `aria-describedby` (UI-06). Only the top sheet is exposed to assistive tech
   (UI-11).
+
+## 2026-10-03 Concurrent queue flush and note ordering
+
+The queue uses Web Locks when available, with an expiring IndexedDB lease as
+a fallback. Crash recovery can take over an expired lease while an older
+HTTP request remains in flight, so client locking cannot determine which
+editable note survives. An additive `set_notes` trigger compares immutable
+client enqueue timestamps and refuses older or equal updates. The first
+accepted value wins an equal timestamp tie. Same-database enqueues advance
+a per-set clock by at least one millisecond; legacy queue rows retain their
+original creation time when replayed. No set row is changed.
+
+This follows the exercise-preference offline clock policy. A device clock
+that is behind can lose to another device's newer timestamp. More than a day
+in the future is refused, and nonfinite timestamps are refused. Clock skew
+and deployed acceptance remain explicit limits. Session patches require
+field-level ordering before PLATFORM-MULTI-FLUSH-RESURRECT is complete; a
+whole-session timestamp could discard an independent Finish when a later
+rating arrives first.
+
+## 2026-10-03: Mutable session replay ordering
+
+Each mutable session field carries its own immutable authored timestamp through
+queue retries. `apply_session_patch` locks the caller-owned session and accepts
+only strictly newer field stamps. Equal stamps preserve the first accepted
+value. A delayed Finish can still land its end time, notes and bodyweight while
+an older rating is ignored. Direct reconciliation preserves the original open
+or not-ended precondition. Legacy queued patches use their original enqueue time.
+
+The function is an ordinary invoker, with pinned search path and owner RLS, not
+a public definer function. Clock skew can affect the newer-time policy; timestamps
+more than one day ahead are refused. Deploy both additive ordering migrations
+before the client. Local migration replay and the disposable demo passed; live
+PostgREST, multiple real contexts and phone acceptance remain pending.
+
+## 2026-10-04: Exercise audit attribution follows the authenticated caller
+
+BE-108 exposed that a direct authenticated edit could supply another UUID as
+`updated_by`. The additive audit trigger now always uses `auth.uid()` when
+present. Only a service-role edit with no live authenticated identity may
+explicitly name its MCP token owner. An omitted service actor clears attribution;
+it does not inherit a prior editor. Metadata-only writes preserve the old audit
+fields. Audit metadata remains independent of exercise ownership and policies.
+
+The ordinary-invoker trigger uses a service-only UPDATE OF marker, cleared per
+row, to distinguish an explicit repeated actor from an omitted actor. Full local
+migration replay passes; hosted migration and disposable write acceptance remain
+pending.
+
+## 2026-10-04: Bound a submitted program before any database work
+
+BE-024 establishes an operational write contract: one submitted program may
+contain at most 366 workouts, 100 prescriptions per workout, and 10,000
+prescriptions total. Every nested count is validated before reads or writes.
+The limits bound bulk mutation and rollback work separately from the existing
+24 MiB transport limit. They apply to one payload, not stored programs.
+`get_program` continues reading larger existing plans in pages; its 130-day,
+1,040-prescription regression remains green. No plan was changed or deleted.
+
+## 2026-10-04: Bound memory responses without discarding constraints
+
+BE-039 uses live pages of up to 200 rows for `get_memory`, with explicit next
+offset and page-end coverage. Only a first page reaching the end can claim full
+read coverage. The PWA reads 40 facts plus one sentinel per kind and keeps its
+standing-memory context within 12,000 characters. Injury and constraint facts
+come first; omitted coverage tells the coach to page remaining memory and confirm
+relevant current constraints before advice. Failed or unauthenticated empty reads
+remain unknown. These limits bound reads and model context, not stored memory.
+Offset paging does not freeze concurrent edits. No retention or deletion policy
+was introduced.
+
+## 2026-10-04: Keep queued check-ins visible in the History grid
+
+RECORD-CHECKIN-GRID derives the provisional energy display from the same
+owner-filtered, UUID-deduplicated raw server and pending rows used by its day
+counts and details. The PWA calendar uses the device's local day, so this
+presentation also uses the device's time buckets and says so visibly. SQL
+`v_checkin_buckets` remains the account-local coach metric authority. No derived
+value is stored or supplied as a replacement coach metric. Failed queue inspection
+is unknown with Retry, rather than a claim that there are no check-ins.
+
+## 2026-10-04: Clean closed-session drafts while retaining recovery evidence
+
+PLATFORM-SESSION-CACHE-RETENTION removes unused session drafts and applies local
+Finish summary, bodyweight and done-marker changes in one IndexedDB transaction.
+The transaction validates the captured owner transition fence and exact active
+pointer. Cleanup cannot erase a replacement session. Local sets and completeness
+receipts, correction links, declined rating, Finish operation and pending writes
+remain available to their recovery readers. Persisted offline identity selects
+local cache only. This is draft cleanup, not a global archive expiration policy.
+
+## 2026-10-04: Refund only provably pre-generation coach setup
+
+BE-051 separates reserved, generating and settled quota states. A mint failure
+may release only the exact owner's still-reserved turn so its UUID can retry.
+Only pre-generation reservations older than 15 minutes expire. The generating
+marker lands before provider invocation. If its response is ambiguous, the route
+sends no provider request and retains unknown spend conservatively. Legacy
+reserved rows whose provider outcome is unknown become generating. No generating
+or settled usage expires or receives a guessed refund. A failed prior-history
+read remains unknown and stops the turn before reservation. Lifecycle RPCs are
+ordinary invoker functions callable only by service_role.
+
+## 2026-10-04: Terminal session guards preserve ordered Finish
+
+Finished sessions cannot reopen or change their start timestamp. A changed nonnull end requires a newer end-field watermark, preserving a later offline Finish after automatic reconciliation completed the session first. Same-value Finish remains idempotent. Discarded start/timestamp facts stay fixed except the existing nested late-set restore clearing discard.
+
+Completion and exclusion are separate facts: History intentionally discards a completed empty session, so both ended_at and discarded_at are allowed. The existing set-backed discard refusal remains unchanged.
+
+This is a partial BE-123 boundary. Ordinary owner table grants also permit explicitly writing end plus a newer watermark; the invoker trigger cannot attest which invoker function issued an otherwise identical update. It does not claim RPC-only execution. A stronger privilege model remains a decision and must preserve ordered late Finish. No brittle query-text or caller-controlled marker is used as authorization.
+
+## 2026-10-03: One-time operator correction of four logged sets (recorded 2026-12-06)
+
+A lifter's four squat sets from 2026-09-30 were stored at the wrong loads, and
+the old session could not be corrected through the PWA. With Colt's explicit
+approval, an operator applied a single transaction on 2026-10-03 at 01:36:47
+UTC. It was an exception to the rule that only the PWA writes `sets`,
+`set_voids` and `set_notes`, not a new capability. It used the PWA's own
+correction model: four replacement rows built with `buildSetLoad` plus four
+voids, originals and their notes retained, inserts run as `authenticated` under
+the owner's identity so owner RLS and the authored-load trigger still applied.
+It updated or deleted no set, changed no policy or trigger, and added no
+function. A read-only production check afterwards confirmed the four
+replacements and that every other set, note, void, session and policy was
+unchanged.
+
+The procedure, scripts and private evidence live outside this public repo with
+the operator. They must not be run again and the personal data must not be
+committed here. Any future correction of history follows the same shape: owner
+approval in writing, the PWA's void-plus-replacement model, a disposable
+rehearsal first, and a read-only verification after.

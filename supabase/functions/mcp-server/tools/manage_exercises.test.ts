@@ -1,6 +1,7 @@
 //   deno test --allow-env --allow-net tools/manage_exercises.test.ts
 import {
   assertEquals,
+  assertRejects,
   assertStringIncludes,
   assertThrows,
 } from "jsr:@std/assert@^1";
@@ -10,6 +11,7 @@ import {
   assertInstructionsAllowed,
   registerManageExercises,
 } from "./manage_exercises.ts";
+import { payload } from "../lib/testing.ts";
 
 const h = (name: string, fixtures: Record<string, unknown[]> = {}) =>
   toolHarness(registerManageExercises, name, fixtures);
@@ -36,6 +38,45 @@ Deno.test(
 
 // --- add_exercise ------------------------------------------------------------
 
+Deno.test("BE-008: custom exercise creation uses one owner-bound atomic RPC", async () => {
+  const t = toolHarness(
+    registerManageExercises,
+    "add_exercise",
+    {},
+    TEST_USER,
+    undefined,
+    { rpc: { add_custom_exercise: () => ({ data: "Pallof_Press" }) } },
+  );
+  const result = await t.run({
+    name: "Pallof Press",
+    primary_muscles: ["abdominals"],
+    equipment: "cable",
+  });
+  assertEquals(result.isError, undefined);
+  assertEquals(payload(result), {
+    id: "Pallof_Press",
+    name: "Pallof Press",
+    source: "custom",
+  });
+  assertEquals(t.calls.length, 0, "no split table writes");
+  assertEquals(t.rpcCalls, [{
+    name: "add_custom_exercise",
+    args: {
+      p_owner_id: TEST_USER,
+      p_id: "Pallof_Press",
+      p_name: "Pallof Press",
+      p_primary_muscles: ["abdominals"],
+      p_secondary_muscles: [],
+      p_equipment: "cable",
+      p_mechanic: null,
+      p_force: null,
+      p_category: "strength",
+      p_level: "intermediate",
+      p_instructions: [],
+    },
+  }]);
+});
+
 Deno.test(
   "add_exercise writes instructions when given, [] when not",
   async () => {
@@ -46,8 +87,11 @@ Deno.test(
       equipment: "cable",
       instructions: ["Set the cable at chest height.", "Press straight out."],
     });
-    const insert1 = withInstructions.calls[0].insert as Record<string, unknown>;
-    assertEquals(insert1.instructions, [
+    const insert1 = withInstructions.rpcCalls[0].args as Record<
+      string,
+      unknown
+    >;
+    assertEquals(insert1.p_instructions, [
       "Set the cable at chest height.",
       "Press straight out.",
     ]);
@@ -58,13 +102,45 @@ Deno.test(
       primary_muscles: ["abdominals"],
       equipment: "cable",
     });
-    const insert2 = withoutInstructions.calls[0].insert as Record<
+    const insert2 = withoutInstructions.rpcCalls[0].args as Record<
       string,
       unknown
     >;
-    assertEquals(insert2.instructions, []);
+    assertEquals(insert2.p_instructions, []);
   },
 );
+
+Deno.test("BE-023: exercise names trim, accept multilingual text, and reject SQL-invalid names before a query", async () => {
+  const valid = h("add_exercise");
+  await valid.run({
+    id: "mixed_name",
+    name: "  Écarté 中文 スクワット  ",
+    primary_muscles: ["chest"],
+    equipment: "machine",
+  });
+  assertEquals(
+    (valid.rpcCalls[0]!.args as Record<string, unknown>).p_name,
+    "Écarté 中文 スクワット",
+  );
+
+  for (
+    const name of ["   ", "x".repeat(81), "Bench\nPress", "Bench\u200bPress"]
+  ) {
+    const invalid = h("add_exercise");
+    await assertRejects(() =>
+      invalid.run({
+        name,
+        primary_muscles: ["chest"],
+        equipment: "machine",
+      })
+    );
+    assertEquals(
+      invalid.calls.length,
+      0,
+      `no DB request for invalid name ${JSON.stringify(name)}`,
+    );
+  }
+});
 
 // --- update_exercise ----------------------------------------------------------
 
@@ -188,8 +264,10 @@ Deno.test("MCP-11: a duplicate id never confirms that the id exists", async () =
     TEST_USER,
     undefined,
     {
-      errors: {
-        exercises: { code: "23505", message: "duplicate key value" },
+      rpc: {
+        add_custom_exercise: () => ({
+          error: { code: "23505", message: "duplicate key value" },
+        }),
       },
     },
   );
@@ -224,15 +302,17 @@ Deno.test("MCP-11: accents fold to ASCII in the derived id", async () => {
     primary_muscles: ["chest"],
     equipment: "machine",
   });
-  const insert = t.calls[0].insert as Record<string, unknown>;
-  assertEquals(insert.id, "Ecarte_Machine");
+  const args = t.rpcCalls[0].args as Record<string, unknown>;
+  assertEquals(args.p_id, "Ecarte_Machine");
 });
 
 Deno.test("MCP-17: update_exercise and delete_exercise refuse ephemeral callers", async () => {
-  for (const [tool, args] of [
-    ["update_exercise", { id: "X", name: "Y" }],
-    ["delete_exercise", { id: "X" }],
-  ] as const) {
+  for (
+    const [tool, args] of [
+      ["update_exercise", { id: "X", name: "Y" }],
+      ["delete_exercise", { id: "X" }],
+    ] as const
+  ) {
     const t = toolHarness(
       registerManageExercises,
       tool,

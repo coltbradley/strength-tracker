@@ -127,16 +127,20 @@ function sseResponse(text: string, chunkSize = 7): Response {
 function collector() {
   const text: string[] = [];
   const tools: string[] = [];
+  const toolResults: { name: string; isError: boolean }[] = [];
   let thinking = 0;
   let done = 0;
+  let interrupted = 0;
   const errors: string[] = [];
   return {
     events: {
       onText: (c: string) => text.push(c),
       onTool: (n: string) => tools.push(n),
+      onToolResult: (name: string, isError: boolean) => toolResults.push({ name, isError }),
       onThinking: () => (thinking += 1),
       onDone: () => (done += 1),
       onError: (m: string) => errors.push(m),
+      onInterrupted: () => (interrupted += 1),
     },
     get text() {
       return text.join("");
@@ -144,11 +148,17 @@ function collector() {
     get tools() {
       return tools;
     },
+    get toolResults() {
+      return toolResults;
+    },
     get thinking() {
       return thinking;
     },
     get done() {
       return done;
+    },
+    get interrupted() {
+      return interrupted;
     },
     get errors() {
       return errors;
@@ -162,6 +172,35 @@ beforeEach(() => {
 });
 
 describe("askCoach SSE handling", () => {
+  it("reports bounded prior-history omission once, with a done fallback", async () => {
+    const history = { included_pairs: 1, omitted_pairs: 19, omitted_bytes: 700000 };
+    const frames = `event: history_trimmed\ndata: ${JSON.stringify(history)}\n\n` +
+      `event: done\ndata: ${JSON.stringify({ history })}\n\n`;
+    vi.mocked(fetch).mockResolvedValue(sseResponse(frames));
+    const onHistoryTrimmed = vi.fn();
+    await askCoach([{ role: "user", text: "hi" }], { ...collector().events, onHistoryTrimmed });
+    expect(onHistoryTrimmed).toHaveBeenCalledExactlyOnceWith(history);
+    onHistoryTrimmed.mockClear();
+    vi.mocked(fetch).mockResolvedValue(sseResponse(`event: done\ndata: ${JSON.stringify({ history })}\n\n`));
+    await askCoach([{ role: "user", text: "hi" }], { ...collector().events, onHistoryTrimmed });
+    expect(onHistoryTrimmed).toHaveBeenCalledExactlyOnceWith(history);
+  });
+
+  it("ignores malformed omission metadata and frames after done", async () => {
+    const invalid = [null, [], { included_pairs: 1, omitted_pairs: -1, omitted_bytes: 1 },
+      { included_pairs: 21, omitted_pairs: 1, omitted_bytes: 1 },
+      { included_pairs: 1, omitted_pairs: 1, omitted_bytes: 1.5 }];
+    const frames = invalid.map((v) => `event: history_trimmed\ndata: ${JSON.stringify(v)}\n\n`).join("") +
+      'event: done\ndata: {}\n\n' +
+      'event: history_trimmed\ndata: {"included_pairs":0,"omitted_pairs":1,"omitted_bytes":90000}\n\n';
+    vi.mocked(fetch).mockResolvedValue(sseResponse(frames));
+    const onHistoryTrimmed = vi.fn();
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], { ...c.events, onHistoryTrimmed });
+    expect(onHistoryTrimmed).not.toHaveBeenCalled();
+    expect(c.done).toBe(1);
+  });
+
   it("reassembles text split across network chunks", async () => {
     const frames =
       'event: text\ndata: {"text":"Drop the last "}\n\n' +
@@ -173,6 +212,100 @@ describe("askCoach SSE handling", () => {
     expect(c.text).toBe("Drop the last set.");
     expect(c.done).toBe(1);
     expect(c.errors).toEqual([]);
+  });
+
+  it("reports explicit MCP results separately from tool starts", async () => {
+    vi.mocked(fetch).mockResolvedValue(sseResponse(
+      'event: tool\ndata: {"name":"set_goal"}\n\n' +
+      'event: tool_result\ndata: {"name":"set_goal","is_error":false}\n\n' +
+      'event: tool\ndata: {"name":"set_training_max"}\n\n' +
+      'event: tool_result\ndata: {"name":"set_training_max","is_error":true}\n\n' +
+      'event: done\ndata: {}\n\n',
+    ));
+    const c = collector();
+    await askCoach([{ role: "user", text: "set my goal" }], c.events);
+    expect(c.tools).toEqual(["set_goal", "set_training_max"]);
+    expect(c.toolResults).toEqual([
+      { name: "set_goal", isError: false },
+      { name: "set_training_max", isError: true },
+    ]);
+  });
+
+  it("keeps partial text and marks a clean EOF without done as interrupted", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse('event: text\ndata: {"text":"partial answer"}\n\n'),
+    );
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], c.events);
+    expect(c.text).toBe("partial answer");
+    expect(c.done).toBe(0);
+    expect(c.interrupted).toBe(1);
+    expect(c.errors).toEqual([]);
+  });
+
+  it("does not decode a buffered trailing frame after abort and cancels the reader", async () => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('event: text\ndata: {"text":"buffered"}'));
+      },
+      cancel() { cancelled = true; },
+    });
+    vi.mocked(fetch).mockResolvedValue(new Response(body, { status: 200 }));
+    const c = collector();
+    const pending = askCoach([{ role: "user", text: "hi" }], c.events, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    await pending;
+    expect(c.text).toBe("");
+    expect(c.interrupted).toBe(0);
+    expect(c.errors).toEqual([]);
+    expect(cancelled).toBe(true);
+  });
+
+  it("treats the first terminal frame as final", async () => {
+    vi.mocked(fetch).mockResolvedValue(sseResponse(
+      'event: done\ndata: {}\n\nevent: done\ndata: {}\n\n',
+    ));
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], c.events);
+    expect(c.done).toBe(1);
+    expect(c.interrupted).toBe(0);
+  });
+
+  it("preserves partial text and makes a read failure recoverable", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('event: text\ndata: {"text":"partial"}\n\n'));
+      },
+      pull(c) { c.error(new Error("connection reset")); },
+    });
+    vi.mocked(fetch).mockResolvedValue(new Response(body, { status: 200 }));
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], c.events);
+    expect(c.text).toBe("partial");
+    expect(c.errors).toEqual([]);
+    expect(c.interrupted).toBe(1);
+  });
+
+  it("ignores text, tools and later read errors after a terminal frame", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(
+          'event: done\ndata: {}\n\nevent: text\ndata: {"text":"late"}\n\nevent: tool\ndata: {"name":"update_planned_workout"}\n\n',
+        ));
+      },
+      pull(c) { c.error(new Error("late reset")); },
+    });
+    vi.mocked(fetch).mockResolvedValue(new Response(body, { status: 200 }));
+    const c = collector();
+    await askCoach([{ role: "user", text: "hi" }], c.events);
+    expect(c.done).toBe(1);
+    expect(c.text).toBe("");
+    expect(c.tools).toEqual([]);
+    expect(c.errors).toEqual([]);
+    expect(c.interrupted).toBe(0);
   });
 
   it("reports tools and thinking so the UI never sits silent", async () => {

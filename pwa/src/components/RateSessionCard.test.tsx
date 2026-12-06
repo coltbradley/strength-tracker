@@ -13,6 +13,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
+  act,
   fireEvent,
   render,
   screen,
@@ -33,7 +34,8 @@ vi.mock("../lib/sync", () => ({
 vi.mock("../lib/errors", () => ({ reportError: vi.fn() }));
 
 import { RateSessionCard, whenLabel } from "./RateSessionCard";
-import { cacheKeys, cacheGet, cacheSet, resetDbForTests } from "../lib/db";
+import { cacheKeys, cacheGet, cacheSet, cacheClearAll, resetDbForTests } from "../lib/db";
+import * as db from "../lib/db";
 
 const SESS = "11111111-2222-3333-4444-555555555555";
 const row = (over: Record<string, unknown> = {}) => ({
@@ -43,7 +45,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory();
@@ -121,6 +123,70 @@ describe("RateSessionCard", () => {
     await waitFor(() =>
       expect(container.querySelector(".rate-card")).toBeNull(),
     );
+  });
+
+  it("retains a pending rating and admits one tap, then allows retry on failure", async () => {
+    let reject!: (error: Error) => void;
+    rateSession.mockReturnValueOnce(new Promise<void>((_, r) => { reject = r; }));
+    render(<RateSessionCard />);
+    const rate = await screen.findByLabelText("session rpe 8");
+    act(() => { fireEvent.click(rate); fireEvent.click(rate); });
+    expect(rateSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Not now")).toBeTruthy();
+    expect((rate as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => reject(new Error("disk full")));
+    expect(screen.getByRole("alert").textContent).toContain("try again");
+    expect((rate as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(rate);
+    await waitFor(() => expect(screen.queryByText("Not now")).toBeNull());
+    expect(rateSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains a refused skip so the local decline can be retried", async () => {
+    render(<RateSessionCard />);
+    await screen.findByText("Not now");
+    vi.spyOn(db, "cacheSet").mockRejectedValueOnce(new Error("disk full"));
+    fireEvent.click(screen.getByText("Not now"));
+    await screen.findByRole("alert");
+    expect(await cacheGet(cacheKeys.rateSkipped(SESS))).toBeUndefined();
+    fireEvent.click(screen.getByText("Not now"));
+    await waitFor(() => expect(screen.queryByText("Not now")).toBeNull());
+    expect(await cacheGet(cacheKeys.rateSkipped(SESS))).toBe(true);
+  });
+
+  it("keeps a skip pending until its one durable write commits", async () => {
+    let resolve!: () => void;
+    const gate = new Promise<void>((r) => { resolve = r; });
+    const realWrite = db.cacheSet;
+    const write = vi.spyOn(db, "cacheSet").mockImplementationOnce(async (...args) => {
+      await gate;
+      return realWrite(...args);
+    });
+    render(<RateSessionCard />);
+    const skip = await screen.findByText("Not now");
+    act(() => { fireEvent.click(skip); fireEvent.click(skip); });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(await cacheGet(cacheKeys.rateSkipped(SESS))).toBeUndefined();
+    expect(screen.getByRole("status").textContent).toContain("Saving");
+    await act(async () => resolve());
+    await waitFor(() => expect(screen.queryByText("Not now")).toBeNull());
+    expect(await cacheGet(cacheKeys.rateSkipped(SESS))).toBe(true);
+  });
+
+  it("does not publish a delayed decline after the cache owner is invalidated", async () => {
+    let resolve!: () => void;
+    const gate = new Promise<void>((r) => { resolve = r; });
+    const realWrite = db.cacheSet;
+    vi.spyOn(db, "cacheSet").mockImplementationOnce(async (...args) => {
+      await gate;
+      return realWrite(...args);
+    });
+    render(<RateSessionCard />);
+    fireEvent.click(await screen.findByText("Not now"));
+    await cacheClearAll();
+    await act(async () => resolve());
+    await screen.findByRole("alert");
+    expect(await cacheGet(cacheKeys.rateSkipped(SESS))).toBeUndefined();
   });
 
   it("offers 0 through 10 — the SESSION scale, not the per-set one", async () => {

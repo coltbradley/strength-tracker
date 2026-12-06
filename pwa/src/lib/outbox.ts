@@ -28,8 +28,9 @@
 // The outbox knows nothing about screens; screens know nothing about sync.
 
 import { assertAcceptedAuthoredLoad, LOAD_MISMATCH_MESSAGE, repairAuthoredLoad } from "./setLoad";
-import { cacheKeys, type Database, type OutboxItem, type OutboxOp } from "./db";
-import type { SetInsert } from "./types";
+import type { IDBPTransaction } from "idb";
+import { cacheKeys, type Database, type OutboxItem, type OutboxOp, type StrengthDB } from "./db";
+import type { SessionPatchField, SetInsert } from "./types";
 
 export type SyncState = "idle" | "syncing" | "error";
 
@@ -62,6 +63,11 @@ export interface TransportError {
   status: number | null;
 }
 
+export interface OutboxTransportContext {
+  createdAt: string;
+  sessionPatchTimestamps?: Partial<Record<SessionPatchField, string>>;
+}
+
 /** The Supabase calls the outbox needs, abstracted for tests. */
 export interface OutboxTransport {
   /** upsert on the table's pk ('set_id' for set_voids/set_notes,
@@ -85,11 +91,13 @@ export interface OutboxTransport {
       | "session_skips"
       | "exercise_prefs",
     payload: unknown,
+    context?: OutboxTransportContext,
   ): Promise<TransportError | null>;
   update(
     table: "sessions" | "symptom_episodes",
     id: string,
     patch: unknown,
+    context?: OutboxTransportContext,
   ): Promise<TransportError | null>;
   /** try to refresh the auth session; true if a valid session exists after */
   refreshAuth?(): Promise<boolean>;
@@ -108,6 +116,11 @@ export interface Outbox {
    * instead of implying a rescue that never happened.
    */
   retryDead(): Promise<RetryOutcome>;
+  /** Monotonic client stamps for nonqueued reconciliation patches. */
+  nextSessionPatchTimestamps(
+    sessionId: string,
+    fields: readonly SessionPatchField[],
+  ): Promise<Partial<Record<SessionPatchField, string>>>;
   /** After a queue export and explicit review, keep the logged kg total and
    *  retry one rejected set with its inconsistent authored provenance unknown. */
   repairDeadLoadSet(key: number, expected: SetInsert): Promise<boolean>;
@@ -224,7 +237,7 @@ interface Deps {
    * not. Best-effort: a throwing listener is caught and never turns a
    * successful sync into a failed one.
    */
-  onSynced?: (op: OutboxOp) => void;
+  onSynced?: (op: OutboxOp, ownerId: string | null) => void;
   /**
    * Told about an op the outbox removed WITHOUT sending it, because the server
    * refused it for a reason that can never change (see `isDiscardable`). The
@@ -403,7 +416,9 @@ export interface RetryOutcome {
 export interface OutboxEntry {
   /** IndexedDB key. Also the enqueue order, which is the replay order. */
   key: number;
-  op: OutboxOp;
+  /** Null for held entries. Their operation and payload are private to another
+   *  account (or identity is still unknown), so readers cannot inspect them. */
+  op: OutboxOp | null;
   table: OutboxOp["table"];
   /** null on items queued before the field existed */
   created_at: string | null;
@@ -453,10 +468,11 @@ export function createOutbox({
     state: "idle",
     lastError: null,
   };
-  // Flush runs are serialized on a promise chain: overlapping calls each get
-  // their own full run (awaiting flush() always means "the queue was walked
-  // after I asked"), and two runs can never interleave.
-  let chain: Promise<void> = Promise.resolve();
+  // One active walk owns this context. Calls made during a walk join it and
+  // mark one follow-up pass, so a burst of enqueue/flush triggers cannot turn
+  // into a chain of redundant full queue scans.
+  let activeFlush: Promise<void> | null = null;
+  let flushRequested = false;
   const listeners = new Set<() => void>();
   const syncedListeners = new Set<(
     op: OutboxOp,
@@ -466,6 +482,7 @@ export function createOutbox({
 
   const online = isOnline ?? (() => navigator.onLine);
   const whoAmI = currentUserId ?? (() => null);
+  const hasIdentitySource = currentUserId !== undefined;
   // With no identity source at all (a single-user outbox) items stay
   // unstamped, exactly as before multi-user.
   const stampOwner: () => string | null | undefined =
@@ -493,11 +510,24 @@ export function createOutbox({
    */
   function replayable(item: OutboxItem): boolean {
     const owner = item.user_id;
-    if (owner === undefined) return true; // pre-multi-user item
+    // A missing owner is safe only for an explicitly single-user instance.
+    // Once identity is available, a legacy row has no ownership proof and
+    // must stay held like any other unknown-owner write.
+    if (owner === undefined) return !hasIdentitySource;
     // Queued while NO identity was known (A-90). Nothing records whose it is,
     // so no later sign-in may claim it: it stays held and visible.
     if (owner === null) return false;
     return whoAmI() === owner;
+  }
+
+  function belongsTo(item: OutboxItem, owner: string | null): boolean {
+    if (!hasIdentitySource) return true;
+    if (!owner) return false;
+    return item.user_id === owner;
+  }
+
+  function identityStillMatches(owner: string | null): boolean {
+    return !hasIdentitySource || whoAmI() === owner;
   }
 
   // A snapshot is KNOWN only once a count has actually been taken from the
@@ -514,6 +544,100 @@ export function createOutbox({
     return item.status === "dead" || item.status === "receipt"
       ? item
       : { ...item, status: "pending" };
+  }
+
+  const flushLockName = "strength-log-outbox-flush";
+  const flushLeaseKey = "__outbox_flush_lease__";
+  const leaseMs = 30_000;
+
+  async function withFlushOwnership(run: (leaseOwner?: string) => Promise<void>): Promise<void> {
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    if (locks) {
+      await locks.request(flushLockName, { mode: "exclusive" }, () => run());
+      return;
+    }
+    // IndexedDB transactions provide the cross-context atomic compare-and-set
+    // fallback on browsers without Web Locks. The expiry recovers a crashed tab.
+    const db = await getDb();
+    const leaseOwner = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const tx = db.transaction("kv", "readwrite");
+    const existing = await tx.store.get(flushLeaseKey) as
+      | { owner: string; expiresAt: number }
+      | undefined;
+    if (existing && existing.expiresAt > Date.now()) {
+      await tx.done;
+      return;
+    }
+    await tx.store.put({ owner: leaseOwner, expiresAt: Date.now() + leaseMs }, flushLeaseKey);
+    await tx.done;
+    const heartbeat = setInterval(() => {
+      void (async () => {
+        try {
+          const renew = db.transaction("kv", "readwrite");
+          const current = await renew.store.get(flushLeaseKey) as
+            | { owner: string; expiresAt: number }
+            | undefined;
+          if (current?.owner !== leaseOwner) return;
+          else await renew.store.put({ owner: leaseOwner, expiresAt: Date.now() + leaseMs }, flushLeaseKey);
+          await renew.done;
+        } catch {
+          // Expiry lets another context recover if the connection is gone.
+        }
+      })();
+    }, 8_000);
+    try {
+      await run(leaseOwner);
+    } finally {
+      clearInterval(heartbeat);
+      try {
+        const release = db.transaction("kv", "readwrite");
+        const current = await release.store.get(flushLeaseKey) as
+          | { owner: string; expiresAt: number }
+          | undefined;
+        if (current?.owner === leaseOwner) await release.store.delete(flushLeaseKey);
+        await release.done;
+      } catch {
+        // A closed IndexedDB connection releases its lease by expiry.
+      }
+    }
+  }
+
+  /** Apply a queue mutation only while the row is still the version read. */
+  async function mutateCurrent(
+    db: Database,
+    key: number,
+    expected: OutboxItem,
+    next: OutboxItem | null,
+    leaseOwner?: string,
+  ): Promise<boolean> {
+    const tx = db.transaction(["outbox", "kv"], "readwrite");
+    const current = await tx.objectStore("outbox").get(key);
+    if (leaseOwner) {
+      const lease = await tx.objectStore("kv").get(flushLeaseKey) as
+        | { owner: string; expiresAt: number }
+        | undefined;
+      if (lease?.owner !== leaseOwner || lease.expiresAt <= Date.now()) {
+        await tx.done;
+        return false;
+      }
+    }
+    const expectedRevision = expected.revision ?? 0;
+    if (!current || (current.revision ?? 0) !== expectedRevision) {
+      await tx.done;
+      return false;
+    }
+    if (next === null) await tx.objectStore("outbox").delete(key);
+    else await tx.objectStore("outbox").put({ ...next, revision: expectedRevision + 1 }, key);
+    await tx.done;
+    if (next !== null) next.revision = expectedRevision + 1;
+    return true;
+  }
+
+  async function ownsLease(db: Database, owner: string): Promise<boolean> {
+    const lease = await db.get("kv", flushLeaseKey) as
+      | { owner: string; expiresAt: number }
+      | undefined;
+    return lease?.owner === owner && lease.expiresAt > Date.now();
   }
 
   async function readAll(db: Database): Promise<Row[]> {
@@ -556,11 +680,19 @@ export function createOutbox({
     let held = 0;
     for (const r of rows) {
       if (r.item.status === "receipt") continue;
+      // Ownership controls this account's projection before the persisted
+      // queue state does. A foreign dead row is still waiting for its owner
+      // on this device and must count as held, while its stored dead status
+      // remains untouched for that owner to inspect or retry.
+      if (!replayable(r.item)) {
+        pending++;
+        held++;
+        continue;
+      }
       if (r.item.status === "dead") {
         dead++;
       } else {
         pending++;
-        if (!replayable(r.item)) held++;
       }
     }
     return { pending, dead, held };
@@ -588,6 +720,7 @@ export function createOutbox({
     return {
       op,
       created_at: new Date().toISOString(),
+      revision: 0,
       retries: 0,
       last_error: null,
       status: "pending",
@@ -596,6 +729,75 @@ export function createOutbox({
       // (A-90). Only an outbox with no identity source leaves it off.
       ...(owner === undefined ? {} : { user_id: owner }),
     };
+  }
+
+  async function makeEnqueuedItem(
+    op: OutboxOp,
+    owner: string | null | undefined,
+    tx: IDBPTransaction<StrengthDB, ArrayLike<"outbox" | "kv">, "readwrite">,
+  ): Promise<OutboxItem> {
+    const item = makePendingItem(op, owner);
+    if (op.kind === "update" && op.table === "sessions") {
+      const fields = Object.keys(op.patch) as SessionPatchField[];
+      item.session_patch_timestamps = await issueSessionPatchTimestamps(op.id, fields, tx);
+      return item;
+    }
+    if (op.kind !== "insert" || op.table !== "set_notes") return item;
+    const setId = op.payload.set_id;
+    const clockKey = `__outbox_note_clock__:${setId}`;
+    const outbox = tx.objectStore("outbox");
+    const queued = await outbox.getAll();
+    let lastQueuedAt = 0;
+    for (const candidate of queued) {
+      if (candidate.op.kind !== "insert" || candidate.op.table !== "set_notes" ||
+          candidate.op.payload.set_id !== setId) continue;
+      const saved = candidate.op.payload.updated_at ?? candidate.created_at;
+      const timestamp = Date.parse(saved);
+      if (Number.isFinite(timestamp)) lastQueuedAt = Math.max(lastQueuedAt, timestamp);
+    }
+    const kv = tx.objectStore("kv");
+    const clockValue = Number(await kv.get(clockKey) ?? 0);
+    const savedClock = Number.isFinite(clockValue) ? clockValue : 0;
+    const authored = op.payload.updated_at ? Date.parse(op.payload.updated_at) : 0;
+    const stampMs = Math.max(Date.now(), lastQueuedAt + 1, savedClock + 1,
+      Number.isFinite(authored) ? authored : 0);
+    const updatedAt = new Date(stampMs).toISOString();
+    item.op = { ...op, payload: { ...op.payload, updated_at: updatedAt } };
+    await kv.put(stampMs, clockKey);
+    return item;
+  }
+
+  async function issueSessionPatchTimestamps(
+    sessionId: string,
+    fields: readonly SessionPatchField[],
+    tx: IDBPTransaction<StrengthDB, ArrayLike<"outbox" | "kv">, "readwrite">,
+  ): Promise<Partial<Record<SessionPatchField, string>>> {
+    const allowed = new Set<SessionPatchField>([
+      "ended_at", "session_rpe", "bodyweight_kg", "notes", "discarded_at",
+    ]);
+    if (fields.length === 0 || fields.some((field) => !allowed.has(field))) {
+      throw new Error("Invalid session patch fields");
+    }
+    const queued = await tx.objectStore("outbox").getAll();
+    const kv = tx.objectStore("kv");
+    const timestamps: Partial<Record<SessionPatchField, string>> = {};
+    for (const field of fields) {
+      const clockKey = `__outbox_session_clock__:${sessionId}:${field}`;
+      let lastQueuedAt = 0;
+      for (const candidate of queued) {
+        if (candidate.op.kind !== "update" || candidate.op.table !== "sessions" ||
+            candidate.op.id !== sessionId || !(field in candidate.op.patch)) continue;
+        const saved = candidate.session_patch_timestamps?.[field] ?? candidate.created_at;
+        const timestamp = Date.parse(saved);
+        if (Number.isFinite(timestamp)) lastQueuedAt = Math.max(lastQueuedAt, timestamp);
+      }
+      const clockValue = Number(await kv.get(clockKey) ?? 0);
+      const savedClock = Number.isFinite(clockValue) ? clockValue : 0;
+      const stamp = new Date(Math.max(Date.now(), lastQueuedAt + 1, savedClock + 1)).toISOString();
+      timestamps[field] = stamp;
+      await kv.put(Date.parse(stamp), clockKey);
+    }
+    return timestamps;
   }
 
   async function refreshCounts(): Promise<void> {
@@ -623,8 +825,29 @@ export function createOutbox({
   }
 
   function flush(): Promise<void> {
-    chain = chain.then(doFlush, doFlush);
-    return chain;
+    if (activeFlush) {
+      flushRequested = true;
+      return activeFlush;
+    }
+
+    let active!: Promise<void>;
+    active = (async () => {
+      try {
+        do {
+          // Only external requests/admissions during this pass request another
+          // snapshot. Status/count notifications do not touch this flag.
+          flushRequested = false;
+          await doFlush();
+        } while (flushRequested);
+      } finally {
+        // Clear ownership before this promise resolves. Attaching `.finally`
+        // to the completed run leaves a microtask-sized window where flush()
+        // can join it and mark a rerun after the loop has already exited.
+        if (activeFlush === active) activeFlush = null;
+      }
+    })();
+    activeFlush = active;
+    return active;
   }
 
   // Backoff after a retryable failure (A-143). One timer at a time; reset
@@ -647,7 +870,11 @@ export function createOutbox({
     retryTimer = null;
   }
 
-  async function doFlush(): Promise<void> {
+  function doFlush(): Promise<void> {
+    return withFlushOwnership(runFlush);
+  }
+
+  async function runFlush(leaseOwner?: string): Promise<void> {
     try {
       const db = await getDb();
       const rows = await readAll(db);
@@ -676,6 +903,7 @@ export function createOutbox({
         // Someone else's queued work: leave it exactly where it is.
         if (!replayable(row.item)) continue;
         let item = row.item;
+        let expectedItem = row.item;
         if (
           item.op.kind === "insert" && item.op.table === "set_voids" &&
           item.correction_link && await correctionReplacementQueued(db, item)
@@ -692,7 +920,8 @@ export function createOutbox({
           const requestOwner = whoAmI();
           if (item.user_id !== undefined && item.user_id !== requestOwner) break attempt;
           const operationOwner = item.user_id ?? requestOwner;
-          const err = await applyOp(item.op);
+          if (leaseOwner && !await ownsLease(db, leaseOwner)) break attempt;
+          const err = await applyOp(item);
           if (err === null) {
             let linkedCorrection: OutboxItem["correction_link"];
             if (item.op.kind === "insert" && item.op.table === "sets" && typeof operationOwner === "string") {
@@ -711,9 +940,11 @@ export function createOutbox({
               // Keep only the owner-bound relation after the append-only void
               // is acknowledged. Queue readers exclude status=receipt; exact
               // server readback is still required before calling it Synced.
-              await db.put("outbox", { ...item, status: "receipt" }, row.key);
+              const receipt = { ...item, status: "receipt" as const };
+              if (!await mutateCurrent(db, row.key, expectedItem, receipt, leaseOwner)) break attempt;
+              expectedItem = receipt;
             } else {
-              await db.delete("outbox", row.key);
+              if (!await mutateCurrent(db, row.key, expectedItem, null, leaseOwner)) break attempt;
             }
             setStatus({
               ...counts(await readAll(db)),
@@ -721,7 +952,7 @@ export function createOutbox({
               lastSyncedAt: Date.now(),
             });
             try {
-              onSynced?.(item.op);
+              onSynced?.(item.op, operationOwner ?? null);
             } catch {
               // A listener's own bug must never look like a sync failure.
             }
@@ -753,7 +984,7 @@ export function createOutbox({
           }
 
           if (kind === "discard") {
-            await db.delete("outbox", row.key);
+            if (!await mutateCurrent(db, row.key, expectedItem, null, leaseOwner)) break attempt;
             setStatus({ ...counts(await readAll(db)), lastError: null });
             try {
               onDiscarded?.(item.op);
@@ -773,7 +1004,8 @@ export function createOutbox({
               ...withFailure(item, err),
               op: { ...op, payload: { ...op.payload, prescription_id: null } },
             };
-            await db.put("outbox", item, row.key);
+            if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
+            expectedItem = item;
             continue attempt; // retry once; a second 23503 classifies as dead
           }
 
@@ -798,14 +1030,16 @@ export function createOutbox({
             }
             if (refreshed) {
               item = withFailure(item, err);
-              await db.put("outbox", item, row.key);
+              if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
+              expectedItem = item;
               continue attempt;
             }
             if (unreachable) {
               // fall through to the retryable path: stay pending, stop the
               // flush, try again on the next trigger
               item = withFailure(item, err);
-              await db.put("outbox", item, row.key);
+              if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
+              expectedItem = item;
               setStatus({
                 ...counts(await readAll(db)),
                 state: "error",
@@ -819,7 +1053,8 @@ export function createOutbox({
 
           if (kind === "dead" || kind === "auth") {
             item = { ...withFailure(item, err), status: "dead" };
-            await db.put("outbox", item, row.key);
+            if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
+            expectedItem = item;
             setStatus({
               ...counts(await readAll(db)),
               lastError: err.message,
@@ -829,7 +1064,7 @@ export function createOutbox({
 
           // retryable: record the failure and stop the whole flush
           item = withFailure(item, err);
-          await db.put("outbox", item, row.key);
+          if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
           setStatus({
             ...counts(await readAll(db)),
             state: "error",
@@ -884,11 +1119,16 @@ export function createOutbox({
     }
   }
 
-  async function applyOp(op: OutboxOp): Promise<TransportError | null> {
+  async function applyOp(item: OutboxItem): Promise<TransportError | null> {
     try {
-      if (op.kind === "insert")
-        return await transport.insert(op.table, op.payload);
-      return await transport.update(op.table, op.id, op.patch);
+      if (item.op.kind === "insert")
+        return await transport.insert(item.op.table, item.op.payload, { createdAt: item.created_at });
+      return await transport.update(item.op.table, item.op.id, item.op.patch, {
+        createdAt: item.created_at,
+        ...(item.session_patch_timestamps
+          ? { sessionPatchTimestamps: item.session_patch_timestamps }
+          : {}),
+      });
     } catch (e) {
       return {
         message: e instanceof Error ? e.message : String(e),
@@ -899,11 +1139,21 @@ export function createOutbox({
   }
 
   return {
+    async nextSessionPatchTimestamps(sessionId, fields) {
+      const db = await getDb();
+      const tx = db.transaction(["outbox", "kv"], "readwrite");
+      const timestamps = await issueSessionPatchTimestamps(sessionId, fields, tx);
+      await tx.done;
+      return timestamps;
+    },
+
     async enqueue(op) {
       admit(op);
       const owner = stampOwner();
       const db = await getDb();
-      await db.add("outbox", makePendingItem(op, owner));
+      const tx = db.transaction(["outbox", "kv"], "readwrite");
+      await tx.objectStore("outbox").add(await makeEnqueuedItem(op, owner, tx));
+      await tx.done;
       await refreshCountsAfterCommit();
       void flush();
     },
@@ -915,11 +1165,20 @@ export function createOutbox({
       const owner = stampOwner();
       if (ops.length === 0) return;
       const db = await getDb();
-      const tx = db.transaction("outbox", "readwrite");
-      for (const op of ops) {
-        await tx.store.add(makePendingItem(op, owner));
+      if (ops.some((op) =>
+        (op.kind === "insert" && op.table === "set_notes") ||
+        (op.kind === "update" && op.table === "sessions")
+      )) {
+        const tx = db.transaction(["outbox", "kv"], "readwrite");
+        for (const op of ops) {
+          await tx.objectStore("outbox").add(await makeEnqueuedItem(op, owner, tx));
+        }
+        await tx.done;
+      } else {
+        const tx = db.transaction("outbox", "readwrite");
+        for (const op of ops) await tx.store.add(makePendingItem(op, owner));
+        await tx.done;
       }
-      await tx.done;
       await refreshCountsAfterCommit();
       void flush();
     },
@@ -955,9 +1214,10 @@ export function createOutbox({
         const links = (await kvStore.get(linkKey) as Record<string, string> | undefined) ?? {};
         await kvStore.put({ ...links, [replacement.id]: originalId }, linkKey);
         if (note !== undefined) {
-          await outboxStore.add(makePendingItem(
+          await outboxStore.add(await makeEnqueuedItem(
             { kind: "insert", table: "set_notes", payload: { set_id: replacement.id, note } },
             owner,
+            tx,
           ));
           // KV session notes share the existing account-scoped cache marker.
           // A correction started by A may finish opening IndexedDB after the
@@ -987,10 +1247,12 @@ export function createOutbox({
     flush,
 
     async retryDead() {
+      const owner = whoAmI();
       const db = await getDb();
       let requeued = 0;
       let stuck = 0;
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return { requeued: 0, stuck: 0 };
       const queuedSetIds = new Set(rows.flatMap(({ item }) =>
         item.op.kind === "insert" && item.op.table === "sets" ? [item.op.payload.id] : []));
       const retryingSetIds = new Set(rows.flatMap(({ item }) =>
@@ -999,11 +1261,13 @@ export function createOutbox({
           ? [item.op.payload.id]
           : []));
       for (const row of rows) {
-        if (row.item.status !== "dead") continue;
+        if (!identityStillMatches(owner)) return { requeued, stuck };
+        if (row.item.status !== "dead" || !belongsTo(row.item, owner)) continue;
         const correctionLink = row.item.correction_link;
         if (correctionLink && row.item.op.kind === "insert" &&
             row.item.op.table === "set_voids") {
           const replacementQueued = await correctionReplacementQueued(db, row.item);
+          if (!identityStillMatches(owner)) return { requeued: 0, stuck: 0 };
           if (replacementQueued && !retryingSetIds.has(correctionLink.replacement_id)) {
             stuck++;
             continue;
@@ -1024,7 +1288,12 @@ export function createOutbox({
           stuck++;
           continue;
         }
-        await db.put("outbox", { ...row.item, status: "pending" }, row.key);
+        if (!identityStillMatches(owner)) return { requeued, stuck };
+        await db.put("outbox", {
+          ...row.item,
+          status: "pending",
+          revision: (row.item.revision ?? 0) + 1,
+        }, row.key);
         requeued++;
       }
       await refreshCounts();
@@ -1037,12 +1306,14 @@ export function createOutbox({
       // The rewritten payload meets the same admission gate as a new write
       // (F-4): a repair must not requeue a row the database would refuse again.
       if (!repairedPayloadAccepted(expected)) return false;
+      const owner = whoAmI();
       const db = await getDb();
       const tx = db.transaction("outbox", "readwrite");
       const item = await tx.store.get(key);
       if (
         !item ||
-        !isLoadRepairCandidate(item, whoAmI()) ||
+        !identityStillMatches(owner) ||
+        !isLoadRepairCandidate(item, owner) ||
         JSON.stringify(item.op.payload) !== JSON.stringify(expected)
       ) {
         await tx.done;
@@ -1062,6 +1333,7 @@ export function createOutbox({
           last_error: null,
           last_code: null,
           last_status: null,
+          revision: (item.revision ?? 0) + 1,
         },
         key,
       );
@@ -1103,7 +1375,7 @@ export function createOutbox({
       }
       for (const { key, item } of eligible) {
         // All or nothing: one row the gate would refuse leaves every row dead.
-        if (!item || !isLoadRepairCandidate(item, owner)) {
+        if (!identityStillMatches(owner) || !item || !isLoadRepairCandidate(item, owner)) {
           tx.abort();
           return false;
         }
@@ -1114,6 +1386,7 @@ export function createOutbox({
           last_error: null,
           last_code: null,
           last_status: null,
+          revision: (item.revision ?? 0) + 1,
         }, key);
       }
       await tx.done;
@@ -1123,25 +1396,29 @@ export function createOutbox({
     },
 
     async inspect() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return [];
       return rows.filter(({ item }) => item.status !== "receipt").map(({ key, item }): OutboxEntry => {
         const dead = item.status === "dead";
+        const visible = belongsTo(item, owner);
+        const held = !visible || !replayable(item);
         return {
           key,
-          op: item.op,
+          op: held ? null : item.op,
           table: item.op.table,
           created_at: item.created_at ?? null,
           retries: item.retries ?? 0,
-          last_error: item.last_error ?? null,
-          last_code: item.last_code ?? null,
-          last_status: item.last_status ?? null,
-          user_id: item.user_id,
-          correction_link: item.correction_link,
-          state: dead ? "dead" : replayable(item) ? "waiting" : "held",
-          cause: dead ? deadKind(item.last_code, item.last_status) : null,
-          retryable: dead && isRetryable(item),
-          loadRepairable: isLoadRepairCandidate(item, whoAmI()),
+          last_error: held ? null : item.last_error ?? null,
+          last_code: held ? null : item.last_code ?? null,
+          last_status: held ? null : item.last_status ?? null,
+          user_id: held ? null : item.user_id,
+          correction_link: held ? undefined : item.correction_link,
+          state: held ? "held" : dead ? "dead" : "waiting",
+          cause: held || !dead ? null : deadKind(item.last_code, item.last_status),
+          retryable: !held && dead && isRetryable(item),
+          loadRepairable: !held && isLoadRepairCandidate(item, owner),
         };
       });
     },
@@ -1160,9 +1437,12 @@ export function createOutbox({
     },
 
     async pendingSets(sessionId) {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return [];
       return rows
+        .filter((r) => belongsTo(r.item, owner))
         .map((r) => r.item.op)
         .filter(
           (op): op is Extract<OutboxOp, { kind: "insert"; table: "sets" }> =>
@@ -1173,10 +1453,13 @@ export function createOutbox({
     },
 
     async pendingSessionUpdateIds() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return new Set();
       return new Set(
         rows
+          .filter((r) => belongsTo(r.item, owner))
           .map((r) => r.item.op)
           .filter(
             (
@@ -1189,10 +1472,13 @@ export function createOutbox({
     },
 
     async pendingVoidIds() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return new Set();
       return new Set(
         rows.filter(({ item }) => item.status !== "receipt")
+          .filter((r) => belongsTo(r.item, owner))
           .map((r) => r.item.op)
           .filter(
             (
@@ -1207,10 +1493,13 @@ export function createOutbox({
     },
 
     async pendingDiscardIds() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return new Set();
       return new Set(
         rows
+          .filter((r) => belongsTo(r.item, owner))
           // A failed discard has been refused by the server. Keeping it in
           // this optimistic-hide set would make the session disappear from
           // this device's history even though Postgres kept it live.
@@ -1230,10 +1519,13 @@ export function createOutbox({
     },
 
     async pendingRatedSessionIds() {
+      const owner = whoAmI();
       const db = await getDb();
       const rows = await readAll(db);
+      if (!identityStillMatches(owner)) return new Set();
       return new Set(
         rows
+          .filter((r) => belongsTo(r.item, owner))
           .map((r) => r.item.op)
           .filter(
             (
@@ -1257,6 +1549,7 @@ export function createOutbox({
       const owner = whoAmI();
       if (!owner) return {};
       const rows = await readAll(await getDb());
+      if (!identityStillMatches(owner)) return {};
       const links: Record<string, string> = {};
       for (const { item } of rows) {
         const link = item.correction_link;

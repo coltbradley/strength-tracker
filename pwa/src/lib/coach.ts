@@ -25,14 +25,25 @@ export interface CoachTurn {
   attachments?: CoachAttachment[];
 }
 
+export interface CoachHistoryMetadata {
+  included_pairs: number;
+  omitted_pairs: number;
+  omitted_bytes: number;
+}
+
 export interface CoachEvents {
   onText: (chunk: string) => void;
   /** a tool round trip started, so the UI can say what it is doing */
   onTool: (name: string) => void;
+  /** A server-confirmed MCP result. Tool-start events alone do not prove a write landed. */
+  onToolResult?: (name: string, isError: boolean) => void;
   /** adaptive thinking is running; nothing is written yet */
   onThinking: () => void;
+  onHistoryTrimmed?: (history: CoachHistoryMetadata) => void;
   onDone: () => void;
   onError: (message: string) => void;
+  /** clean EOF before a terminal frame leaves the server turn recoverable */
+  onInterrupted?: () => void;
 }
 
 function endpoint(): string {
@@ -67,6 +78,7 @@ export async function askCoach(
   turnId?: string,
 ): Promise<void> {
   const { data } = await supabase.auth.getSession();
+  if (signal?.aborted) return;
   const token = data.session?.access_token;
   if (!token) {
     events.onError("Sign in again to use the coach.");
@@ -80,6 +92,7 @@ export async function askCoach(
   let withContext = turns;
   try {
     const ctx = await buildCoachContext();
+    if (signal?.aborted) return;
     withContext = turns.map((t, i) =>
       i === turns.length - 1 && t.role === "user"
         ? { ...t, text: wrapCoachContext(ctx, t.text) }
@@ -115,6 +128,7 @@ export async function askCoach(
     );
     return;
   }
+  if (signal?.aborted) return;
 
   if (!res.ok || !res.body) {
     // The function answers errors as JSON, including the rate-limit message,
@@ -126,6 +140,7 @@ export async function askCoach(
     } catch {
       // non-JSON body; keep the status message
     }
+    if (signal?.aborted) return;
     // 429 is the rate limit doing its job and is not worth an alert; anything
     // else means the coach is broken and should show up in Sentry.
     if (res.status !== 429) {
@@ -138,10 +153,29 @@ export async function askCoach(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let terminal = false;
+  let historyReported = false;
+  const reportHistory = (value: unknown) => {
+    if (historyReported || !value || typeof value !== "object" || Array.isArray(value)) return;
+    const h = value as CoachHistoryMetadata;
+    if (![h.included_pairs, h.omitted_pairs, h.omitted_bytes].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+      h.included_pairs + h.omitted_pairs > 20 || h.omitted_pairs === 0 || h.omitted_bytes === 0) return;
+    historyReported = true;
+    events.onHistoryTrimmed?.(h);
+  };
+  let aborted = Boolean(signal?.aborted);
+  const cancelReader = () => {
+    aborted = true;
+    // cancel() can reject if the stream has already closed. That must not
+    // replace the abort outcome with a late error callback.
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener("abort", cancelReader, { once: true });
 
   // Minimal SSE parse: events are separated by a blank line, and we only ever
   // emit single-line JSON payloads from the server.
   const handle = (block: string) => {
+    if (aborted || signal?.aborted || terminal) return;
     let name = "message";
     let payload = "";
     for (const line of block.split("\n")) {
@@ -155,17 +189,27 @@ export async function askCoach(
     } catch {
       return;
     }
-    const p = parsed as { text?: string; name?: string; message?: string };
-    if (name === "text" && p.text) events.onText(p.text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+    const p = parsed as { text?: string; name?: string; message?: string; is_error?: boolean; history?: unknown };
+    if (name === "history_trimmed") reportHistory(parsed);
+    else if (name === "text" && p.text) events.onText(p.text);
     else if (name === "thinking") events.onThinking();
     else if (name === "tool") events.onTool(p.name ?? "tool");
-    else if (name === "done") events.onDone();
-    else if (name === "error") events.onError(p.message ?? "The coach failed.");
+    else if (name === "tool_result") events.onToolResult?.(p.name ?? "tool", p.is_error !== false);
+    else if (name === "done" && !terminal) {
+      reportHistory(p.history);
+      terminal = true;
+      events.onDone();
+    } else if (name === "error" && !terminal) {
+      terminal = true;
+      events.onError(p.message ?? "The coach failed.");
+    }
   };
 
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      if (aborted || signal?.aborted) break;
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let split = buffer.indexOf("\n\n");
@@ -175,13 +219,23 @@ export async function askCoach(
         split = buffer.indexOf("\n\n");
       }
     }
-    if (buffer.trim()) handle(buffer);
+    if (!aborted && !signal?.aborted && buffer.trim()) handle(buffer);
+    if (!aborted && !signal?.aborted && !terminal) events.onInterrupted?.();
   } catch (e) {
-    if (!signal?.aborted) {
+    if (!aborted && !signal?.aborted) {
       reportSilently(e, "coach stream");
-      events.onError(
-        e instanceof Error ? e.message : "The answer was cut off.",
-      );
+      // Once the request reached the stream, a dropped reader does not tell
+      // us whether the paid server turn finished. Preserve its partial text
+      // and let the caller recover by the same turn ID. A terminal server
+      // event (including its explicit error) remains authoritative.
+      if (!terminal) events.onInterrupted?.();
+    }
+  } finally {
+    signal?.removeEventListener("abort", cancelReader);
+    try {
+      reader.releaseLock();
+    } catch {
+      // A failed/cancelled stream may already have released its lock.
     }
   }
 }
@@ -323,21 +377,40 @@ export interface CoachSpend {
  * page every turn it has ever taken to add up a number.
  */
 export async function getCoachSpend(): Promise<CoachSpend | null> {
-  const since = new Date(Date.now() - 30 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  const { data, error } = await supabase
-    .from("v_coach_spend_daily")
-    .select("day, turns, cost_usd")
-    .gte("day", since);
-  if (error || !data) return null;
-  const rows = data as { day: string; turns: number; cost_usd: number }[];
-  const today = new Date().toISOString().slice(0, 10);
-  return {
-    turnsToday: rows.find((r) => r.day === today)?.turns ?? 0,
-    costToday: rows.find((r) => r.day === today)?.cost_usd ?? 0,
-    costMonth: rows.reduce((n, r) => n + Number(r.cost_usd ?? 0), 0),
-  };
+  try {
+    const { data: auth, error: authError } = await supabase.auth.getSession();
+    const ownerId = auth.session?.user.id;
+    if (authError || !ownerId) return null;
+    // The spend view buckets by app_tz(user_id), which may differ from both
+    // UTC and this device. Ask the database for that same account's date.
+    const { data: clock, error: clockError } = await supabase
+      .from("v_coach_spend_clock")
+      .select("user_id,day")
+      .eq("user_id", ownerId)
+      .maybeSingle();
+    if (clockError || !clock || clock.user_id !== ownerId) return null;
+    const since = new Date(Date.now() - 30 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const { data, error } = await supabase
+      .from("v_coach_spend_daily")
+      .select("day, turns, cost_usd")
+      .eq("user_id", ownerId)
+      .gte("day", since);
+    if (error || !data) return null;
+    const { data: after, error: afterError } = await supabase.auth.getSession();
+    if (afterError || after.session?.user.id !== ownerId) return null;
+    const rows = data as { day: string; turns: number; cost_usd: number }[];
+    const today = clock.day as string;
+    return {
+      turnsToday: rows.find((r) => r.day === today)?.turns ?? 0,
+      costToday: rows.find((r) => r.day === today)?.cost_usd ?? 0,
+      costMonth: rows.reduce((n, r) => n + Number(r.cost_usd ?? 0), 0),
+    };
+  } catch (error) {
+    reportError(error, "read coach spend");
+    return null;
+  }
 }
 
 /** What the file picker accepts, and what each type becomes on the wire. */

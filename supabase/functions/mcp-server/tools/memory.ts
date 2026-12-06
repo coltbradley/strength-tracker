@@ -35,28 +35,64 @@ export function registerMemory(
         "constraints on equipment or schedule, how they want to be coached. " +
         "Read before programming or advising. NOT their goals — the goals " +
         "table measures those against real sets and get_goal_progress reads " +
-        "it.",
-      inputSchema: {},
+        "it. Pages are live offset reads, not a frozen snapshot: finish all " +
+        "pages before memory-sensitive advice, then confirm relevant injury " +
+        "or constraint facts if edits may have happened while paging.",
+      inputSchema: {
+        offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 200)
+          .default(0)
+          .describe(
+            "Zero-based offset from the ordered result. Continue with next_offset until has_more is false.",
+          ),
+        page_size: z.number().int().min(1).max(200).default(100)
+          .describe(
+            "Rows per page, default 100, maximum 200. The server reads one extra row to detect another page.",
+          ),
+      },
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
         openWorldHint: false,
       },
     },
-    () =>
+    ({ offset, page_size }) =>
       guard(ctx, "get_memory", async () => {
-        const rows = must(
+        const window = must(
           await db.client
             .from("coach_memory")
             .select("id, kind, fact, updated_at")
             .eq("user_id", db.ownerId)
             .order("kind")
-            .order("updated_at", { ascending: false }),
+            .order("updated_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(offset, offset + page_size),
           "memory",
         );
+        const hasMore = window.length > page_size;
+        const rows = window.slice(0, page_size);
         return jsonResult({
           data: { memory: rows },
-          metadata: { count: rows.length },
+          metadata: {
+            count: rows.length,
+            offset,
+            page_size,
+            has_more: hasMore,
+            next_offset: hasMore ? offset + page_size : null,
+            end_reached: !hasMore,
+            coverage: {
+              // Reaching the end of this page says nothing about rows before
+              // an arbitrary offset. Only a first page can establish full
+              // coverage of this live read.
+              complete: offset === 0 && !hasMore,
+              scope: "page",
+              snapshot: false,
+              note: offset === 0 && !hasMore
+                ? "The first page reached the end of this live ordered read; concurrent edits are not frozen across pages."
+                : !hasMore
+                ? "End reached for this page, but earlier offsets were not read; concurrent edits are not frozen across pages."
+                : "More memory remains. Read next_offset until has_more is false; concurrent edits are not frozen across pages.",
+            },
+          },
         });
       }),
   );
@@ -94,6 +130,7 @@ export function registerMemory(
           ),
         fact: z
           .string()
+          .trim()
           .min(1)
           .max(300)
           .describe(
@@ -145,6 +182,7 @@ export function registerMemory(
         id: z.string().uuid().describe("Memory id, from get_memory."),
         fact: z
           .string()
+          .trim()
           .min(1)
           .max(300)
           .describe(

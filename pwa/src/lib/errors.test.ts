@@ -39,10 +39,14 @@ vi.mock("./sync", () => ({
 
 import * as Sentry from "@sentry/react";
 import {
+  BUG_REPORT_CONTEXT_MAX_CHARS,
+  BUG_REPORT_DETAIL_MAX_CHARS,
+  BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS,
   buildBugDiagnostics,
   initSentry,
   onToast,
   resetSentryForTests,
+  reportError,
   sendBugReport,
   type BugFacts,
   type Toast,
@@ -80,6 +84,8 @@ describe("buildBugDiagnostics", () => {
   it("says the same things in the same order every time", () => {
     expect(buildBugDiagnostics(FACTS).map((d) => d.label)).toEqual([
       "App version",
+      "Source commit",
+      "Built at (UTC)",
       "Screen you were on",
       "Workout in progress",
       "Connection",
@@ -92,6 +98,28 @@ describe("buildBugDiagnostics", () => {
       "Recent errors",
       "Browser",
     ]);
+  });
+
+  it("visibly bounds diagnostic values with an explicit truncation marker", () => {
+    const diagnostics = buildBugDiagnostics({
+      ...FACTS,
+      syncError: "error ".repeat(200),
+      recentErrors: "recent ".repeat(200),
+      userAgent: "browser ".repeat(200),
+    });
+    for (const diagnostic of diagnostics) {
+      expect(diagnostic.value.length).toBeLessThanOrEqual(
+        BUG_REPORT_DIAGNOSTIC_VALUE_MAX_CHARS,
+      );
+    }
+    expect(valueOf("Waiting to sync", {
+      ...FACTS,
+      syncError: "error ".repeat(200),
+    })).toMatch(/\[truncated\]$/);
+    expect(buildBugDiagnostics({
+      ...FACTS,
+      userAgent: "browser ".repeat(200),
+    }).find((row) => row.label === "Browser")?.value).toMatch(/\[truncated\]$/);
   });
 
   it("names the screen but keeps the id that says WHICH day", () => {
@@ -196,6 +224,31 @@ describe("sendBugReport", () => {
     expect(Sentry.captureFeedback).not.toHaveBeenCalled();
   });
 
+  it("refuses an oversized detail before enqueue and leaves it available to the caller", async () => {
+    const message = "x".repeat(BUG_REPORT_DETAIL_MAX_CHARS + 1);
+    const result = await sendBugReport({ message, diagnostics: [] });
+    expect(result).toEqual({
+      ok: false,
+      message: `Keep the report to ${BUG_REPORT_DETAIL_MAX_CHARS} characters or fewer.`,
+    });
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an oversized assembled context instead of silently clipping it", async () => {
+    const result = await sendBugReport({
+      message: "it broke",
+      diagnostics: [{
+        label: "Diagnostics",
+        value: "x".repeat(BUG_REPORT_CONTEXT_MAX_CHARS),
+      }],
+    });
+    expect(result).toEqual({
+      ok: false,
+      message: "The report diagnostics are too long to save. Review them and try again.",
+    });
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
   it("saves the shown diagnostics and mirrors a durable report to Sentry", async () => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://key@o0.ingest.sentry.io/1");
     await initSentry();
@@ -269,5 +322,30 @@ describe("sendBugReport", () => {
 
     stop();
     expect(seen).toEqual([]);
+  });
+});
+
+
+describe("reportError operation context", () => {
+  beforeEach(async () => {
+    resetSentryForTests();
+    vi.clearAllMocks();
+    vi.stubEnv("VITE_SENTRY_DSN", "https://key@o0.ingest.sentry.io/1");
+    await initSentry();
+  });
+  afterEach(() => { resetSentryForTests(); vi.unstubAllEnvs(); });
+
+  it("PLATFORM-SENTRY-CONTEXT / BE-119: distinguishes static operation labels per capture", () => {
+    const error = new Error("Failed to fetch");
+    reportError(error, "save check-in", { toast: false });
+    reportError(error, "load plan", { toast: false });
+    expect(Sentry.captureException).toHaveBeenNthCalledWith(1, error, { tags: { operation: "save check-in" } });
+    expect(Sentry.captureException).toHaveBeenNthCalledWith(2, error, { tags: { operation: "load plan" } });
+  });
+
+  it("keeps arbitrary context text out of remote operation tags", () => {
+    const error = new Error("Failed to fetch");
+    reportError(error, "load plan: private workout 123", { toast: false });
+    expect(Sentry.captureException).toHaveBeenCalledWith(error, { tags: { operation: "other" } });
   });
 });

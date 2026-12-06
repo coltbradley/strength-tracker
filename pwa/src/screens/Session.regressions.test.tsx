@@ -17,11 +17,16 @@ import type { ActiveSession, ResolvedPrescriptionRow, SetInsert } from "../lib/t
 vi.mock("../lib/data", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/data")>("../lib/data");
+  const serverSets = vi.fn(async (_sessionId: string) => [] as SetInsert[] | null);
   return {
     ...actual,
     getExercises: vi.fn(async () => ({ data: [] })),
     getLastActuals: vi.fn(async () => ({ data: {} })),
-    getServerSessionSets: vi.fn(async () => []),
+    getServerSessionSets: serverSets,
+    readServerSessionSets: async (sessionId: string) => {
+      const data = await serverSets(sessionId) as SetInsert[] | null;
+      return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+    },
     getSetNotesByIds: vi.fn(async () => ({})),
     getExactSetReceiptIds: vi.fn(async () => ({ setIds: new Set<string>(), voidIds: new Set<string>() })),
   };
@@ -41,6 +46,7 @@ vi.mock("../lib/currentUser", () => ({
 vi.mock("../lib/sync", () => ({
   outbox: {
     pendingSets: vi.fn(async () => []),
+    pendingVoidIds: vi.fn(async () => new Set<string>()),
     enqueue: vi.fn(async () => undefined),
     enqueueBatch: vi.fn(async () => undefined),
     enqueueCorrection: vi.fn(async () => undefined),
@@ -377,6 +383,49 @@ describe("Superset keys act on the round (L2)", () => {
     expect(key.classList.contains("focus-key")).toBe(true);
     fireEvent.click(key);
     expect(within(screen.getByRole("dialog", { name: /^Fix / })).getByText(/Barbell Row/)).toBeTruthy();
+  });
+
+  it("SS-SAVED-QUOTE: a corrected completed member shows its logged row and exact receipt, while the next draft stays independent", async () => {
+    const a1: SetInsert = {
+      id: "a1-original", session_id: active.id, exercise_id: "bench-press",
+      prescription_id: "bench", set_index: 0, set_type: "working", load_kg: 25,
+      reps: 5, performed_at: "2026-09-12T12:05:00.000Z", rest_seconds_actual: null,
+      load_entry: "total", rpe: null,
+    };
+    await seed([
+      { ...rx("bench", "bench-press", "Bench Press", 25, 1), superset_group: 1 },
+      { ...rx("row", "barbell-row", "Barbell Row", 30, 1), reps_min: 12, reps_max: 12, superset_group: 1, position: 1 },
+    ], [a1]);
+    renderSession();
+    await screen.findByText("round 1 of 1");
+    await pause(80);
+
+    fireEvent.click(screen.getByRole("button", { name: "Fix last" }));
+    fireEvent.click(fixSheet().getByRole("button", { name: "increase load by 2.5 kg" }));
+    fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
+    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+
+    const [, replacement, voidedId] = vi.mocked(outbox.enqueueCorrection).mock.calls[0]!;
+    expect(voidedId).toBe("a1-original");
+    await vi.waitFor(() => {
+      const a1Card = [...document.querySelectorAll(".ss-card")].find((node) =>
+        node.getAttribute("aria-label")?.startsWith("A1 "),
+      );
+      expect(a1Card?.textContent).toContain("27.5 kg × 5");
+    });
+    const a1Card = [...document.querySelectorAll(".ss-card")].find((node) =>
+      node.getAttribute("aria-label")?.startsWith("A1 "),
+    ) as HTMLElement;
+    expect(a1Card.getAttribute("aria-label")).toContain("27.5 kg × 5");
+    expect(a1Card.querySelector('[role="note"]')).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Log A2" })).toBeTruthy();
+    const a2Card = [...document.querySelectorAll(".ss-card")].find((node) =>
+      node.getAttribute("aria-label")?.startsWith("A2 "),
+    ) as HTMLElement;
+    expect(a2Card.textContent).toContain("Next · 30 kg × 12");
+    fireEvent.click(screen.getByRole("button", { name: "Fix last" }));
+    expect(fixSheet().getByText(/27\.5 kg/)).toBeTruthy();
+    expect(vi.mocked(outbox.enqueueCorrection).mock.calls[0]![1].id).toBe(replacement.id);
   });
 });
 

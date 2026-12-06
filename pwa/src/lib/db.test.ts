@@ -16,10 +16,14 @@ import {
   cacheClearAll,
   claimCacheFor,
   cacheGet,
+  cacheGetSessionSets,
+  cacheDelete,
   cacheKeys,
   cacheKeysWithPrefix,
   cacheFamilies,
   cacheSet,
+  cacheSetSessionSets,
+  cacheCommitSessionClose,
   getDb,
   resetDbForTests,
 } from "./db";
@@ -31,6 +35,7 @@ const PROG = "prog-1";
 const PW = "pw-1";
 /** the doneWorkouts prefix, taken from the producer so it cannot drift */
 const P_DONE = cacheKeys.doneWorkouts("");
+const SESSION_SETS_RECEIPT = `sessionSetsReceipt:${SESS}`;
 
 /** One live kv entry for every key `cacheKeys` can produce. */
 const ALL_KEYS: string[] = [
@@ -44,6 +49,7 @@ const ALL_KEYS: string[] = [
   cacheKeys.sessionRx(SESS),
   cacheKeys.sessionExtras(SESS),
   cacheKeys.sessionSets(SESS),
+  SESSION_SETS_RECEIPT,
   cacheKeys.sessionVoids(SESS),
   cacheKeys.sessionSkips(SESS),
   cacheKeys.sessionSwaps(SESS),
@@ -91,6 +97,7 @@ const UNTOUCHED = [
   cacheKeys.sessionRest(SESS),
   cacheKeys.sessionRx(SESS),
   cacheKeys.sessionSets(SESS),
+  SESSION_SETS_RECEIPT,
   cacheKeys.sessionSetNotes(SESS),
   cacheKeys.sessionSkips(SESS),
   cacheKeys.sessionSwaps(SESS),
@@ -181,6 +188,202 @@ describe("cache families", () => {
       const hits = families.filter((p) => key.startsWith(p));
       expect(hits.length, `${key} matched ${hits.join(", ")}`).toBeLessThan(2);
     }
+  });
+});
+
+describe("atomic session close cache mutation", () => {
+  it("keeps proof records and commits drafts, done state, summary, and pointer together", async () => {
+    const sessionId = "closed-session";
+    const ownerId = "owner-a";
+    const keys = [
+      cacheKeys.sessionRx(sessionId), cacheKeys.sessionExtras(sessionId),
+      cacheKeys.sessionSets(sessionId), `sessionSetsReceipt:${sessionId}`,
+      cacheKeys.sessionFinish(ownerId, sessionId),
+      cacheKeys.rateSkipped(sessionId),
+      cacheKeys.sessionPrefs(ownerId, sessionId), cacheKeys.doneWorkouts("program-a"),
+      cacheKeys.activeSession,
+    ];
+    for (const key of keys) await cacheSet(key, key === cacheKeys.doneWorkouts("program-a") ? [] : { retained: key });
+    await cacheSet(cacheKeys.activeSession, { id: sessionId });
+    const committed = await cacheCommitSessionClose({
+      sessionId, expectedActiveSessionId: sessionId, shouldCommit: () => true,
+      deleteKeys: [cacheKeys.sessionRx(sessionId), cacheKeys.sessionExtras(sessionId), cacheKeys.sessionPrefs(ownerId, sessionId)],
+      appendUniqueToPrefix: { prefix: cacheKeys.doneWorkouts(""), value: "program-a" },
+      writes: [{ key: `doneSummary:program-a`, value: { setCount: 3 } }],
+      clearActivePointer: true,
+    });
+    expect(committed).toBe(true);
+    expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined();
+    expect(await cacheGet(cacheKeys.sessionRx(sessionId))).toBeUndefined();
+    expect(await cacheGet(cacheKeys.sessionPrefs(ownerId, sessionId))).toBeUndefined();
+    for (const key of [cacheKeys.sessionSets(sessionId), `sessionSetsReceipt:${sessionId}`, cacheKeys.sessionFinish(ownerId, sessionId), cacheKeys.rateSkipped(sessionId)])
+      expect(await cacheGet(key)).toBeDefined();
+    expect(await cacheGet(cacheKeys.doneWorkouts("program-a"))).toEqual(["program-a"]);
+    expect(await cacheGet(`doneSummary:program-a`)).toEqual({ setCount: 3 });
+  });
+
+  it("aborts all mutations when the owner fence changes after the transaction reads", async () => {
+    const sessionId = "closed-session";
+    await cacheSet(cacheKeys.activeSession, { id: sessionId });
+    await cacheSet(cacheKeys.sessionRx(sessionId), ["draft"]);
+    let checks = 0;
+    const committed = await cacheCommitSessionClose({
+      sessionId, expectedActiveSessionId: sessionId,
+      shouldCommit: () => ++checks < 2,
+      deleteKeys: [cacheKeys.sessionRx(sessionId)],
+      writes: [{ key: "doneSummary:program-a", value: { setCount: 1 } }],
+      clearActivePointer: true,
+    });
+    expect(committed).toBe(false);
+    expect(await cacheGet(cacheKeys.activeSession)).toEqual({ id: sessionId });
+    expect(await cacheGet(cacheKeys.sessionRx(sessionId))).toEqual(["draft"]);
+    expect(await cacheGet(`doneSummary:program-a`)).toBeUndefined();
+  });
+
+  it("rejects a replaced same-owner active pointer without touching close state", async () => {
+    await cacheSet(cacheKeys.activeSession, { id: "replacement" });
+    await cacheSet(cacheKeys.sessionRx("old"), ["draft"]);
+    const committed = await cacheCommitSessionClose({
+      sessionId: "old", expectedActiveSessionId: "old", shouldCommit: () => true,
+      deleteKeys: [cacheKeys.sessionRx("old")], clearActivePointer: true,
+    });
+    expect(committed).toBe(false);
+    expect(await cacheGet(cacheKeys.activeSession)).toEqual({ id: "replacement" });
+    expect(await cacheGet(cacheKeys.sessionRx("old"))).toEqual(["draft"]);
+  });
+
+  it("aborts every cache mutation when one transaction write fails", async () => {
+    const sessionId = "failed-close";
+    await cacheSet(cacheKeys.activeSession, { id: sessionId });
+    await cacheSet(cacheKeys.sessionRx(sessionId), ["draft"]);
+    const storePrototype = Object.getPrototypeOf(
+      (await getDb()).transaction("kv", "readwrite").store,
+    );
+    const originalPut = storePrototype.put;
+    const putSpy = vi.spyOn(storePrototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: unknown[]
+    ) {
+      const [value, key] = args;
+      if (key === "doneSummary:program-a") throw new Error("quota/write failure");
+      return originalPut.call(this, value, key as IDBValidKey);
+    });
+    try {
+      await expect(cacheCommitSessionClose({
+        sessionId, expectedActiveSessionId: sessionId, shouldCommit: () => true,
+        deleteKeys: [cacheKeys.sessionRx(sessionId)],
+        writes: [{ key: "doneSummary:program-a", value: { setCount: 1 } }],
+        clearActivePointer: true,
+      })).rejects.toThrow("quota/write failure");
+    } finally {
+      putSpy.mockRestore();
+    }
+    expect(await cacheGet(cacheKeys.activeSession)).toEqual({ id: sessionId });
+    expect(await cacheGet(cacheKeys.sessionRx(sessionId))).toEqual(["draft"]);
+    expect(await cacheGet("doneSummary:program-a")).toBeUndefined();
+  });
+});
+
+describe("session set completeness receipt", () => {
+  it("keeps a complete marker coherent with the array and rejects a stale revision", async () => {
+    await cacheDelete(cacheKeys.sessionSets(SESS));
+    const rows = [{ id: "one", session_id: SESS }];
+    const first = await cacheSetSessionSets(SESS, rows, {
+      ownerId: "alice",
+      mode: "server",
+      expectedRevision: 0,
+    });
+    expect(first).toBe(1);
+    expect(await cacheGetSessionSets(SESS, "alice")).toMatchObject({
+      rows,
+      complete: true,
+      revision: 1,
+    });
+
+    const second = await cacheSetSessionSets(SESS, [...rows, { id: "two", session_id: SESS }], {
+      ownerId: "alice",
+      mode: "preserve",
+      expectedRevision: 1,
+    });
+    expect(second).toBe(2);
+    // A delayed write based on revision 1 cannot roll back revision 2.
+    expect(await cacheSetSessionSets(SESS, rows, {
+      ownerId: "alice",
+      mode: "preserve",
+      expectedRevision: 1,
+    })).toBeNull();
+    expect(await cacheGetSessionSets(SESS, "alice")).toMatchObject({
+      rows: [...rows, { id: "two", session_id: SESS }],
+      complete: true,
+      revision: 2,
+    });
+  });
+
+  it("admits only one overlapping receipt writer and fences an invalidated owner epoch", async () => {
+    const base = [{ id: "base", session_id: SESS }];
+    const firstRevision = await cacheSetSessionSets(SESS, base, {
+      ownerId: "owner-a", mode: "server", expectedRevision: 0,
+    });
+    const contenders = await Promise.all([
+      cacheSetSessionSets(SESS, [{ id: "a", session_id: SESS }], {
+        ownerId: "owner-a", mode: "preserve", expectedRevision: firstRevision!,
+      }),
+      cacheSetSessionSets(SESS, [{ id: "b", session_id: SESS }], {
+        ownerId: "owner-a", mode: "preserve", expectedRevision: firstRevision!,
+      }),
+    ]);
+    expect(contenders.filter((revision) => revision !== null)).toHaveLength(1);
+    const winner = await cacheGetSessionSets<{ id: string; session_id: string }>(SESS, "owner-a");
+    expect(winner.complete).toBe(true);
+    expect(["a", "b"]).toContain(winner.rows?.[0]?.id);
+    const fenced = await cacheSetSessionSets(SESS, [{ id: "late", session_id: SESS }], {
+      ownerId: "owner-a", mode: "preserve", expectedRevision: winner.revision,
+      shouldWrite: () => false,
+    });
+    expect(fenced).toBeNull();
+    expect((await cacheGetSessionSets<{ id: string; session_id: string }>(SESS, "owner-a")).rows?.[0]?.id)
+      .toBe(winner.rows?.[0]?.id);
+  });
+
+  it("invalidates completeness atomically for legacy writes, owner changes, and deletion", async () => {
+    await cacheDelete(cacheKeys.sessionSets(SESS));
+    await cacheSetSessionSets(SESS, [{ id: "one", session_id: SESS }], {
+      ownerId: "alice",
+      mode: "server",
+      expectedRevision: 0,
+    });
+    expect((await cacheGetSessionSets(SESS, "bob")).complete).toBe(false);
+
+    await cacheSet(cacheKeys.sessionSets(SESS), [{ id: "legacy", session_id: SESS }]);
+    expect(await cacheGetSessionSets(SESS, "alice")).toMatchObject({
+      rows: [{ id: "legacy", session_id: SESS }],
+      complete: false,
+      revision: 2,
+    });
+
+    await cacheSetSessionSets(SESS, [{ id: "one", session_id: SESS }], {
+      ownerId: "alice",
+      mode: "server",
+      expectedRevision: 2,
+    });
+    const beforeDelete = await cacheGetSessionSets(SESS, "alice");
+    expect(beforeDelete.complete).toBe(true);
+    await cacheDelete(cacheKeys.sessionSets(SESS));
+    expect(await cacheGetSessionSets(SESS, "alice")).toMatchObject({
+      rows: undefined,
+      complete: false,
+    });
+  });
+
+  it("rechecks a generic session-cache owner/epoch fence after reading its receipt", async () => {
+    const before = [{ id: "before", session_id: SESS }];
+    await cacheSetSessionSets(SESS, before, {
+      ownerId: "owner-a", mode: "server", expectedRevision: 0,
+    });
+    let checks = 0;
+    await cacheSet(cacheKeys.sessionSets(SESS), [{ id: "late", session_id: SESS }], () => ++checks === 1);
+    expect(checks).toBeGreaterThanOrEqual(2);
+    expect(await cacheGet(cacheKeys.sessionSets(SESS))).toEqual(before);
   });
 });
 

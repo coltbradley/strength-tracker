@@ -43,7 +43,10 @@ vi.mock("../lib/errors", () => ({
   toast: vi.fn(),
 }));
 vi.mock("../lib/sync", () => ({
-  outbox: { flush: vi.fn() },
+  outbox: { flush: vi.fn(), start: vi.fn() },
+}));
+vi.mock("../lib/exercisePrefsSyncApp", () => ({
+  exercisePrefsSync: { start: vi.fn() },
 }));
 
 vi.mock("../screens/Login", () => ({ Login: () => <div>Login screen</div> }));

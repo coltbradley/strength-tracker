@@ -23,6 +23,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { canSeeExercise, must } from "../lib/db.ts";
+import { PAGE } from "../lib/chunk.ts";
 import {
   guard,
   jsonResult,
@@ -38,6 +39,8 @@ export const MAX_NAMES = 25;
 /** How many runners-up an ambiguous answer carries. Enough for the model to
  *  ask a real question, not so many that it reads as a search result. */
 const MAX_ALTERNATIVES = 4;
+/** Count this recent prefix and request one extra row to prove truncation. */
+const TRAINED_SET_CAP = 1500;
 
 /** A library row plus the ownership join. `source` and `exercise_owners` are
  *  selected for visibility alone: the service role sees everybody's custom
@@ -60,9 +63,9 @@ export interface ResolvedMatch {
   exercise_id: string;
   name: string;
   equipment: string | null;
-  /** Whether this lifter has ever logged it. Always present, because "no" is
-   *  an answer the model needs and an absent field is not one. */
-  trained: boolean;
+  /** True when observed, false only for complete history, null when the
+   *  bounded sample cannot answer. */
+  trained: boolean | null;
   last_trained?: string;
   logged_sets?: number;
 }
@@ -152,13 +155,14 @@ export function rankCandidates(
 function describe(
   row: LibraryRow,
   trained: Map<string, TrainedFact>,
+  trainedHistoryComplete: boolean,
 ): ResolvedMatch {
   const fact = trained.get(row.id);
   return {
     exercise_id: row.id,
     name: row.name,
     equipment: row.equipment,
-    trained: fact !== undefined,
+    trained: fact !== undefined ? true : trainedHistoryComplete ? false : null,
     ...(fact
       ? { last_trained: fact.last_trained, logged_sets: fact.logged_sets }
       : {}),
@@ -169,6 +173,7 @@ function resolveOne(
   query: string,
   rows: LibraryRow[],
   trained: Map<string, TrainedFact>,
+  trainedHistoryComplete: boolean,
 ): ResolvedEntry {
   // Same sanitising as search_exercises, for the same reason: the term was
   // interpolated into a PostgREST filter to fetch these rows, so matching
@@ -208,10 +213,9 @@ function resolveOne(
   // What "clearly better" means, and why each clause is a real signal rather
   // than a tie-break. One candidate: nothing to be ambiguous with. A single
   // exact match that IS the top: the caller named the movement, not a family
-  // of them. Trained beating untrained: the whole ranking rests on it. What is
-  // deliberately NOT here is alphabetical order. Winning by being earlier in
-  // the alphabet is how a model picks "Barbell Bench Press - Medium Grip" over
-  // the bench press someone actually does and never mentions the choice.
+  // of them. A trained match beats a competitor only when the scan proves that
+  // competitor untrained. A capped history makes every absent variant unknown,
+  // not untrained. What is deliberately NOT here is alphabetical order.
   //
   // Note the case this leaves ambiguous on purpose: an exact match that the
   // TRAINED row outranked. The trained row still leads, because it should, but
@@ -220,22 +224,20 @@ function resolveOne(
   const exact = ranked.filter((r) => isExact(r, lower, slug));
   const isTrained = (r: LibraryRow | undefined) =>
     r !== undefined && trained.has(r.id);
-  const clear =
-    ranked.length === 1 ||
+  const clear = ranked.length === 1 ||
     (exact.length === 1 && exact[0] === top) ||
-    (exact.length === 0 && isTrained(top) && !isTrained(rest[0]));
+    (exact.length === 0 && trainedHistoryComplete && isTrained(top) &&
+      !isTrained(rest[0]));
 
   return {
     query,
     status: clear ? "ok" : "ambiguous",
-    ...describe(top, trained),
-    ...(clear
-      ? {}
-      : {
-          alternatives: rest
-            .slice(0, MAX_ALTERNATIVES)
-            .map((r) => describe(r, trained)),
-        }),
+    ...describe(top, trained, trainedHistoryComplete),
+    ...(clear ? {} : {
+      alternatives: rest
+        .slice(0, MAX_ALTERNATIVES)
+        .map((r) => describe(r, trained, trainedHistoryComplete)),
+    }),
   };
 }
 
@@ -258,9 +260,12 @@ export function resolveNames(
   rows: LibraryRow[],
   trained: Map<string, TrainedFact>,
   ownerId: string,
+  trainedHistoryComplete = true,
 ): ResolvedEntry[] {
   const visible = rows.filter((r) => canSeeExercise(r, ownerId));
-  return names.map((name) => resolveOne(name, visible, trained));
+  return names.map((name) =>
+    resolveOne(name, visible, trained, trainedHistoryComplete)
+  );
 }
 
 export function registerResolveExercises(
@@ -304,7 +309,11 @@ export function registerResolveExercises(
               `['incline dumbbell press', 'lat pulldown', 'face pull']. Up to ${MAX_NAMES}.`,
           ),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
     },
     (args) =>
       guard(ctx, "resolve_exercises", async () => {
@@ -322,24 +331,21 @@ export function registerResolveExercises(
         }
 
         // Every name was punctuation. Nothing to ask the database.
-        const rows =
-          terms.size === 0
-            ? []
-            : (must(
-                await db.client
-                  .from("exercises")
-                  .select(
-                    "id, name, equipment, source, exercise_owners(user_id)",
-                  )
-                  .or([...terms].join(","))
-                  .order("name")
-                  // Above the size of the whole library on purpose. Truncation
-                  // here is not a shorter answer, it is a real exercise
-                  // reported as 'unmatched' because an earlier name in the
-                  // batch filled the page alphabetically.
-                  .limit(2000),
-                "resolve exercises",
-              ) as unknown as LibraryRow[]);
+        const rows = terms.size === 0 ? [] : (must(
+          await db.client
+            .from("exercises")
+            .select(
+              "id, name, equipment, source, exercise_owners(user_id)",
+            )
+            .or([...terms].join(","))
+            .order("name")
+            // Above the size of the whole library on purpose. Truncation
+            // here is not a shorter answer, it is a real exercise
+            // reported as 'unmatched' because an earlier name in the
+            // batch filled the page alphabetically.
+            .limit(2000),
+          "resolve exercises",
+        ) as unknown as LibraryRow[]);
 
         // The ranking signal, from the same view search_exercises reads (voids
         // and discarded sessions already excluded). Fetched for the LIFTER
@@ -347,26 +353,33 @@ export function registerResolveExercises(
         // of slug ids, and an `in.(...)` list that long builds a URL long
         // enough to be refused outright, which would silently demote every
         // movement they train to untrained.
-        const trainedRows =
-          rows.length === 0
-            ? []
-            : (must(
-                await db.client
-                  .from("v_live_sets")
-                  .select("exercise_id, performed_at")
-                  .eq("user_id", db.ownerId)
-                  .order("performed_at", { ascending: false })
-                  .limit(1500),
-                "trained exercises",
-              ) as unknown as {
-                exercise_id: string;
-                performed_at: string;
-              }[]);
+        const trainedRows: { exercise_id: string; performed_at: string }[] = [];
+        if (rows.length > 0) {
+          for (let offset = 0; offset <= TRAINED_SET_CAP; offset += PAGE) {
+            const end = Math.min(offset + PAGE - 1, TRAINED_SET_CAP);
+            const page = must(
+              await db.client
+                .from("v_live_sets")
+                .select("exercise_id, performed_at")
+                .eq("user_id", db.ownerId)
+                .order("performed_at", { ascending: false })
+                .order("exercise_id", { ascending: true })
+                .order("id", { ascending: true })
+                .range(offset, end),
+              "trained exercises",
+            ) as unknown as { exercise_id: string; performed_at: string }[];
+            trainedRows.push(...page);
+            if (page.length < end - offset + 1) break;
+            if (end === TRAINED_SET_CAP) break;
+          }
+        }
+        const trainedHistoryComplete = trainedRows.length <= TRAINED_SET_CAP;
+        const observedTrainedRows = trainedRows.slice(0, TRAINED_SET_CAP);
 
         // Rows arrive newest first, so the first sighting of an exercise is
         // its last_trained and every later one is another set on the count.
         const trained = new Map<string, TrainedFact>();
-        for (const t of trainedRows) {
+        for (const t of observedTrainedRows) {
           const seen = trained.get(t.exercise_id);
           if (seen) {
             seen.logged_sets += 1;
@@ -378,7 +391,13 @@ export function registerResolveExercises(
           });
         }
 
-        const resolved = resolveNames(names, rows, trained, db.ownerId);
+        const resolved = resolveNames(
+          names,
+          rows,
+          trained,
+          db.ownerId,
+          trainedHistoryComplete,
+        );
         const withStatus = (s: ResolvedEntry["status"]) =>
           resolved.filter((r) => r.status === s).map((r) => r.query);
 
@@ -390,13 +409,19 @@ export function registerResolveExercises(
             ambiguous: withStatus("ambiguous"),
             guidance:
               "One entry per name you sent, in the order you sent them. " +
-              "`trained` is whether this lifter has logged the movement. " +
+              "`trained` is true when recent history shows a logged movement, " +
+              "false only when the scanned history is complete, and null when " +
+              "the bounded scan cannot tell. `logged_sets` counts sets in " +
+              "that scan and is a lower bound when " +
+              "`trained_history_complete` is false. " +
               "Prefer a trained match, and never put two variants of the same " +
               "movement in one session unless the coach asked for both. " +
               "Resolve the `ambiguous` and `unmatched` names with the user " +
               "before writing a program; a plan built on a guess is one they " +
-              "will not train. `logged_sets` counts within their recent " +
-              "history, not all time.",
+              "will not train. `trained_history_complete` says whether the " +
+              "complete log fit within the 1500-set recent probe.",
+            trained_history_complete: trainedHistoryComplete,
+            trained_sets_observed: observedTrainedRows.length,
           },
         });
       }),

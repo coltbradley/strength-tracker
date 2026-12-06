@@ -179,9 +179,9 @@ describe("formatAge", () => {
 describe("describeOp", () => {
   it("says what the write is, in the app's own words", () => {
     const names = { Barbell_Squat: "Barbell Squat" };
-    expect(describeOp(entry({ key: 1 }).op, names)).toBe("Set · Barbell Squat");
+    expect(describeOp(entry({ key: 1 }).op!, names)).toBe("Set · Barbell Squat");
     // an id nobody has a name for still reads as something
-    expect(describeOp(entry({ key: 1 }).op, {})).toBe("Set logged");
+    expect(describeOp(entry({ key: 1 }).op!, {})).toBe("Set logged");
   });
 
   it("tells an ended session from a discarded one", () => {
@@ -358,7 +358,11 @@ describe("OutboxSheet", () => {
         } },
       }));
     await show(rows);
-    expect(screen.getByText("REVIEW ALL 7 SETS")).toBeTruthy();
+    // `show` waits for the dialog, which is rendered before the asynchronous
+    // outbox.inspect() snapshot has populated its rows. Wait for the derived
+    // review summary instead of racing that read (the later assertions need
+    // the same snapshot).
+    expect(await screen.findByText("REVIEW ALL 7 SETS")).toBeTruthy();
     expect(screen.getByText(/set 1: 145 lb \(was saved as 65.8 kg\) · 65.77 kg total/)).toBeTruthy();
     expect(screen.getByText(/set 2: 75 lb \(was saved as 34 kg\) · 34.02 kg total/)).toBeTruthy();
     expect(screen.getByText(/set 3: 100 lb \(was saved as 45.4 kg\) · 45.36 kg total/)).toBeTruthy();
@@ -577,6 +581,7 @@ describe("OutboxSheet", () => {
       entries,
       { Barbell_Squat: "Barbell Squat" },
       expect.any(String),
+      null,
     );
     expect(h.downloadText.mock.calls[0][0]).toBe(
       "strength-log-unsynced-20260904.json",

@@ -32,12 +32,14 @@ const {
   getResolvedPrescriptions,
   getUnratedSession,
   syncOpenSessions,
+  getServerSessionSetsMock,
 } = vi.hoisted(() => ({
   getPlannedWorkouts: vi.fn(),
   getDoneWorkoutIds: vi.fn(),
   getResolvedPrescriptions: vi.fn(),
   getUnratedSession: vi.fn(),
   syncOpenSessions: vi.fn(),
+  getServerSessionSetsMock: vi.fn(async () => [] as Array<{ id: string; session_id: string }> | null),
 }));
 
 vi.mock("../lib/data", () => ({
@@ -52,7 +54,11 @@ vi.mock("../lib/data", () => ({
   getLastActuals: vi
     .fn()
     .mockResolvedValue({ data: [], fromCache: false, stale: null }),
-  getServerSessionSets: vi.fn().mockResolvedValue([]),
+  getServerSessionSets: getServerSessionSetsMock,
+  readServerSessionSets: async (_sessionId: string) => {
+    const data = await getServerSessionSetsMock() as Array<{ id: string; session_id: string }> | null;
+    return { data: data ?? [], complete: data !== null, emptyConfirmed: data?.length === 0, fromCache: false, stale: null, cacheRevision: 1 };
+  },
   mergeSets: (a: { id: string }[], b: { id: string }[]) => [
     ...new Map([...a, ...b].map((r) => [r.id, r])).values(),
   ],
@@ -147,7 +153,10 @@ const rxRow = (name: string) => ({
   superset_group: null,
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 // The preview keeps Start disabled until the day's prescriptions have loaded,
 // and a click on a disabled button does nothing. Clicking straight after Go
@@ -159,6 +168,10 @@ async function clickStartWhenReady() {
 }
 
 beforeEach(() => {
+  // The two consecutive dates below must fit within the current week strip.
+  // Freeze at Thursday so this remains true on Sundays too.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 9, 1, 12));
   globalThis.indexedDB = new IDBFactory();
   resetDbForTests();
   vi.clearAllMocks();

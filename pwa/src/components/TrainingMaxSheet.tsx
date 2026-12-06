@@ -38,6 +38,7 @@ import {
 } from "../lib/data";
 import { reportError, toast } from "../lib/errors";
 import { notifyPlanChanged } from "../lib/planChanges";
+import { onCoachDataChanged } from "../lib/coachChanges";
 import { formatPlannedDate, todayLocalIso } from "../lib/format";
 import { useArmed } from "../hooks/useArmed";
 import { useUnit } from "../hooks/useUnit";
@@ -95,6 +96,12 @@ export function TrainingMaxSheet({ onClose }: { onClose: () => void }) {
       cancelled = true;
     };
   }, [reloadTick]);
+
+  useEffect(() => onCoachDataChanged((domains) => {
+    if (domains.includes("trainingMaxes")) {
+      setReloadTick((tick) => tick + 1);
+    }
+  }), []);
 
   /**
    * A training max is an input to `v_resolved_prescriptions`, so setting one
