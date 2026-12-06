@@ -1,9 +1,33 @@
 # Owner setup checklist, 2026-12-06
 
-These are the steps only Colt can do, in order, each with exact commands. Never
-paste a secret into a chat, an issue or a commit. Each step says what to tell
-the agent afterwards so it can verify. The ordered plan is
-`2026-12-06-forward-plan.md`.
+## Run `scripts/owner-setup.sh`
+
+From the repo on the Mac:
+
+```bash
+scripts/owner-setup.sh --status    # what is already done (changes nothing)
+scripts/owner-setup.sh --dry-run   # what each step would do (changes nothing)
+scripts/owner-setup.sh             # walk steps 1-5, asking before each
+scripts/owner-setup.sh --step 3    # run one step
+```
+
+It does everything below that a script can: it opens each page, waits while you
+click, saves the deploy token from the clipboard with `gh secret set`, runs and
+watches the deploy (offering the database-password reset if `db push` fails),
+checks `build.json` against `main`, copies the Garmin key from the Keychain and
+checks it is 133 characters, and applies the ruleset unless it already exists.
+Secrets only move clipboard to destination; they are never echoed, logged or
+written to disk, and the clipboard is cleared afterwards, including on Ctrl-C.
+Every step can be skipped and re-run, and it ends with a done / skipped / failed
+summary. Supabase Vault, the SQL editor, intervals.icu and Apple have no API it
+can use, so those stay clicks.
+
+## Manual steps (fallback)
+
+If the script cannot run, these are the same steps by hand, in order, each with
+exact commands. Never paste a secret into a chat, an issue or a commit. Each
+step says what to tell the agent afterwards so it can verify. The ordered plan
+is `2026-12-06-forward-plan.md`.
 
 ## 1. Fix production deploys (ST-2): do first
 
