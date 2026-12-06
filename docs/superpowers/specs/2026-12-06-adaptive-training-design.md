@@ -508,10 +508,24 @@ once Starter access exists.
   unavailable, a run is missing, or a tier turns out to strip fields.
 - Export Original and the account archive are manual and backfill paths only.
 
-**Open:**
-- where the pull runs (on the device vs on the server);
-- how workouts reach the watch before Training API access. The Personal API is
-  read-only.
+**Decided by the owner, 2026-12-06 (ST-106, ST-102):**
+- **The pull runs on the server.**
+  - A scheduled edge function holds the owner's Personal API key in **Supabase
+    Vault** (service role only, never in a table column, never logged).
+  - It exchanges the key for the 24-hour token, caches the token server-side
+    until expiry, and pulls new activities and wellness.
+  - Failures are visible in the app. Key expiry (one year) gets a warning
+    30 days ahead.
+  - The owner puts the key into Vault themselves; no agent moves it.
+- **Workouts reach the watch over USB from the Mac** (FIT workout files copied
+  into the watch's workout folder) until Garmin's Training API access exists.
+  Apply for Starter later for automatic push.
+- **The owner's own Garmin data may reach the Claude coach.** Other athletes'
+  Garmin data still waits for Garmin's written OK.
+- **intervals.icu is dropped:**
+  - stop its ingest;
+  - delete the stored personal key before 2026-12-31;
+  - retire its adapter together with the Strava one.
 
 **Key-handling gotcha.** The personal API key is 133 characters. macOS's
 hidden password prompt (`security add-generic-password -w` with no value)
