@@ -19,10 +19,11 @@ Reps & Sets, Massiv and Apple's own Fitness+ Gym Strength:
 
 ### Table stakes (every serious app in 2026 has these)
 
-- **Watch logging that survives losing the phone.** The session is copied to the
-  Watch and sets queue there until the phone is back (Massiv, Reps & Sets).
-- **Live Activity and Dynamic Island** for rest and the current exercise, also on
-  the Watch Smart Stack.
+- **The wrist device is the athlete's Garmin, not an app we build.**
+  - Planned runs reach the watch as structured workouts with real targets.
+  - Recorded runs flow back automatically.
+  - Strength sets are logged on the phone, which never loses them.
+- **Live Activity and Dynamic Island** for rest and the current exercise.
 - **Offline-first phone logging** with automatic backup and sync.
 - **HealthKit:** write workouts, read bodyweight.
 - **Logging basics:** supersets, set tags, plate and warm-up calculators, kg/lb,
@@ -60,7 +61,7 @@ Reps & Sets, Massiv and Apple's own Fitness+ Gym Strength:
 7. **A hybrid intelligence tier.** Apple's on-device Foundation Models parse
    "5 at 225, felt like an 8" offline and summarise a session instantly; Claude
    does the coaching and programming.
-8. **Parity across iPhone, Watch and Mac from native SwiftUI,** adopting new
+8. **Parity across iPhone and Mac from native SwiftUI,** adopting new
    Apple features first.
 
 Apple's Fitness+ Gym Strength (beta since 27.3) now generates plans but does not
@@ -68,8 +69,10 @@ log rep-level sets against a coach's program. That is our lane.
 
 ## 2. Decision
 
-1. **Clients are native Apple apps from one SwiftUI codebase:** iPhone, Apple
-   Watch, Mac, plus widget, control and Live Activity extensions.
+1. **Clients are native Apple apps from one SwiftUI codebase:** iPhone and Mac,
+   plus widget, control and Live Activity extensions. **No Apple Watch app**
+   (owner decision, 2026-12-06): athletes wear Garmin, so the wrist is reached
+   through Garmin workouts (see `2026-12-06-adaptive-training-design.md`).
 2. **Each device has a local SQLite database.** The UI never waits on the network.
 3. **Downloads:** a sync engine streams each user's rows from Postgres into that
    database. Two candidates, both built in the spike before choosing: PowerSync (Sync
@@ -90,7 +93,7 @@ log rep-level sets against a coach's program. That is our lane.
 ### Why each choice
 
 - **SwiftUI** rather than React Native, Flutter or Kotlin Multiplatform.
-  - The Watch, Live Activities, controls and widgets must be Swift regardless.
+  - Live Activities, controls and widgets must be Swift regardless.
   - The native apps (SmartGym, Reps & Sets) adopt new Apple features first;
     Hevy, on React Native, follows.
   - Multiplatform SwiftUI gives the Mac from the same code.
@@ -143,7 +146,7 @@ log rep-level sets against a coach's program. That is our lane.
 ## 3. Architecture
 
 ```
- Device (iPhone / Watch / Mac)
+ Device (iPhone / Mac)        
  ┌───────────────────────────────────────────────────────────────┐
  │ StrengthUI ── reads ──► local views = synced ∪ overlay        │
  │     │                         ▲            ▲                  │
@@ -167,7 +170,7 @@ log rep-level sets against a coach's program. That is our lane.
 | `StrengthStore` | Local SQLite schema (GRDB), mutation log, overlay projection, local views, per-account database files, export and repair. |
 | `StrengthSync` | Download engine adapter (PowerSync or our own) and the upload worker. Swappable. |
 | `StrengthUI` | SwiftUI screens shared by iPhone and Mac. |
-| Targets | iPhone app, Watch app, Mac app, widgets, controls, Live Activity. |
+| Targets | iPhone app, Mac app, widgets, controls, Live Activity. |
 
 ### Two live implementations, one truth
 
@@ -337,8 +340,7 @@ The edge cases:
 - **The original has never been sent.** Correcting a set whose `log_set` entry
   has never left the device compacts that entry in place (same id, same
   `set_index`, `performed_at`, rest and prescription). No void is needed.
-  - An entry that is `sending`, or that the Watch already relayed, is never
-    compacted.
+  - An entry that is `sending` is never compacted.
   - Instead a `correct_set` is appended that depends on it.
 - **The original is dead.** A correction targets the dead entry's payload
   through the repair path, never by voiding a row that does not exist (the
@@ -375,7 +377,9 @@ lacks. Known today:
 | --- | --- | --- |
 | Session | `start_session`, `patch_session` (bodyweight, notes, LWW), `finish_session`, `discard_session`, `skip_entries` | queued |
 | Sets | `log_set`, `correct_set`, `void_set`, `set_set_note` | queued |
-| Body | `log_bodyweight`, `edit_bodyweight`, `delete_bodyweight`, `check_in`, `record_readiness`, `record_pain_check`, `open_symptom_episode`, `update_symptom_episode`, `report_symptom`, `answer_prompt`, cycle context and events, custom readiness fields | queued |
+| Body | `log_bodyweight`, `edit_bodyweight`, `delete_bodyweight`, `check_in`, `record_session_rpe`, `record_pain_check`, `open_symptom_episode`, `update_symptom_episode`, `report_symptom`, `answer_prompt`, cycle context and events | queued |
+| Training (adaptive spec §12) | `annotate_activity`, `upload_activity_file`, `record_disruption`, `set_constraints`, `set_event`, `override_guardrail`, `match_effort`, `confirm_delivery_on_watch` | queued |
+| Training decisions | `confirm_season`, `confirm_phase_transition`, `confirm_zone_set` | online |
 | Prefs | `set_exercise_pref` (client `updated_at`, LWW, tombstone clear), `set_exercise_note` | queued |
 | Memory | `delete_coach_memory`, `delete_observation` | queued |
 | Plan | `create_planned_workout`, `update_planned_workout` (incl. `plan_note`), `delete_planned_workout` (soft), `apply_plan_edit`, `delete_prescription`, `swap_day_order`, templates save/apply/delete, `confirm_program` (ST-65) | online |
@@ -395,7 +399,8 @@ writes `sets`, `sessions`, `set_voids` or `set_notes`.
 | --- | --- | --- |
 | `my_training` | `sessions`, `sets`, `set_voids`, `set_notes`, `session_skips` | `user_id = auth.user_id()`, full history |
 | `my_plan` | `training_plans`, `plan_phases`, `programs`, `planned_workouts`, `prescriptions`, `training_maxes`, `goals` | owner, discarded rows included |
-| `my_body` | `bodyweight_log`, `checkins`, `daily_readiness`, symptom and pain tables, opt-in cycle tables, `readiness_fields` | owner |
+| `my_body` | `bodyweight_log`, `checkins`, symptom and pain tables, red flags, opt-in cycle tables (`daily_readiness` and `readiness_fields` were dropped in 20260916000000) | owner |
+| `my_endurance` | `activities` (via `v_live_activities` rules), laps, `wellness_daily`, `benchmark_efforts`, `zone_sets`, `planned_efforts`, `workout_deliveries`, `events`, `athlete_constraints`, `disruptions`, `phase_transitions`; samples on demand, not synced | owner, filtered by `data_origin_policy` |
 | `my_prefs` | `exercise_prefs`, `exercise_notes`, `coach_memory`, `coach_observations` (columns selected so `evidence` never ships) | owner |
 | `my_config` | `user_config` (timezone and the rest), `app_config` | owner plus global |
 | `my_mutations` | `client_mutations`, last 30 days (the overlay watermark) | owner |
@@ -475,9 +480,8 @@ and each local port gets a CI parity test against PGlite fixtures:
     and only if empty by the rule above;
   - leaves a foreign session that looks empty open, for the orphan card.
 - **Settings stay device-local** (no `user_settings` table), except
-  `exercise_prefs`. The Watch receives the phone's unit, load steps, plate and
-  bar inventories through the shared app group or WatchConnectivity, so a load
-  logged on the wrist is built the same way.
+  `exercise_prefs`. The Mac and iPhone each keep their own device settings, as
+  the PWA does today.
 - **The coach.** The `coach_access` read treats an uncertain answer as ON, and a
   failed read is a 503, never a 403.
 
@@ -485,10 +489,9 @@ and each local port gets a CI parity test against PGlite fixtures:
 
 | Area | Design |
 | --- | --- |
-| **Workout session** | `HKWorkoutSession` + `HKLiveWorkoutBuilder`, on the Watch and (since iOS 26) on iPhone, type `.traditionalStrengthTraining`. Keeps the app alive between sets, collects heart rate and energy. Session RPE written as `workoutEffortScore`. HealthKit is an export: the local log is the record. Finish while unlocked or retry, because `finishWorkout()` can return nil when locked on 26.4+. |
+| **Workout session** | `HKWorkoutSession` + `HKLiveWorkoutBuilder` on iPhone (since iOS 26) for strength sessions, type `.traditionalStrengthTraining`. Keeps the app alive between sets, collects heart rate and energy. Session RPE written as `workoutEffortScore`. HealthKit is an export: the local log is the record. Finish while unlocked or retry, because `finishWorkout()` can return nil when locked on 26.4+. |
 | **Rest timer** | Live Activity using `Text(timerInterval:countsDown:)`, so it ticks without updates. `LiveActivityIntent` buttons ("Log set", "+30 s") work straight from the Lock Screen. Appears on the Dynamic Island (portrait and landscape in 27), the Watch Smart Stack (`.supplementalActivityFamilies([.small])`), CarPlay and the Mac menu bar. Local notification at the end; fires once per rest, never for "End rest now". |
-| **Watch** | Its own durable mutation log, its own Supabase session, and **no sync engine**. Supabase refresh tokens rotate and reuse detection revokes the session family, so a phone and a Watch must never share one; the Watch's session is minted through the phone at pairing. At session start the Watch receives a small snapshot: today's plan, the last actuals, units, load steps, plates and bar inventories. While a workout runs, the live relay is **HealthKit workout mirroring** (Watch primary, `startMirroringToCompanionDevice`, `sendToRemoteWorkoutSession`) rather than best-effort WatchConnectivity. The Watch uploads its mutations directly over HTTP (no WebSockets on watchOS) when it has a network. "Log set" on double tap (`.handGestureShortcut(.primaryAction)`); load and reps on the Digital Crown. |
-| **Set ordering** | Decided by time, not index. `sets` has no unique constraint on `set_index` (`schema.sql:115`), so the server already accepts a second device's index. Display order is `performed_at`, then a new additive `received_at` (server time, the tie-break for phone/Watch clock skew), then id. `set_index` stays as recorded. ST-25 (BE-112) remains for the correction-ordinal question it raises. |
+| **Set ordering** | Decided by time, not index. `sets` has no unique constraint on `set_index` (`schema.sql:115`), so the server already accepts a second device's index. Display order is `performed_at`, then a new additive `received_at` (server time, the tie-break for clock skew between devices), then id. `set_index` stays as recorded. ST-25 (BE-112) remains for the correction-ordinal question it raises. |
 | **Voice logging** | `SpeechAnalyzer`/`SpeechTranscriber` on iPhone and Mac (not watchOS) → Foundation Models guided generation into a `@Generable SetEntry` → validated by `isAcceptedAuthoredLoad` and the RPE bounds before it reaches the log. Fully offline; always handles "model unavailable". |
 | **Intelligence tier** | One `LanguageModelSession` abstraction. The on-device model for parsing and instant summaries (read `contextSize` at runtime; the model changes with OS updates, so keep an evaluation suite). Claude for coaching through the existing coach function and server-minted tokens, never an API key in the app. A first-use consent screen for sending data to a third-party AI (App Review 5.1.2(i)). |
 | **App Intents** | Log a set, start rest, start today's workout. Siri intent schemas, the Action button, Control Center controls, interactive widgets, covered by `AppIntentsTesting`. |
@@ -521,10 +524,9 @@ HealthKit weight is **imported through `log_bodyweight`** with provenance
   - a dead head item while the coach edits the plan;
   - the replication slot stopped for an hour;
   - token expiry offline;
-  - the Watch logging with the phone off;
   - two devices correcting one set;
   - a Lock Screen "Log set" intent on a locked phone (file protection);
-  - phone and Watch sessions rotating refresh tokens without signing each other
+  - phone and Mac sessions rotating refresh tokens without signing each other
     out;
   - the sync service down while uploads are accepted ("Saved" still shows).
 
@@ -606,7 +608,7 @@ Tracks marked ∥ run in parallel.
 | M3 ∥ | **Spike** | S1–S10, S12 (sync plan). Local only. | ST-83, ST-85 | Go/no-go decision entry. |
 | M4 | **iPhone session on TestFlight** | `StrengthCore`, `StrengthStore` (mutation log, overlay, receipts), `StrengthSync`, session screen, Live Activity, local notifications, HealthKit, APNs (ST-89). | M2 session mutations, M3 go, Apple team (ST-86) | Fault suite and load-sync harness on native; two lifters train four weeks with zero lost or rejected sets; PWA and native side by side. |
 | M5 | **Old doors closed** | After the PWA has shipped mutations for four weeks with zero direct writes: revoke table write grants, asserted in `validate-db` (ST-88 exit). | M2 shipped plus four weeks | Grants revoked; legacy telemetry zero. |
-| M6 | **Watch** | Standalone Watch with its own log (ST-90). | M4 | A full session with the phone off. |
+| M6 | **Endurance in the app** | The native endurance surfaces: Today with runs, run detail, phase timeline, zones, delivery receipts (adaptive training spec E-G). Server-side endurance work (E-A to E-F) runs in parallel from M2 on. The Watch app was dropped by owner decision on 2026-12-06. | M4, endurance E-E | Every endurance screen has its native form. |
 | M7 | **Native parity** | Planning, history, coach, import and export (ST-78), voice logging, App Intents, widgets, Mac (ST-91). Product features waiting on a client land here natively: planned-not-done (ST-80), connect-an-assistant (ST-79, also on the web account page). | M4 | Every PWA training screen has a native equal. |
 | M8 | **Web shrinks** | Keep sign-in, OAuth consent, account and export (ST-92, if ST-84 allows). Rewrite AGENTS.md around the surviving invariants. | M7, ST-84 | Web reduced; old paths removed. |
 
@@ -638,9 +640,12 @@ Tracks marked ∥ run in parallel.
 **M2 exit:** every PWA write is a mutation, deployed, and the old-client skew
 risk is closed by mutation versions.
 
-**Endurance and the other deferred gates** (P-ST-63) stay deferred until after
-M4. The rule that the endurance half may never become a dependency of the
-strength half applies to the native app too.
+**Adaptive training** (`2026-12-06-adaptive-training-design.md`, P-ST-66) runs
+its server-side steps from M2 onward, and its app surfaces land in M6. This
+amends the earlier "deferred until after M4". The remaining deferred gates
+(P-ST-63) stay deferred. The rule that endurance may never become a
+dependency of strength applies to the native app too: M4 never waits on any
+training-engine milestone.
 
 ## 12. Moving what exists to Swift
 
@@ -658,7 +663,7 @@ until M8. The alternatives were weighed:
 | --- | --- |
 | **Swift port held to shared vectors** | **Chosen.** The TypeScript copies retire with the PWA training client, so two implementations is a bounded transition, not a permanent state. Each language gets its idiomatic code, and the vectors make divergence fail CI. |
 | Rust core with Swift and WASM bindings | One implementation forever, but a third toolchain for a few thousand lines of arithmetic. Reconsider only if ST-84 adds Android, where a shared core (Rust or Kotlin Multiplatform) starts paying for itself. |
-| Run the TypeScript in JavaScriptCore | Avoids the port, but puts a JS runtime in every target including the Watch and extensions, and makes the hottest path hard to debug. Rejected. |
+| Run the TypeScript in JavaScriptCore | Avoids the port, but puts a JS runtime in every target including the extensions, and makes the hottest path hard to debug. Rejected. |
 | Move the rules server-side | Breaks offline logging, which is the point. Rejected for the logging path. Right for the coach context block (below). |
 
 ### Each asset, and how it moves
@@ -716,7 +721,7 @@ before any app UI exists.
 | `useLocalToday`; stand down during a live session | Section 7. |
 | Display precision, typed loads shown as typed | `StrengthCore` formatting plus the decimals sweeps as shared vectors. |
 | Session-local choices are not account prefs | `sessionPrefs` stays local per owner and session; never synced. |
-| Settings device-local except `exercise_prefs` | Kept, with explicit Watch hand-off. |
+| Settings device-local except `exercise_prefs` | Kept. |
 | Rest tone and notification fire once per rest | Live Activity plus a local notification, keyed by rest start. |
 | Superset rules (in-round gap not a rest, rest after the last member) | `StrengthCore` round maths plus shared vectors. |
 | IndexedDB additive, `persist()`, SW `prompt` | Retired with the PWA training client; SQLite migrations additive. |

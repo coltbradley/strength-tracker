@@ -23,7 +23,7 @@
 
   The upload side (our mutation log) is shared.
 - **Swift package:** a throwaway `spikes/native-sync/` with a SwiftUI shell that
-  runs on the iOS simulator and a real iPhone. A Watch target is added for S9.
+  runs on the iOS simulator and a real iPhone.
 - **Evidence per criterion:** a test or script, its output, and a one-line
   verdict.
 
@@ -60,7 +60,7 @@ For (B), the same test runs against the pull RPCs.
 Measure the cold first sync of 30,000 sets plus the library on Wi‑Fi and on
 throttled LTE (Network Link Conditioner), for (A) and (B). Record the on-disk
 size and the time to first usable screen (today's plan plus the last session).
-The Watch never runs a full sync (see S9).
+Endurance data volume is measured in S9.
 
 **Done when:** first usable screen in under 5 s on LTE, with the rest
 backfilling in the background. Bucket and parameter limits checked for (A).
@@ -140,20 +140,17 @@ only. Write the PGlite-fixture parity tests. Prototype one RPC-and-cache metric
 
 **Done when:** parity holds across a DST boundary and a timezone change.
 
-### S9. Watch
+### S9. Endurance volume
 
-Build the Watch with:
-- its own Supabase session, minted through the phone at pairing;
-- its own mutation log;
-- a session snapshot from the phone;
-- HealthKit workout mirroring as the live relay;
-- direct HTTP upload (no WebSockets, no sync engine).
+The Watch app was dropped on 2026-12-06. Instead, sync a year of runs
+(`activities`, laps, `wellness_daily`, `zone_sets`, `planned_efforts`) alongside
+the strength history, with streams (`activity_samples`) fetched on demand and
+cached, never synced.
 
 **Done when:**
-- sets logged with the phone switched off upload afterwards with no duplicates
-  and nothing lost;
-- phone and Watch rotate refresh tokens repeatedly without revoking each other;
-- battery and latency are noted.
+- initial sync stays within S2's budget;
+- a run detail opens offline from the cached samples;
+- `data_origin_policy` filtering holds in the parity test.
 
 ### S10. Replication safety (A only)
 
