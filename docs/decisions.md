@@ -4260,3 +4260,24 @@ ST-95, ST-102, ST-106.
     reach the coach.
   - Runs from other devices, a Strava export included, come in through the
     generic FIT/GPX/TCX file import.
+
+## 2026-12-06: Valid time zones are a table, not a per-call catalog scan (ST-107)
+
+`20261004010000` (BE-098) made `app_tz()` check each stored zone against
+`pg_catalog.pg_timezone_names` on every call. That view enumerates the whole
+tz database, and eleven views call `app_tz` per row. Once the migration reached
+production on 2026-12-06, `v_weekly_summary` and `v_trend_digest` hit the
+statement timeout on 413 sets, and MCP `get_trends` and `get_week_summary`
+failed. PGlite on tiny data could not see the cost.
+
+`20261206000000` keeps BE-098's guarantees (an invalid write is refused; a
+legacy invalid value falls back, and nothing repairs it) but reads valid names
+from `public.valid_time_zones`, filled once from `pg_timezone_names` and looked
+up by primary key. The write trigger uses the same table, so read and write
+accept one list. After a tz database upgrade an operator runs
+`refresh_valid_time_zones()`, which no client role can execute. `validate-db`
+now asserts that no function or view reads `pg_timezone_names`, and that 5,000
+`app_tz` calls stay within a time budget.
+
+The general lesson, carried into the native spec: every SQL view the app reads
+needs a performance budget tested on production-shaped data.
