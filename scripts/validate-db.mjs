@@ -1548,6 +1548,47 @@ await check("BE-098: legacy invalid overrides and defaults fall back without cha
   }
 });
 
+await check("ST-107: app_tz never enumerates the tz database per call, and stays fast per row", async () => {
+  // 20261004010000 made app_tz scan pg_timezone_names on every call; eleven
+  // views call it per row, and production timed out on 413 sets. The guard now
+  // reads public.valid_time_zones by primary key.
+  const defs = await db.query(
+    `select p.oid::regprocedure::text as sig, pg_get_functiondef(p.oid) as def
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname in ('app_tz', 'validate_user_config_timezone')`,
+  );
+  assert(defs.rows.length === 3, "app_tz(), app_tz(uuid) and the write trigger exist");
+  for (const r of defs.rows) {
+    assert(!/pg_timezone_names/i.test(r.def), `${r.sig} does not read pg_timezone_names`);
+  }
+  const viewsUsingCatalog = await db.query(
+    `select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'v'
+        and pg_get_viewdef(c.oid) ilike '%pg_timezone_names%'`,
+  );
+  assertEq(viewsUsingCatalog.rows.length, 0, "no view reads pg_timezone_names");
+
+  const known = await db.query(
+    `select count(*)::int as n from valid_time_zones where name in ('UTC', 'America/Los_Angeles', 'Europe/London')`,
+  );
+  assertEq(known.rows[0].n, 3, "the table holds the real zone names");
+
+  const grants = await db.query(
+    `select has_function_privilege('authenticated', 'public.refresh_valid_time_zones()', 'execute') as auth,
+            has_function_privilege('anon', 'public.refresh_valid_time_zones()', 'execute') as anon`,
+  );
+  assertEq(grants.rows[0], { auth: false, anon: false }, "refresh is operator-only");
+
+  // Per-row cost: 5,000 calls must be cheap. The old body took seconds for a
+  // few hundred rows; this budget is generous for PGlite and still catches it.
+  const started = Date.now();
+  await db.query(
+    `select count(app_tz('${OWNER}'::uuid)) from generate_series(1, 5000)`,
+  );
+  const ms = Date.now() - started;
+  assert(ms < 3000, `5,000 app_tz calls took ${ms} ms (budget 3,000 ms)`);
+});
+
 await check("PL-COACH-SPEND-DAY: account clock matches SQL owner bucketing and exposes one owner", async () => {
   const row = await asUser(OTHER, `select user_id, day::text,
     day = (now() at time zone app_tz('${OTHER}'::uuid))::date as matches
