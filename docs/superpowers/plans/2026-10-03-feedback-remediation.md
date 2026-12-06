@@ -12,6 +12,28 @@
 
 Planning commit: `72c26d0` on `docs/feedback-remediation`, base `260fc91`. Execution branch: `fix/feedback-remediation`. Product inspected at equivalent `c3df56e`. Implementation receipts are tracked in the issue register and [execution evidence](../../audits/2026-10-03-feedback-implementation.md).
 
+## Handoff, 2026-12-06 (start here)
+
+State at `8d489a5`: every ordinary implementation task in this plan is done in code and verified locally (see "Final local verification" below). Nothing here has reached GitHub, CI, production or a phone. `fix/feedback-remediation` is 93 commits ahead of `origin/main` (`260fc91`), carries 18 new migrations (`20261003000000` to `20261004140000`), and had no remote copy when this was written. It is the only copy of that work.
+
+Next, in order:
+
+1. Push `fix/feedback-remediation` and open a PR against `main`. This is the first remote CI run for all 93 commits. Fix what CI finds on this branch.
+2. Merge only after the owner approves it. Merging `main` deploys PWA, Edge Functions and all 18 migrations to production; follow `docs/deploy.md` and the release ledger.
+3. Run the installed-phone, two-account and live-service acceptance named in each register entry's "Pending" line (the one unchecked box above). Record results against the same canonical IDs.
+4. Take the 20 `decision` entries in `docs/roadmaps/issue-register.json` to the owner. Several are security or privacy policy (bearer approval flag, shared exercise edit policy, coach retention, lockscreen privacy, deploy not requiring backend CI) and should not be decided by an agent.
+5. Work the 17 `needs_reproduction` gates. The 19 `deferred` entries stay behind their activation gates.
+
+Branch cleanup done locally on 2026-12-06: all extra worktrees removed (ignored scratch notes archived under `.superpowers/archive/`), 12 local branches already in `main` deleted (SHAs in `.superpowers/archive/deleted-local-branches-2026-12-06.txt`), local tag `archive/codex/visual-system` keeps the one unmerged commit (a visual-language design doc).
+
+Remote cleanup still to do (needs owner approval for remote writes):
+
+- Integrate, small and missing from both `main` and this branch: `origin/chore/github-app-config` (GitHub app automation config), `origin/claude/brave-einstein-7dpplm` (cloud setup installs the Supabase CLI from npm; `main` still uses `go install`).
+- Archive then delete (tag `archive/<branch>`, push the tag, delete the branch): `feat/live-workout-d`, `cursor/fix-lb-display-unit-f781` (close draft PR #14), `cursor/phase-1-audit-assessment-a6ec` (close draft PR #11), `coltbradley-review-recent-pr`, `coltbradley-address-current-issues`, `claude/app-sales-viability-d1bom4` (a 2,600-line commercial review doc, worth keeping as a tag), `deploy/mcp-server-bundle`, `claude/workout-ui-responsive-hierarchy-aimzop`. Each is superseded in `main` by later work; see `docs/decisions.md` for Version D and PR #14. Also push `archive/codex/visual-system`.
+- Delete, already in `main`: `test/live-e2e` plus every branch `node scripts/work-inventory.mjs` lists as `merged`. Keep `gh-pages`.
+
+Tracking lives in this repo (the issue register), not Linear. The Linear team "Strength Tracker" (ST) exists and is empty.
+
 ## Global constraints
 
 - Read all of `AGENTS.md` and the linked evidence before touching product code.
@@ -34,15 +56,16 @@ Planning commit: `72c26d0` on `docs/feedback-remediation`, base `260fc91`. Execu
 - Short viewport, keyboard and assistive navigation: every action and its exact saved result remain reachable and named (layout/accessibility tasks).
 
 ---
+
 ## Reconciled work
 
-| State | Canonical consequences |
-| --- | ---: |
-| Completed in code | 212 |
-| Current open defects | 0 |
-| Need reproduction or operating proof | 17 |
-| Need a product/policy decision | 20 |
-| Explicit later activation gate | 19 |
+| State                                | Canonical consequences |
+| ------------------------------------ | ---------------------: |
+| Completed in code                    |                    212 |
+| Current open defects                 |                      0 |
+| Need reproduction or operating proof |                     17 |
+| Need a product/policy decision       |                     20 |
+| Explicit later activation gate       |                     19 |
 
 These are split consequences, not 268 independently reproduced user incidents. All 54 feedback records and 452 historical audit/ledger records are linked. No live feedback rows were resolved automatically.
 
@@ -62,12 +85,12 @@ These are split consequences, not 268 independently reproduced user incidents. A
 5. Planning and remaining record issues: PL-CREATE-ATOMIC, PL-COACH-SPEND-DAY, PL-FAILED-READ, PL-CHECKIN-CLOSED, then remaining bounded tasks.
 6. Resolve decision gates and run historical reproduction tasks. Phase 4/5 requests get specs and explicit activation gates rather than being silently bundled into a session fix.
 
-| Plan | What it owns |
-| --- | --- |
-| [Session](2026-10-03-feedback-session.md) | Warmups, rounds/rest, corrections, drafts, Finish, layout, current load/extra-set acceptance |
-| [Platform](2026-10-03-feedback-platform.md) | Auth/cache/outbox, account privacy, settings, export, Record/check-in merging, shared accessibility |
+| Plan                                        | What it owns                                                                                                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [Session](2026-10-03-feedback-session.md)   | Warmups, rounds/rest, corrections, drafts, Finish, layout, current load/extra-set acceptance                      |
+| [Platform](2026-10-03-feedback-platform.md) | Auth/cache/outbox, account privacy, settings, export, Record/check-in merging, shared accessibility               |
 | [Planning](2026-10-03-feedback-planning.md) | Plan copies/transactions, coach-driven refresh, route/failure state, check-in close, markdown and product choices |
-| [Backend](2026-10-03-feedback-backend.md) | Schema/MCP, coach/push/endurance, local relay/infra, operating proof and deferred provider work |
+| [Backend](2026-10-03-feedback-backend.md)   | Schema/MCP, coach/push/endurance, local relay/infra, operating proof and deferred provider work                   |
 
 ## Cross-plan coordination
 
