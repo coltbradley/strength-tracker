@@ -491,11 +491,28 @@ is also moving to block Garmin data in its API.
 **So intervals.icu is dropped as a FIT source.** Its remaining use is optional
 interim workout push.
 
+**Verified 2026-12-06 on the owner's account (ST-104).** The Garmin
+**Personal API** FIT download (`/download-service/files/activity/{id}`, returned
+as a ZIP) is **byte-identical** to the watch's own file and to Export Original:
+the same SHA-256 for a 26 km run on a Fenix 7 Pro Solar. That file includes the
+undocumented messages, per-beat HRV and running dynamics. So, at least for the
+Personal tier, the API delivers the complete original, and the stripping
+reported in March 2026 does not apply here. Whether the Starter tier
+(multi-user) also delivers originals is still unverified; repeat this check
+once Starter access exists.
+
+**Key-handling gotcha.** The personal API key is 133 characters. macOS's
+hidden password prompt (`security add-generic-password -w` with no value)
+silently truncates input at 128 characters, which produced a valid-looking key
+that Garmin answered with 401. Store it from the clipboard
+(`-w "$(pbpaste)"`), or through the app's own Keychain code, never through that
+prompt.
+
 | Rank | Method | Completeness | Automation | Use |
 | --- | --- | --- | --- | --- |
-| 1 | **The Mac app reads the watch over USB** (MTP through an embedded libmtp, from `/GARMIN/Activity/*.fit`) | Original bytes | Plug in; the app imports everything new | The owner now, everyone later. This gives the Mac app a job only it can do. |
-| 2 | **Export Original** from Garmin Connect web, shared into the iPhone app (share-sheet import of the ZIP) | Original | Manual, per run | Away from the Mac |
-| 3 | **Garmin Activity API FIT** (Personal now, Starter later) | Filtered; extent unverified | Automatic | The baseline that arrives without effort |
+| 1 | **Garmin Personal API** (owner, verified byte-identical) / Starter (multi-user, unverified) | Original for Personal | Automatic | The primary path |
+| 2 | **The Mac app reads the watch over USB** (MTP through an embedded libmtp, from `/GARMIN/Activity/*.fit`; verified on the owner's watch) | Original bytes | Plug in | Fallback when an API copy is incomplete or access fails; also works offline |
+| 3 | **Export Original** from Garmin Connect web, shared into the iPhone app (share-sheet import of the ZIP) | Original | Manual, per run | Away from the Mac |
 | 4 | **Garmin account data export** (ZIP of every uploaded original) | Original | One-time, up to about 30 days | History backfill |
 
 **Two copies, one effort.**
