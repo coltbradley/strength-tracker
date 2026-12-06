@@ -4190,3 +4190,24 @@ Finished sessions cannot reopen or change their start timestamp. A changed nonnu
 Completion and exclusion are separate facts: History intentionally discards a completed empty session, so both ended_at and discarded_at are allowed. The existing set-backed discard refusal remains unchanged.
 
 This is a partial BE-123 boundary. Ordinary owner table grants also permit explicitly writing end plus a newer watermark; the invoker trigger cannot attest which invoker function issued an otherwise identical update. It does not claim RPC-only execution. A stronger privilege model remains a decision and must preserve ordered late Finish. No brittle query-text or caller-controlled marker is used as authorization.
+
+## 2026-10-03: One-time operator correction of four logged sets (recorded 2026-12-06)
+
+A lifter's four squat sets from 2026-09-30 were stored at the wrong loads, and
+the old session could not be corrected through the PWA. With Colt's explicit
+approval, an operator applied a single transaction on 2026-10-03 at 01:36:47
+UTC. It was an exception to the rule that only the PWA writes `sets`,
+`set_voids` and `set_notes`, not a new capability. It used the PWA's own
+correction model: four replacement rows built with `buildSetLoad` plus four
+voids, originals and their notes retained, inserts run as `authenticated` under
+the owner's identity so owner RLS and the authored-load trigger still applied.
+It updated or deleted no set, changed no policy or trigger, and added no
+function. A read-only production check afterwards confirmed the four
+replacements and that every other set, note, void, session and policy was
+unchanged.
+
+The procedure, scripts and private evidence live outside this public repo with
+the operator. They must not be run again and the personal data must not be
+committed here. Any future correction of history follows the same shape: owner
+approval in writing, the PWA's void-plus-replacement model, a disposable
+rehearsal first, and a read-only verification after.
