@@ -660,7 +660,13 @@ runs from M2; app surfaces in M6".
 - **Streams:** raw FIT files in object storage plus per-channel arrays
   (default accepted).
 
-**Still open:** Strava (section 3.2); see ST-95.
+- **Strava is dropped** (decided 2026-12-06).
+  - No Strava integration; the Strava API adapter is retired.
+  - Strava's copy of a Garmin run carries less (no running dynamics, no descent
+    field), its API needs a paid developer subscription, and its data cannot
+    reach the coach.
+  - Runs from other devices, including a Strava data export, come in through
+    the generic FIT/GPX/TCX import.
 
 ## Sources
 

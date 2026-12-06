@@ -4253,3 +4253,10 @@ ST-95, ST-102, ST-106.
 - **Build order.** The owner's season (100 km/100 mi plus half/5k, strength
   throughout) comes first, on the general season engine, so the same rules
   serve other athletes.
+- **Strava is dropped.**
+  - No Strava integration, and the existing Strava API adapter is retired.
+  - Garmin's original files carry everything Strava's copy does and more.
+  - The Strava API needs a paid developer subscription, and its data cannot
+    reach the coach.
+  - Runs from other devices, a Strava export included, come in through the
+    generic FIT/GPX/TCX file import.
