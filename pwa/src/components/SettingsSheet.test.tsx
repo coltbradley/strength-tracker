@@ -12,7 +12,14 @@
 // something outstanding to say it about, and it never promises a deletion.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { SettingsSheet } from "./SettingsSheet";
 import { getSetting, resetAllSettings } from "../lib/settings";
 
@@ -120,21 +127,28 @@ function arm(queue: { pending: number; dead: number; held?: number }) {
 }
 
 describe("SettingsSheet sign-out", () => {
-  it.each(["resolved", "thrown"])("keeps Settings open after a %s sign-out error and permits retry", async (kind) => {
-    const error = new Error("Sign-out failed");
-    h.reportError.mockClear();
-    h.signOut.mockReset().mockResolvedValue({ error: null });
-    if (kind === "resolved") h.signOut.mockResolvedValueOnce({ error });
-    else h.signOut.mockRejectedValueOnce(error);
-    const close = vi.fn();
-    render(<SettingsSheet open onClose={close} />);
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out?" })); });
-    expect(close).not.toHaveBeenCalled();
-    expect(h.reportError).toHaveBeenCalledWith(error, "sign out");
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out?" })); });
-    expect(close).toHaveBeenCalledTimes(1);
-  });
+  it.each(["resolved", "thrown"])(
+    "keeps Settings open after a %s sign-out error and permits retry",
+    async (kind) => {
+      const error = new Error("Sign-out failed");
+      h.reportError.mockClear();
+      h.signOut.mockReset().mockResolvedValue({ error: null });
+      if (kind === "resolved") h.signOut.mockResolvedValueOnce({ error });
+      else h.signOut.mockRejectedValueOnce(error);
+      const close = vi.fn();
+      render(<SettingsSheet open onClose={close} />);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Sign out?" }));
+      });
+      expect(close).not.toHaveBeenCalled();
+      expect(h.reportError).toHaveBeenCalledWith(error, "sign out");
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Sign out?" }));
+      });
+      expect(close).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("says nothing about unsynced work when there is none", () => {
     const { baseElement } = arm({ pending: 0, dead: 0 });
@@ -208,26 +222,43 @@ describe("SettingsSheet closed-app rest alerts", () => {
     expect(await screen.findByText("TAP TO ENABLE")).toBeTruthy();
 
     h.permission = "denied";
-    await act(async () => { fireEvent.focus(window); });
+    await act(async () => {
+      fireEvent.focus(window);
+    });
     expect(await screen.findByText("BLOCKED IN BROWSER")).toBeTruthy();
-    expect(await screen.findByText("OFF", { selector: ".sheet-row-value" })).toBeTruthy();
+    expect(
+      await screen.findByText("OFF", { selector: ".sheet-row-value" }),
+    ).toBeTruthy();
     expect(h.subscribe).not.toHaveBeenCalled();
     expect(h.unsubscribe).not.toHaveBeenCalled();
 
     h.permission = "granted";
     h.pushStatus = { device: "on", serverRevocation: "none" };
-    await act(async () => { fireEvent.focus(window); });
-    const pushToggle = screen.getByRole("button", { name: /Alert me when the app is closed/ });
+    await act(async () => {
+      fireEvent.focus(window);
+    });
+    const pushToggle = screen.getByRole("button", {
+      name: /Alert me when the app is closed/,
+    });
     expect(pushToggle.textContent).toContain("ON");
     expect(h.readPushStatus.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
   it("keeps an unreadable subscription unknown and refuses to toggle it", async () => {
     h.pushStatus = { device: "unknown", serverRevocation: "none" };
-    const { baseElement } = render(<SettingsSheet open onClose={() => undefined} />);
-    const toggle = await screen.findByRole("button", { name: /Alert me when the app is closed/ });
-    expect(toggle.textContent).toContain("DEVICE STATUS UNKNOWN");
-    expect(baseElement.textContent).toContain("couldn't read the push subscription");
+    const { baseElement } = render(
+      <SettingsSheet open onClose={() => undefined} />,
+    );
+    const toggle = await screen.findByRole("button", {
+      name: /Alert me when the app is closed/,
+    });
+    // The row renders before the asynchronous device-status read settles.
+    await waitFor(() =>
+      expect(toggle.textContent).toContain("DEVICE STATUS UNKNOWN"),
+    );
+    expect(baseElement.textContent).toContain(
+      "couldn't read the push subscription",
+    );
     expect(toggle).toHaveProperty("disabled", true);
     fireEvent.click(toggle);
     expect(h.subscribe).not.toHaveBeenCalled();
@@ -243,7 +274,9 @@ describe("SettingsSheet closed-app rest alerts", () => {
       return "on";
     });
     render(<SettingsSheet open onClose={() => undefined} />);
-    const toggle = await screen.findByRole("button", { name: /Alert me when the app is closed/ });
+    const toggle = await screen.findByRole("button", {
+      name: /Alert me when the app is closed/,
+    });
     await waitFor(() => expect(toggle.textContent).toContain("OFF"));
     await act(async () => {
       fireEvent.click(toggle);
@@ -264,18 +297,29 @@ describe("SettingsSheet closed-app rest alerts", () => {
       serverRevocation: "pending",
       problem: "server",
     });
-    const { baseElement } = render(<SettingsSheet open onClose={() => undefined} />);
-    const toggle = await screen.findByRole("button", { name: /Alert me when the app is closed/ });
+    const { baseElement } = render(
+      <SettingsSheet open onClose={() => undefined} />,
+    );
+    const toggle = await screen.findByRole("button", {
+      name: /Alert me when the app is closed/,
+    });
     expect(toggle.textContent).toContain("ON");
     fireEvent.click(toggle);
 
     expect(await screen.findByText("OFF · SERVER PENDING")).toBeTruthy();
-    expect(baseElement.textContent).toContain("server hasn't confirmed revocation");
+    expect(baseElement.textContent).toContain(
+      "server hasn't confirmed revocation",
+    );
     const retry = screen.getByRole("button", { name: "Retry server cleanup" });
-    h.retryRevocation.mockResolvedValueOnce({ device: "off", serverRevocation: "none" });
+    h.retryRevocation.mockResolvedValueOnce({
+      device: "off",
+      serverRevocation: "none",
+    });
     fireEvent.click(retry);
     expect(h.retryRevocation).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("OFF", { selector: ".sheet-row-value" })).toBeTruthy();
+    expect(
+      await screen.findByText("OFF", { selector: ".sheet-row-value" }),
+    ).toBeTruthy();
     expect(h.subscribe).not.toHaveBeenCalled();
   });
 });
@@ -283,15 +327,26 @@ describe("SettingsSheet closed-app rest alerts", () => {
 describe("SettingsSheet reset", () => {
   it("asks for a prefs merge straight away and says exercise overrides are synced", () => {
     reconcile.mockClear();
-    const { baseElement } = render(<SettingsSheet open onClose={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: "Reset settings to defaults" }));
-    fireEvent.click(screen.getByRole("button", { name: "Reset every setting?" }));
+    const { baseElement } = render(
+      <SettingsSheet open onClose={() => undefined} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset settings to defaults" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset every setting?" }),
+    );
     expect(reconcile).toHaveBeenCalledTimes(1);
-    expect(baseElement.textContent).toContain("exercise overrides are saved to your account");
+    expect(baseElement.textContent).toContain(
+      "exercise overrides are saved to your account",
+    );
   });
 
   it("keeps a failed reset temporary and offers a retry without claiming it was saved", () => {
-    const realStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const realStorage = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
     const backing = globalThis.localStorage;
     let failWrites = true;
     Object.defineProperty(globalThis, "localStorage", {
@@ -305,30 +360,46 @@ describe("SettingsSheet reset", () => {
         removeItem: (key: string) => backing.removeItem(key),
         clear: () => backing.clear(),
         key: (index: number) => backing.key(index),
-        get length() { return backing.length; },
+        get length() {
+          return backing.length;
+        },
       },
     });
     try {
       render(<SettingsSheet open onClose={() => undefined} />);
-      fireEvent.click(screen.getByRole("button", { name: "Reset settings to defaults" }));
-      fireEvent.click(screen.getByRole("button", { name: "Reset every setting?" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reset settings to defaults" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reset every setting?" }),
+      );
 
-      expect(screen.getByRole("status").textContent).toContain("temporary on this tab");
+      expect(screen.getByRole("status").textContent).toContain(
+        "temporary on this tab",
+      );
       expect(screen.getByRole("button", { name: "Retry save" })).toBeTruthy();
       expect(screen.queryByText("Settings back to defaults")).toBeNull();
 
       failWrites = false;
       fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
-      expect(screen.getByRole("status").textContent).toContain("Changes saved on this device");
-      expect(screen.getByRole("status").textContent).not.toContain("temporary on this tab");
+      expect(screen.getByRole("status").textContent).toContain(
+        "Changes saved on this device",
+      );
+      expect(screen.getByRole("status").textContent).not.toContain(
+        "temporary on this tab",
+      );
     } finally {
-      if (realStorage) Object.defineProperty(globalThis, "localStorage", realStorage);
+      if (realStorage)
+        Object.defineProperty(globalThis, "localStorage", realStorage);
       else delete (globalThis as { localStorage?: Storage }).localStorage;
     }
   });
 
   it("says account-held preferences are held, not a storage failure", async () => {
-    const realStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const realStorage = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
     const backing = globalThis.localStorage;
     let failWrites = false;
     Object.defineProperty(globalThis, "localStorage", {
@@ -342,7 +413,9 @@ describe("SettingsSheet reset", () => {
         removeItem: (key: string) => backing.removeItem(key),
         clear: () => backing.clear(),
         key: (index: number) => backing.key(index),
-        get length() { return backing.length; },
+        get length() {
+          return backing.length;
+        },
       },
     });
     vi.resetModules();
@@ -356,25 +429,36 @@ describe("SettingsSheet reset", () => {
       failWrites = true;
       settings.setExercisePref("squat", { restSeconds: 90 });
       failWrites = false;
-      backing.setItem("strength-log.settings", JSON.stringify({
-        v: 2,
-        values: {
-          exercisePrefs: { bench: { restSeconds: 120 } },
-          exercisePrefsSync: {
-            owner: "bob",
-            stamps: { bench: "2026-10-02T00:00:00.000Z" },
+      backing.setItem(
+        "strength-log.settings",
+        JSON.stringify({
+          v: 2,
+          values: {
+            exercisePrefs: { bench: { restSeconds: 120 } },
+            exercisePrefsSync: {
+              owner: "bob",
+              stamps: { bench: "2026-10-02T00:00:00.000Z" },
+            },
           },
-        },
-      }));
-      window.dispatchEvent(new StorageEvent("storage", { key: "strength-log.settings" }));
-      const { SettingsSheet: IsolatedSettingsSheet } = await import("./SettingsSheet");
+        }),
+      );
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "strength-log.settings" }),
+      );
+      const { SettingsSheet: IsolatedSettingsSheet } =
+        await import("./SettingsSheet");
       render(<IsolatedSettingsSheet open onClose={() => undefined} />);
 
-      expect(screen.getByRole("status").textContent).toContain("held for their account");
-      expect(screen.getByRole("status").textContent).not.toContain("device storage failed");
+      expect(screen.getByRole("status").textContent).toContain(
+        "held for their account",
+      );
+      expect(screen.getByRole("status").textContent).not.toContain(
+        "device storage failed",
+      );
       expect(screen.getByRole("button", { name: "Retry save" })).toBeTruthy();
     } finally {
-      if (realStorage) Object.defineProperty(globalThis, "localStorage", realStorage);
+      if (realStorage)
+        Object.defineProperty(globalThis, "localStorage", realStorage);
       else delete (globalThis as { localStorage?: Storage }).localStorage;
     }
   });
