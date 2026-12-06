@@ -5597,5 +5597,203 @@ await check("BE-123: terminal guards preserve ordered late Finish, History clean
   assertEq((await db.query(`select ended_at=$2::timestamptz+interval '1 minute' as advanced from sessions where id=$1`,[session,timestamps.finish])).rows[0].advanced,true,"documented owner watermark residual remains a decision");
 });
 
+// --- ST-103 strength views (20261206010000) -------------------------------
+console.log("\nST-103 strength views:");
+{
+  const SA = "00000000-0000-4000-8000-0000000b0001"; // the lifter under test
+  const SB = "00000000-0000-4000-8000-0000000b0002"; // a second lifter, same lifts
+  await db.exec(`
+    insert into auth.users (id, email) values ('${SA}', 'sa@example.test'), ('${SB}', 'sb@example.test');
+    -- chest is in BOTH lists on purpose: one set must credit it once, at 1.0.
+    insert into exercises (id, name, primary_muscles, secondary_muscles, source) values
+      ('ST103_Press', 'ST103 Press', array['chest'], array['triceps', 'chest'], 'curated'),
+      ('ST103_Row', 'ST103 Row', array['lats'], array['biceps'], 'curated');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const session = async (uid, at, day = null) =>
+    (await one(`insert into sessions (id, user_id, planned_workout_id, started_at)
+                values (gen_random_uuid(), $1, $2, $3::timestamptz - interval '5 minutes') returning id`, [uid, day, at])).id;
+  let idx = 0;
+  const set = async (uid, sess, ex, at, load, reps, o = {}) =>
+    (await one(`insert into sets (id, user_id, session_id, exercise_id, prescription_id, set_index, set_type, load_kg, reps, rpe, performed_at)
+                values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz + make_interval(secs => $11::int)) returning id`,
+      [uid, sess, ex, o.rx ?? null, idx, o.type ?? "working", load, reps, o.rpe ?? null, at, idx++])).id;
+  // One planned day with a Press prescription (3 x 5-5 at 100) on a date.
+  const prog = (await one(`insert into programs (id, user_id, name, confirmed_at) values (gen_random_uuid(), $1, 'ST103', now()) returning id`, [SA])).id;
+  const day = async (n, date) => {
+    const d = (await one(`insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date)
+                          values (gen_random_uuid(), $1, $2, $3, 'Press day', $4) returning id`, [SA, prog, n, date])).id;
+    const p = (await one(`insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg)
+                          values (gen_random_uuid(), $1, $2, 'ST103_Press', 0, 3, 5, 5, 100) returning id`, [SA, d])).id;
+    return { d, p };
+  };
+
+  // S1 (Mon 2026-11-02): 5 x 100x5 Press + one more that is VOIDED, a warmup,
+  // a reps-0 tick, 80x8 UNRATED; Row 2 x 60x10.
+  const S1 = await session(SA, "2026-11-02T12:00:00Z");
+  for (let i = 0; i < 5; i++) await set(SA, S1, "ST103_Press", "2026-11-02T12:00:00Z", 100, 5);
+  const voided = await set(SA, S1, "ST103_Press", "2026-11-02T12:00:00Z", 100, 5);
+  await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [voided, SA]);
+  await set(SA, S1, "ST103_Press", "2026-11-02T12:00:00Z", 40, 10, { type: "warmup" });
+  await set(SA, S1, "ST103_Press", "2026-11-02T12:00:00Z", 0, 0);
+  await set(SA, S1, "ST103_Press", "2026-11-02T12:00:00Z", 80, 8);
+  await set(SA, S1, "ST103_Row", "2026-11-02T12:00:00Z", 60, 10);
+  await set(SA, S1, "ST103_Row", "2026-11-02T12:00:00Z", 60, 10);
+  // S2 (11-06): Press 100x5, 80x8 @7; Row 60x10 unrated.
+  const S2 = await session(SA, "2026-11-06T12:00:00Z");
+  await set(SA, S2, "ST103_Press", "2026-11-06T12:00:00Z", 100, 5);
+  await set(SA, S2, "ST103_Press", "2026-11-06T12:00:00Z", 80, 8, { rpe: 7 });
+  await set(SA, S2, "ST103_Row", "2026-11-06T12:00:00Z", 60, 10);
+  // S3 (11-10, planned): Press 100x4 against the 5-rep floor, 80x8 @8; Row 60x11 unrated.
+  const D3 = await day(1, "2026-11-10");
+  const S3 = await session(SA, "2026-11-10T12:00:00Z", D3.d);
+  await set(SA, S3, "ST103_Press", "2026-11-10T12:00:00Z", 100, 4, { rx: D3.p });
+  await set(SA, S3, "ST103_Press", "2026-11-10T12:00:00Z", 80, 8, { rpe: 8 });
+  await set(SA, S3, "ST103_Row", "2026-11-10T12:00:00Z", 60, 11);
+  // S4 (11-14, planned): Press 100x3 against the floor again, 80x8 @8.5; Row 60x12 unrated.
+  const D4 = await day(2, "2026-11-14");
+  const S4 = await session(SA, "2026-11-14T12:00:00Z", D4.d);
+  await set(SA, S4, "ST103_Press", "2026-11-14T12:00:00Z", 100, 3, { rx: D4.p });
+  await set(SA, S4, "ST103_Press", "2026-11-14T12:00:00Z", 80, 8, { rpe: 8.5 });
+  await set(SA, S4, "ST103_Row", "2026-11-14T12:00:00Z", 60, 12);
+  // SB: the same Press decline, so any cross-user leak would show up as rows.
+  for (const [d, reps] of [["2026-11-06", 5], ["2026-11-10", 4], ["2026-11-14", 3]]) {
+    const s = await session(SB, `${d}T12:00:00Z`);
+    await set(SB, s, "ST103_Press", `${d}T12:00:00Z`, 100, reps);
+  }
+
+  await check("ST-103: fractional sets credit primary 1.0 / secondary 0.5, once per muscle per set, working sets only", async () => {
+    const r = await db.query(
+      `select muscle, fractional_sets::float as f, direct_sets as d, indirect_sets as i, below_minimum_dose as low
+         from v_weekly_fractional_sets where user_id = $1 and week_start = '2026-11-02' order by muscle`, [SA]);
+    // S1 + S2 both fall in the week of Mon 11-02. Press working: 5 (S1) + 1
+    // 80x8 (S1) + 2 (S2) = 8; voided, warmup and the reps-0 tick excluded.
+    // Row: 2 (S1) + 1 (S2) = 3.
+    assertEq(r.rows, [
+      { muscle: "biceps", f: 1.5, d: 0, i: 3, low: true },
+      { muscle: "chest", f: 8, d: 8, i: 0, low: false },
+      { muscle: "lats", f: 3, d: 3, i: 0, low: true },
+      { muscle: "triceps", f: 4, d: 0, i: 8, low: false },
+    ], "week of 2026-11-02");
+  });
+
+  await check("ST-103: fractional weeks bucket in the row owner's timezone", async () => {
+    // 2026-11-08T23:30Z is Sunday in UTC, Monday 11-09 in Auckland.
+    const SC = "00000000-0000-4000-8000-0000000b0003";
+    await db.exec(`insert into auth.users (id, email) values ('${SC}', 'sc@example.test');
+      insert into user_config (user_id, tz) values ('${SC}', 'Pacific/Auckland')`);
+    const s = await session(SC, "2026-11-08T23:30:00Z");
+    await set(SC, s, "ST103_Row", "2026-11-08T23:30:00Z", 60, 10);
+    const r = await db.query(`select week_start::text as w from v_weekly_fractional_sets where user_id = $1 and muscle = 'lats'`, [SC]);
+    assertEq(r.rows.map((x) => x.w), ["2026-11-09"], "Auckland week");
+  });
+
+  await check("ST-103: fatigue flags: e1RM down twice, RPE up at a fixed load, missed reps twice in a row", async () => {
+    const r = await db.query(
+      `select exercise_id, flag, latest_session_id = $2 as latest, load_kg::float as load, reps, evidence
+         from v_strength_fatigue_flags where user_id = $1 order by exercise_id, flag`, [SA, S4]);
+    assertEq(r.rows.map((x) => [x.exercise_id, x.flag, x.latest, x.load, x.reps]), [
+      ["ST103_Press", "e1rm_down", true, null, null],
+      ["ST103_Press", "missed_reps", true, null, null],
+      ["ST103_Press", "rpe_up_at_load", true, 80, 8],
+    ], "Press flags; Row has none");
+    const e1 = r.rows.find((x) => x.flag === "e1rm_down").evidence.map((p) => Number(p.best_e1rm_kg));
+    assertEq(e1, [116.7, 113.3, 110], "e1RM series oldest first");
+    const rpe = r.rows.find((x) => x.flag === "rpe_up_at_load").evidence.map((p) => Number(p.rpe));
+    assertEq(rpe, [7, 8, 8.5], "rated series only: the unrated S1 80x8 is not a point");
+    const miss = r.rows.find((x) => x.flag === "missed_reps").evidence.map((p) => p.missed_sets);
+    assertEq(miss, [1, 1], "one missed set in each of the last two prescribed sessions");
+  });
+
+  await check("ST-103: an unrated set never flags and never breaks an RPE series", async () => {
+    // An unrated 80x8 newest session: the rated series' newest point is no
+    // longer the lift's latest session, so no RPE flag. Nothing else changes.
+    const SD = "00000000-0000-4000-8000-0000000b0004";
+    await db.exec(`insert into auth.users (id, email) values ('${SD}', 'sd@example.test')`);
+    const pts = [["2026-11-02", 7], ["2026-11-06", null], ["2026-11-10", 8], ["2026-11-14", null]];
+    for (const [d, rpe] of pts) {
+      const s = await session(SD, `${d}T12:00:00Z`);
+      await set(SD, s, "ST103_Press", `${d}T12:00:00Z`, 80, 8, { rpe });
+    }
+    let r = await db.query(`select flag from v_strength_fatigue_flags where user_id = $1`, [SD]);
+    assertEq(r.rows, [], "latest session unrated: no flag on the strength of a null");
+    // Rated again: 7, [null], 8, [null], 8. The nulls are skipped -- neither
+    // read as easy nor as a break in the series -- and 8, 8 over 7 is a flag.
+    const s = await session(SD, "2026-11-18T12:00:00Z");
+    await set(SD, s, "ST103_Press", "2026-11-18T12:00:00Z", 80, 8, { rpe: 8 });
+    r = await db.query(`select flag, evidence from v_strength_fatigue_flags where user_id = $1`, [SD]);
+    assertEq(r.rows.map((x) => [x.flag, x.evidence.map((p) => Number(p.rpe))]), [["rpe_up_at_load", [7, 8, 8]]], "rated points only");
+  });
+
+  await check("ST-103: gate inputs compare a baseline session with the latest; RPE unrated is not evaluable", async () => {
+    const r = await db.query(
+      `select exercise_id, baseline_date::text as b, latest_date::text as l, sessions_after_baseline as n,
+              e1rm_best3_baseline_kg::float as e0, e1rm_best3_baseline_n as e0n,
+              e1rm_best3_latest_kg::float as e1, e1rm_best3_latest_n as e1n, e1rm_change_pct::float as pct,
+              rep_pr_at_load as pr, rep_pr_evidence as pre, rpe_comparable_n as rn, rpe_drop_at_load as drop,
+              working_sets_done as done, working_sets_done_vs_plan as vs, planned_working_sets as planned
+         from v_strength_gate_inputs where user_id = $1 order by exercise_id, baseline_date`, [SA]);
+    const press = r.rows.filter((x) => x.exercise_id === "ST103_Press");
+    const row = r.rows.filter((x) => x.exercise_id === "ST103_Row");
+    assertEq(press.map((x) => x.b), ["2026-11-02", "2026-11-06", "2026-11-10", "2026-11-14"], "a row per candidate baseline");
+    const p0 = press[0];
+    assertEq([p0.l, p0.n, p0.e0, p0.e0n, p0.e1, p0.e1n, p0.pct], ["2026-11-14", 3, 116.7, 1, 116.7, 3, 0], "best of 3 at start and now");
+    assertEq(press[1].e1, 116.7, "latest window S2..S4 still holds S2's 116.7");
+    // RPE at 80x8: S1 baseline is unrated -> not evaluable; S2 (7) vs S4 (8.5) is a rise, not a drop.
+    assertEq([p0.rn, p0.drop], [0, null], "unrated baseline: null, never false");
+    assertEq([press[1].rn, press[1].drop], [1, false], "rated pair: evaluated, no drop");
+    assertEq([p0.pr, press[1].pr], [false, false], "no more reps at a fixed load than at the start");
+    // Working sets from S1: 6 (5 + 80x8) + 2 + 2 + 2 = 12; from S2: 6.
+    assertEq([p0.done, press[1].done], [12, 6], "working sets done, counts");
+    assertEq([p0.vs, p0.planned], [2, 6], "two counts: done against the plan, planned (never divided)");
+    // Row: 60x10 -> 60x11 -> 60x12 is a rep PR at the fixed load; never rated.
+    assertEq([row[0].pr, row[0].pre], [true, [{ load_kg: 60, baseline_reps: 10, best_reps_after: 12 }]], "rep PR at 60");
+    assertEq([row[0].rn, row[0].drop, row[0].e0, row[0].pct], [0, null, null, null], "no e1RM (>8 reps) and no RPE: both wait");
+    assertEq([row[0].planned, row[0].vs], [0, 0], "nothing planned for Row");
+  });
+
+  await check("ST-103: an RPE drop at a fixed load and reps is read from rated sets", async () => {
+    const SE = "00000000-0000-4000-8000-0000000b0005";
+    await db.exec(`insert into auth.users (id, email) values ('${SE}', 'se@example.test')`);
+    for (const [d, rpe] of [["2026-11-02", 9], ["2026-11-06", null], ["2026-11-10", 8]]) {
+      const s = await session(SE, `${d}T12:00:00Z`);
+      await set(SE, s, "ST103_Press", `${d}T12:00:00Z`, 90, 5, { rpe });
+    }
+    const r = await one(`select rpe_comparable_n as n, rpe_drop_at_load as drop, rpe_evidence as ev
+                           from v_strength_gate_inputs where user_id = $1 and baseline_date = '2026-11-02'`, [SE]);
+    assertEq([r.n, r.drop, Number(r.ev[0].baseline_rpe), Number(r.ev[0].later_rpe)], [1, true, 9, 8], "9 -> 8 at 90x5");
+  });
+
+  await check("ST-103: the strength views are security_invoker and leak nothing across users", async () => {
+    const opts = await db.query(
+      `select c.relname, c.reloptions from pg_class c
+        where c.relname in ('v_weekly_fractional_sets', 'v_strength_fatigue_flags', 'v_strength_gate_inputs') order by 1`);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]), [
+      ["v_strength_fatigue_flags", true], ["v_strength_gate_inputs", true], ["v_weekly_fractional_sets", true],
+    ], "security_invoker");
+    for (const v of ["v_weekly_fractional_sets", "v_strength_fatigue_flags", "v_strength_gate_inputs"]) {
+      const asB = await asUser(SB, `select distinct user_id from ${v}`);
+      assertEq(asB.rows.map((x) => x.user_id), [SB], `${v}: SB sees only SB`);
+      const asOther = await asUser(OTHER, `select count(*)::int as n from ${v} where user_id in ('${SA}', '${SB}')`);
+      assertEq(asOther.rows[0].n, 0, `${v}: a third user sees neither`);
+    }
+    const flagsB = await asUser(SB, `select flag from v_strength_fatigue_flags`);
+    assertEq(flagsB.rows.map((x) => x.flag), ["e1rm_down"], "SB's own decline, unaffected by SA's rows");
+  });
+
+  await check("ST-103: gate inputs carry counts, never a planned/done ratio", async () => {
+    const cols = await db.query(
+      `select column_name from information_schema.columns where table_name = 'v_strength_gate_inputs' order by ordinal_position`);
+    const names = cols.rows.map((x) => x.column_name);
+    assert(names.includes("working_sets_done") && names.includes("planned_working_sets"), "both counts present");
+    assertEq(names.filter((n) => /ratio|adherence|pct_done|percent_done|completion/.test(n)), [], "no ratio column");
+    const types = await db.query(
+      `select column_name, data_type from information_schema.columns
+        where table_name = 'v_strength_gate_inputs' and column_name in ('working_sets_done', 'working_sets_done_vs_plan', 'planned_working_sets')
+        order by column_name`);
+    assertEq(types.rows.map((x) => x.data_type), ["integer", "integer", "integer"], "integer counts");
+  });
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
