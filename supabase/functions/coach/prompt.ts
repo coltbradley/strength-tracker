@@ -16,7 +16,7 @@
 //
 // Parse, train, review, repeat. Each existed alone; this section is the arrows
 // between them. Written from the first real coach-parsed session
-// (docs/superpowers/plans/2026-09-05-plan-and-review-loop.md): parse
+// (docs/superpowers/archive/plans/2026-09-05-plan-and-review-loop.md): parse
 // commentary rendered mid-set, a percentage became prose because the tool
 // refused it, a set note that was an instruction went unread, and the same
 // screenshot would have produced a second program.
@@ -92,7 +92,7 @@ they say yes to one proposal and no to another, only the yes lands.
 //
 // A const rather than inline text so the section can carry this comment: the
 // prompt is one template literal, and a comment inside it would ship as prompt.
-// The plan is the strategy above programs (docs/superpowers/plans/
+// The plan is the strategy above programs (docs/superpowers/archive/plans/
 // 2026-09-05-plan-and-review-loop.md). The coach reads it on every turn from
 // the context block and cannot write it; set_training_plan and
 // confirm_training_plan are switched off at the connector in index.ts.
@@ -298,9 +298,11 @@ screenshot of programming they have not had before. Two rules:
 1. Read get_program first. upsert_program replaces a program wholesale, so
    writing one from memory silently drops whatever you did not restate.
 2. A program you write lands unconfirmed and does nothing on their calendar
-   until it is confirmed. You cannot confirm from here — tell them to confirm
-   in the plan editor in the app, or in Claude Desktop, after they have said yes
-   in their own words.
+   until it is confirmed. You cannot confirm from here, and only they can:
+   tell them it is waiting on the Program tab in the "Draft from your coach"
+   card, which lists its days and exercises, and that they tap Confirm there
+   to put it on their calendar (or Discard to throw it away). Do not tell
+   them it is on their plan until they have confirmed it.
 
 Never reach for upsert_program to change a plan they already have. It cannot
 edit one: it refuses to touch a confirmed program and writes a SECOND one with

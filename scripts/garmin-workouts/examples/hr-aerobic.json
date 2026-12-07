@@ -1,0 +1,15 @@
+{
+  "name": "ST Aerobic HR 135-145",
+  "target": "hr",
+  "steps": [
+    { "kind": "warmup", "duration": { "time_s": 600 }, "target": { "bpm": [110, 130] } },
+    {
+      "repeat": 3,
+      "steps": [
+        { "kind": "interval", "duration": { "time_s": 900 }, "target": { "bpm": [135, 145] } },
+        { "kind": "recovery", "duration": { "distance_m": 400 }, "target": { "bpm": [110, 130] } }
+      ]
+    },
+    { "kind": "cooldown", "duration": { "time_s": 300 } }
+  ]
+}

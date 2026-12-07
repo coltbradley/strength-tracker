@@ -13,6 +13,10 @@ export type SetType = "warmup" | "working" | "backoff";
  */
 export type TrackingMode = "reps" | "done" | "time";
 
+/** prescriptions.role (20261207040000). null = unspecified, which is never
+ *  read as optional: a trim proposal (lib/trimSession.ts) keeps it. */
+export type PrescriptionRole = "primary" | "accessory" | "prehab" | "optional";
+
 /**
  * How a load was ENTERED. `load_kg` is always the TOTAL system load — the
  * whole weight moved in one rep — so every view, chart and MCP read stays
@@ -101,6 +105,9 @@ export interface PrescriptionInsert {
   section?: string | null;
   /** 'reps' = load and reps; 'done' = a completion tick */
   tracking?: TrackingMode;
+  /** primary / accessory / prehab / optional; null = unspecified. Every
+   *  builder emits it on every row (bulk-insert rule, AGENTS.md). */
+  role?: PrescriptionRole | null;
 }
 
 export interface PrescriptionPatch {
@@ -155,6 +162,9 @@ export interface ResolvedPrescriptionRow {
   /** How it is logged. Absent reads as 'reps', which is what every row was
    *  before the column existed. */
   tracking?: TrackingMode;
+  /** The entry's role in the day. Null or absent = unspecified (rows cached
+   *  before the column existed simply omit it). */
+  role?: PrescriptionRole | null;
 }
 
 // Insert shape; user_id is filled by the DB default (auth.uid()).

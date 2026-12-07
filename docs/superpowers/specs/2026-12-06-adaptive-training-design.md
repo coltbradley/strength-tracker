@@ -1,3 +1,7 @@
+---
+status: active
+---
+
 # Adaptive training: strength, running, wellbeing and seasons
 
 - **Branch:** `feat/native-local-first`

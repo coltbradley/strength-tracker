@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createTimeoutFetch } from "./timeoutFetch";
+import { createClockSkewRetryFetch } from "./clockSkew";
 import { assertProductionSupabaseEnv } from "./supabaseEnv";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -32,9 +33,12 @@ export const supabase: SupabaseClient = demoMode
       anonKey ?? "placeholder-anon-key",
       // every request carries a timeout, so a hanging network falls back to
       // the IndexedDB cache promptly instead of blocking a screen — see
-      // lib/timeoutFetch.ts
+      // lib/timeoutFetch.ts. Outside that, a 401 "JWT issued at future" (Auth
+      // and PostgREST clocks a second apart, right after a token refresh) is
+      // retried once after 1.5 s, each attempt with its own timeout — see
+      // lib/clockSkew.ts (ST-114)
       {
         auth: { storageKey: authStorageKeyFor(url) },
-        global: { fetch: createTimeoutFetch() },
+        global: { fetch: createClockSkewRetryFetch(createTimeoutFetch()) },
       },
     );

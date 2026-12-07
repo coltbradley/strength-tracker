@@ -1,3 +1,7 @@
+---
+status: active
+---
+
 # Feedback remediation implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement the linked plans task-by-task. Checkboxes track exact completed implementation, not live acceptance.

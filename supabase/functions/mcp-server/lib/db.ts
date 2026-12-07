@@ -12,7 +12,10 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { inChunks } from "./chunk.ts";
-import { ToolError } from "./errors.ts";
+import { createClockSkewRetryFetch } from "./clockSkew.ts";
+import { dbError, ToolError } from "./errors.ts";
+import { log } from "./log.ts";
+import { currentRequestId } from "./sentry.ts";
 
 export interface Db {
   client: SupabaseClient;
@@ -47,8 +50,24 @@ export function getClient(): SupabaseClient {
 
   cachedClient = createClient(url!, serviceKey!, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // A 401 "JWT issued at future" (the gateway's and PostgREST's clocks a
+    // second apart) is retried once after 1.5 s here, for every tool at once,
+    // rather than surfacing as a dead read (ST-114; lib/clockSkew.ts). The
+    // fetch holds no identity; the request id comes from the async scope.
+    global: { fetch: clockSkewFetch() },
   });
   return cachedClient;
+}
+
+/** The service client's fetch: the platform fetch, with the clock-skew retry. */
+export function clockSkewFetch(impl: typeof fetch = fetch): typeof fetch {
+  return createClockSkewRetryFetch(impl, {
+    onRetry: (path) =>
+      log("warn", "db_clock_skew_retry", {
+        request_id: currentRequestId(),
+        path: new URL(path).pathname,
+      }),
+  });
 }
 
 /** The per-request handle every tool receives. Never cache this. */
@@ -136,7 +155,7 @@ export async function requireExercise(
     .select("id, name, source, exercise_owners(user_id)")
     .eq("id", exerciseId)
     .maybeSingle();
-  if (error) throw new Error(`look up exercise: ${error.message}`);
+  if (error) throw dbError("look up exercise", error);
 
   const row = data as (OwnedExerciseRow & { name: string }) | null;
 
@@ -154,10 +173,10 @@ export async function requireExercise(
  * the client gets a generic message plus request id.
  */
 export function must<T>(
-  res: { data: T | null; error: { message: string } | null },
+  res: { data: T | null; error: { message: string; code?: string | null } | null },
   what: string,
 ): T {
-  if (res.error) throw new Error(`${what}: ${res.error.message}`);
+  if (res.error) throw dbError(what, res.error);
   if (res.data === null) throw new Error(`${what}: no data returned`);
   return res.data;
 }
