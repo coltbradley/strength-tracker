@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+//
+// The "Draft from your coach" card (ST-65): the lifter sees what the draft
+// contains before acting, confirm and discard each write once and refresh the
+// plan, a double-up is said out loud, and a failed write never reads as done.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { CoachDraft } from "../lib/coachDrafts";
+
+const getCoachDrafts = vi.fn();
+const confirmCoachDraft = vi.fn();
+const discardCoachDraft = vi.fn();
+const notifyCoachDataChanged = vi.fn();
+const reportError = vi.fn();
+const toast = vi.fn();
+
+vi.mock("../lib/coachDrafts", () => ({
+  getCoachDrafts: (...a: unknown[]) => getCoachDrafts(...a),
+  confirmCoachDraft: (...a: unknown[]) => confirmCoachDraft(...a),
+  discardCoachDraft: (...a: unknown[]) => discardCoachDraft(...a),
+}));
+vi.mock("../lib/coachChanges", () => ({
+  notifyCoachDataChanged: (...a: unknown[]) => notifyCoachDataChanged(...a),
+}));
+vi.mock("../lib/errors", () => ({
+  reportError: (...a: unknown[]) => reportError(...a),
+  toast: (...a: unknown[]) => toast(...a),
+}));
+
+import { CoachDraftCard } from "./CoachDraftCard";
+
+const draft = (over: Partial<CoachDraft> = {}): CoachDraft => ({
+  id: "d1",
+  name: "Block B",
+  created_at: "2026-12-07T10:00:00Z",
+  same_name_as: null,
+  overlaps: [],
+  days: [
+    {
+      id: "w1",
+      day_index: 1,
+      label: "Lower",
+      scheduled_date: "2026-12-09",
+      exercises: [
+        { exercise_id: "sq", name: "Back Squat" },
+        { exercise_id: "rdl", name: "Romanian Deadlift" },
+      ],
+    },
+    { id: "w2", day_index: 2, label: null, scheduled_date: null, exercises: [] },
+  ],
+  ...over,
+});
+
+afterEach(() => cleanup());
+beforeEach(() => {
+  vi.clearAllMocks();
+  getCoachDrafts.mockResolvedValue([draft()]);
+  confirmCoachDraft.mockResolvedValue(undefined);
+  discardCoachDraft.mockResolvedValue(undefined);
+  notifyCoachDataChanged.mockResolvedValue(undefined);
+});
+
+describe("CoachDraftCard", () => {
+  it("renders nothing when there is no draft", async () => {
+    getCoachDrafts.mockResolvedValue([]);
+    const { container } = render(<CoachDraftCard ownerId="u1" />);
+    await waitFor(() => expect(getCoachDrafts).toHaveBeenCalledWith("u1"));
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("shows the days, dates and exercise names before acting", async () => {
+    render(<CoachDraftCard ownerId="u1" />);
+    expect(await screen.findByText("DRAFT FROM YOUR COACH")).toBeTruthy();
+    expect(screen.getByText("Block B")).toBeTruthy();
+    expect(screen.getByText("WED 9 DEC")).toBeTruthy();
+    expect(screen.getByText("Lower")).toBeTruthy();
+    expect(screen.getByText("Back Squat · Romanian Deadlift")).toBeTruthy();
+    expect(screen.getByText("DAY 2")).toBeTruthy();
+    expect(screen.getByText("No exercises yet")).toBeTruthy();
+    expect(confirmCoachDraft).not.toHaveBeenCalled();
+    expect(discardCoachDraft).not.toHaveBeenCalled();
+  });
+
+  it("confirms on tap, then refreshes the plan", async () => {
+    getCoachDrafts.mockResolvedValueOnce([draft()]).mockResolvedValue([]);
+    render(<CoachDraftCard ownerId="u1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1"));
+    await waitFor(() => expect(notifyCoachDataChanged).toHaveBeenCalledWith(["program"]));
+    expect(toast).toHaveBeenCalledWith("Block B is on your plan");
+    expect(discardCoachDraft).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText("Block B")).toBeNull());
+  });
+
+  it("discards only after a second, explicit yes", async () => {
+    render(<CoachDraftCard ownerId="u1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    expect(discardCoachDraft).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, discard" }));
+    await waitFor(() => expect(discardCoachDraft).toHaveBeenCalledWith("d1"));
+    await waitFor(() => expect(notifyCoachDataChanged).toHaveBeenCalledWith(["program"]));
+    expect(confirmCoachDraft).not.toHaveBeenCalled();
+  });
+
+  it("names a double-up and makes confirming it a deliberate choice", async () => {
+    getCoachDrafts.mockResolvedValue([
+      draft({
+        same_name_as: "Block B",
+        overlaps: [
+          {
+            draft_day_id: "w1",
+            program_name: "Block A",
+            day_label: "Push",
+            scheduled_date: "2026-12-09",
+            reason: "same_date",
+          },
+        ],
+      }),
+    ]);
+    render(<CoachDraftCard ownerId="u1" />);
+    expect(await screen.findByText(/second plan on the same days/)).toBeTruthy();
+    expect(screen.getByText("You already have a confirmed plan called Block B")).toBeTruthy();
+    expect(screen.getByText("Block A already has Push (WED 9 DEC) on that date")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm anyway" }));
+    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1"));
+  });
+
+  it("says a failed confirm failed and keeps the draft on screen", async () => {
+    confirmCoachDraft.mockRejectedValue(new Error("Failed to fetch"));
+    render(<CoachDraftCard ownerId="u1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't confirm/);
+    expect(reportError).toHaveBeenCalled();
+    expect(notifyCoachDataChanged).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.getByText("Block B")).toBeTruthy();
+  });
+
+  it("refetches when the coach changes the plan", async () => {
+    render(<CoachDraftCard ownerId="u1" />);
+    await screen.findByText("Block B");
+    expect(getCoachDrafts).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event("plan:changed"));
+    await waitFor(() => expect(getCoachDrafts).toHaveBeenCalledTimes(2));
+  });
+});
