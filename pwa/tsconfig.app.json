@@ -16,8 +16,10 @@
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "types": ["node"]
   },
+  "// types": "TypeScript 6+ defaults compilerOptions.types to [] instead of every installed @types package. node is what 5.x loaded implicitly here (tests read files with node:fs), so it is listed to keep the program the same.",
   "include": ["src"],
   "// exclude": "the service worker is a WebWorker program, checked by tsconfig.sw.json",
   "exclude": ["src/sw.ts"]
