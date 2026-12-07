@@ -99,7 +99,7 @@ export function registerGetSessionDiff(
       inputSchema: {
         session_id: z
           .string()
-          .uuid()
+          .guid()
           .describe("Session id, from get_recent_sessions."),
       },
       annotations: {

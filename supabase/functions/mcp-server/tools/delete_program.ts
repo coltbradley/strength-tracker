@@ -38,7 +38,7 @@ export function registerDeleteProgram(
         openWorldHint: false,
       },
       inputSchema: {
-        program_id: z.string().uuid().describe("The program's id."),
+        program_id: z.string().guid().describe("The program's id."),
         confirm_delete_confirmed: z
           .boolean()
           .default(false)
