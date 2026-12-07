@@ -106,3 +106,44 @@ func normalised(_ log: MutationLog) throws -> Data {
     let b = try JSONSerialization.jsonObject(with: committed) as! NSDictionary
     #expect(a == b, "native/fixtures/write-payloads.json is stale: UPDATE_NATIVE_FIXTURES=1 swift test")
 }
+
+// The same queue as apply_mutation envelopes (native/fixtures/write-mutations.json),
+// replayed through the dispatcher by scripts/native-payload-replay.test.mjs,
+// including a run with every public table's write grants revoked (M5).
+private let mutationFixtureURL = fixtureURL.deletingLastPathComponent().appendingPathComponent("write-mutations.json")
+
+func mutationFixture() throws -> Data {
+    let log = try fixtureLog()
+    let rows: [[String: Any]] = try log.all().map { m in
+        if var env = MutationEnvelopes.envelope(for: m, replacementSetId: MutationEnvelopes.replacementSetId(for: m, in: log),
+                                                client: ["platform": "ios", "build": "fixture"]) {
+            // issued_at is informational (not hashed); fixed so the file is stable.
+            if m.name != .patchSession { env["issued_at"] = "2026-12-06T10:00:00.000Z" }
+            return ["kind": "mutation", "body": env]
+        }
+        return ["kind": "direct", "name": m.name.rawValue, "args": try JSONSerialization.jsonObject(with: m.args)]
+    }
+    let text = String(data: try JSONSerialization.data(withJSONObject: ["format": 1, "steps": rows], options: [.sortedKeys]),
+                      encoding: .utf8)!
+    let uuid = try NSRegularExpression(pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    var out = text
+    // Number placeholders in order of first appearance, then substitute.
+    var order: [String] = []
+    for match in uuid.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+        let id = String(text[Range(match.range, in: text)!])
+        if !id.hasPrefix("00000000-0000-4000-8000-"), !order.contains(id) { order.append(id) }
+    }
+    for (i, id) in order.enumerated() { out = out.replacingOccurrences(of: id, with: String(format: "00000000-0000-4000-9100-%012d", i + 1)) }
+    let obj = try JSONSerialization.jsonObject(with: Data(out.utf8))
+    return try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+}
+
+@Test func writeMutationFixtureIsCurrent() throws {
+    let produced = try mutationFixture()
+    if ProcessInfo.processInfo.environment["UPDATE_NATIVE_FIXTURES"] == "1" {
+        try produced.write(to: mutationFixtureURL)
+    }
+    let a = try JSONSerialization.jsonObject(with: produced) as! NSDictionary
+    let b = try JSONSerialization.jsonObject(with: Data(contentsOf: mutationFixtureURL)) as! NSDictionary
+    #expect(a == b, "native/fixtures/write-mutations.json is stale: UPDATE_NATIVE_FIXTURES=1 swift test")
+}

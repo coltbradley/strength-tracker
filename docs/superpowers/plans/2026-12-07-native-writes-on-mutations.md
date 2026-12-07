@@ -16,6 +16,14 @@ status: active
   and `create_planned_workout` envelopes (commit 8591e5c), replayed through
   `apply_mutation` in PGlite.
 
+## Progress
+
+Steps 1 to 4 are built (`MutationEnvelopes`, `MutationContractTransport`,
+the `wire_id` column, the Settings kill switch, and the replay including an
+M5 run with every public table's write grants revoked). Step 5, the device
+check against production, is what remains; then this plan moves to the
+archive.
+
 ## Where the queued writes stand
 
 The native log already has what the contract needs: every row carries a

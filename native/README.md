@@ -166,18 +166,29 @@ Uses Xcode automatic signing with the Apple ID signed in to Xcode (team
   held to `vectors/sections.json`), never rows. Its calls are replayed against
   the real schema from `native/fixtures/plan-edits.json`.
 
-### Before any write moves to `apply_mutation`
+### Writes go through `apply_mutation`
 
-Nothing here calls it yet. When a `MutationName` case flips to the server
-mutation function (`feat/mutation-contract`, catalogue ST-88), first:
+Every queued session and set write is one envelope to `apply_mutation`
+(`MutationContractTransport`, mapping in `StrengthStore/MutationEnvelopes.swift`,
+mirroring `pwa/src/lib/mutationOps.ts` and `mutationTransport.ts`):
+`insert_session` -> `start_session`, `log_set`, `void_set` (with
+`replacement_set_id` for a correction), `set_note` -> `set_set_note`,
+`patch_session` -> `finish_session` / `discard_session` / `patch_session`,
+`insert_session_skip` -> `skip_entries`. Check-ins and symptom episodes have no
+mutation yet and stay direct. Rules:
 
-- map local names to the server's (`insert_session` -> `start_session`, …), or
-  rename them with an upcaster for rows already in a log;
-- re-shape the args the server's STRICT schema wants (`SessionInsert.id` is
-  `session_id` there), versioned per mutation, not the hardcoded `version: 1`;
-- treat a 200 carrying `{"status":"rejected"}` as rejected, not acked, in
-  `PostgRESTTransport.perform`;
-- keep the PostgREST path for every case not yet flipped.
+- A row's `mutation_id` never changes (other rows' `depends_on` name it); the
+  envelope goes under `wire_id`, rotated by Retry and by the prescription
+  repair, as the PWA rotates its `mutation_id`.
+- `parent_missing`, `mutation_id_reused` and server-fault SQLSTATEs are dead
+  but retryable (`classify` / `deadKind`); `retry` with any other code is
+  never a no.
+- `unsupported` or no `apply_mutation` falls back to the direct write only
+  while the signed-in account is still the log's owner. Settings has the
+  per-device kill switch; the server one is deleting the `mutation_versions`
+  row (`docs/deploy.md`).
+- `native/fixtures/write-mutations.json` is replayed through the dispatcher,
+  including with every public table's write grants revoked (M5).
 
 ### Look and feel (build 3)
 

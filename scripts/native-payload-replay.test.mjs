@@ -39,10 +39,7 @@ const TABLE = {
 let db;
 let fixture;
 
-before(async () => {
-  ({ db } = await bootChain({ platformTableGrants: true }));
-  fixture = JSON.parse(await readFile(join(root, "native/fixtures/write-payloads.json"), "utf8"));
-  await db.exec(`
+const SEED = `
     insert into auth.users (id, email) values ('${OWNER}', 'native@example.test');
     insert into exercises (id, name, primary_muscles) values
       ('Barbell_Squat', 'Barbell Squat', array['quadriceps']),
@@ -55,7 +52,18 @@ before(async () => {
       values ('${WORKOUT}', '${OWNER}', '${PROGRAM}', 0, 'A', current_date);
     insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, set_type, tracking)
       values ('${RX}', '${OWNER}', '${WORKOUT}', 'Barbell_Squat', 0, 1, 8, 15, 'warmup', 'reps');
-  `);
+  `;
+
+/** A whole migration chain in PGlite with the lifter, the exercises and today's planned day. */
+async function freshDb() {
+  const { db: d } = await bootChain({ platformTableGrants: true });
+  await d.exec(SEED);
+  return d;
+}
+
+before(async () => {
+  db = await freshDb();
+  fixture = JSON.parse(await readFile(join(root, "native/fixtures/write-payloads.json"), "utf8"));
 });
 
 after(async () => {
@@ -63,8 +71,8 @@ after(async () => {
 });
 
 /** One write, as the signed-in owner, the way PostgREST performs it. */
-async function apply(m) {
-  await db.exec(`set app.user_id = '${OWNER}'; set role authenticated;`);
+async function apply(m, d = db) {
+  await d.exec(`set app.user_id = '${OWNER}'; set role authenticated;`);
   try {
     if (m.name === "patch_session") {
       const p = m.args;
@@ -73,14 +81,14 @@ async function apply(m) {
         if (p[k] !== undefined && p[k] !== null) patch[col] = p[k];
       }
       const stamps = Object.fromEntries(Object.keys(patch).map((k) => [k, m.created_at]));
-      const r = await db.query("select apply_session_patch($1::uuid, $2::jsonb, $3::jsonb, 'none') as ok", [
+      const r = await d.query("select apply_session_patch($1::uuid, $2::jsonb, $3::jsonb, 'none') as ok", [
         p.sessionId, JSON.stringify(patch), JSON.stringify(stamps),
       ]);
       return r.rows[0].ok;
     }
     if (m.name === "close_symptom_episode") {
       // PATCH symptom_episodes?id=eq.X {closed_on} with the row asked back
-      const r = await db.query("update symptom_episodes set closed_on = $2::date where id = $1 returning id", [m.args.id, m.args.closed_on]);
+      const r = await d.query("update symptom_episodes set closed_on = $2::date where id = $1 returning id", [m.args.id, m.args.closed_on]);
       return r.rows.length === 1;
     }
     const [table, key, merge] = TABLE[m.name];
@@ -89,13 +97,13 @@ async function apply(m) {
     const conflict = merge
       ? `on conflict (${key}) do update set ${cols.filter((c) => c !== key).map((c) => `"${c}" = excluded."${c}"`).join(", ")}`
       : `on conflict (${key}) do nothing`;
-    await db.query(
+    await d.query(
       `insert into ${table} (${list}) select ${list} from json_populate_record(null::${table}, $1::json) ${conflict}`,
       [JSON.stringify(m.args)],
     );
     return true;
   } finally {
-    await db.exec("reset role; reset app.user_id;");
+    await d.exec("reset role; reset app.user_id;");
   }
 }
 
@@ -294,4 +302,133 @@ test("the plan editor's mutations land through apply_mutation and respect the da
   assert.ok(["55000", "23001"].includes(refused.code), refused.code);
   await assert.rejects(run({ kind: "insert", body: steps[1].body.map((r) => ({ ...r, id: r.id.replace("-0000000005", "-0000000008") })) }),
     "and refuses an added exercise");
+});
+
+// ---- the queue through the mutation contract (PR #66) ------------------------
+// native/fixtures/write-mutations.json (WritePayloadFixtureTests.swift) is the
+// same queue as apply_mutation envelopes, built by MutationEnvelopes.swift.
+// Writes with no mutation yet (check-ins, symptom episodes) are `direct` steps.
+
+const mutationFixture = async () =>
+  JSON.parse(await readFile(join(root, "native/fixtures/write-mutations.json"), "utf8"));
+
+async function asOwner(d, fn) {
+  await d.exec(`set app.user_id = '${OWNER}'; set role authenticated;`);
+  try {
+    return await fn();
+  } finally {
+    await d.exec("reset role; reset app.user_id;");
+  }
+}
+
+const send = (d, envelope) =>
+  asOwner(d, async () => (await d.query("select apply_mutation($1::jsonb) as r", [JSON.stringify(envelope)])).rows[0].r);
+
+/** What the lifter did, independent of ids: the live sets, the close, notes and skips. */
+async function outcome(d) {
+  return asOwner(d, async () => ({
+    sets: (await d.query(`select exercise_id, set_index, load_kg::float8 as load_kg, reps, entered_load::float8 as entered_load,
+        entered_unit, load_entry, rpe::float8 as rpe, duration_seconds from v_live_sets where session_id = $1
+        order by exercise_id, set_index`, [SESSION])).rows,
+    session: (await d.query("select ended_at is not null as ended, session_rpe::float8 as rpe from sessions where id = $1", [SESSION])).rows,
+    notes: (await d.query("select note from set_notes n join sets s on s.id = n.set_id where s.session_id = $1 order by note", [SESSION])).rows,
+    skips: (await d.query("select exercise_id, scope, reason from session_skips where session_id = $1 order by exercise_id", [SESSION])).rows,
+  }));
+}
+
+test("every native write with a mutation lands through apply_mutation, with the outcome of the direct path", async () => {
+  const f = await mutationFixture();
+  const d = await freshDb();
+  try {
+    const mutations = f.steps.filter((s) => s.kind === "mutation");
+    assert.ok(mutations.length >= 10);
+    for (const step of f.steps) {
+      if (step.kind === "direct") {
+        assert.equal(await apply({ name: step.name, args: step.args }, d), true, `${step.name} (direct)`);
+        continue;
+      }
+      const r = await send(d, step.body);
+      assert.equal(r.status, "accepted", `${step.body.name}: ${JSON.stringify(r)}`);
+      assert.equal(r.mutation_id, step.body.mutation_id);
+    }
+    // The same envelopes again answer from the ledger: nothing lands twice.
+    for (const step of mutations) {
+      const r = await send(d, step.body);
+      assert.equal(r.status, "accepted");
+      assert.equal(r.replayed, true, `${step.body.name} replays from the ledger`);
+    }
+    // The direct-path run of the same queue (the tests above) and this one agree.
+    assert.deepEqual(await outcome(d), await outcome(db));
+    const ledger = await asOwner(d, async () => (await d.query(
+      "select count(*)::int as n from client_mutations where client ->> 'platform' = 'ios'")).rows[0].n);
+    assert.equal(ledger, mutations.length, "every mutation is in the ledger as the iPhone's");
+  } finally {
+    await d.close();
+  }
+});
+
+test("a correction's void waits for its replacement (parent_missing), and one id is one write", async () => {
+  const f = await mutationFixture();
+  const d = await freshDb();
+  try {
+    const steps = f.steps.filter((s) => s.kind === "mutation");
+    const voidStep = steps.find((s) => s.body.name === "void_set" && s.body.args.replacement_set_id);
+    assert.ok(voidStep, "the fixture has a correction");
+    const replacement = steps.find((s) => s.body.name === "log_set" && s.body.args.id === voidStep.body.args.replacement_set_id);
+    for (const s of steps.slice(0, steps.indexOf(replacement))) assert.equal((await send(d, s.body)).status, "accepted");
+    const early = await send(d, voidStep.body);
+    assert.equal(early.status, "retry");
+    assert.equal(early.code, "parent_missing", "the void is refused, not ledgered, while its replacement is missing");
+    assert.equal((await send(d, replacement.body)).status, "accepted");
+    const late = await send(d, voidStep.body);
+    assert.equal(late.status, "accepted", "the same envelope lands once the replacement is there");
+    assert.equal(late.replayed, false, "a retry was never cached");
+
+    const reused = await send(d, { ...replacement.body, name: "set_set_note",
+      args: { set_id: replacement.body.args.id, note: "x", updated_at: "2026-12-06T10:00:00.000Z" } });
+    assert.equal(reused.status, "rejected");
+    assert.equal(reused.code, "mutation_id_reused", "Retry must rotate the id (MutationLog.requeue)");
+  } finally {
+    await d.close();
+  }
+});
+
+// M5 (docs/superpowers/plans/2026-12-07-m5-grant-revoke-and-legacy-drain.md):
+// with INSERT/UPDATE/DELETE revoked from authenticated on every public table,
+// everything the iPhone queues for a session still lands. The check-in and
+// symptom-episode writes have no mutation yet and are refused: they are the
+// native half of M5 step 1.
+test("M5: with every public table's writes revoked, the session queue still lands through apply_mutation", async () => {
+  const f = await mutationFixture();
+  const d = await freshDb();
+  try {
+    await d.exec(`do $$ declare t regclass; begin
+      for t in select c.oid::regclass from pg_class c
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') loop
+        execute format('revoke insert, update, delete on %s from authenticated', t);
+      end loop;
+    end $$;`);
+    const open = await d.query(`select coalesce(array_agg(c.relname::text order by c.relname), '{}') as open from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+        and (has_table_privilege('authenticated', c.oid, 'insert') or has_table_privilege('authenticated', c.oid, 'update')
+          or has_table_privilege('authenticated', c.oid, 'delete'))`);
+    assert.deepEqual(open.rows[0].open, [], "every direct door is shut");
+    const refused = [];
+    for (const step of f.steps) {
+      if (step.kind === "direct") {
+        await assert.rejects(apply({ name: step.name, args: step.args }, d), (e) => e.code === "42501", `${step.name} is a direct write`);
+        refused.push(step.name);
+        continue;
+      }
+      const r = await send(d, step.body);
+      assert.equal(r.status, "accepted", `${step.body.name} under M5: ${JSON.stringify(r)}`);
+    }
+    assert.deepEqual([...new Set(refused)].sort(), ["close_symptom_episode", "insert_checkin", "insert_symptom_episode"],
+      "only the writes with no mutation yet need the direct grants");
+    const o = await outcome(d);
+    assert.equal(o.session[0].ended, true);
+    assert.ok(o.sets.length >= 5);
+  } finally {
+    await d.close();
+  }
 });

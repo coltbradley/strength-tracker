@@ -266,6 +266,16 @@ struct SettingsView: View {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
             }
+            Section {
+                Toggle("Send through the mutation contract", isOn: Binding(
+                    get: { model.settings.mutationsOn },
+                    set: { model.settings.mutationsOff = $0 ? nil : true }))
+                    .accessibilityIdentifier("settings-mutations")
+            } header: {
+                Text("Sync")
+            } footer: {
+                Text("On unless support asks you to turn it off. Off sends this phone's writes the older direct way, which works until the server retires it.")
+            }
             Section("About") {
                 LabeledContent("Version", value: Bundle.main.versionString)
             }

@@ -74,12 +74,21 @@ public struct Mutation: Codable, Equatable, Sendable, FetchableRecord, Persistab
     public var sessionId: String?
     /// The row it creates or targets (set id, session id).
     public var entityId: String?
+    /// The id this write is SENT under (the mutation envelope's
+    /// `mutation_id`). Nil = `mutationId`. Rotated when the server ledgered a
+    /// refusal under the old one and we ask again (retryDead, the
+    /// prescription repair), as the PWA rotates `mutation_id`. `mutationId`
+    /// itself never changes: other rows' `depends_on` name it.
+    public var wireId: String?
+
+    /// The envelope's mutation id.
+    public var envelopeId: String { wireId ?? mutationId }
 
     enum CodingKeys: String, CodingKey, ColumnExpression {
         case seq, mutationId = "mutation_id", name, version, args, createdAt = "created_at", state, attempts
         case lastErrorMessage = "last_error_message", lastErrorCode = "last_error_code"
         case lastErrorStatus = "last_error_status", dependsOn = "depends_on", ownerId = "owner_id"
-        case ackedAt = "acked_at", sessionId = "session_id", entityId = "entity_id"
+        case ackedAt = "acked_at", sessionId = "session_id", entityId = "entity_id", wireId = "wire_id"
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {
@@ -190,6 +199,10 @@ public final class MutationLog: @unchecked Sendable {
                 t.column("value", .blob).notNull()
             }
         }
+        // The mutation contract (PR #66): the id a write is sent under.
+        m.registerMigration("v2-wire-id") { db in
+            try db.alter(table: "mutation_log") { t in t.add(column: "wire_id", .text) }
+        }
         return m
     }
 
@@ -206,7 +219,7 @@ public final class MutationLog: @unchecked Sendable {
                     seq: nil, mutationId: new.id, name: new.name, version: 1, args: new.args, createdAt: created,
                     state: .pending, attempts: 0, lastErrorMessage: nil, lastErrorCode: nil, lastErrorStatus: nil,
                     dependsOn: String(data: try jsonEncoder.encode(new.dependsOn), encoding: .utf8)!,
-                    ownerId: ownerId, ackedAt: nil, sessionId: new.sessionId, entityId: new.entityId)
+                    ownerId: ownerId, ackedAt: nil, sessionId: new.sessionId, entityId: new.entityId, wireId: nil)
                 try m.insert(db)
                 return m
             }
@@ -250,7 +263,17 @@ public final class MutationLog: @unchecked Sendable {
 
     /// Rewrite a pending write's payload (the 23503-on-prescription repair:
     /// the set must survive its deleted prescription).
+    /// New bytes are a new mutation: the old id is ledgered with the refusal.
     public func replaceArgs(_ id: String, args: Data) throws {
+        try update(id) {
+            $0.args = args
+            $0.wireId = UUID().uuidString.lowercased()
+        }
+    }
+
+    /// The server accepted this write but changed it (a dropped prescription):
+    /// keep the local copy true to what landed. Not a resend: no new wire id.
+    public func replaceLandedArgs(_ id: String, args: Data) throws {
         try update(id) { $0.args = args }
     }
 
@@ -261,6 +284,10 @@ public final class MutationLog: @unchecked Sendable {
             for id in ids {
                 if var m = try Mutation.filter(Mutation.CodingKeys.mutationId == id).fetchOne(db), m.state == .dead {
                     m.state = .pending
+                    // The server ledgered the refusal under the old id; asking
+                    // again is a new mutation. The row's own client UUID still
+                    // makes a write that did land a no-op.
+                    m.wireId = UUID().uuidString.lowercased()
                     try m.update(db)
                 }
             }
@@ -385,7 +412,7 @@ public final class MutationLog: @unchecked Sendable {
             var o: [String: Any] = [
                 "mutation_id": m.mutationId, "name": m.name.rawValue, "version": m.version,
                 "created_at": m.createdAt, "state": m.state.rawValue, "attempts": m.attempts,
-                "depends_on": m.dependencies, "owner_id": m.ownerId,
+                "depends_on": m.dependencies, "owner_id": m.ownerId, "wire_id": m.envelopeId,
             ]
             o["args"] = (try? JSONSerialization.jsonObject(with: m.args)) ?? NSNull()
             o["last_error"] = m.lastError.map { ["message": $0.message, "code": $0.code as Any, "status": $0.status as Any] } ?? NSNull()

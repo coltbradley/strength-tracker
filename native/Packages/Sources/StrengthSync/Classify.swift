@@ -21,6 +21,30 @@ public struct TransportError: Error, Equatable, Sendable {
     public var asMutationError: MutationError { MutationError(message: message, code: code, status: status) }
 }
 
+/// A mutation's `retry/parent_missing`: the session or set this write hangs
+/// off is not on the server for this caller. The log replays in order, so the
+/// parent is dead, held or never queued here: dead, 'blocked'; Retry re-runs
+/// it once the parent is there.
+public let parentMissingCode = "parent_missing"
+
+/// A mutation's `rejected/mutation_id_reused`: the server holds a different
+/// write under this wire id. Nothing about the row is wrong: dead, 'blocked';
+/// Retry sends it under a fresh wire id.
+public let mutationIdReusedCode = "mutation_id_reused"
+
+/// SQLSTATEs that say the SERVER is wrong, not the write (the dispatcher's
+/// `mutations.is_server_fault`; pwa outbox.ts isServerFaultCode): class 42
+/// except 42501, 0A, 38, 39, 2F, and P0 except P0001/P0002. A fixed server
+/// answers differently: dead (keep the log moving), 'unknown' (Retry offered).
+public func isServerFaultCode(_ code: String?) -> Bool {
+    guard let code, code.range(of: #"^[0-9A-Z]{5}$"#, options: .regularExpression) != nil else { return false }
+    let cls = String(code.prefix(2))
+    if cls == "42" { return code != "42501" }
+    if ["0A", "38", "39", "2F"].contains(cls) { return true }
+    if cls == "P0" { return code != "P0001" && code != "P0002" }
+    return false
+}
+
 public enum ErrorClass: Equatable, Sendable {
     case retry, dead, auth, fkPrescription
 }
@@ -35,7 +59,11 @@ public func classify(_ m: Mutation, _ err: TransportError) -> ErrorClass {
     }
     // A clock-skew 401 is not an auth answer: a refresh would make it worse (ST-114).
     if isClockSkew(message: err.message, status: err.status) { return .retry }
+    if err.code == parentMissingCode || err.code == mutationIdReusedCode { return .dead }
     if err.status == 401 { return .auth }
+    // A server bug blocks this write until the server is fixed, not forever,
+    // and stalling the flush on it would hold every unrelated write behind it.
+    if isServerFaultCode(err.code) { return .dead }
     if err.code == "PGRST116" { return .dead }
     if let code = err.code, code.range(of: #"^23\d{3}$"#, options: .regularExpression) != nil || code == "42501" {
         return .dead
@@ -57,7 +85,9 @@ public enum DeadKind: Equatable, Sendable {
 
 public func deadKind(code: String?, status: Int?) -> DeadKind {
     if status == 401 { return .auth }
-    if code == "42501" || code == "23503" || code == "PGRST116" || status == 403 { return .blocked }
+    if code == "42501" || code == "23503" || code == "PGRST116" || code == parentMissingCode
+        || code == mutationIdReusedCode || status == 403 { return .blocked }
+    if isServerFaultCode(code) { return .unknown }
     if let code, code.range(of: #"^23\d{3}$"#, options: .regularExpression) != nil { return .rejected }
     if let s = status, [400, 409, 422, 413, 414, 415, 431].contains(s) { return .rejected }
     return .unknown

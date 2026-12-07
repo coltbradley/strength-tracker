@@ -164,14 +164,20 @@ final class AppModel {
             let dir = AppModel.dataDirectory
             let log = try MutationLog(directory: dir, ownerId: ownerId)
             let cache = try ReadCache(directory: dir, ownerId: ownerId)
-            let transport = PostgRESTTransport(config: config, auth: client.auth)
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "native"
+            // The mutation contract (PR #66), with the direct writes behind it
+            // as the kill switch: server-side (mutation_versions) or this
+            // phone's Settings toggle (DeviceSettings.load() reads it live).
+            let transport = MutationContractTransport(
+                direct: PostgRESTTransport(config: config, auth: client.auth), log: log, build: build,
+                enabled: { DeviceSettings.load().mutationsOn }, currentUserId: { AppModel.liveUserId(client) },
+                onFallback: { m, reason in print("mutation fell back to a direct write: \(m.name.rawValue) (\(reason))") })
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { AppModel.liveUserId(client) })
             let reads = SupabaseReads(config: config, auth: client.auth, cache: cache)
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
                             drafts: CoachDraftService(config: config, auth: client.auth),
                             proposals: InjuryProposalService(config: config, auth: client.auth),
-                            plans: PlanEditService(config: config, auth: client.auth,
-                                                   build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "native")))
+                            plans: PlanEditService(config: config, auth: client.auth, build: build)))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -303,6 +309,12 @@ extension InjuryProposalService: ProposalSource {}
 struct DeviceSettings: Codable, Equatable {
     var unit: String = "kg"
     var defaultRestSeconds: Int = 120
+    /// The per-device kill switch for the mutation contract (the PWA's
+    /// `strength-log.mutations = off`). nil = on (the default); stored only
+    /// when someone turns it off, so older saved settings still decode.
+    var mutationsOff: Bool?
+
+    var mutationsOn: Bool { mutationsOff != true }
 
     static func load() -> DeviceSettings {
         guard let data = UserDefaults.standard.data(forKey: "device_settings_v1"),
