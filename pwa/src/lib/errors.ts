@@ -58,6 +58,23 @@ export function recentErrorLog(): string {
 /** Exported so a test pins it; see the comment at its use. */
 export const TRACES_SAMPLE_RATE = 0.1;
 
+const SCRUB = { deny: ["forwarded", "-ip", "remote-", "via", "-user"] };
+
+/** Exported so a test pins it: the SDK 10 default, which SDK 11 no longer is. */
+export const DATA_COLLECTION: NonNullable<
+  Parameters<SentryApi["init"]>[0]
+>["dataCollection"] = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: { request: SCRUB, response: SCRUB },
+  httpBodies: [],
+  urlQueryParams: SCRUB,
+  genAI: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  graphQL: { document: false, variables: false },
+};
+
 export async function initSentry(): Promise<void> {
   const dsn = import.meta.env.VITE_SENTRY_DSN;
   if (!dsn) return;
@@ -88,6 +105,16 @@ export async function initSentry(): Promise<void> {
       ].filter(Boolean),
       replaysSessionSampleRate: 0.1,
       replaysOnErrorSampleRate: 1.0,
+      // SDK 11 made collection permissive when this is left unset: the
+      // user's IP, cookies, and every request and response BODY, which here
+      // are someone's training log on its way to Supabase. This is the v10
+      // default, written out as the v11 migration guide gives it; nothing
+      // below collects more than the SDK did before the upgrade.
+      dataCollection: DATA_COLLECTION,
+      // SDK 11 streams spans by default. The 10% sample above was sized
+      // against transactions (ST-71); keep that model until someone
+      // re-sizes it on purpose.
+      traceLifecycle: "static",
     });
     sentry = Sentry;
     if (pendingUserId !== null) Sentry.setUser({ id: pendingUserId });

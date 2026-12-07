@@ -31,7 +31,7 @@ export function registerConfirmProgram(
       inputSchema: {
         program_id: z
           .string()
-          .uuid()
+          .guid()
           .describe("The program_id returned by upsert_program."),
       },
     },

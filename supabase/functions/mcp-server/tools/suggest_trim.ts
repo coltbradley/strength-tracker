@@ -45,7 +45,7 @@ export function registerSuggestTrim(
       inputSchema: {
         planned_workout_id: z
           .string()
-          .uuid()
+          .guid()
           .describe("The planned day, from get_program or the context block."),
         minutes: z
           .number()

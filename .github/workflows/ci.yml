@@ -13,12 +13,12 @@ jobs:
     name: migrations + views + RLS (PGlite)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # check-invariants diffs supabase/migrations against origin/main to
           # refuse edits to applied migrations; a depth-1 checkout has no base.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
       # Uses the reviewed, checksum-pinned fixture. Validation needs no upstream network.
@@ -50,7 +50,7 @@ jobs:
     name: edge function typecheck + tests (deno)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
@@ -98,8 +98,8 @@ jobs:
     name: pwa build + tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: npm

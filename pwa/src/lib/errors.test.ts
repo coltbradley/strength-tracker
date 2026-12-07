@@ -258,6 +258,20 @@ describe("sendBugReport", () => {
     expect(options).not.toHaveProperty("sampleRate");
   });
 
+  it("keeps the SDK 10 collection baseline: no IP, cookies or bodies (SDK 11 defaults are broader)", async () => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://key@o0.ingest.sentry.io/1");
+    await initSentry();
+    const options = vi.mocked(Sentry.init).mock.calls.at(-1)?.[0];
+    expect(options?.dataCollection).toMatchObject({
+      userInfo: false,
+      cookies: false,
+      httpBodies: [],
+      databaseQueryData: false,
+      genAI: { inputs: false, outputs: false },
+    });
+    expect(options?.traceLifecycle).toBe("static");
+  });
+
   it("saves the shown diagnostics and mirrors a durable report to Sentry", async () => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://key@o0.ingest.sentry.io/1");
     await initSentry();
