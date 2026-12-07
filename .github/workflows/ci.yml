@@ -32,8 +32,13 @@ jobs:
       # actually called.
       - run: node scripts/check-selects.mjs
       # The ChatGPT tunnel relay holds a real bearer; its tests pin that it
-      # refuses browsers and never leaks the token.
-      - run: node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/shared-copies.test.mjs scripts/check-invariants.test.mjs scripts/write-inventory.test.mjs scripts/acceptance/generate.test.mjs scripts/acceptance/receipts.test.mjs scripts/acceptance/record.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs
+      # refuses browsers and never leaks the token. view-perf is the
+      # performance budget for every view and read RPC on a production-shaped
+      # dataset (~30,000 sets per lifter): ST-107 shipped a per-row catalog
+      # scan that the tiny validate-db fixtures could not see. It needs the
+      # seed built above. advisor-lints runs the Supabase advisor's FK-index
+      # and RLS-initplan lints against the replayed chain.
+      - run: node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/shared-copies.test.mjs scripts/check-invariants.test.mjs scripts/write-inventory.test.mjs scripts/acceptance/generate.test.mjs scripts/acceptance/receipts.test.mjs scripts/acceptance/record.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/advisor-lints.test.mjs scripts/view-perf.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
       - run: node scripts/check-release-ledger.mjs
       # AGENTS.md rules that were prose only (ST-77): applied migrations are
       # never edited, Edge Functions never write the training record, no
@@ -77,13 +82,16 @@ jobs:
         working-directory: supabase/functions/push-alerts
       - run: deno test --allow-env
         working-directory: supabase/functions/push-alerts
-      # The endurance sync. normalize.test.ts pins the rule the whole endurance
-      # schema rests on -- absent is null and ZERO IS ZERO -- and an impossible
-      # heart rate being dropped rather than clamped.
+      # The endurance sync. normalize.test.ts pins absent-is-null and ZERO IS
+      # ZERO; parse_zip.test.ts reads a real FIT fixture (invented values,
+      # encoded by Garmin's SDK); sync.test.ts drives the Garmin pull, uploads
+      # and every route against a mocked Garmin and an in-memory store, with no
+      # network and no credential.
       - run: deno check index.ts
         working-directory: supabase/functions/endurance-sync
-      # index.test.ts: the /health route; env only, no network.
-      - run: deno test --allow-env normalize.test.ts index.test.ts
+      # index.test.ts: the /health route. --allow-env for its config,
+      # --allow-read for the FIT fixture; no network.
+      - run: deno test --allow-env --allow-read
         working-directory: supabase/functions/endurance-sync
 
   pwa:
