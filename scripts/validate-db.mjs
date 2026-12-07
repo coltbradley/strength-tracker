@@ -6171,6 +6171,781 @@ await check("ST-77: no view exposes a planned/done ratio column", async () => {
   const r = await db.query(st77Ratios);
   assertEq(r.rows.map((x) => x.col), [], "ratio-shaped view columns");
 });
+// --- native M2: the mutation contract (20261207010000) ---------------------
+// Mutations are SECURITY DEFINER functions in the non-public `mutations`
+// schema, owned by app_mutator: NOLOGIN, not BYPASSRLS, not a table owner,
+// so RLS applies inside every one. docs/decisions.md 2026-12-07.
+console.log("\nmutation contract (ST-88):");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const MA = "00000000-0000-4000-8000-0000000c0001";
+  const MB = "00000000-0000-4000-8000-0000000c0002";
+  const MID = (n) => `00000000-0000-4000-8000-0000000d${String(n).padStart(4, "0")}`;
+  const MS = (n) => `00000000-0000-4000-8000-0000000e${String(n).padStart(4, "0")}`;
+  await db.exec(`insert into auth.users (id, email) values ('${MA}', 'ma@example.test'), ('${MB}', 'mb@example.test');
+    insert into sessions (id, user_id, started_at) values ('${MS(1)}', '${MA}', now() - interval '1 hour'), ('${MS(2)}', '${MB}', now() - interval '1 hour');`);
+  const env = (id, name, args, version = 1, extra = {}) =>
+    ({ mutation_id: id, name, version, client: { platform: "test", build: "0" }, issued_at: new Date().toISOString(), args, ...extra });
+  const apply = async (uid, envelope) =>
+    (await asUser(uid, `select public.apply_mutation($1::jsonb) as r`, [JSON.stringify(envelope)])).rows[0].r;
+  const ledger = async (uid, id) =>
+    (await db.query(`select name, version, status, code, result from client_mutations where user_id = $1 and mutation_id = $2`, [uid, id])).rows;
+  const notesOf = async (id) => (await db.query(`select notes from sessions where id = $1`, [id])).rows[0].notes;
+  // Exactly what the migrations grant app_mutator directly. Anything it may
+  // touch beyond this comes from its `authenticated` membership, which M5
+  // narrows; a new table here is a reviewed decision, not drift.
+  const MUTATOR_TABLE_GRANTS = [
+    "client_mutations:INSERT", "client_mutations:SELECT",
+    "mutation_versions:SELECT",
+    "planned_workouts:SELECT", "planned_workouts:UPDATE",
+    "sessions:INSERT", "sessions:SELECT", "sessions:UPDATE",
+    "sets:SELECT",
+  ];
+
+  await check("app_mutator: NOLOGIN, not superuser, not BYPASSRLS, no CREATEROLE/CREATEDB/REPLICATION", async () => {
+    const r = await db.query(`select rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolinherit
+      from pg_roles where rolname = 'app_mutator'`);
+    assertEq(r.rows.length, 1, "role exists");
+    assertEq(r.rows[0], { rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolcreaterole: false,
+      rolcreatedb: false, rolreplication: false, rolinherit: true }, "attributes");
+  });
+
+  await check("app_mutator: a member of authenticated and nothing else; nobody but the migrator is a member of it", async () => {
+    const memberOf = await db.query(`select r.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid
+      join pg_roles u on u.oid = m.member where u.rolname = 'app_mutator' order by 1`);
+    assertEq(memberOf.rows.map((x) => x.rolname), ["authenticated"], "member of");
+    const members = await db.query(`select u.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid
+      join pg_roles u on u.oid = m.member where r.rolname = 'app_mutator' order by 1`);
+    assert(members.rows.every((x) => !["authenticated", "anon", "service_role"].includes(x.rolname)),
+      `no client role may act as app_mutator: ${JSON.stringify(members.rows)}`);
+  });
+
+  await check("app_mutator: owns no table or view, and holds exactly its direct table grants", async () => {
+    const owned = await db.query(`select c.relname from pg_class c join pg_roles r on r.oid = c.relowner
+      where r.rolname = 'app_mutator'`);
+    assertEq(owned.rows, [], "owns nothing");
+    const grants = await db.query(`select table_schema, table_name || ':' || privilege_type as g
+      from information_schema.role_table_grants where grantee = 'app_mutator' order by 2`);
+    assert(grants.rows.every((x) => x.table_schema === "public"), "public tables only");
+    assertEq(grants.rows.map((x) => x.g), MUTATOR_TABLE_GRANTS, "direct table grants");
+    const cols = await db.query(`select table_name, column_name, privilege_type from information_schema.column_privileges
+      where grantee = 'app_mutator' and (table_name, privilege_type) not in
+        (select table_name, privilege_type from information_schema.role_table_grants where grantee = 'app_mutator')`);
+    assertEq(cols.rows, [], "no column-level grants beyond the table grants");
+  });
+
+  await check("mutations schema: owned functions only, pinned search_path, only apply() callable, nothing for anon or PUBLIC", async () => {
+    const fns = await db.query(`select p.proname, r.rolname as owner, p.prosecdef, p.proconfig,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as public_exec
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_roles r on r.oid = p.proowner
+      where n.nspname = 'mutations' order by 1`);
+    assert(fns.rows.length >= 2, "apply and is_transient exist");
+    for (const f of fns.rows) {
+      assertEq(f.owner, "app_mutator", `${f.proname} owner`);
+      assert((f.proconfig ?? []).some((c) => c.startsWith("search_path=")), `${f.proname} pins search_path`);
+      assertEq(f.anon, false, `${f.proname} anon`);
+      assertEq(f.public_exec, false, `${f.proname} PUBLIC`);
+      assertEq(f.authed, f.proname === "apply", `${f.proname} authenticated may execute only apply`);
+    }
+    const sch = await db.query(`select has_schema_privilege('anon', 'mutations', 'usage') as anon_usage,
+      has_schema_privilege('authenticated', 'mutations', 'create') as authed_create,
+      has_schema_privilege('app_mutator', 'mutations', 'create') as mutator_create`);
+    assertEq(sch.rows[0], { anon_usage: false, authed_create: false, mutator_create: false }, "schema privileges");
+  });
+
+  await check("public.apply_mutation is SECURITY INVOKER, authenticated-only, and the public definer allowlist stays empty", async () => {
+    const r = await db.query(`select p.prosecdef,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed
+      from pg_proc p where p.oid = 'public.apply_mutation(jsonb)'::regprocedure`);
+    assertEq(r.rows[0], { prosecdef: false, anon: false, authed: true }, "apply_mutation");
+    const definers = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.prosecdef and p.prokind = 'f'
+        and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`);
+    assertEq(definers.rows, [], "public definer allowlist");
+    assertEq(await attemptCode(() => (async () => {
+      await db.exec(`set role anon; select set_config('app.user_id', '${MA}', false);`);
+      try { await db.query(`select public.apply_mutation('{}'::jsonb)`); } finally { await db.exec("reset role; select set_config('app.user_id', '', false);"); }
+    })()), "42501", "anon cannot call");
+  });
+
+  await check("registry: every accepted version of every mutation has its function", async () => {
+    const r = await db.query(`select v.name, g.version,
+        to_regprocedure(format('mutations.%I(uuid,jsonb)', v.name || '_v' || g.version)) is not null as present
+      from mutation_versions v cross join lateral generate_series(v.min_version, v.max_version) as g(version)
+      order by 1, 2`);
+    assertEq(r.rows.filter((x) => !x.present).map((x) => `${x.name}_v${x.version}`), [], "missing implementations");
+    const all = await db.query(`select count(*)::int as n from mutation_versions`);
+    const seen = await asUser(MA, `select count(*)::int as n from mutation_versions`);
+    assertEq(seen.rows[0].n, all.rows[0].n, "the registry is published to every signed-in client");
+    assertEq(await attemptCode(() => asUser(MA, `insert into mutation_versions values ('evil', 1, 1, 'queued')`)), "42501", "clients cannot publish versions");
+  });
+
+  await check("ledger: owner reads own rows only; no client can write a result directly", async () => {
+    assertEq(await attemptCode(() => asUser(MA, `insert into client_mutations (user_id, mutation_id, name, version, status)
+      values ('${MA}', '${MID(900)}', 'probe', 1, 'accepted')`)), "42501", "direct insert refused by RLS");
+    const pol = await db.query(`select polname, polcmd from pg_policy where polrelid = 'client_mutations'::regclass order by 1`);
+    assertEq(pol.rows.map((x) => `${x.polname}:${x.polcmd}`), ["client_mutations_insert:a", "client_mutations_select:r"], "no update/delete policy");
+  });
+
+  // A probe mutation, harness-only, to drive the dispatcher's every branch.
+  await db.exec(`
+    grant create on schema mutations to app_mutator;
+    create function mutations.probe_v1(p_id uuid, p_args jsonb) returns jsonb
+      language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+    declare n integer;
+    begin
+      case p_args ->> 'action'
+        when 'ok' then return jsonb_build_object('who', current_user, 'uid', auth.uid());
+        when 'touch' then
+          update public.sessions set notes = p_args ->> 'notes' where id = (p_args ->> 'session_id')::uuid;
+          get diagnostics n = row_count;
+          return jsonb_build_object('n', n);
+        when 'insert_for' then
+          insert into public.sessions (id, user_id, started_at)
+          values ((p_args ->> 'session_id')::uuid, (p_args ->> 'user_id')::uuid, now());
+          return '{}'::jsonb;
+        when 'reject' then raise exception using errcode = 'MRREJ', message = 'nope', detail = 'because';
+        when 'sqlfail' then
+          update public.sessions set notes = 'leaked' where id = (p_args ->> 'session_id')::uuid;
+          raise exception using errcode = '23514', message = 'probe check failed';
+        when 'transient' then
+          update public.sessions set notes = 'leaked' where id = (p_args ->> 'session_id')::uuid;
+          raise exception using errcode = '40001', message = 'probe serialization';
+        when 'mretry' then raise exception using errcode = 'MRTRY', message = 'parent_missing';
+        else raise exception using errcode = '22023', message = 'unknown probe action';
+      end case;
+    end $$;
+    alter function mutations.probe_v1(uuid, jsonb) owner to app_mutator;
+    revoke all on function mutations.probe_v1(uuid, jsonb) from public;
+    revoke create on schema mutations from app_mutator;
+    insert into mutation_versions (name, min_version, max_version, mode) values
+      ('probe', 1, 1, 'queued'), ('probe_old', 2, 3, 'queued');
+  `);
+
+  await check("dispatch: runs as app_mutator under the caller's auth.uid(), and ledgers the accepted result", async () => {
+    const r = await apply(MA, env(MID(1), "probe", { action: "ok" }));
+    assertEq([r.status, r.replayed, r.data], ["accepted", false, { uid: MA, who: "app_mutator" }], "result");
+    assertEq((await ledger(MA, MID(1))).map((x) => [x.status, x.code, x.result]), [["accepted", null, { uid: MA, who: "app_mutator" }]], "ledger");
+  });
+
+  await check("replay: the same mutation_id returns the FIRST result and does not run again", async () => {
+    const first = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "first" }));
+    assertEq([first.status, first.data], ["accepted", { n: 1 }], "first");
+    await db.exec(`update sessions set notes = 'changed since' where id = '${MS(1)}'`);
+    const again = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "second" }));
+    assertEq([again.status, again.replayed, again.data], ["accepted", true, { n: 1 }], "replayed result");
+    assertEq(await notesOf(MS(1)), "changed since", "not executed again");
+  });
+
+  await check("rejected is final: ledgered with its code, its writes rolled back, and a replay returns it", async () => {
+    const r = await apply(MA, env(MID(3), "probe", { action: "reject" }));
+    assertEq([r.status, r.code, r.message], ["rejected", "nope", "because"], "semantic rejection");
+    await db.exec(`update sessions set notes = 'before' where id = '${MS(1)}'`);
+    const s = await apply(MA, env(MID(4), "probe", { action: "sqlfail", session_id: MS(1) }));
+    assertEq([s.status, s.code], ["rejected", "23514"], "SQL error rejection");
+    assertEq(await notesOf(MS(1)), "before", "the failed mutation's write is rolled back");
+    assertEq((await ledger(MA, MID(4))).map((x) => [x.status, x.code]), [["rejected", "23514"]], "ledgered");
+    const again = await apply(MA, env(MID(4), "probe", { action: "ok" }));
+    assertEq([again.status, again.code, again.replayed], ["rejected", "23514", true], "a replay, even with new args, stays rejected");
+  });
+
+  await check("retry is never cached: transient errors and MRTRY leave no ledger row and no writes", async () => {
+    await db.exec(`update sessions set notes = 'before' where id = '${MS(1)}'`);
+    const t = await apply(MA, env(MID(5), "probe", { action: "transient", session_id: MS(1) }));
+    assertEq([t.status, t.code], ["retry", "40001"], "transient");
+    assertEq(await notesOf(MS(1)), "before", "rolled back");
+    assertEq(await ledger(MA, MID(5)), [], "not ledgered");
+    const ok = await apply(MA, env(MID(5), "probe", { action: "ok" }));
+    assertEq([ok.status, ok.replayed], ["accepted", false], "the same id runs again and can succeed");
+    const m = await apply(MA, env(MID(6), "probe", { action: "mretry" }));
+    assertEq([m.status, m.code], ["retry", "parent_missing"], "MRTRY");
+    assertEq(await ledger(MA, MID(6)), [], "MRTRY not ledgered");
+  });
+
+  await check("unsupported is never cached: unknown name, too old, too new, registered but unimplemented", async () => {
+    const cases = [
+      [env(MID(7), "nope_not_real", {}), "unknown_mutation"],
+      [env(MID(8), "probe_old", {}, 1), "version_too_old"],
+      [env(MID(9), "probe", {}, 2), "version_too_new"],
+      [env(MID(10), "probe_old", {}, 2), "not_implemented"],
+    ];
+    for (const [e, code] of cases) {
+      const r = await apply(MA, e);
+      assertEq([r.status, r.code], ["unsupported", code], code);
+      assertEq(await ledger(MA, e.mutation_id), [], `${code} not ledgered`);
+    }
+    const old = await apply(MA, env(MID(8), "probe_old", {}, 1));
+    assertEq([old.min_version, old.max_version], [2, 3], "the client is told what is accepted");
+  });
+
+  await check("envelope: malformed is rejected uncached; a reused id under another name is refused", async () => {
+    for (const bad of [{}, { mutation_id: "x", name: "probe", version: 1, args: {} },
+      { mutation_id: MID(11), name: "probe", version: 1.5, args: {} },
+      { mutation_id: MID(11), name: "probe", version: 1, args: [] }]) {
+      const r = await apply(MA, bad);
+      assertEq([r.status, r.code], ["rejected", "invalid_envelope"], JSON.stringify(bad));
+    }
+    assertEq(await ledger(MA, MID(11)), [], "nothing stored");
+    const r = await apply(MA, env(MID(1), "probe_old", {}, 2));
+    assertEq([r.status, r.code], ["rejected", "mutation_id_reused"], "reused id");
+    assertEq((await ledger(MA, MID(1))).map((x) => x.name), ["probe"], "the stored result is untouched");
+  });
+
+  await check("RLS holds inside a mutation: another user's row is invisible and a cross-user write is refused", async () => {
+    await db.exec(`update sessions set notes = 'mb owns this' where id = '${MS(2)}'`);
+    const touch = await apply(MA, env(MID(12), "probe", { action: "touch", session_id: MS(2), notes: "hijack" }));
+    assertEq([touch.status, touch.data], ["accepted", { n: 0 }], "no row visible");
+    assertEq(await notesOf(MS(2)), "mb owns this", "unchanged");
+    const ins = await apply(MA, env(MID(13), "probe", { action: "insert_for", session_id: MS(3), user_id: MB }));
+    assertEq([ins.status, ins.code], ["rejected", "42501"], "insert as another user refused");
+    assertEq((await db.query(`select count(*)::int as n from sessions where id = '${MS(3)}'`)).rows[0].n, 0, "nothing inserted");
+  });
+
+  await check("ledger isolation: ids are per user, and nobody reads another's results", async () => {
+    const r = await apply(MB, env(MID(1), "probe", { action: "ok" }));
+    assertEq([r.status, r.replayed, r.data.uid], ["accepted", false, MB], "MB's own MID(1) is independent of MA's");
+    const seen = await asUser(MB, `select distinct user_id from client_mutations`);
+    assertEq(seen.rows.map((x) => x.user_id), [MB], "MB sees only MB");
+  });
+
+
+  // --- session lifecycle mutations (20261207010100) ------------------------
+  const SU = "00000000-0000-4000-8000-0000000c0003";
+  const SO = "00000000-0000-4000-8000-0000000c0004";
+  const PROG = "11111111-0000-4000-8000-0000000c0003";
+  const DAY = "22222222-0000-4000-8000-0000000c0003";
+  const OTHER_PROG = "11111111-0000-4000-8000-0000000c0004";
+  const OTHER_DAY = "22222222-0000-4000-8000-0000000c0004";
+  await db.exec(`insert into auth.users (id, email) values ('${SU}', 'su@example.test'), ('${SO}', 'so@example.test');
+    insert into programs (id, user_id, name, confirmed_at) values ('${PROG}', '${SU}', 'Mut', now()), ('${OTHER_PROG}', '${SO}', 'Other', now());
+    insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date) values
+      ('${DAY}', '${SU}', '${PROG}', 0, 'Mut day', current_date),
+      ('${OTHER_DAY}', '${SO}', '${OTHER_PROG}', 0, 'Other day', current_date);`);
+  let n = 100;
+  const nextId = () => MID(++n);
+  const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+  const run = (uid, name, args, id = nextId()) => apply(uid, env(id, name, args));
+  const sessionRow = async (id) => (await db.query(
+    `select user_id, planned_workout_id, started_at, ended_at, discarded_at, notes, bodyweight_kg::float8 as bw, session_rpe
+       from sessions where id = $1`, [id])).rows[0];
+  const addSet = (uid, sid, setId) => asUser(uid, `insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps)
+    values ('${setId}', '${uid}', '${sid}', 'Barbell_Squat', 0, 'working', 100, 5)`);
+
+  await check("registry: the four session lifecycle mutations are published as queued v1", async () => {
+    const r = await db.query(`select name, min_version, max_version, mode from mutation_versions
+      where name like '%session' order by 1`);
+    assertEq(r.rows.map((x) => `${x.name}:${x.min_version}-${x.max_version}:${x.mode}`), [
+      "discard_session:1-1:queued", "finish_session:1-1:queued", "patch_session:1-1:queued", "start_session:1-1:queued",
+    ], "registry rows");
+  });
+
+  await check("start_session: creates the caller's session, takes the plan lock, and replays to the first result", async () => {
+    const id = nextId();
+    const started = iso(3600_000);
+    const r = await run(SU, "start_session", { session_id: MS(10), planned_workout_id: DAY, started_at: started }, id);
+    assertEq([r.status, r.data], ["accepted", { created: true, session_id: MS(10) }], "created");
+    const row = await sessionRow(MS(10));
+    assertEq([row.user_id, row.planned_workout_id, new Date(row.started_at).toISOString()], [SU, DAY, started], "row");
+    const again = await run(SU, "start_session", { session_id: MS(10), planned_workout_id: DAY, started_at: started }, id);
+    assertEq([again.status, again.replayed, again.data.created], ["accepted", true, true], "replay");
+    const legacy = await run(SU, "start_session", { session_id: MS(10), planned_workout_id: DAY, started_at: started });
+    assertEq([legacy.status, legacy.data.created, legacy.data.matches], ["accepted", false, true], "same session under a new mutation id");
+    assertEq((await db.query(`select count(*)::int as n from sessions where id = '${MS(10)}'`)).rows[0].n, 1, "one row");
+    assertEq(await attemptCode(() => asUser(SU, `update planned_workouts set label = 'edited' where id = '${DAY}'`)), "55000",
+      "the referenced day is locked against edits, as for a direct start");
+  });
+
+  await check("start_session: another user's planned day or session id is refused, and nothing is written", async () => {
+    const day = await run(SU, "start_session", { session_id: MS(11), planned_workout_id: OTHER_DAY, started_at: iso(0) });
+    assertEq([day.status, day.code], ["rejected", "planned_workout_not_found"], "other's day");
+    assertEq(await sessionRow(MS(11)), undefined, "no session");
+    const taken = await run(SO, "start_session", { session_id: MS(10), started_at: iso(0) });
+    assertEq([taken.status, taken.code], ["rejected", "session_id_taken"], "other's session id");
+    assertEq((await sessionRow(MS(10))).user_id, SU, "owner unchanged");
+  });
+
+  await check("start_session: arguments are strict", async () => {
+    for (const [args, what] of [
+      [{ session_id: MS(12) }, "missing started_at"],
+      [{ session_id: "nope", started_at: iso(0) }, "bad uuid"],
+      [{ session_id: MS(12), started_at: "yesterday-ish" }, "bad timestamp"],
+      [{ session_id: MS(12), started_at: iso(0), workout_label: "x" }, "unknown key"],
+    ]) {
+      const r = await run(SU, "start_session", args);
+      assertEq([r.status, r.code], ["rejected", "invalid_args"], what);
+    }
+    assertEq(await sessionRow(MS(12)), undefined, "no session");
+  });
+
+  await check("patch_session: per-field LWW is the existing contract, and an older stamp is reported superseded", async () => {
+    const t2 = iso(1000);
+    const t1 = iso(5000);
+    const r = await run(SU, "patch_session", { session_id: MS(10),
+      patch: { notes: "felt strong", bodyweight_kg: 82.5 }, field_timestamps: { notes: t2, bodyweight_kg: t2 } });
+    assertEq([r.status, r.data.fields], ["accepted", { notes: "current", bodyweight_kg: "current" }], "applied");
+    const late = await run(SU, "patch_session", { session_id: MS(10),
+      patch: { notes: "stale edit" }, field_timestamps: { notes: t1 } });
+    assertEq([late.status, late.data.applied, late.data.fields], ["accepted", true, { notes: "superseded" }], "older stamp");
+    const row = await sessionRow(MS(10));
+    assertEq([row.notes, row.bw], ["felt strong", 82.5], "newer values kept");
+  });
+
+  await check("patch_session: lifecycle fields, unequal stamps and far-future stamps are final rejections", async () => {
+    const ended = await run(SU, "patch_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(0) } });
+    assertEq([ended.status, ended.code], ["rejected", "invalid_args"], "ended_at belongs to finish_session");
+    const unequal = await run(SU, "patch_session", { session_id: MS(10), patch: { notes: "x" }, field_timestamps: {} });
+    assertEq([unequal.status, unequal.code], ["rejected", "22023"], "fields and stamps must match");
+    const future = await run(SU, "patch_session", { session_id: MS(10), patch: { notes: "x" },
+      field_timestamps: { notes: new Date(Date.now() + 3 * 86400_000).toISOString() } });
+    assertEq([future.status, future.code], ["rejected", "23514"], "a stamp a day ahead");
+    assertEq((await sessionRow(MS(10))).notes, "felt strong", "unchanged");
+  });
+
+  await check("patch_session: an unknown or foreign session is retry(parent_missing), never cached, never written", async () => {
+    const id = nextId();
+    const missing = await run(SU, "patch_session", { session_id: MS(13), patch: { notes: "x" }, field_timestamps: { notes: iso(0) } }, id);
+    assertEq([missing.status, missing.code], ["retry", "parent_missing"], "not started yet");
+    assertEq(await ledger(SU, id), [], "not ledgered");
+    const start = await run(SU, "start_session", { session_id: MS(13), started_at: iso(60_000) });
+    assertEq(start.status, "accepted", "the parent lands");
+    const again = await run(SU, "patch_session", { session_id: MS(13), patch: { notes: "x" }, field_timestamps: { notes: iso(0) } }, id);
+    assertEq([again.status, again.replayed], ["accepted", false], "the same mutation now succeeds");
+    const foreign = await run(SO, "patch_session", { session_id: MS(10), patch: { notes: "hijack" }, field_timestamps: { notes: iso(0) } });
+    assertEq([foreign.status, foreign.code], ["retry", "parent_missing"], "another user's session is invisible");
+    assertEq((await sessionRow(MS(10))).notes, "felt strong", "unchanged");
+  });
+
+  await check("finish_session / discard_session: a null lifecycle stamp is invalid_args and cannot block the real one", async () => {
+    await run(SU, "start_session", { session_id: MS(18), planned_workout_id: null, started_at: iso(120_000) });
+    const nf = await run(SU, "finish_session", { session_id: MS(18), patch: { ended_at: null }, field_timestamps: { ended_at: iso(0) } });
+    assertEq([nf.status, nf.code], ["rejected", "invalid_args"], "null ended_at");
+    const nd = await run(SU, "discard_session", { session_id: MS(18), patch: { discarded_at: null }, field_timestamps: { discarded_at: iso(0) } });
+    assertEq([nd.status, nd.code], ["rejected", "invalid_args"], "null discarded_at");
+    const real = await run(SU, "finish_session", { session_id: MS(18), patch: { ended_at: iso(5000) }, field_timestamps: { ended_at: iso(5000) } });
+    assertEq(real.status, "accepted", JSON.stringify(real));
+  });
+
+  await check("finish_session: Finish lands, replays, an older Finish loses, and the terminal guards hold", async () => {
+    const endedAt = iso(600_000);
+    const stamp = iso(2000);
+    const id = nextId();
+    const r = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: endedAt, session_rpe: 8 },
+      field_timestamps: { ended_at: stamp, session_rpe: stamp } }, id);
+    assertEq([r.status, r.data.fields], ["accepted", { ended_at: "current", session_rpe: "current" }], "finished");
+    const again = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(0) } }, id);
+    assertEq([again.replayed, again.data.fields], [true, { ended_at: "current", session_rpe: "current" }], "replay returns the first result");
+    assertEq(new Date((await sessionRow(MS(10))).ended_at).toISOString(), endedAt, "replay did not move ended_at");
+    const older = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(9000) } });
+    assertEq([older.status, older.data.fields], ["accepted", { ended_at: "superseded" }], "an older Finish loses");
+    const auto = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) },
+      field_timestamps: { ended_at: iso(0) }, precondition: "ended_at_null" });
+    assertEq([auto.status, auto.data.applied, auto.data.reason], ["accepted", false, "precondition_failed"],
+      "reconciliation's auto-complete does not move another device's Finish");
+    assertEq(new Date((await sessionRow(MS(10))).ended_at).toISOString(), endedAt, "ended_at unchanged");
+    const before = await run(SU, "finish_session", { session_id: MS(13),
+      patch: { ended_at: iso(3600_000) }, field_timestamps: { ended_at: iso(0) } });
+    assertEq([before.status, before.code], ["rejected", "23514"], "ended before it started");
+    const newer = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(300_000) }, field_timestamps: { ended_at: iso(0) } });
+    assertEq([newer.status, newer.data.fields.ended_at], ["accepted", "current"], "a newer Finish patch still wins (BE-123 contract)");
+    assertEq(await attemptCode(() => asUser(SU, `update sessions set started_at = now() - interval '2 hours' where id = '${MS(10)}'`)), "23514",
+      "a finished session still cannot be retimestamped directly");
+  });
+
+  await check("discard_session: an empty start is discarded; with sets it is refused 23514 for good", async () => {
+    await run(SU, "start_session", { session_id: MS(14), started_at: iso(60_000) });
+    const empty = await run(SU, "discard_session", { session_id: MS(14), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } });
+    assertEq([empty.status, empty.data.fields], ["accepted", { discarded_at: "current" }], "discarded");
+    assert((await sessionRow(MS(14))).discarded_at !== null, "discarded_at set");
+
+    await run(SU, "start_session", { session_id: MS(15), started_at: iso(60_000) });
+    await addSet(SU, MS(15), "55555555-0000-4000-8000-0000000c0015");
+    const id = nextId();
+    const withSets = await run(SU, "discard_session", { session_id: MS(15), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } }, id);
+    assertEq([withSets.status, withSets.code], ["rejected", "23514"], "refused");
+    assertEq((await sessionRow(MS(15))).discarded_at, null, "still live");
+    assertEq((await ledger(SU, id)).map((x) => [x.status, x.code]), [["rejected", "23514"]], "final");
+    const replay = await run(SU, "discard_session", { session_id: MS(15), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } }, id);
+    assertEq([replay.status, replay.code, replay.replayed], ["rejected", "23514", true], "replay stays rejected");
+
+    const open = await run(SU, "discard_session", { session_id: MS(10), patch: { discarded_at: iso(0) },
+      field_timestamps: { discarded_at: iso(0) }, precondition: "open" });
+    assertEq([open.status, open.data.applied], ["accepted", false], "precondition open does not discard a finished session");
+    assertEq((await sessionRow(MS(10))).discarded_at, null, "finished session untouched");
+  });
+
+  await check("discard_session: a late set from another device still restores the discarded empty session", async () => {
+    await addSet(SU, MS(14), "55555555-0000-4000-8000-0000000c0014");
+    assertEq((await sessionRow(MS(14))).discarded_at, null, "restored by the existing trigger");
+    const rediscard = await run(SU, "discard_session", { session_id: MS(14), patch: { discarded_at: iso(0) },
+      field_timestamps: { discarded_at: new Date(Date.now() + 1000).toISOString() } });
+    assertEq([rediscard.status, rediscard.code], ["rejected", "23514"], "and once it has a set it cannot be discarded again");
+  });
+
+  await check("M5 readiness: the lifecycle mutations still work with table writes revoked from authenticated", async () => {
+    await db.exec(`begin; revoke insert, update, delete on sessions, sets, planned_workouts from authenticated;`);
+    try {
+      const door = await db.query(`select has_table_privilege('authenticated', 'sessions', 'insert') as ins,
+        has_table_privilege('authenticated', 'sessions', 'update') as upd`);
+      assertEq(door.rows[0], { ins: false, upd: false }, "the direct door is shut in this simulation");
+      const s = await run(SU, "start_session", { session_id: MS(16), planned_workout_id: null, started_at: iso(60_000) });
+      const p = await run(SU, "patch_session", { session_id: MS(16), patch: { notes: "n" }, field_timestamps: { notes: iso(1000) } });
+      const f = await run(SU, "finish_session", { session_id: MS(16), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(0) } });
+      await run(SU, "start_session", { session_id: MS(17), planned_workout_id: DAY, started_at: iso(60_000) });
+      const d = await run(SU, "discard_session", { session_id: MS(17), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } });
+      assertEq([s.status, p.status, f.status, d.status], ["accepted", "accepted", "accepted", "accepted"], JSON.stringify([s, p, f, d]));
+    } finally {
+      await db.exec(`rollback;`);
+    }
+  });
+
+  await db.exec(`delete from mutation_versions where name in ('probe', 'probe_old');
+    drop function mutations.probe_v1(uuid, jsonb);`);
+}
+
+// --- ST-98 seasons, phases, exit gates (20261207030000-0300) ---------------
+console.log("\nST-98 seasons, phases, exit gates:");
+{
+  const PA = "00000000-0000-4000-8000-0000000f0001"; // the athlete under test
+  const PB = "00000000-0000-4000-8000-0000000f0002"; // a second athlete (overlap, isolation)
+  await db.exec(`insert into auth.users (id, email) values ('${PA}', 'pa@example.test'), ('${PB}', 'pb@example.test');`);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  /** The SQLSTATE a statement fails with, or null when it succeeds. */
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select (now() at time zone app_tz($1::uuid))::date::text as d`, [PA])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const STRENGTH_RULE = {
+    all: [{ gate: "working_sets_done" }],
+    any: [{ gate: "e1rm_gain", exercise_id: "Barbell_Squat" }, { gate: "time_in_phase", max_weeks: 6 }],
+  };
+  const seasonPhases = [
+    { name: "Accumulation", kind: "accumulation", modality: "strength", starts_on: day(-10), ends_on: day(20),
+      exit_gates: STRENGTH_RULE, periodization_model: "block" },
+    { name: "Intensification", kind: "intensification", modality: "strength", starts_on: day(21), ends_on: day(40) },
+    { name: "Base", kind: "base", modality: "running", starts_on: day(-10), ends_on: day(40),
+      exit_gates: { all: [{ gate: "long_run_reached", distance_km: 18 }], any: [] } },
+    { name: "Build", kind: "build", modality: "running", starts_on: day(41), ends_on: day(60) },
+  ];
+  const draft = (uid, livePlan, extra = {}) =>
+    asService(
+      `insert into season_proposals (user_id, objective, starts_on, ends_on, lead, goals, phases, events, live_plan_id)
+       values ($1, $2, $3, $4, 'balanced', $5, $6, $7, $8) returning id`,
+      [uid, extra.objective ?? "Spring 50k and a heavier squat", day(-10), day(60),
+       JSON.stringify(extra.goals ?? [{ kind: "race", priority: "A", label: "Spring 50k", event_index: 0 }]),
+       JSON.stringify(extra.phases ?? seasonPhases),
+       JSON.stringify(extra.events ?? [{ kind: "race", name: "Spring 50k", event_on: day(60), priority: "A",
+                                         distance_km: 50, ascent_m: 1800, descent_m: 1800 }]),
+       livePlan],
+    ).then((r) => r.rows[0].id);
+
+  // PA starts with an ordinary live plan (one legacy phase), written as before.
+  const oldPlan = (await one(
+    `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+     values ($1, 'Old strategy', $2, $3, now()) returning id`, [PA, day(-60), day(30)])).id;
+  await db.query(`insert into plan_phases (user_id, plan_id, position, name, starts_on, ends_on)
+                  values ($1, $2, 0, 'Legacy', $3, $4)`, [PA, oldPlan, day(-60), day(30)]);
+  const livePlanOf = async (uid) =>
+    (await one(`select id from training_plans where user_id = $1 and superseded_at is null`, [uid]))?.id ?? null;
+
+  await check("ST-98: the gate vocabulary is closed and typed in SQL", async () => {
+    const phase = (await one(`select id from plan_phases where plan_id = $1`, [oldPlan])).id;
+    const set = (gates, modality = "strength", kind = "accumulation") =>
+      codeOf(() => db.query(`update plan_phases set modality = $2, kind = $3, exit_gates = $4 where id = $1`,
+        [phase, modality, kind, JSON.stringify(gates)]));
+    assertEq(await set(STRENGTH_RULE), null, "the strength block rule is accepted");
+    assertEq(await set({ all: [{ gate: "adherence_pct" }], any: [] }), "23514", "an unknown gate");
+    assertEq(await set({ all: [{ gate: "sessions_done", count: 3, pct: 0.9 }], any: [] }), "23514", "an unknown parameter");
+    assertEq(await set({ all: [{ gate: "e1rm_gain", exercise_id: "S", min_gain_pct: 2 }], any: [] }), "23514",
+      "below the e1RM noise floor");
+    assertEq(await set({ all: [], any: [], extra: [] }), "23514", "a key beside all/any");
+    assertEq(await set({ all: [{ gate: "e1rm_gain", exercise_id: "S" }], any: [] }, "running", "base"), "23514",
+      "a strength gate on a running phase");
+    assertEq(await set({ all: [], any: [] }, "running", "accumulation"), "23514", "a strength kind on a running phase");
+    await db.query(`update plan_phases set modality = 'both', kind = null, exit_gates = '{"all":[],"any":[]}' where id = $1`, [phase]);
+  });
+
+  await check("ST-98: the TS gate catalogue is the SQL catalogue, byte for byte in meaning", async () => {
+    const src = await readFile(join(root, "supabase/functions/mcp-server/lib/seasons.ts"), "utf8");
+    const m = src.match(/\/\/ BEGIN EXIT GATE CATALOGUE[\s\S]*?`([\s\S]*?)`[\s\S]*?\/\/ END EXIT GATE CATALOGUE/);
+    assert(m, "markers found in lib/seasons.ts");
+    const sql = (await one(`select exit_gate_catalogue() as c`)).c;
+    const canon = (v) => JSON.stringify(v, (_k, x) =>
+      x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+    assertEq(canon(JSON.parse(m[1])), canon(sql), "catalogue parity");
+  });
+
+  await check("ST-98: phases overlap only across sides; a legacy 'both' phase still overlaps everything", async () => {
+    const plan = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+                             values ($1, 'Overlap', $2, $3, now()) returning id`, [PB, day(0), day(90)])).id;
+    const add = (pos, modality, kind, s, e) => codeOf(() => db.query(
+      `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on)
+       values ($1, $2, $3, $4, coalesce($5, 'both'), $6, $7, $8)`, [PB, plan, pos, `P${pos}`, modality, kind, s, e]));
+    assertEq(await add(0, "strength", "accumulation", day(0), day(30)), null, "strength");
+    assertEq(await add(1, "running", "base", day(0), day(30)), null, "running on the same dates");
+    assert((await add(2, "strength", "deload", day(20), day(40))) !== null, "a second strength phase over the first is refused");
+    assert((await add(3, null, null, day(25), day(35))) !== null, "a legacy (both) phase over either side is refused");
+    assertEq(await add(4, "running", "build", day(31), day(50)), null, "back-to-back on one side");
+  });
+
+  let p1;
+  await check("ST-98: a drafted season never supersedes the live plan", async () => {
+    p1 = await draft(PA, oldPlan);
+    assertEq(await livePlanOf(PA), oldPlan, "the old plan is still live after the draft");
+    const n = await one(`select count(*)::int as n from training_plans where user_id = $1`, [PA]);
+    assertEq(n.n, 1, "no training_plans row was written for the draft");
+    assertEq(await codeOf(() => draft(PA, null)), "23514", "a draft must name the plan it would replace");
+    const pre = await codeOf(() => asService(
+      `insert into season_proposals (user_id, objective, starts_on, ends_on, phases, live_plan_id, confirmed_at)
+       values ($1, 'x', $2, $3, $4, $5, now())`, [PA, day(0), day(10), JSON.stringify(seasonPhases.slice(0, 1)), oldPlan]));
+    assertEq(pre, "23514", "a draft cannot land confirmed");
+    assertEq(await codeOf(() => draft(PA, oldPlan, { phases: [{ ...seasonPhases[0], exit_gates: { all: [{ gate: "nope" }], any: [] } }] })),
+      "23514", "a draft with an unknown gate");
+    assertEq(await codeOf(() => draft(PA, oldPlan, { phases: [seasonPhases[0], { ...seasonPhases[1], starts_on: day(15) }] })),
+      "23514", "a draft with two strength phases on the same days");
+  });
+
+  await check("ST-98: only the athlete confirms a season, and only through confirm_season_proposal", async () => {
+    assert((await codeOf(() => asService(`update season_proposals set confirmed_at = now() where id = $1`, [p1]))) !== null,
+      "the service role cannot mark it confirmed");
+    assert((await codeOf(() => asService(
+      `insert into training_plans (user_id, objective, starts_on, ends_on, proposal_id) values ($1, 'x', $2, $3, $4)`,
+      [PA, day(0), day(10), p1]))) !== null, "the service role cannot attach a plan to the draft");
+    assert((await codeOf(() => asUser(PA, `update season_proposals set confirmed_at = now() where id = '${p1}'`))) !== null,
+      "a bare update cannot confirm without the plan");
+    assertEq(await codeOf(() => asUser(PA, `update season_proposals set objective = 'edited' where id = '${p1}'`)), "23514",
+      "a draft's content is fixed");
+    assertEq(await codeOf(() => asUser(OTHER, `select confirm_season_proposal('${p1}')`)), "42501", "another user");
+    const other = await asUser(OTHER, `select count(*)::int as n from season_proposals where id = '${p1}'`);
+    assertEq(other.rows[0].n, 0, "another user cannot see the draft");
+    const priv = await one(`select has_function_privilege('service_role', 'confirm_season_proposal(uuid)', 'execute') as s,
+                                   has_function_privilege('anon', 'confirm_season_proposal(uuid)', 'execute') as a,
+                                   has_function_privilege('authenticated', 'confirm_season_proposal(uuid)', 'execute') as u`);
+    assertEq([priv.s, priv.a, priv.u], [false, false, true], "execute: authenticated only");
+    assertEq(await livePlanOf(PA), oldPlan, "still the old plan");
+  });
+
+  let newPlan;
+  const phaseId = async (name) => (await one(`select id from plan_phases where plan_id = $1 and name = $2`, [newPlan, name])).id;
+  const state = async () => (await asUser(PA,
+    `select track, phase_name, phase_started_on::text as s, current_ends_on::text as e, days_in_phase as d, transition_kind as k
+       from v_phase_state where plan_id = '${newPlan}' order by track`)).rows;
+  await check("ST-98: confirming writes the season whole and starts each side's first phase", async () => {
+    const r = (await asUser(PA, `select confirm_season_proposal('${p1}') as r`)).rows[0].r;
+    newPlan = r.plan_id;
+    assertEq(r.superseded_plan_id, oldPlan, "reports what it replaced");
+    assertEq(await livePlanOf(PA), newPlan, "the new plan is live");
+    const plan = await one(`select goals, lead, proposal_id, confirmed_at is not null as c from training_plans where id = $1`, [newPlan]);
+    assertEq([plan.lead, plan.proposal_id, plan.c], ["balanced", p1, true], "plan fields");
+    const sorted = (o) => Object.fromEntries(Object.entries(o).sort());
+    assertEq(plan.goals.map(sorted), [sorted({ kind: "race", label: "Spring 50k", priority: "A", event_id: r.event_ids[0] })],
+      "event_index resolved to event_id");
+    const ev = await one(`select name, descent_m from events where id = $1 and user_id = $2`, [r.event_ids[0], PA]);
+    assertEq([ev.name, ev.descent_m], ["Spring 50k", 1800], "the event was written");
+    const ph = await db.query(`select name, kind, modality, position, exit_gates from plan_phases where plan_id = $1 order by position`, [newPlan]);
+    assertEq(ph.rows.map((x) => [x.name, x.kind, x.modality, x.position]), [
+      ["Accumulation", "accumulation", "strength", 0], ["Intensification", "intensification", "strength", 1],
+      ["Base", "base", "running", 2], ["Build", "build", "running", 3],
+    ], "phases in order");
+    assertEq(ph.rows[0].exit_gates.any.length, 2, "gates carried");
+    assertEq(r.started_phase_ids.length, 2, "one start per side");
+    assertEq(await state(), [
+      { track: "running", phase_name: "Base", s: day(-10), e: day(40), d: 10, k: "start" },
+      { track: "strength", phase_name: "Accumulation", s: day(-10), e: day(20), d: 10, k: "start" },
+    ], "derived phase state");
+    const prop = await one(`select confirmed_plan_id from season_proposals where id = $1`, [p1]);
+    assertEq(prop.confirmed_plan_id, newPlan, "the draft names the plan it became");
+    assertEq(await codeOf(() => asUser(PA, `select confirm_season_proposal('${p1}')`)), "23514", "confirming twice");
+    assertEq(await codeOf(() => asUser(PA, `update season_proposals set dismissed_at = now() where id = '${p1}'`)), "23514",
+      "a decided draft is fixed");
+  });
+
+  await check("ST-98: phase state is only what confirmed transitions say", async () => {
+    const acc = await phaseId("Accumulation");
+    const int = await phaseId("Intensification");
+    const base = await phaseId("Base");
+    const build = await phaseId("Build");
+    const coach = (await asService(
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, reason, snapshot, proposed_by, confirmed_at)
+       values ($1, $2, $3, $4, 'advance', $5, 'e1RM up 6%', '{"source":"coach_proposal"}', 'coach', null) returning id`,
+      [PA, newPlan, acc, int, today])).rows[0].id;
+    assertEq((await state())[1].phase_name, "Accumulation", "a pending proposal changes nothing");
+    const pend = await asUser(PA, `select count(*)::int as n from v_phase_transition_proposals where transition_id = '${coach}'`);
+    assertEq(pend.rows[0].n, 1, "listed as pending");
+    assertEq(await codeOf(() => asService(
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, proposed_by, confirmed_at)
+       values ($1, $2, $3, $4, 'advance', $5, 'coach', now())`, [PA, newPlan, acc, int, today])), "23514",
+      "a coach row cannot land confirmed");
+    assertEq(await codeOf(() => asService(
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, proposed_by)
+       values ($1, $2, $3, $4, 'advance', $5, 'athlete')`, [PA, newPlan, acc, int, today])), "42501",
+      "the service role cannot write a confirmed 'athlete' row");
+    assertEq(await codeOf(() => asService(`update phase_transitions set confirmed_at = now() where id = $1`, [coach])), "42501",
+      "the service role cannot confirm");
+    const otherUpd = await asUser(OTHER, `update phase_transitions set confirmed_at = now() where id = '${coach}' returning id`);
+    assertEq(otherUpd.rows.length, 0, "another user cannot confirm (RLS)");
+    const otherSee = await asUser(OTHER, `select count(*)::int as n from phase_transitions where user_id = '${PA}'`);
+    assertEq(otherSee.rows[0].n, 0, "another user cannot see transitions");
+    assertEq(await codeOf(() => asUser(PA, `update phase_transitions set reason = 'edited' where id = '${coach}'`)), "23514",
+      "append-only: content is fixed");
+    const del = await asUser(PA, `delete from phase_transitions where id = '${coach}' returning id`);
+    assertEq(del.rows.length, 0, "no delete");
+
+    await asUser(PA, `update phase_transitions set confirmed_at = now() where id = '${coach}'`);
+    const by = await one(`select confirmed_by from phase_transitions where id = $1`, [coach]);
+    assertEq(by.confirmed_by, PA, "stamped with the athlete");
+    let st = await state();
+    assertEq([st[1].phase_name, st[1].s, st[1].e, st[1].d, st[1].k], ["Intensification", today, day(19), 0, "advance"],
+      "advanced today; planned length counted from today");
+    assertEq(st[0].phase_name, "Base", "the running side did not move");
+    assertEq(await codeOf(() => asUser(PA, `update phase_transitions set dismissed_at = now() where id = '${coach}'`)), "23514",
+      "a confirmed transition stays confirmed");
+
+    await asUser(PA, `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on, proposed_by)
+                      values ('${PA}', '${newPlan}', '${int}', '${int}', 'extend', '${today}', '${day(50)}', 'athlete')`);
+    st = await state();
+    assertEq([st[1].phase_name, st[1].s, st[1].e, st[1].k], ["Intensification", today, day(50), "extend"],
+      "extend revises the end, not the start");
+
+    await asUser(PA, `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, proposed_by)
+                      values ('${PA}', '${newPlan}', '${base}', '${build}', 'advance', '${day(5)}', 'athlete')`);
+    assertEq((await state())[0].phase_name, "Base", "a future-dated transition is not in effect yet");
+    assertEq(await codeOf(() => asUser(PA,
+      `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on, proposed_by, confirmed_at)
+       values ('${PA}', '${newPlan}', '${acc}', 'start', '${today}', 'coach', null)`)), "42501", "the owner cannot pose as the coach");
+    assertEq(await codeOf(() => asUser(PA,
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, proposed_by)
+       values ('${PA}', '${oldPlan}', null, '${acc}', 'start', '${today}', 'athlete')`)), "23514",
+      "a transition into another plan's phase / a superseded plan");
+    const priorState = await asUser(PA, `select count(*)::int as n from v_phase_state where plan_id = '${oldPlan}'`);
+    assertEq(priorState.rows[0].n, 0, "the superseded plan has no state");
+  });
+
+  await check("ST-98 review: a confirmation must start from the phase the athlete is in", async () => {
+    const base = await phaseId("Base");
+    const build = await phaseId("Build");
+    // Running side today is Base (Build is only future-dated). A coach change
+    // written as if the athlete were already in Build is stale.
+    const stale = (await asService(
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, proposed_by, confirmed_at)
+       values ($1, $2, $3, $4, 'drop_back', $5, 'coach', null) returning id`,
+      [PA, newPlan, build, base, today])).rows[0].id;
+    assertEq(await codeOf(() => asUser(PA, `update phase_transitions set confirmed_at = now() where id = '${stale}'`)), "23514",
+      "confirming a change from a phase the athlete is not in");
+    assertEq(await codeOf(() => asUser(PA,
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, proposed_by)
+       values ('${PA}', '${newPlan}', null, '${base}', 'start', '${today}', 'athlete')`)), "23514",
+      "a second start on a side that already has a phase");
+    await asUser(PA, `update phase_transitions set dismissed_at = now() where id = '${stale}'`);
+    assertEq((await state())[0].phase_name, "Base", "state unchanged");
+  });
+
+  await check("ST-98: a draft against a plan that has since changed is refused at confirm", async () => {
+    const a = await draft(PA, newPlan, { objective: "A" });
+    const b = await draft(PA, newPlan, { objective: "B" });
+    await asUser(PA, `select confirm_season_proposal('${a}')`);
+    assertEq(await codeOf(() => asUser(PA, `select confirm_season_proposal('${b}')`)), "23514", "stale draft");
+    assertEq((await one(`select objective from training_plans where id = $1`, [await livePlanOf(PA)])).objective, "A", "A is live");
+    const st = await asUser(PA, `select count(*)::int as n from v_phase_state where plan_id = '${newPlan}'`);
+    assertEq(st.rows[0].n, 0, "the superseded season's state is gone with it");
+    const pend = await asUser(PA, `select count(*)::int as n from v_phase_transition_proposals where plan_id = '${newPlan}'`);
+    assertEq(pend.rows[0].n, 0, "nothing pending against a superseded season");
+    await asUser(PA, `update season_proposals set dismissed_at = now() where id = '${b}'`);
+  });
+
+  await check("ST-98: disruptions follow the proposal pattern", async () => {
+    const prop = (await asService(
+      `insert into disruptions (user_id, kind, starts_on, fever_days, proposed_by, confirmed_at)
+       values ($1, 'illness', $2, 2, 'coach', null) returning id`, [PA, day(-3)])).rows[0].id;
+    let seen = await asUser(PA, `select count(*)::int as n from v_disruptions where user_id = '${PA}'`);
+    assertEq(seen.rows[0].n, 0, "a proposal is not a fact");
+    assertEq((await asUser(PA, `select count(*)::int as n from v_disruption_proposals`)).rows[0].n, 1, "pending");
+    assertEq(await codeOf(() => asService(
+      `insert into disruptions (user_id, kind, starts_on, proposed_by) values ($1, 'travel', $2, 'coach')`, [PA, day(0)])), "23514",
+      "a coach row cannot land confirmed (the default)");
+    assertEq(await codeOf(() => asService(
+      `insert into disruptions (user_id, kind, starts_on, proposed_by) values ($1, 'travel', $2, 'athlete')`, [PA, day(0)])), "42501",
+      "the service role cannot write an athlete row");
+    assertEq(await codeOf(() => asService(`update disruptions set confirmed_at = now() where id = $1`, [prop])), "42501",
+      "the service role cannot confirm");
+    assertEq((await asUser(OTHER, `update disruptions set confirmed_at = now() where id = '${prop}' returning id`)).rows.length, 0,
+      "another user cannot confirm");
+    assertEq(await codeOf(() => asUser(PA, `update disruptions set kind = 'stress' where id = '${prop}'`)), "23514",
+      "a pending row is only confirmed or dismissed");
+    await asUser(PA, `update disruptions set confirmed_at = now() where id = '${prop}'`);
+    seen = await asUser(PA, `select kind, ongoing from v_disruptions where user_id = '${PA}'`);
+    assertEq(seen.rows.map((x) => [x.kind, x.ongoing]), [["illness", true]], "confirmed and ongoing");
+    await asUser(PA, `update disruptions set ends_on = '${today}' where id = '${prop}'`);
+    assertEq(await codeOf(() => asUser(PA, `update disruptions set kind = 'stress' where id = '${prop}'`)), "23514",
+      "only ends_on and the note move after confirmation");
+    await asUser(PA, `insert into disruptions (user_id, kind, starts_on, ends_on) values ('${PA}', 'running_gap', '${day(-40)}', '${day(-30)}')`);
+    assertEq((await asUser(PA, `select count(*)::int as n from v_disruptions`)).rows[0].n, 2, "a backdated athlete row");
+    assertEq((await asUser(PA, `delete from disruptions returning id`)).rows.length, 0, "no delete");
+    assertEq((await asUser(OTHER, `select count(*)::int as n from disruptions where user_id = '${PA}'`)).rows[0].n, 0, "isolation");
+  });
+
+  await check("ST-98: only the athlete overrides a guardrail, and an override is append-only", async () => {
+    const o = (await asUser(PA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                 values ('${PA}', 'spike.weekly_cap', '{"pct": 15}', 'race week, I know') returning id`)).rows[0].id;
+    assertEq(await codeOf(() => asService(
+      `insert into guardrail_overrides (user_id, rule_key, reason) values ($1, 'spike.weekly_cap', 'coach says')`, [PA])), "42501",
+      "the coach (service role) cannot override");
+    assertEq((await asUser(PA, `update guardrail_overrides set reason = 'x' where id = '${o}' returning id`)).rows.length, 0,
+      "no update policy");
+    assertEq(await codeOf(() => asService(`update guardrail_overrides set reason = 'x' where id = $1`, [o])), "23514",
+      "not even for the service role");
+    assertEq((await asUser(PA, `delete from guardrail_overrides returning id`)).rows.length, 0, "no delete");
+    assertEq((await asUser(OTHER, `select count(*)::int as n from guardrail_overrides where user_id = '${PA}'`)).rows[0].n, 0, "isolation");
+    await asUser(PA, `insert into guardrail_overrides (user_id, rule_key, reason, revokes_id)
+                      values ('${PA}', 'spike.weekly_cap', 'race is over', '${o}')`);
+    assertEq((await asUser(PA, `select count(*)::int as n from v_active_guardrail_overrides`)).rows[0].n, 0, "revoked");
+  });
+
+  await check("ST-98: events, race plans and constraints are owner-only", async () => {
+    const ev = (await asUser(PA, `insert into events (user_id, kind, name, event_on, priority, distance_km)
+                                  values ('${PA}', 'race', 'Local 10k', '${day(30)}', 'C', 10) returning id`)).rows[0].id;
+    assertEq((await asUser(OTHER, `select count(*)::int as n from events where user_id = '${PA}'`)).rows[0].n, 0, "events hidden");
+    assert((await codeOf(() => asUser(OTHER, `insert into events (user_id, kind, name, event_on, priority)
+                                                values ('${PA}', 'race', 'x', '${today}', 'C')`))) !== null, "no insert as another user");
+    assert((await codeOf(() => asUser(OTHER, `insert into race_plans (user_id, event_id) values ('${OTHER}', '${ev}')`))) !== null,
+      "no race plan against another user's event");
+    await asUser(PA, `insert into race_plans (user_id, event_id, pacing) values ('${PA}', '${ev}', '[]')`);
+    assertEq((await asUser(OTHER, `select count(*)::int as n from race_plans`)).rows[0].n, 0, "race plans hidden");
+    assertEq(await codeOf(() => asUser(PA, `insert into events (user_id, kind, name, event_on, priority, distance_km, exercise_id)
+                                            values ('${PA}', 'race', 'x', '${today}', 'C', 5, 'Barbell_Squat')`)), "23514",
+      "a race does not name a lift");
+    const c = (await asUser(PA, `insert into athlete_constraints (user_id, kind, days)
+                                 values ('${PA}', 'available_days', '{1,3,5}') returning id`)).rows[0].id;
+    assertEq((await asUser(OTHER, `delete from athlete_constraints where id = '${c}' returning id`)).rows.length, 0,
+      "another user cannot delete a constraint");
+    assertEq((await asUser(PA, `delete from athlete_constraints where id = '${c}' returning id`)).rows.length, 1,
+      "the owner can (a constraint is not history)");
+  });
+
+  await check("ST-98: no delete policy on the append-only and soft-deleted tables; new views are security_invoker", async () => {
+    const del = await db.query(`select tablename from pg_policies
+                                 where cmd = 'DELETE' and tablename in ('phase_transitions', 'disruptions', 'guardrail_overrides',
+                                       'events', 'race_plans', 'season_proposals')`);
+    assertEq(del.rows.map((x) => x.tablename), [], "no delete policies");
+    const views = ["v_phase_state", "v_phase_transition_proposals", "v_disruptions", "v_disruption_proposals",
+      "v_active_guardrail_overrides"];
+    const opts = await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [views]);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
+      [...views].sort().map((v) => [v, true]), "security_invoker");
+  });
+}
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

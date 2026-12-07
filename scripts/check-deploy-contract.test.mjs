@@ -107,3 +107,8 @@ test("INFRA-2: a pwa-only push still runs db push before pages publishes", async
   assert.match(filter, /s=true/);
   assert.match(filter, /if \[ "\$p" = "true" \]/);
 });
+
+test("db push applies out-of-order migrations from parallel branches (--include-all)", async () => {
+  const text = await readFile(join(root, ".github/workflows/deploy.yml"), "utf8");
+  assert.match(text, /supabase db push --remote --yes --include-all/);
+});

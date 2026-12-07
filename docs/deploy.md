@@ -15,7 +15,10 @@ snapshot, 2026-09-24").
   all four functions on any `supabase/` change, then Pages. The Supabase CLI is
   pinned to 3.5.0; CLI 3.x needs `--remote` on `db push` (it otherwise targets
   the local stack) and `--yes` on every hosted change (it otherwise waits for a
-  confirmation CI cannot give).
+  confirmation CI cannot give). `db push` also takes `--include-all`: parallel
+  branches reserve migration number ranges, so a lower-numbered migration can
+  merge after a higher one was applied, and without the flag the CLI refuses it
+  and the deploy stops.
 - **CI is unreliable** (dropped push events, Actions billing, A-134). Run the
   local commands in `AGENTS.md` ("Tests, by area") before merging; a green or
   missing CI run is not evidence on its own.
