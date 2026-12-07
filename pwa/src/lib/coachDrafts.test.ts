@@ -7,7 +7,7 @@ const { chain, log, results } = vi.hoisted(() => {
   const results: Record<string, { data: unknown; error: unknown }[]> = {};
   let table = "";
   const chain: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "is", "in", "order", "update", "not"]) {
+  for (const m of ["select", "eq", "is", "in", "order", "update", "not", "range"]) {
     chain[m] = (...args: unknown[]) => {
       log.push([m, ...args]);
       return chain;
@@ -35,6 +35,8 @@ vi.mock("./data", () => ({
 
 import {
   confirmCoachDraft,
+  DraftNotAsReviewed,
+  draftRevision,
   discardCoachDraft,
   findOverlaps,
   getCoachDrafts,
@@ -53,6 +55,7 @@ const day = (
   day_index: 1,
   label,
   scheduled_date: date,
+  exercise_count: ids.length,
   exercises: ids.map((x) => ({ exercise_id: x, name: x.toUpperCase() })),
 });
 
@@ -62,10 +65,15 @@ beforeEach(() => {
 });
 
 describe("confirm and discard", () => {
+  const reviewedDays = [{ id: "w1", exercise_count: 3 }];
+  const reviewed = draftRevision(reviewedDays);
+
   it("confirms only a live, still-unconfirmed draft by setting confirmed_at", async () => {
+    results.v_plan_workouts = [{ data: reviewedDays, error: null }];
     results.programs = [{ data: [{ id: "p1" }], error: null }];
-    await confirmCoachDraft("p1");
-    expect(log[0]).toEqual(["from", "programs"]);
+    await confirmCoachDraft("p1", reviewed);
+    expect(log[0]).toEqual(["from", "v_plan_workouts"]);
+    expect(log).toContainEqual(["from", "programs"]);
     const update = log.find((l) => l[0] === "update")!;
     expect(Object.keys(update[1] as object)).toEqual(["confirmed_at"]);
     expect(log).toContainEqual(["eq", "id", "p1"]);
@@ -83,8 +91,27 @@ describe("confirm and discard", () => {
   });
 
   it("says so when the draft was already decided rather than claiming success", async () => {
+    results.v_plan_workouts = [{ data: reviewedDays, error: null }];
     results.programs = [{ data: [], error: null }];
-    await expect(confirmCoachDraft("gone")).rejects.toThrow(/no longer waiting/);
+    const err = await confirmCoachDraft("gone", reviewed).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DraftNotAsReviewed);
+    expect(String(err)).toMatch(/no longer waiting/);
+  });
+
+  it("refuses to confirm days the lifter never saw, without writing", async () => {
+    // The coach appended a day under the same pending id after the card loaded.
+    results.v_plan_workouts = [
+      { data: [...reviewedDays, { id: "w9", exercise_count: 4 }], error: null },
+    ];
+    const err = await confirmCoachDraft("p1", reviewed).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DraftNotAsReviewed);
+    expect(String(err)).toMatch(/changed this draft/);
+    expect(log.some((l) => l[0] === "update")).toBe(false);
+  });
+
+  it("a rewritten day (same id, different rows) also counts as changed", async () => {
+    results.v_plan_workouts = [{ data: [{ id: "w1", exercise_count: 5 }], error: null }];
+    await expect(confirmCoachDraft("p1", reviewed)).rejects.toBeInstanceOf(DraftNotAsReviewed);
   });
 
   it("surfaces an RLS refusal", async () => {
@@ -167,9 +194,9 @@ describe("getCoachDrafts", () => {
     results.v_plan_workouts = [
       {
         data: [
-          { id: "w1", program_id: "d1", day_index: 1, label: "Lower", scheduled_date: today },
-          { id: "w2", program_id: "d1", day_index: 2, label: null, scheduled_date: null },
-          { id: "w3", program_id: "c1", day_index: 1, label: "Push", scheduled_date: today },
+          { id: "w1", program_id: "d1", day_index: 1, label: "Lower", scheduled_date: today, exercise_count: 3 },
+          { id: "w2", program_id: "d1", day_index: 2, label: null, scheduled_date: null, exercise_count: 0 },
+          { id: "w3", program_id: "c1", day_index: 1, label: "Push", scheduled_date: today, exercise_count: 1 },
         ],
         error: null,
       },
@@ -193,8 +220,52 @@ describe("getCoachDrafts", () => {
     // A ramp (two Squat rows) is one exercise.
     expect(draft.days[0].exercises.map((e) => e.name)).toEqual(["Squat", "RDL"]);
     expect(draft.days[1].exercises).toEqual([]);
+    expect(draft.days[0].exercise_count).toBe(3);
+    // Paged reads, each with a unique order so pages cannot overlap or skip.
+    expect(log).toContainEqual(["range", 0, 499]);
+    expect(log).toContainEqual(["order", "id"]);
     expect(draft.overlaps).toEqual([
       expect.objectContaining({ draft_day_id: "w1", reason: "same_date", day_label: "Push" }),
     ]);
+  });
+});
+
+describe("getCoachDrafts paging", () => {
+  it("reads past the row cap instead of cutting a long draft short", async () => {
+    results.programs = [
+      { data: [{ id: "d1", name: "Long", created_at: "1", confirmed_at: null }], error: null },
+    ];
+    results.v_plan_workouts = [
+      { data: [{ id: "w1", program_id: "d1", day_index: 0, label: null, scheduled_date: null, exercise_count: 501 }], error: null },
+    ];
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `r${from + i}`,
+        planned_workout_id: "w1",
+        exercise_id: `e${from + i}`,
+        exercise_name: `E${from + i}`,
+        position: from + i,
+      }));
+    results.v_resolved_prescriptions = [
+      { data: page(0, 500), error: null },
+      { data: page(500, 1), error: null },
+    ];
+    const [draft] = await getCoachDrafts("u1");
+    expect(draft.days[0].exercises).toHaveLength(501);
+    expect(log).toContainEqual(["range", 500, 999]);
+  });
+
+  it("shows nothing partial when a later page fails", async () => {
+    results.programs = [
+      { data: [{ id: "d1", name: "Long", created_at: "1", confirmed_at: null }], error: null },
+    ];
+    results.v_plan_workouts = [
+      { data: [{ id: "w1", program_id: "d1", day_index: 0, label: null, scheduled_date: null, exercise_count: 501 }], error: null },
+    ];
+    results.v_resolved_prescriptions = [
+      { data: Array.from({ length: 500 }, (_, i) => ({ id: `r${i}`, planned_workout_id: "w1", exercise_id: `e${i}`, exercise_name: "x", position: i })), error: null },
+      { data: null, error: { message: "timeout" } },
+    ];
+    await expect(getCoachDrafts("u1")).rejects.toThrow("timeout");
   });
 });

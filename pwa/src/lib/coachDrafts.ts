@@ -45,6 +45,9 @@ export interface DraftDay {
   day_index: number;
   label: string | null;
   scheduled_date: string | null;
+  /** Prescription rows on the day (v_plan_workouts.exercise_count). Part of
+   *  the revision the lifter reviewed; see `draftRevision`. */
+  exercise_count: number;
   /** Distinct exercises in performed order (a ramp is one exercise). */
   exercises: DraftExercise[];
 }
@@ -82,6 +85,7 @@ interface DayRow {
   day_index: number;
   label: string | null;
   scheduled_date: string | null;
+  exercise_count: number;
 }
 
 interface RxRow {
@@ -93,6 +97,49 @@ interface RxRow {
 
 /** PostgREST puts `in.(...)` in the URL; keep each list short. */
 const ID_CHUNK = 100;
+/** Rows per request, under PostgREST's default 1000-row cap. ID_CHUNK bounds
+ *  the URL, not the rows: 100 days of 12 prescriptions is 1200. */
+const PAGE = 500;
+
+/** Thrown when the draft is no longer what the lifter was looking at: it was
+ *  already decided (maybe by a retry whose first answer was lost), discarded,
+ *  or the coach changed its days since the card loaded. Not a success, and
+ *  not worth retrying: the card reloads and shows what is there now. */
+export class DraftNotAsReviewed extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DraftNotAsReviewed";
+  }
+}
+
+/** The shape the lifter reviewed: each day and how many rows it holds. An
+ *  MCP phase append or day edit on the same pending program changes it. */
+export function draftRevision(
+  days: readonly { id: string; exercise_count: number }[],
+): string {
+  return days
+    .map((d) => `${d.id}:${d.exercise_count}`)
+    .sort()
+    .join(",");
+}
+
+/** Read every row of a filtered, uniquely ordered query, page by page. Any
+ *  failed page throws: a partial list is never shown. */
+async function readAll<T>(
+  query: (from: number, to: number) => PromiseLike<{
+    data: unknown;
+    error: { message: string; code?: string | null } | null;
+  }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await query(from, from + PAGE - 1);
+    throwIf(error);
+    const page = (data ?? []) as T[];
+    out.push(...page);
+    if (page.length < PAGE) return out;
+  }
+}
 
 function chunks<T>(xs: T[], n: number): T[][] {
   const out: T[][] = [];
@@ -166,14 +213,18 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
   // at the call site (plans § Templates).
   const days: DayRow[] = [];
   for (const part of chunks(programs.map((p) => p.id), ID_CHUNK)) {
-    const { data, error } = await supabase
-      .from("v_plan_workouts")
-      .select("id,program_id,day_index,label,scheduled_date")
-      .eq("user_id", ownerId)
-      .in("program_id", part)
-      .order("day_index");
-    throwIf(error);
-    days.push(...((data ?? []) as DayRow[]));
+    days.push(
+      ...(await readAll<DayRow>((from, to) =>
+        supabase
+          .from("v_plan_workouts")
+          .select("id,program_id,day_index,label,scheduled_date,exercise_count")
+          .eq("user_id", ownerId)
+          .in("program_id", part)
+          .order("day_index")
+          .order("id")
+          .range(from, to),
+      )),
+    );
   }
 
   // Only the confirmed days an overlap could involve need their exercises:
@@ -196,13 +247,17 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
 
   const exercisesByDay = new Map<string, DraftExercise[]>();
   for (const part of chunks(relevant.map((d) => d.id), ID_CHUNK)) {
-    const { data, error } = await supabase
-      .from("v_resolved_prescriptions")
-      .select("planned_workout_id,exercise_id,exercise_name,position")
-      .in("planned_workout_id", part)
-      .order("position");
-    throwIf(error);
-    for (const r of (data ?? []) as RxRow[]) {
+    const rows = await readAll<RxRow>((from, to) =>
+      supabase
+        .from("v_resolved_prescriptions")
+        .select("id,planned_workout_id,exercise_id,exercise_name,position")
+        .in("planned_workout_id", part)
+        .order("planned_workout_id")
+        .order("position")
+        .order("id")
+        .range(from, to),
+    );
+    for (const r of rows) {
       const list = exercisesByDay.get(r.planned_workout_id) ?? [];
       if (!list.some((e) => e.exercise_id === r.exercise_id)) {
         list.push({ exercise_id: r.exercise_id, name: r.exercise_name });
@@ -216,6 +271,7 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
     day_index: d.day_index,
     label: d.label,
     scheduled_date: d.scheduled_date,
+    exercise_count: d.exercise_count,
     exercises: exercisesByDay.get(d.id) ?? [],
   });
   const byOrder = (a: DraftDay, b: DraftDay) =>
@@ -266,12 +322,35 @@ async function decide(
   // RLS and the pending filters answer "not yours / already decided" with
   // zero rows, not an error. Say so rather than claiming it worked.
   if (!data || data.length === 0) {
-    throw new Error("That draft is no longer waiting for an answer");
+    throw new DraftNotAsReviewed("That draft is no longer waiting for an answer");
   }
 }
 
-/** The lifter says yes: the program goes onto their calendar. */
-export function confirmCoachDraft(programId: string): Promise<void> {
+/**
+ * The lifter says yes: the program goes onto their calendar.
+ *
+ * `reviewed` is `draftRevision` of the days the card showed. If the coach
+ * added or rewrote days on this pending program since (an MCP phase append
+ * writes under the same id), confirming would activate days nobody looked
+ * at, so it is refused and the card reloads. This is a check before the
+ * write, not a lock: a coach write landing in the milliseconds between the
+ * two statements is not caught.
+ */
+export async function confirmCoachDraft(
+  programId: string,
+  reviewed: string,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("v_plan_workouts")
+    .select("id,exercise_count")
+    .eq("program_id", programId);
+  throwIf(error);
+  const now = draftRevision(
+    (data ?? []) as { id: string; exercise_count: number }[],
+  );
+  if (now !== reviewed) {
+    throw new DraftNotAsReviewed("The coach changed this draft since you opened it");
+  }
   return decide(programId, "confirmed_at");
 }
 

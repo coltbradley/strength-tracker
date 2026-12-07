@@ -9,6 +9,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   confirmCoachDraft,
   discardCoachDraft,
+  draftRevision,
+  DraftNotAsReviewed,
   getCoachDrafts,
   type CoachDraft,
   type DraftOverlap,
@@ -19,7 +21,8 @@ import { formatPlannedDate } from "../lib/format";
 import { onPlanChanged } from "../lib/planChanges";
 
 function dayHeading(d: { scheduled_date: string | null; day_index: number }): string {
-  return d.scheduled_date ? formatPlannedDate(d.scheduled_date) : `DAY ${d.day_index}`;
+  // day_index is zero-based; Today shows the same day as DAY n+1.
+  return d.scheduled_date ? formatPlannedDate(d.scheduled_date) : `DAY ${d.day_index + 1}`;
 }
 
 function overlapLine(o: DraftOverlap): string {
@@ -58,13 +61,23 @@ function DraftItem({
       setBusy(true);
       setError(null);
       try {
-        if (kind === "confirm") await confirmCoachDraft(draft.id);
+        if (kind === "confirm")
+          await confirmCoachDraft(draft.id, draftRevision(draft.days));
         else await discardCoachDraft(draft.id);
         toast(kind === "confirm" ? `${draft.name} is on your plan` : "Draft discarded");
         // Clears the cached plan and tells Today to read it again.
         await notifyCoachDataChanged(["program"]);
         onDone();
       } catch (e) {
+        if (e instanceof DraftNotAsReviewed) {
+          // Not a failure to retry and not a success to announce: the draft
+          // was decided elsewhere (or by a retry whose first answer was
+          // lost), or the coach changed it. Show what is there now.
+          toast(`${e.message}. Showing the latest.`);
+          await notifyCoachDataChanged(["program"]);
+          onDone();
+          return;
+        }
         reportError(e, kind === "confirm" ? "confirm coach draft" : "discard coach draft");
         if (mounted.current) {
           setError(

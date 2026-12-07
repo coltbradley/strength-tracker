@@ -15,6 +15,9 @@ const reportError = vi.fn();
 const toast = vi.fn();
 
 vi.mock("../lib/coachDrafts", () => ({
+  DraftNotAsReviewed: class DraftNotAsReviewed extends Error {},
+  draftRevision: (days: { id: string; exercise_count: number }[]) =>
+    days.map((d) => `${d.id}:${d.exercise_count}`).sort().join(","),
   getCoachDrafts: (...a: unknown[]) => getCoachDrafts(...a),
   confirmCoachDraft: (...a: unknown[]) => confirmCoachDraft(...a),
   discardCoachDraft: (...a: unknown[]) => discardCoachDraft(...a),
@@ -41,12 +44,14 @@ const draft = (over: Partial<CoachDraft> = {}): CoachDraft => ({
       day_index: 1,
       label: "Lower",
       scheduled_date: "2026-12-09",
+      exercise_count: 3,
       exercises: [
         { exercise_id: "sq", name: "Back Squat" },
         { exercise_id: "rdl", name: "Romanian Deadlift" },
       ],
     },
-    { id: "w2", day_index: 2, label: null, scheduled_date: null, exercises: [] },
+    // day_index is zero-based: index 0 reads DAY 1, as it does on Today.
+    { id: "w2", day_index: 0, label: null, scheduled_date: null, exercise_count: 0, exercises: [] },
   ],
   ...over,
 });
@@ -75,7 +80,8 @@ describe("CoachDraftCard", () => {
     expect(screen.getByText("WED 9 DEC")).toBeTruthy();
     expect(screen.getByText("Lower")).toBeTruthy();
     expect(screen.getByText("Back Squat · Romanian Deadlift")).toBeTruthy();
-    expect(screen.getByText("DAY 2")).toBeTruthy();
+    expect(screen.getByText("DAY 1")).toBeTruthy();
+    expect(screen.queryByText("DAY 0")).toBeNull();
     expect(screen.getByText("No exercises yet")).toBeTruthy();
     expect(confirmCoachDraft).not.toHaveBeenCalled();
     expect(discardCoachDraft).not.toHaveBeenCalled();
@@ -85,7 +91,8 @@ describe("CoachDraftCard", () => {
     getCoachDrafts.mockResolvedValueOnce([draft()]).mockResolvedValue([]);
     render(<CoachDraftCard ownerId="u1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1"));
+    // The revision the lifter reviewed travels with the confirm.
+    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1", "w1:3,w2:0"));
     await waitFor(() => expect(notifyCoachDataChanged).toHaveBeenCalledWith(["program"]));
     expect(toast).toHaveBeenCalledWith("Block B is on your plan");
     expect(discardCoachDraft).not.toHaveBeenCalled();
@@ -125,7 +132,7 @@ describe("CoachDraftCard", () => {
     expect(screen.getByText("Block A already has Push (WED 9 DEC) on that date")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Confirm anyway" }));
-    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1"));
+    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1", "w1:3,w2:0"));
   });
 
   it("says a failed confirm failed and keeps the draft on screen", async () => {
@@ -137,6 +144,24 @@ describe("CoachDraftCard", () => {
     expect(notifyCoachDataChanged).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
     expect(screen.getByText("Block B")).toBeTruthy();
+  });
+
+  it("a draft that is no longer as reviewed reloads instead of asking for a retry", async () => {
+    const { DraftNotAsReviewed } = await import("../lib/coachDrafts");
+    confirmCoachDraft.mockRejectedValue(
+      new DraftNotAsReviewed("That draft is no longer waiting for an answer"),
+    );
+    getCoachDrafts.mockResolvedValueOnce([draft()]).mockResolvedValue([]);
+    render(<CoachDraftCard ownerId="u1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(notifyCoachDataChanged).toHaveBeenCalledWith(["program"]));
+    expect(toast).toHaveBeenCalledWith(
+      "That draft is no longer waiting for an answer. Showing the latest.",
+    );
+    expect(toast).not.toHaveBeenCalledWith("Block B is on your plan");
+    expect(reportError).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Block B")).toBeNull());
   });
 
   it("refetches when the coach changes the plan", async () => {
