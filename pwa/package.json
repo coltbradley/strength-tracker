@@ -10,6 +10,7 @@
     "typecheck": "tsc -b --force",
     "preview": "vite preview",
     "test": "vitest run",
+    "vectors": "VECTORS_RECORD=1 vitest run src/lib/vectors.test.ts",
     "test:e2e:phase2": "node scripts/run-phase2-e2e.mjs",
     "test:live-load": "node e2e/live-load-sync.mjs",
     "test:e2e:phase2:config": "node --test e2e/*.test.mjs",
