@@ -6349,6 +6349,10 @@ await db.exec("reset role;");
     assertEq(pol.rows[0].n, 0, "no policies: service role only");
     const rls = await db.query(`select relrowsecurity from pg_class where relname = 'ingest_devices'`);
     assertEq(rls.rows[0].relrowsecurity, true, "RLS on");
+    const expCol = await db.query(`select is_nullable, column_default from information_schema.columns
+      where table_name = 'ingest_devices' and column_name = 'expires_at'`);
+    assertEq(expCol.rows[0]?.is_nullable, "NO", "every token expires");
+    assert(/1 year/.test(expCol.rows[0]?.column_default ?? ""), `a year by default (${expCol.rows[0]?.column_default})`);
     await asService(`insert into ingest_devices (user_id, label, token_sha256) values ($1, 'Mac mini', $2)`, [GA, "a".repeat(64)]);
     const seen = await asUser(GA, `select count(*)::int as n from ingest_devices`).then((r) => r.rows[0].n, () => 0);
     assertEq(seen, 0, "not even the owner reads token hashes");

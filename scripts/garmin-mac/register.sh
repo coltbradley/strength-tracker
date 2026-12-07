@@ -12,7 +12,13 @@
 # The token is made here (openssl rand), held in a local variable, written to
 # the Keychain through `security -i` on stdin, and only its sha256 reaches
 # Supabase. It is never printed, exported, written to a file or put in argv
-# (printf is a builtin). Registering again rotates it: the old one is revoked.
+# (printf is a builtin). One Mac per owner: registering revokes EVERY earlier
+# live device of that user (a renamed Mac's old token included), and a token
+# expires after a year (ingest_devices.expires_at); register again to rotate.
+#
+# `supabase login` grants project-admin access to this machine. Once this
+# script has run, `supabase logout` on the Mac mini: the hourly pull needs only
+# the ingest token, never the CLI.
 set -euo pipefail
 set +x
 
@@ -51,7 +57,7 @@ user_sql="(select id from auth.users where lower(email) = lower('$email'))"
 
 case "${1:-}" in
   --status)
-    db_read "select d.label, d.created_at, d.last_used_at, d.revoked_at from ingest_devices d where d.user_id = $user_sql order by d.created_at;"
+    db_read "select d.label, d.created_at, d.last_used_at, d.expires_at, d.revoked_at from ingest_devices d where d.user_id = $user_sql order by d.created_at;"
     db_read "select c.pull_mode, c.enabled, h.pulled_by, h.last_attempt_at, h.last_success_at, h.failing, h.stale, h.last_error
              from integration_credentials c left join v_integration_health h on h.user_id = c.user_id and h.provider = c.provider
              where c.user_id = $user_sql and c.provider = 'garmin';"
@@ -62,12 +68,13 @@ case "${1:-}" in
     printf '%s\n' \
       "do \$\$ declare u uuid := $user_sql; begin" \
       "  if u is null then raise exception 'no such user'; end if;" \
-      "  update ingest_devices set revoked_at = now() where user_id = u and provider = 'garmin' and label = '$LABEL' and revoked_at is null;" \
+      "  update ingest_devices set revoked_at = now() where user_id = u and provider = 'garmin' and revoked_at is null;" \
       "  update integration_credentials set pull_mode = 'server' where user_id = u and provider = 'garmin';" \
       "end \$\$;" | db_write "revoke"
     security delete-generic-password -a "$USER" -s "$TOKEN_SERVICE" >/dev/null 2>&1 || true
     security delete-generic-password -a "$USER" -s "$BEARER_SERVICE" >/dev/null 2>&1 || true
-    ok "Revoked '$LABEL' and set pull_mode back to server. Unload the schedule with scripts/garmin-mac/install.sh --uninstall."
+    ok "Revoked every Garmin ingest device of this account and set pull_mode back to server."
+    ok "Unload the schedule with scripts/garmin-mac/install.sh --uninstall, then run: supabase logout"
     exit 0
     ;;
   "") ;;
@@ -89,7 +96,7 @@ if ! printf '%s\n' \
   "  if u is null then raise exception 'no such user'; end if;" \
   "  if not exists (select 1 from integration_credentials where user_id = u and provider = 'garmin') then" \
   "    raise exception 'no Garmin connection row: run owner-setup step 6 first'; end if;" \
-  "  update ingest_devices set revoked_at = now() where user_id = u and provider = 'garmin' and label = '$LABEL' and revoked_at is null;" \
+  "  update ingest_devices set revoked_at = now() where user_id = u and provider = 'garmin' and revoked_at is null;" \
   "  insert into ingest_devices (user_id, provider, label, token_sha256) values (u, 'garmin', '$LABEL', '$hash');" \
   "  update integration_credentials set pull_mode = 'mac' where user_id = u and provider = 'garmin';" \
   "end \$\$;" | db_write "register device"; then
@@ -105,4 +112,6 @@ fi
 token=""
 ok "Registered '$LABEL' (token in Keychain item $TOKEN_SERVICE, only its hash in Supabase)."
 ok "The Garmin connection is now pulled by this Mac; the cloud sweep skips it."
+ok "Any earlier device token of this account is revoked. This one expires in a year: register again to rotate."
 ok "Next: scripts/garmin-mac/run.sh   (one pull), then scripts/garmin-mac/install.sh (hourly)."
+ok "Then run: supabase logout   (the CLI login is project-admin; the pull does not need it)"

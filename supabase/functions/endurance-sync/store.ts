@@ -260,15 +260,20 @@ export function supabaseStore(db: SupabaseClient): Store {
 
     async resolveIngestToken(tokenSha256) {
       const { data, error } = await db.from("ingest_devices").select("id, user_id")
-        .eq("token_sha256", tokenSha256).eq("provider", "garmin").is("revoked_at", null).maybeSingle();
+        .eq("token_sha256", tokenSha256).eq("provider", "garmin").is("revoked_at", null)
+        .gt("expires_at", new Date().toISOString()).maybeSingle();
       if (error) fail("ingest device", error);
       if (!data) return null;
       // Seen, for the owner's "last used": at most every five minutes (a
       // backfill makes thousands of calls), and best effort: a failed stamp
       // never refuses the device.
       const now = Date.now();
-      await db.from("ingest_devices").update({ last_used_at: new Date(now).toISOString() }).eq("id", data.id)
-        .or(`last_used_at.is.null,last_used_at.lt.${new Date(now - 5 * 60_000).toISOString()}`);
+      const { error: stampErr } = await db.from("ingest_devices").update({ last_used_at: new Date(now).toISOString() })
+        .eq("id", data.id).or(`last_used_at.is.null,last_used_at.lt.${new Date(now - 5 * 60_000).toISOString()}`);
+      if (stampErr) {
+        // Reported, never fatal, and never the token or its hash.
+        console.warn(JSON.stringify({ event: "ingest_device_stamp_failed", device_id: data.id, error: stampErr.message.slice(0, 200) }));
+      }
       return { deviceId: data.id as string, userId: data.user_id as string };
     },
   };

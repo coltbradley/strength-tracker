@@ -20,6 +20,6 @@ exec "$deno" run \
   --allow-net="personal.connectapi.garmin.com,$host" \
   --allow-run=/usr/bin/security \
   --allow-env=HOME,USER,STRENGTH_FUNCTION_URL \
-  --allow-read="$repo,$HOME/Library/Application Support/strength-tracker" \
+  --allow-read="$HOME/Library/Application Support/strength-tracker" \
   --allow-write="$HOME/Library/Application Support/strength-tracker" \
   "$here/pull.ts" "$@"

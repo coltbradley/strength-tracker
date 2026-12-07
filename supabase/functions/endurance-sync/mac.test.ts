@@ -143,8 +143,11 @@ Deno.test("mac routes: unknown and revoked tokens are refused before anything is
   assertEquals((await call("Bearer something")).status, 401);
   assertEquals((await call(`stgd_${"b".repeat(64)}`)).status, 401);
   assertEquals((await call(TOKEN)).status, 200);
+  s.store.devices.get(await sha256Hex(TOKEN))!.expiresAt = "2020-01-01T00:00:00Z";
+  assertEquals((await call(TOKEN)).status, 401, "expired");
+  s.store.devices.get(await sha256Hex(TOKEN))!.expiresAt = undefined;
   s.store.devices.get(await sha256Hex(TOKEN))!.revoked = true;
-  assertEquals((await call(TOKEN)).status, 401);
+  assertEquals((await call(TOKEN)).status, 401, "revoked");
 });
 
 Deno.test("mac routes: a connection the server pulls refuses every write from a device", async () => {
@@ -178,7 +181,7 @@ Deno.test("mac routes: a device cannot claim to be the server, and writes only k
 });
 
 Deno.test("mac routes: wellness and weight are bounded like the parsers bound them", () => {
-  const ok = validateWellnessRows([{ day: "2026-01-01", resting_hr: 50, hrv_overnight_ms: 41.26, sleep_s: null, user_id: "someone-else", source: "x" }]);
+  const ok = validateWellnessRows([{ day: "2026-01-01", resting_hr: 50, hrv_overnight_ms: 41.26, sleep_s: null, user_id: "someone-else", source: "x" }], NOW);
   assertEquals(ok, [{ day: "2026-01-01", source: "garmin", origin: "garmin_api", resting_hr: 50, hrv_overnight_ms: 41.3, sleep_s: null }]);
   for (const bad of [
     [{ day: "2026-01-01", resting_hr: 0 }],
@@ -186,10 +189,12 @@ Deno.test("mac routes: wellness and weight are bounded like the parsers bound th
     [{ day: "2026-01-01", sleep_s: 90000 }],
     [{ day: "2026-01-01" }],
     [{ day: "01/01/2026", resting_hr: 50 }],
+    [{ day: "1999-12-31", resting_hr: 50 }],
+    [{ day: "2026-01-18", resting_hr: 50 }],
   ]) {
     let t = false;
     try {
-      validateWellnessRows(bad);
+      validateWellnessRows(bad, NOW);
     } catch {
       t = true;
     }
@@ -203,6 +208,7 @@ Deno.test("mac routes: wellness and weight are bounded like the parsers bound th
     [{ external_id: "", measured_at: "2026-01-01T06:00:00Z", weight_kg: 70 }],
     [{ external_id: "1", measured_at: "2027-01-01T06:00:00Z", weight_kg: 70 }],
     [{ external_id: "1", measured_at: "2026-01-01T06:00:00Z", weight_kg: 0 }],
+    [{ external_id: "1", measured_at: "1999-12-31T23:00:00Z", weight_kg: 70 }],
   ]) {
     let t = false;
     try {

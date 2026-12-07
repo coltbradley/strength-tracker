@@ -142,7 +142,7 @@ export interface Store {
   pendingDetails(userId: string, source: Source, limit: number): Promise<{ id: string; raw_file_path: string }[]>;
   /** Enabled Garmin connections the SERVER pulls (pull_mode 'server'); the Mac's are not swept. */
   garminUsers(): Promise<string[]>;
-  /** A live (unrevoked) Garmin ingest device by its token's sha256, or null. */
+  /** A live (unrevoked, unexpired) Garmin ingest device by its token's sha256, or null. */
   resolveIngestToken(tokenSha256: string): Promise<{ deviceId: string; userId: string } | null>;
 }
 

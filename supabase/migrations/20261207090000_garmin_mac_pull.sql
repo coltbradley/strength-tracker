@@ -30,6 +30,9 @@ create table ingest_devices (
   token_sha256 text not null unique check (token_sha256 ~ '^[0-9a-f]{64}$'),
   created_at   timestamptz not null default now(),
   last_used_at timestamptz,
+  -- A token lapses after a year whatever happens to the device; re-register
+  -- (scripts/garmin-mac/register.sh) to rotate it.
+  expires_at   timestamptz not null default now() + interval '1 year',
   -- Revoked, not deleted: the row says which device once wrote.
   revoked_at   timestamptz
 );
@@ -38,8 +41,9 @@ create index ingest_devices_user_id_idx on ingest_devices (user_id);
 
 comment on table ingest_devices is
   'Per-device ingest tokens for the owner''s Mac Garmin pull, by sha256 only. '
-  'Service role only. Revoke with revoked_at; the plaintext lives in the '
-  'device''s Keychain and nowhere else.';
+  'Service role only. A token is live while revoked_at is null and expires_at '
+  'is in the future; registering revokes every earlier device of that user '
+  '(one Mac). The plaintext lives in the device''s Keychain and nowhere else.';
 
 alter table ingest_devices enable row level security;
 

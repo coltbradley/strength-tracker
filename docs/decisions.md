@@ -5063,8 +5063,14 @@ valid keys, and a server-side pull for this owner can only fail.
   `scripts/garmin-mac/register.sh` makes the token locally, puts it in the
   Keychain through `security -i` on stdin, and sends Supabase only the hash,
   through `supabase db query --remote` as owner-setup step 6 does.
-  Registering again rotates the token. The Mac never holds the service-role
-  key, a database password or a Supabase session.
+  The design has one Mac per owner. Registering, and `--revoke`, revoke
+  every live Garmin device of that user, so a renamed Mac cannot leave an
+  old token live. Every token also lapses after a year (`expires_at`,
+  checked on each request). The Mac never holds the service-role key, a
+  database password or a Supabase session. The pull's Deno process cannot
+  read the checkout, where gitignored `.env` files hold server secrets.
+  `supabase login` is project-admin, so the README says to `supabase logout`
+  on the Mac mini once registration is done.
 - **`integration_credentials.pull_mode`** is `server` by default and `mac`
   for this owner. The sweep (`garminUsers`) selects only `server`
   connections, and `/poll` and `/backfill` answer `mac_pull` without calling

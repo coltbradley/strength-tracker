@@ -151,7 +151,7 @@ export class FakeStore implements Store {
   bodyweight: (WeightSample & { user_id: string })[] = [];
   connections = new Map<string, GarminConnection>();
   /** token sha256 -> device */
-  devices = new Map<string, { deviceId: string; userId: string; revoked?: boolean }>();
+  devices = new Map<string, { deviceId: string; userId: string; revoked?: boolean; expiresAt?: string }>();
   vault = new Map<string, string>();
   tokens = new Map<string, CachedToken>();
   status = new Map<string, StatusPatch>();
@@ -291,7 +291,8 @@ export class FakeStore implements Store {
   }
   resolveIngestToken(sha: string) {
     const d = this.devices.get(sha);
-    return Promise.resolve(d && !d.revoked ? { deviceId: d.deviceId, userId: d.userId } : null);
+    const live = d && !d.revoked && (!d.expiresAt || Date.parse(d.expiresAt) > Date.now());
+    return Promise.resolve(live ? { deviceId: d!.deviceId, userId: d!.userId } : null);
   }
 }
 

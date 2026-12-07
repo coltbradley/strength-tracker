@@ -44,6 +44,8 @@ const MAX_WEIGHT_SAMPLES = 20_000;
 const MAX_REPAIR = 100;
 const GARMIN_ID_RE = /^[0-9]{1,20}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Nothing Garmin holds predates this; a day or instant before it is a bug, not history. */
+const EARLIEST = "2000-01-01";
 
 export function isMacPath(path: string): boolean {
   return /\/mac(\/file)?\/?$/.test(path);
@@ -55,11 +57,14 @@ class Invalid extends Error {}
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
-function day(v: unknown, what: string): string {
+function day(v: unknown, what: string, now = new Date()): string {
   if (typeof v !== "string" || !DAY_RE.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`)) ||
     new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v) {
     throw new Invalid(`${what} is not a YYYY-MM-DD day`);
   }
+  // Up to tomorrow in UTC: the athlete's local day can run ahead of UTC.
+  const latest = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+  if (v < EARLIEST || v > latest) throw new Invalid(`${what} is outside ${EARLIEST}..${latest}`);
   return v;
 }
 
@@ -118,7 +123,7 @@ export function validateStatusPatch(raw: unknown): StatusPatch {
 }
 
 /** The bounds of wellness_daily, as garmin.ts's parsers produce them. Source and origin are set here. */
-export function validateWellnessRows(raw: unknown): Omit<WellnessRow, "user_id">[] {
+export function validateWellnessRows(raw: unknown, now = new Date()): Omit<WellnessRow, "user_id">[] {
   if (!Array.isArray(raw) || raw.length > MAX_WELLNESS_ROWS) throw new Invalid(`rows must be an array of at most ${MAX_WELLNESS_ROWS}`);
   return raw.map((r, i) => {
     if (!isObj(r)) throw new Invalid(`row ${i} is not an object`);
@@ -130,7 +135,7 @@ export function validateWellnessRows(raw: unknown): Omit<WellnessRow, "user_id">
     if (sleep !== null && !(Number.isInteger(sleep) && (sleep as number) >= 0 && (sleep as number) <= 86400)) throw new Invalid(`row ${i}: sleep_s`);
     if (rhr === null && hrv === null && sleep === null) throw new Invalid(`row ${i} carries no value`);
     return {
-      day: day(r.day, `row ${i} day`),
+      day: day(r.day, `row ${i} day`, now),
       source: "garmin" as const,
       origin: "garmin_api" as const,
       resting_hr: rhr as number | null,
@@ -149,6 +154,7 @@ export function validateWeightSamples(raw: unknown, now: Date): WeightSample[] {
     if (typeof id !== "string" || id.length === 0 || id.length > 80) throw new Invalid(`sample ${i}: external_id`);
     const at = instant(s.measured_at, `sample ${i} measured_at`);
     if (Date.parse(at) > now.getTime() + 86_400_000) throw new Invalid(`sample ${i} is in the future`);
+    if (at < `${EARLIEST}T00:00:00.000Z`) throw new Invalid(`sample ${i} is before ${EARLIEST}`);
     const kg = s.weight_kg;
     if (typeof kg !== "number" || !(kg > 0 && kg < 1000)) throw new Invalid(`sample ${i}: weight_kg`);
     const dev = s.source_device ?? null;
@@ -272,7 +278,7 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
         break;
       }
       case "wellness": {
-        const rows = validateWellnessRows(body.rows);
+        const rows = validateWellnessRows(body.rows, now);
         if (rows.length) await store.upsertWellness(rows.map((r) => ({ ...r, user_id: userId })));
         out = { upserted: rows.length };
         break;
