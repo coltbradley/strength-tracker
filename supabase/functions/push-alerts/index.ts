@@ -34,6 +34,7 @@
 // pasted anywhere. Nothing in a log line is ever an endpoint or a key: an
 // endpoint is a capability URL (whoever holds it can push to that phone), and
 // the logs are readable by whoever runs the deployment.
+import { captureError, pgCodeOf, withRequestScope } from "./lib/sentry.ts";
 import { createClient } from "@supabase/supabase-js";
 import { isAllowedPushEndpoint } from "./lib/endpoint.ts";
 import { processDue, sendStamp } from "./lib/sweep.ts";
@@ -1153,7 +1154,8 @@ async function deliver(
       held_ms: Date.now() - a.requestedAt,
     });
   } catch (e) {
-    logError("rest_alert_error", { ...base, error: message(e) });
+    logError("rest_alert_error", { ...base, pg_code: pgCodeOf(e), error: message(e) });
+    await captureError(e, { stage: "rest_alert", user_id: a.userId });
   }
 }
 
@@ -1171,7 +1173,43 @@ async function stamp(
 
 // ---- entry ----------------------------------------------------------------------
 
-async function handleRequest(req: Request): Promise<Response> {
+/**
+ * Liveness without a database round trip: is this function configured to run.
+ * Says nothing about who is subscribed. JWT verification is off for this
+ * function (the sweep has no JWT), so a monitor needs no credential (ST-71).
+ */
+export function pushAlertsHealth(): Response {
+  const configured = Boolean(
+    Deno.env.get("SUPABASE_URL") && Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+  );
+  return json(
+    { status: configured ? "ok" : "unavailable", function: "push-alerts" },
+    configured ? 200 : 503,
+  );
+}
+
+/** One request id per request, carried by every Sentry capture below it. */
+export function handleRequest(req: Request): Promise<Response> {
+  const requestId = crypto.randomUUID();
+  return withRequestScope(
+    { function: "push-alerts", request_id: requestId },
+    async () => {
+      try {
+        return await handleScoped(req, requestId);
+      } catch (e) {
+        logError("push_alerts_unhandled", {
+          request_id: requestId,
+          pg_code: pgCodeOf(e),
+          error: message(e),
+        });
+        await captureError(e, { route: "unhandled" });
+        return json({ error: "Rest alerts are unavailable right now." }, 500);
+      }
+    },
+  );
+}
+
+async function handleScoped(req: Request, requestId: string): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 
   // Routed by the LAST path segment, so the same code answers whether the
@@ -1183,11 +1221,18 @@ async function handleRequest(req: Request): Promise<Response> {
   // machine with a shared secret and no Supabase session to offer. It is the
   // only route on this function that is not acting for a signed-in person, and
   // it authenticates itself (see sweep()).
+  if (req.method === "GET" && route === "health") return pushAlertsHealth();
+
   if (req.method === "POST" && route === "sweep") {
     try {
       return await sweep(req, serviceClient());
     } catch (e) {
-      logError("sweep_failed", { error: message(e) });
+      logError("sweep_failed", {
+        request_id: requestId,
+        pg_code: pgCodeOf(e),
+        error: message(e),
+      });
+      await captureError(e, { route: "sweep" });
       return json({ error: "Sweep failed." }, 500);
     }
   }
@@ -1225,11 +1270,14 @@ async function handleRequest(req: Request): Promise<Response> {
     }
   } catch (e) {
     logError("push_alerts_failed", {
+      request_id: requestId,
       route,
       method: req.method,
       user_id: userId,
+      pg_code: pgCodeOf(e),
       error: message(e),
     });
+    await captureError(e, { route, user_id: userId });
     return json({ error: "Rest alerts are unavailable right now." }, 500);
   }
 }

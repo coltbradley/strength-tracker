@@ -2,6 +2,8 @@
 // line past a few KB (resolve_exercises.ts documents the 500-name case). 36-char
 // UUIDs at ~100 per request is ~3.8 KB, comfortably under it.
 
+import { dbError } from "./errors.ts";
+
 export const IN_CHUNK = 100;
 
 export function chunk<T>(items: readonly T[], size = IN_CHUNK): T[][] {
@@ -23,13 +25,13 @@ export async function inChunks<T>(
   what: string,
   run: (
     ids: string[],
-  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+  ) => PromiseLike<{ data: unknown; error: { message: string; code?: string | null } | null }>,
   size = IN_CHUNK,
 ): Promise<T[]> {
   const rows: T[] = [];
   for (const part of chunk(ids, size)) {
     const res = await run(part);
-    if (res.error) throw new Error(`${what}: ${res.error.message}`);
+    if (res.error) throw dbError(what, res.error);
     rows.push(...((res.data ?? []) as T[]));
   }
   return rows;
@@ -50,14 +52,14 @@ export async function inChunksPaged<T>(
     ids: string[],
     from: number,
     to: number,
-  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+  ) => PromiseLike<{ data: unknown; error: { message: string; code?: string | null } | null }>,
   size = IN_CHUNK,
 ): Promise<T[]> {
   const rows: T[] = [];
   for (const part of chunk(ids, size)) {
     for (let from = 0;; from += PAGE) {
       const res = await build(part, from, from + PAGE - 1);
-      if (res.error) throw new Error(`${what}: ${res.error.message}`);
+      if (res.error) throw dbError(what, res.error);
       const page = (res.data ?? []) as T[];
       rows.push(...page);
       if (page.length < PAGE) break;

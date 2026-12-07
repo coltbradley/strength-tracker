@@ -33,7 +33,7 @@ import {
 import type { RequestContext } from "./errors.ts";
 import { log } from "./log.ts";
 import { protectedResourceMetadata } from "./oauth.ts";
-import { captureError } from "./sentry.ts";
+import { captureError, pgCodeOf, withRequestScope } from "./sentry.ts";
 import {
   MCP_MAX_REQUEST_BODY_BYTES,
   readBoundedJson,
@@ -182,12 +182,46 @@ export type CallerResolver = (
   requestId: string,
 ) => Promise<Caller | Response>;
 
-export async function handleRequestWithCaller(
+export function handleRequestWithCaller(
   req: Request,
   resolve: CallerResolver,
   options: { healthPing?: HealthPing } = {},
 ): Promise<Response> {
   const requestId = crypto.randomUUID();
+  // Every Sentry capture below this point, however deep, carries this request
+  // id and the function name (lib/sentry.ts; scoped to this call chain only).
+  return withRequestScope(
+    { function: "mcp-server", request_id: requestId },
+    () => handleScoped(req, resolve, options, requestId),
+  );
+}
+
+/**
+ * Why the MCP transport refused a request, from its JSON-RPC error body. The
+ * SDK writes these (wrong Accept header, not a JSON-RPC message, a batch it
+ * will not take); they say nothing about the caller's data. Capped, and never
+ * throws: a body that is not what we expect is just "unknown".
+ */
+export async function refusalReason(res: Response): Promise<string> {
+  try {
+    const body = await res.clone().json() as {
+      error?: { message?: unknown } | string;
+    };
+    const message = typeof body.error === "string"
+      ? body.error
+      : body.error?.message;
+    return typeof message === "string" ? message.slice(0, 200) : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+async function handleScoped(
+  req: Request,
+  resolve: CallerResolver,
+  options: { healthPing?: HealthPing },
+  requestId: string,
+): Promise<Response> {
   const started = performance.now();
   const ctx: RequestContext = { requestId };
   let method: string | undefined;
@@ -210,13 +244,12 @@ export async function handleRequestWithCaller(
       caller: userLabel,
       duration_ms: Math.round(performance.now() - started),
       outcome,
-      ...(publicRoute
-        ? {
-          route: publicRoute,
-          http_method: req.method,
-          http_status: httpStatus,
-        }
-        : {}),
+      // Every line says what status the caller actually got. Refusals before
+      // the MCP layer (a GET, a malformed body, the transport's own 4xx) used
+      // to read as outcome "ok" or carry no status, so the gateway's 400s had
+      // nothing to correlate with (ST-71).
+      http_status: httpStatus,
+      ...(publicRoute ? { route: publicRoute, http_method: req.method } : {}),
       ...(error ? { error } : {}),
     });
   };
@@ -262,6 +295,7 @@ export async function handleRequestWithCaller(
     // Auth before anything else.
     const caller = await resolve(req, requestId);
     if (caller instanceof Response) {
+      httpStatus = caller.status;
       finish(
         "error",
         caller.status === 401 ? "unauthorized" : "auth unavailable",
@@ -277,6 +311,7 @@ export async function handleRequestWithCaller(
     // with `Allow` is the spec's answer for a server that does not offer them,
     // and clients fall back to POST-only cleanly.
     if (req.method !== "POST") {
+      httpStatus = 405;
       finish("error", `method not allowed: ${req.method}`);
       return new Response(
         JSON.stringify({
@@ -298,9 +333,19 @@ export async function handleRequestWithCaller(
       parsedBody = await readBoundedJson(req, MCP_MAX_REQUEST_BODY_BYTES);
     } catch (error) {
       if (error instanceof RequestBodyError && error.status === 413) {
+        httpStatus = 413;
         finish("error", "request body too large");
         return json(413, { error: "Request body is too large" });
       }
+      httpStatus = 400;
+      log("warn", "request_refused", {
+        request_id: requestId,
+        http_status: 400,
+        reason: "invalid JSON body",
+        content_type: req.headers.get("content-type") ?? undefined,
+        content_length: req.headers.get("content-length") ?? undefined,
+        caller: userLabel,
+      });
       finish("error", "invalid JSON body");
       return json(400, {
         jsonrpc: "2.0",
@@ -322,6 +367,26 @@ export async function handleRequestWithCaller(
     });
     await server.connect(transport);
     const response = await transport.handleRequest(req, { parsedBody });
+    httpStatus = response.status;
+
+    // The transport answers some requests itself, before any tool runs: a
+    // client that does not Accept both JSON and SSE (406), a body that is not
+    // a JSON-RPC message (400), a notification-only batch (202 is fine). Those
+    // refusals were logged as outcome "ok", with no reason and no status.
+    if (response.status >= 400) {
+      const reason = await refusalReason(response);
+      log("warn", "request_refused", {
+        request_id: requestId,
+        http_status: response.status,
+        reason,
+        rpc_method: method,
+        accept: req.headers.get("accept") ?? undefined,
+        content_type: req.headers.get("content-type") ?? undefined,
+        caller: userLabel,
+      });
+      finish("error", ctx.toolError ?? `refused: ${reason}`);
+      return withCors(response);
+    }
 
     finish(ctx.toolError ? "error" : "ok", ctx.toolError);
     return withCors(response);
@@ -330,6 +395,7 @@ export async function handleRequestWithCaller(
     const message = err instanceof Error ? err.message : String(err);
     log("error", "request_unhandled_error", {
       request_id: requestId,
+      pg_code: pgCodeOf(err),
       error: message,
       stack: err instanceof Error ? err.stack : undefined,
     });
