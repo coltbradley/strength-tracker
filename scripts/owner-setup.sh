@@ -745,6 +745,17 @@ step_6() {
     return 1
   fi
   ok "Found the account for $email."
+  # integration_credentials rows are encrypted with Vault
+  # integration_encryption_key (20260921030000). It is only ever read inside
+  # Postgres, so it is generated there and never leaves the database. Created
+  # once; never rotated here (rotating would orphan every encrypted row).
+  printf '%s\n' \
+    "do \$\$ begin" \
+    "  if not exists (select 1 from vault.secrets where name = 'integration_encryption_key') then" \
+    "    perform vault.create_secret(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''), 'integration_encryption_key', 'Key for integration_credentials.secret_enc (owner-setup step 6)');" \
+    "  end if;" \
+    "end \$\$;" | db_write "Vault integration_encryption_key" || return 1
+  ok "Vault integration_encryption_key is present (generated inside the database if it was missing)."
   existing=$(db_read "select 'C:' || enabled::text || ':' || coalesce(key_expires_at::date::text, '') from integration_credentials where user_id = '$user_id' and provider = 'garmin'") || return 1
   existing=$(printf '%s' "$existing" | grep -Eo 'C:(true|false):[0-9-]*' | head -1 || true)
   if [[ $existing == "C:true:$expiry" ]]; then
