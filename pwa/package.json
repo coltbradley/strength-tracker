@@ -36,7 +36,7 @@
     "fake-indexeddb": "^6.0.0",
     "jsdom": "^26.1.0",
     "typescript": "~5.8.3",
-    "vite": "^6.3.5",
+    "vite": "^8.3.6",
     "vite-plugin-pwa": "^0.21.2",
     "vitest": "4.1.11",
     "workbox-core": "7.4.1",
