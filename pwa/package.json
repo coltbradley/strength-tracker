@@ -19,7 +19,7 @@
     "demo": "VITE_DEMO=1 vite --port 5199"
   },
   "dependencies": {
-    "@sentry/react": "^9.22.0",
+    "@sentry/react": "^11.23.0",
     "@supabase/supabase-js": "^2.119.2",
     "idb": "^8.0.4",
     "react": "^19.3.1",
