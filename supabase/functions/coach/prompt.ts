@@ -16,7 +16,7 @@
 //
 // Parse, train, review, repeat. Each existed alone; this section is the arrows
 // between them. Written from the first real coach-parsed session
-// (docs/superpowers/plans/2026-09-05-plan-and-review-loop.md): parse
+// (docs/superpowers/archive/plans/2026-09-05-plan-and-review-loop.md): parse
 // commentary rendered mid-set, a percentage became prose because the tool
 // refused it, a set note that was an instruction went unread, and the same
 // screenshot would have produced a second program.
@@ -92,7 +92,7 @@ they say yes to one proposal and no to another, only the yes lands.
 //
 // A const rather than inline text so the section can carry this comment: the
 // prompt is one template literal, and a comment inside it would ship as prompt.
-// The plan is the strategy above programs (docs/superpowers/plans/
+// The plan is the strategy above programs (docs/superpowers/archive/plans/
 // 2026-09-05-plan-and-review-loop.md). The coach reads it on every turn from
 // the context block and cannot write it; set_training_plan and
 // confirm_training_plan are switched off at the connector in index.ts.

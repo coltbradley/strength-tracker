@@ -2,7 +2,7 @@
 // the progress rail, a set in FocusSetProgress, a row in WorkoutOverview.
 // Shape carries the meaning (CLAUDE.md's WCAG note applies to text; this is
 // the non-text equivalent of the same rule — see the state table in
-// docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md).
+// docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md).
 // Colour is never the only difference between two states: "next" and
 // "upcoming" render the identical hollow-dot GLYPH and are told apart only
 // by ink weight, which is a real, if secondary, distinction — the state that

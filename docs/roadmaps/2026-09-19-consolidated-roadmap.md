@@ -1,5 +1,11 @@
 # Consolidated roadmap, 2026-09-19
 
+> **Historical (status refreshed 2026-12-07).** This is no longer the plan.
+> What to work on next is [`2026-12-06-forward-plan.md`](2026-12-06-forward-plan.md),
+> and work is tracked in Linear (team Strength Tracker, ST). Keep this file for
+> its release history, phase gates and the 2026-09-24 production snapshot; its
+> "Current status" section below is dated and is not current.
+
 ## Issue reconciliation, 2026-10-03
 
 Current bug status is in the [canonical issue register](issue-register.md),
@@ -11,7 +17,36 @@ remain historical receipts and activation gates.
 
 ## Version D, 2026-10-01
 
-The nine scoped light-redesign tasks are merged to `main` (integration recorded in `docs/decisions.md`, 2026-10-01); the whole-branch review and its final durability fixes were complete at source `125d203` (1,178 tests, typecheck/build and scoped re-review pass). See the [local evidence report](../superpowers/plans/2026-10-01-version-d-local-verification.md) for current scope and acceptance limits. Production proof for phone and new-data acceptance is still unperformed, and the merge does not change the historical deployed facts below or close Phase 2 phone/server acceptance. Old failed-record recovery is waived; new-write durability remains required.
+The nine scoped light-redesign tasks are merged to `main` (integration recorded in `docs/decisions.md`, 2026-10-01); the whole-branch review and its final durability fixes were complete at source `125d203` (1,178 tests, typecheck/build and scoped re-review pass). See the [local evidence report](../superpowers/archive/plans/2026-10-01-version-d-local-verification.md) for current scope and acceptance limits. Production proof for phone and new-data acceptance is still unperformed, and the merge does not change the historical deployed facts below or close Phase 2 phone/server acceptance. Old failed-record recovery is waived; new-write durability remains required.
+
+## Production snapshot, 2026-09-24 (moved from deploy.md, 2026-12-07)
+
+Pushing to `main` deploys. `deploy.yml` runs `supabase db push`, deploys all
+four functions, and only then publishes Pages. It does not wait on CI (A-134:
+Actions billing). Check a release with `gh run list` and two log lines:
+
+- `migrations + edge functions`: "Remote database is up to date" or the
+  migrations it applied. A `supabase/` push without all three credentials
+  fails at the gate step; it does not skip with success.
+- `publish PWA` → `smoke`: a `receipt sha=… served_sha=…` line. The smoke
+  polls the served `build.json` until it names the pushed commit and fails the
+  job otherwise (A-135), so `served_sha` equal to `sha` means Pages is serving
+  that exact build.
+
+Live as of that check: migrations match local through `20260924200000`;
+`mcp-server` v62, `coach` v24, `push-alerts` v9, `endurance-sync` v6 all
+ACTIVE; `/mcp-server/health` answers ok. `COACH_ALLOWED_USERS` is set (the
+coach is fail-closed without it). Run 36052798728's receipt showed
+`served_sha` equal to `sha`.
+
+Still open:
+
+- **The prompt sweep is not configured**, and that is deferred to Phase 5
+  (A-137/A-138). No `SWEEP_SECRET` function secret and no Vault rows exist,
+  so every cron run succeeds while delivering nothing. Rest alerts are
+  unaffected. Check-in prompts appear in-app on foreground.
+- **Push on a real phone** has still never been verified end to end (see
+  "What needs a phone").
 
 ## Current status (2026-09-24)
 
@@ -26,7 +61,7 @@ local through `20260924052445` on 2026-09-24; local migrations now end at
 
 **2026-10-01.** `main` includes Version D, load-sync recovery, per-user
 `exercise_prefs` and `goals`, and the audit remediation (decisions.md,
-2026-10-01; plan in `docs/superpowers/plans/2026-10-01-audit-remediation.md`).
+2026-10-01; plan in `docs/superpowers/archive/plans/2026-10-01-audit-remediation.md`).
 
 **Phase 2 started before Phase 1's gate closed, and that is accepted.** PR #12
 also carried atomic, locked plan writes, permanent plan locks once a session
@@ -216,7 +251,7 @@ access settings, beta invitations, and release acceptance.
 ### Phase 0: Establish a truthful safety backlog
 
 **State:** Complete on `main` (PR #8, 2026-09-21). Plan at
-`docs/superpowers/plans/2026-09-21-phase-0-safety-backlog.md`. Ledger at
+`docs/superpowers/archive/plans/2026-09-21-phase-0-safety-backlog.md`. Ledger at
 `docs/roadmaps/release-ledger.md`. Remaining operational: A-02 still
 `needs live proof` until production `COACH_ALLOWED_USERS` is set.
 
@@ -262,8 +297,8 @@ Actions CI is billed-out, so deploy must not wait on CI.
    endpoint SSRF controls (A-69), credential handling (A-149, A-159), and
    prompt-injection boundaries around write-capable coaching (A-150 to A-152).
    Use direct cross-user and malformed-input tests, not only unit tests.
-   Spec: `docs/superpowers/specs/2026-09-21-phase-1-admission-design.md`.
-   Plan: `docs/superpowers/plans/2026-09-21-phase-1-admission-tenant.md`.
+   Spec: `docs/superpowers/archive/specs/2026-09-21-phase-1-admission-design.md`.
+   Plan: `docs/superpowers/archive/plans/2026-09-21-phase-1-admission-tenant.md`.
 2. **A real release contract:** fail a PWA deployment when required
    Supabase settings are invalid; fail (not skip-success) a required
    backend deploy when `supabase/` changed and secrets are missing; smoke
@@ -271,8 +306,8 @@ Actions CI is billed-out, so deploy must not wait on CI.
    forward-only migrations. Do **not** wait on `ci.yml` while Actions
    billing keeps CI red. A-26 is already fixed. A-134 stays open
    (deferred, not a fifth ledger state). Spec:
-   `docs/superpowers/specs/2026-09-21-phase-1-release-contract-design.md`.
-   Plan: `docs/superpowers/plans/2026-09-21-phase-1-release-contract.md`.
+   `docs/superpowers/archive/specs/2026-09-21-phase-1-release-contract-design.md`.
+   Plan: `docs/superpowers/archive/plans/2026-09-21-phase-1-release-contract.md`.
 
 **Exit gate:** a deliberately broken PWA/backend build cannot publish, a
 missing configuration fails visibly, a deployed release has its own smoke

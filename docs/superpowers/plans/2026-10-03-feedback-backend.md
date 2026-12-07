@@ -1,3 +1,7 @@
+---
+status: active
+---
+
 # Feedback backend implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkboxes for tracking.
@@ -655,11 +659,11 @@ Status: `completed_code`. Sources: `MCP-8, FOLLOWUP-LASTTIME-CAP`.
 
 Files:
 
-- Reference: `docs/superpowers/plans/2026-10-01-audit-remediation.md`.
+- Reference: `docs/superpowers/archive/plans/2026-10-01-audit-remediation.md`.
 - Modify: `supabase/functions/mcp-server/lib/lastTime.ts`.
 - Test: `supabase/functions/mcp-server/lib/lastTime.test.ts`.
 
-Evidence: supabase/functions/mcp-server/lib/lastTime.ts:121 max 10 empty-session probes and per-chunk SET_CAP at 147 can exclude a session. docs/superpowers/plans/2026-10-01-audit-remediation.md:207 integration review leaves this residual. Supabase MCP lastTime.ts SET_CAP per chunk; sets_truncated reported; integration follow-up distinct from PWA getLastActuals.
+Evidence: supabase/functions/mcp-server/lib/lastTime.ts:121 max 10 empty-session probes and per-chunk SET_CAP at 147 can exclude a session. docs/superpowers/archive/plans/2026-10-01-audit-remediation.md:207 integration review leaves this residual. Supabase MCP lastTime.ts SET_CAP per chunk; sets_truncated reported; integration follow-up distinct from PWA getLastActuals.
 
 Acceptance assertions:
 
