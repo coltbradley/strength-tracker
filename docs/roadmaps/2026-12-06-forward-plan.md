@@ -8,8 +8,9 @@ does what.
   (Linear P-ST-65).
 - **Adaptive training:** `docs/superpowers/specs/2026-12-06-adaptive-training-design.md`
   (Linear P-ST-66).
-- **Release in flight:** PR #16's 212 fixes (Linear P-ST-62, "Feedback
-  remediation release"). They are merged but **not deployed**.
+- **Release:** PR #16's 212 fixes (Linear P-ST-62, "Feedback remediation
+  release") are deployed. Phone acceptance uses the kit from ST-76
+  (`docs/acceptance/`).
 - **Owner decisions:** `docs/decisions.md`, entry of 2026-12-06.
 
 **Ground rules:**
@@ -47,11 +48,44 @@ None of these needs app UI or a sync-engine choice.
 | 7 | iPhone strength session on TestFlight: mutation log, receipts, Live Activity rest timer, HealthKit, APNs | M2 session mutations, spike go, App Store Connect record and APNs key (ST-86) | ST-89 |
 | 8 | Seasons and phases: the owner's 100 km/100 mi plus half/5k season first, on the general engine; the coach proposes, the athlete confirms | Guardrails engine, ST-65 | ST-98 |
 | 9 | Workouts to the watch over USB from the Mac, with honest receipts | Seasons | ST-99 |
+| 9b | Courses (GPX), maps and PacePro to the watch for race planning | ST-99 | ST-115 |
 | 10 | Light-touch listening and the adaptation loop | Seasons | ST-100 |
 | 10b | Weekly continuity view, activity annotations (fuelling, shoes, HR source), race debriefs | Seasons | ST-110, ST-111, ST-112 |
 | 11 | Close the old write paths (M5) | PWA on mutations plus the drain cutoff | ST-88 |
 | 12 | Native training screens (M6): Today with runs, run detail, season timeline, zones | M4, delivery | ST-101 |
 | 13 | Native parity and the Mac app (M7); shrink the web (M8) | M4 | ST-91, ST-92 |
+
+## 3a. Status, 2026-12-07
+
+**On main and in production:**
+- the deploy is fixed (ST-2; out-of-order migrations, #50);
+- ST-107 (time zones);
+- ST-71 code (Sentry; the DSN is still to be set);
+- ST-114 (clock skew);
+- ST-73/74/77 (AGENTS.md cut and checks);
+- ST-76 (acceptance kit);
+- ST-88 steps 1–5 (vectors, write inventory, mutation contract, session lifecycle mutations);
+- ST-103 (strength views, roles, benchmarks);
+- ST-108 (injury history);
+- ST-98 (seasons, phases, gates);
+- ST-99 slice 1 (USB workouts, confirmed listed on the Fenix);
+- ST-65 (confirm coach drafts);
+- ST-72 (nightly load-sync gate);
+- StrengthCore (Swift).
+
+**In review:**
+- ST-96/ST-109 Garmin data foundation (#51; review fixes in progress, follow-ups in ST-116);
+- ST-87 sync spike (#55, draft);
+- ST-89 iPhone v0 (#43, draft; on TestFlight, real sign-in not yet tried).
+
+**In progress (agent sessions):**
+- ST-88 rest of the catalogue plus PWA on mutations, and step 9 (coach context server-side);
+- ST-97 guardrails;
+- ST-100 listening;
+- ST-91 Mac app shell;
+- ST-82 view budgets;
+- ST-115 courses, maps and PacePro;
+- dependency updates.
 
 ## 3b. What real use has shown (feedback audit, 2026-12-06)
 

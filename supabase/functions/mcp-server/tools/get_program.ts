@@ -122,7 +122,7 @@ export function registerGetProgram(
       inputSchema: {
         program_id: z
           .string()
-          .uuid()
+          .guid()
           .optional()
           .describe(
             "Read ONE specific program, from list_programs. Omit to get the " +

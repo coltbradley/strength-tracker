@@ -1,0 +1,5 @@
+StrengthMac.xcodeproj/
+.build/
+# Written by `xcodegen generate` from project.yml.
+Info.plist
+StrengthMac.entitlements

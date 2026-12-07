@@ -179,7 +179,7 @@ export function registerMemory(
         openWorldHint: false,
       },
       inputSchema: {
-        id: z.string().uuid().describe("Memory id, from get_memory."),
+        id: z.string().guid().describe("Memory id, from get_memory."),
         fact: z
           .string()
           .trim()
@@ -244,7 +244,7 @@ export function registerMemory(
         openWorldHint: false,
       },
       inputSchema: {
-        id: z.string().uuid().describe("Memory id, from get_memory."),
+        id: z.string().guid().describe("Memory id, from get_memory."),
       },
     },
     (args) =>

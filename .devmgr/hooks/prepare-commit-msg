@@ -1,0 +1,33 @@
+#!/bin/sh
+# Append agent identity trailers to every commit.
+#
+# Why a hook and not a rule: two accounts of one vendor push with the same
+# machine credential, so the commit author does not say which agent wrote it.
+# The trailer is the only durable record, and a trailer an agent is asked to
+# remember is a trailer that is sometimes missing.
+#
+# AGENT_ID comes from `devmgr agents env <id>`, which the launcher evaluates.
+# No AGENT_ID means a human is committing, and nothing is added.
+
+set -eu
+msg_file="$1"
+source_type="${2:-}"
+
+[ -n "${AGENT_ID:-}" ] || exit 0
+case "$source_type" in
+  merge|squash) exit 0 ;;
+esac
+
+if grep -qi '^Agent-Id:' "$msg_file" 2>/dev/null; then
+  exit 0
+fi
+
+trailers="Agent-Id: $AGENT_ID"
+[ -n "${AGENT_VENDOR:-}" ] && trailers="$trailers
+Agent-Vendor: $AGENT_VENDOR"
+[ -n "${AGENT_ACCOUNT:-}" ] && trailers="$trailers
+Agent-Account: $AGENT_ACCOUNT"
+
+printf '%s\n' "$trailers" | while IFS= read -r line; do
+  [ -n "$line" ] && git interpret-trailers --in-place --trailer "$line" "$msg_file"
+done

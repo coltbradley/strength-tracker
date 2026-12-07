@@ -50,6 +50,11 @@ const FILES = [
   ...readdirSync(join(ROOT, "supabase/functions/endurance-sync"))
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
     .map((f) => join("supabase/functions/endurance-sync", f)),
+  // The coach function builds the per-turn context block from the database
+  // (ST-88 step 9); every section is a select that must name real columns.
+  ...readdirSync(join(ROOT, "supabase/functions/coach"))
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+    .map((f) => join("supabase/functions/coach", f)),
   "pwa/src/lib/data.ts",
   "pwa/src/lib/coach.ts",
   "pwa/src/lib/review.ts",

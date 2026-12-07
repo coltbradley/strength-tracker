@@ -1,0 +1,74 @@
+name: live-load-sync
+
+# Nightly run of the live load-sync gate (ST-72, docs/live-load-sync-e2e.md).
+#
+# This is a SAFETY NET, not the release evidence. AGENTS.md requires a local
+# run that exits 0 with no --allow flags before any release or any change to
+# load entry, units or load/bodyweight display; CI here is unreliable
+# (dropped push events, Actions billing), so a green or missing run of this
+# workflow proves nothing on its own. What it adds: a regression that slipped
+# past a forgotten local run shows up within a day instead of on a phone.
+#
+# What the harness needs, and why there are no secrets here: it starts the
+# PWA demo (VITE_DEMO=1, an in-memory mock Supabase) through the Vite API,
+# drives Chromium through it, and replays every captured outbox write into
+# PGlite built from the full migration chain (scripts/replay-payloads.mjs).
+# No Supabase stack, no Docker, no network beyond package installs, and no
+# credentials of any kind. Never add production keys to this job.
+#
+# No --allow flags, ever: they waive mismatch kinds and would turn this gate
+# into a pass that means nothing. Fix the regression or the harness instead.
+
+on:
+  schedule:
+    # 07:17 UTC daily: off the top of the hour (scheduled runs at :00 are the
+    # first GitHub delays or drops) and outside US working hours.
+    - cron: "17 7 * * *"
+  # Manual run: the recovery path when a schedule is dropped, and a way to
+  # gate a branch on demand (pick the ref in the Actions UI).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per ref; a newer run supersedes a queued or running one (it is
+  # read-only, so cancelling mid-run loses nothing but time).
+  group: live-load-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-load-sync:
+    name: live load-sync gate (Chromium + PGlite replay)
+    runs-on: ubuntu-latest
+    # About 12 minutes locally; installs and a cold runner add a few more.
+    timeout-minutes: 45
+    env:
+      # Inside the workspace: the `runner` context is not available in
+      # job-level env, and a relative path keeps upload-artifact simple.
+      OUT_DIR: live-e2e-out
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            pwa/package-lock.json
+            scripts/package-lock.json
+      # pwa: Vite, React and Playwright (pinned in pwa/package-lock.json, so
+      # the browser below matches the library). scripts: PGlite for replay.
+      - name: install
+        run: npm --prefix pwa ci && npm --prefix scripts ci && (cd pwa && npx playwright install --with-deps chromium)
+      - name: run gate
+        run: node pwa/e2e/live-load-sync.mjs --label nightly --out "$OUT_DIR"
+      # Even (above all) on failure: the payloads, report, replay result and
+      # discrepancy screenshots are how a red run is diagnosed.
+      - name: upload output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-load-sync-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: warn
+          retention-days: 14

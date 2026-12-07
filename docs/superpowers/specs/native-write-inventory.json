@@ -26,6 +26,12 @@
       "count": 1
     },
     {
+      "file": "pwa/src/lib/coachDrafts.ts",
+      "kind": "update",
+      "target": "programs",
+      "count": 1
+    },
+    {
       "file": "pwa/src/lib/data.ts",
       "kind": "delete",
       "target": "bodyweight_log",
@@ -260,6 +266,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/coach/context.ts",
+      "kind": "rpc",
+      "target": "app_tz",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/coach/index.ts",
       "kind": "insert",
       "target": "mcp_tokens",
@@ -368,22 +380,76 @@
       "count": 3
     },
     {
-      "file": "supabase/functions/endurance-sync/index.ts",
-      "kind": "rpc",
-      "target": "decrypt_integration_secret",
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "delete",
+      "target": "integration_tokens",
       "count": 1
     },
     {
-      "file": "supabase/functions/endurance-sync/index.ts",
-      "kind": "update",
-      "target": "integration_credentials",
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "decrypt_integration_secret",
       "count": 2
     },
     {
-      "file": "supabase/functions/endurance-sync/index.ts",
-      "kind": "upsert",
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "encrypt_integration_secret",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "integration_vault_secret",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "update",
       "target": "activities",
       "count": 2
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "activities",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "activity_laps",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "activity_streams",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "bodyweight_log",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "integration_status",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "integration_tokens",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "wellness_daily",
+      "count": 1
     },
     {
       "file": "supabase/functions/mcp-server/lib/auth.ts",
@@ -395,6 +461,12 @@
       "file": "supabase/functions/mcp-server/lib/dates.ts",
       "kind": "rpc",
       "target": "app_tz",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/lib/originPolicy.ts",
+      "kind": "rpc",
+      "target": "origin_model_eligible",
       "count": 1
     },
     {
