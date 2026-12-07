@@ -79,10 +79,19 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     public func liftTrends(since: String) async -> Cached<LiftTrendData>? {
         await cached("mac:trends:\(since)") {
-            let points = try await get([BestE1rmPoint].self, "v_session_best_e1rm", [
-                ("select", "exercise_id,session_id,performed_at,best_e1rm_kg"),
-                ("performed_at", "gte.\(since)"), ("order", "performed_at.asc,session_id.asc"), ("limit", "5000"),
-            ])
+            // Every page of the window, in a stable order, or nothing: a page
+            // that fails throws, so a partial window is never cached as fresh.
+            var points: [BestE1rmPoint] = []
+            while true {
+                let page = try await get([BestE1rmPoint].self, "v_session_best_e1rm", [
+                    ("select", "exercise_id,session_id,performed_at,best_e1rm_kg"),
+                    ("performed_at", "gte.\(since)"),
+                    ("order", "performed_at.asc,session_id.asc,exercise_id.asc"),
+                    ("limit", String(Self.pageSize)), ("offset", String(points.count)),
+                ])
+                points += page
+                if page.count < Self.pageSize { break }
+            }
             let ids = Array(Set(points.map(\.exerciseId))).sorted()
             let names = ids.isEmpty ? [] : try await get([ExerciseName].self, "exercises", [
                 ("select", "id,name"), ("id", Self.inList(ids)),
@@ -133,6 +142,9 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     }
 
     // MARK: Plumbing
+
+    /// At or below PostgREST's usual max-rows, so a short page means the end.
+    static let pageSize = 1000
 
     static let dayColumns = "id,program_id,day_index,label,scheduled_date,skipped_at,exercise_count"
 

@@ -194,15 +194,21 @@ extension RunWorkout {
     }
 
     static func number(_ x: Double) -> String {
-        x == x.rounded() && Swift.abs(x) < 1e15 ? String(Int(x)) : String(x)
+        x.isFinite && x == x.rounded() && Swift.abs(x) < 1e15 ? String(Int(x)) : String(x)
     }
 
     static func line(_ s: WorkoutStep) -> String {
         let duration: String
         switch s.duration {
         case .seconds(let t):
-            let total = Int(t)
-            duration = total % 60 == 0 ? "\(total / 60) min" : "\(total / 60) min \(total % 60) s"
+            // Decoding accepts any number; the encoder owns the range checks.
+            // Never trap on one that does not fit an Int.
+            if t.isFinite, t >= 0, t < 1e9, t == t.rounded() {
+                let total = Int(t)
+                duration = total % 60 == 0 ? "\(total / 60) min" : "\(total / 60) min \(total % 60) s"
+            } else {
+                duration = "\(number(t)) s"
+            }
         case .meters(let m):
             duration = "\(number(m)) m"
         }

@@ -193,3 +193,56 @@ extension Cached: Equatable where T: Equatable {
         a.value == b.value && a.fetchedAt == b.fetchedAt && a.stale == b.stale
     }
 }
+
+@Suite("Lift trend paging")
+struct LiftTrendPagingTests {
+    /// Answers v_session_best_e1rm from `total` rows, honouring limit/offset.
+    final class PagedServer: @unchecked Sendable {
+        let total: Int
+        let failAtOffset: Int?
+        private let lock = NSLock()
+        private(set) var offsets: [Int] = []
+        init(total: Int, failAtOffset: Int? = nil) { self.total = total; self.failAtOffset = failAtOffset }
+
+        func answer(_ req: URLRequest) throws -> (Data, Int) {
+            lock.lock(); defer { lock.unlock() }
+            let items = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            guard req.url!.lastPathComponent == "v_session_best_e1rm" else { return (Data("[]".utf8), 200) }
+            let limit = Int(items.first { $0.name == "limit" }?.value ?? "") ?? 0
+            let offset = Int(items.first { $0.name == "offset" }?.value ?? "") ?? 0
+            offsets.append(offset)
+            if offset == failAtOffset { throw URLError(.networkConnectionLost) }
+            let rows = (offset..<min(total, offset + limit)).map {
+                #"{"exercise_id":"x","session_id":"s\#($0)","performed_at":"2026-11-01T10:00:00+00:00","best_e1rm_kg":\#($0)}"#
+            }
+            return (Data(("[" + rows.joined(separator: ",") + "]").utf8), 200)
+        }
+    }
+
+    @Test("every page of the window is read, past one page")
+    func readsAllPages() async throws {
+        let server = PagedServer(total: 2_500)
+        let reads = PostgRESTAnalysisReads(
+            config: PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "anon-placeholder"),
+            accessToken: { "t" }, cache: InMemoryReadCache(), send: { try server.answer($0) }
+        )
+        let got = try #require(await reads.liftTrends(since: "2026-01-01"))
+        #expect(got.stale == nil)
+        #expect(got.value.points.count == 2_500)
+        #expect(server.offsets == [0, 1_000, 2_000])
+    }
+
+    @Test("a failed page serves the previous cache, never a partial window")
+    func failedPage() async throws {
+        let cache = InMemoryReadCache()
+        let good = PagedServer(total: 10)
+        let config = PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "anon-placeholder")
+        _ = await PostgRESTAnalysisReads(config: config, accessToken: { "t" }, cache: cache, send: { try good.answer($0) })
+            .liftTrends(since: "2026-01-01")
+        let bad = PagedServer(total: 1_500, failAtOffset: 1_000)
+        let got = try #require(await PostgRESTAnalysisReads(config: config, accessToken: { "t" }, cache: cache, send: { try bad.answer($0) })
+            .liftTrends(since: "2026-01-01"))
+        #expect(got.stale == .offline)
+        #expect(got.value.points.count == 10)
+    }
+}
