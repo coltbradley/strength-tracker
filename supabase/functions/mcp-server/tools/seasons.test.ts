@@ -100,7 +100,11 @@ Deno.test("propose_season writes an UNCONFIRMED draft and never touches the live
       assertEquals(c.update, undefined, `${c.table} update`);
     }
   }
-  assertEquals(t.rpcCalls.filter((r) => r.name !== "app_tz"), []);
+  // Only reads: the timezone and the guardrails engine's verdict on the draft.
+  assertEquals(
+    t.rpcCalls.filter((r) => r.name !== "app_tz" && r.name !== "guardrail_check_season"),
+    [],
+  );
   // The live-plan read is owner-scoped.
   const planRead = t.calls.find((c) => c.table === "training_plans")!;
   assertEquals(planRead.filters, [`eq:user_id=${TEST_USER}`, "is:superseded_at=null"]);
@@ -291,6 +295,61 @@ Deno.test("propose_phase_change: extend needs revised_ends_on; no season refuses
   assertStringIncludes(noEnd.content[0].text, "needs revised_ends_on");
   const none = await t.run({ kind: "advance", to_phase_id: P_INT, reason: "x" });
   assertStringIncludes(none.content[0].text, "no live season");
+});
+
+Deno.test("ST-97 phase_gates: an advance the gates refuse writes nothing and names the count", async () => {
+  const t = toolHarness(
+    registerProposePhaseChange,
+    "propose_phase_change",
+    {
+      training_plans: [{ id: PLAN, objective: "Season", confirmed_at: "2026-12-01T00:00:00Z" }],
+      plan_phases: phases,
+      v_phase_state: state,
+      phase_transitions: [],
+    },
+    TEST_USER,
+    EPHEMERAL,
+    {
+      rpc: {
+        guardrail_check_phase_change: () => ({
+          data: {
+            refused: true,
+            verdicts: [{
+              rule: "phase_gates", tag: "CONVENTION", precedence: 6, outcome: "block",
+              reason: "Exit gates not met: working_sets_done 9 of 24 working sets.",
+            }],
+          },
+        }),
+      },
+    },
+  );
+  const res = await t.run({ kind: "advance", to_phase_id: P_INT, reason: "Feels ready" });
+  assertEquals(res.isError, true);
+  assertStringIncludes(res.content[0].text, "9 of 24 working sets");
+  assertEquals(t.calls.filter((c) => c.insert !== undefined), []);
+  const args = t.rpcCalls.find((c) => c.name === "guardrail_check_phase_change")!.args as Record<string, unknown>;
+  assertEquals([args.p_user, args.p_kind, args.p_from_phase, args.p_to_phase], [TEST_USER, "advance", P_ACC, P_INT]);
+});
+
+Deno.test("ST-97 phase_gates: the gate evaluation is stored in the snapshot as what the engine saw", async () => {
+  const evaluation = { ready: true, proposal: "advance", all: [{ gate: "working_sets_done", status: "pass", shown: "24 of 24 working sets" }] };
+  const t = toolHarness(
+    registerProposePhaseChange,
+    "propose_phase_change",
+    {
+      training_plans: [{ id: PLAN, objective: "Season", confirmed_at: "2026-12-01T00:00:00Z" }],
+      plan_phases: phases,
+      v_phase_state: state,
+      phase_transitions: [],
+    },
+    TEST_USER,
+    EPHEMERAL,
+    { rpc: { guardrail_check_phase_change: () => ({ data: { refused: false, verdicts: [], evaluation } }) } },
+  );
+  const body = payload(await t.run({ kind: "advance", to_phase_id: P_INT, reason: "Gates met" }));
+  const ins = t.calls.find((c) => c.table === "phase_transitions" && c.insert)!.insert as Record<string, unknown>;
+  assertEquals((ins.snapshot as Record<string, unknown>).gates, evaluation);
+  assertEquals(body.data.gates, evaluation);
 });
 
 // ---------------------------------------------------------------------------

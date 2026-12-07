@@ -57,8 +57,9 @@ import {
   TRANSITION_KINDS,
   type TransitionKind,
 } from "../lib/seasons.ts";
+import { checkGuardrails, guardrailSummary, refuseIfBlocked } from "../lib/guardrails.ts";
 
-const UUID = z.string().uuid();
+const UUID = z.string().guid();
 
 function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -92,6 +93,75 @@ const exitGatesSchema = z
       "measured changes, never a done/planned percentage.",
   );
 
+const RULE_DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a YYYY-MM-DD date");
+const RULE_NUM = (max: number) => z.number().finite().min(0).max(max);
+
+/**
+ * The phase `rules` keys the guardrails engine reads
+ * (guardrail_check_season, migration 20261207060200). An unrecognised key or
+ * a value of the wrong type is a ToolError here, not a Postgres 22P02 on a
+ * ::numeric cast. All optional.
+ */
+export const phaseRulesSchema = z.object({
+  target_long_run_km: RULE_NUM(500).optional(),
+  target_long_run_min: RULE_NUM(2000).optional(),
+  first_long_run_km: RULE_NUM(500).optional(),
+  first_long_run_min: RULE_NUM(2000).optional(),
+  quality_sessions_per_week: RULE_NUM(14).optional(),
+  weekly_km_start: RULE_NUM(1000).optional(),
+  weekly_km_end: RULE_NUM(1000).optional(),
+  taper_volume_cut_pct: RULE_NUM(100).optional(),
+  taper_intensity_held: z.boolean().optional(),
+  taper_frequency_held: z.boolean().optional(),
+  descent_every_days: RULE_NUM(365).optional(),
+  descent_until: RULE_DATE.optional(),
+  fuelling_g_per_h: RULE_NUM(300).optional(),
+  fuelling_from: RULE_DATE.optional(),
+  lift_run_hours_apart: RULE_NUM(48).optional(),
+  run_before_heavy_lower_hours: z.number().finite().min(-96).max(96).optional(),
+  run_kind: z.enum(["hard", "long", "key"]).optional(),
+}).strict();
+export type PhaseRules = z.infer<typeof phaseRulesSchema>;
+
+export const PHASE_RULES_DESCRIPTION =
+  "Phase-level rule parameters for the guardrails engine; an object with only " +
+  "these optional keys (numbers are numbers, not strings): " +
+  "target_long_run_km, target_long_run_min (the long run the phase should " +
+  "reach by its end: checked against the athlete's own ramp); " +
+  "first_long_run_km, first_long_run_min (the longest run in the phase's " +
+  "first week: held to the spike cap); quality_sessions_per_week (cap 2 " +
+  "unless the athlete raised it); weekly_km_start, weekly_km_end (novice " +
+  "ramp); taper_volume_cut_pct, taper_intensity_held (boolean), " +
+  "taper_frequency_held (boolean) on a taper phase; descent_every_days, " +
+  "descent_until (YYYY-MM-DD) and fuelling_g_per_h, fuelling_from " +
+  "(YYYY-MM-DD) for an ultra; lift_run_hours_apart (hours between lifting " +
+  "and running on the same day), run_before_heavy_lower_hours (hours from a " +
+  "run to heavy lower-body work; negative when the lift comes first) with " +
+  "run_kind ('hard', 'long' or 'key', default 'hard'). Anything else is " +
+  "refused. The engine checks only what a phase declares.";
+
+/** Validate a phase's rules; a ToolError names the key and what it must be. */
+export function normalizePhaseRules(
+  rules: Record<string, unknown> | undefined,
+  phaseName: string,
+): PhaseRules | undefined {
+  if (rules === undefined) return undefined;
+  const parsed = phaseRulesSchema.safeParse(rules);
+  if (parsed.success) return parsed.data;
+  const why = parsed.error.issues
+    .map((i) => {
+      if (i.code === "unrecognized_keys") {
+        return `unknown rule key(s) ${i.keys.map((k) => `'${k}'`).join(", ")}`;
+      }
+      return `rules.${i.path.join(".")}: ${i.message}`;
+    })
+    .join("; ");
+  throw new ToolError(
+    `Phase "${phaseName}": invalid rules (${why}). Recognised keys: ` +
+      `${Object.keys(phaseRulesSchema.shape).join(", ")}.`,
+  );
+}
+
 export const seasonPhaseSchema = z.object({
   name: trimmedSingleLineName(60, "phase name"),
   kind: z.enum(PHASE_KINDS),
@@ -111,9 +181,7 @@ export const seasonPhaseSchema = z.object({
   primary_exercise_ids: z.array(z.string().min(1).max(200)).max(12).optional(),
   notes: trimmedText(1000, "notes").optional(),
   exit_gates: exitGatesSchema.optional(),
-  rules: z.record(z.unknown()).optional().describe(
-    "Phase-level rule parameters for the guardrails engine (an object).",
-  ),
+  rules: z.record(z.string(), z.unknown()).optional().describe(PHASE_RULES_DESCRIPTION),
   periodization_model: z.enum(PERIODIZATION_MODELS).optional().describe(
     "The coach's preference, recorded. Never claim one is optimal.",
   ),
@@ -213,7 +281,7 @@ export function validateSeason(args: {
       primary_exercise_ids: p.primary_exercise_ids,
       notes: p.notes,
       exit_gates: gates,
-      rules: p.rules,
+      rules: normalizePhaseRules(p.rules, p.name),
       periodization_model: p.periodization_model,
       block_lead: p.block_lead,
     });
@@ -699,6 +767,7 @@ export function registerGetSeason(server: McpServer, db: Db, ctx: RequestContext
           },
           metadata: {
             gates_evaluated: false,
+            gates_tool: "get_guardrails evaluates the current phases' exit gates and safety.",
             note: plan === null
               ? "No live season. propose_season drafts one for the athlete to confirm in the app."
               : "Exit gates are definitions; nothing here says whether one has passed. " +
@@ -800,6 +869,14 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
           }
         }
 
+        // The guardrails engine (ST-97): a draft that breaks a STRONG or
+        // MODERATE rule, or the athlete's own CONVENTION setting, is refused
+        // with the rule's reason before anything is written.
+        const guardrails = await checkGuardrails(db, "guardrail_check_season", {
+          p_draft: { goals: season.goals, phases: season.phases, events: season.events },
+        });
+        refuseIfBlocked(guardrails, "This season draft");
+
         const live = await livePlan(db);
         const content = {
           objective: args.objective,
@@ -878,6 +955,7 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
           metadata: {
             already_proposed: duplicate !== undefined,
             other_pending_drafts: pending.filter((p) => p.id !== id).length,
+            guardrails: guardrailSummary(guardrails),
             note:
               "Drafted, NOT confirmed. The current plan stays in force until the " +
               "athlete confirms this in the app; do not describe it as their plan. " +
@@ -922,7 +1000,7 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
           "Required for extend: the phase's new last day. Optional for drop_back.",
         ),
         reason: trimmedText(500, "reason"),
-        evidence: z.record(z.unknown()).optional(),
+        evidence: z.record(z.string(), z.unknown()).optional(),
       },
     },
     (args) =>
@@ -964,9 +1042,23 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
           state,
         );
 
+        // Safety (red flags, illness, pain) holds a move into training; an
+        // advance or skip is held until the phase's exit gates say ready.
+        // drop_back is never held. The gate evaluation is stored in the
+        // snapshot as what the engine saw, never as a live metric.
+        const guardrails = await checkGuardrails(db, "guardrail_check_phase_change", {
+          p_kind: kind,
+          p_from_phase: from?.id ?? null,
+          p_to_phase: to.id,
+          p_effective_on: effective_on,
+        });
+        refuseIfBlocked(guardrails, `This ${kind}`);
+
         const snapshot = {
           source: "coach_proposal",
           proposed_on: today,
+          gates: guardrails.evaluation ?? null,
+          guardrails: guardrailSummary(guardrails).warnings,
           state_then: state.map((s) => ({
             track: s.track,
             phase: s.phase_name,
@@ -1033,9 +1125,11 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
               effective_on,
               revised_ends_on: args.revised_ends_on ?? null,
             },
+            gates: guardrails.evaluation ?? null,
           },
           metadata: {
             already_proposed: duplicate !== undefined,
+            guardrails: guardrailSummary(guardrails),
             note:
               "Proposed, NOT confirmed. The athlete's current phase is unchanged " +
               "until they confirm this in the app; do not describe it as done.",

@@ -248,6 +248,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/coach/context.ts",
+      "kind": "rpc",
+      "target": "app_tz",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/coach/index.ts",
       "kind": "insert",
       "target": "mcp_tokens",
@@ -440,6 +446,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/lib/guardrails.ts",
+      "kind": "rpc",
+      "target": "<dynamic:fn>",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/lib/originPolicy.ts",
       "kind": "rpc",
       "target": "origin_model_eligible",
@@ -506,6 +518,18 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/guardrails.ts",
+      "kind": "rpc",
+      "target": "gr_zones_from",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/guardrails.ts",
+      "kind": "rpc",
+      "target": "guardrail_status",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/manage_exercises.ts",
       "kind": "delete",
       "target": "exercises",
@@ -562,6 +586,12 @@
     {
       "file": "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
       "kind": "rpc",
+      "target": "record_program_guardrail_review",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
+      "kind": "rpc",
       "target": "repeat_planned_workout_atomic",
       "count": 1
     },
@@ -605,6 +635,12 @@
       "file": "supabase/functions/mcp-server/tools/training_plan.ts",
       "kind": "update",
       "target": "training_plans",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/update_planned_workout.ts",
+      "kind": "rpc",
+      "target": "record_program_guardrail_review",
       "count": 1
     },
     {

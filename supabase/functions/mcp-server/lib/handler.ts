@@ -84,6 +84,7 @@ import {
   registerProposeSeason,
   registerRecordDisruption,
 } from "../tools/seasons.ts";
+import { registerCalculateZones, registerGetGuardrails } from "../tools/guardrails.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
 // C · the loop
@@ -174,6 +175,11 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   registerProposeActivityAnnotation(server, db, ctx);
   registerGetRaceDebriefs(server, db, ctx);
   registerProposeRaceDebrief(server, db, ctx);
+  // ST-97 guardrails engine: reads only. The checks that refuse a draft run
+  // inside propose_season, propose_phase_change, upsert_program and
+  // update_planned_workout.
+  registerGetGuardrails(server, db, ctx);
+  registerCalculateZones(server, db, ctx);
   return server;
 }
 

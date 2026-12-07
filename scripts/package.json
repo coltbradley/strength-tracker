@@ -8,7 +8,7 @@
     "test:tunnel-supervisor": "node --test strength-tunnel-supervisor.test.mjs"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.3.0"
+    "@electric-sql/pglite": "^0.6.1"
   },
   "engines": {
     "node": ">=22 <23"

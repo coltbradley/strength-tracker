@@ -171,7 +171,7 @@ export function registerFeedback(
         openWorldHint: false,
       },
       inputSchema: {
-        id: z.string().uuid().describe("Feedback id, from list_feedback."),
+        id: z.string().guid().describe("Feedback id, from list_feedback."),
       },
     },
     (args) =>
