@@ -25,6 +25,9 @@ Deno.test({
     configureEnv();
     const events: string[] = [];
     const contextReads: string[] = [];
+    // Collected here and asserted after the turn: an assertion thrown inside
+    // this mock would become a failed read that the block absorbs.
+    const unscoped: string[] = [];
     type ProviderBody = { messages: { role: string; content: string | { type: string; text?: string }[] }[] };
     const seen: { provider?: ProviderBody; recorded?: Record<string, unknown> } = {};
     const originalFetch = globalThis.fetch;
@@ -64,8 +67,13 @@ Deno.test({
         const table = path.slice("/rest/v1/".length);
         contextReads.push(table);
         events.push("context");
-        // Scoped to the caller, on every read the block makes.
-        assertEquals(url.searchParams.get("user_id"), `eq.${TEST_USER}`, `${table} unscoped`);
+        // Scoped to the caller, on every read the block makes. The shared
+        // library is the one table with no owner column; it is read by
+        // custom ids only.
+        const scoped = table === "exercises"
+          ? url.searchParams.get("source") === "eq.custom"
+          : url.searchParams.get("user_id") === `eq.${TEST_USER}`;
+        if (!scoped) unscoped.push(table);
         if (table === "coach_memory" && url.searchParams.get("kind") === "eq.injury") {
           return Response.json([{ id: "m1", kind: "injury", fact: "SERVER FACT left knee", updated_at: "2026-12-01" }]);
         }
@@ -116,8 +124,14 @@ Deno.test({
       // record() keeps what the lifter typed: no client envelope, no server block.
       assertEquals(seen.recorded?.prompt, "should I drop the last set?");
 
-      // Quota first, reads after, the token revoked at the end.
+      assertEquals(unscoped, []);
+
+      // Quota first, then the whole block, then the token; revoked at the end.
+      for (const e of ["reserve", "context", "mint", "provider", "record", "revoke"]) {
+        assert(events.includes(e), `${e} missing: ${events.join(",")}`);
+      }
       assert(events.indexOf("reserve") < events.indexOf("context"), events.join(","));
+      assert(events.lastIndexOf("context") < events.indexOf("mint"), events.join(","));
       assert(events.indexOf("context") < events.indexOf("provider"), events.join(","));
       assert(events.indexOf("record") < events.indexOf("revoke"), events.join(","));
       for (const table of ["coach_memory", "v_injury_state", "training_plans", "v_weekly_summary", "programs"]) {

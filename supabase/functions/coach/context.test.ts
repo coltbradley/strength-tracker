@@ -6,8 +6,11 @@ import {
 import {
   boundContext,
   buildCoachContext,
+  buildCoachContextWithin,
   CONTEXT_CHAR_LIMIT,
+  formatLoad,
   formatSummary,
+  HIDDEN_EXERCISE,
   weekDates,
 } from "./context.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
@@ -126,14 +129,25 @@ function world(): Record<string, Row[]> {
       { id: "w-theirs", user_id: THEM, program_id: "prog-THEIRS", day_index: 0, label: "THEIRS day", notes: null, plan_note: null, scheduled_date: "2026-12-09", skipped_at: null, exercise_count: 1 },
     ],
     v_resolved_prescriptions: [
-      { user_id: ME, planned_workout_id: "w-today", exercise_name: "Barbell Squat", position: 0, sets: 3, reps_min: 5, reps_max: 5, load_kg: 120, load_pct_tm: null, resolved_load_kg: 120, set_type: "working", superset_group: null, role: null, notes: null, load_entry: "total", entered_load: 120, entered_unit: "kg" },
-      { user_id: ME, planned_workout_id: "w-today", exercise_name: "Romanian Deadlift", position: 1, sets: 3, reps_min: 8, reps_max: 10, load_kg: 90, load_pct_tm: null, resolved_load_kg: 90, set_type: "working", superset_group: null, role: null, notes: null, load_entry: null, entered_load: null, entered_unit: null },
-      { user_id: ME, planned_workout_id: "w-fri", exercise_name: "Bench Press", position: 0, sets: 4, reps_min: 6, reps_max: 6, load_kg: 95, load_pct_tm: null, resolved_load_kg: 95, set_type: "working", superset_group: null, role: null, notes: null, load_entry: null, entered_load: null, entered_unit: null },
+      { user_id: ME, planned_workout_id: "w-today", exercise_id: "barbell-squat", exercise_name: "Barbell Squat", position: 0, sets: 3, reps_min: 5, reps_max: 5, load_kg: 120, load_pct_tm: null, resolved_load_kg: 120, set_type: "working", superset_group: null, role: null, notes: null, load_entry: "total", entered_load: 120, entered_unit: "kg" },
+      { user_id: ME, planned_workout_id: "w-today", exercise_id: "romanian-deadlift", exercise_name: "Romanian Deadlift", position: 1, sets: 3, reps_min: 8, reps_max: 10, load_kg: 90, load_pct_tm: null, resolved_load_kg: 90, set_type: "working", superset_group: null, role: null, notes: null, load_entry: null, entered_load: null, entered_unit: null },
+      { user_id: ME, planned_workout_id: "w-fri", exercise_id: "bench-press", exercise_name: "Bench Press", position: 0, sets: 4, reps_min: 6, reps_max: 6, load_kg: 95, load_pct_tm: null, resolved_load_kg: 95, set_type: "working", superset_group: null, role: null, notes: null, load_entry: null, entered_load: null, entered_unit: null },
       { user_id: THEM, planned_workout_id: "w-theirs", exercise_name: "THEIRS lift", position: 0, sets: 1, reps_min: 1, reps_max: 1, load_kg: 1, load_pct_tm: null, resolved_load_kg: 1, set_type: "working", superset_group: null, role: null, notes: null, load_entry: null, entered_load: null, entered_unit: null },
     ],
     sessions: [
       { id: "s-open-mine", user_id: ME, planned_workout_id: "w-today", started_at: "2026-12-09T09:30:00Z", ended_at: null, discarded_at: null },
       { id: "s-open-theirs", user_id: THEM, planned_workout_id: "w-theirs", started_at: "2026-12-09T09:59:00Z", ended_at: null, discarded_at: null },
+    ],
+    exercises: [
+      { id: "barbell-squat", source: "free-exercise-db" },
+      { id: "romanian-deadlift", source: "curated" },
+      { id: "bench-press", source: "free-exercise-db" },
+      { id: "my-sled-push", source: "custom" },
+      { id: "their-secret-lift", source: "custom" },
+    ],
+    exercise_owners: [
+      { exercise_id: "my-sled-push", user_id: ME },
+      { exercise_id: "their-secret-lift", user_id: THEM },
     ],
     v_live_sets: [
       { user_id: ME, session_id: "s-open-mine", exercise_id: "barbell-squat", load_kg: 120, reps: 5, set_type: "working", duration_seconds: null, load_entry: "total", entered_load: 120, entered_unit: "kg", performed_at: "2026-12-09T09:40:00Z" },
@@ -148,6 +162,12 @@ Deno.test("context: every read is scoped to the caller; another user's rows neve
   assert(!built.text.includes("THEIRS"), built.text);
   assert(queries.length > 10);
   for (const q of queries) {
+    // The shared library has no owner column; its one read takes custom ids
+    // only, and ownership is then checked against exercise_owners for ME.
+    if (q.table === "exercises") {
+      assert(q.eqs.some(([col, v]) => col === "source" && v === "custom"), "exercises read beyond custom ids");
+      continue;
+    }
     assert(
       q.eqs.some(([col, v]) => col === "user_id" && v === ME),
       `${q.table} was read without user_id = caller`,
@@ -278,4 +298,76 @@ Deno.test("legacy envelope: an old client's context is dropped, the lifter's wor
     "and bench?",
   );
   assertEquals(stripLegacyContext("  plain words  "), "  plain words  ");
+});
+
+Deno.test("context: another account's custom exercise is never named, in the plan or the session", async () => {
+  const w = world();
+  w.v_resolved_prescriptions.push(
+    { user_id: ME, planned_workout_id: "w-today", exercise_id: "their-secret-lift", exercise_name: "THEIRS Secret Lift", position: 2, sets: 1, reps_min: 5, reps_max: 5, load_kg: 50, load_pct_tm: null, resolved_load_kg: 50, set_type: "working", superset_group: null, role: null, notes: null, load_entry: null, entered_load: null, entered_unit: null },
+    { user_id: ME, planned_workout_id: "w-today", exercise_id: "my-sled-push", exercise_name: "My Sled Push", position: 3, sets: 1, reps_min: 5, reps_max: 5, load_kg: 50, load_pct_tm: null, resolved_load_kg: 50, set_type: "working", superset_group: null, role: null, notes: null, load_entry: null, entered_load: null, entered_unit: null },
+  );
+  w.v_live_sets.push({ user_id: ME, session_id: "s-open-mine", exercise_id: "their-secret-lift", load_kg: 50, reps: 5, set_type: "working", duration_seconds: null, load_entry: null, entered_load: null, entered_unit: null, performed_at: "2026-12-09T09:45:00Z" });
+  const { db } = fakeDb(w);
+  const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(built.failures, []);
+  assert(!built.text.includes("THEIRS Secret Lift"), built.text);
+  assert(!built.text.includes("their-secret-lift"), built.text);
+  assertStringIncludes(built.text, HIDDEN_EXERCISE);
+  assertStringIncludes(built.text, "My Sled Push");
+});
+
+Deno.test("context: a failed visibility check fails the plan closed and is reported", async () => {
+  const w = world();
+  const { db } = fakeDb(w, { failTables: ["exercises"] });
+  const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assert(built.failures.some((f) => f.startsWith("week:")), built.failures.join("; "));
+  assert(built.failures.some((f) => f.startsWith("session:")), built.failures.join("; "));
+  assert(!built.text.includes("Barbell Squat"), built.text);
+});
+
+Deno.test("context: a kg load keeps its quarter step; a converted load one decimal", () => {
+  assertEquals(formatLoad(21.25, "kg"), "21.25 kg");
+  assertEquals(formatLoad(20, "kg"), "20 kg");
+  assertEquals(formatLoad(21.25, "lb"), "46.8 lb");
+});
+
+Deno.test("context: a failed observations read says so", async () => {
+  const { db } = fakeDb(world(), { failTables: ["coach_observations"] });
+  const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertStringIncludes(built.text, "Could not read open coach observations");
+});
+
+Deno.test("context: today's plan and the session come before what a cut may drop", async () => {
+  const { db } = fakeDb(world());
+  const { text } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  const today = text.indexOf("Barbell Squat");
+  const session = text.indexOf("SESSION IS IN PROGRESS");
+  for (const later of ["SEASON", "RECENT TRAINING", "TRENDS"]) {
+    const at = text.indexOf(later);
+    assert(at > today && at > session, `${later} should follow today and the session`);
+  }
+});
+
+Deno.test("context: a week past the read cap says today may be incomplete", async () => {
+  const w = world();
+  w.v_resolved_prescriptions = Array.from({ length: 300 }, (_, i) => ({
+    user_id: ME, planned_workout_id: i % 2 ? "w-fri" : "w-today", exercise_id: "bench-press", exercise_name: "Bench Press",
+    position: i, sets: 1, reps_min: 5, reps_max: 5, load_kg: 50, load_pct_tm: null, resolved_load_kg: 50,
+    set_type: "working", superset_group: null, role: null, notes: null, load_entry: null, entered_load: null, entered_unit: null,
+  }));
+  const { db } = fakeDb(w);
+  const { text } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertStringIncludes(text, "this list may be incomplete");
+  assert(!text.includes("today in full"), text);
+});
+
+Deno.test("context: a read past its deadline gives a block that says so", async () => {
+  const db = {
+    from: () => ({ then: () => new Promise(() => {}) }),
+    rpc: () => new Promise(() => {}),
+  };
+  // deno-lint-ignore no-explicit-any
+  const built = await buildCoachContextWithin({ db: db as any, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW }, 20);
+  assertStringIncludes(built.text, "could not read their current context in time");
+  assertEquals(built.failures, ["timeout after 20 ms"]);
 });

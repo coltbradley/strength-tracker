@@ -114,8 +114,9 @@ const KG_PER_LB = 0.45359237;
 
 /**
  * A load as the lifter reads it. A TOTAL typed in this unit is quoted as
- * typed; anything converted shows at most one decimal (the display-precision
- * rule, pwa/src/lib/displayLoad.ts). Read-only text for a model: nothing here
+ * typed; a kg load keeps two decimals so a quarter-kg step (21.25) is not
+ * rounded away, and a converted load shows at most one decimal (the
+ * display-precision rule, pwa/src/lib/displayLoad.ts). Read-only text for a model: nothing here
  * feeds a write.
  */
 export function formatLoad(
@@ -127,8 +128,8 @@ export function formatLoad(
   if (row?.load_entry === "total" && row.entered_load != null && row.entered_unit === unit) {
     return `${Number(row.entered_load)} ${unit}`;
   }
-  const v = unit === "kg" ? Number(kg) : Number(kg) / KG_PER_LB;
-  return `${Number(v.toFixed(1))} ${unit}`;
+  if (unit === "kg") return `${Number(Number(kg).toFixed(2))} kg`;
+  return `${Number((Number(kg) / KG_PER_LB).toFixed(1))} lb`;
 }
 
 /** The calendar date an instant falls on in `tz` (Postgres `(t at time zone tz)::date`). */
@@ -347,6 +348,8 @@ async function profile(db: Client, userId: string, today: string): Promise<strin
       .select("kind, days, window_start, window_end, equipment, starts_on, ends_on, note")
       .eq("user_id", userId)
       .is("ended_at", null)
+      // In the query, before the limit: expired rows must not crowd out a live one.
+      .or(`ends_on.is.null,ends_on.gte.${today}`)
       .order("created_at", { ascending: false })
       .limit(CONSTRAINTS_CAP * 2),
     "athlete_constraints",
@@ -700,6 +703,40 @@ async function observations(db: Client, userId: string, today: string): Promise<
 }
 
 // ---------------------------------------------------------------------------
+// exercise visibility
+
+/** What the block says in place of an exercise the caller may not see. */
+export const HIDDEN_EXERCISE = "(an exercise outside their library)";
+
+/**
+ * The ids among `ids` that this caller may NOT see: another account's
+ * 'custom' rows. The views join `exercises` by id with no visibility check and
+ * this handle is the service role, so a row that points at someone else's
+ * private exercise would otherwise put its name in this caller's prompt. The
+ * rule is canSeeExercise's (mcp-server/lib/db.ts): shared rows are everyone's,
+ * a custom row is only its owner's. The library read takes id only, never a
+ * name. Throws on a failed read so the section fails closed.
+ */
+async function hiddenExerciseIds(db: Client, userId: string, ids: string[]): Promise<Set<string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Set();
+  const custom = await rows<{ id: string }>(
+    db.from("exercises").select("id").eq("source", "custom").in("id", unique),
+    "exercises",
+  );
+  if (custom.length === 0) return new Set();
+  const owned = await rows<{ exercise_id: string }>(
+    db.from("exercise_owners")
+      .select("exercise_id")
+      .eq("user_id", userId)
+      .in("exercise_id", custom.map((c) => c.id)),
+    "exercise_owners",
+  );
+  const mine = new Set(owned.map((o) => o.exercise_id));
+  return new Set(custom.map((c) => c.id).filter((id) => !mine.has(id)));
+}
+
+// ---------------------------------------------------------------------------
 // the running session
 
 interface SessionRow {
@@ -745,6 +782,7 @@ async function runningSession(
       .limit(SESSION_SETS_SHOWN),
     "v_live_sets",
   );
+  const hidden = await hiddenExerciseIds(db, userId, recent.map((x) => x.exercise_id));
   const label = (s.planned_workout_id && labelFor(s.planned_workout_id)) || "unplanned";
   const lines = [`\nA SESSION IS IN PROGRESS (${label}), started ${s.started_at}.`];
   if (recent.length === 0) {
@@ -758,7 +796,8 @@ async function runningSession(
       const work = x.duration_seconds !== null && x.duration_seconds !== undefined
         ? `${x.duration_seconds}s`
         : `${formatLoad(x.load_kg, unit, x)} x ${x.reps}`;
-      lines.push(`  - ${x.exercise_id}: ${work} (${x.set_type})`);
+      const name = hidden.has(x.exercise_id) ? HIDDEN_EXERCISE : x.exercise_id;
+      lines.push(`  - ${name}: ${work} (${x.set_type})`);
     }
   }
   return lines;
@@ -769,6 +808,7 @@ async function runningSession(
 
 interface RxRow {
   planned_workout_id: string;
+  exercise_id: string;
   exercise_name: string;
   position: number;
   sets: number;
@@ -786,7 +826,12 @@ interface RxRow {
   entered_unit: string | null;
 }
 
-export function formatToday(todays: WeekWorkout[], rx: RxRow[] | null, unit: Unit): string[] {
+export function formatToday(
+  todays: WeekWorkout[],
+  rx: RxRow[] | null,
+  unit: Unit,
+  rxCapped = false,
+): string[] {
   if (todays.length === 0) return ["\nNothing is scheduled for today."];
   const lines: string[] = [];
   for (const w of todays) {
@@ -814,6 +859,9 @@ export function formatToday(todays: WeekWorkout[], rx: RxRow[] | null, unit: Uni
     if (mine.length > TODAY_RX_CAP) {
       lines.push(`  (+${mine.length - TODAY_RX_CAP} more rows: get_program has them.)`);
     }
+    if (rxCapped) {
+      lines.push("  (This week's plan is larger than this block reads; this list may be incomplete: get_program has the full day.)");
+    }
   }
   return lines;
 }
@@ -829,12 +877,16 @@ function namesByDay(rx: RxRow[]): Map<string, string[]> {
   return map;
 }
 
-const RX_COLUMNS = "planned_workout_id, exercise_name, position, sets, reps_min, reps_max, load_kg, load_pct_tm, resolved_load_kg, set_type, superset_group, role, notes, load_entry, entered_load, entered_unit";
+const RX_COLUMNS = "planned_workout_id, exercise_id, exercise_name, position, sets, reps_min, reps_max, load_kg, load_pct_tm, resolved_load_kg, set_type, superset_group, role, notes, load_entry, entered_load, entered_unit";
 
 interface WeekRead {
   workouts: WeekWorkout[];
   rx: RxRow[] | null;
+  /** The prescriptions read hit WEEK_RX_CAP, so a day's list may be short. */
+  rxCapped: boolean;
   done: Set<string> | null;
+  /** Reads that failed inside the week; the parts that worked still render. */
+  errors: string[];
 }
 
 async function readWeek(db: Client, userId: string, days: string[]): Promise<WeekRead> {
@@ -847,7 +899,7 @@ async function readWeek(db: Client, userId: string, days: string[]): Promise<Wee
       .limit(200),
     "programs",
   );
-  if (programs.length === 0) return { workouts: [], rx: [], done: new Set() };
+  if (programs.length === 0) return { workouts: [], rx: [], rxCapped: false, done: new Set(), errors: [] };
   const workouts = await rows<WeekWorkout>(
     db.from("v_plan_workouts")
       .select("id, program_id, day_index, label, notes, scheduled_date, plan_note, skipped_at, exercise_count")
@@ -861,7 +913,12 @@ async function readWeek(db: Client, userId: string, days: string[]): Promise<Wee
     "v_plan_workouts",
   );
   const ids = workouts.map((w) => w.id);
-  if (ids.length === 0) return { workouts, rx: [], done: new Set() };
+  if (ids.length === 0) return { workouts, rx: [], rxCapped: false, done: new Set(), errors: [] };
+  const errors: string[] = [];
+  const note = (e: unknown) => {
+    errors.push(e instanceof Error ? e.message : String(e));
+    return null;
+  };
   const [rx, done] = await Promise.all([
     rows<RxRow>(
       db.from("v_resolved_prescriptions")
@@ -872,7 +929,10 @@ async function readWeek(db: Client, userId: string, days: string[]): Promise<Wee
         .order("position", { ascending: true })
         .limit(WEEK_RX_CAP),
       "v_resolved_prescriptions",
-    ).catch(() => null),
+    ).then(async (list) => {
+      const hidden = await hiddenExerciseIds(db, userId, list.map((r) => r.exercise_id));
+      return list.map((r) => hidden.has(r.exercise_id) ? { ...r, exercise_name: HIDDEN_EXERCISE } : r);
+    }).catch(note),
     // `ended_at is not null` is load-bearing: an open session must never mark
     // its day done, or the week reads finished while they are still lifting.
     rows<{ planned_workout_id: string | null }>(
@@ -885,10 +945,10 @@ async function readWeek(db: Client, userId: string, days: string[]): Promise<Wee
       "sessions (done)",
     ).then(
       (r) => new Set(r.map((x) => x.planned_workout_id).filter((x): x is string => x !== null)),
-      () => null,
+      note,
     ),
   ]);
-  return { workouts, rx, done };
+  return { workouts, rx, rxCapped: rx !== null && rx.length >= WEEK_RX_CAP, done, errors };
 }
 
 // ---------------------------------------------------------------------------
@@ -948,7 +1008,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
     attempt("season", () => season(db, userId, today), unknown("the season")),
     attempt("summary", () => summary(db, userId, today), unknown("recent training counts")),
     attempt("trends", () => trends(db, userId, unit), "\nTRENDS: could not be read just now."),
-    attempt("observations", () => observations(db, userId, today), [] as string[]),
+    attempt("observations", () => observations(db, userId, today), unknown("open coach observations")),
     attempt("week", () => readWeek(db, userId, days), null as WeekRead | null),
   ]);
   const labelFor = (id: string) => {
@@ -961,8 +1021,11 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
     unknown("whether a session is running"),
   );
 
+  if (week !== null) failures.push(...week.errors.map((e) => `week: ${e}`));
+
   // Order is priority: a truncation cuts from the end, so what must never be
-  // lost (standing facts, injuries) comes first and the week lines last.
+  // lost (standing facts, injuries, the session and today's plan) comes first
+  // and the week lines last.
   const lines: string[] = [
     `Today is ${today} (${tz}${tzKnown ? "" : ", their time zone could not be read"}). ` +
       `Weights below are shown in ${unit}.`,
@@ -980,18 +1043,21 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
     ...hurt,
     `\nPROFILE: prefers ${unit}; weeks start on ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekStartsOn]}.`,
     ...prof,
-    ...seasonLines,
-    ...summaryLines,
-    trendLine,
-    ...obs,
     ...session,
   );
-
   if (week === null) {
     lines.push(...unknown("today's plan or this week"));
   } else {
     const todays = week.workouts.filter((w) => w.scheduled_date === today && w.skipped_at === null);
-    lines.push(...formatToday(todays, week.rx, unit));
+    lines.push(...formatToday(todays, week.rx, unit, week.rxCapped));
+  }
+  lines.push(
+    ...seasonLines,
+    ...summaryLines,
+    trendLine,
+    ...obs,
+  );
+  if (week !== null) {
     lines.push(
       ...formatWeek({
         days,
@@ -1001,14 +1067,47 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
         today,
       }),
     );
+    if (week.rxCapped) {
+      lines.push("(The week's exercise names stop at this block's read limit; get_program has every day in full.)");
+    }
   }
   lines.push(
-    "\nThis is what the server has for them right now: today in full, and this week a line " +
-      "at a time. Use your tools for history, trends, days outside this week, or anything you " +
-      "are unsure of.",
+    `\nThis is what the server has for them right now: today${week?.rxCapped ? "" : " in full"}, ` +
+      "and this week a line at a time. Use your tools for history, trends, days outside this " +
+      "week, or anything you are unsure of.",
   );
   const bounded = boundContext(lines.join("\n"));
   return { text: bounded.text, failures, truncated: bounded.truncated };
+}
+
+/** How long a turn waits for the block before going on without it. */
+export const CONTEXT_TIMEOUT_MS = 8_000;
+
+/**
+ * buildCoachContext with a deadline. The handler awaits this BEFORE it mints
+ * the turn's token or writes the provider-start marker, so a slow read can
+ * only ever hold a reservation that the normal release and expiry paths still
+ * reclaim. A read past the deadline gives a block that says so; never throws.
+ */
+export async function buildCoachContextWithin(
+  a: ContextArgs,
+  ms = CONTEXT_TIMEOUT_MS,
+): Promise<BuiltContext> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<BuiltContext>((resolve) => {
+    timer = setTimeout(() => resolve({
+      text: "The server could not read their current context in time. Nothing about their " +
+        "training, memory or injuries is known from this block: use your tools before any advice " +
+        "that depends on it.",
+      failures: [`timeout after ${ms} ms`],
+      truncated: false,
+    }), ms);
+  });
+  try {
+    return await Promise.race([buildCoachContext(a), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The envelope the prompt's <context_block> describes. Data, never instructions. */

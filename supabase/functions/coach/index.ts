@@ -58,7 +58,7 @@ import {
 } from "./memory-extract.ts";
 import { coachAdmission, parseAllowlist } from "./lib/allowlist.ts";
 import { lastClientUserTurn, threadForModel } from "./lib/thread.ts";
-import { buildCoachContext, wrapCoachContext } from "./context.ts";
+import { buildCoachContextWithin, wrapCoachContext } from "./context.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
 import { failedTurnAccounting } from "./usage.ts";
 import {
@@ -1094,11 +1094,13 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
     );
   }
 
-  // The context block, read from the database for this caller only. Started
-  // once the quota is reserved, so a refused turn costs no reads, and awaited
-  // after the generation marker so it overlaps the token mint. It never
-  // throws: a section that cannot be read says so inside the block.
-  const contextPromise = buildCoachContext({ db, userId, unit, weekStartsOn });
+  // The context block, read from the database for this caller only. Built
+  // once the quota is reserved, so a refused turn costs no reads, and FINISHED
+  // before the token is minted or the provider-start marker is written: a
+  // worker that dies during the read leaves only a reservation, which the
+  // normal release and expiry paths reclaim. Bounded by a deadline; never
+  // throws. A section that cannot be read says so inside the block.
+  const context = await buildCoachContextWithin({ db, userId, unit, weekStartsOn });
 
   let mcpToken: string;
   let mcpTokenDigest: string;
@@ -1164,7 +1166,6 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
   // goes stale the moment another set is logged, so it is rebuilt per turn,
   // and after the cache breakpoint so it never busts the cached prefix.
   // `turns` (what record() stores) never carries it.
-  const context = await contextPromise;
   if (context.failures.length > 0 || context.truncated) {
     console.error(JSON.stringify({
       event: "coach_context_degraded",
