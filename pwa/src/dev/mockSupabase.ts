@@ -709,6 +709,8 @@ interface BuilderState {
   onConflict: string;
   ignoreDuplicates: boolean;
   cardinality: "many" | "maybeSingle" | "single";
+  /** `.select()` after a write: PostgREST returns the written rows. */
+  returning: boolean;
 }
 
 export interface MockQuery extends PromiseLike<Result> {
@@ -833,6 +835,7 @@ function createQuery(engine: Engine, table: string): MockQuery {
     onConflict: "id",
     ignoreDuplicates: false,
     cardinality: "many",
+    returning: false,
   };
 
   const base = (): Row[] => {
@@ -931,11 +934,16 @@ function createQuery(engine: Engine, table: string): MockQuery {
         }
         case "update": {
           const rows = writable();
+          const updated: Row[] = [];
           for (let i = 0; i < rows.length; i++) {
-            if (state.filters.every((f) => matches(rows[i], f)))
+            if (state.filters.every((f) => matches(rows[i], f))) {
               rows[i] = { ...rows[i], ...(state.patch ?? {}) };
+              updated.push(rows[i]);
+            }
           }
-          return ok(null, 204);
+          // Filters are matched BEFORE the patch, like Postgres' WHERE, so an
+          // `.is("confirmed_at", null)` guard still sees the row it changes.
+          return state.returning ? ok(updated, 200) : ok(null, 204);
         }
         case "delete": {
           const rows = writable();
@@ -960,6 +968,7 @@ function createQuery(engine: Engine, table: string): MockQuery {
   const q: MockQuery = {
     select(columns = "*") {
       if (state.op === "select") state.columns = columns;
+      else state.returning = true;
       return q;
     },
     insert(payload) {
