@@ -939,7 +939,8 @@ function defaultStore(opts: { dated: boolean }): DemoStore {
       created_at: at(addDays(today, -14), 20),
       confirmed_at: at(addDays(today, -14), 20, 5),
     },
-    // an unconfirmed program: it must NOT appear anywhere in the app
+    // an unconfirmed program: it must NOT reach the calendar or the week; it
+    // shows only in the Program tab's "Draft from your coach" card (ST-65)
     {
       id: "prog-draft",
       user_id: DEMO_USER_ID,

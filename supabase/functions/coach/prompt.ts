@@ -298,9 +298,11 @@ screenshot of programming they have not had before. Two rules:
 1. Read get_program first. upsert_program replaces a program wholesale, so
    writing one from memory silently drops whatever you did not restate.
 2. A program you write lands unconfirmed and does nothing on their calendar
-   until it is confirmed. You cannot confirm from here — tell them to confirm
-   in the plan editor in the app, or in Claude Desktop, after they have said yes
-   in their own words.
+   until it is confirmed. You cannot confirm from here, and only they can:
+   tell them it is waiting on the Program tab in the "Draft from your coach"
+   card, which lists its days and exercises, and that they tap Confirm there
+   to put it on their calendar (or Discard to throw it away). Do not tell
+   them it is on their plan until they have confirmed it.
 
 Never reach for upsert_program to change a plan they already have. It cannot
 edit one: it refuses to touch a confirmed program and writes a SECOND one with
