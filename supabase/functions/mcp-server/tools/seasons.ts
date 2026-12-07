@@ -59,7 +59,7 @@ import {
 } from "../lib/seasons.ts";
 import { checkGuardrails, guardrailSummary, refuseIfBlocked } from "../lib/guardrails.ts";
 
-const UUID = z.string().uuid();
+const UUID = z.string().guid();
 
 function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -181,7 +181,13 @@ export const seasonPhaseSchema = z.object({
   primary_exercise_ids: z.array(z.string().min(1).max(200)).max(12).optional(),
   notes: trimmedText(1000, "notes").optional(),
   exit_gates: exitGatesSchema.optional(),
+<<<<<<< HEAD
   rules: z.record(z.unknown()).optional().describe(PHASE_RULES_DESCRIPTION),
+=======
+  rules: z.record(z.string(), z.unknown()).optional().describe(
+    "Phase-level rule parameters for the guardrails engine (an object).",
+  ),
+>>>>>>> origin/main
   periodization_model: z.enum(PERIODIZATION_MODELS).optional().describe(
     "The coach's preference, recorded. Never claim one is optimal.",
   ),
@@ -1000,7 +1006,7 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
           "Required for extend: the phase's new last day. Optional for drop_back.",
         ),
         reason: trimmedText(500, "reason"),
-        evidence: z.record(z.unknown()).optional(),
+        evidence: z.record(z.string(), z.unknown()).optional(),
       },
     },
     (args) =>

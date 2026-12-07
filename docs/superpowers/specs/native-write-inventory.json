@@ -248,6 +248,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/coach/context.ts",
+      "kind": "rpc",
+      "target": "app_tz",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/coach/index.ts",
       "kind": "insert",
       "target": "mcp_tokens",

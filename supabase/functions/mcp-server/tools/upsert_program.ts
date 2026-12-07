@@ -255,7 +255,7 @@ export function registerUpsertProgram(
         program: programSchema.describe("The full program to write."),
         phase_id: z
           .string()
-          .uuid()
+          .guid()
           .optional()
           .describe(
             "The plan phase this program belongs to, from get_training_plan " +
@@ -274,7 +274,7 @@ export function registerUpsertProgram(
           ),
         operation_id: z
           .string()
-          .uuid()
+          .guid()
           .optional()
           .describe(
             "Optional stable UUID for retrying this exact write after an ambiguous response. Reuse it only with the identical program, phase, and approval flag.",
