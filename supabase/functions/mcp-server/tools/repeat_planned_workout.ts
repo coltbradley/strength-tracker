@@ -24,6 +24,13 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
+import {
+  AUTHORED_BY,
+  AUTHORED_BY_DESCRIPTION,
+  checkProgramDays,
+  guardrailReview,
+  guardrailSummary,
+} from "../lib/guardrails.ts";
 import { assertIsoDate } from "../lib/dates.ts";
 import {
   guard,
@@ -136,6 +143,7 @@ export function registerRepeatPlannedWorkout(
             "Must be true when the program is CONFIRMED. Set it only after " +
               "the user approved this repeat, on this date, in chat.",
           ),
+        authored_by: z.enum(AUTHORED_BY).default("claude").describe(AUTHORED_BY_DESCRIPTION),
         operation_id: z
           .string()
           .guid()
@@ -385,6 +393,29 @@ export function registerRepeatPlannedWorkout(
         // history-derived values are included in the transaction payload, while
         // the stable request body is what replay compares after an ambiguous
         // response.
+        // The guardrails engine (ST-97) over the day as it will be written:
+        // a copy lands on a new date, and a heavy leg day two days before an
+        // A race is refused here as it is in upsert_program. Checked on the
+        // copied rows, after the load and order adjustments, and recorded
+        // on the program BEFORE the write, so a failed check or record
+        // leaves nothing written.
+        const guardrails = await checkProgramDays(
+          db,
+          [{ scheduled_date: args.scheduled_date, prescriptions }],
+          args.authored_by,
+        );
+        const review = guardrailReview(guardrails, args.authored_by);
+        if (review !== null) {
+          must(
+            await db.client.rpc("record_program_guardrail_review", {
+              p_user_id: db.ownerId,
+              p_program_id: program.id,
+              p_review: review,
+            }),
+            "record guardrail review",
+          );
+        }
+
         const written = must(
           await db.client.rpc("repeat_planned_workout_atomic", {
             p_user_id: db.ownerId,
@@ -422,6 +453,9 @@ export function registerRepeatPlannedWorkout(
           operation_id: operationId,
           replayed: written.replayed,
           ...details,
+          ...(guardrails === null
+            ? {}
+            : { guardrails: guardrailSummary(guardrails, args.authored_by) }),
           planned_workout_id: newId,
           scheduled_date: args.scheduled_date,
           day_index: dayIndex,

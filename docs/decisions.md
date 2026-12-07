@@ -4770,6 +4770,116 @@ on merge. `run_alert_sweep()` already calls `net.http_post` by its own
 schema, and no client role can execute it. The advisor warning is accepted
 here, not fixed.
 
+## 2026-12-07: The guardrails engine lives in Postgres, tagged by evidence (ST-97)
+
+Spec: `docs/superpowers/specs/2026-12-06-adaptive-training-design.md`,
+sections 5 to 7 and 17. Migrations 20261207060000 (catalogue and overrides),
+20261207060100 (pure rules) and 20261207060200 (evaluation over data).
+
+- **Where.** Every rule is a SQL function. The pure ones (`gr_*`) are
+  IMMUTABLE and replayed from `vectors/server/guardrails.json`; the ones that read
+  data are STABLE and SECURITY INVOKER, take `p_user`, filter by it, and
+  refuse a signed-in caller asking about someone else (42501). Nothing is
+  stored: baselines, gate counts and zones are computed on each call from
+  `v_live_activities` and `v_live_sets`. Endurance stays optional: a strength
+  athlete with no activities gets empty running answers, and no strength
+  check reads an activity.
+- **Tags decide who may move a threshold.** `guardrail_catalogue()` tags every
+  rule STRONG, MODERATE or CONVENTION and gives each a precedence (1 safety, 2
+  spike cap, 3 race protection, 4 key sessions, 5 separation, 6 defaults).
+  Only CONVENTION parameters carry bounds, and a trigger on
+  `guardrail_overrides` refuses any other override: a STRONG or MODERATE
+  rule, an unknown parameter, a value out of bounds, or a value-less row (an
+  override never switches a rule off). The model writes no overrides; the
+  athlete does, in the app.
+- **Spike cap.** By distance, 1.10 times the longest run in the previous 30
+  days with the athlete's races excluded (Frandsen 2025, replacing a coaching
+  blog in `docs/endurance-research.md`). The window is the `spike_cap`
+  `window_days` parameter (30), used by the baseline and by
+  `long_run_reached` alike. The duration twin and the +1 km / +10 min floor
+  are CONVENTION. The floor is added to the baseline, so a run with no run
+  in the window before it has a baseline of 0 and is allowed only up to the
+  floor (1 km, 10 min): a first long run cannot satisfy `long_run_reached`
+  unless the gate itself asks for no more than that.
+- **Refusals.** `guardrail_check_season`, `guardrail_check_phase_change` and
+  `guardrail_check_program` return verdicts; a block or refer refuses the MCP
+  write with every reason. An engine that answers nothing fails the tool
+  closed. Warnings ride along in the result. A program the athlete's human
+  coach wrote (`authored_by: "human_coach"`) is warned, never refused: Claude
+  records a coach's plan and does not rewrite it. drop_back is never held.
+- **Programs carry no running**, so the program check is the race-week rule
+  only: lower-body sets in the last days before an A race. The running
+  checks (spike, ramp, quality, taper, ultra) run on the season draft.
+- **Gates** report counts and measured changes (`N of M`), never a ratio.
+  RPE never logged is `not_evaluable`, not a failure. `stage_completed` and
+  `retest_not_regressed` are `not_evaluable` ("athlete confirms in app"): no
+  data can ever pass them (nothing links a stage or a benchmark to a phase),
+  and `waiting` would have refused every advance out of a c25k_stage phase
+  for ever. The athlete's confirmation of the advance is the confirmation;
+  reported pain during a stage still blocks. `key_session_done` with no
+  `event_id` is `waiting`, not `not_evaluable`, so it cannot pass with
+  nothing having happened. Ids inside `exit_gates` and `goals` JSON are looked up
+  with the owner's id, so another athlete's event, exercise or phase
+  resolves to nothing (validate-db proves each).
+- **Inputs that no longer exist.** The morning readiness panel, and with it
+  resting HR, was removed by 20260916000000_checkin_redesign. A 'sick'
+  check-in tag asks about fever (warn); the resting-HR rule is kept as a pure
+  function with no data behind it until something records resting HR.
+  `pain_checks` do not record tissue, so running pain is held at the stricter
+  non-tendon threshold (3/10). Cycle data and check-in energy, feeling and
+  tags gate nothing, and no composite readiness score exists.
+
+## 2026-12-07: Guardrails review: authorship is claimed, not proved; every rule has a call site (ST-97, PR #65)
+
+- **`authored_by` is the model's word.** A parsed coach screenshot is the one
+  case the spec downgrades (a warning, never a rewrite), but the server cannot
+  tell a coach's program from Claude's, so a model could launder any refusal
+  by saying `human_coach`. The downgrade stays and is made honest: the claim,
+  the check time and every warning (each downgraded block carries
+  `downgraded_from: "block"`) are stored WITH the program in
+  `programs.guardrail_review` (migration 20261207060300; nullable jsonb, no
+  default on purpose: NULL means nothing was reviewed, and a default would
+  claim "reviewed, clean"; there is nothing for the bulk-insert rule to
+  fill). `write_program_atomic` writes it with the program, and
+  `record_program_guardrail_review` (service role only) merges it for
+  `update_planned_workout` and `repeat_planned_workout`; merging keeps a
+  `human_coach` claim once made. Claude-written programs land unconfirmed, and
+  the in-app confirm card (`CoachDraftCard`) shows the warnings and, when the
+  claim was `human_coach`, makes the athlete tick "This is the program my
+  coach wrote" before Confirm: the athlete attests, not the model. The tool
+  result returns the same warnings, the claimed `authored_by` and a note.
+- **`repeat_planned_workout` takes the same program check** (and the same
+  `authored_by`) on the copied rows, before the RPC. A heavy-leg copy two days
+  before an A race is refused. The check also passes `set_type`, so warm-up
+  sets are not counted as volume.
+- **Every defined rule now has a call site.** `pain.lifting` (MODERATE) is
+  applied by `guardrail_check_program` to lifting days in the next 7 days:
+  over the threshold blocks, a worse next morning warns. Pain checks record
+  no exercise, so the whole lifting day is held, not one lift. The concurrent
+  rules apply in `guardrail_check_program` to heavy lower-body days (more than
+  the maintenance floor of working sets) on a race day or within two days of
+  any race, by the plan's lead: a race is a key run; a planned day has no time
+  of day, so a race-day lift cannot be shown 3 h apart (blocked) and an
+  adjacent day is taken as 12 h inside the window. They also apply in
+  `guardrail_check_season` where a phase declares `lift_run_hours_apart` or
+  `run_before_heavy_lower_hours` (with `run_kind`). `gr_spike_cap` is called
+  for a phase's `first_long_run_km` / `first_long_run_min`. These are
+  advisory until a planner places runs and lifts on days with times of day:
+  the engine checks only what a draft declares or what the calendar already
+  shows (races), never an inferred schedule.
+- **Phase `rules` keys are a closed, typed set** (`phaseRulesSchema` in
+  `tools/seasons.ts`, listed in the tool description): an unknown key or a
+  string where a number belongs is a ToolError naming it, not a Postgres
+  22P02.
+- **Independence.** `guardrail_check_season` computes the running baseline and
+  the novice comparison only when some phase is running or both; a
+  strength-only draft returns `baseline: null` and reads no activities.
+- **Smaller.** `e1rm_gain` reads `v_e1rm` (its `max_reps` is capped at 8,
+  which is what the view holds) instead of an inline Epley copy;
+  `long_run_reached` uses the `window_days` parameter instead of a hardcoded
+  30. The guardrail vectors are server-only and live in `vectors/server/`:
+  the PWA and native registries require a port for every top-level file.
+
 ## 2026-12-07: Courses, maps and PacePro to the Garmin over USB (ST-115)
 
 Extends ST-99's USB delivery in `scripts/garmin-workouts/` for race planning.
