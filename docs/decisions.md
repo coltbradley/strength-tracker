@@ -5093,3 +5093,111 @@ valid keys, and a server-side pull for this owner can only fail.
   fetched a year per call (`weightChunkDays`; the server still makes one
   call). It repeats until every stage's checkpoint is clear. Its start is
   the oldest activity Garmin lists unless `--since` says otherwise.
+
+## 2026-12-07: The training picture: load lines, estimates, fuel prompt and screening (owner decisions)
+
+Design: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`.
+Evidence: `docs/research/2026-12-07-unified-load.md` and
+`docs/research/2026-12-07-methods-evidence-fuelling.md`.
+
+**The owner decided:**
+
+1. **The load chart.**
+   - It shows two EWMA lines of the athlete's own session-RPE × minutes,
+     with the same maths as CTL and ATL (42 and 7 days).
+   - They are labelled "6-week load" and "7-day load", never Fitness,
+     Fatigue or Form.
+   - Lifting and running are stacked by colour beneath them, with "this week
+     vs your usual": the range of the prior 6 complete weeks, uncoupled from
+     this week.
+   - **Still refused:**
+     - the TSB/Form number and its bands;
+     - any acute:chronic ratio;
+     - per-athlete Banister fitting.
+   - The refusal list in `docs/endurance-research.md` is amended by a dated
+     revision. Nothing in it is deleted.
+2. **Unrated sessions** show as a hatched estimate.
+   - The estimate is minutes × the athlete's median session RPE for that
+     modality over 28 days, and needs at least 5 rated sessions.
+   - "Vs usual" is hidden when fewer than 70% of sessions are rated.
+   - `load_au` stays NULL when unrated. The estimate is a separate column,
+     `load_au_est`, never written back and never summed into a printed real
+     number.
+   - The EWMA lines do include estimates, because a line over rated sessions
+     only would read an unrated session as zero. They are drawn dashed where
+     coverage is under 70%.
+3. **Fuel prompt after runs of more than 90 minutes.**
+   - Carbohydrate is one gram total, built by tapping athlete-defined
+     presets, with an optional 0–3 gut-symptom tap.
+   - g/h is derived from the run's duration. Blank means not reported.
+   - This builds on ST-111's `activity_annotations.carbs_g`.
+4. **Screening (REDs yes/no items).** The in-app coach may read the full
+   answers.
+   - Capture is opt-in. The menstrual and libido items have their own
+     opt-in.
+   - The answers are never summed, scored or stratified. A yes produces a
+     referral to a sports physician, naming the item.
+   - **The privacy cost is accepted, and the opt-in sheet states it:**
+     - the answers go to the model provider on every coach turn;
+     - a coach reply that mentions them is logged in `coach_usage` unless
+       `COACH_LOG_CONTENT=off`.
+   - Withdrawing stamps `withdrawn_at`, and every read excludes withdrawn
+     rows. Whether withdrawal should hard-delete is an open question.
+
+**Decided with them, in the spec:**
+
+- **Classic view refused.** The "classic view" that relabels the lines with
+  TrainingPeaks names is refused, because those names are Fitness and
+  Fatigue. Garmin Training Status and load ratio are never displayed or given
+  to the coach as a judgement.
+- **Protein** is shown as a target (1.6–1.8 g/kg/day from `v_bodyweight`)
+  and never captured, including the weekly tap the fuel research offered.
+- **Fuel presets sync** through an owner table, `fuel_presets`. This is a
+  second exception to "settings are device-local", after `ExercisePref`,
+  because a race plan needs them on every device.
+- **`athlete_training_prefs`** holds the athlete's one power source and the
+  screening opt-ins server-side, because server views and the coach read
+  them.
+- **Evidence policy.**
+  - `CONVENTION` keeps its code tag. It is called PRACTICE-ONLY in docs and
+    "Common coaching practice, not tested in studies" to the athlete.
+  - `PERSONAL` (at least 3 comparable exposures) is a basis on
+    `guardrail_overrides`, never a catalogue tag. It may tune a CONVENTION
+    default only.
+  - A heuristic becomes a default only if it passes four tests: no evidence
+    against it, low and reversible risk, two independent lineages, and
+    plausible and cheap to check.
+  - Conflicts resolve as follows: safety first, then NEGATIVE > STRONG >
+    MODERATE > PERSONAL > CONVENTION > WEAK, and population match beats one
+    tag level.
+- **The model chooses, code decides what is allowed.**
+  - `guardrail_allowed_actions` returns the closed list.
+  - Progression arithmetic is a visible CONVENTION table. Its one change from
+    the load research: all sets at `reps_max` with no RPE still progresses
+    (double progression), because reaching the rep ceiling is a measurement,
+    not an inference.
+  - Every coach proposal stores the state-document hash, its version, the
+    prompt version, the model id and the allowed actions.
+  - Outcomes are evaluated on a check-back date into an append-only
+    `adaptation_outcomes`, so the proposal row stays fixed.
+- **The Z2/Z3 boundary** moves to a confirmed AeT HR. The built default is
+  0.90 × LTHR (`gr_zones`), not the 85% the research text says.
+- **Anchors** (CS, AeT, LTHR, CP) are proposed by a nightly job from
+  candidate views, never changed silently. `confirm_zone_set` is OFF for the
+  in-app coach.
+- **The under-fuelling observation** fires on the count alone (at least 3 of
+  the last 5 reported runs of 2 h or more under 30 g/h), at most once every
+  6 weeks. The research's "performance drifting" condition is dropped: drift
+  has no measure yet, and the observation never acts.
+
+**Placeholders, pending the owner's coach:**
+- progression steps: +2.5%, +1.25%, −5%;
+- zone-change thresholds: CS 2.5%, HR 3 bpm;
+- the 70% coverage cutoff;
+- the estimate window;
+- the usual-range weeks;
+- gut-training steps: start 45 g/h, ±10;
+- the under-fuelling cutoff.
+
+Each is a CONVENTION catalogue row. Changing one is a migration and a new
+entry here.

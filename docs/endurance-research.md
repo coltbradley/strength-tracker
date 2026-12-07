@@ -22,6 +22,23 @@ A rule may be encoded in the planner only if it is `[STRONG]` or `[MODERATE]`.
 `[CONVENTION]` may be a default the user can see and change. `[WEAK]` may be
 reported to the user as an observation and may never gate a decision.
 
+**Revision 2026-12-07 (evidence policy).** The definitions above stand. Three
+things are added; the full policy is section 7 of
+[the training picture spec](superpowers/specs/2026-12-07-training-picture-and-coach-state.md).
+
+- **Naming.** `[CONVENTION]` is called PRACTICE-ONLY in research docs and
+  "Common coaching practice, not tested in studies" to the athlete. It means
+  never studied. `[WEAK]` means studied and contested.
+- **`PERSONAL`.** A new basis: the athlete's own logged response over at least
+  3 comparable exposures. It may tune a `[CONVENTION]` default and never
+  overrides `[STRONG]`, `[MODERATE]` or `[NEGATIVE]`.
+- **Admission and conflicts.** A heuristic becomes a `[CONVENTION]` default
+  only if it passes four tests: no evidence against it, low and reversible
+  risk, common in two independent lineages, and plausible and cheap to check.
+  Conflicts resolve as follows: safety first, then NEGATIVE > STRONG >
+  MODERATE > PERSONAL > CONVENTION > WEAK, and population match beats one tag
+  level.
+
 ## What this system refuses to compute
 
 This list is the most valuable output of the research pass, because every item
@@ -91,6 +108,57 @@ algorithms, no published validation. Total sleep time is usable; stages are not.
 
 **An injury-prevention claim for strength training.** `[WEAK]` Contested. See
 "Strength" below. Strength earns its place on other grounds.
+
+### Revisions to this list
+
+The entries above are kept as written. Each revision below is dated, names
+what changed, and points to its decision entry. Where a revision and an entry
+above disagree, the later revision wins.
+
+**2026-12-06: predicted finish times.** Allowed as labelled estimates with
+their basis and a range, never as gates or targets. They are withheld where
+the evidence cannot support one (100 mile trail, for example).
+(`docs/decisions.md`, 2026-12-06, "Native apps, adaptive training and Garmin".)
+
+**2026-12-07: CTL and ATL as descriptive load lines (owner decision).**
+- **Now computed and shown:**
+  - two EWMA lines of the athlete's own daily session-RPE load, with the same
+    maths as CTL and ATL (42 and 7 days);
+  - labelled only "6-week load" and "7-day load";
+  - lifting and running stacked by colour beneath them;
+  - "this week vs your usual" (the range of the prior 6 weeks, uncoupled from
+    this week).
+- **Unrated sessions** appear as a hatched estimate, kept out of every real
+  load number.
+- **Still refused:**
+  - the TSB/"Form" number and its colour bands;
+  - any acute:chronic ratio (ACWR, Garmin load ratio, strain/tolerance);
+  - per-athlete Banister fitting, and performance predicted from load;
+  - any "Fitness", "Fatigue", "Form" or "readiness" label on a load number,
+    including a relabelled "classic view";
+  - ramp-rate targets.
+- **Unchanged:** the coupling objection to the TSB entry above stands for
+  ratios, and the two-state model still gates returns. The load line never
+  does.
+
+Evidence: [`research/2026-12-07-unified-load.md`](research/2026-12-07-unified-load.md)
+section 4.2. Design:
+[`superpowers/specs/2026-12-07-training-picture-and-coach-state.md`](superpowers/specs/2026-12-07-training-picture-and-coach-state.md).
+Decision: `docs/decisions.md`, 2026-12-07, "The training picture".
+
+**2026-12-07: fuelling refusals added.**
+- Calorie counting, macro tracking, food diaries and meal photos.
+- Protein intake capture.
+- Energy-availability calculation.
+- REDs severity stratification or any screening score.
+- Fixed ml/h drinking targets.
+- Sodium promised as hyponatremia or cramp prevention.
+- LCHF as a performance strategy.
+- "Train low" as a default.
+- Body-composition targets.
+
+Evidence: [`research/2026-12-07-methods-evidence-fuelling.md`](research/2026-12-07-methods-evidence-fuelling.md)
+section 5.4.
 
 ## The two-state model
 
