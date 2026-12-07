@@ -8,6 +8,7 @@ import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
 import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
 import { registerCalculateZones, registerGetGuardrails } from "./guardrails.ts";
 import { registerProposeSeason } from "./seasons.ts";
+import { registerRepeatPlannedWorkout } from "./repeat_planned_workout.ts";
 import { registerUpsertProgram } from "./upsert_program.ts";
 import { registerUpdatePlannedWorkout } from "./update_planned_workout.ts";
 
@@ -285,4 +286,120 @@ Deno.test("ST-97 zones.power: calculate_zones passes the test to the engine and 
   assertEquals(t.rpcCalls[0].args, { p_input: { anchor: "power", cp_watts: 280, power_sources: ["stryd", "wrist"] } });
   assertEquals(body.data.zones.outcome, "block");
   assertEquals(t.calls.filter((c) => c.insert !== undefined || c.update !== undefined), []);
+});
+
+// --- ST-97 review fixes ----------------------------------------------------
+
+Deno.test("ST-97 review: a human coach's program is stored with the claim and the downgraded warnings, for the confirm card", async () => {
+  let payloadSeen: { guardrail_review?: { authored_by: string; warnings: { downgraded_from?: string }[] } } | null = null;
+  const written = {
+    program_id: "00000000-0000-4000-8000-000000000098", name: "Race week", confirmed: false,
+    added_to_existing: false, phase_id: null, workouts: 2,
+    day_index_map: [
+      { given: 0, written: 0, planned_workout_id: "00000000-0000-4000-8000-000000000097" },
+      { given: 1, written: 1, planned_workout_id: "00000000-0000-4000-8000-000000000096" },
+    ],
+    replayed: false, replaced_unconfirmed: 0,
+  };
+  const t = toolHarness(registerUpsertProgram, "upsert_program", { exercises: [SQUAT] }, TEST_USER, undefined, {
+    rpc: {
+      guardrail_check_program: () => ({
+        data: {
+          refused: false,
+          verdicts: [warn("concurrent.race_week", "CONVENTION", 3, "5 sets 3 days out.", { downgraded_from: "block" })],
+        },
+      }),
+      write_program_atomic: (a) => {
+        payloadSeen = (a as { p_program: typeof payloadSeen }).p_program;
+        return { data: written };
+      },
+    },
+  });
+  const res = await t.run(program("human_coach"));
+  assertEquals(payloadSeen!.guardrail_review!.authored_by, "human_coach");
+  assertEquals(payloadSeen!.guardrail_review!.warnings[0].downgraded_from, "block");
+  const g = payload(res).guardrails;
+  assertEquals([g.authored_by, g.downgraded], ["human_coach", 1]);
+  assertStringIncludes(g.note, "attests");
+});
+
+Deno.test("ST-97 review: Claude's own program with no warning stores no review", async () => {
+  let payloadSeen: Record<string, unknown> | null = null;
+  const t = toolHarness(registerUpsertProgram, "upsert_program", { exercises: [SQUAT] }, TEST_USER, undefined, {
+    rpc: {
+      guardrail_check_program: () => ({ data: { refused: false, verdicts: [] } }),
+      write_program_atomic: (a) => {
+        payloadSeen = (a as { p_program: Record<string, unknown> }).p_program;
+        return {
+          data: {
+            program_id: "00000000-0000-4000-8000-000000000098", name: "Race week", confirmed: false,
+            added_to_existing: false, phase_id: null, workouts: 2, day_index_map: [], replayed: false, replaced_unconfirmed: 0,
+          },
+        };
+      },
+    },
+  });
+  await t.run(program());
+  assertEquals("guardrail_review" in payloadSeen!, false);
+});
+
+Deno.test("ST-97 repeat_planned_workout: a heavy-leg copy two days before an A race is refused and writes nothing", async () => {
+  const SRC = "22222222-0000-4000-8000-000000000001";
+  let checked: { p_days: { scheduled_date: string; prescriptions: { exercise_id: string; sets: number }[] }[] } | null = null;
+  const t = toolHarness(
+    registerRepeatPlannedWorkout,
+    "repeat_planned_workout",
+    {
+      planned_workouts: [{
+        id: SRC, label: "Legs", notes: null, scheduled_date: "2027-03-01", is_template: false,
+        programs: { id: "33333333-0000-4000-8000-000000000001", name: "Split", confirmed_at: null },
+        day_index: 0,
+      }],
+      prescriptions: [{
+        exercise_id: "Barbell_Squat", position: 0, sets: 5, reps_min: 5, reps_max: 5, load_kg: 100, load_pct_tm: null,
+        load_entry: "total", rest_seconds: null, notes: null, superset_group: null, section: null, set_type: "working",
+        tracking: "reps",
+      }],
+      exercises: [SQUAT],
+      sessions: [],
+    },
+    TEST_USER,
+    undefined,
+    {
+      rpc: {
+        guardrail_check_program: (a) => {
+          checked = a as typeof checked;
+          return {
+            data: {
+              refused: true,
+              verdicts: [block("concurrent.race_week", "CONVENTION", 3, "5 lower-body sets 2 days before an A race.")],
+            },
+          };
+        },
+      },
+    },
+  );
+  const res = await t.run({ planned_workout_id: SRC, scheduled_date: "2027-03-19" });
+  assertEquals(res.isError, true);
+  assertStringIncludes(res.content[0].text, "BLOCK concurrent.race_week");
+  assertEquals(checked!.p_days[0].scheduled_date, "2027-03-19");
+  assertEquals(checked!.p_days[0].prescriptions[0].exercise_id, "Barbell_Squat");
+  assert(!t.rpcCalls.some((c) => c.name === "repeat_planned_workout_atomic" || c.name === "record_program_guardrail_review"),
+    "nothing written, nothing recorded");
+});
+
+Deno.test("ST-97 phase rules: a mistyped or unknown key is a ToolError naming it, not a Postgres cast error", async () => {
+  const t = toolHarness(registerProposeSeason, "propose_season", {});
+  const withRules = (rules: Record<string, unknown>) => ({
+    ...season,
+    phases: [{ ...season.phases[0], rules }],
+  });
+  const bad = await t.run(withRules({ target_long_run_km: "forty" }));
+  assertEquals(bad.isError, true);
+  assertStringIncludes(bad.content[0].text, "target_long_run_km");
+  const unknown = await t.run(withRules({ long_run: 30 }));
+  assertEquals(unknown.isError, true);
+  assertStringIncludes(unknown.content[0].text, "'long_run'");
+  assertStringIncludes(unknown.content[0].text, "Recognised keys");
+  assertEquals(t.rpcCalls.length, 0, "refused before the engine or any write");
 });

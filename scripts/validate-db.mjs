@@ -7785,6 +7785,111 @@ console.log("\nST-97 guardrails engine:");
       "20 days without running while lifting: a running-only gap, drop back");
   });
 
+  await check("ST-97 gates: stage_completed and retest_not_regressed are not_evaluable (athlete confirms), key_session_done with no event waits, and a c25k advance can be proposed", async () => {
+    const g = (j) => one(`select evaluate_gate($1, $2, 'running', $3, $4) as g`, [GA, JSON.stringify(j), day(-30), today]).then((r) => r.g);
+    for (const gate of [{ gate: "stage_completed" }, { gate: "retest_not_regressed", test: "time_trial" }]) {
+      const r = await g(gate);
+      assertEq([r.status, r.shown], ["not_evaluable", "athlete confirms in app"], gate.gate);
+    }
+    assertEq((await g({ gate: "key_session_done", label: "Long run" })).status, "waiting", "no event: nothing shows it was done");
+    const GC = "00000000-0000-4000-8000-0000000a9791";
+    await db.exec(`insert into auth.users (id, email) values ('${GC}', 'gc@example.test');`);
+    const pl = await plan(GC);
+    const stage = { all: [{ gate: "stage_completed" }, { gate: "time_in_phase", min_weeks: 1 }], any: [] };
+    const w1 = await phase(GC, pl, 0, "C25K week 1", "running", "c25k_stage", day(-14), day(-1), stage);
+    const w2 = await phase(GC, pl, 1, "C25K week 2", "running", "c25k_stage", day(0), day(13), stage);
+    await startPhase(GC, pl, w1, day(-14));
+    const adv = (await one(`select guardrail_check_phase_change($1, 'advance', $2, $3) as c`, [GC, w1, w2])).c;
+    assertEq([adv.refused, adv.evaluation.ready, adv.evaluation.proposal], [false, true, "advance"], "a c25k advance is proposed");
+    await db.query(`insert into pain_checks (id, user_id, phase, nrs_0_10, captured_at) values (gen_random_uuid(), $1, 'during', 6, now() - interval '1 day')`, [GC]);
+    const hurt = (await one(`select guardrail_check_phase_change($1, 'advance', $2, $3) as c`, [GC, w1, w2])).c;
+    assertEq(hurt.refused, true, "pain during the stage still holds it");
+    await db.query(`delete from pain_checks where user_id = $1`, [GC]);
+  });
+
+  await check("ST-97 independence: a strength-only season draft computes no running baseline and needs no running data", async () => {
+    const strengthOnly = JSON.stringify({ goals: [], events: [],
+      phases: [{ name: "Hypertrophy", kind: "accumulation", modality: "strength", starts_on: day(1), ends_on: day(28) }] });
+    const c = (await one(`select guardrail_check_season($1, $2) as c`, ["00000000-0000-4000-8000-0000000a9791", strengthOnly])).c;
+    assertEq([c.refused, c.baseline], [false, null], "no baseline, no refusal, for an athlete who has never run");
+    const running = JSON.stringify({ goals: [], events: [],
+      phases: [{ name: "Base", kind: "base", modality: "running", starts_on: day(1), ends_on: day(28) }] });
+    const r = (await one(`select guardrail_check_season($1, $2) as c`, [GA, running])).c;
+    assertEq(r.baseline !== null, true, "a running draft does compute it");
+  });
+
+  await check("ST-97 season rules: first_long_run (spike cap) and the concurrent rules apply where a draft declares them", async () => {
+    const draft = (rules, extra = {}) => one(`select guardrail_check_season($1, $2) as c`, [GA, JSON.stringify({ goals: [], events: [],
+      phases: [{ name: "Block", kind: "base", modality: "both", starts_on: day(1), ends_on: day(28), rules, ...extra }] })]).then((x) => x.c);
+    const spike = await draft({ first_long_run_km: 30 });
+    assert(spike.refused && spike.verdicts.some((v) => v.rule === "spike_cap" && v.outcome === "block"), "a 30 km first long run is over the cap");
+    assertEq((await draft({ first_long_run_km: 10 })).refused, false, "10 km is within it");
+    const sep = await draft({ lift_run_hours_apart: 1 });
+    assert(sep.refused && sep.verdicts.some((v) => v.rule === "concurrent.separation"), "1 h apart is refused");
+    const sepWarn = await draft({ lift_run_hours_apart: 4 });
+    assertEq([sepWarn.refused, sepWarn.verdicts[0]?.rule, sepWarn.verdicts[0]?.outcome], [false, "concurrent.separation_preferred", "warn"], "4 h apart warns");
+    const strength = await draft({ run_before_heavy_lower_hours: 12 }, { block_lead: "strength" });
+    assert(strength.refused && strength.verdicts.some((v) => v.rule === "concurrent.interference"), "a hard run 12 h before heavy legs, strength-led");
+    const balanced = await draft({ run_before_heavy_lower_hours: 12 }, { block_lead: "balanced" });
+    assertEq([balanced.refused, balanced.verdicts[0]?.outcome], [false, "warn"], "balanced warns only");
+  });
+
+  await check("ST-97 program: heavy legs next to a race and pain in lifting are enforced; a human coach's claim is downgraded and says so", async () => {
+    const GD = "00000000-0000-4000-8000-0000000a9792";
+    await db.exec(`insert into auth.users (id, email) values ('${GD}', 'gd@example.test');`);
+    const pl = await plan(GD);
+    await db.query(`update training_plans set lead = 'strength' where id = $1`, [pl]);
+    await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km) values ($1, 'race', 'Tune-up 10k', $2, 'C', 10)`, [GD, day(30)]);
+    const legs = (n) => JSON.stringify([{ scheduled_date: day(n), prescriptions: [{ exercise_id: "Barbell_Squat", sets: 5 }] }]);
+    const check_ = (days, coach = false) => one(`select guardrail_check_program($1, $2, $3) as c`, [GD, days, coach]).then((r) => r.c);
+    const after = await check_(legs(31));
+    assert(after.refused && after.verdicts.some((v) => v.rule === "concurrent.interference"), "heavy legs the day after a race, strength-led");
+    assertEq((await check_(legs(33))).refused, false, "three days out is clear");
+    const same = await check_(legs(30));
+    assert(same.refused && same.verdicts.some((v) => v.rule === "concurrent.separation"), "heavy legs on race day");
+    const coach = await check_(legs(31), true);
+    assertEq([coach.refused, coach.verdicts[0].outcome, coach.verdicts[0].downgraded_from], [false, "warn", "block"], "downgraded, and the verdict says what it was");
+    await db.query(`update training_plans set lead = 'endurance' where id = $1`, [pl]);
+    assert((await check_(legs(29))).refused, "endurance-led: heavy legs the day before a race");
+    assertEq((await check_(legs(31))).refused, false, "endurance-led: the day after is fine");
+    // Pain in lifting: reported 7/10 in a session.
+    const sid = (await one(`insert into sessions (id, user_id, started_at, ended_at) values (gen_random_uuid(), $1, now() - interval '2 days', now() - interval '2 days' + interval '1 hour') returning id`, [GD])).id;
+    await db.query(`insert into pain_checks (id, user_id, session_id, phase, nrs_0_10, captured_at) values (gen_random_uuid(), $1, $2, 'during', 7, now() - interval '2 days')`, [GD, sid]);
+    const upper = (n) => JSON.stringify([{ scheduled_date: day(n), prescriptions: [{ exercise_id: "Pullups", sets: 3 }] }]);
+    const pain = await check_(upper(2));
+    assert(pain.refused && pain.verdicts.some((v) => v.rule === "pain.lifting" && v.outcome === "block"), "pain over the lifting threshold blocks a lifting day this week");
+    assertEq((await check_(upper(12))).refused, false, "a day beyond the week is not held");
+    const painCoach = await check_(upper(2), true);
+    assertEq([painCoach.refused, painCoach.verdicts[0].downgraded_from], [false, "block"], "a human coach's is a warning");
+    // warm-up sets are not volume
+    const warm = JSON.stringify([{ scheduled_date: day(31), prescriptions: [{ exercise_id: "Barbell_Squat", sets: 6, set_type: "warmup" }] }]);
+    await db.query(`delete from pain_checks where user_id = $1`, [GD]);
+    await db.query(`update training_plans set lead = 'strength' where id = $1`, [pl]);
+    assertEq((await check_(warm)).refused, false, "warm-up sets do not count");
+  });
+
+  await check("ST-97 review: write_program_atomic stores the claimed authorship and warnings with the program; the athlete reads them", async () => {
+    const GD = "00000000-0000-4000-8000-0000000a9792";
+    const rx = [{ exercise_id: "Barbell_Squat", position: 0, sets: 1, reps_min: 5, reps_max: 5, load_entry: "total", load_kg: 100 }];
+    const review = { authored_by: "human_coach", checked_at: new Date().toISOString(),
+      warnings: [{ rule: "concurrent.race_week", reason: "r", outcome: "warn", downgraded_from: "block" }] };
+    await db.exec("set role service_role");
+    let r;
+    try {
+      r = (await db.query(`select write_program_atomic($1, gen_random_uuid(), null, false, $2::jsonb) as r`, [GD, JSON.stringify({
+        name: "Coach block", guardrail_review: review,
+        workouts: [{ day_index: 0, scheduled_date: day(40), prescriptions: rx }] })])).rows[0].r;
+      await db.query(`select record_program_guardrail_review($1, $2, $3::jsonb)`, [GD, r.program_id, JSON.stringify({
+        authored_by: "claude", checked_at: new Date().toISOString(), warnings: [{ rule: "pain.lifting", reason: "p", outcome: "warn" }] })]);
+    } finally {
+      await db.exec("reset role");
+    }
+    const stored = (await asUser(GD, `select guardrail_review as g, confirmed_at from programs where id = $1`, [r.program_id])).rows[0];
+    assertEq([stored.g.authored_by, stored.g.warnings.length, stored.confirmed_at], ["human_coach", 2, null], "claim sticks, warnings merge, program is unconfirmed");
+    assertEq(await codeOf(() => asUser(GD, `select record_program_guardrail_review($1, $2, '{}')`, [GD, r.program_id])), "42501", "not callable by the athlete's own role");
+    assertEq(await codeOf(() => asService(`update programs set guardrail_review = '{"authored_by":"robot","warnings":[]}' where id = $1`, [r.program_id])), "23514", "shape is checked");
+  });
+
   await check("ST-97: the engine stores nothing and its functions are security invoker", async () => {
     const tables = await db.query(`select tablename from pg_tables where schemaname = 'public'
                                      and (tablename like 'guardrail%' or tablename like 'gate%')`);

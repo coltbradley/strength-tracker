@@ -995,8 +995,8 @@ begin
             format('%s lower-body sets planned on the day of %s: a planned day carries no time of day, so the 3 h separation from the race cannot be shown. Move the lower-body work.', v_sets, v_near.name),
             jsonb_build_object('scheduled_date', v_date, 'event', v_near.name));
         else
-          v_one := v_one || (public.gr_concurrent_interference(v_lead, 'key', true,
-            sign(v_gap) * (abs(v_gap) * 24 - 12),
+          v_one := v_one || (public.gr_concurrent_interference(v_lead, 'key'::text, true,
+            (sign(v_gap) * (abs(v_gap) * 24 - 12))::numeric,
             public.guardrail_param(p_user, 'concurrent.interference', 'hours'))
             || jsonb_build_object('scheduled_date', v_date, 'event', v_near.name));
         end if;

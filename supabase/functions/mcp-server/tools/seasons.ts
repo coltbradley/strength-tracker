@@ -181,13 +181,7 @@ export const seasonPhaseSchema = z.object({
   primary_exercise_ids: z.array(z.string().min(1).max(200)).max(12).optional(),
   notes: trimmedText(1000, "notes").optional(),
   exit_gates: exitGatesSchema.optional(),
-<<<<<<< HEAD
-  rules: z.record(z.unknown()).optional().describe(PHASE_RULES_DESCRIPTION),
-=======
-  rules: z.record(z.string(), z.unknown()).optional().describe(
-    "Phase-level rule parameters for the guardrails engine (an object).",
-  ),
->>>>>>> origin/main
+  rules: z.record(z.string(), z.unknown()).optional().describe(PHASE_RULES_DESCRIPTION),
   periodization_model: z.enum(PERIODIZATION_MODELS).optional().describe(
     "The coach's preference, recorded. Never claim one is optimal.",
   ),

@@ -568,6 +568,12 @@
     {
       "file": "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
       "kind": "rpc",
+      "target": "record_program_guardrail_review",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
+      "kind": "rpc",
       "target": "repeat_planned_workout_atomic",
       "count": 1
     },
@@ -611,6 +617,12 @@
       "file": "supabase/functions/mcp-server/tools/training_plan.ts",
       "kind": "update",
       "target": "training_plans",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/update_planned_workout.ts",
+      "kind": "rpc",
+      "target": "record_program_guardrail_review",
       "count": 1
     },
     {
