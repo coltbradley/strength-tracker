@@ -38,6 +38,7 @@ const draft = (over: Partial<CoachDraft> = {}): CoachDraft => ({
   created_at: "2026-12-07T10:00:00Z",
   same_name_as: null,
   overlaps: [],
+  review: null,
   days: [
     {
       id: "w1",
@@ -190,5 +191,47 @@ describe("CoachDraftCard", () => {
     expect(getCoachDrafts).toHaveBeenCalledTimes(1);
     window.dispatchEvent(new Event("plan:changed"));
     await waitFor(() => expect(getCoachDrafts).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows the stored guardrail warnings and makes the lifter attest a claimed coach program before Confirm", async () => {
+    getCoachDrafts.mockResolvedValue([
+      draft({
+        review: {
+          authored_by: "human_coach",
+          warnings: [
+            {
+              rule: "concurrent.race_week",
+              reason: "5 lower-body sets 3 days before an A race.",
+              scheduled_date: "2026-12-09",
+              downgraded_from: "block",
+            },
+          ],
+        },
+      }),
+    ]);
+    render(<CoachDraftCard ownerId="u1" />);
+    expect(await screen.findByText(/5 lower-body sets 3 days before an A race/)).toBeTruthy();
+    expect(screen.getByText(/would have been refused/)).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("This is the program my coach wrote"));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows warnings on the coach's own program without asking for an attestation", async () => {
+    getCoachDrafts.mockResolvedValue([
+      draft({
+        review: {
+          authored_by: "claude",
+          warnings: [{ rule: "pain.lifting", reason: "Pain was worse the next morning.", scheduled_date: null, downgraded_from: null }],
+        },
+      }),
+    ]);
+    render(<CoachDraftCard ownerId="u1" />);
+    expect(await screen.findByText(/worse the next morning/)).toBeTruthy();
+    expect(screen.queryByLabelText("This is the program my coach wrote")).toBeNull();
+    expect((screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

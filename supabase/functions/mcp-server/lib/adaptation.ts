@@ -132,6 +132,10 @@ export interface GuardrailEngine {
   ): Promise<GuardrailVerdict>;
 }
 
+// TODO(ST-97 follow-up: adapt checkAdaptation onto the #65 verdict shape):
+// PR #65's guardrails engine has landed with its own verdict shape. Until a
+// follow-up maps `checkAdaptation` onto it, this stub stays the default and
+// stamps `not_evaluated`. Do not wire the new engine in without that mapping.
 export const pendingEngine: GuardrailEngine = {
   checkAdaptation(): Promise<GuardrailVerdict> {
     return Promise.resolve({

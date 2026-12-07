@@ -43,6 +43,7 @@ function DraftItem({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [askDiscard, setAskDiscard] = useState(false);
+  const [attested, setAttested] = useState(false);
   const saving = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -53,6 +54,10 @@ function DraftItem({
   }, []);
 
   const doubled = draft.same_name_as !== null || draft.overlaps.length > 0;
+  // "Your coach's program" is the model's own claim and cannot be checked by
+  // the server, so the lifter attests to it before confirming.
+  const claimsCoach = draft.review?.authored_by === "human_coach";
+  const notes = draft.review?.warnings ?? [];
 
   const act = useCallback(
     async (kind: "confirm" | "discard") => {
@@ -135,6 +140,42 @@ function DraftItem({
           </p>
         </div>
       )}
+      {draft.review !== null && (claimsCoach || notes.length > 0) && (
+        <div className="draft-warn" role="note" aria-label="Guardrail notes">
+          {claimsCoach && (
+            <p>
+              The coach says this is a program your own coach wrote. It cannot
+              check that, so it kept the program as written and is showing you
+              what the safety rules say. Confirm only if it is your coach&apos;s.
+            </p>
+          )}
+          {notes.length > 0 && (
+            <>
+              <p>{claimsCoach ? "These rules flag it:" : "Heads up before you confirm:"}</p>
+              <ul>
+                {notes.map((n, i) => (
+                  <li key={`${n.rule}:${n.scheduled_date ?? ""}:${i}`}>
+                    {n.scheduled_date ? `${formatPlannedDate(n.scheduled_date)}: ` : ""}
+                    {n.reason}
+                    {n.downgraded_from ? " (would have been refused as the coach's own plan)" : ""}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {claimsCoach && (
+            <label className="draft-attest">
+              <input
+                type="checkbox"
+                checked={attested}
+                disabled={busy}
+                onChange={(e) => setAttested(e.target.checked)}
+              />{" "}
+              This is the program my coach wrote
+            </label>
+          )}
+        </div>
+      )}
       {askDiscard ? (
         <div className="draft-actions">
           <span className="microcopy">Discard this draft?</span>
@@ -160,7 +201,7 @@ function DraftItem({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy}
+            disabled={busy || (claimsCoach && !attested)}
             onClick={() => void act("confirm")}
           >
             {doubled ? "Confirm anyway" : "Confirm"}

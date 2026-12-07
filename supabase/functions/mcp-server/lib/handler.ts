@@ -87,6 +87,7 @@ import {
   registerProposeAdjustment,
   registerProposeDeload,
 } from "../tools/adaptation.ts";
+import { registerCalculateZones, registerGetGuardrails } from "../tools/guardrails.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
 // C · the loop
@@ -179,6 +180,11 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   registerGetAdaptationProposals(server, db, ctx);
   registerProposeDeload(server, db, ctx);
   registerProposeAdjustment(server, db, ctx);
+  // ST-97 guardrails engine: reads only. The checks that refuse a draft run
+  // inside propose_season, propose_phase_change, upsert_program and
+  // update_planned_workout.
+  registerGetGuardrails(server, db, ctx);
+  registerCalculateZones(server, db, ctx);
   return server;
 }
 
