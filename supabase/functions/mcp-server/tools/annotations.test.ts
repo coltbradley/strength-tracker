@@ -79,6 +79,7 @@ Deno.test("get_gear reports mileage, and withholds distance built on an uncleare
   const body = payload(await t.run({}));
   assertEquals(body.data.gear.map((g: { distance_km: number | null }) => g.distance_km), [121, null]);
   assertEquals(body.metadata.withheld_activities, 1);
+  assertEquals(t.calls.find((c) => c.table === "v_activity_annotations")!.range, [0, 999], "links read a page at a time");
   const q = t.calls.find((c) => c.table === "v_gear_mileage")!;
   assertEquals(q.filters, [`eq:user_id=${TEST_USER}`, "is:retired_at=null"]);
 });

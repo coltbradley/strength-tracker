@@ -16,6 +16,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
+import { inChunks, inChunksPaged } from "../lib/chunk.ts";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
@@ -193,19 +194,26 @@ export function registerGetGear(server: McpServer, db: Db, ctx: RequestContext):
         const used = rows.filter((r) => r.activities > 0).map((r) => r.gear_id);
         const withheldByGear = new Map<string, number>();
         if (used.length > 0) {
-          const annotated = must(
-            await db.client.from("v_activity_annotations").select("activity_id, gear_id")
-              .eq("user_id", db.ownerId).in("gear_id", used),
+          // Paged and batched: a link cut off by the row cap would leave a
+          // withheld activity's distance inside the total.
+          const annotated = await inChunksPaged<{ activity_id: string; gear_id: string }>(
+            used,
             "annotated activities",
-          ) as unknown as { activity_id: string; gear_id: string }[];
+            (part, from, to) =>
+              db.client.from("v_activity_annotations").select("activity_id, gear_id")
+                .eq("user_id", db.ownerId).in("gear_id", part)
+                .order("activity_id", { ascending: true })
+                .range(from, to),
+          );
           const ids = [...new Set(annotated.map((a) => a.activity_id))];
           const eligible = new Set(
-            ids.length === 0 ? [] : (must(
-              await db.client.from("v_activity_model_eligibility").select("activity_id, model_eligible")
-                .eq("user_id", db.ownerId).in("activity_id", ids),
+            (await inChunks<{ activity_id: string; model_eligible: boolean }>(
+              ids,
               "activity eligibility",
-            ) as unknown as { activity_id: string; model_eligible: boolean }[])
-              .filter((e) => e.model_eligible).map((e) => e.activity_id),
+              (part) =>
+                db.client.from("v_activity_model_eligibility").select("activity_id, model_eligible")
+                  .eq("user_id", db.ownerId).in("activity_id", part),
+            )).filter((e) => e.model_eligible).map((e) => e.activity_id),
           );
           for (const a of annotated) {
             if (!eligible.has(a.activity_id)) withheldByGear.set(a.gear_id, (withheldByGear.get(a.gear_id) ?? 0) + 1);

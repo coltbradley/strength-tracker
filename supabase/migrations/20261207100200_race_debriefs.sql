@@ -130,7 +130,8 @@ declare
 begin
   if tg_op = 'INSERT' then
     select e.kind, e.event_on, e.discarded_at into v_kind, v_on, v_discarded
-      from events e where e.id = new.event_id and e.user_id = new.user_id;
+      from events e where e.id = new.event_id and e.user_id = new.user_id
+       for share;
     if v_kind is distinct from 'race' then
       raise exception 'a debrief is for a race' using errcode = '23514';
     end if;
@@ -206,9 +207,11 @@ begin
   end if;
   if new.confirmed_at is not null then
     -- The race may have moved since the proposal: confirm only against a
-    -- live race that has happened, exactly as an insert is checked.
+    -- live race that has happened, exactly as an insert is checked. FOR
+    -- SHARE holds the event as read until commit, so an edit to it waits.
     select e.kind, e.event_on, e.discarded_at into v_kind, v_on, v_discarded
-      from events e where e.id = new.event_id and e.user_id = new.user_id;
+      from events e where e.id = new.event_id and e.user_id = new.user_id
+       for share;
     if v_kind is distinct from 'race' then
       raise exception 'that event is no longer a race' using errcode = '23514';
     end if;

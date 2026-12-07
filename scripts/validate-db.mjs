@@ -7999,14 +7999,25 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 
   await check("ST-110: the ramp warning compares kilometres and time with last week; unknown distance is unknown", async () => {
     const rows = (await asUser(WA, `select week_start::text as w, run_distance_m::float as d, run_distance_change_m::float as dd,
+                                           prev_run_distance_m::float as pd,
                                            distance_ramp_warning as dw, time_ramp_warning as tw, run_moving_s as s
                                       from v_weekly_continuity order by week_start`)).rows;
     const at = (n) => rows.find((x) => x.w === wk(n));
-    assertEq([at(-4).d, at(-4).dw, at(-4).tw], [20000, false, false], "20 km after 16 km is +25%");
+    assertEq([at(-4).d, at(-4).dw, at(-4).tw], [20000, false, false], "after an empty week: no warning");
+    assertEq([at(-4).pd, at(-4).dd], [null, null], "the baseline is last week (empty), never an earlier active week");
     assertEq([at(-3).d, at(-3).dd, at(-3).dw, at(-3).tw], [28000, 8000, true, false], "28 km after 20 km is +40%; time flat");
     assertEq([at(-2).dw, at(-2).tw], [false, false], "an empty week is no ramp");
     assertEq([at(-1).dw, at(-1).tw], [null, false], "a run with no distance makes the distance ramp unknown; after an empty week, no baseline");
     assertEq([at(-1).d, at(-1).dd], [null, null], "5 km plus a run of unknown length is not a 5 km week, nor a change");
+    // Adjacent measured weeks, for the threshold itself (WB: someone else's log).
+    await run(-3, 1, 16000, { user: WB, secs: 6000 });
+    await run(-2, 1, 20000, { user: WB, secs: 6000 });
+    const b = (await asUser(WB, `select week_start::text as w, distance_ramp_warning as dw, run_distance_change_m::float as dd
+                                   from v_weekly_continuity where week_start in ('${wk(-3)}', '${wk(-2)}') order by week_start`)).rows;
+    assertEq(b.map((x) => [x.w, x.dd, x.dw]), [[wk(-3), null, false], [wk(-2), 4000, false]], "16 km to 20 km (+25%) is under +30%");
+    await run(-1, 1, 26100, { user: WB, secs: 6000 });
+    assertEq((await asUser(WB, `select distance_ramp_warning as dw from v_weekly_continuity where week_start = '${wk(-1)}'`)).rows[0].dw,
+      true, "20 km to 26.1 km (+30.5%) is over");
   });
 
   await check("ST-110: a changed minimum applies from its week; earlier weeks keep theirs", async () => {
@@ -8091,6 +8102,18 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await asUser(WA, `update activity_annotations set superseded_at = now() where id = '${rev}'`);
     assertEq((await asUser(WA, `select count(*)::int as n from v_activity_annotations where activity_id = '${better}'`)).rows[0].n,
       0, "withdrawn means nothing live, not the old one back");
+    // Two copies that each held a live annotation before they were merged:
+    // withdrawing the one shown leaves nothing live on either.
+    const x = await run(-1, 4, 7000, { secs: 2400 });
+    const y = await run(-1, 2, 7000, { secs: 2400, source: "fit_upload", fidelity: 40 });
+    await asUser(WA, `insert into activity_annotations (user_id, activity_id, fluid_ml) values ('${WA}', '${x}', 500)`);
+    await asUser(WA, `insert into activity_annotations (user_id, activity_id, fluid_ml) values ('${WA}', '${y}', 750)`);
+    await asService(`update activities set duplicate_of = $1 where id = $2`, [y, x]);
+    const shown = (await asUser(WA, `select annotation_id, fluid_ml from v_activity_annotations where activity_id = '${y}'`)).rows;
+    assertEq(shown.map((r) => r.fluid_ml), [750], "the newer confirmation is the fact");
+    await asUser(WA, `update activity_annotations set superseded_at = now() where id = '${shown[0].annotation_id}'`);
+    assertEq((await asUser(WA, `select count(*)::int as n from v_activity_annotations where activity_id = '${y}'`)).rows[0].n,
+      0, "the older copy's annotation does not resurface");
   });
 
   // ---- ST-112 race debriefs

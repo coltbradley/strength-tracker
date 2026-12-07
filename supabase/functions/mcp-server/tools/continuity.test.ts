@@ -1,5 +1,7 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
 import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
+import { appTz } from "../lib/dates.ts";
+import type { Db } from "../lib/db.ts";
 import {
   addDays,
   applyWithheld,
@@ -111,12 +113,15 @@ Deno.test("get_weekly_continuity withholds measurements of runs from an uncleare
   const body = payload(await t.run({ from: "2026-11-30", to: "2026-12-06" }));
   assertEquals([body.data.weeks[0].runs, body.data.weeks[0].run_distance_m], [2, null]);
   assertEquals(body.metadata.withheld_runs, 1);
+  const scan = t.calls.find((c) => c.table === "v_live_activities")!;
+  assertEquals(scan.range, [0, 999], "every run in the window is read, a page at a time");
 });
 
 Deno.test("get_weekly_continuity keys withheld runs by the zone read fresh, not the isolate's cached one", async () => {
-  // First app_tz read (cached by todayIso) says UTC; the athlete has since moved to Los Angeles.
-  let reads = 0;
+  // The isolate cached UTC for this athlete; they have since moved to Los Angeles.
   const owner = "99999999-9999-4999-8999-999999999999";
+  const stale = { ownerId: owner, client: { rpc: () => Promise.resolve({ data: "UTC", error: null }) } };
+  assertEquals(await appTz(stale as unknown as Db), "UTC");
   const t = toolHarness(
     registerGetWeeklyContinuity,
     "get_weekly_continuity",
@@ -128,12 +133,12 @@ Deno.test("get_weekly_continuity keys withheld runs by the zone read fresh, not 
     },
     owner,
     { requestId: "test-request" },
-    { rpc: { app_tz: () => ({ data: reads++ === 0 ? "UTC" : "America/Los_Angeles" }) } },
+    { rpc: { app_tz: () => ({ data: "America/Los_Angeles" }) } },
   );
   const body = payload(await t.run({ from: "2026-11-23", to: "2026-12-06" }));
   assertEquals(body.data.weeks.map((w: { withheld_runs: number }) => w.withheld_runs), [1, 0]);
   assertEquals([body.data.weeks[0].run_distance_m, body.data.weeks[1].run_distance_m], [null, 20000]);
-  assertEquals(t.rpcCalls.filter((c) => c.name === "app_tz").length, 2);
+  assertEquals(t.rpcCalls.filter((c) => c.name === "app_tz").length, 1, "read fresh, once");
 });
 
 Deno.test("get_weekly_continuity refuses a backwards or oversized range", async () => {

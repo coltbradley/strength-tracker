@@ -163,7 +163,12 @@ begin
       end if;
       new.confirmed_at := now();
       new.confirmed_by := auth.uid();
-      -- The athlete's new word on this activity replaces the old one.
+      -- The athlete's new word on this activity replaces the old one, on
+      -- every copy. One confirmation at a time per athlete: two written
+      -- together on two copies would each miss the other's uncommitted row
+      -- and both stay live (the live index is per copy). Held to commit; the
+      -- update below takes its snapshot after the lock, so it sees the first.
+      perform pg_advisory_xact_lock(hashtextextended('activity_annotations:' || new.user_id::text, 0));
       update activity_annotations o
          set superseded_at = now()
        where o.user_id = new.user_id
@@ -205,6 +210,19 @@ begin
     end if;
     if new.superseded_at is not null then
       new.superseded_at := now();
+      -- A withdrawal by the athlete (not a supersede cascading from a new
+      -- confirmation) leaves NOTHING live on any copy: two copies may each
+      -- have held a confirmed annotation before a merge, and the older one
+      -- must not resurface as the fact.
+      if pg_trigger_depth() = 1 then
+        perform pg_advisory_xact_lock(hashtextextended('activity_annotations:' || new.user_id::text, 0));
+        update activity_annotations o
+           set superseded_at = now()
+         where o.user_id = new.user_id
+           and o.activity_id in (select activity_copies(new.user_id, new.activity_id))
+           and o.id <> new.id
+           and o.confirmed_at is not null and o.superseded_at is null;
+      end if;
     end if;
     return new;
   end if;
@@ -221,6 +239,7 @@ begin
     new.confirmed_at := now();
     new.confirmed_by := auth.uid();
     new.dismissed_at := null;
+    perform pg_advisory_xact_lock(hashtextextended('activity_annotations:' || new.user_id::text, 0));
     update activity_annotations o
        set superseded_at = now()
      where o.user_id = new.user_id

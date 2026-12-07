@@ -18,7 +18,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
-import { assertIsoDate, isoDateInTz, localDayStart, todayIso } from "../lib/dates.ts";
+import { inChunks, PAGE } from "../lib/chunk.ts";
+import { assertIsoDate, isoDateInTz, localDayStart } from "../lib/dates.ts";
 import { dbError, guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -158,7 +159,12 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
         if (args.from) assertIsoDate(args.from, "from");
         if (args.to) assertIsoDate(args.to, "to");
         if (args.from && args.to && args.from > args.to) throw new ToolError("from must be on or before to.");
-        const today = await todayIso(db);
+        // One zone for the whole read, fresh from the database: the default
+        // range's "this week" and the week each withheld run lands in must
+        // both be the view's own (lib/dates.ts caches app_tz until a cold
+        // start, so a moved athlete would otherwise lose a week of range).
+        const tz = await freshAppTz(db);
+        const today = isoDateInTz(new Date(), tz);
         const lastWeek = mondayOf(args.to ?? today);
         const firstWeek = args.from ? mondayOf(args.from) : addDays(lastWeek, -7 * (DEFAULT_WEEKS - 1));
         const span = Math.round((Date.parse(lastWeek) - Date.parse(firstWeek)) / (7 * 86_400_000)) + 1;
@@ -174,32 +180,36 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
         ) as unknown as ContinuityRow[];
 
         // Which weeks hold a run the model may not see. One week earlier too,
-        // because the first week's ramp is measured against it.
-        //
-        // The week key must be the view's own: app_tz read fresh, never the
-        // isolate's cached zone (lib/dates.ts caches until a cold start). A
-        // stale zone after the athlete moves would put a withheld run in the
-        // wrong week and leave the measurements of the week SQL counted it in
-        // visible.
-        const tz = await freshAppTz(db);
-        const runs = must(
-          await db.client.from("v_live_activities").select("id, started_at")
-            .eq("user_id", db.ownerId)
-            .in("sport", RUN_SPORTS)
-            .gte("started_at", localDayStart(addDays(firstWeek, -7), tz).toISOString())
-            .lt("started_at", localDayStart(addDays(lastWeek, 7), tz).toISOString()),
-          "runs",
-        ) as unknown as { id: string; started_at: string }[];
+        // because the first week's ramp is measured against it. EVERY run in
+        // the window, paged: the view counts them all, so a run cut off by the
+        // row cap would leave its week's measurements visible.
+        const runs: { id: string; started_at: string }[] = [];
+        for (let from = 0;; from += PAGE) {
+          const page = must(
+            await db.client.from("v_live_activities").select("id, started_at")
+              .eq("user_id", db.ownerId)
+              .in("sport", RUN_SPORTS)
+              .gte("started_at", localDayStart(addDays(firstWeek, -7), tz).toISOString())
+              .lt("started_at", localDayStart(addDays(lastWeek, 7), tz).toISOString())
+              .order("started_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, from + PAGE - 1),
+            "runs",
+          ) as unknown as { id: string; started_at: string }[];
+          runs.push(...page);
+          if (page.length < PAGE) break;
+        }
         const withheldByWeek = new Map<string, number>();
         if (runs.length > 0) {
           const eligible = new Set(
-            (must(
-              await db.client.from("v_activity_model_eligibility").select("activity_id, model_eligible")
-                .eq("user_id", db.ownerId)
-                .in("activity_id", runs.map((r) => r.id)),
+            (await inChunks<{ activity_id: string; model_eligible: boolean }>(
+              runs.map((r) => r.id),
               "activity eligibility",
-            ) as unknown as { activity_id: string; model_eligible: boolean }[])
-              .filter((e) => e.model_eligible).map((e) => e.activity_id),
+              (ids) =>
+                db.client.from("v_activity_model_eligibility").select("activity_id, model_eligible")
+                  .eq("user_id", db.ownerId)
+                  .in("activity_id", ids),
+            )).filter((e) => e.model_eligible).map((e) => e.activity_id),
           );
           for (const r of runs) {
             if (eligible.has(r.id)) continue;
