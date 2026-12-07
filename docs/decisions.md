@@ -4541,7 +4541,9 @@ source; intervals.icu and Strava retired). Migrations `20261207020000` to
 - **Scale weight goes through the bodyweight path.** `bodyweight_log` gains
   `origin`, `source_device` and `external_id`, and `v_bodyweight` stays the one
   read. A client may only write `manual` rows. Deleting an imported reading is
-  allowed, but the next sync brings it back.
+  allowed, and it comes back only if a later sync reads its day again: inside
+  the two-day overlap each run re-reads, or during a backfill that covers it.
+  Older deletions stay deleted.
 - **The Garmin key stays in Vault.** `integration_vault_secret()` (definer,
   service role only, name-pinned) reads it. The 24-hour JWT is cached encrypted
   in `integration_tokens`, keyed to a fingerprint of the key.

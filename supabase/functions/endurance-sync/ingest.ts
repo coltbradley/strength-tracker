@@ -60,6 +60,14 @@ export interface StatusPatch {
   /** Last day each stage has fetched through, advanced only when that stage succeeds. */
   wellness_through?: string | null;
   weight_through?: string | null;
+  /** Next day of an older range a backfill asked for; null when none is pending. */
+  wellness_backfill_next?: string | null;
+}
+
+export interface Progress {
+  wellness_through: string | null;
+  weight_through: string | null;
+  wellness_backfill_next: string | null;
 }
 
 export interface HeldActivity {
@@ -71,6 +79,9 @@ export interface HeldActivity {
    * confirmed written, or a canonical Garmin summary held without its file.
    */
   details_pending: boolean;
+  /** The file this row was parsed from: a repair rebuilds details from THAT file. */
+  raw_sha256: string | null;
+  raw_file_path: string | null;
   /**
    * A canonical Garmin API summary (fidelity 10, no raw file): the FIT was not
    * available when it was held. A later download upgrades this row in place.
@@ -94,6 +105,8 @@ export interface Store {
   markDetailsWritten(userId: string, activityId: string): Promise<void>;
   /** Idempotent: an object already at `path` is success (same content hash). */
   putRawFile(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /** The stored original, or null when there is none at `path`. */
+  getRawFile(path: string): Promise<Uint8Array | null>;
   upsertWellness(rows: WellnessRow[]): Promise<void>;
   /** Insert scale readings, skipping sample ids already held. Returns inserted count. */
   insertBodyweight(userId: string, rows: WeightSample[]): Promise<number>;
@@ -108,7 +121,7 @@ export interface Store {
   saveToken(userId: string, token: CachedToken): Promise<void>;
   dropToken(userId: string): Promise<void>;
   writeStatus(userId: string, provider: "garmin", patch: StatusPatch): Promise<void>;
-  readProgress(userId: string, provider: "garmin"): Promise<{ wellness_through: string | null; weight_through: string | null }>;
+  readProgress(userId: string, provider: "garmin"): Promise<Progress>;
   newestStartedAt(userId: string, source: Source): Promise<string | null>;
   garminUsers(): Promise<string[]>;
 }
@@ -189,9 +202,23 @@ export async function ingestParsed(
       if (!again?.details_pending || again.needs_file) {
         return { name: fileName, status: "already_held", activity_id: held.id, duplicate_of: again?.duplicate_of ?? null };
       }
+      await writeDetails(store, userId, held.id, parsed);
+      return done("repaired", held.id);
     }
-    await writeDetails(store, userId, held.id, parsed);
-    return done("repaired", held.id);
+    // Rebuild from the SAME file the row came from. A retry can bring a newer
+    // version (Garmin re-exports an edited activity under the same id); mixing
+    // its streams with the first version's laps would be neither file.
+    let details = parsed;
+    if (held.raw_sha256 !== null && held.raw_sha256 !== sha && held.raw_file_path !== null) {
+      const stored = await store.getRawFile(held.raw_file_path);
+      if (!stored) throw new Error(`stored file ${held.raw_file_path} is missing for activity ${held.id}`);
+      details = parseActivityFile(held.raw_file_path, stored);
+    }
+    await writeDetails(store, userId, held.id, details);
+    return {
+      name: fileName, status: "repaired", activity_id: held.id, duplicate_of: null, format: details.format,
+      laps: details.laps.length, streams: details.streams.length,
+    };
   }
 
   // The file first: a row must never point at a file that is not there.
@@ -320,7 +347,19 @@ const MAX_PAGES = 20;
 /** Downloads per run. Oldest first, so the next run resumes where this stopped. */
 export const MAX_DOWNLOADS_PER_RUN = 25;
 
+const DAY_MS = 86_400_000;
+/** Wellness days per chunk (each chunk is saved before the next starts). */
+const WELLNESS_CHUNK_DAYS = 7;
+/** At most this many wellness days a run (two calls a day)... */
+const WELLNESS_DAYS_PER_RUN = 30;
+/** ...and no longer than this: an edge worker's lifetime is 150 s on Free. */
+const WELLNESS_BUDGET_MS = 60_000;
+
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
+const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
+const addDays = (d: string, n: number) => isoDate(new Date(dayMs(d) + n * DAY_MS));
+const daysBetween = (a: string, b: string) => Math.round((dayMs(b) - dayMs(a)) / DAY_MS);
+const maxDay = (a: string, b: string) => (a > b ? a : b);
 
 /** The column bounds of `activities` (20260907030000), as in parse.ts. */
 function summaryRow(s: GarminActivitySummary): NormalizedActivity | null {
@@ -540,43 +579,85 @@ export async function syncGarmin(
 
   // --- wellness and weight: each from ITS OWN last successful day, not from
   // the activity part's, so a stage that failed retries its whole missing
-  // range next run. A first run (no progress yet) reaches back FIRST_SYNC_DAYS;
-  // a backfill's `since` overrides both.
+  // range next run. A first run (no progress yet) reaches back FIRST_SYNC_DAYS.
   const today = isoDate(now);
+  const floorDay = isoDate(new Date(now.getTime() - 400 * DAY_MS));
   const stageStart = (through: string | null): Date => {
     if (opts.since) return opts.since;
-    if (through) return new Date(Date.parse(`${through}T00:00:00Z`) - STAGE_OVERLAP_DAYS * 86_400_000);
-    return new Date(now.getTime() - (FIRST_SYNC_DAYS - 1) * 86_400_000);
+    if (through) return new Date(Date.parse(`${through}T00:00:00Z`) - STAGE_OVERLAP_DAYS * DAY_MS);
+    return new Date(now.getTime() - (FIRST_SYNC_DAYS - 1) * DAY_MS);
   };
-  let progress: { wellness_through: string | null; weight_through: string | null } | null = null;
+  let progress: Progress | null = null;
   const readProgress = async () => (progress ??= await store.readProgress(userId, "garmin"));
 
-  // resting HR, overnight HRV, sleep (never a composite). At most
-  // FIRST_SYNC_DAYS days a run (two calls a day), oldest first: a longer gap
-  // or a backfill catches up over the following runs.
+  // resting HR, overnight HRV, sleep (never a composite). Two calls a day, so
+  // the work is chunked: each chunk is written and its progress saved before
+  // the next, and the stage stops at WELLNESS_DAYS_PER_RUN days or
+  // WELLNESS_BUDGET_MS, whichever comes first. A worker killed mid-stage loses
+  // at most one chunk, and the next run resumes from what was saved.
+  //
+  // Two ranges: forward (from the stage's own progress to today) first, then
+  // an older range a backfill asked for, kept in its own checkpoint
+  // (wellness_backfill_next) so it advances run by run without pulling the
+  // forward progress back.
   let wellnessDays = 0;
   try {
-    const { wellness_through } = await readProgress();
-    const first = new Date(Math.max(stageStart(wellness_through).getTime(), now.getTime() - 400 * 86_400_000));
-    const firstDay = isoDate(first);
-    const span = Math.max(1, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${firstDay}T00:00:00Z`)) / 86_400_000) + 1);
-    const days = Math.min(FIRST_SYNC_DAYS, span);
-    const lastDay = isoDate(new Date(Date.parse(`${firstDay}T00:00:00Z`) + (days - 1) * 86_400_000));
-    const hrv = parseHrv(await client.hrvRange(firstDay, lastDay));
-    const rows: WellnessRow[] = [];
-    for (let i = 0; i < days; i++) {
-      const day = isoDate(new Date(Date.parse(`${firstDay}T00:00:00Z`) + i * 86_400_000));
-      const resting = parseRestingHr(await client.dailyHeartRate(day));
-      const sleep = parseSleepSeconds(await client.dailySleep(day));
-      const h = hrv.get(day) ?? null;
-      if (resting === null && sleep === null && h === null) continue;
-      rows.push({ user_id: userId, day, source: "garmin", origin: "garmin_api", resting_hr: resting, hrv_overnight_ms: h, sleep_s: sleep });
+    const saved = await readProgress();
+    let through = saved.wellness_through;
+    const forwardStart = maxDay(
+      through ? addDays(through, -STAGE_OVERLAP_DAYS) : addDays(today, -(FIRST_SYNC_DAYS - 1)),
+      floorDay,
+    );
+    let backfillNext = saved.wellness_backfill_next;
+    if (opts.since) {
+      const asked = maxDay(isoDate(opts.since), floorDay);
+      if (asked < forwardStart && (backfillNext === null || asked < backfillNext)) {
+        backfillNext = asked;
+        await store.writeStatus(userId, "garmin", { wellness_backfill_next: asked });
+      }
     }
-    if (rows.length) await store.upsertWellness(rows);
-    wellnessDays = rows.length;
-    // Never move progress backwards (a short backfill after a long sync).
-    if (!wellness_through || lastDay > wellness_through) {
-      await store.writeStatus(userId, "garmin", { wellness_through: lastDay });
+    const started = Date.now();
+    let daysLeft = WELLNESS_DAYS_PER_RUN;
+    const more = () => daysLeft > 0 && Date.now() - started < WELLNESS_BUDGET_MS;
+    const chunk = async (from: string, lastAllowed: string): Promise<string> => {
+      const n = Math.min(WELLNESS_CHUNK_DAYS, daysLeft, daysBetween(from, lastAllowed) + 1);
+      const last = addDays(from, n - 1);
+      const hrv = parseHrv(await client.hrvRange(from, last));
+      const rows: WellnessRow[] = [];
+      for (let i = 0; i < n; i++) {
+        const day = addDays(from, i);
+        const resting = parseRestingHr(await client.dailyHeartRate(day));
+        const sleep = parseSleepSeconds(await client.dailySleep(day));
+        const h = hrv.get(day) ?? null;
+        if (resting === null && sleep === null && h === null) continue;
+        rows.push({ user_id: userId, day, source: "garmin", origin: "garmin_api", resting_hr: resting, hrv_overnight_ms: h, sleep_s: sleep });
+      }
+      if (rows.length) await store.upsertWellness(rows);
+      wellnessDays += rows.length;
+      daysLeft -= n;
+      return last;
+    };
+
+    for (let from = forwardStart; from <= today && more();) {
+      const last = await chunk(from, today);
+      // Never move progress backwards.
+      if (!through || last > through) {
+        await store.writeStatus(userId, "garmin", { wellness_through: last });
+        through = last;
+      }
+      from = addDays(last, 1);
+    }
+    if (backfillNext !== null) {
+      const end = addDays(forwardStart, -1);
+      for (let from = backfillNext; from <= end && more();) {
+        const last = await chunk(from, end);
+        from = addDays(last, 1);
+        backfillNext = from <= end ? from : null;
+        await store.writeStatus(userId, "garmin", { wellness_backfill_next: backfillNext });
+      }
+      if (backfillNext !== null && backfillNext > end) {
+        await store.writeStatus(userId, "garmin", { wellness_backfill_next: null });
+      }
     }
   } catch (e) {
     await record("wellness", e);
@@ -587,7 +668,7 @@ export async function syncGarmin(
   let weightsSkipped: GarminRunResult["weights_skipped"];
   try {
     const { weight_through } = await readProgress();
-    const first = new Date(Math.max(stageStart(weight_through).getTime(), now.getTime() - 400 * 86_400_000));
+    const first = new Date(Math.max(stageStart(weight_through).getTime(), now.getTime() - 400 * DAY_MS));
     const w = parseWeights(await client.weightRange(isoDate(first), today));
     if (w.samples.length) weights = await store.insertBodyweight(userId, w.samples);
     if (w.skippedNoUtcTime > 0) {

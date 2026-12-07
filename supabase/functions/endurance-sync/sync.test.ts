@@ -14,7 +14,7 @@ import {
   tokenUsable,
 } from "./garmin.ts";
 import { handle, type HandlerDeps, secretsEqual } from "./handler.ts";
-import { ingestUpload, MAX_DOWNLOADS_PER_RUN, syncGarmin, UPLOAD_MAX_ENTRY_BYTES } from "./ingest.ts";
+import { ingestParsed, ingestUpload, MAX_DOWNLOADS_PER_RUN, syncGarmin, UPLOAD_MAX_ENTRY_BYTES } from "./ingest.ts";
 import { buildStreams, fitLap, MAX_LAPS, parseActivityFile, parseFit } from "./parse.ts";
 import { supabaseStore, vaultSecretName } from "./store.ts";
 import {
@@ -410,9 +410,10 @@ Deno.test("syncGarmin: wellness and weight keep their own progress; a failed sta
   // Day 2: the wellness range still starts 30 days back, not from the activity part.
   const two = deps({});
   await syncGarmin(store, U, { ...two.d, now: () => new Date("2026-01-17T12:00:00Z") });
-  const hrv = two.g.calls.find((c) => c.url.startsWith("/hrv-service"))!.url;
-  assert(hrv.includes("/2025-12-18/2026-01-16") || hrv.includes("/2025-12-19/2026-01-17"), `full retry window: ${hrv}`);
-  assertEquals(store.status.get(U)!.wellness_through, hrv.split("/").pop());
+  const hrv = two.g.calls.filter((c) => c.url.startsWith("/hrv-service")).map((c) => c.url);
+  assert(hrv[0].includes("/2025-12-19/2025-12-25"), `full retry window, first chunk: ${hrv[0]}`);
+  assert(hrv.at(-1)!.endsWith("/2026-01-17"), `through today: ${hrv.at(-1)}`);
+  assertEquals(store.status.get(U)!.wellness_through, "2026-01-17");
   const weight = two.g.calls.find((c) => c.url.startsWith("/weight-service"))!.url;
   assert(weight.includes("/2026-01-14/2026-01-17"), `weight from its own progress less overlap: ${weight}`);
 });
@@ -593,4 +594,57 @@ Deno.test("upload: one ZIP entry over 16 MB is refused while inflating", async (
   big.set(FIXTURE.subarray(0, 12));
   const zip = await makeZip([{ name: "huge.fit", bytes: big, deflate: true }]);
   await assertRejects(() => ingestUpload(new FakeStore(), U, "export.zip", zip), /16777216/, "per-entry cap");
+});
+
+// ------------------------------------------------ review round 2 (PR #51)
+
+Deno.test("syncGarmin: wellness is saved chunk by chunk, so a failure mid-range keeps what landed", async () => {
+  const store = connected();
+  const { g, d } = deps({ restingHr: 50 });
+  let hrvCalls = 0;
+  const failSecond = (input: string, init?: RequestInit) => {
+    if (new URL(input).pathname.startsWith("/hrv-service") && ++hrvCalls === 2) {
+      return Promise.resolve(new Response("fail", { status: 503 }));
+    }
+    return g.fetchFn(input, init);
+  };
+  const r = await syncGarmin(store, U, { ...d, fetchFn: failSecond });
+  assertEquals(r.status, "failed");
+  assertEquals(store.status.get(U)!.wellness_through, "2025-12-24", "first chunk (7 days) saved");
+  assertEquals(store.wellness.size, 7);
+  // The next run resumes from the saved chunk (less the overlap), not from 30 days back.
+  const next = deps({ restingHr: 50 });
+  await syncGarmin(store, U, next.d);
+  const first = next.g.calls.find((c) => c.url.startsWith("/hrv-service"))!.url;
+  assert(first.includes("/2025-12-22/"), `resumed: ${first}`);
+  assertEquals(store.status.get(U)!.wellness_through, "2026-01-16");
+});
+
+Deno.test("syncGarmin: a backfill's older wellness range continues run by run on its own checkpoint", async () => {
+  const store = connected();
+  store.status.set(U, { wellness_through: "2026-01-15" });
+  const { g, d } = deps({ restingHr: 50 });
+  await syncGarmin(store, U, d, { since: new Date("2025-11-01T00:00:00Z") });
+  // Forward 2026-01-13..16 (4 days), then 26 backfill days from 2025-11-01.
+  assertEquals(store.status.get(U)!.wellness_through, "2026-01-16");
+  assertEquals(store.status.get(U)!.wellness_backfill_next, "2025-11-27");
+  assertEquals(g.calls.filter((c) => c.url.startsWith("/wellness-service")).length, 30, "30 days a run");
+  // Plain hourly runs keep going until the gap is closed, then clear the checkpoint.
+  for (let i = 0; i < 3; i++) await syncGarmin(store, U, deps({ restingHr: 50 }).d);
+  assertEquals(store.status.get(U)!.wellness_backfill_next, null);
+  assert(store.wellness.has(`${U}|2025-11-01`) && store.wellness.has(`${U}|2026-01-12`), "whole range");
+});
+
+Deno.test("ingest: a repair rebuilds details from the row's stored file, not a newer version", async () => {
+  const store = new FakeStore();
+  store.failNextStreams = true;
+  const parsed = parseActivityFile("run.fit", FIXTURE);
+  const opts = { source: "garmin" as const, origin: "garmin_api" as const, fidelity: 30, externalId: "111" };
+  await assertRejects(() => ingestParsed(store, U, "run.fit", FIXTURE, parsed, opts), /connection reset/, "first import dies");
+  // Garmin now serves an edited export under the same id: different bytes, no streams.
+  const edited = new Uint8Array([...FIXTURE, 0]);
+  const r = await ingestParsed(store, U, "run.fit", edited, { ...parsed, streams: [], laps: [] }, opts);
+  assertEquals(r.status, "repaired");
+  assertEquals(store.streams.get(store.activities[0].id)!.length, 13, "from the stored original");
+  assertEquals(store.laps.get(store.activities[0].id)!.length, parsed.laps.length);
 });

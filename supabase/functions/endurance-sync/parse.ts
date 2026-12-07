@@ -144,8 +144,30 @@ type Msg = Record<string, unknown>;
 const isDate = (v: unknown): v is Date => v instanceof Date && !Number.isNaN(v.getTime());
 const iso = (v: unknown): string | null => (isDate(v) ? v.toISOString() : null);
 
-function onFoot(sport: string): boolean {
-  return /run|walk|hik|mountain/i.test(sport) && !/cycl|bik/i.test(sport);
+/**
+ * canonical_sport() in 20261207020100, line for line: the parser must decide
+ * "on foot" (and so the cadence unit) exactly as the database classifies the
+ * row, or a counted run could carry rpm. Same cases in parse_zip.test.ts and
+ * validate-db EB-20.
+ */
+export function canonicalSport(raw: string | null | undefined): string {
+  const k = (raw ?? "").replace(/[^A-Za-z]/g, "").toLowerCase();
+  if (k === "") return "other";
+  if (/(cycl|bik|ride|spin)/.test(k)) return "other";
+  if (/trail/.test(k) && !/(hik|walk|mountaineer)/.test(k)) return "trail_run";
+  if (/(treadmill|virtualrun|indoorrun)/.test(k)) return "treadmill_run";
+  if (k === "track" || (/track/.test(k) && /run/.test(k))) return "track";
+  if (/run/.test(k)) return "run";
+  if (/(hik|mountaineer)/.test(k)) return "hike";
+  if (/walk/.test(k)) return "walk";
+  if (/(strength|weight)/.test(k)) return "strength";
+  return "other";
+}
+
+const ON_FOOT = new Set(["run", "trail_run", "treadmill_run", "track", "walk", "hike"]);
+
+function onFoot(sportRaw: string): boolean {
+  return ON_FOOT.has(canonicalSport(sportRaw));
 }
 
 /** FIT running cadence is strides per minute; steps are twice that. */
@@ -181,7 +203,8 @@ export function fitLap(l: Msg, i: number, foot: boolean, powerSource: "native" |
     max_hr: bpm(l.maxHeartRate),
     avg_speed_mps: COL.speed(l.enhancedAvgSpeed ?? l.avgSpeed),
     avg_power_w: powerSource === "native" ? COL.power(l.avgPower) : null,
-    avg_cadence_spm: COL.cadence(stepsPerMin(l.avgRunningCadence ?? l.avgCadence, l.avgFractionalCadence, foot)),
+    // The column is steps per minute: a ride's rpm is not written into it.
+    avg_cadence_spm: foot ? COL.cadence(stepsPerMin(l.avgRunningCadence ?? l.avgCadence, l.avgFractionalCadence, foot)) : null,
     avg_gct_ms: COL.gct(positive(l.avgStanceTime)),
     avg_gct_balance_left_pct: COL.balance(pct(l.avgStanceTimeBalance)),
     avg_vertical_oscillation_mm: COL.oscillation(positive(l.avgVerticalOscillation)),
@@ -235,7 +258,7 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
 
   const sport = String(session?.sport ?? (m.sportMesgs ?? [])[0]?.sport ?? "generic");
   const subSport = String(session?.subSport ?? (m.sportMesgs ?? [])[0]?.subSport ?? "generic");
-  const foot = onFoot(sport);
+  const foot = onFoot(`${sport}:${subSport}`);
 
   const start = iso(session?.startTime) ?? iso(records[0]?.timestamp) ?? iso(fileId.timeCreated);
   if (!start) throw new ParseError("FIT has no start time");
@@ -255,7 +278,10 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
     const raw = num((r.developerFields as Record<number, unknown> | undefined)?.[devPowerKey]);
     return raw === null ? null : nonNeg(raw / devScale - devOffset);
   };
-  const nativePower = records.some((r) => num(r.power) !== null);
+  // Native power counts when the file reports it anywhere: per record, or only
+  // as a session or lap average (a session-only file still has a 280 W mean).
+  const nativePower = records.some((r) => num(r.power) !== null) ||
+    num(session?.avgPower) !== null || lapsIn.some((l) => num(l.avgPower) !== null);
   const devPower = records.some((r) => devPowerOf(r) !== null);
   const powerSource: "native" | "developer" | null = nativePower ? "native" : devPower ? "developer" : null;
   const powerOf = (r: Msg): number | null =>
@@ -312,7 +338,10 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
       avg_hr: bpm(session?.avgHeartRate),
       max_hr: bpm(session?.maxHeartRate),
       avg_power_w: COL.power(powerMean),
-      avg_cadence: COL.cadence(stepsPerMin(session?.avgRunningCadence ?? session?.avgCadence, session?.avgFractionalCadence, foot)),
+      // The column is steps per minute: a ride's rpm is not written into it.
+      avg_cadence: foot
+        ? COL.cadence(stepsPerMin(session?.avgRunningCadence ?? session?.avgCadence, session?.avgFractionalCadence, foot))
+        : null,
       source_device: devicePart === "" ? null : devicePart.slice(0, 120),
       power_source: powerSource,
       fit_file_id: serial !== null && created !== null ? `${serial}:${created}` : null,
@@ -324,17 +353,35 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
 
 // ---------------------------------------------------------- GPX / TCX
 
+// A small scanner, not one regex with a lazy body: `<trk>` repeated with no
+// close would make that regex rescan to the end for every opening (quadratic
+// on a 25 MB upload). Opening tags stop at the next `<`, a close is searched
+// for once, and a missing close ends the scan: nothing after it can close.
+function* scan(xml: string, name: string): Generator<{ attrs: string; body: string }> {
+  const open = new RegExp(`<(?:[A-Za-z0-9_]+:)?${name}\\b([^<>]*)>`, "gi");
+  const close = new RegExp(`</(?:[A-Za-z0-9_]+:)?${name}\\s*>`, "gi");
+  for (;;) {
+    const o = open.exec(xml);
+    if (!o) return;
+    if (o[1].endsWith("/")) {
+      yield { attrs: o[1].slice(0, -1), body: "" }; // <x .../> has no body or close
+      continue;
+    }
+    close.lastIndex = open.lastIndex;
+    const c = close.exec(xml);
+    if (!c) return;
+    yield { attrs: o[1], body: xml.slice(open.lastIndex, c.index) };
+    open.lastIndex = close.lastIndex;
+  }
+}
+
 function tag(block: string, name: string): string | null {
-  const re = new RegExp(`<(?:[A-Za-z0-9_]+:)?${name}\\b[^>]*>([\\s\\S]*?)</(?:[A-Za-z0-9_]+:)?${name}>`, "i");
-  const x = re.exec(block);
-  return x ? x[1].trim() : null;
+  for (const x of scan(block, name)) return x.body.trim();
+  return null;
 }
 
 function blocks(xml: string, name: string): { attrs: string; body: string }[] {
-  const re = new RegExp(`<(?:[A-Za-z0-9_]+:)?${name}\\b([^>]*)>([\\s\\S]*?)</(?:[A-Za-z0-9_]+:)?${name}>`, "gi");
-  const out: { attrs: string; body: string }[] = [];
-  for (const x of xml.matchAll(re)) out.push({ attrs: x[1], body: x[2] });
-  return out;
+  return [...scan(xml, name)];
 }
 
 function attr(attrs: string, name: string): string | null {
@@ -360,6 +407,8 @@ interface Point {
   cad: number | null;
   dist: number | null;
   pos: [number, number] | null;
+  /** GPX track segment: distance is never summed across a segment break (signal loss). */
+  seg: number;
 }
 
 function fromPoints(points: Point[], sportRaw: string, format: "gpx" | "tcx", summary: {
@@ -377,7 +426,8 @@ function fromPoints(points: Point[], sportRaw: string, format: "gpx" | "tcx", su
   let cum = 0;
   const dist = points.map((p, i) => {
     if (p.dist !== null) return round(p.dist, 1);
-    if (i > 0 && p.pos && points[i - 1].pos) cum += haversine(points[i - 1].pos!, p.pos);
+    const prev = points[i - 1];
+    if (i > 0 && p.pos && prev.pos && prev.seg === p.seg) cum += haversine(prev.pos, p.pos);
     return p.pos ? round(cum, 1) : null;
   });
   const foot = onFoot(sportRaw);
@@ -415,33 +465,42 @@ function fromPoints(points: Point[], sportRaw: string, format: "gpx" | "tcx", su
 }
 
 export function parseGpx(text: string): ParsedActivity {
-  const trk = blocks(text, "trk")[0];
-  if (!trk) throw new ParseError("GPX has no track");
+  const trks = blocks(text, "trk");
+  if (trks.length === 0) throw new ParseError("GPX has no track");
+  // As with a multi-session FIT: refused, never silently cut to the first.
+  if (trks.length > 1) throw new ParseError(`GPX holds ${trks.length} tracks; upload each separately`);
+  const trk = trks[0];
   const sport = tag(trk.body, "type") ?? "unknown";
   const name = tag(trk.body, "name");
   const points: Point[] = [];
-  for (const p of blocks(trk.body, "trkpt")) {
-    const t = Date.parse(tag(p.body, "time") ?? "");
-    if (Number.isNaN(t)) continue;
-    const lat = num(attr(p.attrs, "lat"));
-    const lon = num(attr(p.attrs, "lon"));
-    points.push({
-      t,
-      ele: num(tag(p.body, "ele")),
-      hr: num(tag(p.body, "hr")),
-      cad: num(tag(p.body, "cad")),
-      dist: null,
-      pos: lat !== null && lon !== null ? [lat, lon] : null,
-    });
-  }
+  const segs = blocks(trk.body, "trkseg");
+  (segs.length > 0 ? segs.map((x) => x.body) : [trk.body]).forEach((segBody, seg) => {
+    for (const p of blocks(segBody, "trkpt")) {
+      const t = Date.parse(tag(p.body, "time") ?? "");
+      if (Number.isNaN(t)) continue;
+      const lat = num(attr(p.attrs, "lat"));
+      const lon = num(attr(p.attrs, "lon"));
+      points.push({
+        t,
+        ele: num(tag(p.body, "ele")),
+        hr: num(tag(p.body, "hr")),
+        cad: num(tag(p.body, "cad")),
+        dist: null,
+        pos: lat !== null && lon !== null ? [lat, lon] : null,
+        seg,
+      });
+    }
+  });
   const parsed = fromPoints(points, sport, "gpx", {}, []);
   parsed.activity.name = name;
   return parsed;
 }
 
 export function parseTcx(text: string): ParsedActivity {
-  const act = blocks(text, "Activity")[0];
-  if (!act) throw new ParseError("TCX has no activity");
+  const acts = blocks(text, "Activity");
+  if (acts.length === 0) throw new ParseError("TCX has no activity");
+  if (acts.length > 1) throw new ParseError(`TCX holds ${acts.length} activities; upload each separately`);
+  const act = acts[0];
   const sport = attr(act.attrs, "Sport") ?? "unknown";
   const points: Point[] = [];
   const laps: LapRow[] = [];
@@ -478,6 +537,7 @@ export function parseTcx(text: string): ParsedActivity {
         cad: num(tag(tp.body, "RunCadence") ?? tag(tp.body, "Cadence")),
         dist: nonNeg(tag(tp.body, "DistanceMeters")),
         pos: null,
+        seg: 0,
       });
     }
   });

@@ -67,6 +67,10 @@ create table integration_status (
   -- instead of inheriting the activity part's progress.
   wellness_through date,
   weight_through   date,
+  -- A backfill's older wellness range, worked forward a chunk at a time on
+  -- later runs: the next day still to fetch, null when none is pending. Kept
+  -- apart from wellness_through so a backfill never pulls that back.
+  wellness_backfill_next date,
   primary key (user_id, provider)
 );
 
@@ -90,7 +94,9 @@ select
   s.last_error_retryable,
   s.last_result,
   s.key_expires_at,
-  -- Failing: the newest event is an error (or nothing ever succeeded).
+  -- Failing: an error is recorded and no success has come since. A first run
+  -- still in flight (no error, no success yet) is not failing; "stale" below
+  -- covers a sync that never succeeds without ever recording an error.
   (s.last_error_at is not null
      and (s.last_success_at is null or s.last_error_at > s.last_success_at)) as failing,
   (s.key_expires_at is not null and s.key_expires_at <= now()) as key_expired,

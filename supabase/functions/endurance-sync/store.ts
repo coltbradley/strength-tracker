@@ -44,7 +44,7 @@ export function supabaseStore(db: SupabaseClient): Store {
   return {
     async findActivity(userId, source, externalId) {
       const { data, error } = await db.from("activities")
-        .select("id, source, duplicate_of, fidelity, raw_file_path, details_written_at")
+        .select("id, source, duplicate_of, fidelity, raw_sha256, raw_file_path, details_written_at")
         .eq("user_id", userId).eq("source", source).eq("external_id", externalId).maybeSingle();
       if (error) fail("find activity", error);
       if (!data) return null;
@@ -52,6 +52,8 @@ export function supabaseStore(db: SupabaseClient): Store {
       return {
         id: data.id as string,
         duplicate_of: duplicateOf,
+        raw_sha256: (data.raw_sha256 as string | null) ?? null,
+        raw_file_path: (data.raw_file_path as string | null) ?? null,
         ...heldFlags({
           source: data.source as string,
           duplicate_of: duplicateOf,
@@ -111,6 +113,15 @@ export function supabaseStore(db: SupabaseClient): Store {
       const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType, upsert: false });
       // The path is the content hash, so "already exists" is the same bytes.
       if (error && !/exist|duplicate/i.test(error.message)) fail("store raw file", error);
+    },
+
+    async getRawFile(path) {
+      const { data, error } = await db.storage.from(BUCKET).download(path);
+      if (error) {
+        if (/not found|does not exist|404/i.test(error.message)) return null;
+        fail("read raw file", error);
+      }
+      return data ? new Uint8Array(await data.arrayBuffer()) : null;
     },
 
     async upsertWellness(rows: WellnessRow[]) {
@@ -204,12 +215,13 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async readProgress(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through")
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
       if (error) fail("progress", error);
       return {
         wellness_through: (data?.wellness_through as string | null | undefined) ?? null,
         weight_through: (data?.weight_through as string | null | undefined) ?? null,
+        wellness_backfill_next: (data?.wellness_backfill_next as string | null | undefined) ?? null,
       };
     },
 

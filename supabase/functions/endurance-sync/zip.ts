@@ -132,7 +132,12 @@ export async function unzip(
     const data = bytes.subarray(start, start + compSize);
 
     let content: Uint8Array;
-    if (method === 0) content = data.slice();
+    // A stored entry's real size is its compressed size, whatever the header
+    // declared: the same cap applies before it is copied.
+    if (method === 0) {
+      if (data.length > entryCap) throw new ZipError(`${name}: stored entry is larger than its ${entryCap}-byte cap`);
+      content = data.slice();
+    }
     else if (method === 8) content = await inflateRaw(data, entryCap);
     else throw new ZipError(`${name}: compression method ${method} not supported`);
 

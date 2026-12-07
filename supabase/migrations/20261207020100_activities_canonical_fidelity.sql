@@ -54,6 +54,7 @@ comment on column activities.fidelity is
 -- Keyed on letters only, so "TrailRun", "trail_running" and "running:trail"
 -- are one key. Order matters: cycling first (a "track cycling" ride is not a
 -- track run), then the specific running kinds, then running, then on foot.
+-- "trail" alone is a trail run; trail hiking or walking stays on foot.
 create or replace function canonical_sport(raw text) returns text
   language sql immutable
   set search_path = public, pg_temp
@@ -61,7 +62,7 @@ create or replace function canonical_sport(raw text) returns text
     select case
       when k is null or k = '' then 'other'
       when k ~ '(cycl|bik|ride|spin)' then 'other'
-      when k ~ 'trail' then 'trail_run'
+      when k ~ 'trail' and k !~ '(hik|walk|mountaineer)' then 'trail_run'
       when k ~ '(treadmill|virtualrun|indoorrun)' then 'treadmill_run'
       when k = 'track' or (k ~ 'track' and k ~ 'run') then 'track'
       when k ~ 'run' then 'run'
@@ -93,6 +94,34 @@ update activities set fidelity = case source
 -- keep the row already canonical, then the oldest) and every other member
 -- points at it. duplicate_of was always one level deep (the old matcher only
 -- matched canonical rows), and a group never spans users (composite FK).
+--
+-- First the owner's annotations move to the new canonical row, by the same
+-- rule as promote_higher_fidelity_activity below (the old canonical row's
+-- value wins; the new one's fills only a gap), so a re-rank never hides an
+-- RPE or a planned-day link on a row v_live_activities drops. Sport is not
+-- carried: it was recomputed from sport_raw above for every row.
+with grp as (
+  select coalesce(a.duplicate_of, a.id) as root, a.id, a.fidelity, a.created_at,
+         a.duplicate_of is null as is_root, a.discarded_at is null as live
+    from activities a
+   where a.duplicate_of is not null
+      or exists (select 1 from activities d where d.duplicate_of = a.id)
+), best as (
+  select distinct on (root) root, id as best_id
+    from grp
+   order by root, live desc, fidelity desc, is_root desc, created_at
+)
+update activities n
+   set perceived_rpe      = coalesce(h.perceived_rpe, n.perceived_rpe),
+       rpe_recorded_at    = case when h.perceived_rpe is not null then h.rpe_recorded_at else n.rpe_recorded_at end,
+       planned_workout_id = coalesce(h.planned_workout_id, n.planned_workout_id),
+       name               = coalesce(h.name, n.name)
+  from best b
+  join activities h on h.id = b.root
+ where n.id = b.best_id
+   and b.best_id <> b.root
+   and h.user_id = n.user_id;
+
 with grp as (
   select coalesce(a.duplicate_of, a.id) as root, a.id, a.fidelity, a.created_at,
          a.duplicate_of is null as is_root, a.discarded_at is null as live
@@ -260,6 +289,16 @@ create or replace function find_activity_match(a activities) returns uuid
        -- and the group's canonical row is another source too: never pair two
        -- same-source rows through a third copy.
        and coalesce(r.source, x.source) <> a.source
+       -- nor join a group that already holds a live copy from this source: a
+       -- second same-source row in one window is a split (Part 1 / Part 2),
+       -- and grouping it would hide a real effort.
+       and not exists (
+         select 1 from activities y
+          where y.user_id = a.user_id
+            and coalesce(y.duplicate_of, y.id) = coalesce(x.duplicate_of, x.id)
+            and y.source = a.source
+            and y.discarded_at is null
+            and y.id <> a.id)
        and x.sport = a.sport
        and x.discarded_at is null
        and r.discarded_at is null
@@ -314,6 +353,8 @@ create or replace function promote_higher_fidelity_activity() returns trigger
   as $$
   declare
     match_id uuid;
+    match_fidelity smallint;
+    match_discarded timestamptz;
   begin
     if new.duplicate_of is not null or new.discarded_at is not null then
       return null;
@@ -322,8 +363,22 @@ create or replace function promote_higher_fidelity_activity() returns trigger
     if match_id is null then
       return null;
     end if;
-    -- Reaching here means the before-insert trigger found the held row's
-    -- fidelity LOWER (equal or higher would have marked the newcomer).
+    -- Re-read the match under a row lock rather than trust the before-insert
+    -- trigger's view: the matcher ran again and may have chosen another row,
+    -- and an owner's discard can land in between. Only a live, strictly lower
+    -- copy is demoted; an equal or higher one makes the newcomer the duplicate.
+    select fidelity, discarded_at into match_fidelity, match_discarded
+      from activities
+     where id = match_id and user_id = new.user_id
+       for update;
+    if not found or match_discarded is not null then
+      return null;
+    end if;
+    if match_fidelity >= new.fidelity then
+      update activities set duplicate_of = match_id
+       where id = new.id and user_id = new.user_id;
+      return null;
+    end if;
     --
     -- The owner's annotations belong to the EFFORT, not to a copy: RPE, the
     -- planned day it fulfilled, a name, a corrected sport. They move to the new

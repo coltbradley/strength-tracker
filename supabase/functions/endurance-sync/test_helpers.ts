@@ -165,6 +165,8 @@ export class FakeStore implements Store {
         ? {
           id: a.id,
           duplicate_of: a.duplicate_of,
+          raw_sha256: a.raw_sha256,
+          raw_file_path: a.raw_file_path,
           ...heldFlags({ ...a, details_written_at: a.details_written_at ?? null }),
         }
         : null,
@@ -216,11 +218,18 @@ export class FakeStore implements Store {
   }
   readProgress(userId: string) {
     const s = this.status.get(userId) ?? {};
-    return Promise.resolve({ wellness_through: s.wellness_through ?? null, weight_through: s.weight_through ?? null });
+    return Promise.resolve({
+      wellness_through: s.wellness_through ?? null,
+      weight_through: s.weight_through ?? null,
+      wellness_backfill_next: s.wellness_backfill_next ?? null,
+    });
   }
   putRawFile(path: string, bytes: Uint8Array) {
     this.files.set(path, bytes);
     return Promise.resolve();
+  }
+  getRawFile(path: string) {
+    return Promise.resolve(this.files.get(path) ?? null);
   }
   upsertWellness(rows: WellnessRow[]) {
     for (const r of rows) this.wellness.set(`${r.user_id}|${r.day}`, r);
