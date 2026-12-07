@@ -4362,3 +4362,38 @@ yet; that is M2 step 5 and M5. Production risk to watch on deploy: the
 migration needs `postgres` to create a role and grant it `authenticated`
 membership, which is documented Supabase practice but untested here against
 the hosted project.
+
+## 2026-12-07: Session lifecycle mutations (ST-88, closes ST-26 server-side)
+
+Migration `20261207010100`. `start_session`, `patch_session`, `finish_session`
+and `discard_session` (v1, queued) are thin wrappers: the sessions insert and
+`apply_session_patch` still do the work, so LWW, the BE-123 terminal guards,
+the plan lock on start, discard-with-sets 23514 and late-set restore are the
+same rules a direct write meets. Choices made here:
+
+- **Arguments are strict.** An unknown key is `invalid_args`, never ignored.
+  A newer client sending a field an older server silently drops is lost data;
+  a refusal is visible. Version skew is handled by versions, not by leniency.
+- **A start whose session id already exists for the caller is accepted**
+  (`created: false`, `matches` reports whether it agrees). Sets can attach to
+  that row, and rejecting it would kill every set queued behind the start.
+  Another account's id is `session_id_taken`.
+- **Another owner's or a missing planned day is `planned_workout_not_found`**,
+  checked before the insert. Final, but named, so the client can offer to
+  start the same session without the plan link rather than lose the workout.
+- **A patch to a session the caller cannot see is `retry`/`parent_missing`**,
+  never cached: the start may still be in the client's queue. The client turns
+  it dead only when the start it depends on is dead.
+- **Lifecycle fields have their own mutations.** `patch_session` takes only
+  `session_rpe`, `bodyweight_kg` and `notes`; `ended_at` needs `finish_session`
+  (preconditions `none` or `ended_at_null`), `discarded_at` needs
+  `discard_session` (`none` or `open`). Each result reports per field whether
+  this request's stamp is now `current` or was `superseded`, which is what the
+  client's overlay needs.
+- **M5 readiness is tested, not assumed.** validate-db revokes table writes on
+  `sessions` and `sets` from `authenticated` inside a transaction and runs all
+  four mutations successfully.
+
+`pwa/src/lib/mutations.ts` is the typed client helper (envelope builder that
+refuses `invalid_args` before queueing, result-to-queue-state mapping). It is
+not called yet; the outbox moves onto it in M2 step 5.

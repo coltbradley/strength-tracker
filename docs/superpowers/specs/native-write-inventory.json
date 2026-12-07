@@ -146,6 +146,12 @@
       "count": 1
     },
     {
+      "file": "pwa/src/lib/mutations.ts",
+      "kind": "rpc",
+      "target": "apply_mutation",
+      "count": 1
+    },
+    {
       "file": "pwa/src/lib/outbox.ts",
       "kind": "outbox_insert",
       "target": "set_notes",

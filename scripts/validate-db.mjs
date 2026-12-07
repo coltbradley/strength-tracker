@@ -5903,6 +5903,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   const MUTATOR_TABLE_GRANTS = [
     "client_mutations:INSERT", "client_mutations:SELECT",
     "mutation_versions:SELECT",
+    "planned_workouts:SELECT",
+    "sessions:INSERT", "sessions:SELECT", "sessions:UPDATE",
+    "sets:SELECT",
   ];
 
   await check("app_mutator: NOLOGIN, not superuser, not BYPASSRLS, no CREATEROLE/CREATEDB/REPLICATION", async () => {
@@ -6112,6 +6115,186 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([r.status, r.replayed, r.data.uid], ["accepted", false, MB], "MB's own MID(1) is independent of MA's");
     const seen = await asUser(MB, `select distinct user_id from client_mutations`);
     assertEq(seen.rows.map((x) => x.user_id), [MB], "MB sees only MB");
+  });
+
+
+  // --- session lifecycle mutations (20261207010100) ------------------------
+  const SU = "00000000-0000-4000-8000-0000000c0003";
+  const SO = "00000000-0000-4000-8000-0000000c0004";
+  const PROG = "11111111-0000-4000-8000-0000000c0003";
+  const DAY = "22222222-0000-4000-8000-0000000c0003";
+  const OTHER_PROG = "11111111-0000-4000-8000-0000000c0004";
+  const OTHER_DAY = "22222222-0000-4000-8000-0000000c0004";
+  await db.exec(`insert into auth.users (id, email) values ('${SU}', 'su@example.test'), ('${SO}', 'so@example.test');
+    insert into programs (id, user_id, name, confirmed_at) values ('${PROG}', '${SU}', 'Mut', now()), ('${OTHER_PROG}', '${SO}', 'Other', now());
+    insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date) values
+      ('${DAY}', '${SU}', '${PROG}', 0, 'Mut day', current_date),
+      ('${OTHER_DAY}', '${SO}', '${OTHER_PROG}', 0, 'Other day', current_date);`);
+  let n = 100;
+  const nextId = () => MID(++n);
+  const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+  const run = (uid, name, args, id = nextId()) => apply(uid, env(id, name, args));
+  const sessionRow = async (id) => (await db.query(
+    `select user_id, planned_workout_id, started_at, ended_at, discarded_at, notes, bodyweight_kg::float8 as bw, session_rpe
+       from sessions where id = $1`, [id])).rows[0];
+  const addSet = (uid, sid, setId) => asUser(uid, `insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps)
+    values ('${setId}', '${uid}', '${sid}', 'Barbell_Squat', 0, 'working', 100, 5)`);
+
+  await check("registry: the four session lifecycle mutations are published as queued v1", async () => {
+    const r = await db.query(`select name, min_version, max_version, mode from mutation_versions
+      where name like '%session' order by 1`);
+    assertEq(r.rows.map((x) => `${x.name}:${x.min_version}-${x.max_version}:${x.mode}`), [
+      "discard_session:1-1:queued", "finish_session:1-1:queued", "patch_session:1-1:queued", "start_session:1-1:queued",
+    ], "registry rows");
+  });
+
+  await check("start_session: creates the caller's session, takes the plan lock, and replays to the first result", async () => {
+    const id = nextId();
+    const started = iso(3600_000);
+    const r = await run(SU, "start_session", { session_id: MS(10), planned_workout_id: DAY, started_at: started }, id);
+    assertEq([r.status, r.data], ["accepted", { created: true, session_id: MS(10) }], "created");
+    const row = await sessionRow(MS(10));
+    assertEq([row.user_id, row.planned_workout_id, new Date(row.started_at).toISOString()], [SU, DAY, started], "row");
+    const again = await run(SU, "start_session", { session_id: MS(10), planned_workout_id: DAY, started_at: started }, id);
+    assertEq([again.status, again.replayed, again.data.created], ["accepted", true, true], "replay");
+    const legacy = await run(SU, "start_session", { session_id: MS(10), planned_workout_id: DAY, started_at: started });
+    assertEq([legacy.status, legacy.data.created, legacy.data.matches], ["accepted", false, true], "same session under a new mutation id");
+    assertEq((await db.query(`select count(*)::int as n from sessions where id = '${MS(10)}'`)).rows[0].n, 1, "one row");
+    assertEq(await attemptCode(() => asUser(SU, `update planned_workouts set label = 'edited' where id = '${DAY}'`)), "55000",
+      "the referenced day is locked against edits, as for a direct start");
+  });
+
+  await check("start_session: another user's planned day or session id is refused, and nothing is written", async () => {
+    const day = await run(SU, "start_session", { session_id: MS(11), planned_workout_id: OTHER_DAY, started_at: iso(0) });
+    assertEq([day.status, day.code], ["rejected", "planned_workout_not_found"], "other's day");
+    assertEq(await sessionRow(MS(11)), undefined, "no session");
+    const taken = await run(SO, "start_session", { session_id: MS(10), started_at: iso(0) });
+    assertEq([taken.status, taken.code], ["rejected", "session_id_taken"], "other's session id");
+    assertEq((await sessionRow(MS(10))).user_id, SU, "owner unchanged");
+  });
+
+  await check("start_session: arguments are strict", async () => {
+    for (const [args, what] of [
+      [{ session_id: MS(12) }, "missing started_at"],
+      [{ session_id: "nope", started_at: iso(0) }, "bad uuid"],
+      [{ session_id: MS(12), started_at: "yesterday-ish" }, "bad timestamp"],
+      [{ session_id: MS(12), started_at: iso(0), workout_label: "x" }, "unknown key"],
+    ]) {
+      const r = await run(SU, "start_session", args);
+      assertEq([r.status, r.code], ["rejected", "invalid_args"], what);
+    }
+    assertEq(await sessionRow(MS(12)), undefined, "no session");
+  });
+
+  await check("patch_session: per-field LWW is the existing contract, and an older stamp is reported superseded", async () => {
+    const t2 = iso(1000);
+    const t1 = iso(5000);
+    const r = await run(SU, "patch_session", { session_id: MS(10),
+      patch: { notes: "felt strong", bodyweight_kg: 82.5 }, field_timestamps: { notes: t2, bodyweight_kg: t2 } });
+    assertEq([r.status, r.data.fields], ["accepted", { notes: "current", bodyweight_kg: "current" }], "applied");
+    const late = await run(SU, "patch_session", { session_id: MS(10),
+      patch: { notes: "stale edit" }, field_timestamps: { notes: t1 } });
+    assertEq([late.status, late.data.applied, late.data.fields], ["accepted", true, { notes: "superseded" }], "older stamp");
+    const row = await sessionRow(MS(10));
+    assertEq([row.notes, row.bw], ["felt strong", 82.5], "newer values kept");
+  });
+
+  await check("patch_session: lifecycle fields, unequal stamps and far-future stamps are final rejections", async () => {
+    const ended = await run(SU, "patch_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(0) } });
+    assertEq([ended.status, ended.code], ["rejected", "invalid_args"], "ended_at belongs to finish_session");
+    const unequal = await run(SU, "patch_session", { session_id: MS(10), patch: { notes: "x" }, field_timestamps: {} });
+    assertEq([unequal.status, unequal.code], ["rejected", "22023"], "fields and stamps must match");
+    const future = await run(SU, "patch_session", { session_id: MS(10), patch: { notes: "x" },
+      field_timestamps: { notes: new Date(Date.now() + 3 * 86400_000).toISOString() } });
+    assertEq([future.status, future.code], ["rejected", "23514"], "a stamp a day ahead");
+    assertEq((await sessionRow(MS(10))).notes, "felt strong", "unchanged");
+  });
+
+  await check("patch_session: an unknown or foreign session is retry(parent_missing), never cached, never written", async () => {
+    const id = nextId();
+    const missing = await run(SU, "patch_session", { session_id: MS(13), patch: { notes: "x" }, field_timestamps: { notes: iso(0) } }, id);
+    assertEq([missing.status, missing.code], ["retry", "parent_missing"], "not started yet");
+    assertEq(await ledger(SU, id), [], "not ledgered");
+    const start = await run(SU, "start_session", { session_id: MS(13), started_at: iso(60_000) });
+    assertEq(start.status, "accepted", "the parent lands");
+    const again = await run(SU, "patch_session", { session_id: MS(13), patch: { notes: "x" }, field_timestamps: { notes: iso(0) } }, id);
+    assertEq([again.status, again.replayed], ["accepted", false], "the same mutation now succeeds");
+    const foreign = await run(SO, "patch_session", { session_id: MS(10), patch: { notes: "hijack" }, field_timestamps: { notes: iso(0) } });
+    assertEq([foreign.status, foreign.code], ["retry", "parent_missing"], "another user's session is invisible");
+    assertEq((await sessionRow(MS(10))).notes, "felt strong", "unchanged");
+  });
+
+  await check("finish_session: Finish lands, replays, an older Finish loses, and the terminal guards hold", async () => {
+    const endedAt = iso(600_000);
+    const stamp = iso(2000);
+    const id = nextId();
+    const r = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: endedAt, session_rpe: 8 },
+      field_timestamps: { ended_at: stamp, session_rpe: stamp } }, id);
+    assertEq([r.status, r.data.fields], ["accepted", { ended_at: "current", session_rpe: "current" }], "finished");
+    const again = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(0) } }, id);
+    assertEq([again.replayed, again.data.fields], [true, { ended_at: "current", session_rpe: "current" }], "replay returns the first result");
+    assertEq(new Date((await sessionRow(MS(10))).ended_at).toISOString(), endedAt, "replay did not move ended_at");
+    const older = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(9000) } });
+    assertEq([older.status, older.data.fields], ["accepted", { ended_at: "superseded" }], "an older Finish loses");
+    const auto = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) },
+      field_timestamps: { ended_at: iso(0) }, precondition: "ended_at_null" });
+    assertEq([auto.status, auto.data.applied, auto.data.reason], ["accepted", false, "precondition_failed"],
+      "reconciliation's auto-complete does not move another device's Finish");
+    assertEq(new Date((await sessionRow(MS(10))).ended_at).toISOString(), endedAt, "ended_at unchanged");
+    const before = await run(SU, "finish_session", { session_id: MS(13),
+      patch: { ended_at: iso(3600_000) }, field_timestamps: { ended_at: iso(0) } });
+    assertEq([before.status, before.code], ["rejected", "23514"], "ended before it started");
+    const newer = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(300_000) }, field_timestamps: { ended_at: iso(0) } });
+    assertEq([newer.status, newer.data.fields.ended_at], ["accepted", "current"], "a newer Finish patch still wins (BE-123 contract)");
+    assertEq(await attemptCode(() => asUser(SU, `update sessions set started_at = now() - interval '2 hours' where id = '${MS(10)}'`)), "23514",
+      "a finished session still cannot be retimestamped directly");
+  });
+
+  await check("discard_session: an empty start is discarded; with sets it is refused 23514 for good", async () => {
+    await run(SU, "start_session", { session_id: MS(14), started_at: iso(60_000) });
+    const empty = await run(SU, "discard_session", { session_id: MS(14), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } });
+    assertEq([empty.status, empty.data.fields], ["accepted", { discarded_at: "current" }], "discarded");
+    assert((await sessionRow(MS(14))).discarded_at !== null, "discarded_at set");
+
+    await run(SU, "start_session", { session_id: MS(15), started_at: iso(60_000) });
+    await addSet(SU, MS(15), "55555555-0000-4000-8000-0000000c0015");
+    const id = nextId();
+    const withSets = await run(SU, "discard_session", { session_id: MS(15), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } }, id);
+    assertEq([withSets.status, withSets.code], ["rejected", "23514"], "refused");
+    assertEq((await sessionRow(MS(15))).discarded_at, null, "still live");
+    assertEq((await ledger(SU, id)).map((x) => [x.status, x.code]), [["rejected", "23514"]], "final");
+    const replay = await run(SU, "discard_session", { session_id: MS(15), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } }, id);
+    assertEq([replay.status, replay.code, replay.replayed], ["rejected", "23514", true], "replay stays rejected");
+
+    const open = await run(SU, "discard_session", { session_id: MS(10), patch: { discarded_at: iso(0) },
+      field_timestamps: { discarded_at: iso(0) }, precondition: "open" });
+    assertEq([open.status, open.data.applied], ["accepted", false], "precondition open does not discard a finished session");
+    assertEq((await sessionRow(MS(10))).discarded_at, null, "finished session untouched");
+  });
+
+  await check("discard_session: a late set from another device still restores the discarded empty session", async () => {
+    await addSet(SU, MS(14), "55555555-0000-4000-8000-0000000c0014");
+    assertEq((await sessionRow(MS(14))).discarded_at, null, "restored by the existing trigger");
+    const rediscard = await run(SU, "discard_session", { session_id: MS(14), patch: { discarded_at: iso(0) },
+      field_timestamps: { discarded_at: new Date(Date.now() + 1000).toISOString() } });
+    assertEq([rediscard.status, rediscard.code], ["rejected", "23514"], "and once it has a set it cannot be discarded again");
+  });
+
+  await check("M5 readiness: the lifecycle mutations still work with table writes revoked from authenticated", async () => {
+    await db.exec(`begin; revoke insert, update, delete on sessions, sets from authenticated;`);
+    try {
+      const door = await db.query(`select has_table_privilege('authenticated', 'sessions', 'insert') as ins,
+        has_table_privilege('authenticated', 'sessions', 'update') as upd`);
+      assertEq(door.rows[0], { ins: false, upd: false }, "the direct door is shut in this simulation");
+      const s = await run(SU, "start_session", { session_id: MS(16), planned_workout_id: null, started_at: iso(60_000) });
+      const p = await run(SU, "patch_session", { session_id: MS(16), patch: { notes: "n" }, field_timestamps: { notes: iso(1000) } });
+      const f = await run(SU, "finish_session", { session_id: MS(16), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(0) } });
+      await run(SU, "start_session", { session_id: MS(17), planned_workout_id: DAY, started_at: iso(60_000) });
+      const d = await run(SU, "discard_session", { session_id: MS(17), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } });
+      assertEq([s.status, p.status, f.status, d.status], ["accepted", "accepted", "accepted", "accepted"], JSON.stringify([s, p, f, d]));
+    } finally {
+      await db.exec(`rollback;`);
+    }
   });
 
   await db.exec(`delete from mutation_versions where name in ('probe', 'probe_old');
