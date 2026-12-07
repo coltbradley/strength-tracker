@@ -113,10 +113,39 @@ export function nonNeg(v: unknown): number | null {
   return n === null || n < 0 ? null : n;
 }
 
+/**
+ * A value a `numeric(precision, scale)` column holds, or null.
+ *
+ * Rounded to `scale` places first (what Postgres stores), then refused when it
+ * would overflow the column or fall outside [min, max]. An out-of-range sensor
+ * value is dropped, never clamped and never sent to fail the whole insert:
+ * one bad lap must not cost the activity its laps (bpm() is the same rule).
+ * `exclusiveMin` is for columns checked `> 0`.
+ */
+export function fitsNumeric(
+  v: unknown,
+  precision: number,
+  scale: number,
+  { min = -Infinity, max = Infinity, exclusiveMin = false }: { min?: number; max?: number; exclusiveMin?: boolean } = {},
+): number | null {
+  const n = num(v);
+  if (n === null) return null;
+  const f = 10 ** scale;
+  const r = Math.round(n * f) / f;
+  if (Math.abs(r) >= 10 ** (precision - scale)) return null;
+  if (exclusiveMin ? r <= min : r < min) return null;
+  return r > max ? null : r;
+}
+
+/** The largest value an `int` column holds. */
+export const INT_MAX = 2_147_483_647;
+
 /** An integer count of seconds, or null. */
 export function secs(v: unknown): number | null {
   const n = nonNeg(v);
-  return n === null ? null : Math.round(n);
+  if (n === null) return null;
+  const r = Math.round(n);
+  return r <= INT_MAX ? r : null;
 }
 
 /**

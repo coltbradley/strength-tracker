@@ -383,7 +383,7 @@
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "update",
       "target": "activities",
-      "count": 1
+      "count": 2
     },
     {
       "file": "supabase/functions/endurance-sync/store.ts",

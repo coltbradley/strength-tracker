@@ -10,10 +10,12 @@ import { Decoder, Stream } from "@garmin/fitsdk";
 import {
   bpm,
   type Channel,
+  fitsNumeric,
   type LapRow,
   nonNeg,
   num,
   type ParsedActivity,
+  secs,
   type StreamRow,
 } from "./normalize.ts";
 
@@ -21,6 +23,36 @@ export class ParseError extends Error {}
 
 /** Upper bound on points per channel (matches the activity_streams check). */
 export const MAX_POINTS = 20_000;
+
+/** activity_laps.lap_index is 0..9999; laps past that are not kept. */
+export const MAX_LAPS = 10_000;
+
+/**
+ * Every bound below is the column's own (20261207020200 for laps, the
+ * activities table for the summary): a value outside it is null, so one bad
+ * reading never fails the insert of everything else in the file.
+ */
+const COL = {
+  seconds: (v: unknown) => fitsNumeric(v, 9, 2, { min: 0 }),
+  distance: (v: unknown) => fitsNumeric(v, 10, 1, { min: 0 }),
+  climb: (v: unknown) => fitsNumeric(v, 8, 1, { min: 0 }),
+  speed: (v: unknown) => fitsNumeric(v, 6, 3, { min: 0 }),
+  power: (v: unknown) => fitsNumeric(v, 6, 1, { min: 0 }),
+  cadence: (v: unknown) => fitsNumeric(v, 5, 1, { min: 0 }),
+  gct: (v: unknown) => fitsNumeric(v, 6, 1, { min: 0, exclusiveMin: true }),
+  balance: (v: unknown) => fitsNumeric(v, 5, 2, { min: 0, max: 100 }),
+  oscillation: (v: unknown) => fitsNumeric(v, 6, 1, { min: 0, exclusiveMin: true }),
+  ratio: (v: unknown) => fitsNumeric(v, 5, 2, { min: 0, exclusiveMin: true }),
+  stepLength: (v: unknown) => fitsNumeric(v, 7, 1, { min: 0, exclusiveMin: true }),
+  temperature: (v: unknown) => fitsNumeric(v, 4, 1, { min: -60, max: 70 }),
+};
+
+/** activities.elapsed_s is a non-null int: a file whose span overflows it is not an activity. */
+function elapsedOrRefuse(v: number): number {
+  const s = secs(v);
+  if (s === null) throw new ParseError(`elapsed time ${v} s is out of range`);
+  return s;
+}
 
 const UNITS: Record<Channel, string> = {
   time: "s",
@@ -84,8 +116,8 @@ export function buildStreams(
   const m = median(gaps);
   // activity_streams.stride_s is positive; samples with no spacing (repeated
   // timestamps) keep their values and an unknown stride.
-  const rounded = m === null ? null : round(m * k, 2);
-  const stride = rounded !== null && rounded > 0 ? rounded : null;
+  // numeric(6,2) > 0: a stride that would overflow it is unknown, not an error.
+  const stride = m === null ? null : fitsNumeric(m * k, 6, 2, { min: 0, exclusiveMin: true });
   const rows: StreamRow[] = [];
   const t = pick(time);
   rows.push({ channel: "time", unit: "s", samples: t, sample_count: t.length, stride_s: stride, power_source: null });
@@ -135,8 +167,45 @@ function positive(v: unknown, dp = 1): number | null {
   return n === null || n <= 0 ? null : round(n, dp);
 }
 
+/** One FIT lap message as a row the activity_laps constraints accept. */
+export function fitLap(l: Msg, i: number, foot: boolean, powerSource: "native" | "developer" | null): LapRow {
+  return {
+    lap_index: i,
+    started_at: iso(l.startTime)!,
+    elapsed_s: COL.seconds(l.totalElapsedTime),
+    moving_s: COL.seconds(l.totalMovingTime ?? l.totalTimerTime),
+    distance_m: COL.distance(l.totalDistance),
+    ascent_m: COL.climb(l.totalAscent),
+    descent_m: COL.climb(l.totalDescent),
+    avg_hr: bpm(l.avgHeartRate),
+    max_hr: bpm(l.maxHeartRate),
+    avg_speed_mps: COL.speed(l.enhancedAvgSpeed ?? l.avgSpeed),
+    avg_power_w: powerSource === "native" ? COL.power(l.avgPower) : null,
+    avg_cadence_spm: COL.cadence(stepsPerMin(l.avgRunningCadence ?? l.avgCadence, l.avgFractionalCadence, foot)),
+    avg_gct_ms: COL.gct(positive(l.avgStanceTime)),
+    avg_gct_balance_left_pct: COL.balance(pct(l.avgStanceTimeBalance)),
+    avg_vertical_oscillation_mm: COL.oscillation(positive(l.avgVerticalOscillation)),
+    avg_vertical_ratio_pct: COL.ratio(positive(l.avgVerticalRatio, 2)),
+    avg_step_length_mm: COL.stepLength(positive(l.avgStepLength)),
+    avg_temperature_c: COL.temperature(l.avgTemperature),
+    intensity: l.intensity === undefined ? null : String(l.intensity).slice(0, 20),
+    lap_trigger: l.lapTrigger === undefined ? null : String(l.lapTrigger).slice(0, 30),
+  };
+}
+
+/**
+ * The SDK's Stream over the caller's bytes without a per-byte JS array (which
+ * costs several times the file in memory). A view that is its whole buffer is
+ * used as is; a sub-view is copied once.
+ */
+function fitStream(bytes: Uint8Array): Stream {
+  const whole = bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength;
+  return Stream.fromArrayBuffer(whole ? bytes.buffer as ArrayBuffer : bytes.slice().buffer);
+}
+
 export function parseFit(bytes: Uint8Array): ParsedActivity {
-  const stream = Stream.fromByteArray(Array.from(bytes));
+  const stream = fitStream(bytes);
   if (!Decoder.isFIT(stream)) throw new ParseError("not a FIT file");
   const decoder = new Decoder(stream);
   if (!decoder.checkIntegrity()) throw new ParseError("FIT file failed its integrity check (CRC or size)");
@@ -211,28 +280,8 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
 
   const laps: LapRow[] = lapsIn
     .filter((l) => isDate(l.startTime))
-    .map((l, i) => ({
-      lap_index: i,
-      started_at: iso(l.startTime)!,
-      elapsed_s: round(nonNeg(l.totalElapsedTime), 2),
-      moving_s: round(nonNeg(l.totalMovingTime ?? l.totalTimerTime), 2),
-      distance_m: round(nonNeg(l.totalDistance), 1),
-      ascent_m: round(nonNeg(l.totalAscent), 1),
-      descent_m: round(nonNeg(l.totalDescent), 1),
-      avg_hr: bpm(l.avgHeartRate),
-      max_hr: bpm(l.maxHeartRate),
-      avg_speed_mps: round(nonNeg(l.enhancedAvgSpeed ?? l.avgSpeed), 3),
-      avg_power_w: powerSource === "native" ? round(nonNeg(l.avgPower), 1) : null,
-      avg_cadence_spm: stepsPerMin(l.avgRunningCadence ?? l.avgCadence, l.avgFractionalCadence, foot),
-      avg_gct_ms: positive(l.avgStanceTime),
-      avg_gct_balance_left_pct: pct(l.avgStanceTimeBalance),
-      avg_vertical_oscillation_mm: positive(l.avgVerticalOscillation),
-      avg_vertical_ratio_pct: positive(l.avgVerticalRatio, 2),
-      avg_step_length_mm: positive(l.avgStepLength),
-      avg_temperature_c: round(num(l.avgTemperature), 1),
-      intensity: l.intensity === undefined ? null : String(l.intensity).slice(0, 20),
-      lap_trigger: l.lapTrigger === undefined ? null : String(l.lapTrigger).slice(0, 30),
-    }));
+    .slice(0, MAX_LAPS)
+    .map((l, i) => fitLap(l, i, foot, powerSource));
 
   const lastT = time.length > 0 ? time[time.length - 1] : 0;
   const elapsed = nonNeg(session?.totalElapsedTime) ?? lastT;
@@ -255,18 +304,15 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
     activity: {
       sport_raw: `${sport}:${subSport}`.slice(0, 80),
       started_at: start,
-      elapsed_s: Math.round(elapsed),
-      moving_s: (() => {
-        const v = nonNeg(session?.totalMovingTime ?? session?.totalTimerTime);
-        return v === null ? null : Math.round(v);
-      })(),
-      distance_m: round(nonNeg(session?.totalDistance), 1),
-      ascent_m: round(nonNeg(session?.totalAscent), 1),
-      descent_m: round(nonNeg(session?.totalDescent), 1),
+      elapsed_s: elapsedOrRefuse(elapsed),
+      moving_s: secs(session?.totalMovingTime ?? session?.totalTimerTime),
+      distance_m: COL.distance(session?.totalDistance),
+      ascent_m: COL.climb(session?.totalAscent),
+      descent_m: COL.climb(session?.totalDescent),
       avg_hr: bpm(session?.avgHeartRate),
       max_hr: bpm(session?.maxHeartRate),
-      avg_power_w: powerMean,
-      avg_cadence: stepsPerMin(session?.avgRunningCadence ?? session?.avgCadence, session?.avgFractionalCadence, foot),
+      avg_power_w: COL.power(powerMean),
+      avg_cadence: COL.cadence(stepsPerMin(session?.avgRunningCadence ?? session?.avgCadence, session?.avgFractionalCadence, foot)),
       source_device: devicePart === "" ? null : devicePart.slice(0, 120),
       power_source: powerSource,
       fit_file_id: serial !== null && created !== null ? `${serial}:${created}` : null,
@@ -348,9 +394,9 @@ function fromPoints(points: Point[], sportRaw: string, format: "gpx" | "tcx", su
     activity: {
       sport_raw: sportRaw.slice(0, 80),
       started_at: new Date(t0).toISOString(),
-      elapsed_s: Math.round(summary.elapsed ?? time[time.length - 1]),
+      elapsed_s: elapsedOrRefuse(summary.elapsed ?? time[time.length - 1]),
       moving_s: null,
-      distance_m: round(summary.distance ?? lastDist, 1),
+      distance_m: COL.distance(summary.distance ?? lastDist),
       // A GPX/TCX elevation track is too noisy to call a measured ascent;
       // v_activity_descent computes one from the altitude stream, labelled.
       ascent_m: null,
@@ -411,10 +457,10 @@ export function parseTcx(text: string): ParsedActivity {
     elapsed += secsV ?? 0;
     distance += distV ?? 0;
     if (mx !== null) maxHr = Math.max(maxHr ?? 0, mx);
-    if (started && !Number.isNaN(Date.parse(started))) {
+    if (started && !Number.isNaN(Date.parse(started)) && i < MAX_LAPS) {
       laps.push({
-        lap_index: i, started_at: new Date(started).toISOString(), elapsed_s: round(secsV, 2), moving_s: null,
-        distance_m: round(distV, 1), ascent_m: null, descent_m: null, avg_hr: avg, max_hr: mx,
+        lap_index: i, started_at: new Date(started).toISOString(), elapsed_s: COL.seconds(secsV), moving_s: null,
+        distance_m: COL.distance(distV), ascent_m: null, descent_m: null, avg_hr: avg, max_hr: mx,
         avg_speed_mps: null, avg_power_w: null, avg_cadence_spm: null, avg_gct_ms: null,
         avg_gct_balance_left_pct: null, avg_vertical_oscillation_mm: null, avg_vertical_ratio_pct: null,
         avg_step_length_mm: null, avg_temperature_c: null,

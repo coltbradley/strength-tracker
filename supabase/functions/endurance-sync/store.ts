@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CachedToken, WeightSample } from "./garmin.ts";
 import type { StatusPatch, Store, WellnessRow } from "./ingest.ts";
-import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
+import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
 
 export const BUCKET = "activity-files";
 
@@ -16,11 +16,35 @@ function fail(what: string, error: { message: string } | null): never {
   throw new Error(`${what}: ${error?.message ?? "unknown error"}`);
 }
 
+/**
+ * The Vault secret a decrypted credentials row names, or null. No default: a
+ * row without one is unusable, because the only name a default could be is
+ * the deployment owner's key, and any other user would sync THAT account.
+ */
+export function vaultSecretName(plain: unknown): string | null {
+  const name = plain !== null && typeof plain === "object" ? (plain as { vault_secret?: unknown }).vault_secret : undefined;
+  return typeof name === "string" && name.trim().length > 0 ? name : null;
+}
+
+/** What findActivity reads, as HeldActivity flags (shared with the tests' fake). */
+export function heldFlags(r: {
+  source: string;
+  duplicate_of: string | null;
+  fidelity: number | null;
+  raw_file_path: string | null;
+  details_written_at: string | null;
+}): { needs_file: boolean; details_pending: boolean } {
+  const canonical = r.duplicate_of === null;
+  const needsFile = canonical && r.source === "garmin" && r.fidelity === FIDELITY.apiSummary && r.raw_file_path === null;
+  const interrupted = canonical && r.raw_file_path !== null && r.details_written_at === null;
+  return { needs_file: needsFile, details_pending: needsFile || interrupted };
+}
+
 export function supabaseStore(db: SupabaseClient): Store {
   return {
     async findActivity(userId, source, externalId) {
       const { data, error } = await db.from("activities")
-        .select("id, duplicate_of, raw_file_path, details_written_at")
+        .select("id, source, duplicate_of, fidelity, raw_file_path, details_written_at")
         .eq("user_id", userId).eq("source", source).eq("external_id", externalId).maybeSingle();
       if (error) fail("find activity", error);
       if (!data) return null;
@@ -28,8 +52,24 @@ export function supabaseStore(db: SupabaseClient): Store {
       return {
         id: data.id as string,
         duplicate_of: duplicateOf,
-        details_pending: duplicateOf === null && data.raw_file_path !== null && data.details_written_at === null,
+        ...heldFlags({
+          source: data.source as string,
+          duplicate_of: duplicateOf,
+          fidelity: (data.fidelity as number | null) ?? null,
+          raw_file_path: (data.raw_file_path as string | null) ?? null,
+          details_written_at: (data.details_written_at as string | null) ?? null,
+        }),
       };
+    },
+
+    async attachFile(userId, activityId, row: NormalizedActivity) {
+      // Measurements only (the owner may have renamed it); guarded on "still no
+      // file", so two imports racing cannot both rewrite the row.
+      const { source: _s, external_id: _e, ...measurements } = measurementsOnly(row);
+      const { data, error } = await db.from("activities").update(measurements)
+        .eq("user_id", userId).eq("id", activityId).is("raw_file_path", null).select("id");
+      if (error) fail("attach file", error);
+      return (data ?? []).length > 0;
     },
 
     async insertActivity(userId, row: NormalizedActivity) {
@@ -106,9 +146,8 @@ export function supabaseStore(db: SupabaseClient): Store {
       if (!data) return null;
       const { data: plain, error: decErr } = await db.rpc("decrypt_integration_secret", { ciphertext: data.secret_enc });
       if (decErr) fail("credentials decrypt", decErr);
-      const name = (plain as { vault_secret?: unknown } | null)?.vault_secret;
       return {
-        vaultSecret: typeof name === "string" ? name : "garmin_personal_api_key",
+        vaultSecret: vaultSecretName(plain),
         enabled: data.enabled as boolean,
         keyExpiresAt: (data.key_expires_at as string | null) ?? null,
       };

@@ -66,7 +66,12 @@ export function handleSyncRequest(req: Request): Promise<Response> {
       try {
         return await handle(req, {
           store: supabaseStore(serviceClient()),
-          garmin: { fetchFn: (input, init) => fetch(input, init), now: () => new Date() },
+          garmin: {
+            fetchFn: (input, init) => fetch(input, init),
+            now: () => new Date(),
+            // A stage's own error is recorded and the run goes on; it is still ours to see.
+            capture: (e, tags) => captureError(e, tags),
+          },
           resolveUser,
           sweepSecret: Deno.env.get("ENDURANCE_SWEEP_SECRET") || null,
           capture: (e, tags) => captureError(e, tags),

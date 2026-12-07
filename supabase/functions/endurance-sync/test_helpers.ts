@@ -4,6 +4,7 @@
 // nothing, the length of a real key so the truncation hint is exercised.
 import type { CachedToken, WeightSample } from "./garmin.ts";
 import type { StatusPatch, Store, WellnessRow } from "./ingest.ts";
+import { heldFlags } from "./store.ts";
 import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
 
 export function assertEquals(actual: unknown, expected: unknown, what?: string): void {
@@ -148,7 +149,7 @@ export class FakeStore implements Store {
   files = new Map<string, Uint8Array>();
   wellness = new Map<string, WellnessRow>();
   bodyweight: (WeightSample & { user_id: string })[] = [];
-  connections = new Map<string, { vaultSecret: string; enabled: boolean; keyExpiresAt: string | null }>();
+  connections = new Map<string, { vaultSecret: string | null; enabled: boolean; keyExpiresAt: string | null }>();
   vault = new Map<string, string>();
   tokens = new Map<string, CachedToken>();
   status = new Map<string, StatusPatch>();
@@ -164,11 +165,20 @@ export class FakeStore implements Store {
         ? {
           id: a.id,
           duplicate_of: a.duplicate_of,
-          details_pending: a.duplicate_of === null && a.raw_file_path !== null && !a.details_written_at,
+          ...heldFlags({ ...a, details_written_at: a.details_written_at ?? null }),
         }
         : null,
     );
   }
+  attachFile(userId: string, id: string, row: NormalizedActivity) {
+    const a = this.activities.find((x) => x.user_id === userId && x.id === id && x.raw_file_path === null);
+    if (!a) return Promise.resolve(false);
+    const { name: _n, source: _s, external_id: _e, ...measurements } = row;
+    Object.assign(a, measurements);
+    return Promise.resolve(true);
+  }
+  /** Make the next insertLaps call fail the way Postgres refuses a bad row. */
+  failNextLaps: string | null = null;
   insertActivity(userId: string, row: NormalizedActivity) {
     if (this.activities.some((x) => x.user_id === userId && x.source === row.source && x.external_id === row.external_id)) {
       return Promise.resolve(null);
@@ -183,6 +193,11 @@ export class FakeStore implements Store {
     return Promise.resolve({ id, duplicate_of });
   }
   insertLaps(_u: string, id: string, laps: LapRow[]) {
+    if (this.failNextLaps) {
+      const msg = this.failNextLaps;
+      this.failNextLaps = null;
+      return Promise.reject(new Error(`insert laps: ${msg}`));
+    }
     this.laps.set(id, laps);
     return Promise.resolve();
   }

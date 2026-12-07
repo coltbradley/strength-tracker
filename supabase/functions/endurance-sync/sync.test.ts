@@ -14,7 +14,9 @@ import {
   tokenUsable,
 } from "./garmin.ts";
 import { handle, type HandlerDeps, secretsEqual } from "./handler.ts";
-import { ingestUpload, MAX_DOWNLOADS_PER_RUN, syncGarmin } from "./ingest.ts";
+import { ingestUpload, MAX_DOWNLOADS_PER_RUN, syncGarmin, UPLOAD_MAX_ENTRY_BYTES } from "./ingest.ts";
+import { buildStreams, fitLap, MAX_LAPS, parseActivityFile, parseFit } from "./parse.ts";
+import { supabaseStore, vaultSecretName } from "./store.ts";
 import {
   assert,
   assertEquals,
@@ -112,7 +114,8 @@ Deno.test("response parsers: unknown is null, never zero", () => {
       { samplePk: 10, timestampGMT: 0 },
     ] }],
   });
-  assertEquals(w, [{ external_id: "9", measured_at: "2026-01-15T06:30:00.000Z", weight_kg: 72.35, source_device: "INDEX_SCALE" }]);
+  assertEquals(w.skippedNoUtcTime, 0);
+  assertEquals(w.samples, [{ external_id: "9", measured_at: "2026-01-15T06:30:00.000Z", weight_kg: 72.35, source_device: "INDEX_SCALE" }]);
 });
 
 // ----------------------------------------------------------------- pull
@@ -208,7 +211,7 @@ Deno.test("syncGarmin: wellness failing does not stop activities or weight", asy
     activities: [summary(111, "2026-01-15 07:00:00")],
     downloads: { "111": await garminZip("111") },
     failPaths: { "/hrv-service": 500 },
-    weights: { dateWeightList: [{ samplePk: 5, date: Date.parse("2026-01-16T06:00:00Z"), weight: 70500 }] },
+    weights: { dateWeightList: [{ samplePk: 5, timestampGMT: Date.parse("2026-01-16T06:00:00Z"), weight: 70500 }] },
   });
   const r = await syncGarmin(store, U, d);
   assertEquals(r.status, "failed");
@@ -354,7 +357,7 @@ Deno.test("syncGarmin: a download cut off mid-body is retryable and wellness and
   const { d, g } = deps({
     activities: [summary(111, "2026-01-15 07:00:00")],
     downloads: { "111": await garminZip("111") },
-    weights: { dateWeightList: [{ samplePk: 5, date: Date.parse("2026-01-16T06:00:00Z"), weight: 70500 }] },
+    weights: { dateWeightList: [{ samplePk: 5, timestampGMT: Date.parse("2026-01-16T06:00:00Z"), weight: 70500 }] },
   });
   const broken = (input: string, init?: RequestInit) => {
     if (new URL(input).pathname.startsWith("/download-service")) {
@@ -389,8 +392,9 @@ Deno.test("syncGarmin: Garmin polling re-downloads a held activity whose details
   const store = connected();
   const { d } = deps({ activities: [summary(111, "2026-01-15 07:00:00")], downloads: { "111": await garminZip("111") } });
   store.failNextStreams = true;
-  const first = await syncGarmin(store, U, d).catch((e) => e);
-  assert(first instanceof Error, "first run dies on the store");
+  const first = await syncGarmin(store, U, d);
+  assertEquals([first.status, first.retryable], ["failed", true], "the store error is recorded, not thrown");
+  assert(/activity 111: insert stream: connection reset/.test(first.errors!.join(" ")), `named: ${first.errors}`);
   const r = await syncGarmin(store, U, d);
   assertEquals(r.activities!.repaired, 1);
   assertEquals(store.streams.get(store.activities[0].id)!.length, 13);
@@ -427,4 +431,166 @@ Deno.test("handler: a chunked upload over the limit is refused before parsing", 
   assertEquals(res.status, 413);
   assert(sent < 30 * 1024 * 1024, `stopped reading at ${sent}`);
   assertEquals(store.activities.length, 0);
+});
+
+// ------------------------------------------- review fixes, round 2 (PR #51)
+
+Deno.test("parse: a lap value outside its column is null, never a refused insert", () => {
+  const base = { startTime: new Date("2026-01-15T07:00:00Z") };
+  const bad = fitLap({
+    ...base,
+    avgTemperature: 120, // a FIT sint8 allows it; numeric(4,1) between -60 and 70 does not
+    totalElapsedTime: 1e8, // numeric(9,2)
+    totalDistance: 2e9, // numeric(10,1)
+    totalAscent: 1e7, // numeric(8,1)
+    enhancedAvgSpeed: 5000, // numeric(6,3)
+    avgStanceTime: 0.01, // rounds to 0.0, and the column is > 0
+    avgStepLength: 1e7, // numeric(7,1)
+    avgVerticalRatio: 2000, // numeric(5,2)
+  }, 0, true, null);
+  assertEquals(
+    [bad.avg_temperature_c, bad.elapsed_s, bad.distance_m, bad.ascent_m, bad.avg_speed_mps, bad.avg_gct_ms,
+      bad.avg_step_length_mm, bad.avg_vertical_ratio_pct],
+    [null, null, null, null, null, null, null, null],
+  );
+  assertEquals(fitLap({ ...base, avgTemperature: -70 }, 0, true, null).avg_temperature_c, null, "below -60");
+  const ok = fitLap({ ...base, avgTemperature: 21.46, totalElapsedTime: 300.004, enhancedAvgSpeed: 3.2 }, 0, true, null);
+  assertEquals([ok.avg_temperature_c, ok.elapsed_s, ok.avg_speed_mps], [21.5, 300, 3.2], "in range kept, rounded as stored");
+  // stride_s is numeric(6,2): a gap that overflows it is an unknown stride.
+  assertEquals(buildStreams([0, 20_000], { heart_rate: [100, 101] }, null)[0].stride_s, null);
+});
+
+Deno.test("parse: laps past lap_index 9999 are not kept", () => {
+  const lap = (i: number) => {
+    const t = new Date(Date.parse("2026-02-02T06:00:00Z") + i * 1000).toISOString();
+    return `<Lap StartTime="${t}"><TotalTimeSeconds>1</TotalTimeSeconds><Track><Trackpoint><Time>${t}</Time></Trackpoint></Track></Lap>`;
+  };
+  const laps = Array.from({ length: MAX_LAPS + 2 }, (_, i) => lap(i)).join("");
+  const tcx = new TextEncoder().encode(
+    `<TrainingCenterDatabase><Activities><Activity Sport="Running">${laps}</Activity></Activities></TrainingCenterDatabase>`,
+  );
+  const parsed = parseActivityFile("many.tcx", tcx);
+  assertEquals(parsed.laps.length, MAX_LAPS);
+  assertEquals(parsed.laps[parsed.laps.length - 1].lap_index, 9999);
+});
+
+Deno.test("parse: a FIT inside a larger buffer parses without a byte-array copy", () => {
+  const padded = new Uint8Array(FIXTURE.length + 8);
+  padded.set(FIXTURE, 4);
+  const p = parseFit(padded.subarray(4, 4 + FIXTURE.length));
+  assertEquals(p.laps.length, 2);
+});
+
+Deno.test("syncGarmin: the database refusing one activity's laps does not stop the next activity, wellness or weight", async () => {
+  const store = connected();
+  store.failNextLaps = 'new row for relation "activity_laps" violates check constraint';
+  const zip = await garminZip("x");
+  const { d } = deps({
+    activities: [summary(1, "2026-01-15 07:00:00"), summary(2, "2026-01-15 09:00:00")],
+    downloads: { "1": zip, "2": zip },
+    hrv: { hrvSummaries: [{ calendarDate: "2026-01-16", lastNightAvg: 51 }] },
+    weights: { dateWeightList: [{ samplePk: 5, timestampGMT: Date.parse("2026-01-16T06:00:00Z"), weight: 70500 }] },
+  });
+  const r = await syncGarmin(store, U, d);
+  assertEquals([r.status, r.retryable], ["failed", true], JSON.stringify(r));
+  assert(/activity 1: insert laps: .*check constraint/.test(r.errors!.join(" ")), `named: ${r.errors}`);
+  assertEquals(r.activities!.duplicates, 1, "the next activity was still read (same recording, so a duplicate)");
+  assert(r.wellness_days! >= 1, "wellness ran");
+  assertEquals(r.weights_inserted, 1, "weight ran");
+  const one = store.activities.find((a) => a.external_id === "1")!;
+  assert(!one.details_written_at, "the refused row is left for a later run to finish");
+  assert(/check constraint/.test(store.status.get(U)!.last_error ?? ""), "visible in status");
+});
+
+Deno.test("syncGarmin: a 403 on download holds no summary, stops the activity stage and is retried next run", async () => {
+  const store = connected();
+  const zip = await garminZip("333");
+  const o = {
+    activities: [summary(333, "2026-01-15 07:00:00"), summary(334, "2026-01-15 09:00:00")],
+    downloads: { "333": 403, "334": zip } as Record<string, Uint8Array | number>,
+    weights: { dateWeightList: [{ samplePk: 5, timestampGMT: Date.parse("2026-01-16T06:00:00Z"), weight: 70500 }] },
+  };
+  const one = deps(o);
+  const r = await syncGarmin(store, U, one.d);
+  assertEquals(r.status, "failed");
+  assertEquals(store.activities.length, 0, "no permanent summary row, and nothing newer held ahead of it");
+  assertEquals(one.g.calls.filter((c) => c.url.startsWith("/download-service")).length, 1, "stage stopped at the 403");
+  assertEquals(r.weights_inserted, 1, "weight still ran");
+  assert(/HTTP 403/.test(store.status.get(U)!.last_error ?? ""), "recorded");
+  // Next run, access restored: the original FIT lands at full fidelity.
+  o.downloads["333"] = zip;
+  const two = await syncGarmin(store, U, deps(o).d);
+  assertEquals(two.activities!.inserted, 1);
+  const a = store.activities.find((x) => x.external_id === "333")!;
+  assertEquals([a.fidelity, a.raw_file_path !== null], [30, true]);
+});
+
+Deno.test("syncGarmin: a summary held for a 404 is upgraded in place when the file later arrives", async () => {
+  const store = connected();
+  const o = { activities: [summary(444, "2026-01-15 07:00:00")], downloads: {} as Record<string, Uint8Array> };
+  await syncGarmin(store, U, deps(o).d);
+  const held = store.activities[0];
+  assertEquals([held.fidelity, held.raw_file_path], [10, null]);
+  assertEquals((await store.findActivity(U, "garmin", "444"))!.details_pending, true, "eligible for a later download");
+  held.name = "Renamed by the owner";
+  o.downloads["444"] = await garminZip("444");
+  const r = await syncGarmin(store, U, deps(o).d);
+  assertEquals(r.activities!.upgraded, 1, JSON.stringify(r));
+  assertEquals(store.activities.length, 1, "the same row, not a second one");
+  const a = store.activities[0];
+  assertEquals([a.fidelity, a.origin, a.name], [30, "garmin_api", "Renamed by the owner"]);
+  assert(a.raw_file_path && store.files.has(a.raw_file_path), "points at the stored file");
+  assertEquals(store.laps.get(a.id)!.length, 2);
+  assertEquals((await store.findActivity(U, "garmin", "444"))!.details_pending, false, "complete");
+});
+
+Deno.test("store: credentials without a vault_secret fail closed, with no default name", async () => {
+  assertEquals(vaultSecretName({ vault_secret: "garmin_key_user_b" }), "garmin_key_user_b");
+  assertEquals(vaultSecretName({}), null);
+  assertEquals(vaultSecretName({ vault_secret: "  " }), null);
+  assertEquals(vaultSecretName(null), null);
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    maybeSingle: () => Promise.resolve({ data: { secret_enc: "enc", enabled: true, key_expires_at: null }, error: null }),
+  };
+  const db = { from: () => chain, rpc: () => Promise.resolve({ data: { something_else: 1 }, error: null }) };
+  const conn = await supabaseStore(db as unknown as Parameters<typeof supabaseStore>[0]).garminConnection(U);
+  assertEquals(conn!.vaultSecret, null);
+});
+
+Deno.test("syncGarmin: a connection naming no Vault secret is not connected, says so, and reads no key", async () => {
+  const store = connected();
+  store.connections.get(U)!.vaultSecret = null;
+  let vaultReads = 0;
+  const read = store.readVaultSecret.bind(store);
+  store.readVaultSecret = (n: string) => {
+    vaultReads++;
+    return read(n);
+  };
+  const { g, d } = deps({});
+  const r = await syncGarmin(store, U, d);
+  assertEquals([r.status, r.retryable], ["not_connected", false]);
+  assertEquals([vaultReads, g.calls.length], [0, 0], "the owner's default key is never read or sent");
+  assert(/no Vault secret/.test(store.status.get(U)!.last_error ?? ""), "reported in integration_status");
+});
+
+Deno.test("weight: a reading with only Garmin's local `date` is skipped and counted, never read as UTC", async () => {
+  const local = { samplePk: 8, date: Date.parse("2026-01-16T07:00:00Z"), weight: 70000 };
+  const p = parseWeights({ dateWeightList: [local, { samplePk: 9, timestampGMT: Date.parse("2026-01-16T14:00:00Z"), weight: 70100 }] });
+  assertEquals(p.samples.map((s) => [s.external_id, s.measured_at]), [["9", "2026-01-16T14:00:00.000Z"]]);
+  assertEquals(p.skippedNoUtcTime, 1);
+  const store = connected();
+  const r = await syncGarmin(store, U, deps({ weights: { dateWeightList: [local] } }).d);
+  assertEquals([r.status, r.weights_inserted, r.weights_skipped?.count], ["ok", 0, 1]);
+  assertEquals(store.bodyweight.length, 0);
+  const last = store.status.get(U)!.last_result as { weights_skipped?: { reason: string } };
+  assert(/timestampGMT/.test(last.weights_skipped?.reason ?? ""), "the reason is in integration_status");
+});
+
+Deno.test("upload: one ZIP entry over 16 MB is refused while inflating", async () => {
+  const big = new Uint8Array(UPLOAD_MAX_ENTRY_BYTES + 1);
+  big.set(FIXTURE.subarray(0, 12));
+  const zip = await makeZip([{ name: "huge.fit", bytes: big, deflate: true }]);
+  await assertRejects(() => ingestUpload(new FakeStore(), U, "export.zip", zip), /16777216/, "per-entry cap");
 });

@@ -24,9 +24,9 @@ import {
 import {
   bpm,
   FIDELITY,
+  fitsNumeric,
   type LapRow,
   name as cleanName,
-  nonNeg,
   type NormalizedActivity,
   type Origin,
   type ParsedActivity,
@@ -65,14 +65,29 @@ export interface StatusPatch {
 export interface HeldActivity {
   id: string;
   duplicate_of: string | null;
-  /** A canonical row from a file whose laps and streams were never confirmed written. */
+  /**
+   * The row is not complete and the next import of the same activity should
+   * finish it: a canonical row from a file whose laps and streams were never
+   * confirmed written, or a canonical Garmin summary held without its file.
+   */
   details_pending: boolean;
+  /**
+   * A canonical Garmin API summary (fidelity 10, no raw file): the FIT was not
+   * available when it was held. A later download upgrades this row in place.
+   */
+  needs_file: boolean;
 }
 
 export interface Store {
   findActivity(userId: string, source: Source, externalId: string): Promise<HeldActivity | null>;
   /** Insert; null when (user, source, external_id) already exists. */
   insertActivity(userId: string, row: NormalizedActivity): Promise<{ id: string; duplicate_of: string | null } | null>;
+  /**
+   * Replace a summary-only row's measurements with its file's (and point it at
+   * the file), only while it still has no raw file. False when it no longer
+   * qualifies (a concurrent import got there first).
+   */
+  attachFile(userId: string, activityId: string, row: NormalizedActivity): Promise<boolean>;
   insertLaps(userId: string, activityId: string, laps: LapRow[]): Promise<void>;
   insertStreams(userId: string, activityId: string, streams: StreamRow[]): Promise<void>;
   /** Stamp details_written_at: laps and streams are all in. */
@@ -82,7 +97,12 @@ export interface Store {
   upsertWellness(rows: WellnessRow[]): Promise<void>;
   /** Insert scale readings, skipping sample ids already held. Returns inserted count. */
   insertBodyweight(userId: string, rows: WeightSample[]): Promise<number>;
-  garminConnection(userId: string): Promise<{ vaultSecret: string; enabled: boolean; keyExpiresAt: string | null } | null>;
+  /**
+   * vaultSecret is null when the stored credentials name no Vault secret:
+   * there is no default name to fall back on (that would be another
+   * account's key), so the connection is unusable until it is set.
+   */
+  garminConnection(userId: string): Promise<{ vaultSecret: string | null; enabled: boolean; keyExpiresAt: string | null } | null>;
   readVaultSecret(name: string): Promise<string | null>;
   readToken(userId: string): Promise<CachedToken | null>;
   saveToken(userId: string, token: CachedToken): Promise<void>;
@@ -102,7 +122,7 @@ const MIME: Record<ParsedActivity["format"], string> = {
 
 export interface IngestResult {
   name: string;
-  status: "inserted" | "duplicate" | "already_held" | "repaired" | "rejected";
+  status: "inserted" | "duplicate" | "already_held" | "repaired" | "upgraded" | "rejected";
   activity_id?: string;
   duplicate_of?: string | null;
   format?: string;
@@ -136,22 +156,7 @@ export async function ingestParsed(
 ): Promise<IngestResult> {
   const sha = await sha256Hex(bytes);
   const externalId = opts.externalId ?? sha;
-  const held = await store.findActivity(userId, opts.source, externalId);
-  if (held) {
-    if (!held.details_pending) {
-      return { name: fileName, status: "already_held", activity_id: held.id, duplicate_of: held.duplicate_of };
-    }
-    await writeDetails(store, userId, held.id, parsed);
-    return {
-      name: fileName, status: "repaired", activity_id: held.id, duplicate_of: null, format: parsed.format,
-      laps: parsed.laps.length, streams: parsed.streams.length,
-    };
-  }
-
   const path = `${userId}/${sha}.${EXT[parsed.format]}`;
-  // The file first: a row must never point at a file that is not there.
-  await store.putRawFile(path, bytes, MIME[parsed.format]);
-
   const row: NormalizedActivity = {
     ...parsed.activity,
     name: cleanName(opts.name ?? parsed.activity.name ?? null),
@@ -162,6 +167,35 @@ export async function ingestParsed(
     raw_sha256: sha,
     raw_file_path: path,
   };
+  const done = (status: IngestResult["status"], id: string): IngestResult => ({
+    name: fileName, status, activity_id: id, duplicate_of: null, format: parsed.format,
+    laps: parsed.laps.length, streams: parsed.streams.length,
+  });
+
+  const held = await store.findActivity(userId, opts.source, externalId);
+  if (held) {
+    if (!held.details_pending) {
+      return { name: fileName, status: "already_held", activity_id: held.id, duplicate_of: held.duplicate_of };
+    }
+    if (held.needs_file) {
+      // A summary held while the file was unavailable: the file, then the
+      // row's measurements from it, then laps and streams.
+      await store.putRawFile(path, bytes, MIME[parsed.format]);
+      if (await store.attachFile(userId, held.id, row)) {
+        await writeDetails(store, userId, held.id, parsed);
+        return done("upgraded", held.id);
+      }
+      const again = await store.findActivity(userId, opts.source, externalId);
+      if (!again?.details_pending || again.needs_file) {
+        return { name: fileName, status: "already_held", activity_id: held.id, duplicate_of: again?.duplicate_of ?? null };
+      }
+    }
+    await writeDetails(store, userId, held.id, parsed);
+    return done("repaired", held.id);
+  }
+
+  // The file first: a row must never point at a file that is not there.
+  await store.putRawFile(path, bytes, MIME[parsed.format]);
   const inserted = await store.insertActivity(userId, row);
   if (!inserted) {
     const again = await store.findActivity(userId, opts.source, externalId);
@@ -188,6 +222,12 @@ const UPLOAD_MAX_FILES = 200;
 /** What one upload may inflate to in total, and how many entries, across nesting. */
 const UPLOAD_MAX_INFLATED = 128 * 1024 * 1024;
 const UPLOAD_MAX_ENTRIES = 1000;
+/**
+ * What one entry of an uploaded ZIP may inflate to (a nested ZIP included).
+ * Lower than the Garmin download's cap: an athlete's archive is untrusted and
+ * one FIT is a few MB, so 16 MB per file bounds what parsing it can hold.
+ */
+export const UPLOAD_MAX_ENTRY_BYTES = 16 * 1024 * 1024;
 
 /**
  * An athlete's own file: FIT, GPX, TCX, or a ZIP of them (Export Original, a
@@ -206,11 +246,11 @@ export async function ingestUpload(
     // One budget for the whole upload, outer and nested archives together, so
     // a hundred small nested ZIPs cannot each claim the full limit.
     const budget: ZipBudget = { bytes: UPLOAD_MAX_INFLATED, entries: UPLOAD_MAX_ENTRIES };
-    for (const e of await unzip(bytes, { budget })) {
+    for (const e of await unzip(bytes, { budget, maxEntryBytes: UPLOAD_MAX_ENTRY_BYTES })) {
       if (isZip(e.bytes)) {
         // The nested archive's own bytes stay counted: they are still held,
         // so the budget is an honest bound on what this upload keeps in memory.
-        for (const inner of await unzip(e.bytes, { budget })) files.push({ name: `${e.name}/${inner.name}`, bytes: inner.bytes });
+        for (const inner of await unzip(e.bytes, { budget, maxEntryBytes: UPLOAD_MAX_ENTRY_BYTES })) files.push({ name: `${e.name}/${inner.name}`, bytes: inner.bytes });
       } else {
         files.push(e);
       }
@@ -246,6 +286,8 @@ export interface GarminDeps {
   fetchFn: Fetch;
   now: () => Date;
   base?: string;
+  /** Report an error that is OURS (the database, a bug), never Garmin saying no. */
+  capture?: (e: unknown, tags: Record<string, string | undefined>) => Promise<void> | void;
 }
 
 export interface GarminRunResult {
@@ -256,11 +298,14 @@ export interface GarminRunResult {
     duplicates: number;
     already_held: number;
     repaired: number;
+    upgraded: number;
     summary_only: number;
     deferred: number;
   };
   wellness_days?: number;
   weights_inserted?: number;
+  /** Scale readings left out, and why (never guessed into a time). */
+  weights_skipped?: { count: number; reason: string };
   key_expires_at?: string | null;
   errors?: string[];
   retryable?: boolean;
@@ -277,6 +322,7 @@ export const MAX_DOWNLOADS_PER_RUN = 25;
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
+/** The column bounds of `activities` (20260907030000), as in parse.ts. */
 function summaryRow(s: GarminActivitySummary): NormalizedActivity | null {
   const started = whenUtc(s.startTimeGMT);
   const elapsed = secs(s.elapsedDuration ?? s.duration);
@@ -288,13 +334,13 @@ function summaryRow(s: GarminActivitySummary): NormalizedActivity | null {
     started_at: started,
     elapsed_s: elapsed,
     moving_s: secs(s.movingDuration),
-    distance_m: nonNeg(s.distance),
-    ascent_m: nonNeg(s.elevationGain),
-    descent_m: nonNeg(s.elevationLoss),
+    distance_m: fitsNumeric(s.distance, 10, 1, { min: 0 }),
+    ascent_m: fitsNumeric(s.elevationGain, 8, 1, { min: 0 }),
+    descent_m: fitsNumeric(s.elevationLoss, 8, 1, { min: 0 }),
     avg_hr: bpm(s.averageHR),
     max_hr: bpm(s.maxHR),
-    avg_power_w: nonNeg(s.avgPower),
-    avg_cadence: nonNeg(s.averageRunningCadenceInStepsPerMinute),
+    avg_power_w: fitsNumeric(s.avgPower, 6, 1, { min: 0 }),
+    avg_cadence: fitsNumeric(s.averageRunningCadenceInStepsPerMinute, 5, 1, { min: 0 }),
     name: cleanName(s.activityName),
     origin: "garmin_api",
     fidelity: FIDELITY.apiSummary,
@@ -313,6 +359,23 @@ async function fitFromDownload(bytes: Uint8Array, id: string): Promise<Uint8Arra
     entries.find((e) => e.name.toLowerCase().endsWith(".fit"));
   if (!fit) throw new ParseError(`download for ${id} held no .fit file`);
   return fit.bytes;
+}
+
+/**
+ * Garmin refused the bearer (401 after one renewal, or 403). Every later call
+ * this run would be refused the same way, and the activity is not at fault: no
+ * row for it, the stage stops, and the next run tries again.
+ */
+function authRefused(e: unknown): boolean {
+  return e instanceof GarminError && (e.status === 401 || e.status === 403);
+}
+
+/**
+ * The file is honestly unavailable (Garmin has none, or what it has is not a
+ * readable FIT): only then is the summary held in its place.
+ */
+function noUsableFile(e: unknown): boolean {
+  return e instanceof ParseError || e instanceof ZipError || (e instanceof GarminError && e.status === 404);
 }
 
 async function bearer(store: Store, userId: string, key: string, deps: GarminDeps): Promise<{ token: string; renew: () => Promise<string> }> {
@@ -336,8 +399,9 @@ async function bearer(store: Store, userId: string, key: string, deps: GarminDep
 
 /**
  * Pull new activities (original FIT), wellness and scale weight for one user.
- * Each of the three parts runs even if another failed; the run's outcome and
- * the first error are written to integration_status for the owner to see.
+ * Each of the three stages runs even if another failed, whatever the failure
+ * (Garmin's or ours); the run's outcome and every error are written to
+ * integration_status for the owner to see.
  */
 export async function syncGarmin(
   store: Store,
@@ -350,6 +414,18 @@ export async function syncGarmin(
   if (!conn.enabled) return { status: "disabled" };
   const now = deps.now();
   const errors: GarminError[] = [];
+
+  if (conn.vaultSecret === null) {
+    // Fail closed: never a default secret name, which would be another
+    // account's key synced into this user's rows.
+    const msg = "Garmin is connected but its credentials name no Vault secret; reconnect Garmin.";
+    await store.writeStatus(userId, "garmin", {
+      last_attempt_at: now.toISOString(), key_expires_at: conn.keyExpiresAt,
+      last_error: msg, last_error_at: now.toISOString(), last_error_retryable: false,
+    });
+    return { status: "not_connected", errors: [msg], retryable: false, key_expires_at: conn.keyExpiresAt };
+  }
+
   await store.writeStatus(userId, "garmin", { last_attempt_at: now.toISOString(), key_expires_at: conn.keyExpiresAt });
 
   const fail = async (e: GarminError): Promise<GarminRunResult> => {
@@ -371,11 +447,30 @@ export async function syncGarmin(
     throw e;
   }
 
+  /**
+   * An error as one the owner can read: Garmin's as it is, ours (the database,
+   * a bug) reported and kept retryable, since nothing about the account is
+   * wrong. Never rethrown: one stage's failure must not cost the others.
+   */
+  const record = async (stage: string, e: unknown, prefix = ""): Promise<void> => {
+    if (e instanceof GarminError) {
+      errors.push(prefix ? new GarminError(`${prefix}${e.message}`, e.status, e.retryable) : e);
+      return;
+    }
+    const msg = e instanceof Error ? e.message : String(e);
+    try {
+      await deps.capture?.(e, { stage, user_id: userId });
+    } catch {
+      // reporting is best effort; the status row below still says it
+    }
+    errors.push(new GarminError(`${prefix || `${stage}: `}${msg}`, null, true));
+  };
+
   // --- activities
-  const acts = { listed: 0, inserted: 0, duplicates: 0, already_held: 0, repaired: 0, summary_only: 0, deferred: 0 };
-  const since = opts.since ??
-    pollSince(await store.newestStartedAt(userId, "garmin"), now.getTime(), OVERLAP_MS, FIRST_SYNC_DAYS);
+  const acts = { listed: 0, inserted: 0, duplicates: 0, already_held: 0, repaired: 0, upgraded: 0, summary_only: 0, deferred: 0 };
   try {
+    const since = opts.since ??
+      pollSince(await store.newestStartedAt(userId, "garmin"), now.getTime(), OVERLAP_MS, FIRST_SYNC_DAYS);
     const listed: GarminActivitySummary[] = [];
     for (let page = 0; page < MAX_PAGES; page++) {
       const rows = await client.listActivities(page * PAGE, PAGE, isoDate(since), isoDate(new Date(now.getTime() + 86_400_000)));
@@ -390,66 +485,79 @@ export async function syncGarmin(
     for (const s of listed) {
       if (s.activityId === undefined) continue;
       const id = String(s.activityId);
-      const held = await store.findActivity(userId, "garmin", id);
-      if (held && !held.details_pending) {
-        acts.already_held++;
-        continue;
-      }
-      if (downloads >= MAX_DOWNLOADS_PER_RUN) {
-        acts.deferred++;
-        continue;
-      }
-      downloads++;
-      let result: IngestResult | null = null;
+      let held: HeldActivity | null = null;
+      let result: IngestResult;
       try {
+        held = await store.findActivity(userId, "garmin", id);
+        if (held && !held.details_pending) {
+          acts.already_held++;
+          continue;
+        }
+        if (downloads >= MAX_DOWNLOADS_PER_RUN) {
+          acts.deferred++;
+          continue;
+        }
+        downloads++;
         const fit = await fitFromDownload(await client.downloadActivity(id), id);
         const parsed = parseActivityFile(`${id}.fit`, fit);
         result = await ingestParsed(store, userId, `${id}.fit`, fit, parsed, {
           source: "garmin", origin: "garmin_api", fidelity: FIDELITY.garminApiFit, externalId: id, name: s.activityName ?? null,
         });
       } catch (e) {
-        // A retryable failure stops the activity part so nothing newer is
-        // held ahead of it; the next run starts again from here.
-        if (e instanceof GarminError && e.retryable) throw e;
-        if (!(e instanceof GarminError) && !(e instanceof ParseError) && !(e instanceof ZipError)) throw e;
-        // No usable file: hold the summary so the effort still counts, at the
-        // lowest fidelity, and say so.
-        const row = summaryRow(s);
-        if (row) {
-          const ins = await store.insertActivity(userId, row);
-          if (ins) acts.summary_only++;
+        // Garmin down, or refusing this token: every later call fails the
+        // same way. Stop the stage so nothing newer is held ahead of this one;
+        // the next run starts again from here. No row: the activity is not
+        // at fault, and a summary would stand in for its file for good.
+        if ((e instanceof GarminError && e.retryable) || authRefused(e)) throw e;
+        if (noUsableFile(e) && !held) {
+          // No usable file: hold the summary so the effort still counts, at
+          // the lowest fidelity, and say so. A later run that gets the file
+          // upgrades this row (needs_file).
+          const row = summaryRow(s);
+          if (row) {
+            try {
+              if (await store.insertActivity(userId, row)) acts.summary_only++;
+            } catch (insertErr) {
+              await record("activities", insertErr, `activity ${id} summary: `);
+            }
+          }
         }
-        errors.push(new GarminError(`activity ${id}: ${e.message}`, e instanceof GarminError ? e.status : null, false));
+        // Anything else (a row the database refused, a bug) is this activity's
+        // alone: recorded, and the loop moves on. A row already written stays
+        // details_pending and is finished by a later run.
+        await record("activities", e, `activity ${id}: `);
         continue;
       }
       if (result.status === "inserted") acts.inserted++;
       else if (result.status === "duplicate") acts.duplicates++;
       else if (result.status === "repaired") acts.repaired++;
+      else if (result.status === "upgraded") acts.upgraded++;
       else acts.already_held++;
     }
   } catch (e) {
-    if (!(e instanceof GarminError)) throw e;
-    errors.push(e);
+    await record("activities", e);
   }
 
   // --- wellness and weight: each from ITS OWN last successful day, not from
   // the activity part's, so a stage that failed retries its whole missing
   // range next run. A first run (no progress yet) reaches back FIRST_SYNC_DAYS;
   // a backfill's `since` overrides both.
-  const progress = await store.readProgress(userId, "garmin");
   const today = isoDate(now);
   const stageStart = (through: string | null): Date => {
     if (opts.since) return opts.since;
     if (through) return new Date(Date.parse(`${through}T00:00:00Z`) - STAGE_OVERLAP_DAYS * 86_400_000);
     return new Date(now.getTime() - (FIRST_SYNC_DAYS - 1) * 86_400_000);
   };
+  let progress: { wellness_through: string | null; weight_through: string | null } | null = null;
+  const readProgress = async () => (progress ??= await store.readProgress(userId, "garmin"));
 
   // resting HR, overnight HRV, sleep (never a composite). At most
   // FIRST_SYNC_DAYS days a run (two calls a day), oldest first: a longer gap
   // or a backfill catches up over the following runs.
   let wellnessDays = 0;
   try {
-    const first = new Date(Math.max(stageStart(progress.wellness_through).getTime(), now.getTime() - 400 * 86_400_000));
+    const { wellness_through } = await readProgress();
+    const first = new Date(Math.max(stageStart(wellness_through).getTime(), now.getTime() - 400 * 86_400_000));
     const firstDay = isoDate(first);
     const span = Math.max(1, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${firstDay}T00:00:00Z`)) / 86_400_000) + 1);
     const days = Math.min(FIRST_SYNC_DAYS, span);
@@ -467,39 +575,49 @@ export async function syncGarmin(
     if (rows.length) await store.upsertWellness(rows);
     wellnessDays = rows.length;
     // Never move progress backwards (a short backfill after a long sync).
-    if (!progress.wellness_through || lastDay > progress.wellness_through) {
+    if (!wellness_through || lastDay > wellness_through) {
       await store.writeStatus(userId, "garmin", { wellness_through: lastDay });
     }
   } catch (e) {
-    if (!(e instanceof GarminError)) throw e;
-    errors.push(e);
+    await record("wellness", e);
   }
 
   // scale bodyweight, through bodyweight_log (ST-109). One range call.
   let weights = 0;
+  let weightsSkipped: GarminRunResult["weights_skipped"];
   try {
-    const first = new Date(Math.max(stageStart(progress.weight_through).getTime(), now.getTime() - 400 * 86_400_000));
+    const { weight_through } = await readProgress();
+    const first = new Date(Math.max(stageStart(weight_through).getTime(), now.getTime() - 400 * 86_400_000));
     const w = parseWeights(await client.weightRange(isoDate(first), today));
-    if (w.length) weights = await store.insertBodyweight(userId, w);
-    if (!progress.weight_through || today > progress.weight_through) {
+    if (w.samples.length) weights = await store.insertBodyweight(userId, w.samples);
+    if (w.skippedNoUtcTime > 0) {
+      weightsSkipped = {
+        count: w.skippedNoUtcTime,
+        reason: "Garmin sent no UTC time (timestampGMT) for these readings, only local wall-clock time, so they were not placed.",
+      };
+    }
+    if (!weight_through || today > weight_through) {
       await store.writeStatus(userId, "garmin", { weight_through: today });
     }
   } catch (e) {
-    if (!(e instanceof GarminError)) throw e;
-    errors.push(e);
+    await record("weight", e);
   }
 
-  const result: GarminRunResult = {
-    status: errors.length === 0 ? "ok" : "failed",
+  const summary = {
     activities: acts,
     wellness_days: wellnessDays,
     weights_inserted: weights,
+    ...(weightsSkipped ? { weights_skipped: weightsSkipped } : {}),
+  };
+  const result: GarminRunResult = {
+    status: errors.length === 0 ? "ok" : "failed",
+    ...summary,
     key_expires_at: conn.keyExpiresAt,
   };
   if (errors.length === 0) {
     await store.writeStatus(userId, "garmin", {
       last_success_at: now.toISOString(), last_error: null, last_error_at: null, last_error_retryable: null,
-      last_result: { activities: acts, wellness_days: wellnessDays, weights_inserted: weights },
+      last_result: summary,
     });
     return result;
   }
@@ -509,7 +627,7 @@ export async function syncGarmin(
     last_error: errors.map((e) => e.message).join(" | ").slice(0, 500),
     last_error_at: now.toISOString(),
     last_error_retryable: result.retryable,
-    last_result: { activities: acts, wellness_days: wellnessDays, weights_inserted: weights },
+    last_result: summary,
   });
   return result;
 }

@@ -220,13 +220,18 @@ const obj = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-/** HRV: { hrvSummaries: [{ calendarDate, lastNightAvg }] } -> date -> ms. */
+/**
+ * HRV: { hrvSummaries: [{ calendarDate, lastNightAvg }] } -> date -> ms.
+ * wellness_daily.hrv_overnight_ms is numeric(6,1) in (0, 1000): anything
+ * outside is a broken reading and is dropped, not stored.
+ */
 export function parseHrv(body: unknown): Map<string, number> {
   const out = new Map<string, number>();
   for (const s of arr(obj(body)?.hrvSummaries)) {
     const o = obj(s);
     const d = typeof o?.calendarDate === "string" ? o.calendarDate : null;
-    const v = typeof o?.lastNightAvg === "number" && o.lastNightAvg > 0 ? o.lastNightAvg : null;
+    const raw = typeof o?.lastNightAvg === "number" ? Math.round(o.lastNightAvg * 10) / 10 : null;
+    const v = raw !== null && raw > 0 && raw < 1000 ? raw : null;
     if (d && v !== null) out.set(d, v);
   }
   return out;
@@ -253,30 +258,49 @@ export interface WeightSample {
   source_device: string | null;
 }
 
+export interface ParsedWeights {
+  samples: WeightSample[];
+  /**
+   * Readings left out because they carry only Garmin's `date`, which is the
+   * scale's LOCAL wall-clock time encoded as if it were UTC epoch ms. Read as
+   * UTC it is off by the athlete's offset, and the zone the scale was in when
+   * it weighed (travel) is not in the response, so the reading cannot be
+   * placed honestly. Skipped and counted, never guessed.
+   */
+  skippedNoUtcTime: number;
+}
+
 /**
- * Weight: { dailyWeightSummaries: [{ allWeightMetrics: [ { samplePk, date |
- * timestampGMT (ms), weight (grams), sourceType } ] }] }, or a flat
- * dateWeightList. Grams to kg at two decimals (bodyweight_log is numeric(5,2)).
+ * Weight: { dailyWeightSummaries: [{ allWeightMetrics: [ { samplePk,
+ * timestampGMT (UTC ms), date (local ms), weight (grams), sourceType } ] }] },
+ * or a flat dateWeightList. Only `timestampGMT` places a reading. Grams to kg
+ * at two decimals (bodyweight_log is numeric(5,2)).
  */
-export function parseWeights(body: unknown): WeightSample[] {
+export function parseWeights(body: unknown): ParsedWeights {
   const o = obj(body);
   const metrics: unknown[] = [];
   for (const day of arr(o?.dailyWeightSummaries)) metrics.push(...arr(obj(day)?.allWeightMetrics));
   metrics.push(...arr(o?.dateWeightList));
   const seen = new Set<string>();
   const out: WeightSample[] = [];
+  const skipped = new Set<string>();
   for (const m of metrics) {
     const x = obj(m);
     if (!x) continue;
     const id = x.samplePk ?? x.samplePK;
-    const ms = typeof x.timestampGMT === "number" ? x.timestampGMT : typeof x.date === "number" ? x.date : null;
     const g = typeof x.weight === "number" ? x.weight : null;
-    if ((typeof id !== "number" && typeof id !== "string") || ms === null || g === null) continue;
+    if ((typeof id !== "number" && typeof id !== "string") || g === null) continue;
+    const key = String(id);
+    const ms = typeof x.timestampGMT === "number" && Number.isFinite(x.timestampGMT) ? x.timestampGMT : null;
+    if (ms === null) {
+      if (!seen.has(key)) skipped.add(key);
+      continue;
+    }
     const kg = Math.round(g / 10) / 100;
     if (!(kg > 0 && kg < 1000)) continue;
-    const key = String(id);
     if (seen.has(key)) continue;
     seen.add(key);
+    skipped.delete(key);
     out.push({
       external_id: key.slice(0, 80),
       measured_at: new Date(ms).toISOString(),
@@ -284,5 +308,5 @@ export function parseWeights(body: unknown): WeightSample[] {
       source_device: typeof x.sourceType === "string" ? x.sourceType.slice(0, 120) : null,
     });
   }
-  return out;
+  return { samples: out, skippedNoUtcTime: skipped.size };
 }

@@ -54,7 +54,7 @@ function pullStatus(r: GarminRunResult): number {
  * The body, counted as it arrives: no Content-Length (chunked) or a lying one
  * cannot get more than `limit` bytes buffered. null when over.
  */
-async function readBounded(req: Request, limit: number): Promise<Uint8Array | null> {
+async function readBounded(req: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
   if (!req.body) return new Uint8Array();
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -88,14 +88,18 @@ async function readUpload(req: Request): Promise<{ name: string; bytes: Uint8Arr
   const type = req.headers.get("content-type") ?? "";
   const multipart = type.startsWith("multipart/form-data");
   // Bounded BEFORE either parser runs.
-  const body = await readBounded(req, multipart ? UPLOAD_MAX_BYTES + MULTIPART_OVERHEAD : UPLOAD_MAX_BYTES);
+  let body = await readBounded(req, multipart ? UPLOAD_MAX_BYTES + MULTIPART_OVERHEAD : UPLOAD_MAX_BYTES);
   if (body === null) return tooBig();
   if (multipart) {
     let form: FormData;
     try {
-      form = await new Response(new Uint8Array(body), { headers: { "content-type": type } }).formData();
+      // The buffer itself, not a copy; and let go of it once parsed, so the
+      // raw body, the form and the file's bytes are not all held at once.
+      form = await new Response(body, { headers: { "content-type": type } }).formData();
     } catch {
       return json({ error: "Could not read the multipart body." }, 400);
+    } finally {
+      body = null;
     }
     const file = form.get("file");
     if (!(file instanceof File)) return json({ error: 'Send the file in a form field named "file".' }, 400);
