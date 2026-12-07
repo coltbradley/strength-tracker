@@ -31,6 +31,7 @@ import { assertAcceptedAuthoredLoad, LOAD_MISMATCH_MESSAGE, repairAuthoredLoad }
 import type { IDBPTransaction } from "idb";
 import { isClockSkewError } from "./clockSkew";
 import { cacheKeys, type Database, type OutboxItem, type OutboxOp, type StrengthDB } from "./db";
+import { uuid } from "./uuid";
 import type { SessionPatchField, SetInsert } from "./types";
 
 export type SyncState = "idle" | "syncing" | "error";
@@ -67,6 +68,63 @@ export interface TransportError {
 export interface OutboxTransportContext {
   createdAt: string;
   sessionPatchTimestamps?: Partial<Record<SessionPatchField, string>>;
+  /** The item's durable mutation id (see OutboxItem.mutation_id). */
+  mutationId?: string;
+  /** A correction void's link to its replacement set. */
+  correctionLink?: OutboxItem["correction_link"];
+  /**
+   * Told, before the transport returns success, that the write landed in a
+   * different shape than queued: a mutation's `log_set` whose prescription
+   * was deleted on the server is kept without the link
+   * (`prescription_dropped`). The outbox then reports the op to `onSynced`
+   * and the synced listeners as it actually landed.
+   */
+  onLanded?: (change: { prescriptionDropped: true }) => void;
+  /**
+   * The identity the flusher checked this item against just before sending
+   * (null when none is known). A transport that awaits before its own write
+   * (the mutation transport's direct fallback) must not write once the
+   * signed-in account is no longer this one.
+   */
+  ownerId?: string | null;
+}
+
+/**
+ * A mutation's `retry/parent_missing` (mutationTransport.ts): the session,
+ * set or weigh-in this write hangs off is not on the server for this caller.
+ * The queue replays in order, so by the time an item is sent its parent has
+ * either landed, died, is held for another account, or was never queued on
+ * this device. None of those is fixed by stopping the flush, so it is dead,
+ * and 'blocked' like the 23503/42501 a direct write got for the same cause:
+ * Retry re-runs it once the parent is there.
+ */
+export const PARENT_MISSING_CODE = "parent_missing";
+
+/**
+ * A mutation's `rejected/mutation_id_reused`: the server already holds a
+ * different write under this item's mutation id (a build that maps the op to
+ * other args than the one that first sent it). Nothing about the row is
+ * wrong, so it is 'blocked', not 'rejected': retryDead gives the item a fresh
+ * id, and the row's own client UUID still makes a write that did land a no-op.
+ */
+export const MUTATION_ID_REUSED_CODE = "mutation_id_reused";
+
+/**
+ * SQLSTATEs that say the SERVER is wrong, not the write (the dispatcher's
+ * `mutations.is_server_fault`, 20261207070000): class 42 except 42501 (an
+ * undefined column, table or function is a migration bug; 42501 is the
+ * policy judging the caller), 0A feature not supported, 38/39 external
+ * routine, 2F SQL routine, and P0 except P0001/P0002 (raised on purpose as
+ * refusals). A fixed server answers differently, so such an item is dead,
+ * to keep the queue moving past it, and 'unknown', so Retry is offered.
+ */
+export function isServerFaultCode(code: string | null | undefined): boolean {
+  if (typeof code !== "string" || !/^[0-9A-Z]{5}$/.test(code)) return false;
+  const cls = code.slice(0, 2);
+  if (cls === "42") return code !== "42501";
+  if (cls === "0A" || cls === "38" || cls === "39" || cls === "2F") return true;
+  if (cls === "P0") return code !== "P0001" && code !== "P0002";
+  return false;
 }
 
 /** The Supabase calls the outbox needs, abstracted for tests. */
@@ -271,7 +329,7 @@ export function isDiscardable(op: OutboxOp, err: TransportError): boolean {
   return err.code === "42501" && /row-level security/i.test(err.message);
 }
 
-function classify(op: OutboxOp, err: TransportError): ErrorClass {
+export function classify(op: OutboxOp, err: TransportError): ErrorClass {
   if (isDiscardable(op, err)) return "discard";
   if (
     err.code === "23503" &&
@@ -290,7 +348,12 @@ function classify(op: OutboxOp, err: TransportError): ErrorClass {
   // "auth" it would refresh (a NEWER iat, so worse) and then dead-letter the
   // write on the second skew answer.
   if (isClockSkewError(err)) return "retry";
+  if (err.code === PARENT_MISSING_CODE) return "dead";
+  if (err.code === MUTATION_ID_REUSED_CODE) return "dead";
   if (err.status === 401) return "auth";
+  // A server bug blocks this write until the server is fixed, not forever,
+  // and stalling the flush on it would hold every unrelated write behind it.
+  if (isServerFaultCode(err.code)) return "dead";
   // An update that matched no row (the transport asks for it back with
   // .single(), and PostgREST answers zero rows with 406 PGRST116). Nothing
   // changed on the server, so it must not leave the queue as synced (A-91),
@@ -324,13 +387,16 @@ function classify(op: OutboxOp, err: TransportError): ErrorClass {
  *               session insert sitting AHEAD of this one in the queue. Both
  *               change when the queue is replayed by the right person in
  *               order, which is exactly what retryDead does.
+ *               A mutation's `parent_missing` and `mutation_id_reused` are
+ *               the same: the parent lands, or Retry sends under a fresh id.
  *  - 'rejected' a judgement on the ROW: not-null, check, unique, or a request
  *               the server could not parse. Same bytes, same answer, forever.
  *               These are the ones a retry button must not offer to fix.
  *  - 'unknown'  no evidence. Items that died before the code was recorded, and
  *               a 404, which is about the ENDPOINT rather than the row and can
- *               come back. Treated as retryable: refusing to try on no
- *               evidence is the worse of the two guesses.
+ *               come back. Also a server fault (`isServerFaultCode`): the
+ *               server's bug, which a deploy fixes. Treated as retryable:
+ *               refusing to try on no evidence is the worse of the two guesses.
  */
 export type DeadKind = "auth" | "blocked" | "rejected" | "unknown";
 
@@ -346,9 +412,14 @@ export function deadKind(
     code === "42501" ||
     code === "23503" ||
     code === "PGRST116" ||
+    code === PARENT_MISSING_CODE ||
+    code === MUTATION_ID_REUSED_CODE ||
     status === 403
   )
     return "blocked";
+  // The server's own fault (isServerFaultCode): a fix there changes the
+  // answer, so it is retryable whatever HTTP status carried it.
+  if (isServerFaultCode(code)) return "unknown";
   // codes before statuses, so a 409 carrying 23503 stays 'blocked' and a bare
   // 409 (a conflict on the row) does not
   if (code != null && /^23\d{3}$/.test(code)) return "rejected";
@@ -731,6 +802,7 @@ export function createOutbox({
       retries: 0,
       last_error: null,
       status: "pending",
+      mutation_id: uuid(),
       // null is kept, never omitted: omitting it made an unknown owner look
       // like a pre-multi-user item, which replays as whoever signs in next
       // (A-90). Only an outbox with no identity source leaves it off.
@@ -920,6 +992,14 @@ export function createOutbox({
           continue;
         }
 
+        if (!item.mutation_id) {
+          // Queued before mutation ids: give it one, durably, BEFORE the first
+          // send, so a lost response is replayed under the same id.
+          item = { ...item, mutation_id: uuid() };
+          if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) continue;
+          expectedItem = item;
+        }
+
         attempt: for (;;) {
           // Capture the identity used for this request before awaiting transport.
           // For old unstamped rows this is the only owner evidence the ACK can
@@ -928,8 +1008,18 @@ export function createOutbox({
           if (item.user_id !== undefined && item.user_id !== requestOwner) break attempt;
           const operationOwner = item.user_id ?? requestOwner;
           if (leaseOwner && !await ownsLease(db, leaseOwner)) break attempt;
-          const err = await applyOp(item);
+          let prescriptionDropped = false;
+          const err = await applyOp(item, requestOwner, (change) => {
+            if (change.prescriptionDropped) prescriptionDropped = true;
+          });
           if (err === null) {
+            // What the server now holds: a set whose prescription it dropped
+            // landed without the link, so listeners see it that way (the
+            // direct path's fk-prescription rewrite reported the same).
+            const landedOp: OutboxOp =
+              prescriptionDropped && item.op.kind === "insert" && item.op.table === "sets"
+                ? { ...item.op, payload: { ...item.op.payload, prescription_id: null } }
+                : item.op;
             let linkedCorrection: OutboxItem["correction_link"];
             if (item.op.kind === "insert" && item.op.table === "sets" && typeof operationOwner === "string") {
               const replacement = item.op.payload;
@@ -959,13 +1049,13 @@ export function createOutbox({
               lastSyncedAt: Date.now(),
             });
             try {
-              onSynced?.(item.op, operationOwner ?? null);
+              onSynced?.(landedOp, operationOwner ?? null);
             } catch {
               // A listener's own bug must never look like a sync failure.
             }
             for (const listener of syncedListeners) {
               try {
-                listener(item.op, operationOwner, ackCorrectionLink);
+                listener(landedOp, operationOwner, ackCorrectionLink);
               } catch {
                 // Receipt listeners cannot turn an ACK into a transport failure.
               }
@@ -1010,6 +1100,8 @@ export function createOutbox({
             item = {
               ...withFailure(item, err),
               op: { ...op, payload: { ...op.payload, prescription_id: null } },
+              // New bytes, new id: the old one is ledgered with the refusal.
+              mutation_id: uuid(),
             };
             if (!await mutateCurrent(db, row.key, expectedItem, item, leaseOwner)) break attempt;
             expectedItem = item;
@@ -1126,15 +1218,26 @@ export function createOutbox({
     }
   }
 
-  async function applyOp(item: OutboxItem): Promise<TransportError | null> {
+  async function applyOp(
+    item: OutboxItem,
+    ownerId: string | null,
+    onLanded?: OutboxTransportContext["onLanded"],
+  ): Promise<TransportError | null> {
     try {
+      const ids = {
+        ownerId,
+        ...(item.mutation_id ? { mutationId: item.mutation_id } : {}),
+        ...(item.correction_link ? { correctionLink: item.correction_link } : {}),
+        ...(onLanded ? { onLanded } : {}),
+      };
       if (item.op.kind === "insert")
-        return await transport.insert(item.op.table, item.op.payload, { createdAt: item.created_at });
+        return await transport.insert(item.op.table, item.op.payload, { createdAt: item.created_at, ...ids });
       return await transport.update(item.op.table, item.op.id, item.op.patch, {
         createdAt: item.created_at,
         ...(item.session_patch_timestamps
           ? { sessionPatchTimestamps: item.session_patch_timestamps }
           : {}),
+        ...ids,
       });
     } catch (e) {
       return {
@@ -1300,6 +1403,10 @@ export function createOutbox({
           ...row.item,
           status: "pending",
           revision: (row.item.revision ?? 0) + 1,
+          // The server ledgered the refusal under the old id; asking again
+          // means a new mutation. The row's own client UUID still makes a
+          // write that did land a no-op.
+          mutation_id: uuid(),
         }, row.key);
         requeued++;
       }
@@ -1341,6 +1448,7 @@ export function createOutbox({
           last_code: null,
           last_status: null,
           revision: (item.revision ?? 0) + 1,
+          mutation_id: uuid(),
         },
         key,
       );
@@ -1394,6 +1502,7 @@ export function createOutbox({
           last_code: null,
           last_status: null,
           revision: (item.revision ?? 0) + 1,
+          mutation_id: uuid(),
         }, key);
       }
       await tx.done;

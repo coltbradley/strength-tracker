@@ -24,6 +24,7 @@ type Row = Record<string, unknown>;
 interface Recorded {
   table: string;
   eqs: [string, unknown][];
+  ins: [string, unknown[]][];
 }
 
 /**
@@ -39,7 +40,7 @@ function fakeDb(
   const rpcs: { fn: string; args: Row }[] = [];
   const db = {
     from(table: string) {
-      const rec: Recorded = { table, eqs: [] };
+      const rec: Recorded = { table, eqs: [], ins: [] };
       queries.push(rec);
       const preds: ((r: Row) => boolean)[] = [];
       let limit = Infinity;
@@ -62,6 +63,7 @@ function fakeDb(
           return q;
         },
         in(col: string, vs: unknown[]) {
+          rec.ins.push([col, vs]);
           preds.push((r) => vs.includes(r[col]));
           return q;
         },
@@ -139,15 +141,23 @@ function world(): Record<string, Row[]> {
       { id: "s-open-theirs", user_id: THEM, planned_workout_id: "w-theirs", started_at: "2026-12-09T09:59:00Z", ended_at: null, discarded_at: null },
     ],
     exercises: [
-      { id: "barbell-squat", source: "free-exercise-db" },
-      { id: "romanian-deadlift", source: "curated" },
-      { id: "bench-press", source: "free-exercise-db" },
-      { id: "my-sled-push", source: "custom" },
-      { id: "their-secret-lift", source: "custom" },
+      { id: "barbell-squat", source: "free-exercise-db", name: "Barbell Squat" },
+      { id: "romanian-deadlift", source: "curated", name: "Romanian Deadlift" },
+      { id: "bench-press", source: "free-exercise-db", name: "Bench Press" },
+      { id: "my-sled-push", source: "custom", name: "My Sled Push" },
+      { id: "their-secret-lift", source: "custom", name: "THEIRS Secret Lift" },
     ],
     exercise_owners: [
       { exercise_id: "my-sled-push", user_id: ME },
       { exercise_id: "their-secret-lift", user_id: THEM },
+    ],
+    v_active_adaptations: [
+      { adaptation_id: "ad-MINE", user_id: ME, kind: "deload", modality: "strength", exercise_id: null, starts_on: "2026-12-07", ends_on: "2026-12-13", in_effect: true },
+      { adaptation_id: "ad-THEIRS", user_id: THEM, kind: "deload", modality: "both", exercise_id: null, starts_on: "2026-12-07", ends_on: "2026-12-13", in_effect: true },
+    ],
+    v_adaptation_proposals: [
+      { proposal_id: "pr-MINE", user_id: ME, kind: "load_adjustment", modality: "strength", exercise_id: "barbell-squat", starts_on: "2026-12-10", ends_on: "2026-12-16", stale: false },
+      { proposal_id: "pr-THEIRS", user_id: THEM, kind: "illness_swap", modality: "running", exercise_id: "their-secret-lift", starts_on: "2026-12-10", ends_on: "2026-12-16", stale: false },
     ],
     v_live_sets: [
       { user_id: ME, session_id: "s-open-mine", exercise_id: "barbell-squat", load_kg: 120, reps: 5, set_type: "working", duration_seconds: null, load_entry: "total", entered_load: 120, entered_unit: "kg", performed_at: "2026-12-09T09:40:00Z" },
@@ -165,7 +175,11 @@ Deno.test("context: every read is scoped to the caller; another user's rows neve
     // The shared library has no owner column; its one read takes custom ids
     // only, and ownership is then checked against exercise_owners for ME.
     if (q.table === "exercises") {
-      assert(q.eqs.some(([col, v]) => col === "source" && v === "custom"), "exercises read beyond custom ids");
+      // Either the custom-ids visibility read, or a names read of ids that
+      // visibility already cleared: never another account's private row.
+      const custom = q.eqs.some(([col, v]) => col === "source" && v === "custom");
+      const cleared = q.ins.some(([col, vs]) => col === "id" && vs.length <= 12 && !vs.includes("their-secret-lift"));
+      assert(custom || cleared, "exercises read beyond custom ids or cleared ids");
       continue;
     }
     assert(
@@ -190,7 +204,8 @@ Deno.test("context: carries profile, memory, confirmed injuries, season, counts 
   assertStringIncludes(text, "2 sessions finished, 31 working sets; 4 planned days, 2 of them with a finished session");
   assertStringIncludes(text, "OBSERVATIONS");
   assertStringIncludes(text, "A SESSION IS IN PROGRESS (Lower A)");
-  assertStringIncludes(text, "barbell-squat: 120 kg x 5 (working)");
+  assertStringIncludes(text, "Barbell Squat: 120 kg x 5 (working)");
+  assert(!text.includes("barbell-squat"), "the session shows names, not raw ids");
   assertStringIncludes(text, "SCHEDULED TODAY: Lower A");
   assertStringIncludes(text, "Barbell Squat: 3x5 @ 120 kg");
 });
@@ -370,4 +385,83 @@ Deno.test("context: a read past its deadline gives a block that says so", async 
   const built = await buildCoachContextWithin({ db: db as any, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW }, 20);
   assertStringIncludes(built.text, "could not read their current context in time");
   assertEquals(built.failures, ["timeout after 20 ms"]);
+});
+
+Deno.test("context: the session names its exercises with one read of the visible ids only", async () => {
+  const w = world();
+  w.v_live_sets.push({ user_id: ME, session_id: "s-open-mine", exercise_id: "their-secret-lift", load_kg: 50, reps: 5, set_type: "working", duration_seconds: null, load_entry: null, entered_load: null, entered_unit: null, performed_at: "2026-12-09T09:45:00Z" });
+  const { db, queries } = fakeDb(w);
+  const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  const names = queries.filter((q) => q.table === "exercises" && q.ins.some(([c]) => c === "id") && !q.eqs.some(([c]) => c === "source"));
+  // One per section that names exercises: the session and the adaptations.
+  assertEquals(names.length, 2);
+  for (const q of names) for (const [, vs] of q.ins) assert(!vs.includes("their-secret-lift"), "a hidden id was sent to the names read");
+  assertStringIncludes(built.text, "Barbell Squat: 120 kg x 5");
+  assertStringIncludes(built.text, `${HIDDEN_EXERCISE}: 50 kg x 5`);
+  assert(!built.text.includes("THEIRS Secret Lift"));
+});
+
+Deno.test("context: ADAPTATIONS lists the caller's confirmed and proposed ones, a proposal NOT in effect, no decoy", async () => {
+  const { db, queries } = fakeDb(world());
+  const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(built.failures, []);
+  const text = built.text;
+  assertStringIncludes(text, "ADAPTATIONS:");
+  assertStringIncludes(text, "deload (strength) 2026-12-07 to 2026-12-13: in effect (they confirmed) [id ad-MINE]");
+  assertStringIncludes(
+    text,
+    "load adjustment (strength, Barbell Squat) 2026-12-10 to 2026-12-16: proposed, waiting for their yes or no; NOT in effect [id pr-MINE]",
+  );
+  assertStringIncludes(text, "confirming comes in a later app release");
+  // The decoy account's rows (and its private exercise) never appear.
+  assert(!text.includes("ad-THEIRS") && !text.includes("pr-THEIRS"), text);
+  assert(!text.includes("illness swap") && !text.includes("THEIRS Secret Lift"), text);
+  for (const view of ["v_active_adaptations", "v_adaptation_proposals"]) {
+    const qs = queries.filter((q) => q.table === view);
+    assertEquals(qs.length, 1, view);
+    assert(qs[0].eqs.some(([c, v]) => c === "user_id" && v === ME), `${view} read without user_id = caller`);
+  }
+});
+
+Deno.test("context: another account's private exercise on MY adaptation is hidden, not named", async () => {
+  const w = world();
+  w.v_adaptation_proposals.push({ proposal_id: "pr-MINE-2", user_id: ME, kind: "deload", modality: "strength", exercise_id: "their-secret-lift", starts_on: "2026-12-10", ends_on: "2026-12-16", stale: false });
+  const { db } = fakeDb(w);
+  const { text } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertStringIncludes(text, `deload (strength, ${HIDDEN_EXERCISE})`);
+  assert(!text.includes("their-secret-lift") && !text.includes("THEIRS Secret Lift"), text);
+});
+
+Deno.test("context: a stale proposal is still NOT in effect; no adaptation at all says none", async () => {
+  const w = world();
+  w.v_adaptation_proposals = [{ ...w.v_adaptation_proposals[0], stale: true }];
+  const stale = await buildCoachContext({ db: fakeDb(w).db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertStringIncludes(stale.text, "window over; NOT in effect");
+  w.v_active_adaptations = [];
+  w.v_adaptation_proposals = [];
+  const empty = await buildCoachContext({ db: fakeDb(w).db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertStringIncludes(empty.text, "ADAPTATIONS: none confirmed or proposed.");
+});
+
+Deno.test("context: a failed adaptations read is unknown, never none, and is reported", async () => {
+  for (const failed of ["v_active_adaptations", "v_adaptation_proposals"]) {
+    const { db } = fakeDb(world(), { failTables: [failed] });
+    const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+    assertStringIncludes(built.text, 'Could not read adaptations (confirmed or proposed) just now; do not read its absence as "none"');
+    assert(!built.text.includes("none confirmed or proposed"), built.text);
+    assert(!built.text.includes("[id ad-MINE]"), "a half-read section is not shown as the whole");
+    assertEquals(built.failures.length, 1);
+    assertStringIncludes(built.failures[0], "adaptations");
+    assertStringIncludes(built.failures[0], failed);
+  }
+});
+
+Deno.test("context: ADAPTATIONS is bounded, and sits after the safety sections and before the week", async () => {
+  const w = world();
+  w.v_adaptation_proposals = Array.from({ length: 30 }, (_, i) => ({ proposal_id: `pr-${i}`, user_id: ME, kind: "load_adjustment", modality: "strength", exercise_id: null, starts_on: "2026-12-10", ends_on: "2026-12-16", stale: false }));
+  const { text } = await buildCoachContext({ db: fakeDb(w).db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(text.split("\n").filter((l) => l.includes("[id pr-") || l.includes("[id ad-")).length, 6);
+  assertStringIncludes(text, "(25 more: get_adaptation_proposals)");
+  const at = text.indexOf("ADAPTATIONS:");
+  assert(text.indexOf("CURRENTLY BOTHERING THEM") < at && at < text.indexOf("THIS WEEK"));
 });

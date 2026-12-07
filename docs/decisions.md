@@ -4438,6 +4438,107 @@ migration needs `postgres` to create a role and grant it `authenticated`
 membership, which is documented Supabase practice but untested here against
 the hosted project.
 
+## 2026-12-07: The PWA outbox writes through mutations (ST-88, M2 step 5)
+
+Branch `feat/pwa-on-mutations`. Migrations `20261207070000` (args hash),
+`20261207070100` (training-record catalogue), `20261207070200` (plan
+wrappers). Plan for what is deliberately not done yet (M5 revoke, legacy
+drain): `docs/superpowers/plans/2026-12-07-m5-grant-revoke-and-legacy-drain.md`.
+
+**Catalogue.** Queued: `log_set`, `void_set`, `set_set_note`, `skip_entries`,
+`log_bodyweight`, `edit_bodyweight`, `delete_bodyweight`, `set_exercise_pref`,
+`set_exercise_note`. Online: `apply_plan_edit`, `swap_day_order`,
+`create_planned_workout`, each a wrapper that calls the existing locking
+function with the caller's identity, never a second implementation. Same
+pattern as the session lifecycle: strict args, `auth.uid()`, pinned
+search_path, direct grants to `app_mutator` only for what each touches
+(validate-db pins the list). The M5-readiness test now revokes
+INSERT/UPDATE/DELETE on EVERY public table from `authenticated` and runs every
+mutation.
+
+**A reused mutation id with other args is refused.** `client_mutations`
+stores `md5(args::text)` (jsonb normalises key order). Same id, same name,
+other args: `rejected/mutation_id_reused`, not cached. Ledger rows from before
+the column have no hash and replay on name alone. The PWA gives an item a new
+id whenever its bytes change (prescription link dropped, load repair) or a
+dead item is retried, because the server ledgered the refusal under the old one.
+
+**Choices that differ from the direct path:**
+
+- **A deleted prescription is dropped server-side.** `log_set` nulls a
+  `prescription_id` the caller cannot see and says so
+  (`prescription_dropped: true`), instead of the client's 23503 rewrite. The
+  client rewrite stays for the fallback path.
+- **The held void is enforced on the server too.** A correction's `void_set`
+  carries `replacement_set_id`; the server refuses the void (`parent_missing`,
+  never cached) until the replacement is there, and refuses a replacement at a
+  different `set_index` or `performed_at` (`not_a_correction`). The client's
+  queue order is unchanged. An atomic `correct_set` is deferred to the M5 plan.
+- **`parent_missing` is dead and "blocked".** The queue replays in order, so a
+  missing parent is dead, held for another account or never queued here; Retry
+  re-runs it with a new id, as it does for a direct write's 23503.
+- **A server fault is never a final refusal.** The dispatcher used to ledger
+  every non-transient SQLSTATE as `rejected`, so a bug in a mutation function
+  (an undefined column, an unsupported feature) became a permanent refusal
+  the PWA showed with no Retry, and a fixed server would still have replayed
+  it to the same id. `mutations.is_server_fault` (class 42 except 42501, 0A,
+  38, 39, 2F, P0 except the P0001/P0002 that existing functions raise as
+  refusals) is now answered `retry` with the SQLSTATE and never ledgered. The
+  PWA reads a server-fault code, under `retry` or (from an older server)
+  `rejected`, as dead, so it does not stall the writes behind it, and
+  'unknown', so OutboxSheet offers Retry (`outbox.ts isServerFaultCode`). A
+  failed ASSERT (P0004) cannot be caught in plpgsql; it surfaces as the RPC's
+  own error and is read the same way.
+- **`mutation_id_reused` is "blocked", not "rejected".** Nothing about the row
+  is wrong; Retry gives it a fresh id and the row's client UUID keeps a write
+  that already landed a no-op.
+- **`prescription_dropped` reaches the listeners.** An accepted `log_set` that
+  dropped its prescription is reported to `onSynced` and the synced listeners
+  with `prescription_id: null`, as the direct path's fk-prescription rewrite
+  was, so what the device believes landed matches the server.
+
+**Kill switch.** Until M5 revokes the direct grants, deleting a mutation's
+`mutation_versions` row turns it off server-side for every client: the
+dispatcher answers `unsupported/unknown_mutation` (never ledgered) and the PWA
+falls back to the direct write. Pending items go direct on the next flush;
+dead retryable ones (server faults, `parent_missing`, `mutation_id_reused`)
+go direct when the lifter taps Retry, under a fresh id; dead `rejected` ones
+stay dead and exportable, by design. Runbook: `docs/deploy.md` "Rollback".
+After M5 there is no direct path to fall back to, and a broken mutation is a
+forward fix while its writes wait as retryable server faults.
+
+**Transport, not outbox.** `mutationTransport.ts` turns each op into an
+envelope (`mutationOps.ts`, a literal mapping, payload in, args out) and the
+answer back into the `TransportError` the outbox already reads: a Postgres
+class gets PostgREST's status (42501 -> 403, 23503/23505 -> 409, other 22/23
+-> 400, a server fault -> 500), a named refusal gets 422. So `classify()`,
+`deadKind()` (which learn only `mutation_id_reused` and the server-fault
+classes, above), held voids,
+per-user holding, 401 refresh and OutboxSheet are untouched, and a test pins
+that a mutation's refusal and the direct write's refusal produce the same
+OutboxSheet entry. `unsupported` and a missing `apply_mutation` (PGRST202)
+fall back to the direct write, reported once per reason and table per page
+load. That fallback is sent after the `apply_mutation` round trip, and a
+direct write's `user_id` is the live session's `auth.uid()`, so it is made
+only while the signed-in account is still the one the outbox sent the item as;
+otherwise the transport answers retryable and the outbox keeps the item, held
+for its owner (a weigh-in has no `user_id` in its payload, so this is what
+stops an account switch mid-request from filing it under the new account).
+Ops with no mutation yet (check-ins, symptoms, pain checks, prompts,
+readiness, feedback) write directly.
+
+**Flag.** `mutationsEnabled()`, default on; off for demo builds (the mock has
+no `apply_mutation`), `VITE_PWA_MUTATIONS=off`, or localStorage
+`strength-log.mutations = off` on one device. The live load-sync gate runs the
+demo, so `scripts/replay-payloads.mjs` replays every captured op a second time
+through `apply_mutation` (twice per id: the second must answer `replayed`)
+and requires the same sets, sessions and notes as the direct pass.
+
+**Not switched yet:** the PWA's online plan edits, reconciliation
+complete/discard and bodyweight edit/delete still call their RPCs or tables
+directly; the mutations exist and are tested. Moving them is Step 1 of the M5
+plan.
+
 ## 2026-12-07: Session lifecycle mutations (ST-88, closes ST-26 server-side)
 
 Migration `20261207010100`. `start_session`, `patch_session`, `finish_session`
@@ -4471,7 +4572,8 @@ same rules a direct write meets. Choices made here:
 
 `pwa/src/lib/mutations.ts` is the typed client helper (envelope builder that
 refuses `invalid_args` before queueing, result-to-queue-state mapping). It is
-not called yet; the outbox moves onto it in M2 step 5.
+not called yet; the outbox moves onto it in M2 step 5 (done: see "The PWA
+outbox writes through mutations" above).
 
 ## 2026-12-06: Garmin workouts over USB, first slice (ST-99)
 
@@ -4914,3 +5016,60 @@ PWA does). Session-local choices (unit, per-hand toggle, added exercises) live
 in the account's log file, never in an account pref. Exercise prefs are not
 read or written by this build, so a per-exercise load-entry override set in the
 PWA does not reach it yet.
+
+## 2026-12-07: Listening and adaptation loop (ST-100)
+
+- **One proposal table, the ST-108 shape.** `adaptation_proposals` holds
+  deloads, load and volume adjustments, detraining replans and illness or
+  stress swaps. A coach row lands unconfirmed; a trigger refuses confirmation
+  from anything but the owner's own session; the row is fixed once decided;
+  there is no delete policy. An athlete can write one confirmed directly.
+  Phase changes stay with the existing `propose_phase_change`.
+- **Confirming records a decision, it does not edit the plan.** Applying a
+  confirmed adaptation goes through `update_planned_workout` with the
+  athlete's approval, as every other program change does. A proposal whose
+  window has passed can only be dismissed.
+- **Evidence is built by the server and frozen.** `get_adaptation_evidence`
+  and the propose tools read owner-scoped views; the model never supplies
+  evidence. The snapshot keeps items for the proposal's modality, is capped
+  at 32 KB, and lists what could not be evaluated (no rated sessions means
+  load is unknown, not low).
+- **Guardrails are a seam, not built here.** `GuardrailEngine` in
+  `mcp-server/lib/adaptation.ts` is the interface ST-97 implements;
+  `pendingEngine` stamps `not_evaluated`. A `refused` verdict can never be
+  stored (CHECK). The spec's deload band (volume -30 to -50%, intensity held,
+  5 to 7 days) and the detraining table are reported as notes, never
+  enforced, because they are CONVENTION and belong to ST-97.
+- **Listening never forces tracking.** Session load is RPE x minutes or NULL;
+  weekly counts carry `rated_sessions`. Check-in energy is compared only
+  within its time-of-day bucket and only after 42 days of history, 3 recent
+  and 14 baseline answers; otherwise `lower` is NULL. No composite score.
+  Cycle data is not read at all.
+- **One event ask a day, enforced where asks are chosen.** `v_event_ask_today`
+  returns at most one ask and none if an event-driven prompt already went out
+  today. `report_prompts` rows are never refused, since the PWA records skips.
+- **Session load is two views, one per side.** `v_strength_session_load`
+  reads sessions and `v_live_sets` only; `v_endurance_session_load` reads
+  `v_live_activities` and is on the EB-19 allowlist. `v_weekly_session_load`
+  and `v_training_gaps` are the places the two sides meet; strength views
+  never read an endurance view. `over_4h_sessions` counts lifts whose clock
+  ran past four hours (reported, never corrected) and rides on the weekly row
+  and the evidence item. A proposal's evidence is capped at 60 items (the
+  CHECK) as well as 28 KB, and `trimmed_items` counts both. A proposal may
+  cite only a CONFIRMED disruption.
+- **Deferred: the confirm/dismiss surface (`ST-100-CONFIRM`).** Nothing in
+  the PWA, the coach or the MCP server can confirm or dismiss an adaptation
+  proposal: a coach proposal lands unconfirmed, the trigger refuses anything
+  but the owner's own session, and the owner's session today means direct
+  PostgREST. The proposal tools and the coach context say so in plain words
+  (a pending proposal is NOT in effect; confirming comes in a later app
+  release) rather than send the lifter to a button that is not there. Built
+  in the native app (a confirm/dismiss sheet over `v_adaptation_proposals`
+  and `v_active_adaptations`, writing through `adaptation_proposals` as the
+  owner); the PWA is frozen to fixes and does not grow it. Until it ships,
+  proposals stay pending and nothing changes.
+- **Deferred, named seams:** the resting-HR/HRV flag over `wellness_daily`
+  (the table landed with PR #51; the flag is not built); arming `red_flag` and
+  `stage_check`; delivery
+  through push-alerts or native; extraction-driven proposals from coach
+  memory.
