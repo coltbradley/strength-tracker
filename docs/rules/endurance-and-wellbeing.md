@@ -51,19 +51,26 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   are their own tables: `activities` stays the sync's, and nothing the athlete
   says can be overwritten by a re-sync. Fuelling is stored as TOTALS actually
   taken (g, mg, ml); per-hour rates are derived in the views from the
-  activity's moving time or the race's finish time. `hr_source` NULL means
-  not said, never "wrist".
+  activity's moving time, or its elapsed time when moving time is unknown (60 g
+  over 3,600 elapsed seconds reads 60 g/h), or, for a race, its finish time.
+  `hr_source` NULL means not said, never "wrist".
 - A coach row is a PROPOSAL (the disruptions pattern): `proposed_by = 'coach'`,
   unconfirmed, invisible to every fact view (`v_activity_annotations`,
   `v_gear_mileage`, `v_race_debriefs`) until the athlete confirms it. Triggers
   refuse a confirmed row, a confirmation or a dismissal from anything but the
   owner's own session, so the service-role MCP server can only propose. A row's
   content is fixed once written; a revision is a new row, and confirming it
-  supersedes the previous live one (one live row per activity or race). No
-  delete policies.
+  supersedes the previous live one (one live row per activity or race; for an
+  annotation, across every copy of the activity, via `activity_copies`). A
+  debrief is confirmed only while its event is still a past race, and
+  `v_race_debriefs` hides one whose race was later moved forward. No delete
+  policies.
 - An annotation attaches to the row it was written against and follows
   `duplicate_of` to the canonical copy; nothing is moved. That is the one reason
-  `v_activity_annotations` reads `activities` (id and `duplicate_of` only).
+  `v_activity_annotations` and `v_activity_annotation_proposals`
+  (`canonical_activity_id`) read `activities` (id and `duplicate_of` only); the
+  race views follow `events.activity_id` the same way, so a race's laps come
+  from the counted copy.
 - Gear mileage is `initial_km` plus counted activities whose live annotation
   names it. `activities_without_distance` makes the total a floor. `retire_due`
   compares with the athlete's own `retire_at_km` only: there is no default
@@ -76,12 +83,15 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   week, the one-tap reason), `in_progress` or `no_minimum`. An excused or
   in-progress week pauses the streak; an unexplained short week breaks it. The
   ramp warning is week-over-week run distance and time above +30% (the novice
-  rule); distance is NULL (unknown) when a run in either week has no distance.
+  rule). A week's `run_distance_m` is NULL (unknown) when any run in it has no
+  distance, and so are the change and the warning measured against it.
   Counts only: no column or tool output divides one count by another.
 - Origin policy: counts of runs reach the model whatever the source; the
   measurements do not. `get_weekly_continuity` withholds a week's run
   distance, time and ramp (and the next week's ramp) when it holds a run from
-  an origin not cleared for the model; `get_gear` withholds a distance built on
+  an origin not cleared for the model, placing that run in a week by `app_tz`
+  read fresh, never the isolate's cached zone, so it lands in the week SQL
+  counted it in; `get_gear` withholds a distance built on
   one; `get_race_debriefs` withholds the file's lap splits, never the athlete's
   own debrief.
 

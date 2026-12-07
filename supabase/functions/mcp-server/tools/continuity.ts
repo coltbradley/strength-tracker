@@ -18,8 +18,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
-import { appTz, assertIsoDate, isoDateInTz, localDayStart, todayIso } from "../lib/dates.ts";
-import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
+import { assertIsoDate, isoDateInTz, localDayStart, todayIso } from "../lib/dates.ts";
+import { dbError, guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DEFAULT_WEEKS = 12;
@@ -118,6 +118,15 @@ export function summarize(rows: ContinuityRow[]) {
   };
 }
 
+/** app_tz(owner) straight from the database, bypassing the isolate cache. */
+async function freshAppTz(db: Db): Promise<string> {
+  const { data, error } = await db.client.rpc("app_tz", { p_user_id: db.ownerId });
+  if (error) throw dbError("resolve app_tz for user", error);
+  const tz = (data as string | null) ?? "UTC";
+  isoDateInTz(new Date(), tz); // throws on a zone the runtime cannot use
+  return tz;
+}
+
 export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: RequestContext): void {
   server.registerTool(
     "get_weekly_continuity",
@@ -166,7 +175,13 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
 
         // Which weeks hold a run the model may not see. One week earlier too,
         // because the first week's ramp is measured against it.
-        const tz = await appTz(db);
+        //
+        // The week key must be the view's own: app_tz read fresh, never the
+        // isolate's cached zone (lib/dates.ts caches until a cold start). A
+        // stale zone after the athlete moves would put a withheld run in the
+        // wrong week and leave the measurements of the week SQL counted it in
+        // visible.
+        const tz = await freshAppTz(db);
         const runs = must(
           await db.client.from("v_live_activities").select("id, started_at")
             .eq("user_id", db.ownerId)

@@ -104,7 +104,10 @@ create policy weekly_minimums_insert on weekly_minimums
 -- Ramp (running only): this week's run distance and run time against last
 -- week's. The warning fires above +30% when last week had some. The distance
 -- warning is NULL (unknown) when a run in either week has no distance: a run
--- with no distance is not a zero-kilometre run. Time is always measured.
+-- with no distance is not a zero-kilometre run. For the same reason
+-- run_distance_m itself is NULL for such a week (runs_with_distance says how
+-- many runs did carry one), and so is any change measured against it. Time is
+-- always measured (moving time, else elapsed).
 create or replace view v_weekly_continuity with (security_invoker = true) as
 with lifts as (
   select s.user_id,
@@ -121,8 +124,12 @@ with lifts as (
          count(*) filter (where a.sport in ('walk', 'hike'))::int as walks_hikes,
          count(a.distance_m) filter (where a.sport in ('run', 'trail_run', 'treadmill_run', 'track'))::int
            as runs_with_distance,
-         sum(a.distance_m) filter (where a.sport in ('run', 'trail_run', 'treadmill_run', 'track'))
-           as run_distance_m,
+         -- A week's run distance is a total only when every run in it has one:
+         -- 8 km plus a run of unknown length is not an 8 km week. NULL = unknown.
+         case when count(a.distance_m) filter (where a.sport in ('run', 'trail_run', 'treadmill_run', 'track'))
+                 = count(*) filter (where a.sport in ('run', 'trail_run', 'treadmill_run', 'track'))
+              then sum(a.distance_m) filter (where a.sport in ('run', 'trail_run', 'treadmill_run', 'track'))
+         end as run_distance_m,
          sum(coalesce(a.moving_s, a.elapsed_s)) filter (where a.sport in ('run', 'trail_run', 'treadmill_run', 'track'))::int
            as run_moving_s
     from v_live_activities a

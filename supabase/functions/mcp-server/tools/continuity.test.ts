@@ -70,6 +70,18 @@ Deno.test("a withheld run hides its week's measurements and the next week's ramp
   assertEquals(out[0].run_distance_m, 20000);
   assertEquals([out[1].runs, out[1].run_distance_m, out[1].distance_ramp_warning, out[1].withheld_runs], [2, null, null, 1]);
   assertEquals([out[2].run_distance_m, out[2].prev_run_distance_m, out[2].time_ramp_warning], [20000, null, null]);
+  // The restricted week loses its time and both change fields, not only distance.
+  assertEquals(
+    [out[1].run_moving_s, out[1].prev_run_distance_m, out[1].prev_run_moving_s,
+      out[1].run_distance_change_m, out[1].run_moving_change_s, out[1].time_ramp_warning],
+    [null, null, null, null, null, null],
+  );
+  // The week after keeps its own measurements but loses everything measured against the withheld week.
+  assertEquals(
+    [out[2].run_moving_s, out[2].prev_run_moving_s, out[2].run_distance_change_m,
+      out[2].run_moving_change_s, out[2].distance_ramp_warning],
+    [7200, null, null, null, null],
+  );
   // The summary is built from the withheld rows, so no withheld ramp leaks.
   assertEquals(summarize(out).ramp_warnings, []);
 });
@@ -99,6 +111,29 @@ Deno.test("get_weekly_continuity withholds measurements of runs from an uncleare
   const body = payload(await t.run({ from: "2026-11-30", to: "2026-12-06" }));
   assertEquals([body.data.weeks[0].runs, body.data.weeks[0].run_distance_m], [2, null]);
   assertEquals(body.metadata.withheld_runs, 1);
+});
+
+Deno.test("get_weekly_continuity keys withheld runs by the zone read fresh, not the isolate's cached one", async () => {
+  // First app_tz read (cached by todayIso) says UTC; the athlete has since moved to Los Angeles.
+  let reads = 0;
+  const owner = "99999999-9999-4999-8999-999999999999";
+  const t = toolHarness(
+    registerGetWeeklyContinuity,
+    "get_weekly_continuity",
+    {
+      v_weekly_continuity: [week("2026-11-23"), week("2026-11-30")],
+      // 03:00 UTC Monday 30 Nov is Sunday 29 Nov in Los Angeles: the week of 23 Nov, as SQL counts it.
+      v_live_activities: [{ id: "g1", started_at: "2026-11-30T03:00:00Z" }],
+      v_activity_model_eligibility: [{ activity_id: "g1", model_eligible: false }],
+    },
+    owner,
+    { requestId: "test-request" },
+    { rpc: { app_tz: () => ({ data: reads++ === 0 ? "UTC" : "America/Los_Angeles" }) } },
+  );
+  const body = payload(await t.run({ from: "2026-11-23", to: "2026-12-06" }));
+  assertEquals(body.data.weeks.map((w: { withheld_runs: number }) => w.withheld_runs), [1, 0]);
+  assertEquals([body.data.weeks[0].run_distance_m, body.data.weeks[1].run_distance_m], [null, 20000]);
+  assertEquals(t.rpcCalls.filter((c) => c.name === "app_tz").length, 2);
 });
 
 Deno.test("get_weekly_continuity refuses a backwards or oversized range", async () => {

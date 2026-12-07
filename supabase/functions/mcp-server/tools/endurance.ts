@@ -233,7 +233,7 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
               "gear_id, gear_name, hr_source, note, proposed_by, confirmed_at",
           ).eq("user_id", db.ownerId).eq("activity_id", id).maybeSingle(),
           db.client.from("v_activity_annotation_proposals").select("annotation_id")
-            .eq("user_id", db.ownerId).eq("activity_id", id),
+            .eq("user_id", db.ownerId).eq("canonical_activity_id", id),
         ]);
         const lapRows = (must(laps, "laps") as unknown as Record<string, unknown>[])
           .map(({ activity_id: _a, user_id: _u, ...rest }) => rest);

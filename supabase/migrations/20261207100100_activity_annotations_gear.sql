@@ -112,6 +112,30 @@ create index idx_activity_annotations_gear on activity_annotations (gear_id, use
 create unique index idx_activity_annotations_live on activity_annotations (activity_id)
   where confirmed_at is not null and superseded_at is null;
 
+-- Every stored copy of one activity: the canonical row and each row marked a
+-- duplicate of it, found from any one of them. An annotation follows its
+-- activity to the canonical row (the views below), so a revision written
+-- against one copy must retire the live annotation on every other copy, or
+-- withdrawing the revision would bring the old one back. Plain SQL, invoker's
+-- rights: it sees only what the caller may see.
+create or replace function activity_copies(p_user_id uuid, p_activity_id uuid)
+returns setof uuid
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select m.id
+    from activities m
+   where m.user_id = p_user_id
+     and coalesce(m.duplicate_of, m.id) = (
+           select coalesce(x.duplicate_of, x.id)
+             from activities x
+            where x.id = p_activity_id and x.user_id = p_user_id)
+$$;
+
+revoke all on function activity_copies(uuid, uuid) from public, anon;
+grant execute on function activity_copies(uuid, uuid) to authenticated, service_role;
+
 create or replace function guard_activity_annotation()
 returns trigger
 language plpgsql
@@ -142,7 +166,8 @@ begin
       -- The athlete's new word on this activity replaces the old one.
       update activity_annotations o
          set superseded_at = now()
-       where o.activity_id = new.activity_id and o.user_id = new.user_id
+       where o.user_id = new.user_id
+         and o.activity_id in (select activity_copies(new.user_id, new.activity_id))
          and o.confirmed_at is not null and o.superseded_at is null;
     elsif new.confirmed_by is not null then
       raise exception 'confirmed_by is set by confirming' using errcode = '23514';
@@ -198,7 +223,9 @@ begin
     new.dismissed_at := null;
     update activity_annotations o
        set superseded_at = now()
-     where o.activity_id = new.activity_id and o.user_id = new.user_id and o.id <> new.id
+     where o.user_id = new.user_id
+       and o.activity_id in (select activity_copies(new.user_id, new.activity_id))
+       and o.id <> new.id
        and o.confirmed_at is not null and o.superseded_at is null;
   elsif new.dismissed_at is not null then
     new.dismissed_at := now();
@@ -257,14 +284,21 @@ comment on view v_activity_annotations is
   'The live confirmed annotation per counted activity (canonical row), with fuelling '
   'per hour derived from the activity''s duration. Proposals are not here.';
 
+-- Pending proposals, each with the copy it was written against (activity_id)
+-- and the canonical row it now belongs to (canonical_activity_id): a proposal
+-- made before a better copy arrived is still pending on that activity.
 create or replace view v_activity_annotation_proposals with (security_invoker = true) as
-select n.id as annotation_id, n.user_id, n.activity_id, n.carbs_g, n.sodium_mg, n.fluid_ml,
+select n.id as annotation_id, n.user_id, n.activity_id,
+       coalesce(a.duplicate_of, a.id) as canonical_activity_id,
+       n.carbs_g, n.sodium_mg, n.fluid_ml,
        n.gear_id, n.hr_source, n.note, n.proposed_by, n.created_at as proposed_at
   from activity_annotations n
+  join activities a on a.id = n.activity_id and a.user_id = n.user_id
  where n.confirmed_at is null and n.dismissed_at is null;
 
 comment on view v_activity_annotation_proposals is
-  'Coach-proposed annotations awaiting the athlete''s one-tap confirm. NOT facts.';
+  'Coach-proposed annotations awaiting the athlete''s one-tap confirm, with the canonical '
+  'activity each now belongs to. NOT facts.';
 
 -- Mileage per piece of gear: its starting distance plus every counted activity
 -- whose live annotation names it. distance_km counts only activities that

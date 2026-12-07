@@ -470,6 +470,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/continuity.ts",
+      "kind": "rpc",
+      "target": "app_tz",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/delete_program.ts",
       "kind": "update",
       "target": "programs",

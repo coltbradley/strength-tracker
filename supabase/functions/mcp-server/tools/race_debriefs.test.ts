@@ -84,3 +84,20 @@ Deno.test("get_race_debriefs pairs each debrief with its plan and lap splits, wi
   assertEquals(w.data.races[0].lessons, "more sodium");
   assertStringIncludes(w.metadata.note, "withheld");
 });
+
+Deno.test("get_race_debriefs applies its race filters to pending proposals too, and pages the laps", async () => {
+  const t = toolHarness(registerGetRaceDebriefs, "get_race_debriefs", {
+    v_race_debriefs: [{ debrief_id: "d1", event_id: RACE, event_name: "Hill 50k", event_on: "2026-11-01", activity_id: RUN }],
+    v_race_lap_splits: [],
+    v_activity_model_eligibility: [],
+    events: [],
+    v_race_debrief_proposals: [],
+  });
+  await t.run({ event_id: RACE, from: "2026-10-01", to: "2026-11-30" });
+  const q = t.calls.find((c) => c.table === "v_race_debrief_proposals")!;
+  assertEquals(q.filters, [
+    `eq:user_id=${TEST_USER}`, `eq:event_id=${RACE}`, "gte:event_on=2026-10-01", "lte:event_on=2026-11-30",
+  ]);
+  const laps = t.calls.find((c) => c.table === "v_race_lap_splits")!;
+  assertEquals(laps.range !== undefined, true, "lap splits are read a page at a time");
+});

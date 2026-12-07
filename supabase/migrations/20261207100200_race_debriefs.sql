@@ -205,6 +205,19 @@ begin
     raise exception 'a pending proposal is confirmed or dismissed, not superseded' using errcode = '23514';
   end if;
   if new.confirmed_at is not null then
+    -- The race may have moved since the proposal: confirm only against a
+    -- live race that has happened, exactly as an insert is checked.
+    select e.kind, e.event_on, e.discarded_at into v_kind, v_on, v_discarded
+      from events e where e.id = new.event_id and e.user_id = new.user_id;
+    if v_kind is distinct from 'race' then
+      raise exception 'that event is no longer a race' using errcode = '23514';
+    end if;
+    if v_discarded is not null then
+      raise exception 'that event was discarded' using errcode = '23514';
+    end if;
+    if v_on > (now() at time zone app_tz(new.user_id))::date then
+      raise exception 'that race has been moved and has not happened yet' using errcode = '23514';
+    end if;
     new.confirmed_at := now();
     new.confirmed_by := auth.uid();
     new.dismissed_at := null;
@@ -240,8 +253,12 @@ create policy race_debriefs_update on race_debriefs
 -- READS -----------------------------------------------------------------------
 --
 -- The live confirmed debrief of each live race, with the event beside it and
--- the race activity (events.activity_id, when it is still counted). Fuelling
--- per hour is derived from the finish time; NULL without one.
+-- the race activity (events.activity_id followed to its counted row: a race
+-- linked to a copy that a better copy has since replaced uses the better
+-- one). Fuelling per hour is derived from the finish time; NULL without one.
+-- Only a race that is still a race and still in the past (local date) shows:
+-- an event edited after its debrief was confirmed does not turn a future race
+-- into a finished one.
 create or replace view v_race_debriefs with (security_invoker = true) as
 select d.id as debrief_id,
        d.user_id,
@@ -264,10 +281,13 @@ select d.id as debrief_id,
        d.proposed_by, d.confirmed_at
   from race_debriefs d
   join events e on e.id = d.event_id and e.user_id = d.user_id
-  left join v_live_activities c on c.id = e.activity_id and c.user_id = e.user_id
+  left join activities a on a.id = e.activity_id and a.user_id = e.user_id
+  left join v_live_activities c on c.id = coalesce(a.duplicate_of, a.id) and c.user_id = e.user_id
  where d.confirmed_at is not null
    and d.superseded_at is null
-   and e.discarded_at is null;
+   and e.kind = 'race'
+   and e.discarded_at is null
+   and e.event_on <= (now() at time zone app_tz(e.user_id))::date;
 
 comment on view v_race_debriefs is
   'The live confirmed debrief of each race: outcome, time, place, typed splits, '
@@ -275,19 +295,22 @@ comment on view v_race_debriefs is
   'Proposals are in v_race_debrief_proposals.';
 
 create or replace view v_race_debrief_proposals with (security_invoker = true) as
-select d.id as debrief_id, d.user_id, d.event_id, d.outcome, d.finish_s, d.place_overall,
+select d.id as debrief_id, d.user_id, d.event_id, e.event_on, d.outcome, d.finish_s, d.place_overall,
        d.place_category, d.category, d.stopped_at_km, d.splits, d.conditions, d.temperature_c,
        d.carbs_g, d.sodium_mg, d.fluid_ml, d.fuelling_notes, d.problems, d.lessons,
        d.proposed_by, d.created_at as proposed_at
   from race_debriefs d
- where d.confirmed_at is null and d.dismissed_at is null;
+  join events e on e.id = d.event_id and e.user_id = d.user_id
+ where d.confirmed_at is null and d.dismissed_at is null
+   and e.discarded_at is null;
 
 comment on view v_race_debrief_proposals is
   'Coach-proposed race debriefs awaiting the athlete. NOT facts.';
 
 -- Splits from the file: the race activity's laps (a lap button pressed at
 -- each aid station is a section split), cumulative. Laps attach to the row
--- their file produced, so the race's activity is followed to its counted row.
+-- their file produced, so the race's activity is followed to its counted row
+-- (through duplicate_of, when a better copy has replaced the linked one).
 -- The running distance sums the laps that carry one (a lap with no distance
 -- adds nothing, so a gap shows as a flat total, never as a zero lap).
 create or replace view v_race_lap_splits with (security_invoker = true) as
@@ -303,7 +326,8 @@ select e.id as event_id,
        sum(l.elapsed_s) over w as cumulative_elapsed_s,
        sum(l.distance_m) over w as cumulative_distance_m
   from events e
-  join v_live_activities c on c.id = e.activity_id and c.user_id = e.user_id
+  join activities a on a.id = e.activity_id and a.user_id = e.user_id
+  join v_live_activities c on c.id = coalesce(a.duplicate_of, a.id) and c.user_id = e.user_id
   join activity_laps l on l.activity_id = c.id and l.user_id = c.user_id
  where e.kind = 'race'
    and e.discarded_at is null

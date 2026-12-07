@@ -109,17 +109,17 @@ export function registerProposeActivityAnnotation(server: McpServer, db: Db, ctx
           if (g.retired_at) throw new ToolError("That gear is retired; ask which pair they wore.");
         }
 
+        // Pending proposals on ANY copy of this activity: one made before a
+        // better copy arrived sits on the old copy but belongs to this one.
         const pending = must(
-          await db.client.from("activity_annotations")
-            .select("id, carbs_g, sodium_mg, fluid_ml, gear_id, hr_source, note")
+          await db.client.from("v_activity_annotation_proposals")
+            .select("annotation_id, carbs_g, sodium_mg, fluid_ml, gear_id, hr_source, note")
             .eq("user_id", db.ownerId)
-            .eq("activity_id", activityId)
-            .is("confirmed_at", null)
-            .is("dismissed_at", null),
+            .eq("canonical_activity_id", activityId),
           "pending annotations",
-        ) as unknown as (AnnotationFields & { id: string })[];
+        ) as unknown as (AnnotationFields & { annotation_id: string })[];
         const duplicate = pending.find((p) => sameAnnotation(p, fields));
-        const id = duplicate ? duplicate.id : crypto.randomUUID();
+        const id = duplicate ? duplicate.annotation_id : crypto.randomUUID();
         if (!duplicate) {
           must(
             await db.client.from("activity_annotations").insert({

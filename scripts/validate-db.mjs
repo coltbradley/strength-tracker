@@ -6169,7 +6169,8 @@ await db.exec("reset role;");
     const allowed = new Set(["v_live_activities", "v_weekly_endurance", "v_activity_model_eligibility",
       "v_activity_running_dynamics", "v_activity_descent",
       // ST-111/112: annotations, gear and race debriefs are endurance reads.
-      "v_activity_annotations", "v_gear_mileage", "v_race_debriefs", "v_race_lap_splits",
+      "v_activity_annotations", "v_activity_annotation_proposals", "v_gear_mileage", "v_race_debriefs",
+      "v_race_lap_splits",
       // ST-110: the weekly read puts lifts and runs side by side. It is a
       // read surface over both halves; no strength view, trigger or write
       // path reads it, so strength still depends on nothing endurance.
@@ -6595,8 +6596,11 @@ const st77BaseReads = `
        'v_activity_model_eligibility',
        -- ST-111: an annotation written against a copy follows duplicate_of to
        -- the canonical row. It reads only id/duplicate_of from the base
-       -- table; every measurement comes from v_live_activities.
-       'v_activity_annotations')
+       -- table; every measurement comes from v_live_activities. The same
+       -- id/duplicate_of resolution gives a pending proposal its canonical
+       -- row, and a race's linked activity its counted copy (debrief, laps).
+       'v_activity_annotations', 'v_activity_annotation_proposals',
+       'v_race_debriefs', 'v_race_lap_splits')
    order by 1, 2`;
 const st77NotInvoker = `
   select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -7518,6 +7522,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([at(-3).d, at(-3).dd, at(-3).dw, at(-3).tw], [28000, 8000, true, false], "28 km after 20 km is +40%; time flat");
     assertEq([at(-2).dw, at(-2).tw], [false, false], "an empty week is no ramp");
     assertEq([at(-1).dw, at(-1).tw], [null, false], "a run with no distance makes the distance ramp unknown; after an empty week, no baseline");
+    assertEq([at(-1).d, at(-1).dd], [null, null], "5 km plus a run of unknown length is not a 5 km week, nor a change");
   });
 
   await check("ST-110: a changed minimum applies from its week; earlier weeks keep theirs", async () => {
@@ -7586,6 +7591,22 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const better = await run(-1, 5, 12100, { source: "fit_upload", secs: 7200, fidelity: 40, file: "w-file-1" });
     const live = await asUser(WA, `select activity_id from v_activity_annotations where carbs_g = 150`);
     assertEq(live.rows.map((x) => x.activity_id), [better], "shown on the canonical row");
+    // A proposal left on the old copy is pending on the canonical one.
+    await asService(`insert into activity_annotations (user_id, activity_id, sodium_mg, proposed_by, confirmed_at)
+                     values ($1, $2, 900, 'coach', null)`, [WA, longRun]);
+    assertEq((await asUser(WA, `select activity_id, canonical_activity_id from v_activity_annotation_proposals
+                                  where sodium_mg = 900`)).rows.map((x) => [x.activity_id, x.canonical_activity_id]),
+      [[longRun, better]], "pending against the canonical row");
+    // A revision written on the better copy retires the old copy's annotation,
+    // so withdrawing the revision does not bring the old one back.
+    const rev = (await asUser(WA, `insert into activity_annotations (user_id, activity_id, carbs_g)
+                                   values ('${WA}', '${better}', 160) returning id`)).rows[0].id;
+    assertEq((await asUser(WA, `select count(*)::int as n from activity_annotations
+                                  where activity_id = '${longRun}' and confirmed_at is not null and superseded_at is null`)).rows[0].n,
+      0, "superseded across copies");
+    await asUser(WA, `update activity_annotations set superseded_at = now() where id = '${rev}'`);
+    assertEq((await asUser(WA, `select count(*)::int as n from v_activity_annotations where activity_id = '${better}'`)).rows[0].n,
+      0, "withdrawn means nothing live, not the old one back");
   });
 
   // ---- ST-112 race debriefs
@@ -7635,6 +7656,34 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
                                       from v_race_lap_splits where event_id = '${race}' order by lap_index`)).rows;
     assertEq(laps.map((x) => [x.lap_index, x.t, x.d]), [[0, 2400, 7000], [1, 5000, 7000], [2, 7500, 14100]],
       "cumulative from the laps; a lap with no distance adds none");
+  });
+
+  await check("ST-112: a moved race cannot be confirmed or shown as finished; splits follow a better copy", async () => {
+    const later = (await asUser(WA, `insert into events (user_id, kind, name, event_on, priority)
+                                     values ('${WA}', 'race', 'Moved 10k', '${wk(-1, 2)}', 'C') returning id`)).rows[0].id;
+    const p = (await asService(`insert into race_debriefs (user_id, event_id, finish_s, proposed_by, confirmed_at)
+                                values ($1, $2, 2700, 'coach', null) returning id`, [WA, later])).rows[0].id;
+    assertEq((await asUser(WA, `select event_on::text as d from v_race_debrief_proposals where debrief_id = '${p}'`)).rows[0].d,
+      wk(-1, 2), "a proposal carries its race date for filtering");
+    await asUser(WA, `update events set event_on = '${wk(3)}' where id = '${later}'`);
+    assertEq(await codeOf(() => asUser(WA, `update race_debriefs set confirmed_at = now() where id = '${p}'`)), "23514",
+      "a race moved into the future cannot be confirmed as run");
+    // A confirmed debrief whose race is later moved forward leaves the fact view.
+    await asUser(WA, `update events set event_on = '${wk(5)}' where id = '${race}'`);
+    assertEq((await asUser(WA, `select count(*)::int as n from v_race_debriefs where event_id = '${race}'`)).rows[0].n, 0,
+      "not shown as a finished race");
+    await asUser(WA, `update events set event_on = '${wk(-1, 6)}' where id = '${race}'`);
+    // A better copy of the race file replaces the linked one: the race follows it.
+    const better = await run(-1, 6, 21150, { source: "fit_upload", secs: 7500, fidelity: 40, sport: "trail_running" });
+    const dup = (await asService(`select duplicate_of from activities where id = $1`, [raceRun])).rows[0].duplicate_of;
+    assertEq(dup, better, "the linked copy is now a duplicate");
+    await asService(`insert into activity_laps (activity_id, user_id, lap_index, started_at, elapsed_s, distance_m) values
+                     ($1, $2, 0, now(), 3700, 10500), ($1, $2, 1, now(), 3800, 10650)`, [better, WA]);
+    assertEq((await asUser(WA, `select activity_id from v_race_debriefs where event_id = '${race}'`)).rows.map((x) => x.activity_id),
+      [better], "the debrief names the counted copy");
+    assertEq((await asUser(WA, `select activity_id, cumulative_elapsed_s::float as t from v_race_lap_splits
+                                  where event_id = '${race}' order by lap_index`)).rows.map((x) => [x.activity_id, x.t]),
+      [[better, 3700], [better, 7500]], "laps from the counted copy");
   });
 
   await check("ST-110/111/112: no delete policies; new views are security_invoker", async () => {

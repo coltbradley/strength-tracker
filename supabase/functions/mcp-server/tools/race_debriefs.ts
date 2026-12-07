@@ -15,6 +15,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
+import { inChunksPaged } from "../lib/chunk.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
 import { trimmedSingleLineName, trimmedText } from "../lib/writeValidation.ts";
@@ -226,11 +227,21 @@ export function registerGetRaceDebriefs(server: McpServer, db: Db, ctx: RequestC
             .select("event_id, pacing, fuelling, notes").eq("user_id", db.ownerId)
             .in("event_id", eventIds).is("superseded_at", null)
             .then((r) => must(r, "race plans") as unknown as { event_id: string }[]),
-          eventIds.length === 0 ? Promise.resolve([]) : db.client.from("v_race_lap_splits")
-            .select("event_id, activity_id, lap_index, lap_elapsed_s, lap_distance_m, lap_ascent_m, lap_descent_m, " +
-              "lap_avg_hr, cumulative_elapsed_s, cumulative_distance_m")
-            .eq("user_id", db.ownerId).in("event_id", eventIds).order("lap_index", { ascending: true })
-            .then((r) => must(r, "lap splits") as unknown as { event_id: string; activity_id: string }[]),
+          // Paged: 20 races of 60 laps would pass the API's row cap, and a
+          // cut there drops the last sections of every race silently.
+          eventIds.length === 0 ? Promise.resolve([]) : inChunksPaged<{ event_id: string; activity_id: string }>(
+            eventIds,
+            "lap splits",
+            (ids, from, to) =>
+              db.client.from("v_race_lap_splits")
+                .select("event_id, activity_id, lap_index, lap_elapsed_s, lap_distance_m, lap_ascent_m, lap_descent_m, " +
+                  "lap_avg_hr, cumulative_elapsed_s, cumulative_distance_m")
+                .eq("user_id", db.ownerId).in("event_id", ids)
+                .order("event_id", { ascending: true })
+                .order("activity_id", { ascending: true })
+                .order("lap_index", { ascending: true })
+                .range(from, to),
+          ),
           activityIds.length === 0 ? Promise.resolve([]) : db.client.from("v_activity_model_eligibility")
             .select("activity_id, model_eligible").eq("user_id", db.ownerId).in("activity_id", activityIds)
             .then((r) => must(r, "activity eligibility") as unknown as { activity_id: string; model_eligible: boolean }[]),
@@ -264,11 +275,15 @@ export function registerGetRaceDebriefs(server: McpServer, db: Db, ctx: RequestC
           event_on: string;
           priority: string;
         }[];
+        let propQ = db.client.from("v_race_debrief_proposals").select("debrief_id, event_id, event_on, proposed_at")
+          .eq("user_id", db.ownerId);
+        if (args.event_id) propQ = propQ.eq("event_id", args.event_id);
+        if (args.from) propQ = propQ.gte("event_on", args.from);
+        if (args.to) propQ = propQ.lte("event_on", args.to);
         const proposals = must(
-          await db.client.from("v_race_debrief_proposals").select("debrief_id, event_id, proposed_at")
-            .eq("user_id", db.ownerId),
+          await propQ.order("proposed_at", { ascending: false }),
           "debrief proposals",
-        ) as unknown as { debrief_id: string; event_id: string; proposed_at: string }[];
+        ) as unknown as { debrief_id: string; event_id: string; event_on: string; proposed_at: string }[];
         const debriefed = new Set(
           (must(
             await db.client.from("v_race_debriefs").select("event_id").eq("user_id", db.ownerId),

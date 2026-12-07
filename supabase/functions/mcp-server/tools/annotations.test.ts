@@ -11,7 +11,7 @@ Deno.test("propose_activity_annotation lands unconfirmed on the canonical activi
     activities: [{ id: ACT, duplicate_of: CANON }],
     v_live_activities: [{ id: CANON }],
     gear: [{ id: SHOE, retired_at: null }],
-    activity_annotations: [],
+    v_activity_annotation_proposals: [],
   });
   const body = payload(await t.run({ activity_id: ACT, carbs_g: 90, gear_id: SHOE, hr_source: "chest_strap" }));
   const ins = t.calls.find((c) => c.table === "activity_annotations" && c.insert)!.insert as Record<string, unknown>;
@@ -47,14 +47,17 @@ Deno.test("propose_activity_annotation does not repeat an identical pending prop
   const t = toolHarness(registerProposeActivityAnnotation, "propose_activity_annotation", {
     activities: [{ id: ACT, duplicate_of: null }],
     v_live_activities: [{ id: ACT }],
-    activity_annotations: [{
-      id: "p1", carbs_g: 60, sodium_mg: null, fluid_ml: null, gear_id: null, hr_source: null, note: null,
+    v_activity_annotation_proposals: [{
+      annotation_id: "p1", carbs_g: 60, sodium_mg: null, fluid_ml: null, gear_id: null, hr_source: null, note: null,
     }],
   });
   const body = payload(await t.run({ activity_id: ACT, carbs_g: 60 }));
   assertEquals(body.metadata.already_proposed, true);
   assertEquals(body.data.proposal.annotation_id, "p1");
   assertEquals(t.calls.some((c) => c.insert), false);
+  // Looked up by the canonical activity, so a proposal left on an older copy is found.
+  const q = t.calls.find((c) => c.table === "v_activity_annotation_proposals")!;
+  assertEquals(q.filters, [`eq:user_id=${TEST_USER}`, `eq:canonical_activity_id=${ACT}`]);
 });
 
 Deno.test("get_gear reports mileage, and withholds distance built on an uncleared activity", async () => {
