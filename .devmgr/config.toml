@@ -120,6 +120,7 @@ group = "database"
 label = "build exercise seed"
 cmd = "node scripts/build-exercise-seed.mjs"
 stage = 2
+quick = true  # the invariants check below needs its output; no installed deps
 
 [[gate.step]]
 group = "database"
@@ -157,11 +158,16 @@ quick = true
 # AGENTS.md rules that used to be prose (ST-77). Diffs against origin/main to
 # refuse edits to applied migrations, so it needs that ref fetched; CI checks
 # out full history for the same reason.
+#
+# Stage 3, not 2: it checks that every path AGENTS.md names exists, and one of
+# them (supabase/seed/exercises.generated.sql) is written by "build exercise
+# seed". CI runs the two in that order. In the same stage they run in parallel
+# groups, and the result depended on which finished first.
 [[gate.step]]
 group = "scripts"
 label = "invariants"
 cmd = "node scripts/check-invariants.mjs --base origin/main"
-stage = 2
+stage = 3
 quick = true
 
 [[gate.step]]
