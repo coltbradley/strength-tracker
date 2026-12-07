@@ -19,10 +19,17 @@ function fail(what: string, error: { message: string } | null): never {
 export function supabaseStore(db: SupabaseClient): Store {
   return {
     async findActivity(userId, source, externalId) {
-      const { data, error } = await db.from("activities").select("id, duplicate_of")
+      const { data, error } = await db.from("activities")
+        .select("id, duplicate_of, raw_file_path, details_written_at")
         .eq("user_id", userId).eq("source", source).eq("external_id", externalId).maybeSingle();
       if (error) fail("find activity", error);
-      return data as { id: string; duplicate_of: string | null } | null;
+      if (!data) return null;
+      const duplicateOf = (data.duplicate_of as string | null) ?? null;
+      return {
+        id: data.id as string,
+        duplicate_of: duplicateOf,
+        details_pending: duplicateOf === null && data.raw_file_path !== null && data.details_written_at === null,
+      };
     },
 
     async insertActivity(userId, row: NormalizedActivity) {
@@ -52,6 +59,12 @@ export function supabaseStore(db: SupabaseClient): Store {
         );
         if (error) fail(`insert stream ${s.channel}`, error);
       }
+    },
+
+    async markDetailsWritten(userId, activityId) {
+      const { error } = await db.from("activities").update({ details_written_at: new Date().toISOString() })
+        .eq("user_id", userId).eq("id", activityId);
+      if (error) fail("mark details written", error);
     },
 
     async putRawFile(path, bytes, contentType) {
@@ -149,6 +162,16 @@ export function supabaseStore(db: SupabaseClient): Store {
         { onConflict: "user_id,provider" },
       );
       if (error) fail("status", error);
+    },
+
+    async readProgress(userId, provider) {
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through")
+        .eq("user_id", userId).eq("provider", provider).maybeSingle();
+      if (error) fail("progress", error);
+      return {
+        wellness_through: (data?.wellness_through as string | null | undefined) ?? null,
+        weight_through: (data?.weight_through as string | null | undefined) ?? null,
+      };
     },
 
     async newestStartedAt(userId, source: Source) {

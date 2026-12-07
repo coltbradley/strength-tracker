@@ -76,6 +76,19 @@ function statusError(what: string, status: number): GarminError {
   return new GarminError(`Garmin ${what} failed (HTTP ${status}).`, status, retryable);
 }
 
+/**
+ * A body that fails mid-stream (headers arrived, the connection did not hold)
+ * is Garmin's transient failure, not ours: retryable, and never the raw error,
+ * which can quote the request.
+ */
+async function readBody<T>(read: () => Promise<T>, what: string): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    throw new GarminError(`Garmin ${what} response was cut off.`, null, true);
+  }
+}
+
 /** Exchange the key for a bearer token. */
 export async function mintToken(key: string, fetchFn: Fetch, base = BASE_URL): Promise<CachedToken> {
   let res: Response;
@@ -92,7 +105,7 @@ export async function mintToken(key: string, fetchFn: Fetch, base = BASE_URL): P
     await res.body?.cancel();
     throw statusError("token", res.status);
   }
-  const token = (await res.text()).trim();
+  const token = (await readBody(() => res.text(), "token")).trim();
   const exp = jwtExp(token);
   if (!exp) throw new GarminError("Garmin's token endpoint did not return a JWT with an exp claim.", res.status, false);
   return { token, expiresAt: exp, keyFingerprint: await keyFingerprint(key, base) };
@@ -140,7 +153,7 @@ export class GarminClient {
 
   async json(path: string, what: string): Promise<unknown> {
     const res = await this.get(path, what);
-    const text = await res.text();
+    const text = await readBody(() => res.text(), what);
     if (text.trim() === "") return null;
     try {
       return JSON.parse(text);
@@ -163,7 +176,7 @@ export class GarminClient {
       `activity ${id} file`,
       "application/zip, application/x-zip-compressed, application/octet-stream",
     );
-    return new Uint8Array(await res.arrayBuffer());
+    return new Uint8Array(await readBody(() => res.arrayBuffer(), `activity ${id} file`));
   }
 
   hrvRange(start: string, end: string): Promise<unknown> {

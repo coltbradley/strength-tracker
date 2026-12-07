@@ -6170,6 +6170,85 @@ await db.exec("reset role;");
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
     assertEq(strange, [], "only endurance views read endurance tables");
   });
+
+  // ---- PR #51 review fixes
+  const liveFor = async (where, params) =>
+    (await db.query(`select id from v_live_activities where user_id = $1 and ${where}`, [GA, ...params])).rows.map((x) => x.id);
+
+  await check("EB-20: the exact canonical value 'track' stays track; track cycling stays other", async () => {
+    const got = [];
+    for (const raw of ["track", "Track", "track_cycling"]) got.push((await db.query(`select canonical_sport($1) as s`, [raw])).rows[0].s);
+    assertEq(got, ["track", "track", "other"], "track");
+  });
+
+  await check("EB-21: a later copy joins the group through a hidden duplicate, never a second live row", async () => {
+    // 1. Garmin X (file X) held; athlete FIT Y (file Y, same effort by time) promotes it;
+    //    a later upload carrying file X must resolve to Y, not to hidden X.
+    const x = await svcAct({ source: "garmin", ext: "g-seq1", at: "2026-10-01T07:00:00Z", fidelity: 30, file: "777:1" });
+    const y = await svcAct({ source: "fit_upload", ext: "sha-seq1-y", at: "2026-10-01T07:00:00Z", fidelity: 40, file: "777:2" });
+    const later = await svcAct({ source: "archive", ext: "sha-seq1-x", at: "2026-10-01T07:00:00Z", fidelity: 40, file: "777:1" });
+    assertEq([y.duplicate_of, later.duplicate_of], [null, y.id], "later copy points at the live root");
+    assertEq(await liveFor(`started_at = '2026-10-01T07:00:00Z'`, []), [y.id], "one live row (1)");
+    // 2. Garmin A (file F, :05:00) held; upload B (no file, :07:00) promotes it by
+    //    the window; archive C (file F, :03:00) is 240 s from B but shares A's file.
+    const a = await svcAct({ source: "garmin", ext: "g-seq2", at: "2026-10-02T07:05:00Z", fidelity: 30, file: "777:3" });
+    const b = await svcAct({ source: "fit_upload", ext: "sha-seq2-b", at: "2026-10-02T07:07:00Z", fidelity: 40 });
+    const c = await svcAct({ source: "archive", ext: "sha-seq2-c", at: "2026-10-02T07:03:00Z", fidelity: 40, file: "777:3" });
+    const aNow = (await db.query(`select duplicate_of from activities where id = $1`, [a.id])).rows[0].duplicate_of;
+    assertEq([aNow, b.duplicate_of, c.duplicate_of], [b.id, null, b.id], "both copies point at B");
+    assertEq(await liveFor(`started_at::date = '2026-10-02'`, []), [b.id], "one live row (2)");
+    assert(x.id, "x held");
+  });
+
+  await check("EB-22: promotion carries the owner's annotations to the new canonical row", async () => {
+    const g = await svcAct({ source: "garmin", ext: "g-annot", raw: "running", at: "2026-10-03T07:00:00Z", fidelity: 30, file: "777:4" });
+    await asUser(GA, `update activities set perceived_rpe = 7, rpe_recorded_at = '2026-10-03T09:00:00Z',
+      name = 'Hill reps', sport = 'treadmill_run' where id = $1`, [g.id]);
+    const up = await svcAct({ source: "fit_upload", ext: "sha-annot", raw: "running", at: "2026-10-03T07:00:00Z", fidelity: 40, file: "777:4" });
+    const row = (await db.query(`select duplicate_of, perceived_rpe, name, sport, rpe_recorded_at from activities where id = $1`, [up.id])).rows[0];
+    assertEq([row.duplicate_of, row.perceived_rpe, row.name, row.sport], [null, 7, "Hill reps", "treadmill_run"], "annotations moved");
+    assert(row.rpe_recorded_at !== null, "rpe time moved with the rpe");
+    let refused = false;
+    try {
+      await asUser(GA, `update activities set details_written_at = now() where id = $1`, [up.id]);
+    } catch {
+      refused = true;
+    }
+    assert(refused, "details_written_at is the sync's, not the client's");
+  });
+
+  await check("EB-23: the sync's scale upsert names only its columns, and replays are no-ops", async () => {
+    const up = `insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, external_id)
+      values (gen_random_uuid(), $1, '2026-10-04T06:00:00Z', 71.2, 'garmin_api', 'sample-1')
+      on conflict (user_id, origin, external_id) do nothing returning id`;
+    assertEq((await asService(up, [GB])).rows.length, 1, "first insert");
+    assertEq((await asService(up, [GB])).rows.length, 0, "replay skipped, not an error");
+    await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg)
+      values (gen_random_uuid(), $1, '2026-10-04T07:00:00Z', 71.0), (gen_random_uuid(), $1, '2026-10-04T08:00:00Z', 71.1)`, [GB]);
+    const n = await db.query(`select count(*)::int as n from bodyweight_log where user_id = $1`, [GB]);
+    assertEq(n.rows[0].n, 3, "typed rows (no external id) still coexist");
+  });
+
+  await check("EB-24: a scale reading from a non-eligible origin never moves the trend digest", async () => {
+    const GC = "00000000-0000-4000-8000-0000000eb003";
+    await db.exec(`insert into auth.users (id, email) values ('${GC}', 'gc@example.test') on conflict do nothing`);
+    await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg)
+      values (gen_random_uuid(), $1, now() - interval '3 days', 80.0)`, [GC]);
+    await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, external_id)
+      values (gen_random_uuid(), $1, now() - interval '1 hour', 70.0, 'garmin_api', 'sample-gc')`, [GC]);
+    const read = async () => (await asUser(GC, `select bw_latest_kg::float as kg, bw_7d_n from v_trend_digest where user_id = $1`, [GC])).rows[0];
+    assertEq(await read(), { kg: 80, bw_7d_n: 1 }, "Garmin reading withheld from latest and means");
+    const all = await asUser(GC, `select count(*)::int as n from v_bodyweight`);
+    assertEq(all.rows[0].n, 2, "the owner's own read still has both");
+    await asService(`insert into data_origin_overrides (user_id, origin, model_eligible, reason) values ($1, 'garmin_api', true, 'test')`, [GC]);
+    assertEq(await read(), { kg: 70, bw_7d_n: 2 }, "cleared by override, it counts");
+  });
+
+  await check("EB-25: concurrent imports for one athlete are serialized before the matcher runs", async () => {
+    const src = (await db.query(`select prosrc from pg_proc where proname = 'mark_duplicate_activity'`)).rows[0].prosrc;
+    const lock = src.indexOf("pg_advisory_xact_lock");
+    assert(lock > 0 && lock < src.indexOf("find_activity_match"), "lock taken before matching");
+  });
 }
 
 // --- ST-103 added scope: prescription role (20261207040000) ---------------

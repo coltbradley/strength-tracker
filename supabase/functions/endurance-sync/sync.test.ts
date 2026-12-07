@@ -346,3 +346,85 @@ Deno.test("handler: backfill is clamped to 400 days", async () => {
   const start = new URL("http://x" + list.url).searchParams.get("startDate")!;
   assert(Date.parse(start) > Date.parse("2024-01-01"), `clamped start ${start}`);
 });
+
+// ------------------------------------------------ review fixes (PR #51)
+
+Deno.test("syncGarmin: a download cut off mid-body is retryable and wellness and weight still run", async () => {
+  const store = connected();
+  const { d, g } = deps({
+    activities: [summary(111, "2026-01-15 07:00:00")],
+    downloads: { "111": await garminZip("111") },
+    weights: { dateWeightList: [{ samplePk: 5, date: Date.parse("2026-01-16T06:00:00Z"), weight: 70500 }] },
+  });
+  const broken = (input: string, init?: RequestInit) => {
+    if (new URL(input).pathname.startsWith("/download-service")) {
+      const body = new ReadableStream({ pull: (c) => c.error(new TypeError("connection reset")) });
+      return Promise.resolve(new Response(body, { status: 200 }));
+    }
+    return g.fetchFn(input, init);
+  };
+  const r = await syncGarmin(store, U, { ...d, fetchFn: broken });
+  assertEquals(r.status, "failed");
+  assertEquals(r.retryable, true);
+  assertEquals(r.activities!.inserted, 0);
+  assertEquals(store.activities.length, 0, "nothing held ahead of the failed download");
+  assertEquals(r.weights_inserted, 1, "weight ran");
+  assert(/cut off/.test(r.errors!.join(" ")), `sanitized message: ${r.errors}`);
+});
+
+Deno.test("ingest: an import interrupted before its streams is repaired by the next import of the same file", async () => {
+  const store = new FakeStore();
+  store.failNextStreams = true;
+  await assertRejects(() => ingestUpload(store, U, "run.fit", FIXTURE), /connection reset/, "first import dies");
+  assertEquals(store.activities.length, 1, "the row committed");
+  assertEquals(store.streams.size, 0);
+  const again = await ingestUpload(store, U, "run.fit", FIXTURE);
+  assertEquals(again[0].status, "repaired");
+  assertEquals(store.streams.get(store.activities[0].id)!.length, 13);
+  assert(store.activities[0].details_written_at, "stamped");
+  assertEquals((await ingestUpload(store, U, "run.fit", FIXTURE))[0].status, "already_held", "then complete");
+});
+
+Deno.test("syncGarmin: Garmin polling re-downloads a held activity whose details never landed", async () => {
+  const store = connected();
+  const { d } = deps({ activities: [summary(111, "2026-01-15 07:00:00")], downloads: { "111": await garminZip("111") } });
+  store.failNextStreams = true;
+  const first = await syncGarmin(store, U, d).catch((e) => e);
+  assert(first instanceof Error, "first run dies on the store");
+  const r = await syncGarmin(store, U, d);
+  assertEquals(r.activities!.repaired, 1);
+  assertEquals(store.streams.get(store.activities[0].id)!.length, 13);
+});
+
+Deno.test("syncGarmin: wellness and weight keep their own progress; a failed stage retries its range", async () => {
+  const store = connected();
+  // Day 1: wellness fails, weight succeeds.
+  const one = deps({ failPaths: { "/hrv-service": 500 } });
+  await syncGarmin(store, U, one.d);
+  assertEquals(store.status.get(U)!.wellness_through ?? null, null, "wellness did not advance");
+  assertEquals(store.status.get(U)!.weight_through, "2026-01-16");
+  // Day 2: the wellness range still starts 30 days back, not from the activity part.
+  const two = deps({});
+  await syncGarmin(store, U, { ...two.d, now: () => new Date("2026-01-17T12:00:00Z") });
+  const hrv = two.g.calls.find((c) => c.url.startsWith("/hrv-service"))!.url;
+  assert(hrv.includes("/2025-12-18/2026-01-16") || hrv.includes("/2025-12-19/2026-01-17"), `full retry window: ${hrv}`);
+  assertEquals(store.status.get(U)!.wellness_through, hrv.split("/").pop());
+  const weight = two.g.calls.find((c) => c.url.startsWith("/weight-service"))!.url;
+  assert(weight.includes("/2026-01-14/2026-01-17"), `weight from its own progress less overlap: ${weight}`);
+});
+
+Deno.test("handler: a chunked upload over the limit is refused before parsing", async () => {
+  const store = new FakeStore();
+  let sent = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(c) {
+      if (sent > 30 * 1024 * 1024) return c.close();
+      sent += 1024 * 1024;
+      c.enqueue(new Uint8Array(1024 * 1024));
+    },
+  });
+  const res = await handle(new Request("http://x/endurance-sync/upload?name=big.fit", { method: "POST", body }), handlerDeps(store));
+  assertEquals(res.status, 413);
+  assert(sent < 30 * 1024 * 1024, `stopped reading at ${sent}`);
+  assertEquals(store.activities.length, 0);
+});

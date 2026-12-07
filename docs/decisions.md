@@ -4434,7 +4434,25 @@ source; intervals.icu and Strava retired). Migrations `20261207020000` to
   Vault rows mean it does nothing.
 - **MCP reads are policy-filtered.** `get_activities`, `get_activity` and
   `get_wellness` are new, and `get_bodyweight` now filters by origin.
-  Withheld rows are counted, never described, and an unanswered policy
-  question withholds. Known gap: `v_trend_digest` (and so `get_trends` and the
-  coach's TRENDS line) still reads all of `v_bodyweight`, so Garmin scale
-  weight can reach the coach there. Follow-up.
+  Withheld rows are counted, never described, and a "no" or null answer
+  withholds. A database error is different: it fails the tool visibly rather
+  than reading as "withheld". `v_trend_digest` (and so `get_trends` and the
+  coach's TRENDS line) reads `v_bodyweight_model`, the model-eligible subset of
+  `v_bodyweight`, so a Garmin scale reading reaches the coach only after an
+  override clears `garmin_api`.
+- **Owner annotations follow the effort, not the copy.** When a better copy
+  is promoted, the held row's RPE (with its time), planned day, name and a
+  corrected sport move to the new canonical row. What the owner already set
+  wins; the newcomer only fills gaps. A later copy that matches a hidden
+  duplicate (by file id or time) resolves to the group's canonical row, and an
+  advisory lock per athlete serializes imports so two concurrent copies cannot
+  both stay canonical.
+- **Multi-sport FIT files are refused, not merged.** One session per activity
+  until legs are split into separate activities; a triathlon file gets a clear
+  rejection rather than a run's cadence conversion applied to a ride.
+- **Imports are resumable.** `activities.details_written_at` is stamped after
+  laps and streams land. A canonical row with a raw file and no stamp is
+  completed by the next import of the same file (upload or Garmin poll).
+  Wellness and weight keep their own progress in `integration_status`
+  (`wellness_through`, `weight_through`), so a failed stage retries its own
+  range.

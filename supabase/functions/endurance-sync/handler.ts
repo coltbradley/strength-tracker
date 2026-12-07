@@ -50,23 +50,62 @@ function pullStatus(r: GarminRunResult): number {
   return 200;
 }
 
+/**
+ * The body, counted as it arrives: no Content-Length (chunked) or a lying one
+ * cannot get more than `limit` bytes buffered. null when over.
+ */
+async function readBounded(req: Request, limit: number): Promise<Uint8Array | null> {
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return out;
+}
+
+/** Multipart framing around a 25 MB file is small; this is its allowance. */
+const MULTIPART_OVERHEAD = 64 * 1024;
+
 async function readUpload(req: Request): Promise<{ name: string; bytes: Uint8Array } | Response> {
+  const tooBig = () => json({ error: `Upload is over ${UPLOAD_MAX_BYTES} bytes.` }, 413);
   const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > UPLOAD_MAX_BYTES) return json({ error: `Upload is over ${UPLOAD_MAX_BYTES} bytes.` }, 413);
+  if (declared > UPLOAD_MAX_BYTES + MULTIPART_OVERHEAD) return tooBig();
   const type = req.headers.get("content-type") ?? "";
-  if (type.startsWith("multipart/form-data")) {
-    const form = await req.formData();
+  const multipart = type.startsWith("multipart/form-data");
+  // Bounded BEFORE either parser runs.
+  const body = await readBounded(req, multipart ? UPLOAD_MAX_BYTES + MULTIPART_OVERHEAD : UPLOAD_MAX_BYTES);
+  if (body === null) return tooBig();
+  if (multipart) {
+    let form: FormData;
+    try {
+      form = await new Response(new Uint8Array(body), { headers: { "content-type": type } }).formData();
+    } catch {
+      return json({ error: "Could not read the multipart body." }, 400);
+    }
     const file = form.get("file");
     if (!(file instanceof File)) return json({ error: 'Send the file in a form field named "file".' }, 400);
-    if (file.size > UPLOAD_MAX_BYTES) return json({ error: `Upload is over ${UPLOAD_MAX_BYTES} bytes.` }, 413);
-    return { name: file.name || "upload", bytes: new Uint8Array(await file.arrayBuffer()) };
+    if (file.size > UPLOAD_MAX_BYTES) return tooBig();
+    return { name: (file.name || "upload").slice(0, 200), bytes: new Uint8Array(await file.arrayBuffer()) };
   }
   // A raw body: the name rides in a query parameter or a header.
   const url = new URL(req.url);
   const name = url.searchParams.get("name") ?? req.headers.get("x-file-name") ?? "upload";
-  const buf = new Uint8Array(await req.arrayBuffer());
-  if (buf.length > UPLOAD_MAX_BYTES) return json({ error: `Upload is over ${UPLOAD_MAX_BYTES} bytes.` }, 413);
-  return { name: name.slice(0, 200), bytes: buf };
+  return { name: name.slice(0, 200), bytes: body };
 }
 
 export async function handle(req: Request, deps: HandlerDeps): Promise<Response> {

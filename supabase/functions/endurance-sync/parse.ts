@@ -82,7 +82,10 @@ export function buildStreams(
   const gaps: number[] = [];
   for (let i = 1; i < n; i++) gaps.push(time[i] - time[i - 1]);
   const m = median(gaps);
-  const stride = m === null ? null : round(m * k, 2);
+  // activity_streams.stride_s is positive; samples with no spacing (repeated
+  // timestamps) keep their values and an unknown stride.
+  const rounded = m === null ? null : round(m * k, 2);
+  const stride = rounded !== null && rounded > 0 ? rounded : null;
   const rows: StreamRow[] = [];
   const t = pick(time);
   rows.push({ channel: "time", unit: "s", samples: t, sample_count: t.length, stride_s: stride, power_source: null });
@@ -150,6 +153,12 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
   }
   const m = messages as Record<string, Msg[] | undefined>;
   const fileId = (m.fileIdMesgs ?? [])[0] ?? {};
+  // A multi-sport file (triathlon, brick) has one session per leg, each with its
+  // own sport and records. Until legs are split into activities, refuse it
+  // rather than file a run's cadence conversion over a ride's records.
+  if ((m.sessionMesgs ?? []).length > 1) {
+    throw new ParseError(`FIT holds ${(m.sessionMesgs ?? []).length} sessions (multi-sport); upload each leg separately`);
+  }
   const session = (m.sessionMesgs ?? [])[0];
   const records = (m.recordMesgs ?? []).filter((r) => isDate(r.timestamp));
   const lapsIn = m.lapMesgs ?? [];
@@ -165,18 +174,23 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
 
   // Developer power (e.g. Stryd through Connect IQ) is used only when the file
   // has no native power. One series, one source.
-  const devPowerKey = (m.fieldDescriptionMesgs ?? [])
-    .find((d) => /^power$/i.test(String(d.fieldName ?? "")))?.key as number | undefined;
+  // The SDK returns developer values RAW: the descriptor's scale and offset
+  // are applied here (value = raw / scale - offset, the FIT convention).
+  const devPowerDesc = (m.fieldDescriptionMesgs ?? [])
+    .find((d) => /^power$/i.test(String(d.fieldName ?? "")));
+  const devPowerKey = devPowerDesc?.key as number | undefined;
+  const devScale = num(devPowerDesc?.scale) ?? 1;
+  const devOffset = num(devPowerDesc?.offset) ?? 0;
+  const devPowerOf = (r: Msg): number | null => {
+    if (devPowerKey === undefined || devScale === 0) return null;
+    const raw = num((r.developerFields as Record<number, unknown> | undefined)?.[devPowerKey]);
+    return raw === null ? null : nonNeg(raw / devScale - devOffset);
+  };
   const nativePower = records.some((r) => num(r.power) !== null);
-  const devPower = devPowerKey !== undefined &&
-    records.some((r) => num((r.developerFields as Record<number, unknown> | undefined)?.[devPowerKey]) !== null);
+  const devPower = records.some((r) => devPowerOf(r) !== null);
   const powerSource: "native" | "developer" | null = nativePower ? "native" : devPower ? "developer" : null;
   const powerOf = (r: Msg): number | null =>
-    powerSource === "native"
-      ? nonNeg(r.power)
-      : powerSource === "developer"
-      ? nonNeg((r.developerFields as Record<number, unknown> | undefined)?.[devPowerKey!])
-      : null;
+    powerSource === "native" ? nonNeg(r.power) : powerSource === "developer" ? devPowerOf(r) : null;
 
   const time = records.map((r) => round(((r.timestamp as Date).getTime() - startMs) / 1000, 2)!);
   const col = (f: (r: Msg) => number | null) => records.map(f);
@@ -278,8 +292,9 @@ function blocks(xml: string, name: string): { attrs: string; body: string }[] {
 }
 
 function attr(attrs: string, name: string): string | null {
-  const x = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, "i").exec(attrs);
-  return x ? x[1] : null;
+  // XML allows either quote.
+  const x = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(attrs);
+  return x ? (x[1] ?? x[2]) : null;
 }
 
 function haversine(a: [number, number], b: [number, number]): number {
@@ -341,7 +356,7 @@ function fromPoints(points: Point[], sportRaw: string, format: "gpx" | "tcx", su
       ascent_m: null,
       descent_m: null,
       avg_hr: summary.avgHr ?? (hrs.length ? bpm(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null),
-      max_hr: summary.maxHr ?? (hrs.length ? bpm(Math.max(...hrs)) : null),
+      max_hr: summary.maxHr ?? (hrs.length ? bpm(hrs.reduce((a, b) => Math.max(a, b))) : null),
       avg_power_w: null,
       avg_cadence: null,
       source_device: null,

@@ -133,6 +133,7 @@ export interface FakeActivity extends NormalizedActivity {
   id: string;
   user_id: string;
   duplicate_of: string | null;
+  details_written_at?: string | null;
 }
 
 /**
@@ -152,11 +153,21 @@ export class FakeStore implements Store {
   tokens = new Map<string, CachedToken>();
   status = new Map<string, StatusPatch>();
   statusWrites: StatusPatch[] = [];
+  /** Make the next insertStreams call throw (an import interrupted mid-way). */
+  failNextStreams = false;
   private n = 0;
 
   findActivity(userId: string, source: Source, externalId: string) {
     const a = this.activities.find((x) => x.user_id === userId && x.source === source && x.external_id === externalId);
-    return Promise.resolve(a ? { id: a.id, duplicate_of: a.duplicate_of } : null);
+    return Promise.resolve(
+      a
+        ? {
+          id: a.id,
+          duplicate_of: a.duplicate_of,
+          details_pending: a.duplicate_of === null && a.raw_file_path !== null && !a.details_written_at,
+        }
+        : null,
+    );
   }
   insertActivity(userId: string, row: NormalizedActivity) {
     if (this.activities.some((x) => x.user_id === userId && x.source === row.source && x.external_id === row.external_id)) {
@@ -176,8 +187,21 @@ export class FakeStore implements Store {
     return Promise.resolve();
   }
   insertStreams(_u: string, id: string, streams: StreamRow[]) {
+    if (this.failNextStreams) {
+      this.failNextStreams = false;
+      return Promise.reject(new Error("insert stream: connection reset"));
+    }
     this.streams.set(id, streams);
     return Promise.resolve();
+  }
+  markDetailsWritten(_u: string, id: string) {
+    const a = this.activities.find((x) => x.id === id);
+    if (a) a.details_written_at = new Date().toISOString();
+    return Promise.resolve();
+  }
+  readProgress(userId: string) {
+    const s = this.status.get(userId) ?? {};
+    return Promise.resolve({ wellness_through: s.wellness_through ?? null, weight_through: s.weight_through ?? null });
   }
   putRawFile(path: string, bytes: Uint8Array) {
     this.files.set(path, bytes);

@@ -53,7 +53,7 @@ Deno.test("get_activities: sport and window filters; 28-day default", async () =
   const t = toolHarness(registerGetActivities, "get_activities", {});
   await t.run({ sport: "trail_run", limit: 5 });
   assertEquals(t.calls[0].filters.includes("eq:sport=trail_run"), true);
-  assertEquals(t.calls[0].limit, 5);
+  assertEquals(t.calls[0].range, [0, 99], "pages, then applies the limit to eligible rows");
   const gte = t.calls[0].filters.find((f) => f.startsWith("gte:started_at="))!;
   const expected = new Date(Date.now() - 28 * 86_400_000).toISOString().slice(0, 10);
   assertEquals(gte.slice("gte:started_at=".length, "gte:started_at=".length + 10), expected);
@@ -132,7 +132,8 @@ Deno.test("get_wellness: per-origin policy, 7-day means with counts, no composit
   assertEquals(body.data.mean_7d.sleep_s, { mean: null, n: 0 });
   assertEquals(body.metadata.withheld, 1);
   assertEquals(JSON.stringify(body).includes("readiness"), false);
-  assertEquals(t.rpcCalls.every((c) => (c.args as { p_user: string }).p_user === TEST_USER), true);
+  const policyCalls = t.rpcCalls.filter((c) => c.name === "origin_model_eligible");
+  assertEquals(policyCalls.length > 0 && policyCalls.every((c) => (c.args as { p_user: string }).p_user === TEST_USER), true);
 });
 
 Deno.test("endurance tools are read-only", () => {
@@ -154,4 +155,49 @@ Deno.test("summarizeStream: buckets keyed by elapsed time, invalid samples unkno
   assertEquals([out.valid, out.mean], [4, 50]);
   assertEquals(validSample("altitude", 0), true, "zero altitude is a real altitude");
   assertEquals(validSample("gct", 0), false);
+});
+
+// ------------------------------------------------ review fixes (PR #51)
+
+Deno.test("get_activities: the limit counts SHOWN activities; a newer withheld one does not crowd out an older eligible one", async () => {
+  const t = toolHarness(registerGetActivities, "get_activities", {
+    v_live_activities: [
+      activity(A2, { origin: "garmin_api", source: "garmin", started_at: "2026-01-16T07:00:00Z" }),
+      activity(A1),
+    ],
+    v_activity_model_eligibility: [
+      { activity_id: A1, model_eligible: true, origins: ["athlete_file"], attribution: "Your own file" },
+      { activity_id: A2, model_eligible: false, origins: ["garmin_api"], attribution: "Garmin" },
+    ],
+  });
+  const body = payload(await t.run({ limit: 1 }));
+  assertEquals(body.data.activities.map((a: { id: string }) => a.id), [A1]);
+  assertEquals(body.metadata.withheld, 1);
+});
+
+Deno.test("get_wellness: a historical `to` alone reads the 28 days ending there, anchored on it", async () => {
+  const t = toolHarness(registerGetWellness, "get_wellness", {
+    wellness_daily: [{ day: "2026-09-10", source: "garmin", origin: "manual", resting_hr: 48, hrv_overnight_ms: null, sleep_s: null }],
+  }, undefined, undefined, eligible());
+  const body = payload(await t.run({ to: "2026-09-10" }));
+  assertEquals(t.calls[0].filters.includes("gte:day=2026-08-14"), true, t.calls[0].filters.join(" "));
+  assertEquals(body.metadata.from, "2026-08-14");
+  assertEquals(body.data.mean_7d.resting_hr, { mean: 48, n: 1 });
+});
+
+Deno.test("get_wellness: today is the athlete's local today (app_tz), not UTC's", async () => {
+  const t = toolHarness(registerGetWellness, "get_wellness", { wellness_daily: [] }, "00000000-0000-4000-8000-0000000000f1", undefined, {
+    rpc: { app_tz: () => ({ data: "Pacific/Kiritimati" }), origin_model_eligible: () => ({ data: true }) },
+  });
+  const body = payload(await t.run({}));
+  const kiritimati = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(new Date());
+  const expected = new Date(Date.parse(`${kiritimati}T00:00:00Z`) - 27 * 86_400_000).toISOString().slice(0, 10);
+  assertEquals(body.metadata.from, expected);
+});
+
+Deno.test("origin policy: a database error is reported, not silently read as 'withheld'", async () => {
+  const r = await toolHarness(registerGetWellness, "get_wellness", {
+    wellness_daily: [{ day: "2026-09-10", source: "garmin", origin: "garmin_api", resting_hr: 48, hrv_overnight_ms: null, sleep_s: null }],
+  }, undefined, undefined, { rpc: { origin_model_eligible: () => ({ data: null, error: { message: "boom" } }) } }).run({ to: "2026-09-10" });
+  assertEquals(r.isError, true);
 });

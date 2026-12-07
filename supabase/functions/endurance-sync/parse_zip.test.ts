@@ -129,3 +129,105 @@ Deno.test("zip: encrypted entries and non-zips are refused", async () => {
   assert(err instanceof ZipError, "ZipError");
   await assertRejects(() => unzip(FIXTURE), /not a zip/, "not a zip");
 });
+
+// ------------------------------------------------ review fixes (PR #51)
+
+import { Encoder, Profile } from "@garmin/fitsdk";
+import { buildStreams, parseGpx } from "./parse.ts";
+
+/** A tiny FIT, encoded here: `sessions` legs, developer power at scale 10. */
+function encodeFit({ sessions = 1, devPower = false } = {}): Uint8Array {
+  const M = Profile.MesgNum;
+  const start = new Date("2026-02-01T08:00:00Z");
+  const at = (s: number) => new Date(start.getTime() + s * 1000);
+  const dev = { developerDataIndex: 0, applicationId: Array(16).fill(7), applicationVersion: 1 };
+  const desc = {
+    developerDataIndex: 0, fieldDefinitionNumber: 0, fitBaseTypeId: 0x84, fieldName: "Power",
+    units: "Watts", scale: 10, offset: 0, nativeMesgNum: M.RECORD,
+  };
+  const enc = new Encoder(devPower ? { fieldDescriptions: { 0: { developerDataIdMesg: dev, fieldDescriptionMesg: desc } } } : {});
+  // The SDK's Mesg type is narrower than what its encoder accepts.
+  const on = (n: number, m: Record<string, unknown>) => (enc.onMesg as (n: number, m: unknown) => void).call(enc, n, m);
+  on(M.FILE_ID, { type: "activity", manufacturer: "development", product: 1, serialNumber: 42, timeCreated: start });
+  if (devPower) {
+    on(M.DEVELOPER_DATA_ID, dev);
+    on(M.FIELD_DESCRIPTION, desc);
+  }
+  for (let i = 0; i < 60; i++) {
+    const rec: Record<string, unknown> = { timestamp: at(i), distance: i * 3, heartRate: 140 };
+    if (devPower) rec.developerFields = { 0: 2800 };
+    on(M.RECORD, rec);
+  }
+  for (let s = 0; s < sessions; s++) {
+    on(M.SESSION, {
+      timestamp: at(59), startTime: at(s * 30), totalElapsedTime: 30, totalTimerTime: 30,
+      sport: s === 0 ? "running" : "cycling", subSport: "generic",
+    });
+  }
+  return enc.close();
+}
+
+Deno.test("FIT: developer power has the descriptor's scale applied (2800 raw at scale 10 is 280 W)", () => {
+  const p = parseFit(encodeFit({ devPower: true }));
+  assertEquals(p.activity.power_source, "developer");
+  const power = p.streams.find((s) => s.channel === "power")!;
+  assertEquals(power.samples[0], 280);
+  assertEquals(p.activity.avg_power_w, 280);
+});
+
+Deno.test("FIT: a multi-sport file is refused, not merged into one activity", () => {
+  let err: unknown = null;
+  try {
+    parseFit(encodeFit({ sessions: 2 }));
+  } catch (e) {
+    err = e;
+  }
+  assert(err instanceof ParseError && /2 sessions/.test(err.message), `refused: ${err}`);
+  assertEquals(parseFit(encodeFit({ sessions: 1 })).activity.sport_raw, "running:generic");
+});
+
+Deno.test("GPX: single-quoted attributes are read like double-quoted ones", () => {
+  const gpx = `<gpx><trk><type>running</type><trkseg>
+    <trkpt lat='45.0' lon='7.0'><time>2026-02-01T08:00:00Z</time></trkpt>
+    <trkpt lat='45.001' lon='7.0'><time>2026-02-01T08:00:10Z</time></trkpt>
+  </trkseg></trk></gpx>`;
+  const p = parseGpx(gpx);
+  assert(p.activity.distance_m !== null && Math.abs(p.activity.distance_m - 111.2) < 1, `distance ${p.activity.distance_m}`);
+});
+
+Deno.test("streams: no spacing between samples keeps the samples, stride unknown", () => {
+  const rows = buildStreams([0, 0, 0, 1], { heart_rate: [140, 141, 142, 143] }, null);
+  assertEquals(rows.map((r) => r.stride_s), [null, null]);
+  assertEquals(rows[1].samples, [140, 141, 142, 143]);
+});
+
+Deno.test("zip: an entry that LIES about its size is still stopped while inflating", async () => {
+  const z = await makeZip([{ name: "bomb.fit", bytes: new Uint8Array(200_000), deflate: true }]);
+  // Claim 1 000 bytes in both headers; the payload still inflates to 200 000.
+  const v = new DataView(z.buffer, z.byteOffset, z.byteLength);
+  v.setUint32(22, 1_000, true);
+  const cd = z.length - 22 - (46 + "bomb.fit".length);
+  v.setUint32(cd + 24, 1_000, true);
+  const err = await assertRejects(() => unzip(z, { maxEntryBytes: 100_000 }), /inflates past/, "runtime cap");
+  assert(err instanceof ZipError, "ZipError");
+});
+
+Deno.test("zip: corrupt deflate data is a ZipError, not a TypeError", async () => {
+  const z = await makeZip([{ name: "a.gpx", bytes: new TextEncoder().encode("x".repeat(5000)), deflate: true }]);
+  const start = 30 + "a.gpx".length;
+  z.fill(0xff, start, start + 8);
+  const err = await assertRejects(() => unzip(z), /corrupt deflate|inflates past/, "corrupt");
+  assert(err instanceof ZipError, `ZipError, got ${err.constructor.name}`);
+});
+
+Deno.test("zip: one budget across nested archives", async () => {
+  const inner = await makeZip([{ name: "big.fit", bytes: new Uint8Array(60_000), deflate: true }]);
+  const outer = await makeZip([
+    { name: "one.zip", bytes: inner },
+    { name: "two.zip", bytes: inner },
+  ]);
+  const budget = { bytes: 100_000, entries: 10 };
+  const top = await unzip(outer, { budget });
+  await unzip(top[0].bytes, { budget });
+  await assertRejects(() => unzip(top[1].bytes, { budget }), /inflates past/, "second inner exceeds what is left");
+});

@@ -40,9 +40,12 @@ alter table bodyweight_log
   -- The source's own sample id: the idempotency key for a re-sync.
   add column external_id text check (external_id is null or length(external_id) <= 80);
 
-create unique index uq_bodyweight_external
-  on bodyweight_log (user_id, origin, external_id)
-  where external_id is not null;
+-- A full constraint, not a partial index: the sync's upsert names only the
+-- columns (ON CONFLICT (user_id, origin, external_id)), and Postgres cannot
+-- infer a partial index from that. NULLs stay distinct, so every typed row
+-- (external_id null) is still legal.
+alter table bodyweight_log
+  add constraint uq_bodyweight_external unique (user_id, origin, external_id);
 
 comment on column bodyweight_log.origin is
   'manual for a weigh-in typed in the app; garmin_api for a scale reading the '
@@ -96,3 +99,32 @@ comment on view v_bodyweight is
   'Every bodyweight figure: the standalone log (typed or imported from a '
   'scale, told apart by origin) and sessions. source says which table, origin '
   'which path, source_device which scale. The one read for bodyweight.';
+
+-- The model sees only readings whose origin is model-eligible for that athlete
+-- (20261207020000). v_bodyweight stays the owner's complete read; this is the
+-- model-facing subset, and every model-facing digest reads it instead.
+create or replace view v_bodyweight_model with (security_invoker = true) as
+select v.*
+from v_bodyweight v
+where origin_model_eligible(v.user_id, v.origin);
+
+comment on view v_bodyweight_model is
+  'v_bodyweight restricted to origins the athlete''s model may use. Feeds '
+  'v_trend_digest (get_trends, the coach''s TRENDS line). A Garmin scale '
+  'reading is here only after an override clears garmin_api.';
+
+-- v_trend_digest's bodyweight CTEs (users, bw_latest, bw_7d, bw_28d) read
+-- v_bodyweight. Rewritten from pg_get_viewdef so nothing else in the view
+-- moves: every reference to v_bodyweight becomes v_bodyweight_model.
+do $$
+declare
+  def text := pg_get_viewdef('public.v_trend_digest'::regclass, false);
+  fixed text;
+begin
+  fixed := regexp_replace(def, '\mv_bodyweight\M', 'v_bodyweight_model', 'g');
+  if fixed = def then
+    raise exception 'v_trend_digest no longer reads v_bodyweight; revisit this migration';
+  end if;
+  execute 'create or replace view public.v_trend_digest with (security_invoker = true) as ' || fixed;
+end
+$$;

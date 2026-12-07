@@ -29,10 +29,17 @@ async function inflateRaw(data: Uint8Array, cap: number): Promise<Uint8Array> {
   );
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for await (const chunk of stream) {
-    total += chunk.length;
-    if (total > cap) throw new ZipError(`entry inflates past ${cap} bytes`);
-    chunks.push(chunk);
+  try {
+    for await (const chunk of stream) {
+      total += chunk.length;
+      if (total > cap) throw new ZipError(`entry inflates past ${cap} bytes`);
+      chunks.push(chunk);
+    }
+  } catch (e) {
+    // Corrupt deflate data errors the stream with a TypeError: still "this is
+    // not a readable ZIP", which every caller handles as ZipError.
+    if (e instanceof ZipError) throw e;
+    throw new ZipError(`corrupt deflate data: ${e instanceof Error ? e.message : String(e)}`);
   }
   const out = new Uint8Array(total);
   let off = 0;
@@ -44,13 +51,33 @@ async function inflateRaw(data: Uint8Array, cap: number): Promise<Uint8Array> {
 }
 
 /**
+ * What a whole upload may expand to, shared by every archive in it (an outer
+ * ZIP and the ZIPs inside it), so nesting cannot multiply the limits.
+ * Decremented as entries are read.
+ */
+export interface ZipBudget {
+  bytes: number;
+  entries: number;
+}
+
+/**
  * Read every file entry (directories skipped). `maxEntryBytes` bounds one
- * inflated entry, `maxTotalBytes` the sum, `maxEntries` the count.
+ * inflated entry, `maxTotalBytes` the sum, `maxEntries` the count. A `budget`
+ * additionally bounds this archive by what earlier archives left over.
  */
 export async function unzip(
   bytes: Uint8Array,
-  { maxEntryBytes = 64 * 1024 * 1024, maxTotalBytes = 128 * 1024 * 1024, maxEntries = 500 } = {},
+  { maxEntryBytes = 64 * 1024 * 1024, maxTotalBytes = 128 * 1024 * 1024, maxEntries = 500, budget }: {
+    maxEntryBytes?: number;
+    maxTotalBytes?: number;
+    maxEntries?: number;
+    budget?: ZipBudget;
+  } = {},
 ): Promise<ZipEntry[]> {
+  if (budget) {
+    maxTotalBytes = Math.min(maxTotalBytes, budget.bytes);
+    maxEntries = Math.min(maxEntries, budget.entries);
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // The end-of-central-directory record sits in the last 22 + 65535 bytes.
   let eocd = -1;
@@ -89,7 +116,12 @@ export async function unzip(
 
     if (name.endsWith("/")) continue;
     if (flags & 0x1) throw new ZipError(`${name}: encrypted entries are not supported`);
-    if (size > maxEntryBytes) throw new ZipError(`${name}: larger than ${maxEntryBytes} bytes`);
+    // Never inflate past what this entry, or what is left of the total, allows:
+    // rejected before the content is retained, not after.
+    const entryCap = Math.min(maxEntryBytes, maxTotalBytes - total);
+    if (size > entryCap) {
+      throw new ZipError(size > maxEntryBytes ? `${name}: larger than ${maxEntryBytes} bytes` : `archive inflates past ${maxTotalBytes} bytes`);
+    }
     if (localOff + 30 > bytes.length || view.getUint32(localOff, true) !== LOCAL) {
       throw new ZipError(`${name}: corrupt local header`);
     }
@@ -101,12 +133,16 @@ export async function unzip(
 
     let content: Uint8Array;
     if (method === 0) content = data.slice();
-    else if (method === 8) content = await inflateRaw(data, maxEntryBytes);
+    else if (method === 8) content = await inflateRaw(data, entryCap);
     else throw new ZipError(`${name}: compression method ${method} not supported`);
 
     total += content.length;
     if (total > maxTotalBytes) throw new ZipError(`archive inflates past ${maxTotalBytes} bytes`);
     out.push({ name, bytes: content });
+    if (budget) {
+      budget.bytes -= content.length;
+      budget.entries -= 1;
+    }
   }
   return out;
 }

@@ -32,7 +32,11 @@ alter table activities
   -- The raw file in storage (bucket activity-files), and its SHA-256. The file
   -- is the re-parseable source of truth for laps and streams.
   add column raw_file_path text check (raw_file_path is null or length(raw_file_path) <= 300),
-  add column raw_sha256    text check (raw_sha256 is null or raw_sha256 ~ '^[0-9a-f]{64}$');
+  add column raw_sha256    text check (raw_sha256 is null or raw_sha256 ~ '^[0-9a-f]{64}$'),
+  -- Set by the sync once this row's laps and streams are written. A canonical
+  -- row with a raw file and no stamp was interrupted: the next import of the
+  -- same file (upload or Garmin poll) writes what is missing.
+  add column details_written_at timestamptz;
 
 comment on column activities.sport is
   'Canonical sport: run, trail_run, treadmill_run, track, walk, hike, strength, '
@@ -59,7 +63,7 @@ create or replace function canonical_sport(raw text) returns text
       when k ~ '(cycl|bik|ride|spin)' then 'other'
       when k ~ 'trail' then 'trail_run'
       when k ~ '(treadmill|virtualrun|indoorrun)' then 'treadmill_run'
-      when k ~ 'track' and k ~ 'run' then 'track'
+      when k = 'track' or (k ~ 'track' and k ~ 'run') then 'track'
       when k ~ 'run' then 'run'
       when k ~ '(hik|mountaineer)' then 'hike'
       when k ~ 'walk' then 'walk'
@@ -83,6 +87,29 @@ update activities set fidelity = case source
     when 'fit_upload' then 40
     when 'manual'     then 0
     else 10 end;
+
+-- Existing duplicate groups were ranked by arrival order. Re-rank them now that
+-- fidelity exists: the highest-fidelity live member becomes canonical (ties
+-- keep the row already canonical, then the oldest) and every other member
+-- points at it. duplicate_of was always one level deep (the old matcher only
+-- matched canonical rows), and a group never spans users (composite FK).
+with grp as (
+  select coalesce(a.duplicate_of, a.id) as root, a.id, a.fidelity, a.created_at,
+         a.duplicate_of is null as is_root, a.discarded_at is null as live
+    from activities a
+   where a.duplicate_of is not null
+      or exists (select 1 from activities d where d.duplicate_of = a.id)
+), best as (
+  select distinct on (root) root, id as best_id
+    from grp
+   order by root, live desc, fidelity desc, is_root desc, created_at
+)
+update activities a
+   set duplicate_of = nullif(b.best_id, a.id)
+  from grp g
+  join best b on b.root = g.root
+ where a.id = g.id
+   and b.best_id <> b.root;
 
 alter table activities alter column origin set not null;
 alter table activities add constraint activities_sport_canonical
@@ -171,6 +198,7 @@ create or replace function refuse_activity_measurement_edits() returns trigger
     or new.fidelity         is distinct from old.fidelity
     or new.raw_file_path    is distinct from old.raw_file_path
     or new.raw_sha256       is distinct from old.raw_sha256
+    or new.details_written_at is distinct from old.details_written_at
     then
       raise exception using
         errcode = 'insufficient_privilege',
@@ -193,6 +221,11 @@ create or replace function refuse_activity_measurement_edits() returns trigger
 --      within the greater of 60 s or 5%.
 -- Same-source rows without a shared file_id are never matched: a split "Part 1
 -- / Part 2" run is a real pair.
+--
+-- A match may be a row already marked duplicate (after a promotion, the copy
+-- that carries this file_id or this start time can be the hidden one). It is
+-- resolved to its canonical root, so a later copy joins the group instead of
+-- starting a second live row. Groups are one level deep, so one hop is the root.
 create or replace function find_activity_match(a activities) returns uuid
   language plpgsql stable
   set search_path = public, pg_temp
@@ -202,31 +235,38 @@ create or replace function find_activity_match(a activities) returns uuid
     dur int := coalesce(a.moving_s, a.elapsed_s);
   begin
     if a.fit_file_id is not null then
-      select x.id into match_id
+      select coalesce(x.duplicate_of, x.id) into match_id
         from activities x
+        left join activities r on r.id = x.duplicate_of and r.user_id = x.user_id
        where x.user_id = a.user_id
          and x.fit_file_id = a.fit_file_id
          and x.id <> a.id
+         and coalesce(x.duplicate_of, x.id) <> a.id
          and x.discarded_at is null
-         and x.duplicate_of is null
-       order by x.fidelity desc, x.created_at
+         and r.discarded_at is null
+       order by (x.duplicate_of is null) desc, coalesce(r.fidelity, x.fidelity) desc, x.created_at
        limit 1;
       if match_id is not null then
         return match_id;
       end if;
     end if;
-    select x.id into match_id
+    select coalesce(x.duplicate_of, x.id) into match_id
       from activities x
+      left join activities r on r.id = x.duplicate_of and r.user_id = x.user_id
      where x.user_id = a.user_id
        and x.id <> a.id
+       and coalesce(x.duplicate_of, x.id) <> a.id
        and x.source <> a.source
+       -- and the group's canonical row is another source too: never pair two
+       -- same-source rows through a third copy.
+       and coalesce(r.source, x.source) <> a.source
        and x.sport = a.sport
        and x.discarded_at is null
-       and x.duplicate_of is null
+       and r.discarded_at is null
        and x.started_at between a.started_at - interval '2 minutes'
                             and a.started_at + interval '2 minutes'
        and abs(coalesce(x.moving_s, x.elapsed_s) - dur) <= greatest(60, dur * 0.05)
-     order by abs(extract(epoch from (x.started_at - a.started_at)))
+     order by (x.duplicate_of is null) desc, abs(extract(epoch from (x.started_at - a.started_at)))
      limit 1;
     return match_id;
   end
@@ -247,6 +287,11 @@ create or replace function mark_duplicate_activity() returns trigger
     if new.duplicate_of is not null then
       return new;
     end if;
+    -- One import at a time per athlete: two copies of one effort arriving
+    -- together (an upload during a poll) would otherwise each miss the other's
+    -- uncommitted row and both stay canonical. Held to commit; the matcher's
+    -- query below takes its snapshot after the lock, so it sees the first.
+    perform pg_advisory_xact_lock(hashtextextended('activities_dedup:' || new.user_id::text, 0));
     match_id := find_activity_match(new);
     if match_id is null then
       return new;
@@ -278,8 +323,25 @@ create or replace function promote_higher_fidelity_activity() returns trigger
       return null;
     end if;
     -- Reaching here means the before-insert trigger found the held row's
-    -- fidelity LOWER (equal or higher would have marked the newcomer). The
-    -- held row and everything already marked against it now point here.
+    -- fidelity LOWER (equal or higher would have marked the newcomer).
+    --
+    -- The owner's annotations belong to the EFFORT, not to a copy: RPE, the
+    -- planned day it fulfilled, a name, a corrected sport. They move to the new
+    -- canonical row. Conflict rule: what the owner already set on the held row
+    -- wins; the newcomer's value fills only a gap. Measurements are the
+    -- newcomer's own and are not touched.
+    update activities n
+       set perceived_rpe      = coalesce(h.perceived_rpe, n.perceived_rpe),
+           rpe_recorded_at    = case when h.perceived_rpe is not null then h.rpe_recorded_at else n.rpe_recorded_at end,
+           planned_workout_id = coalesce(h.planned_workout_id, n.planned_workout_id),
+           name               = coalesce(h.name, n.name),
+           sport              = case when h.sport is distinct from canonical_sport(h.sport_raw)
+                                     then h.sport else n.sport end
+      from activities h
+     where n.id = new.id
+       and h.id = match_id
+       and h.user_id = new.user_id;
+    -- The held row and everything already marked against it now point here.
     update activities
        set duplicate_of = new.id
      where user_id = new.user_id

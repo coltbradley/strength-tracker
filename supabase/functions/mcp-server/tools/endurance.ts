@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
-import { appTz, assertIsoDate, localDayStart, nextIsoDate } from "../lib/dates.ts";
+import { appTz, assertIsoDate, localDayStart, nextIsoDate, todayIso } from "../lib/dates.ts";
 import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
 import { originVerdicts, withheldNote } from "../lib/originPolicy.ts";
 import { type StoredStream, summarizeStream } from "../lib/streams.ts";
@@ -22,6 +22,14 @@ import { type StoredStream, summarizeStream } from "../lib/streams.ts";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DEFAULT_DAYS = 28;
+/** Rows read per page while filling `limit` with eligible activities, and the most pages read. */
+const SCAN_PAGE = 100;
+const SCAN_PAGES = 10;
+
+/** `date` minus `days` calendar days, both YYYY-MM-DD. */
+function minusDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+}
 const RO = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
 
 const ACTIVITY_COLUMNS =
@@ -102,25 +110,37 @@ export function registerGetActivities(server: McpServer, db: Db, ctx: RequestCon
     (args) =>
       guard(ctx, "get_activities", async () => {
         const w = await windowBounds(db, args);
-        let q = db.client.from("v_live_activities").select(ACTIVITY_COLUMNS)
-          .eq("user_id", db.ownerId)
-          .gte("started_at", w.from.toISOString());
-        if (w.to) q = q.lt("started_at", w.to.toISOString());
-        if (args.sport) q = q.eq("sport", args.sport);
-        const rows = must(
-          await q.order("started_at", { ascending: false }).limit(args.limit ?? 30),
-          "activities",
-        ) as unknown as Record<string, unknown>[];
-        const elig = await eligibilityFor(db, rows.map((r) => r.id as string));
-        const shown = [];
+        const want = args.limit ?? 30;
+        // The limit counts what is SHOWN: page through the window until enough
+        // eligible activities are found, so a newer withheld effort never
+        // crowds out an older eligible one. Withheld counts what was scanned.
+        const shown: Record<string, unknown>[] = [];
         let withheld = 0;
-        for (const r of rows) {
-          const e = elig.get(r.id as string);
-          if (!e?.model_eligible) {
-            withheld++;
-            continue;
+        let scannedAll = false;
+        for (let page = 0; page < SCAN_PAGES && shown.length < want; page++) {
+          let q = db.client.from("v_live_activities").select(ACTIVITY_COLUMNS)
+            .eq("user_id", db.ownerId)
+            .gte("started_at", w.from.toISOString());
+          if (w.to) q = q.lt("started_at", w.to.toISOString());
+          if (args.sport) q = q.eq("sport", args.sport);
+          const rows = must(
+            await q.order("started_at", { ascending: false }).order("id", { ascending: true })
+              .range(page * SCAN_PAGE, page * SCAN_PAGE + SCAN_PAGE - 1),
+            "activities",
+          ) as unknown as Record<string, unknown>[];
+          const elig = await eligibilityFor(db, rows.map((r) => r.id as string));
+          for (const r of rows) {
+            const e = elig.get(r.id as string);
+            if (!e?.model_eligible) {
+              withheld++;
+              continue;
+            }
+            if (shown.length < want) shown.push({ ...r, attribution: e.attribution });
           }
-          shown.push({ ...r, attribution: e.attribution });
+          if (rows.length < SCAN_PAGE) {
+            scannedAll = true;
+            break;
+          }
         }
         return jsonResult({
           data: { activities: shown },
@@ -129,6 +149,7 @@ export function registerGetActivities(server: McpServer, db: Db, ctx: RequestCon
             count: shown.length,
             withheld,
             ...(withheld ? { note: withheldNote(withheld) } : {}),
+            ...(scannedAll || shown.length >= want ? {} : { truncated: true }),
           },
         });
       }),
@@ -256,9 +277,13 @@ export function registerGetWellness(server: McpServer, db: Db, ctx: RequestConte
         if (args.from) assertIsoDate(args.from, "from");
         if (args.to) assertIsoDate(args.to, "to");
         if (args.from && args.to && args.from > args.to) throw new ToolError("from must be on or before to.");
-        // wellness_daily.day is already a calendar date, so no tz arithmetic.
-        const from = args.from ??
-          new Date(Date.now() - DEFAULT_DAYS * 86_400_000).toISOString().slice(0, 10);
+        // wellness_daily.day is already a calendar date. "Today" is the
+        // athlete's local today (app_tz), never UTC's: at 00:30 UTC it is still
+        // yesterday in Los Angeles. Without `from`, the window is the
+        // DEFAULT_DAYS ending at `to` (or today), so a historical `to` alone
+        // still finds its days.
+        const anchor = args.to ?? await todayIso(db);
+        const from = args.from ?? minusDays(anchor, DEFAULT_DAYS - 1);
         let q = db.client.from("wellness_daily")
           .select("day, source, origin, resting_hr, hrv_overnight_ms, sleep_s, source_device")
           .eq("user_id", db.ownerId)
@@ -271,8 +296,7 @@ export function registerGetWellness(server: McpServer, db: Db, ctx: RequestConte
           .map((r) => ({ ...r, attribution: verdicts.get(r.origin)!.attribution }));
         const withheld = rows.length - shown.length;
 
-        const anchor = args.to ?? new Date().toISOString().slice(0, 10);
-        const cutoff = new Date(Date.parse(`${anchor}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
+        const cutoff = minusDays(anchor, 6);
         const recent = shown.filter((r) => r.day >= cutoff && r.day <= anchor);
         const mean7 = (k: "resting_hr" | "hrv_overnight_ms" | "sleep_s") => {
           const v = recent.map((r) => r[k]).filter((x): x is number => typeof x === "number");

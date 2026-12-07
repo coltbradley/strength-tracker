@@ -62,6 +62,11 @@ create table integration_status (
   -- "it never ran".
   last_result      jsonb,
   key_expires_at   timestamptz,
+  -- Last day each part has fetched through, advanced only when that part
+  -- succeeds: a failed wellness or weight part retries its own missing range
+  -- instead of inheriting the activity part's progress.
+  wellness_through date,
+  weight_through   date,
   primary key (user_id, provider)
 );
 

@@ -6,8 +6,10 @@
 // five), so a policy change in the database is the only change needed.
 //
 // The service role bypasses RLS and has no auth.uid(), so the user is always
-// db.ownerId, never inferred. Anything uncertain (an error, a null) is NOT
-// eligible: withholding a number is recoverable, leaking one is not.
+// db.ownerId, never inferred. An answer that is not exactly `true` is NOT
+// eligible: withholding a number is recoverable, leaking one is not. A
+// database ERROR is different from a "no": it throws, so guard() reports it
+// and the tool fails visibly instead of quietly calling everything withheld.
 import type { Db } from "./db.ts";
 
 export interface OriginVerdict {
@@ -22,10 +24,11 @@ export async function originVerdicts(
   const distinct = [...new Set([...origins].filter((o) => typeof o === "string" && o.length > 0))];
   const out = new Map<string, OriginVerdict>();
   if (distinct.length === 0) return out;
-  const { data: policy } = await db.client
+  const { data: policy, error: policyError } = await db.client
     .from("data_origin_policy")
     .select("origin, attribution")
     .in("origin", distinct);
+  if (policyError) throw new Error(`data origin policy: ${policyError.message}`);
   const attribution = new Map<string, string>();
   for (const p of (policy ?? []) as { origin: string; attribution: string }[]) {
     attribution.set(p.origin, p.attribution);
@@ -35,8 +38,9 @@ export async function originVerdicts(
       p_user: db.ownerId,
       p_origin: origin,
     });
+    if (error) throw new Error(`origin_model_eligible(${origin}): ${error.message}`);
     out.set(origin, {
-      eligible: !error && data === true,
+      eligible: data === true,
       attribution: attribution.get(origin) ?? origin,
     });
   }));
