@@ -1,0 +1,249 @@
+// The app's composition root: auth, the per-account log and cache, the upload
+// worker, and the triggers that run it (append, foreground, network, backoff).
+
+import Foundation
+import Network
+import Observation
+import StrengthStore
+import StrengthSync
+import Supabase
+import SwiftUI
+
+/// The session this device is running, kept in the account's own log file.
+struct ActiveSession: Codable, Equatable, Hashable {
+    var id: String
+    var plannedWorkoutId: String?
+    var startedAt: String
+    var label: String?
+}
+
+/// The open account: everything is opened per owner and closed on sign-out.
+final class Account {
+    let ownerId: String
+    let email: String?
+    let log: MutationLog
+    let cache: ReadCache
+    let worker: UploadWorker
+    let reads: StrengthSync
+
+    init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync) {
+        self.ownerId = ownerId
+        self.email = email
+        self.log = log
+        self.cache = cache
+        self.worker = worker
+        self.reads = reads
+    }
+}
+
+@MainActor @Observable
+final class AppModel {
+    enum Phase: Equatable { case loading, signedOut, signedIn, misconfigured(String) }
+
+    var phase: Phase = .loading
+    private(set) var account: Account?
+    var activeSession: ActiveSession?
+    var uploadStatus = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil)
+    var counts = MutationLog.Counts(pending: 0, dead: 0, acked: 0)
+    /// Bumped whenever the log changes, so views re-read their local state.
+    var logRevision = 0
+    var localDate = AppModel.today()
+    var settings = DeviceSettings.load()
+
+    let client: SupabaseClient?
+    let config: SupabaseConfig?
+    private let pathMonitor = NWPathMonitor()
+    private var authTask: Task<Void, Never>?
+
+    static var isUITest: Bool { ProcessInfo.processInfo.arguments.contains("-uitest") }
+
+    init() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let host = (info["SupabaseHost"] as? String) ?? ""
+        let key = (info["SupabaseAnonKey"] as? String) ?? ""
+        if AppModel.isUITest {
+            client = nil
+            config = nil
+            openUITestAccount()
+            return
+        }
+        guard !host.isEmpty, !host.contains("$("), !key.isEmpty, let url = URL(string: "https://\(host)") else {
+            client = nil
+            config = nil
+            phase = .misconfigured("This build has no Supabase configuration. Run native/scripts/write-secrets.sh and rebuild.")
+            return
+        }
+        let config = SupabaseConfig(url: url, anonKey: key)
+        self.config = config
+        client = SupabaseClient(
+            supabaseURL: url, supabaseKey: key,
+            options: SupabaseClientOptions(auth: .init(emitLocalSessionAsInitialSession: true)))
+        watchAuth()
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in self?.flush() }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "net"))
+    }
+
+    static func today() -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+
+    /// The live identity as the stored session states it. Identity, never
+    /// authorization: every request still carries the real token.
+    nonisolated static func liveUserId(_ client: SupabaseClient?) -> String? {
+        client?.auth.currentUser?.id.uuidString.lowercased()
+    }
+
+    private func watchAuth() {
+        guard let client else { return }
+        authTask = Task { [weak self] in
+            for await (event, session) in client.auth.authStateChanges {
+                guard let self else { return }
+                switch event {
+                case .initialSession, .signedIn, .tokenRefreshed, .userUpdated:
+                    if let session {
+                        self.open(ownerId: session.user.id.uuidString.lowercased(), email: session.user.email)
+                    } else if event == .initialSession {
+                        self.phase = .signedOut
+                    }
+                case .signedOut:
+                    self.close()
+                    self.phase = .signedOut
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    static var dataDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Strength", isDirectory: true)
+    }
+
+    private func open(ownerId: String, email: String?) {
+        if let account, account.ownerId == ownerId {
+            phase = .signedIn
+            flush()
+            return
+        }
+        close()
+        guard let client, let config else { return }
+        do {
+            let dir = AppModel.dataDirectory
+            let log = try MutationLog(directory: dir, ownerId: ownerId)
+            let cache = try ReadCache(directory: dir, ownerId: ownerId)
+            let transport = PostgRESTTransport(config: config, auth: client.auth)
+            let worker = UploadWorker(log: log, transport: transport, currentUserId: { AppModel.liveUserId(client) })
+            let reads = SupabaseReads(config: config, auth: client.auth, cache: cache)
+            install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads))
+        } catch {
+            phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
+        }
+    }
+
+    private func install(_ account: Account) {
+        self.account = account
+        activeSession = try? account.log.value(ActiveSession.self, for: "active_session")
+        account.log.onChange { [weak self] in
+            Task { @MainActor in self?.refreshLocal() }
+        }
+        Task {
+            await account.worker.onStatus { status in
+                Task { @MainActor [weak self] in self?.uploadStatus = status }
+            }
+        }
+        refreshLocal()
+        phase = .signedIn
+        flush()
+    }
+
+    private func close() {
+        account = nil
+        activeSession = nil
+    }
+
+    func refreshLocal() {
+        guard let account else { return }
+        counts = (try? account.log.counts()) ?? counts
+        logRevision += 1
+    }
+
+    func flush() {
+        guard let worker = account?.worker else { return }
+        Task { await worker.flush() }
+    }
+
+    func becameActive() {
+        localDate = AppModel.today()
+        flush()
+    }
+
+    // MARK: auth
+
+    func sendCode(email: String) async throws {
+        guard let client else { return }
+        try await client.auth.signInWithOTP(email: email.trimmingCharacters(in: .whitespaces), shouldCreateUser: true)
+    }
+
+    func verify(email: String, code: String) async throws {
+        guard let client else { return }
+        _ = try await client.auth.verifyOTP(email: email.trimmingCharacters(in: .whitespaces),
+                                            token: code.trimmingCharacters(in: .whitespaces), type: .email)
+    }
+
+    /// Never deletes the log: unsent changes stay on this device for this account.
+    func signOut() async {
+        try? await client?.auth.signOut(scope: .local)
+        close()
+        phase = .signedOut
+    }
+
+    // MARK: session pointer
+
+    func setActive(_ s: ActiveSession?) {
+        try? account?.log.setValue(s, for: "active_session")
+        activeSession = s
+    }
+
+    // MARK: UI test harness
+
+    /// `-uitest`: an offline account with a fixed plan, so the smoke test logs
+    /// a set without a network or a sign-in. The transport never answers.
+    private func openUITestAccount() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-\(UUID().uuidString)")
+        do {
+            let owner = "00000000-0000-0000-0000-00000000000a"
+            let log = try MutationLog(directory: dir, ownerId: owner)
+            let cache = try ReadCache(directory: dir, ownerId: owner)
+            let worker = UploadWorker(log: log, transport: OfflineTransport(), currentUserId: { owner })
+            install(Account(ownerId: owner, email: "uitest@example.com", log: log, cache: cache, worker: worker,
+                            reads: FixtureReads()))
+        } catch {
+            phase = .misconfigured(error.localizedDescription)
+        }
+    }
+}
+
+/// Device-local settings (AGENTS: settings never sync).
+struct DeviceSettings: Codable, Equatable {
+    var unit: String = "kg"
+    var defaultRestSeconds: Int = 120
+
+    static func load() -> DeviceSettings {
+        guard let data = UserDefaults.standard.data(forKey: "device_settings_v1"),
+              let s = try? JSONDecoder().decode(DeviceSettings.self, from: data) else { return DeviceSettings() }
+        return s
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: "device_settings_v1") }
+    }
+}

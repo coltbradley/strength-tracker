@@ -1,0 +1,248 @@
+import StrengthCoreShim
+import StrengthStore
+import StrengthSync
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct HistoryView: View {
+    @Environment(AppModel.self) private var model
+    @State private var sessions: Cached<[SessionSummary]>?
+    @State private var labels: [String: String] = [:]
+
+    var body: some View {
+        List {
+            if let stale = sessions?.stale, let at = sessions?.fetchedAt { StaleNote(stale: stale, asOf: at) }
+            ForEach(merged) { s in
+                NavigationLink(value: s) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.plannedWorkoutId.flatMap { labels[$0] } ?? "Workout").foregroundStyle(Theme.text)
+                        Text(Self.when(s)).font(.footnote).foregroundStyle(Theme.textDim)
+                    }
+                    .frame(minHeight: 44)
+                }
+            }
+        }
+        .navigationTitle("History")
+        .navigationDestination(for: SessionSummary.self) { s in SessionDetailView(summary: s) }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SyncChip() } }
+        .refreshable { await load() }
+        .task { await load() }
+    }
+
+    /// Server sessions plus any this phone started that have not reached it yet.
+    var merged: [SessionSummary] {
+        var byId: [String: SessionSummary] = [:]
+        for s in sessions?.value ?? [] { byId[s.id] = s }
+        if let log = model.account?.log, let all = try? log.all() {
+            for m in all where m.name == .insertSession {
+                if let s = try? m.decodeArgs(SessionInsert.self), byId[s.id] == nil {
+                    let ended = all.first { $0.name == .patchSession && $0.sessionId == s.id }
+                        .flatMap { try? $0.decodeArgs(SessionPatch.self) }?.endedAt
+                    byId[s.id] = SessionSummary(id: s.id, plannedWorkoutId: s.plannedWorkoutId, startedAt: s.startedAt,
+                                                endedAt: ended, sessionRpe: nil)
+                }
+            }
+        }
+        return byId.values.sorted { (ISOTime.date($0.startedAt) ?? .distantPast) > (ISOTime.date($1.startedAt) ?? .distantPast) }
+    }
+
+    static func when(_ s: SessionSummary) -> String {
+        guard let d = ISOTime.date(s.startedAt) else { return s.startedAt }
+        let day = d.formatted(.dateTime.weekday(.abbreviated).month().day().hour().minute())
+        return s.endedAt == nil ? "\(day) · open" : day
+    }
+
+    func load() async {
+        guard let reads = model.account?.reads else { return }
+        sessions = await reads.recentSessions()
+        let ids = Array(Set(merged.compactMap(\.plannedWorkoutId)))
+        if let pw = await reads.plannedWorkouts(ids: ids) {
+            for w in pw.value { labels[w.id] = w.label ?? "Day \(w.dayIndex ?? 0)" }
+        }
+    }
+}
+
+struct SessionDetailView: View {
+    @Environment(AppModel.self) private var model
+    let summary: SessionSummary
+    @State private var sets: [LoggedSet] = []
+    @State private var names: [String: String] = [:]
+
+    var body: some View {
+        List {
+            ForEach(grouped, id: \.0) { exerciseId, rows in
+                Section(names[exerciseId] ?? "Exercise") {
+                    ForEach(rows) { s in
+                        HStack {
+                            Text(formatSet(s.row, unit: .init(rawValue: model.settings.unit) ?? .kg)).monospacedDigit()
+                            Spacer()
+                            ReceiptLabel(receipt: s.receipt)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(HistoryView.when(summary))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    var grouped: [(String, [LoggedSet])] {
+        var order: [String] = []
+        var by: [String: [LoggedSet]] = [:]
+        for s in sets {
+            if by[s.row.exerciseId] == nil { order.append(s.row.exerciseId) }
+            by[s.row.exerciseId, default: []].append(s)
+        }
+        return order.map { ($0, by[$0]!) }
+    }
+
+    func load() async {
+        guard let account = model.account else { return }
+        let server = await account.reads.sessionSets(sessionId: summary.id)?.value ?? []
+        sets = (try? SessionWrites.liveSets(account.log, sessionId: summary.id, serverSets: server,
+                                            identityMatches: account.worker.identityMatches())) ?? []
+        if let ex = await account.reads.exercises(ids: Array(Set(sets.map(\.row.exerciseId)))) {
+            for e in ex.value { names[e.id] = e.name }
+        }
+    }
+}
+
+/// The queue, visible: every write not yet acknowledged, its state, its age,
+/// and why a dead one is dead. Retry only promises what deadKind allows.
+struct QueueView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [Mutation] = []
+    @State private var message: String?
+    @State private var exportURL: URL?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent("Waiting to send", value: "\(model.counts.pending)")
+                    LabeledContent("Need review", value: "\(model.counts.dead)")
+                    LabeledContent("Saved", value: "\(model.counts.acked)")
+                    if model.uploadStatus.state == .held {
+                        Text("Held: these changes belong to the account this log was made with. They send when that account is signed in.")
+                            .font(.footnote).foregroundStyle(Theme.textDim)
+                    }
+                    if let e = model.uploadStatus.lastError { Text(e).font(.footnote).foregroundStyle(Theme.textDim) }
+                }
+                Section("Not yet saved") {
+                    if rows.isEmpty { Text("Nothing waiting.").foregroundStyle(Theme.textDim) }
+                    ForEach(rows, id: \.mutationId) { m in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(Self.title(m.name)).foregroundStyle(Theme.text)
+                                Spacer()
+                                Text(m.state == .dead ? "Needs review" : model.uploadStatus.state == .held ? "Held" : "On this phone")
+                                    .font(.caption).foregroundStyle(m.state == .dead ? Theme.danger : Theme.textDim)
+                            }
+                            Text(ISOTime.date(m.createdAt)?.formatted(.relative(presentation: .named)) ?? m.createdAt)
+                                .font(.caption).foregroundStyle(Theme.textDim)
+                            if let e = m.lastError {
+                                Text(e.message).font(.caption).foregroundStyle(Theme.textDim)
+                                if m.state == .dead, !isRetryable(m) {
+                                    Text("The server refused this row itself; retrying would get the same answer. Export it before changing anything.")
+                                        .font(.caption).foregroundStyle(Theme.danger)
+                                }
+                            }
+                        }
+                    }
+                }
+                if let message { Text(message).font(.footnote) }
+            }
+            .navigationTitle("Changes on this phone")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button("Send now") { model.flush() }
+                    if model.counts.dead > 0 {
+                        Button("Retry") {
+                            Task {
+                                guard let w = model.account?.worker else { return }
+                                let r = await w.retryDead()
+                                message = r.stuck > 0
+                                    ? "Re-queued \(r.requeued). \(r.stuck) can’t be fixed by retrying."
+                                    : "Re-queued \(r.requeued)."
+                                reload()
+                            }
+                        }
+                    }
+                    if let exportURL { ShareLink("Export", item: exportURL) }
+                }
+            }
+            .onAppear(perform: reload)
+            .onChange(of: model.logRevision) { _, _ in reload() }
+        }
+    }
+
+    static func title(_ n: MutationName) -> String {
+        switch n {
+        case .insertSession: "Workout started"
+        case .logSet: "Set"
+        case .voidSet: "Correction (remove original)"
+        case .setNote: "Set note"
+        case .patchSession: "Workout finished"
+        }
+    }
+
+    func reload() {
+        guard let log = model.account?.log else { return }
+        rows = ((try? log.all()) ?? []).filter { $0.state != .acked }
+        if let data = try? log.exportJSON() {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("strength-changes.json")
+            try? data.write(to: url)
+            exportURL = url
+        }
+    }
+}
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var confirmSignOut = false
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section("Units (this phone)") {
+                Picker("Default unit", selection: $model.settings.unit) {
+                    Text("kg").tag("kg")
+                    Text("lb").tag("lb")
+                }
+                .pickerStyle(.segmented)
+                Stepper("Default rest \(model.settings.defaultRestSeconds / 60):\(String(format: "%02d", model.settings.defaultRestSeconds % 60))",
+                        value: $model.settings.defaultRestSeconds, in: 30...600, step: 15)
+            }
+            Section("Account") {
+                if let email = model.account?.email { LabeledContent("Signed in", value: email) }
+                Button("Sign out", role: .destructive) { confirmSignOut = true }
+            }
+            Section("About") {
+                LabeledContent("Version", value: Bundle.main.versionString)
+            }
+        }
+        .navigationTitle("Settings")
+        .onChange(of: model.settings) { _, s in s.save() }
+        .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+        } message: {
+            if model.counts.pending + model.counts.dead > 0 {
+                Text("\(model.counts.pending + model.counts.dead) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.")
+            } else {
+                Text("Everything on this phone has reached the server.")
+            }
+        }
+    }
+}
+
+extension Bundle {
+    var versionString: String {
+        let v = infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+}

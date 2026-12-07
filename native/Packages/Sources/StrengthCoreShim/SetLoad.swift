@@ -37,6 +37,12 @@ public struct BuiltLoad: Equatable, Sendable, Codable {
     public var loadEntry: LoadEntryMode
     public var enteredLoad: Double?
     public var enteredUnit: LoadUnit?
+    public init(loadKg: Double, loadEntry: LoadEntryMode, enteredLoad: Double?, enteredUnit: LoadUnit?) {
+        self.loadKg = loadKg
+        self.loadEntry = loadEntry
+        self.enteredLoad = enteredLoad
+        self.enteredUnit = enteredUnit
+    }
 }
 
 // MARK: exact decimals

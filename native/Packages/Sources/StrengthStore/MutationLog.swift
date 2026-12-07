@@ -306,6 +306,11 @@ public final class MutationLog: @unchecked Sendable {
         public var pending: Int
         public var dead: Int
         public var acked: Int
+        public init(pending: Int, dead: Int, acked: Int) {
+            self.pending = pending
+            self.dead = dead
+            self.acked = acked
+        }
     }
 
     public func counts() throws -> Counts {

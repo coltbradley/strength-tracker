@@ -89,14 +89,26 @@ public struct ExerciseInfo: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var equipment: String?
+    public init(id: String, name: String, equipment: String?) {
+        self.id = id
+        self.name = name
+        self.equipment = equipment
+    }
 }
 
-public struct SessionSummary: Codable, Equatable, Sendable, Identifiable {
+public struct SessionSummary: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var plannedWorkoutId: String?
     public var startedAt: String
     public var endedAt: String?
     public var sessionRpe: Double?
+    public init(id: String, plannedWorkoutId: String?, startedAt: String, endedAt: String?, sessionRpe: Double?) {
+        self.id = id
+        self.plannedWorkoutId = plannedWorkoutId
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.sessionRpe = sessionRpe
+    }
     enum CodingKeys: String, CodingKey {
         case id
         case plannedWorkoutId = "planned_workout_id", startedAt = "started_at", endedAt = "ended_at"
@@ -109,6 +121,10 @@ public struct TodayPlan: Codable, Equatable, Sendable {
     public var workouts: [PlannedWorkout]
     /// Planned days that are DONE (their session has ended_at).
     public var doneWorkoutIds: [String]
+    public init(workouts: [PlannedWorkout], doneWorkoutIds: [String]) {
+        self.workouts = workouts
+        self.doneWorkoutIds = doneWorkoutIds
+    }
 }
 
 /// The read surface the screens use. Swapped for the sync engine later.

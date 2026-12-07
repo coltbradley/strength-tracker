@@ -4311,3 +4311,48 @@ now asserts that no function or view reads `pg_timezone_names`, and that 5,000
 
 The general lesson, carried into the native spec: every SQL view the app reads
 needs a performance budget tested on production-shaped data.
+
+## 2026-12-07: Accelerated M4, a native iPhone app before the mutation contract (owner decision)
+
+The owner wants a native iPhone app on TestFlight within about 7 to 10 days,
+usable for real strength sessions, instead of after M2/M3 (about 6 weeks). So
+the iPhone app (branch `claude/native-iphone-v0-b453d2`, `native/`) does not
+wait for the server mutation contract or the sync-engine choice:
+
+- **Writes go through the durable on-device mutation log of spec §4**
+  (`native/Packages/Sources/StrengthStore`: GRDB, one file per account, WAL,
+  `synchronous=FULL`, `completeUntilFirstUserAuthentication`), but its upload
+  worker performs TODAY's PWA writes: the same tables and RPC
+  (`sessions`/`sets`/`set_voids` upsert ignoring duplicates, `set_notes` merge,
+  `apply_session_patch`), the same payload shapes with explicit nulls, client
+  UUIDs, and the outbox's rules: strictly ordered, a correction's void held
+  behind its replacement (and dead if the replacement is), `classify` vs
+  `deadKind` ported unchanged, 23503-on-prescription strips the link and
+  retries, a 401 whose refresh threw stays retryable, held (never dropped,
+  never sent) when the live identity is not the log's owner or is unknown.
+  Each write sits behind `MutationTransport`, so it flips to the server
+  mutation functions one at a time as `feat/mutation-contract` lands; no
+  screen changes when it does.
+- **Reads are fetch-and-cache** behind the `StrengthSync` protocol (PostgREST
+  reads into a per-account GRDB cache with an "as of" time; "offline" and
+  "couldn't refresh" are told apart). The real sync engine replaces it.
+- **Pure rules come from `native/StrengthCore`** when it lands. Until then a
+  TEMPORARY `StrengthCoreShim` carries only what logging needs (`buildSetLoad`,
+  `isAcceptedAuthoredLoad`, `formatLoad`/`convertedLoadValue`/`formatTyped`,
+  `defaultLoadEntry`) and replays every shared vector for those functions
+  unmodified. It is not a second port: when StrengthCore merges, call sites
+  move to it and the shim is deleted.
+- **Scope of the first build:** strength only. Email OTP sign-in, Today,
+  Session (supersets, ramps, per-hand loads, kg/lb per session, optional RPE,
+  receipts On this phone / Sending / Saved / Needs review / Held), Fix last
+  (correction), rest as a Live Activity with `Text(timerInterval:)` and one
+  local notification per rest, Finish, History, and a visible queue with
+  Retry and Export. HealthKit, App Intents and the Mac app come later.
+
+Accepted costs: until the mutation contract lands, the iPhone app has the PWA's
+server-side guarantees and no more (no ledger, no `correct_set` atomicity on
+the server; the void is ordered behind its replacement on the client, as the
+PWA does). Session-local choices (unit, per-hand toggle, added exercises) live
+in the account's log file, never in an account pref. Exercise prefs are not
+read or written by this build, so a per-exercise load-entry override set in the
+PWA does not reach it yet.

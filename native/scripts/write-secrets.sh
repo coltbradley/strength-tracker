@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Writes native/Config/Secrets.xcconfig (gitignored) with the PUBLIC Supabase
+# URL and anon key the deployed PWA already ships in its bundle. Never the
+# service-role key. Override with SUPABASE_URL / SUPABASE_ANON_KEY.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+url="${SUPABASE_URL:-}"; key="${SUPABASE_ANON_KEY:-}"
+if [[ -z "$url" || -z "$key" ]]; then
+  git fetch -q origin gh-pages --depth=1
+  for f in $(git ls-tree -r --full-tree --name-only FETCH_HEAD | grep -E '^assets/.*\.js$'); do
+    body=$(git show "FETCH_HEAD:$f")
+    [[ -z "$url" ]] && url=$(grep -oE 'https://[a-z0-9]{20}\.supabase\.co' <<<"$body" | head -1 || true)
+    [[ -z "$key" ]] && key=$(grep -oE 'eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|sb_publishable_[A-Za-z0-9_-]+' <<<"$body" | head -1 || true)
+  done
+fi
+[[ -n "$url" && -n "$key" ]] || { echo "could not find the public Supabase URL/anon key" >&2; exit 1; }
+# xcconfig treats // as a comment; split the scheme.
+host="${url#https://}"
+cat > Config/Secrets.xcconfig <<CFG
+SUPABASE_HOST = $host
+SUPABASE_ANON_KEY = $key
+CFG
+echo "wrote Config/Secrets.xcconfig for $host"

@@ -34,6 +34,12 @@ public struct UploadStatus: Equatable, Sendable {
     public var known: Bool
     public var lastError: String?
     public var lastSyncedAt: Date?
+    public init(state: State, known: Bool, lastError: String?, lastSyncedAt: Date?) {
+        self.state = state
+        self.known = known
+        self.lastError = lastError
+        self.lastSyncedAt = lastSyncedAt
+    }
 }
 
 public actor UploadWorker {
