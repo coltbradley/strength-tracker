@@ -7,6 +7,7 @@ import {
   registerGetAdaptationProposals,
   registerProposeAdjustment,
   registerProposeDeload,
+  disruptionReaches,
 } from "./adaptation.ts";
 
 const today = new Date().toISOString().slice(0, 10);
@@ -243,7 +244,7 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
 
   // A coach-proposed disruption is not a fact until the athlete confirms it.
   const unconfirmed = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: null }],
+    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: null, starts_on: day(-14), ends_on: null }],
   }));
   const refused = await unconfirmed.run({
     kind: "illness_swap",
@@ -256,7 +257,7 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
   assertEquals(unconfirmed.calls.some((c) => c.table === "adaptation_proposals" && c.insert), false);
 
   const t = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   }));
   const body = payload(await t.run({
     kind: "illness_swap",
@@ -274,7 +275,7 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
   assertOwnerScoped(t.calls);
 
   const wrongKind = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: STRESS, kind: "travel", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: STRESS, kind: "travel", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   }));
   const stress = await wrongKind.run({
     kind: "stress_swap",
@@ -443,6 +444,29 @@ Deno.test("buildEvidence: withheld endurance sessions are counted and the totals
   );
 });
 
+Deno.test("disruptionReaches: a disruption explains a gap only if it reaches the last session", () => {
+  const items = [{ source: "v_training_gaps", side: "running", last_on: day(-12) }];
+  // Ended before the last run: it did not stop running.
+  assertEquals(disruptionReaches({ starts_on: day(-60), ends_on: day(-40) }, "running", items, today), false);
+  // Ran through the last run: it did.
+  assertEquals(disruptionReaches({ starts_on: day(-14), ends_on: day(-5) }, "running", items, today), true);
+  assertEquals(disruptionReaches({ starts_on: day(-14), ends_on: null }, "running", items, today), true);
+  // Not started yet.
+  assertEquals(disruptionReaches({ starts_on: day(2), ends_on: null }, "running", items, today), false);
+  // No readable last session on that side: it must still be running.
+  assertEquals(disruptionReaches({ starts_on: day(-30), ends_on: day(-20) }, "strength", items, today), false);
+  assertEquals(disruptionReaches({ starts_on: day(-30), ends_on: null }, "strength", items, today), true);
+});
+
+Deno.test("freezeEvidence keeps an open injury episode whatever its laterality", () => {
+  const ep = { source: "v_symptom_episode_state", episode_id: "e1", body_region: "knee", side: "left" };
+  const lift = { source: "v_strength_fatigue_flags", side: "strength", exercise_id: "Barbell_Squat" };
+  for (const m of ["running", "strength"] as const) {
+    const out = freezeEvidence({ as_of: today, items: [ep, lift], not_evaluable: [], reference: {} as never }, m);
+    assertEquals((out.items as Record<string, unknown>[]).some((i) => i.episode_id === "e1"), true, m);
+  }
+});
+
 Deno.test("freezeEvidence keeps at most 60 items and never trims what is pinned", () => {
   const many = Array.from({ length: 90 }, (_, n) => ({ source: "pain_checks", n }));
   const pin = { source: "disruptions", disruption_id: ILLNESS };
@@ -460,7 +484,7 @@ Deno.test("freezeEvidence keeps at most 60 items and never trims what is pinned"
 Deno.test("a replan's disruption must stop the side it changes; 'both' needs both sides", async () => {
   // Lifted two days ago; a running_gap says nothing about lifting.
   const t = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: ILLNESS, kind: "running_gap", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: ILLNESS, kind: "running_gap", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   }));
   const strength = await t.run({
     kind: "detraining_replan",
@@ -469,7 +493,7 @@ Deno.test("a replan's disruption must stop the side it changes; 'both' needs bot
     change: { first_session_pct: 90 },
     explanation: "x",
   });
-  assertStringIncludes(strength.content[0].text, "a running_gap disruption does not stop it");
+  assertStringIncludes(strength.content[0].text, `running_gap disruption (${day(-14)} to ongoing) does not stop it`);
 
   // The log shows a running gap only: a 'both' replan would cut lifting for nothing.
   const both = await toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures()).run({
@@ -483,7 +507,7 @@ Deno.test("a replan's disruption must stop the side it changes; 'both' needs bot
 
   // Total inactivity stops both sides.
   const ti = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: ILLNESS, kind: "total_inactivity", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: ILLNESS, kind: "total_inactivity", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   }));
   const okBody = payload(await ti.run({
     kind: "detraining_replan",
@@ -518,7 +542,7 @@ Deno.test("the log's overall gap label is not evidence; a reported illness is", 
     v_strength_fatigue_flags: [],
     v_wellbeing_signals: [],
     v_checkin_tag_counts: [],
-    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   });
   const ill = toolHarness(registerProposeAdjustment, "propose_adjustment", empty);
   const body = payload(await ill.run({

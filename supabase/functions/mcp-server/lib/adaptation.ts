@@ -392,6 +392,9 @@ export function freezeEvidence(
 ): Record<string, unknown> {
   const side = (i: EvidenceItem): boolean => {
     if (modality === "both") return true;
+    // An episode's `side` is body laterality (left, right, bilateral), not a
+    // training side: an open injury is evidence for either modality.
+    if (i.source === "v_symptom_episode_state") return true;
     const s = i.side ?? i.modality ?? i.track;
     // Cross-training ('other') is load on both sides; a 'both' row is too.
     return s === undefined || s === modality || s === "other" || s === "both";
