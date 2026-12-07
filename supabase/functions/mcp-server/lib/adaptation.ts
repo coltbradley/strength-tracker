@@ -342,8 +342,8 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
   for (const a of active) items.push({ source: "v_active_adaptations", ...a });
 
   notEvaluable.push(
-    "Resting-HR / HRV flag: not evaluable. No resting HR or HRV source on record " +
-      "(wellness_daily, PR #51, brings it); the spec's flag also needs a worse subjective " +
+    "Resting-HR / HRV flag: not evaluated yet. wellness_daily holds resting HR and HRV, " +
+      "but the flag over it is not built; the spec's flag also needs a worse subjective " +
       "signal and 6 weeks of data.",
   );
 

@@ -18,25 +18,28 @@
 -- (session RPE x minutes, spec section 2), and gaps are measured per side.
 --
 -- Seams, named so they are easy to find:
---   * running sport: is_running_sport() reads the raw `sport`. PR #51 adds a
---     canonical sport; when it merges, this function maps the canonical
---     values too (it already accepts run, trail_run, treadmill_run, track).
---   * resting HR and HRV: wellness_daily (PR #51) carries them from Garmin.
---     Main has no source for either, so the section 9 resting-HR/HRV flag is
---     built over that table when it lands (see section 4).
+--   * running sport: is_running_sport() matches the canonical values
+--     canonical_sport() writes (20261207020100).
+--   * resting HR and HRV: wellness_daily (20261207020300) now carries them
+--     from Garmin. The section 9 resting-HR/HRV flag over it is a follow-up;
+--     until then the evidence lists it as not evaluable (see section 4).
+--   * session load is split by side: v_strength_session_load reads no
+--     endurance relation, v_endurance_session_load reads v_live_activities
+--     (validate-db EB-19 names it), and only v_weekly_session_load and
+--     v_training_gaps read both.
 --   * delivery of asks: v_event_ask_today CHOOSES at most one ask a day;
 --     push-alerts (or the native app) delivers it. Nothing delivers it yet.
 
 -- 1. WHICH ACTIVITIES ARE RUNNING ---------------------------------------------
+-- activities.sport is canonical since 20261207020100 (canonical_sport() at
+-- ingest): run, trail_run, treadmill_run, track, walk, hike, strength, other.
 create or replace function public.is_running_sport(p_sport text)
 returns boolean
 language sql
 immutable
 set search_path = public, pg_temp
 as $$
-  select lower(coalesce(p_sport, '')) in (
-    'run', 'trailrun', 'virtualrun', 'treadmillrun', 'treadmill',
-    'running', 'trail_run', 'treadmill_run', 'track', 'track_run', 'trail_running')
+  select coalesce(p_sport, '') in ('run', 'trail_run', 'treadmill_run', 'track')
 $$;
 
 -- Strength-like activities from a watch are NOT counted: the app's own log is
@@ -47,8 +50,7 @@ language sql
 immutable
 set search_path = public, pg_temp
 as $$
-  select lower(coalesce(p_sport, '')) in (
-    'weighttraining', 'strength', 'strength_training', 'crossfit', 'workout')
+  select coalesce(p_sport, '') = 'strength'
 $$;
 
 -- 2. SESSION LOAD, ONE VIEW PER SIDE ------------------------------------------
@@ -213,16 +215,21 @@ comment on view v_training_gaps is
 -- and is never read as fine.
 --
 -- The section 9 flag ("a 7-day HRV or resting-HR mean beyond 0.5 x own SD,
--- AND a worse subjective signal") needs resting HR or HRV, which main does not
--- hold since the morning panel was dropped. wellness_daily (PR #51) brings
--- them; the flag is built over it, beside this view, when it lands. Until then
+-- AND a worse subjective signal") needs resting HR or HRV. wellness_daily (20261207020300) now holds them
+-- from Garmin; the flag over it, beside this view, is a follow-up. Until then
 -- the evidence says "not evaluable" and why.
 create or replace view v_wellbeing_signals with (security_invoker = true) as
-with dated as (
-  select l.user_id, l.local_date, 'energy_' || l.bucket as item, l.energy::numeric as value,
-         (now() at time zone app_tz(l.user_id))::date as today
+with answered as (
+  select l.user_id, l.local_date, 'energy_' || l.bucket as item, l.energy::numeric as value
     from v_checkins_local l
    where l.energy is not null
+), today as (
+  -- app_tz() once per user, not once per check-in (view-perf, ST-82).
+  select u.user_id, (now() at time zone app_tz(u.user_id))::date as today
+    from (select distinct user_id from answered) u
+), dated as (
+  select a.user_id, a.local_date, a.item, a.value, t.today
+    from answered a join today t on t.user_id = a.user_id
 ), agg as (
   select d.user_id, d.item, max(d.today) as today,
          avg(d.value) filter (where d.local_date between d.today - 6 and d.today) as recent_mean,

@@ -4811,7 +4811,8 @@ enables it are unverified until a real map is copied.
   and `v_active_adaptations`, writing through `adaptation_proposals` as the
   owner); the PWA is frozen to fixes and does not grow it. Until it ships,
   proposals stay pending and nothing changes.
-- **Deferred, named seams:** resting-HR/HRV flag over `wellness_daily` and
-  `canonical_sport` (PR #51); arming `red_flag` and `stage_check`; delivery
+- **Deferred, named seams:** the resting-HR/HRV flag over `wellness_daily`
+  (the table landed with PR #51; the flag is not built); arming `red_flag` and
+  `stage_check`; delivery
   through push-alerts or native; extraction-driven proposals from coach
   memory.

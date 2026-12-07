@@ -6166,6 +6166,10 @@ await db.exec("reset role;");
          and v.relname in (select viewname from pg_views where schemaname = 'public')
          and v.relname <> t.relname
        order by 1, 2`);
+    // v_endurance_session_load (ST-100) is the endurance half of session
+    // load; the strength half, v_strength_session_load, reads no endurance
+    // relation (checked in the ST-100 block). Only the weekly rollup and the
+    // gaps view read both.
     const allowed = new Set(["v_live_activities", "v_weekly_endurance", "v_activity_model_eligibility",
       "v_activity_running_dynamics", "v_activity_descent", "v_endurance_session_load"]);
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);

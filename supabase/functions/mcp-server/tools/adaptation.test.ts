@@ -104,7 +104,7 @@ Deno.test("get_adaptation_evidence reads both sides, owner-scoped, with counts a
   assertEquals([energy.recent_n, energy.evaluable, energy.lower], [2, false, null]);
   const ne = (body.data.not_evaluable as string[]).join(" | ");
   assertStringIncludes(ne, "not evaluable against a baseline");
-  assertStringIncludes(ne, "Resting-HR / HRV flag: not evaluable");
+  assertStringIncludes(ne, "Resting-HR / HRV flag: not evaluated yet");
   assertEquals(body.data.reference.source.tag, "CONVENTION");
   // No composite score anywhere in the payload.
   const text = JSON.stringify(body);

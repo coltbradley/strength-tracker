@@ -18,7 +18,7 @@ status: active
 ## Seams (not built here)
 
 - ST-97 guardrail engine plugs into `GuardrailEngine`.
-- PR #51: `wellness_daily` (resting HR, HRV flag) and `canonical_sport`.
+- Resting-HR/HRV flag over `wellness_daily` (landed with PR #51; flag not built).
 - Arming `red_flag` / `stage_check` asks; push or native delivery.
 - Proposals driven by coach memory extraction.
 - Confirm/dismiss surface (`ST-100-CONFIRM`, docs/decisions.md): native app, later release.
