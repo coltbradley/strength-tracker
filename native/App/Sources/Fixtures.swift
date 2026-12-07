@@ -65,25 +65,27 @@ struct DemoReads: StrengthSync {
     }
 
     func week(from: String, to: String) async -> Cached<TodayPlan>? {
-        let days = [
+        let days = ([
             Self.day("pw-a", -6, "Upper A"), Self.day("pw-b", -5, "Lower B"), Self.day("pw-c", -4, "Upper B", skipped: true),
             Self.day(Self.workoutId, 0, "Full Body · Squat Focus", count: 5),
-        ].filter { ($0.scheduledDate ?? "") >= from && ($0.scheduledDate ?? "") <= to }
+        ] + FixturePlans.shared.extraDays).filter { ($0.scheduledDate ?? "") >= from && ($0.scheduledDate ?? "") <= to }
         return Cached(value: TodayPlan(workouts: days, doneWorkoutIds: ["pw-a"], programNames: ["p1": "Off-season block 2"]),
                       fetchedAt: Date(), stale: nil)
     }
 
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>? {
-        Cached(value: [
-            Self.rx("rx1", "ex-squat", "Barbell Squat", pos: 0, sets: 1, reps: (8, 15), kg: 60, rest: 120, setType: "warmup",
-                    notes: "Top set is the session. Stop at a hard 3 if speed drops."),
-            Self.rx("rx2", "ex-squat", "Barbell Squat", pos: 1, sets: 3, reps: (3, 5), kg: 112.5, rest: 180),
-            Self.rx("rx3", "ex-rdl", "Romanian Deadlift", pos: 2, sets: 3, reps: (8, 10), kg: 100, group: 1),
-            Self.rx("rx4", "ex-facepull", "Face Pull", pos: 3, sets: 3, reps: (12, 15), kg: 25, group: 1),
-            Self.rx("rx5", "ex-row", "Dumbbell Row", pos: 4, sets: 3, reps: (10, 12), kg: 58.97, rest: 90,
-                    entry: "per_side", unit: "lb", typed: 65),
-        ], fetchedAt: Date(), stale: nil)
+        Cached(value: FixturePlans.shared.rows[plannedWorkoutId] ?? [], fetchedAt: Date(), stale: nil)
     }
+
+    static let squatFocus: [ResolvedPrescription] = [
+        rx("rx1", "ex-squat", "Barbell Squat", pos: 0, sets: 1, reps: (8, 15), kg: 60, rest: 120, setType: "warmup",
+           notes: "Top set is the session. Stop at a hard 3 if speed drops."),
+        rx("rx2", "ex-squat", "Barbell Squat", pos: 1, sets: 3, reps: (3, 5), kg: 112.5, rest: 180),
+        rx("rx3", "ex-rdl", "Romanian Deadlift", pos: 2, sets: 3, reps: (8, 10), kg: 100, group: 1),
+        rx("rx4", "ex-facepull", "Face Pull", pos: 3, sets: 3, reps: (12, 15), kg: 25, group: 1),
+        rx("rx5", "ex-row", "Dumbbell Row", pos: 4, sets: 3, reps: (10, 12), kg: 58.97, rest: 90,
+           entry: "per_side", unit: "lb", typed: 65),
+    ]
 
     func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>? {
         let all = [
@@ -96,7 +98,9 @@ struct DemoReads: StrengthSync {
     }
 
     func searchExercises(_ query: String) async -> [ExerciseInfo] {
-        [ExerciseInfo(id: "ex-curl", name: "Dumbbell Curl", equipment: "dumbbell")]
+        [ExerciseInfo(id: "ex-curl", name: "Dumbbell Curl", equipment: "dumbbell"),
+         ExerciseInfo(id: "ex-dip", name: "Dips", equipment: "body only"),
+         ExerciseInfo(id: "ex-plank", name: "Plank", equipment: "body only")]
             .filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
@@ -172,4 +176,86 @@ final class FixtureProposals: ProposalSource, @unchecked Sendable {
     }
     func confirm(_ id: String) async throws { pending = false }
     func dismiss(_ id: String) async throws { pending = false }
+}
+
+/// The demo's plan, edited in memory the way the server applies each call:
+/// one edit at a time, the stored order exactly the ordered ids, a day the
+/// demo's earlier session points at locked.
+final class FixturePlans: PlanSource, @unchecked Sendable {
+    static let shared = FixturePlans()
+    var rows: [String: [ResolvedPrescription]] = [DemoReads.workoutId: DemoReads.squatFocus]
+    var extraDays: [PlannedWorkout] = []
+    var saved: [(id: String, label: String?)] = []
+    let names = ["ex-squat": "Barbell Squat", "ex-rdl": "Romanian Deadlift", "ex-facepull": "Face Pull", "ex-row": "Dumbbell Row",
+                 "ex-curl": "Dumbbell Curl", "ex-dip": "Dips", "ex-plank": "Plank"]
+
+    func isDayLocked(_ id: String) async -> Bool? { id == "pw-a" || id == DemoReads.workoutId }
+
+    func apply(_ e: PlanEdit, to day: String) async throws {
+        if await isDayLocked(day) == true { throw PlanEditError.from(code: "55000", message: "a session references this planned workout") }
+        var list = rows[day] ?? []
+        if let d = e.deleteId {
+            list.removeAll { $0.id == d }
+            rows[day] = list.enumerated().map { var r = $1; r.position = $0; return r }
+            return
+        }
+        if e.applySection { for i in list.indices where e.sectionIds.contains(list[i].id) { list[i].section = e.section } }
+        if let t = e.targetId, let i = list.firstIndex(where: { $0.id == t }) {
+            var o = try JSONSerialization.jsonObject(with: JSONEncoder().encode(PrescriptionInsert.copy(list[i], id: t, plannedWorkoutId: day))) as! [String: Any]
+            for (k, v) in e.patch {
+                switch v {
+                case .int(let x): o[k] = x
+                case .number(let x): o[k] = x
+                case .string(let x): o[k] = x
+                case .null: o[k] = NSNull()
+                }
+            }
+            o["exercise_name"] = list[i].exerciseName
+            o["resolved_load_kg"] = o["load_kg"]
+            o["section"] = list[i].section ?? NSNull()
+            list[i] = try JSONDecoder().decode(ResolvedPrescription.self, from: JSONSerialization.data(withJSONObject: o))
+        }
+        let byId = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+        rows[day] = e.orderedIds.compactMap { byId[$0] }.enumerated().map { var r = $1; r.position = $0; return r }
+    }
+
+    func resolved(_ r: PrescriptionInsert) -> ResolvedPrescription {
+        var o = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(r)) as! [String: Any]
+        o["exercise_name"] = names[r.exerciseId] ?? r.exerciseId
+        o["resolved_load_kg"] = o["load_kg"]
+        return try! JSONDecoder().decode(ResolvedPrescription.self, from: JSONSerialization.data(withJSONObject: o))
+    }
+
+    func insert(_ new: [PrescriptionInsert]) async throws {
+        guard let day = new.first?.plannedWorkoutId else { return }
+        if await isDayLocked(day) == true { throw PlanEditError.from(code: "55000", message: "a session references this planned workout") }
+        rows[day, default: []] += new.map(resolved)
+    }
+
+    func swapOrder(_ first: String, _ second: String) async throws {}
+
+    func createDay(ownerId: String, operationId: String, programId: String?, label: String?, scheduledDate: String?,
+                   isTemplate: Bool, prescriptions: [PrescriptionInsert]) async throws -> CreatedDay {
+        if rows[operationId] != nil { return CreatedDay(plannedWorkoutId: operationId, programId: "p1", dayIndex: 0, replayed: true) }
+        rows[operationId] = prescriptions.map(resolved)
+        if isTemplate {
+            saved.insert((operationId, label), at: 0)
+        } else {
+            let o: [String: Any] = ["id": operationId, "program_id": "p1", "day_index": 40 + extraDays.count, "label": label ?? NSNull(),
+                                    "scheduled_date": scheduledDate ?? NSNull(), "exercise_count": prescriptions.count]
+            extraDays.append(try JSONDecoder().decode(PlannedWorkout.self, from: JSONSerialization.data(withJSONObject: o)))
+        }
+        return CreatedDay(plannedWorkoutId: operationId, programId: "p1", dayIndex: 0, replayed: false)
+    }
+
+    func templates() async throws -> [TemplateSummary] {
+        saved.map { TemplateSummary(id: $0.id, label: $0.label, exerciseCount: rows[$0.id]?.count ?? 0) }
+    }
+
+    func rows(of id: String) async throws -> [ResolvedPrescription] { rows[id] ?? [] }
+
+    func deleteTemplate(_ id: String) async throws {
+        saved.removeAll { $0.id == id }
+        rows[id] = nil
+    }
 }

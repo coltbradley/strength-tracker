@@ -156,6 +156,13 @@ Uses Xcode automatic signing with the Apple ID signed in to Xcode (team
 - Sign-out never deletes the log.
 - Every set passes `isAcceptedAuthoredLoad` before it is appended;
   `load_kg` is always the total, derived only by `buildSetLoad`.
+- The plan editor (`DayEditorView`, `StrengthSync/PlanEdits.swift`) is online
+  only and never PATCHes a prescription: every change is one call to
+  `apply_plan_edit_with_delete`, adds are one bulk insert with every column,
+  new days and templates go through `create_planned_workout_atomic` with a
+  kept operation id. It edits ENTRIES in BLOCKS (`StrengthCore.Sections`,
+  held to `vectors/sections.json`), never rows. Its calls are replayed against
+  the real schema from `native/fixtures/plan-edits.json`.
 
 ### Before any write moves to `apply_mutation`
 

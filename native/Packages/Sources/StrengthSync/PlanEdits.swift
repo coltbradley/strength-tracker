@@ -193,7 +193,7 @@ public enum PlanEditError: Error, Equatable, LocalizedError {
     }
 
     /// throwPlanEditError: the two lock answers, in the PWA's words.
-    static func from(code: String?, message: String) -> PlanEditError {
+    public static func from(code: String?, message: String) -> PlanEditError {
         if code == "23001" {
             return .refused("You've already logged sets for this workout, so its exercise plan is locked. "
                 + "Keep the training history intact and edit a future day instead.")
@@ -330,12 +330,25 @@ public struct CreatedDay: Equatable, Sendable {
     public var programId: String
     public var dayIndex: Int
     public var replayed: Bool
+
+    public init(plannedWorkoutId: String, programId: String, dayIndex: Int, replayed: Bool) {
+        self.plannedWorkoutId = plannedWorkoutId
+        self.programId = programId
+        self.dayIndex = dayIndex
+        self.replayed = replayed
+    }
 }
 
 public struct TemplateSummary: Equatable, Sendable, Identifiable {
     public var id: String
     public var label: String?
     public var exerciseCount: Int
+
+    public init(id: String, label: String?, exerciseCount: Int) {
+        self.id = id
+        self.label = label
+        self.exerciseCount = exerciseCount
+    }
 }
 
 /// The network half. Online only; each call is one atomic server write.

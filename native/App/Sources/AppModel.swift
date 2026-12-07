@@ -27,10 +27,12 @@ final class Account {
     let reads: StrengthSync
     let drafts: DraftSource
     let proposals: ProposalSource
+    let plans: PlanSource
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
-         drafts: DraftSource, proposals: ProposalSource) {
+         drafts: DraftSource, proposals: ProposalSource, plans: PlanSource) {
         self.proposals = proposals
+        self.plans = plans
         self.ownerId = ownerId
         self.email = email
         self.log = log
@@ -167,7 +169,8 @@ final class AppModel {
             let reads = SupabaseReads(config: config, auth: client.auth, cache: cache)
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
                             drafts: CoachDraftService(config: config, auth: client.auth),
-                            proposals: InjuryProposalService(config: config, auth: client.auth)))
+                            proposals: InjuryProposalService(config: config, auth: client.auth),
+                            plans: PlanEditService(config: config, auth: client.auth)))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -269,7 +272,8 @@ final class AppModel {
             let transport: MutationTransport = AppModel.isDemo ? DemoAckTransport() : OfflineTransport()
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { owner })
             install(Account(ownerId: owner, email: "demo@example.com", log: log, cache: cache, worker: worker,
-                            reads: DemoReads(), drafts: FixtureDrafts(), proposals: FixtureProposals()))
+                            reads: DemoReads(), drafts: FixtureDrafts(), proposals: FixtureProposals(),
+                            plans: FixturePlans.shared))
         } catch {
             phase = .misconfigured(error.localizedDescription)
         }
@@ -307,5 +311,36 @@ struct DeviceSettings: Codable, Equatable {
 
     func save() {
         if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: "device_settings_v1") }
+    }
+}
+
+/// The plan editor's writes: each one atomic and online (never queued).
+protocol PlanSource: Sendable {
+    func isDayLocked(_ plannedWorkoutId: String) async -> Bool?
+    func apply(_ edit: PlanEdit, to plannedWorkoutId: String) async throws
+    func insert(_ rows: [PrescriptionInsert]) async throws
+    func swapOrder(_ first: String, _ second: String) async throws
+    func createDay(ownerId: String, operationId: String, programId: String?, label: String?,
+                   scheduledDate: String?, isTemplate: Bool, prescriptions: [PrescriptionInsert]) async throws -> CreatedDay
+    func templates() async throws -> [TemplateSummary]
+    func rows(of plannedWorkoutId: String) async throws -> [ResolvedPrescription]
+    func deleteTemplate(_ id: String) async throws
+}
+
+extension PlanEditService: PlanSource {}
+
+/// An ambiguous create (no answer) keeps its operation id, so the retry
+/// replays it on the server instead of making a second day.
+enum PlanOperations {
+    static func id(owner: String, intent: String) -> String {
+        let key = "plan-op:\(owner):\(intent)"
+        if let held = UserDefaults.standard.string(forKey: key) { return held }
+        let id = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(id, forKey: key)
+        return id
+    }
+
+    static func done(owner: String, intent: String) {
+        UserDefaults.standard.removeObject(forKey: "plan-op:\(owner):\(intent)")
     }
 }

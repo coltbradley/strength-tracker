@@ -5,13 +5,17 @@ import SwiftUI
 
 /// PROGRAM (pwa/src/screens/Plan.tsx, read side): any coach drafts waiting
 /// for a yes or no, then this week day by day with the selected day's work.
-/// The plan editor stays in the PWA for now.
+/// Each day opens the plan editor (DayEditorView); an empty date can be
+/// planned from scratch or from a saved workout.
 struct ProgramView: View {
     @Environment(AppModel.self) private var model
     @State private var drafts: [CoachDraft] = []
     @State private var plan: Cached<TodayPlan>?
     @State private var selected: String = AppModel.today()
     @State private var rx: [String: [ResolvedPrescription]] = [:]
+    @State private var editingDay: PlannedWorkout?
+    @State private var pickingTemplate = false
+    @State private var planError: String?
 
     var week: [String] { TodayView.weekDates(model.localDate) }
 
@@ -35,7 +39,16 @@ struct ProgramView: View {
                 ForEach(workouts(on: selected)) { w in dayCard(w) }
                 if workouts(on: selected).isEmpty {
                     Text("Nothing planned on \(Self.short(selected)).").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                    HStack(spacing: Tokens.s4) {
+                        Button("Plan a workout") { Task { await planDay() } }
+                            .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 17)).fixedSize()
+                            .accessibilityIdentifier("plan-day")
+                        Button("Use a saved workout") { pickingTemplate = true }
+                            .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 17)).fixedSize()
+                            .accessibilityIdentifier("plan-from-template")
+                    }
                 }
+                if let planError { Text(planError).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, Tokens.s9)
@@ -46,6 +59,36 @@ struct ProgramView: View {
             await load()
         }
         .task(id: selected) { await loadRx() }
+        .sheet(item: $editingDay) { w in
+            DayEditorView(workout: w) { await refresh(w.id) }
+        }
+        .sheet(isPresented: $pickingTemplate) {
+            TemplatePicker(date: selected, programId: plan?.value.workouts.first?.programId) { await load() }
+        }
+    }
+
+    /// After an edit: drop this day's rows and read the week again.
+    func refresh(_ id: String) async {
+        rx[id] = nil
+        await load()
+    }
+
+    /// createPlannedWorkout: a dated, empty day in the newest confirmed
+    /// program (or a new confirmed one), then straight into its editor.
+    func planDay() async {
+        guard let account = model.account else { return }
+        let intent = "manual:\(selected):"
+        let op = PlanOperations.id(owner: account.ownerId, intent: intent)
+        do {
+            let made = try await account.plans.createDay(ownerId: account.ownerId, operationId: op, programId: nil, label: nil,
+                                                         scheduledDate: selected, isTemplate: false, prescriptions: [])
+            PlanOperations.done(owner: account.ownerId, intent: intent)
+            planError = nil
+            await load()
+            editingDay = plan?.value.workouts.first { $0.id == made.plannedWorkoutId }
+        } catch {
+            planError = error.localizedDescription
+        }
     }
 
     // MARK: data
@@ -121,6 +164,9 @@ struct ProgramView: View {
                 }
                 Spacer()
                 Text(isDone(w) ? "Done" : w.skippedAt != nil ? "Skipped" : isToday ? "Today" : "").eyebrow(size: 13)
+                Button("Edit") { editingDay = w }
+                    .buttonStyle(LinkButtonStyle())
+                    .accessibilityIdentifier("edit-\(w.id)")
             }
             if isToday && !isDone(w) && w.skippedAt == nil && model.activeSession == nil && (w.exerciseCount ?? 1) > 0 {
                 Button("Start session") { model.startSession(w) }
