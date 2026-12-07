@@ -41,17 +41,37 @@ function run(cmd, args, opts = {}) {
 
 const noise = (s) => s.split('\n').filter((l) => l && !/association type|UTF-8|diacritics|switch your locale|libmtp version/.test(l)).join('\n');
 
-/** Parse `mtp-folders` output to the id of /GARMIN/Workouts. */
-export function findWorkoutsFolder(foldersOut) {
-  let garmin = false;
+/** Parse `mtp-folders` output to the id of a folder path such as "/GARMIN/Courses". */
+export function findFolderPath(foldersOut, path) {
+  const want = path.split('/').filter(Boolean);
+  if (want.length === 0) return null;
+  const stack = [];
   for (const line of foldersOut.split('\n')) {
     const m = /^(\d+)\t( *)(.+)$/.exec(line);
     if (!m) continue;
     const depth = m[2].length / 2;
-    if (depth === 0) garmin = m[3] === 'GARMIN';
-    else if (garmin && depth === 1 && m[3] === 'Workouts') return Number(m[1]);
+    stack.length = depth;
+    stack.push(m[3]);
+    if (stack.length === want.length && stack.every((n, i) => n === want[i])) return Number(m[1]);
   }
   return null;
+}
+
+/** Parse `mtp-folders` output to the id of /GARMIN/<name> (a direct child of GARMIN). */
+export function findGarminFolder(foldersOut, name) {
+  return findFolderPath(foldersOut, `/GARMIN/${name}`);
+}
+
+/** Parse `mtp-detect` output to the first storage's capacity and free bytes. */
+export function parseStorage(detectOut) {
+  const cap = /MaxCapacity:\s*(\d+)/.exec(detectOut);
+  const free = /FreeSpaceInBytes:\s*(\d+)/.exec(detectOut);
+  return free ? { capacity: cap ? Number(cap[1]) : null, free: Number(free[1]) } : null;
+}
+
+/** Parse `mtp-folders` output to the id of /GARMIN/Workouts. */
+export function findWorkoutsFolder(foldersOut) {
+  return findGarminFolder(foldersOut, 'Workouts');
 }
 
 /** Parse `mtp-files` output to [{id, name, size, parent}]. */
@@ -72,12 +92,18 @@ export function parseFiles(filesOut) {
 /** The real device, through libmtp's command-line tools. */
 export const libmtp = {
   async workoutsFolder() {
+    return this.garminFolder('Workouts');
+  },
+  async garminFolder(folderName) {
+    return this.folder(`/GARMIN/${folderName}`);
+  },
+  async folder(path) {
     const r = await run('mtp-folders', []);
     const out = r.stdout + r.stderr;
     if (r.error?.code === 'ENOENT') throw new DeliveryError('mtp-folders not found: install libmtp (brew install libmtp)');
     if (/No devices/.test(out)) throw new DeliveryError('No MTP device found: is the watch plugged in and awake? Quit Garmin Express / Android File Transfer if they hold it.');
-    const id = findWorkoutsFolder(r.stdout);
-    if (id == null) throw new DeliveryError(`Connected, but no /GARMIN/Workouts folder on the device (mtp-folders exit ${r.code}): ${noise(out).slice(0, 500)}`);
+    const id = findFolderPath(r.stdout, path);
+    if (id == null) throw new DeliveryError(`Connected, but no ${path} folder on the device (mtp-folders exit ${r.code}): ${noise(out).slice(0, 500)}`);
     const name = /Device 0 \(.*?\) is a (.+)\./.exec(out)?.[1] ?? 'unknown device';
     return { id, device: name };
   },
@@ -95,35 +121,51 @@ export const libmtp = {
     if (basename(localPath) !== remotePath.slice(remotePath.lastIndexOf('/') + 1)) {
       throw new DeliveryError(`internal: local name ${basename(localPath)} must equal the device name for ${remotePath}`);
     }
-    const r = await run('mtp-sendfile', [localPath, folder]);
+    const r = await run('mtp-sendfile', [localPath, folder], { timeout: 3_600_000 });
     const out = noise(r.stdout + r.stderr);
     if (r.code !== 0 || /error|fail|could not|skipping/i.test(out)) throw new DeliveryError(`mtp-sendfile to ${folder} failed (exit ${r.code}): ${out.slice(0, 500)}`);
   },
   async get(id, localPath) {
-    const r = await run('mtp-getfile', [String(id), localPath]);
-    if (r.code !== 0) throw new DeliveryError(`mtp-getfile ${id} failed (exit ${r.code}): ${noise(r.stdout + r.stderr).slice(0, 500)}`);
+    await this.fetch(id, localPath);
     return readFileSync(localPath);
+  },
+  /** Copy a device object to a local file without loading it (large maps). */
+  async fetch(id, localPath) {
+    const r = await run('mtp-getfile', [String(id), localPath], { timeout: 3_600_000 });
+    if (r.code !== 0) throw new DeliveryError(`mtp-getfile ${id} failed (exit ${r.code}): ${noise(r.stdout + r.stderr).slice(0, 500)}`);
+  },
+  async storage() {
+    const r = await run('mtp-detect', []);
+    if (/No raw devices|No devices/.test(r.stdout + r.stderr)) throw new DeliveryError('No MTP device found: is the watch plugged in and awake?');
+    const s = parseStorage(r.stdout);
+    if (!s) throw new DeliveryError(`could not read free space from mtp-detect (exit ${r.code})`);
+    return s;
   },
 };
 
-/** Round-trip check with fitdecode. Resolves to the checker's message; rejects on mismatch. */
-export async function fitdecodeCheck(jsonPath, fitPath) {
-  const r = await run('uv', ['run', '-q', '--with', 'fitdecode', 'python3', '-I', join(HERE, 'check_fit_workout.py'), jsonPath, fitPath]);
+/** Run a Python checker under uv with fitdecode. Resolves to its message; rejects on mismatch. */
+export async function runUv(args) {
+  const r = await run('uv', ['run', '-q', '--with', 'fitdecode', 'python3', '-I', ...args]);
   if (r.error?.code === 'ENOENT') throw new DeliveryError('uv not found, so the file cannot be decoded and checked (brew install uv). Nothing was copied.');
-  if (r.code !== 0) throw new DeliveryError(`${fitPath}: ${(r.stderr || r.stdout).trim()}`);
+  if (r.code !== 0) throw new DeliveryError(`${args[args.length - 1]}: ${(r.stderr || r.stdout).trim()}`);
   return r.stdout.trim();
+}
+
+/** Round-trip check with fitdecode. Resolves to the checker's message; rejects on mismatch. */
+export function fitdecodeCheck(jsonPath, fitPath) {
+  return runUv([join(HERE, 'check_fit_workout.py'), jsonPath, fitPath]);
 }
 
 const sameBytes = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 
 /**
- * Copy a file into /GARMIN/Workouts and prove it by read-back.
+ * Copy a file into /GARMIN/<folderName> (default Workouts) and prove it by read-back.
  * @returns {{status: 'copied'|'already-there', id, device, remote}}
  */
-export async function copyToWatch({ bytes, fileName, workDir, device = libmtp, check = null, log = () => {} }) {
-  const folder = await device.workoutsFolder();
-  log(`Watch: ${folder.device}; /GARMIN/Workouts is object ${folder.id}`);
-  const remote = `/GARMIN/Workouts/${fileName}`;
+export async function copyToWatch({ bytes, fileName, workDir, folderName = 'Workouts', device = libmtp, check = null, log = () => {} }) {
+  const folder = await device.garminFolder(folderName);
+  log(`Watch: ${folder.device}; /GARMIN/${folderName} is object ${folder.id}`);
+  const remote = `/GARMIN/${folderName}/${fileName}`;
   const before = (await device.list()).filter((f) => f.parent === folder.id && f.name === fileName);
   if (before.length > 0) {
     const existing = await device.get(before[0].id, join(workDir, `existing-${fileName}`));
@@ -135,7 +177,7 @@ export async function copyToWatch({ bytes, fileName, workDir, device = libmtp, c
   await device.send(local, remote);
   const after = (await device.list()).filter((f) => f.parent === folder.id && f.name === fileName);
   if (after.length !== 1) {
-    throw new DeliveryError(`Sent ${remote}, but listing /GARMIN/Workouts afterwards shows ${after.length} files with that name. Not claiming it arrived.`);
+    throw new DeliveryError(`Sent ${remote}, but listing /GARMIN/${folderName} afterwards shows ${after.length} files with that name. Not claiming it arrived.`);
   }
   const { id } = after[0];
   const readBackPath = join(workDir, `readback-${fileName}`);
