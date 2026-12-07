@@ -166,7 +166,7 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
     } catch {
       // no body: the default window
     }
-    const floor = Date.now() - BACKFILL_MAX_DAYS * 86_400_000;
+    const floor = deps.garmin.now().getTime() - BACKFILL_MAX_DAYS * 86_400_000;
     const asked = typeof body.since === "string" ? Date.parse(body.since) : NaN;
     since = new Date(Number.isNaN(asked) ? floor : Math.max(asked, floor));
   }

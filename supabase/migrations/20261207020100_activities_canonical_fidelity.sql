@@ -95,11 +95,39 @@ update activities set fidelity = case source
 -- points at it. duplicate_of was always one level deep (the old matcher only
 -- matched canonical rows), and a group never spans users (composite FK).
 --
+-- Chains first. The old insert path let a client name any row as
+-- duplicate_of, so a chain C -> B -> A is possible; re-ranking it as two
+-- groups could leave two live rows for one effort. Every member is pointed at
+-- the top of its chain (depth-capped, so a cycle cannot loop), then grouped.
+--
 -- First the owner's annotations move to the new canonical row, by the same
 -- rule as promote_higher_fidelity_activity below (the old canonical row's
 -- value wins; the new one's fills only a gap), so a re-rank never hides an
 -- RPE or a planned-day link on a row v_live_activities drops. Sport is not
 -- carried: it was recomputed from sport_raw above for every row.
+-- backfill-rerank:begin (validate-db EB-28 runs this block against seeded rows)
+with recursive walk as (
+  select id, duplicate_of as up, 1 as depth
+    from activities
+   where duplicate_of is not null
+  union all
+  select w.id, a.duplicate_of, w.depth + 1
+    from walk w
+    join activities a on a.id = w.up
+   where a.duplicate_of is not null
+     and w.depth < 32
+), top as (
+  select distinct on (id) id, up as top_id
+    from walk
+   order by id, depth desc
+)
+update activities a
+   set duplicate_of = t.top_id
+  from top t
+ where a.id = t.id
+   and t.top_id <> a.id
+   and a.duplicate_of is distinct from t.top_id;
+
 with grp as (
   select coalesce(a.duplicate_of, a.id) as root, a.id, a.fidelity, a.created_at,
          a.duplicate_of is null as is_root, a.discarded_at is null as live
@@ -139,6 +167,7 @@ update activities a
   join best b on b.root = g.root
  where a.id = g.id
    and b.best_id <> b.root;
+-- backfill-rerank:end
 
 alter table activities alter column origin set not null;
 alter table activities add constraint activities_sport_canonical

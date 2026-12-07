@@ -71,6 +71,13 @@ create table integration_status (
   -- later runs: the next day still to fetch, null when none is pending. Kept
   -- apart from wellness_through so a backfill never pulls that back.
   wellness_backfill_next date,
+  -- The oldest activity start still to list again: set by a backfill and by
+  -- a run that deferred or failed part of its work, cleared once a run gets
+  -- through. The normal cursor (newest row held) cannot see older gaps.
+  activities_pending_from timestamptz,
+  -- A weight range's start, saved before the call and cleared after it, so a
+  -- failed backfill or first run keeps its start.
+  weight_pending_from date,
   primary key (user_id, provider)
 );
 

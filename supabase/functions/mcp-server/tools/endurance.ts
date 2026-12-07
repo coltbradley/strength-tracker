@@ -189,6 +189,15 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
         ) as unknown as { id: string; duplicate_of: string | null } | null;
         if (!held) throw new ToolError("No activity with that id.");
         const id = held.duplicate_of ?? held.id;
+        // Whether this row's laps and streams are all in: a file import writes
+        // the row first and stamps details_written_at only after every lap and
+        // stream landed. A summary-only row (no file) has no details by design.
+        const state = maybe(
+          await db.client.from("activities").select("raw_file_path, details_written_at")
+            .eq("user_id", db.ownerId).eq("id", id).maybeSingle(),
+          "activity",
+        ) as unknown as { raw_file_path: string | null; details_written_at: string | null } | null;
+        const details = !state?.raw_file_path ? "summary_only" : state.details_written_at ? "complete" : "pending";
 
         const activity = maybe(
           await db.client.from("v_live_activities").select(ACTIVITY_COLUMNS)
@@ -236,11 +245,20 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
             descent: maybe(descent, "descent"),
             streams: summarized,
           },
-          metadata: { activity_id: id, ...(id !== args.activity_id ? { resolved_from: args.activity_id } : {}) },
+          metadata: {
+            activity_id: id,
+            details,
+            ...(details === "pending"
+              ? { note: "This file's laps and streams are still being written (an import was interrupted; the next sync repairs it). Missing channels here are NOT evidence the watch did not record them." }
+              : {}),
+            ...(id !== args.activity_id ? { resolved_from: args.activity_id } : {}),
+          },
         });
       }),
   );
 }
+
+const WELLNESS_PAGE = 500;
 
 interface WellnessRow {
   day: string;
@@ -284,12 +302,24 @@ export function registerGetWellness(server: McpServer, db: Db, ctx: RequestConte
         // still finds its days.
         const anchor = args.to ?? await todayIso(db);
         const from = args.from ?? minusDays(anchor, DEFAULT_DAYS - 1);
-        let q = db.client.from("wellness_daily")
-          .select("day, source, origin, resting_hr, hrv_overnight_ms, sleep_s, source_device")
-          .eq("user_id", db.ownerId)
-          .gte("day", from);
-        if (args.to) q = q.lte("day", args.to);
-        const rows = must(await q.order("day", { ascending: false }), "wellness") as unknown as WellnessRow[];
+        // Paged: PostgREST cuts a read at its max-rows cap with no error, and
+        // the cut would drop the OLDEST days of a wide range. (day, source) is
+        // the table's key, so the order is stable across pages.
+        const rows: WellnessRow[] = [];
+        for (let page = 0;; page++) {
+          let q = db.client.from("wellness_daily")
+            .select("day, source, origin, resting_hr, hrv_overnight_ms, sleep_s, source_device")
+            .eq("user_id", db.ownerId)
+            .gte("day", from);
+          if (args.to) q = q.lte("day", args.to);
+          const got = must(
+            await q.order("day", { ascending: false }).order("source", { ascending: true })
+              .range(page * WELLNESS_PAGE, (page + 1) * WELLNESS_PAGE - 1),
+            "wellness",
+          ) as unknown as WellnessRow[];
+          rows.push(...got);
+          if (got.length < WELLNESS_PAGE) break;
+        }
         const verdicts = await originVerdicts(db, rows.map((r) => r.origin));
         const shown = rows
           .filter((r) => verdicts.get(r.origin)?.eligible)

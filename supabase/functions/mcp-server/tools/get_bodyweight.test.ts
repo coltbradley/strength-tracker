@@ -180,3 +180,15 @@ Deno.test("E-B: an unanswered policy question withholds rather than shows", asyn
   assertEquals(body.data.points, []);
   assertEquals(body.metadata.withheld, 1);
 });
+
+Deno.test("each shown point carries its origin's attribution", async () => {
+  const t = h({
+    v_bodyweight: [
+      { measured_at: iso(1), weight_kg: 71.0, source: "log", source_id: "a", origin: "garmin_api", source_device: "INDEX_SCALE" },
+    ],
+    data_origin_policy: [{ origin: "garmin_api", attribution: "Garmin" }],
+  });
+  const body = payload(await t.run({}));
+  assertEquals(body.data.points[0].attribution, "Garmin");
+  assertEquals(body.data.points[0].origin, "garmin_api", "raw origin kept alongside");
+});
