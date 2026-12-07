@@ -1,0 +1,291 @@
+# devmgr, installed. `devmgr gate` is the definition of done here; CI (ci.yml)
+# still decides what merges, and this file mirrors it job for job, so a local
+# pass means what a green CI run means, on this machine.
+#
+# Early days, on purpose. Every step that CI runs counts. Checks the kit adds
+# on top of CI run in shadow: shown on every run, never counted, so they can
+# be judged on real runs before anything depends on them. Promote one by
+# setting mode = "on" in a commit of its own.
+#
+# Iterating: edit this file, run `devmgr gate --list-steps` and `devmgr gate`,
+# commit. The pre-push hook runs the quick steps only. Nothing else is wired
+# yet: no Claude Code hooks, no hosted workflows. Those come once the gate has
+# held for a while.
+#
+# On a machine that has not run it yet (the kit is not vendored here):
+#   git clone git@github.com:coltbradley/development-manager.git ~/code/development-manager
+#   ln -s ~/code/development-manager/bin/devmgr /opt/homebrew/bin/devmgr
+#   git config core.hooksPath .devmgr/hooks
+# Node must be the .nvmrc major, or every run is incomplete by design.
+schema = 1
+tier = 1
+
+[project]
+name = "strength-tracker"
+
+[gate]
+profiles = []
+jobs = 4
+
+# ---- stage 1: toolchain, installs, cheap checks --------------------------
+
+# CI runs Node 22 (.nvmrc; scripts/package.json engines ">=22 <23"). A run on
+# another major does not prove what CI proves, so it says so with exit 3
+# instead of passing.
+[[gate.step]]
+group = "toolchain"
+label = "node matches .nvmrc"
+cmd = 'test "$(node -p "process.versions.node.split(String.fromCharCode(46))[0]")" = "$(cat .nvmrc)" || { echo "node $(node --version) is not the .nvmrc major $(cat .nvmrc)"; exit 3; }'
+stage = 1
+quick = true
+
+[[gate.step]]
+group = "database"
+label = "install scripts deps"
+kind = "setup"
+cmd = "npm --prefix scripts ci --no-audit --no-fund"
+stage = 1
+inputs = ["scripts/package.json", "scripts/package-lock.json"]
+outputs = ["scripts/node_modules"]
+probe = "node --version"
+
+[[gate.step]]
+group = "pwa"
+label = "install pwa deps"
+kind = "setup"
+cmd = "npm ci --no-audit --no-fund"
+dir = "pwa"
+stage = 1
+inputs = ["pwa/package.json", "pwa/package-lock.json"]
+outputs = ["pwa/node_modules"]
+probe = "node --version"
+
+[[gate.step]]
+group = "database"
+label = "exercise seed test"
+cmd = "node --test scripts/build-exercise-seed.test.mjs"
+stage = 1
+quick = true
+inputs = ["scripts/build-exercise-seed*", "scripts/fixtures/**"]
+probe = "node --version"
+
+[[gate.step]]
+group = "mcp-server"
+label = "deno check mcp-server"
+cmd = "deno check index.ts"
+dir = "supabase/functions/mcp-server"
+stage = 1
+quick = true
+requires = ["deno"]
+inputs = ["supabase/functions/**"]
+probe = "deno --version"
+
+[[gate.step]]
+group = "coach"
+label = "deno check coach"
+cmd = "deno check index.ts"
+dir = "supabase/functions/coach"
+stage = 1
+quick = true
+requires = ["deno"]
+inputs = ["supabase/functions/**"]
+probe = "deno --version"
+
+[[gate.step]]
+group = "push-alerts"
+label = "deno check push-alerts"
+cmd = "deno check index.ts"
+dir = "supabase/functions/push-alerts"
+stage = 1
+quick = true
+requires = ["deno"]
+inputs = ["supabase/functions/**"]
+probe = "deno --version"
+
+[[gate.step]]
+group = "endurance-sync"
+label = "deno check endurance-sync"
+cmd = "deno check index.ts"
+dir = "supabase/functions/endurance-sync"
+stage = 1
+quick = true
+requires = ["deno"]
+inputs = ["supabase/functions/**"]
+probe = "deno --version"
+
+# ---- stage 2: the database, scripts tests, edge tests, the build ---------
+
+[[gate.step]]
+group = "database"
+label = "build exercise seed"
+cmd = "node scripts/build-exercise-seed.mjs"
+stage = 2
+
+[[gate.step]]
+group = "database"
+label = "validate db"
+cmd = "node scripts/validate-db.mjs"
+stage = 2
+inputs = ["supabase/**", "scripts/**"]
+probe = "node --version"
+
+[[gate.step]]
+group = "database"
+label = "check selects"
+cmd = "node scripts/check-selects.mjs"
+stage = 2
+inputs = ["supabase/**", "scripts/**", "pwa/src/**"]
+probe = "node --version"
+
+# The list is CI's, verbatim (ci.yml at 3602380). A test file added to scripts/ and not here is
+# not run by CI either; that drift is ST's to fix, not this file's to hide.
+[[gate.step]]
+group = "scripts"
+label = "scripts node tests"
+cmd = "node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/shared-copies.test.mjs scripts/check-invariants.test.mjs"
+stage = 2
+inputs = ["scripts/**", "docs/**", "supabase/**", "pwa/**"]
+probe = "node --version"
+
+[[gate.step]]
+group = "scripts"
+label = "release ledger"
+cmd = "node scripts/check-release-ledger.mjs"
+stage = 2
+quick = true
+
+# AGENTS.md rules that used to be prose (ST-77). Diffs against origin/main to
+# refuse edits to applied migrations, so it needs that ref fetched; CI checks
+# out full history for the same reason.
+[[gate.step]]
+group = "scripts"
+label = "invariants"
+cmd = "node scripts/check-invariants.mjs --base origin/main"
+stage = 2
+quick = true
+
+[[gate.step]]
+group = "mcp-server"
+label = "deno test mcp-server"
+cmd = "deno test --allow-env --allow-net"
+dir = "supabase/functions/mcp-server"
+stage = 2
+requires = ["deno"]
+inputs = ["supabase/functions/**"]
+probe = "deno --version"
+
+[[gate.step]]
+group = "coach"
+label = "deno test coach"
+cmd = "deno test --allow-env"
+dir = "supabase/functions/coach"
+stage = 2
+requires = ["deno"]
+inputs = ["supabase/functions/**"]
+probe = "deno --version"
+
+[[gate.step]]
+group = "push-alerts"
+label = "deno test push-alerts"
+cmd = "deno test --allow-env"
+dir = "supabase/functions/push-alerts"
+stage = 2
+requires = ["deno"]
+inputs = ["supabase/functions/**"]
+probe = "deno --version"
+
+[[gate.step]]
+group = "endurance-sync"
+label = "deno test endurance-sync"
+cmd = "deno test --allow-env normalize.test.ts index.test.ts"
+dir = "supabase/functions/endurance-sync"
+stage = 2
+requires = ["deno"]
+inputs = ["supabase/functions/**"]
+probe = "deno --version"
+
+[[gate.step]]
+group = "pwa"
+label = "pwa build"
+cmd = "npm run build"
+dir = "pwa"
+stage = 2
+inputs = ["pwa/**"]
+probe = "node --version"
+
+# ---- stage 3: the slow suite ---------------------------------------------
+
+[[gate.step]]
+group = "pwa"
+label = "pwa vitest"
+cmd = "npm test -- --run"
+dir = "pwa"
+stage = 3
+retries = 1
+inputs = ["pwa/**"]
+probe = "node --version"
+
+# ---- shadow: checks CI does not run yet, shown and never counted ---------
+# Each one is a candidate for ci.yml. Promote by setting mode = "on" here and
+# adding it there in the same PR.
+
+[[gate.step]]
+group = "candidates"
+label = "issue register"
+cmd = "node scripts/validate-issue-register.mjs"
+stage = 3
+mode = "shadow"
+
+[[gate.step]]
+group = "candidates"
+label = "build metadata test"
+cmd = "node --test scripts/build-metadata.test.mjs"
+stage = 3
+mode = "shadow"
+
+[[gate.step]]
+group = "candidates"
+label = "pwa e2e config tests"
+cmd = "node --test e2e/*.test.mjs"
+dir = "pwa"
+stage = 3
+mode = "shadow"
+
+[[gate.step]]
+group = "candidates"
+label = "pwa typecheck (forced)"
+cmd = "npm run typecheck"
+dir = "pwa"
+stage = 3
+mode = "shadow"
+
+# ---- shadow: the kit's own checks, shown and never counted ----------------
+
+# Fails today: AGENTS.md is about 80 KB, and Codex stops reading instruction
+# files at 32 KB, silently. Deciding what to cut is the work; this only
+# reports it until it is done.
+[[gate.step]]
+group = "kit"
+label = "agent context budget"
+cmd = "devmgr context"
+stage = 1
+mode = "shadow"
+quick = true
+
+[[gate.step]]
+group = "kit"
+label = "secret scan"
+cmd = "devmgr secrets scan"
+stage = 1
+mode = "shadow"
+quick = true
+
+[context]
+root = "AGENTS.md"
+sentinel = "AGENT_CONTEXT_ROOT_END_v1"
+adapters = ["CLAUDE.md"]
+
+[conventions]
+branch_patterns = ['^(?:feat|fix|docs|chore|claude|codex|cursor)/(?P<item>.+)$']
+tracker = "linear"
+item_pattern = '\b(?:A-\d+|INFRA-\d+|ST-\d+)\b'
