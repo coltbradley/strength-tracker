@@ -13,12 +13,12 @@ jobs:
     name: migrations + views + RLS (PGlite)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # check-invariants diffs supabase/migrations against origin/main to
           # refuse edits to applied migrations; a depth-1 checkout has no base.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
       # Uses the reviewed, checksum-pinned fixture. Validation needs no upstream network.
@@ -50,7 +50,7 @@ jobs:
     name: edge function typecheck + tests (deno)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
@@ -82,21 +82,24 @@ jobs:
         working-directory: supabase/functions/push-alerts
       - run: deno test --allow-env
         working-directory: supabase/functions/push-alerts
-      # The endurance sync. normalize.test.ts pins the rule the whole endurance
-      # schema rests on -- absent is null and ZERO IS ZERO -- and an impossible
-      # heart rate being dropped rather than clamped.
+      # The endurance sync. normalize.test.ts pins absent-is-null and ZERO IS
+      # ZERO; parse_zip.test.ts reads a real FIT fixture (invented values,
+      # encoded by Garmin's SDK); sync.test.ts drives the Garmin pull, uploads
+      # and every route against a mocked Garmin and an in-memory store, with no
+      # network and no credential.
       - run: deno check index.ts
         working-directory: supabase/functions/endurance-sync
-      # index.test.ts: the /health route; env only, no network.
-      - run: deno test --allow-env normalize.test.ts index.test.ts
+      # index.test.ts: the /health route. --allow-env for its config,
+      # --allow-read for the FIT fixture; no network.
+      - run: deno test --allow-env --allow-read
         working-directory: supabase/functions/endurance-sync
 
   pwa:
     name: pwa build + tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: npm

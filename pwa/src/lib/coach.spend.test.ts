@@ -21,7 +21,6 @@ vi.mock("./supabase", () => ({ supabase: {
   },
 } }));
 vi.mock("./settings", () => ({ getUnit: () => "kg" }));
-vi.mock("./coachContext", () => ({ buildCoachContext: vi.fn() }));
 vi.mock("./errors", () => ({ reportError: vi.fn() }));
 import { getCoachSpend } from "./coach";
 

@@ -122,7 +122,7 @@ export function registerRepeatPlannedWorkout(
       inputSchema: {
         planned_workout_id: z
           .string()
-          .uuid()
+          .guid()
           .describe(
             "The day to repeat, from find_similar_days or get_program.",
           ),
@@ -138,7 +138,7 @@ export function registerRepeatPlannedWorkout(
           ),
         operation_id: z
           .string()
-          .uuid()
+          .guid()
           .optional()
           .describe(
             "Optional stable UUID for retrying this exact repeat after an ambiguous response. Reuse only with the same source day, date, and approval flag.",

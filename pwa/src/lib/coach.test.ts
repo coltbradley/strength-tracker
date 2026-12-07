@@ -11,10 +11,7 @@ vi.mock("./supabase", () => ({
     },
   },
 }));
-vi.mock("./settings", () => ({ getUnit: () => "kg" }));
-vi.mock("./coachContext", () => ({
-  buildCoachContext: () => Promise.resolve("CONTEXT HERE"),
-}));
+vi.mock("./settings", () => ({ getUnit: () => "kg", getWeekStartsOn: () => 0 }));
 vi.mock("./errors", () => ({ reportError: vi.fn() }));
 
 import {
@@ -22,7 +19,6 @@ import {
   pollForAnswer,
   readAttachment,
   rewindForRetry,
-  wrapCoachContext,
 } from "./coach";
 import { reportError } from "./errors";
 
@@ -342,14 +338,7 @@ describe("askCoach SSE handling", () => {
     expect(c.errors).toEqual(["Daily limit reached (150)."]);
   });
 
-  it("wraps context as untrusted JSON, not XML", () => {
-    const wrapped = wrapCoachContext("TODAY\nSquat", "what next?");
-    expect(wrapped).toContain('"source":"app_current_context"');
-    expect(wrapped).not.toContain("<current_context>");
-    expect(wrapped).toContain("what next?");
-  });
-
-  it("attaches context to the last user turn only", async () => {
+  it("sends the turns as typed: the server builds the context block", async () => {
     vi.mocked(fetch).mockResolvedValue(
       sseResponse("event: done\ndata: {}\n\n"),
     );
@@ -363,11 +352,11 @@ describe("askCoach SSE handling", () => {
     );
     const body = JSON.parse(
       (vi.mocked(fetch).mock.calls[0]![1] as { body: string }).body,
-    ) as { turns: { text: string }[] };
-    expect(body.turns[0]!.text).toBe("first");
-    expect(body.turns[2]!.text).toContain('"source":"app_current_context"');
-    expect(body.turns[2]!.text).not.toContain("<current_context>");
-    expect(body.turns[2]!.text).toContain("second");
+    ) as { turns: { text: string }[]; unit: string; week_starts_on: number };
+    expect(body.turns.map((t) => t.text)).toEqual(["first", "reply", "second"]);
+    expect(JSON.stringify(body)).not.toContain("app_current_context");
+    expect(body.unit).toBe("kg");
+    expect(body.week_starts_on).toBe(0);
   });
 
   it("says so when there is no session rather than failing silently", async () => {

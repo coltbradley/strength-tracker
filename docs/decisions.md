@@ -4507,6 +4507,104 @@ workout files copied over USB, per the 2026-12-06 Garmin decisions above.
   HR workout (3x15 min at 135 to 145 bpm) were copied to the watch and read
   back byte-identical. The libmtp gotcha that surfaced (`mtp-sendfile` takes a
   folder, and exits 0 when it skips) is in the module's README.
+
+## 2026-12-07: The Mac app shell reads through `AnalysisReads`; the read contract lives in StrengthUI's `StrengthReads` target (ST-91)
+
+The spec (`2026-12-06-native-local-first-design.md` section 3) lists four
+packages and puts the read side in `StrengthSync`. The iPhone v0 (draft PR #43)
+defines its `StrengthSync` protocol, `Cached` and `StaleReason` inside a
+package that also links supabase-swift and GRDB, and is not on main. The Mac
+shell needs the same contract without those dependencies and without copying
+the iPhone's protocol.
+
+Decision: `native/StrengthUI` holds a Foundation-only `StrengthReads` target
+with `Cached`, `StaleReason`, a `ReadCacheStore` protocol (the iPhone's GRDB
+`ReadCache` already has its `put`/`get`) and the Mac's own `AnalysisReads`
+protocol (history, lift trends, season, plan calendar), in the iPhone
+protocol's shape: async, `Cached<T>?`, nil only when nothing was ever fetched,
+offline kept apart from refused. `Cached` and `StaleReason` are the one overlap
+with #43; the proposal is that #43 imports them from `StrengthReads` (identical
+definitions, a mechanical change) and its `StrengthSync` protocol moves there
+too, so both apps share one contract and the Supabase implementations stay in
+`StrengthSync`. Until sign-in is shared, the Mac app runs on `FixtureReads` and
+says so in its window. Garmin delivery is a `WorkoutDelivery` seam whose only
+implementation says it is not built; `scripts/garmin-workouts/deliver.mjs`
+stays the way to send a workout.
+
+The Mac's calendar day uses the Mac's time zone until it reads the user's
+`app_tz`; every function that turns an instant into a day takes the zone as an
+argument, so that is a one-line change at the call site.
+## 2026-12-07: E-B data foundation for Garmin data (ST-96, ST-109)
+
+Built on the 2026-12-06 owner decisions (Garmin Personal API as the default
+source; intervals.icu and Strava retired). Migrations `20261207020000` to
+`20261207020400`; the edge function `endurance-sync` is rewritten.
+
+- **One effort, one row, the best copy counts.** Each copy carries a
+  `fidelity` (athlete's original FIT 40, Garmin API FIT 30, GPX/TCX 20, API
+  summary 10). Dedup now matches the same `fit_file_id` from any source as well
+  as the old cross-source two-minute window. A newcomer that ranks higher is
+  promoted: the held row and its duplicates repoint to it. Laps and streams
+  stay on the row whose file produced them, and only the canonical row gets a
+  set. Clients cannot claim a fidelity (clamped to 0) or an origin.
+- **Eligibility is the most restrictive copy.** `v_activity_model_eligibility`
+  is `bool_and` over every copy's origin. This follows the brief rather than
+  spec §3.3, which reads as "own upload is eligible". Today, a run whose Garmin
+  API copy is ineligible stays withheld even after the athlete uploads the same
+  file. The owner's own exception is a row in `data_origin_overrides`, written
+  by the operator. It is never a migration literal, because this repository is
+  public.
+- **Canonical sport at ingest, raw kept.** `canonical_sport()` maps to
+  run/trail_run/treadmill_run/track/walk/hike/strength/other, and `sport_raw`
+  keeps the source's words. Cycling is ingested and stored as `other`;
+  `v_weekly_endurance` now counts on-foot sports only.
+- **Descent from altitude is a view, never a write.** `v_activity_descent`
+  puts the source's descent beside one computed from the altitude stream (a
+  5-sample moving average, `method = altitude_ma5_v1`). `activities.descent_m`
+  stays the source's measurement.
+- **Wellness is three numbers, never a score.** `wellness_daily` holds resting
+  HR, overnight HRV and sleep seconds as Garmin reports them.
+- **Scale weight goes through the bodyweight path.** `bodyweight_log` gains
+  `origin`, `source_device` and `external_id`, and `v_bodyweight` stays the one
+  read. A client may only write `manual` rows. Deleting an imported reading is
+  allowed, and it comes back only if a later sync reads its day again: inside
+  the two-day overlap each run re-reads, or during a backfill that covers it.
+  Older deletions stay deleted.
+- **The Garmin key stays in Vault.** `integration_vault_secret()` (definer,
+  service role only, name-pinned) reads it. The 24-hour JWT is cached encrypted
+  in `integration_tokens`, keyed to a fingerprint of the key.
+  `integration_status` (owner-readable) records every run's outcome and the
+  key's expiry, and `v_integration_health` flags failing, expired, expires
+  within 30 days, and stale.
+- **Scheduled pull.** pg_cron runs `run_endurance_sweep()` at minute 17 every
+  hour. It POSTs `endurance-sync/sweep` with `x-sweep-secret` read from Vault.
+  The function is deployed with `--no-verify-jwt`, like push-alerts. Missing
+  Vault rows mean it does nothing.
+- **MCP reads are policy-filtered.** `get_activities`, `get_activity` and
+  `get_wellness` are new, and `get_bodyweight` now filters by origin.
+  Withheld rows are counted, never described, and a "no" or null answer
+  withholds. A database error is different: it fails the tool visibly rather
+  than reading as "withheld". `v_trend_digest` (and so `get_trends` and the
+  coach's TRENDS line) reads `v_bodyweight_model`, the model-eligible subset of
+  `v_bodyweight`, so a Garmin scale reading reaches the coach only after an
+  override clears `garmin_api`.
+- **Owner annotations follow the effort, not the copy.** When a better copy
+  is promoted, the held row's RPE (with its time), planned day, name and a
+  corrected sport move to the new canonical row. What the owner already set
+  wins; the newcomer only fills gaps. A later copy that matches a hidden
+  duplicate (by file id or time) resolves to the group's canonical row, and an
+  advisory lock per athlete serializes imports so two concurrent copies cannot
+  both stay canonical.
+- **Multi-sport FIT files are refused, not merged.** One session per activity
+  until legs are split into separate activities; a triathlon file gets a clear
+  rejection rather than a run's cadence conversion applied to a ride.
+- **Imports are resumable.** `activities.details_written_at` is stamped after
+  laps and streams land. A canonical row with a raw file and no stamp is
+  completed by the next import of the same file (upload or Garmin poll).
+  Wellness and weight keep their own progress in `integration_status`
+  (`wellness_through`, `weight_through`), so a failed stage retries its own
+  range.
+
 ## 2026-12-07: Every view has a performance budget on production-shaped data (ST-82, ST-107 follow-up)
 
 ST-107 showed that validate-db's tiny fixtures cannot see a per-row cost.
