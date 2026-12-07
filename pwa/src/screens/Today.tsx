@@ -22,6 +22,7 @@ import { discardOutcome } from "../lib/discardOutcome";
 import { Note } from "../components/Note";
 import { BodyweightRow } from "../components/BodyweightRow";
 import { RateSessionCard } from "../components/RateSessionCard";
+import { CoachDraftCard } from "../components/CoachDraftCard";
 import { CalendarSheet, type CalendarDay } from "../components/CalendarSheet";
 import { TemplateSheet } from "../components/TemplateSheet";
 import { CheckInSheet } from "../components/CheckInSheet";
@@ -1983,6 +1984,11 @@ export function Today({
           "rate yesterday" card under it reads as one question about one thing.
           It renders nothing at all when there is nothing to ask. */}
       {!active && <RateSessionCard />}
+
+      {/* A program the in-app coach drafted waits here for the lifter's yes or
+          no (ST-65). The coach cannot confirm its own work; this is the only
+          way an unconfirmed program reaches the calendar from the app. */}
+      {!active && userId && <CoachDraftCard ownerId={userId} />}
 
       <div className="date-heading-row">
         <h1 className="today-heading">{formatTodayHeading()}</h1>

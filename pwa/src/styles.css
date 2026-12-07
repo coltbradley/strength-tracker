@@ -7658,6 +7658,78 @@
     margin-top: var(--s-3);
   }
 
+  /* Draft-from-your-coach card (Today, ST-65) -------------------------------
+   * The lifter's yes or no on a program the coach wrote. The days and their
+   * exercises are listed in full so the decision is made looking at the
+   * content, and a would-be double-up is called out above the buttons. */
+  .draft-card .microcopy {
+    margin-bottom: var(--s-3);
+  }
+
+  .draft-item {
+    padding: var(--s-4) 0;
+    border-bottom: var(--rule-hair);
+  }
+
+  .draft-name {
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: var(--s-3);
+  }
+
+  .draft-days {
+    list-style: none;
+    margin: 0 0 var(--s-3);
+    padding: 0;
+  }
+
+  .draft-day {
+    display: grid;
+    grid-template-columns: 84px 1fr;
+    gap: var(--s-5);
+    align-items: baseline;
+    padding: var(--s-2) 0;
+  }
+
+  .draft-day-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .draft-day-label {
+    color: var(--text);
+  }
+
+  .draft-day-exercises {
+    color: var(--text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .draft-warn {
+    border-left: var(--bw-thick) solid var(--warn);
+    padding-left: var(--s-4);
+    margin: var(--s-3) 0;
+    color: var(--text);
+  }
+
+  .draft-warn ul {
+    margin: var(--s-2) 0;
+    padding-left: var(--s-5);
+  }
+
+  .draft-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+    margin-top: var(--s-3);
+  }
+
+  .draft-actions .btn {
+    min-height: var(--tap);
+  }
+
   /* ---- Version D skin (final) ----
    * The last block of the component layer, so these rules win over the older
    * square/mono rules above at equal specificity and the legacy rules stay as

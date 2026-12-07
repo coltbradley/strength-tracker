@@ -16,8 +16,8 @@ function fakeDevice({ files = [], corrupt = false, dropOnSend = false, sendFails
   return {
     calls,
     store,
-    async workoutsFolder() {
-      return { id: FOLDER, device: 'Fake fenix' };
+    async garminFolder(name) {
+      return { id: name === 'Workouts' ? FOLDER : FOLDER + 1, device: 'Fake fenix' };
     },
     async list() {
       return [...store.values()].map(({ id, name, parent, bytes }) => ({ id, name, parent, size: bytes.length }));

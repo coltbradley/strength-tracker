@@ -190,7 +190,8 @@ comment on column adaptation_proposals.guardrail is
   'What the guardrails engine (ST-97) said at proposal time. not_evaluated until it lands.';
 
 create index idx_adaptation_proposals_user on adaptation_proposals (user_id, starts_on desc);
-create index idx_adaptation_proposals_phase on adaptation_proposals (phase_id) where phase_id is not null;
+create index idx_adaptation_proposals_phase on adaptation_proposals (phase_id, user_id);
+create index idx_adaptation_proposals_exercise on adaptation_proposals (exercise_id);
 create index idx_adaptation_proposals_disruption on adaptation_proposals (disruption_id)
   where disruption_id is not null;
 
@@ -285,15 +286,15 @@ create trigger adaptation_proposals_guard
 alter table adaptation_proposals enable row level security;
 
 create policy adaptation_proposals_select on adaptation_proposals
-  for select to authenticated using (user_id = auth.uid());
+  for select to authenticated using (user_id = (select auth.uid()));
 -- The exercise must be one the caller can see (the goals and events rule).
 create policy adaptation_proposals_insert on adaptation_proposals
   for insert to authenticated
-  with check (user_id = auth.uid() and proposed_by = 'athlete'
+  with check (user_id = (select auth.uid()) and proposed_by = 'athlete'
               and (exercise_id is null or exists (select 1 from exercises e where e.id = exercise_id)));
 create policy adaptation_proposals_update on adaptation_proposals
   for update to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- 4. READS --------------------------------------------------------------------
 

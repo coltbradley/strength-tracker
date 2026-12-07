@@ -4507,6 +4507,160 @@ workout files copied over USB, per the 2026-12-06 Garmin decisions above.
   HR workout (3x15 min at 135 to 145 bpm) were copied to the watch and read
   back byte-identical. The libmtp gotcha that surfaced (`mtp-sendfile` takes a
   folder, and exits 0 when it skips) is in the module's README.
+## 2026-12-07: Every view has a performance budget on production-shaped data (ST-82, ST-107 follow-up)
+
+ST-107 showed that validate-db's tiny fixtures cannot see a per-row cost.
+`scripts/view-perf.mjs` seeds about three years of use in PGlite (two main
+lifters in different zones, ~28,000 sets each, plus eight smaller users, with
+plans, voids, notes, check-ins, symptoms, activities and coach usage). It then
+times every public view twice: through RLS as `authenticated`, and as
+`service_role` filtered on `user_id`, the MCP path. It also times the read
+RPCs, the coach quota RPCs, a set insert, a prescription insert and MCP
+`get_strength_status`'s own read. `node --test scripts/view-perf.test.mjs`
+runs it in CI. The default budget is 500 ms. `BUDGETS` lists each object
+allowed more, with its reason. The test also proves the harness catches
+ST-107: with the old `app_tz()` put back, the probe breaks its budget.
+
+The first run found two quadratic views, each now rewritten with the same
+columns, types and rows. The test compares old and new row for row and checks
+that the data reaches every branch.
+
+- `v_checkin_buckets` (20261207052000): a correlated tags subquery re-read
+  every check-in per bucket. One user's read went from 74 s to under 0.2 s.
+- `v_strength_gate_inputs` and `v_strength_fatigue_flags` (20261207053000):
+  correlated subqueries and self-joins over CTEs, per baseline. Gate inputs
+  went from 1,033 s through RLS to 1.1 s. The MCP read went from 6.4 s to
+  0.9 s.
+
+Every input is now a running window over one stream per lift. Each CTE is
+read once, so the service role's `user_id` filter reaches `v_live_sets`.
+
+The views still over 500 ms are linear. Their budgets are about twice the
+measured cost:
+
+- `v_trend_digest`
+- `v_weekly_summary`
+- `v_weekly_fractional_sets`
+- `v_weekly_volume`
+- `v_adherence`
+- the two strength views
+
+Most of their cost is `app_tz()` once per set row (~13 µs in PGlite). Bucketing
+once per user is the follow-up.
+
+The Supabase performance advisor items from ST-82 were also cleared.
+
+- 20261207050000 adds an index for each of the 34 unindexed foreign keys. Each
+  index covers the key's columns in order, which is the lint's rule. Where an
+  existing index already covers the key under another column order, both are
+  kept, because this change is additive. Dropping the redundant ones is a
+  separate decision.
+- 20261207051000 rewrites 100 policies with `alter policy`, wrapping
+  `auth.uid()` as `(select auth.uid())` so it runs once per statement.
+  `scripts/advisor-lints.test.mjs` runs both lints against the replayed chain.
+  It also rebuilds the chain without that migration and requires every policy
+  to be identical apart from the wrapper: name, command, roles, mode and both
+  expressions.
+
+`pg_net` stays in `public`. Moving it means dropping and recreating the
+extension (it does not support `alter extension ... set schema`). That
+discards its queued requests and response table, needs privileges the
+migration role may not hold on the hosted project, and would run unattended
+on merge. `run_alert_sweep()` already calls `net.http_post` by its own
+schema, and no client role can execute it. The advisor warning is accepted
+here, not fixed.
+
+## 2026-12-07: Courses, maps and PacePro to the Garmin over USB (ST-115)
+
+Extends ST-99's USB delivery in `scripts/garmin-workouts/` for race planning.
+
+**PacePro cannot be written over USB; the watch can make it from our course.**
+- **What is on the watch.** The owner's Fenix 7 Pro keeps PacePro plans as
+  `/GARMIN/PaceBands/<plan>_bandN.fit`. These are FIT file type 56 with
+  messages 310 and 311. Neither is in the public FIT SDK profile (fitdecode
+  reads them as unknown_310 and unknown_311), and Garmin publishes nothing
+  about them. Read back, not modified:
+  - message 310 holds the plan: name, goal time, distance, split length,
+    split count, two strategy factors, and a reference that looks like the
+    course;
+  - message 311 holds each split: cumulative and split distance and time, and
+    for course-based plans the split's start and end position and elevation.
+- **What Garmin documents.**
+  - Plans built in Garmin Connect reach the watch only through Connect sync.
+  - The Fenix 7 manual's "Creating a PacePro Plan on Your Watch" makes a plan
+    on the watch from any saved course, by goal pace or goal time, with
+    Garmin's own elevation adjustment.
+  - The Training API does not cover PacePro; the Courses API is a Connect
+    partner API we do not have.
+- **Decision.**
+  - We do not write type-56 files. The format is reverse-engineered and
+    unverified, and a malformed file in a folder we must never clean up is a
+    risk for the owner's race day. Revisit only with the owner's explicit OK
+    and a per-device test that the watch loads one and the plan matches.
+  - The supported path is our course over USB, then PacePro created on the
+    watch from it. That is four button presses, and Garmin's model does the
+    elevation adjustment.
+  - **The fallback carries our own plan, inside the course.**
+    `course.mjs --goal-time H:MM:SS --split-points` computes elevation-adjusted
+    splits. It puts a course point at each split start, named with the split's
+    target pace (`K5 6:12`), which the watch announces on approach. The record
+    times follow the same plan.
+  - We chose course points over a pace-target workout keyed to the splits.
+    They are tied to position, so they stay right however the athlete's
+    watch distance drifts. They show on the map and elevation plot next to
+    the aid stations. They need no second activity running alongside the
+    course; whether the Fenix runs a workout and a course at once is
+    unverified.
+  - The cost of this choice is no live pace alert inside a split.
+- **The split model** (`pace-plan.mjs`): even effort, using Minetti 2002's
+  energy cost of running on a gradient (J Appl Physiol 93:1039). Each stretch
+  is costed at no less than 0.8 of flat, because the curve alone would plan
+  descents about 40% faster than flat.
+  - Tag: WEAK for race pacing. It is treadmill data and ignores technical
+    terrain, fatigue, aid stops and heat.
+  - The 0.8 descent floor is a CONVENTION.
+  - The plan is a draft to edit, never a gate.
+
+**Courses.** GPX to FIT course (type 6), copied into `/GARMIN/Courses` with
+the same receipt rules as workouts.
+- The layout mirrors the course files Garmin Connect wrote to this watch:
+  - course points before records;
+  - `enhanced_altitude` (field 78), not `altitude`;
+  - capabilities 3.
+- Course points come from GPX waypoints (snapped to the route, refused beyond
+  250 m) or a JSON list by distance. Names are cut to 15 characters, and the
+  cut is reported.
+- `check_fit_course.py` decodes with fitdecode and checks every record and
+  course point against the encoder's manifest. It also checks the GPX itself,
+  independently: positions, elevations, length within 0.5%, and that every
+  waypoint is present.
+
+**Maps.** The Fenix 7 Pro keeps its map tiles directly in `/GARMIN` as `.img`
+files: 19 Garmin tiles, 12.7 GB, with 16.1 GB free of 28.9 GB on 2026-12-07.
+`maps.mjs`:
+- checks the IMG signature;
+- checks free space against the map plus a 512 MB reserve;
+- refuses a name that already exists (identical bytes report "already
+  there");
+- copies, then compares SHA-256 of a full read-back.
+
+It downloads nothing. Where a third-party map should go and whether the watch
+enables it are unverified until a real map is copied.
+
+**Verified 2026-12-07 on the owner's Fenix 7 Pro Solar:**
+- **Course.** "ST Double Dipsea" (23.45 km, +1257/-1256 m) was copied into
+  `/GARMIN/Courses` and read back byte-identical, with 3,011 records and 26
+  course points: the turnaround, two high points and 23 split points.
+  - The route came from the owner's own Garmin course, decoded locally. It is
+    not committed, being a personal route.
+  - The repo example is a synthetic loop.
+- **Maps, nothing written.**
+  - The space read, the IMG signature and the collision path were exercised
+    against the watch's own `gmaptz.img` (identical, so nothing was sent).
+  - A dry run with a new name passed.
+  - A space shortfall was refused before any device write.
+- **The ST-99 workouts.** The watch had imported both, renaming them after
+  the workout names with the bytes unchanged.
 
 ## 2026-12-07: Listening and adaptation loop (ST-100)
 
