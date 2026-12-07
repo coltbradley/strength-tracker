@@ -1057,6 +1057,9 @@ function prescriptionGroupRows(
       load_entry: g.load_entry,
       entered_load: g.entered_load,
       entered_unit: g.entered_unit,
+      // The editor does not set a role; null (unspecified) is written
+      // explicitly so every row of the bulk insert carries the same keys.
+      role: null,
       };
     }),
   );

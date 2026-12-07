@@ -1725,6 +1725,35 @@ describe("outbox", () => {
     });
   });
 
+  it("401 'JWT issued at future' stays pending without a refresh (ST-114)", async () => {
+    // Auth and PostgREST clocks a second apart. Refreshing mints a NEWER iat,
+    // so the old path refreshed, hit the skew again and dead-lettered a set.
+    const skewErr: TransportError = {
+      message: "JWT issued at future",
+      code: "PGRST303",
+      status: 401,
+    };
+    const { calls, transport } = makeTransport([skewErr]);
+    const refreshAuth = vi.fn(async () => true);
+    const outbox = build({ ...transport, refreshAuth });
+
+    await seed(outbox, [{ kind: "insert", table: "sets", payload: setA }]);
+
+    online = true;
+    await outbox.flush();
+
+    expect(refreshAuth).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(outbox.getStatus().dead).toBe(0);
+    expect(outbox.getStatus().pending).toBe(1);
+    expect(outbox.getStatus().state).toBe("error");
+
+    // the next flush, clocks agreeing, lands it
+    await outbox.flush();
+    expect(outbox.getStatus().pending).toBe(0);
+    expect(outbox.getStatus().dead).toBe(0);
+  });
+
   it("401 with a failed refresh parks the item as dead", async () => {
     const { calls, transport } = makeTransport([authErr]);
     const refreshAuth = vi.fn(async () => false); // signed out for real

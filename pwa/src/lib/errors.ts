@@ -55,6 +55,9 @@ export function recentErrorLog(): string {
     .join("\n");
 }
 
+/** Exported so a test pins it; see the comment at its use. */
+export const TRACES_SAMPLE_RATE = 0.1;
+
 export async function initSentry(): Promise<void> {
   const dsn = import.meta.env.VITE_SENTRY_DSN;
   if (!dsn) return;
@@ -72,9 +75,11 @@ export async function initSentry(): Promise<void> {
         // interaction, not read back someone's training log.
         Sentry.replayIntegration(),
       ],
-      // Two people on one app. Sampling exists to control cost at volume and
-      // there is no volume here; full traces are worth more than the pennies.
-      tracesSampleRate: 1.0,
+      // One in ten. Full tracing was chosen when this was two people and no
+      // quota; errors and on-error replays are unsampled either way, so what
+      // this trims is performance spans, which spend the free tier's quota
+      // fastest and are still statistically useful at 10% (ST-71).
+      tracesSampleRate: TRACES_SAMPLE_RATE,
       // Propagate trace headers to our own API only. A wildcard would attach
       // them to every cross-origin request the app makes.
       tracePropagationTargets: [

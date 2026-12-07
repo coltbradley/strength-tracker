@@ -21,6 +21,8 @@ export interface HandlerDeps {
   /** null disables /sweep (503): an unset secret must never mean "open". */
   sweepSecret: string | null;
   log?: (fields: Record<string, unknown>) => void;
+  /** Report an error that is OURS (the database), never Garmin saying no. */
+  capture?: (e: unknown, tags: Record<string, string | undefined>) => Promise<void>;
 }
 
 const BACKFILL_MAX_DAYS = 400;
@@ -87,6 +89,7 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
         // Ours (the database), not Garmin's. Recorded where the owner can see
         // it, if the database lets us; never stops the next user.
         const msg = e instanceof Error ? e.message : String(e);
+        await deps.capture?.(e, { stage: "sweep_user", user_id: u });
         results[u] = { status: "failed", errors: [msg], retryable: true };
         await deps.store.writeStatus(u, "garmin", {
           last_error: msg.slice(0, 500), last_error_at: new Date().toISOString(), last_error_retryable: true,

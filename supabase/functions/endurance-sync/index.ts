@@ -16,6 +16,7 @@
 // failure here is recorded in integration_status and nowhere else.
 import { createClient } from "@supabase/supabase-js";
 import { handle, json } from "./handler.ts";
+import { captureError, pgCodeOf, withRequestScope } from "./sentry.ts";
 import { supabaseStore } from "./store.ts";
 
 function serviceClient() {
@@ -38,17 +39,54 @@ async function resolveUser(req: Request): Promise<string | null> {
   return error || !data.user ? null : data.user.id;
 }
 
-Deno.serve(async (req: Request) => {
-  try {
-    return await handle(req, {
-      store: supabaseStore(serviceClient()),
-      garmin: { fetchFn: (input, init) => fetch(input, init), now: () => new Date() },
-      resolveUser,
-      sweepSecret: Deno.env.get("ENDURANCE_SWEEP_SECRET") || null,
-    });
-  } catch (e) {
-    // Structured, and never the request body or a credential.
-    console.error(JSON.stringify({ fn: "endurance-sync", error: e instanceof Error ? e.message : String(e) }));
-    return json({ error: "Endurance sync failed; nothing about strength logging is affected." }, 500);
-  }
-});
+/**
+ * Liveness without a database round trip or a Garmin call: is this function
+ * configured to run (ST-71). The gateway no longer checks JWTs for this
+ * function, so a monitor needs no bearer.
+ */
+export function enduranceHealth(): Response {
+  const configured = Boolean(
+    Deno.env.get("SUPABASE_URL") && Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+  );
+  return json(
+    { status: configured ? "ok" : "unavailable", function: "endurance-sync" },
+    configured ? 200 : 503,
+  );
+}
+
+/** One request id per request, carried by every Sentry capture below it. */
+export function handleSyncRequest(req: Request): Promise<Response> {
+  const requestId = crypto.randomUUID();
+  return withRequestScope(
+    { function: "endurance-sync", request_id: requestId },
+    async () => {
+      if (req.method === "GET" && new URL(req.url).pathname.endsWith("/health")) {
+        return enduranceHealth();
+      }
+      try {
+        return await handle(req, {
+          store: supabaseStore(serviceClient()),
+          garmin: { fetchFn: (input, init) => fetch(input, init), now: () => new Date() },
+          resolveUser,
+          sweepSecret: Deno.env.get("ENDURANCE_SWEEP_SECRET") || null,
+          capture: (e, tags) => captureError(e, tags),
+        });
+      } catch (e) {
+        // Structured, and never the request body or a credential.
+        console.error(JSON.stringify({
+          event: "endurance_sync_unhandled",
+          request_id: requestId,
+          pg_code: pgCodeOf(e),
+          error: e instanceof Error ? e.message : String(e),
+        }));
+        await captureError(e, { stage: "unhandled" });
+        return json({
+          error: "Endurance sync failed; nothing about strength logging is affected.",
+          request_id: requestId,
+        }, 500);
+      }
+    },
+  );
+}
+
+if (import.meta.main) Deno.serve(handleSyncRequest);

@@ -6,10 +6,34 @@
 // extensionless path is the one whose types resolve under Deno.
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types";
 import { log } from "./log.ts";
-import { captureError } from "./sentry.ts";
+import { captureError, pgCodeOf } from "./sentry.ts";
 
 /** Expected, user-facing tool failure. The message goes to the client verbatim. */
 export class ToolError extends Error {}
+
+/**
+ * An unexpected database error that keeps its Postgres/PostgREST code. The
+ * shared unwrappers (`must`, `inChunks`) used to throw `new Error(message)`,
+ * which dropped the one field that says WHAT failed: a statement timeout
+ * (57014) and a missing column read the same to Sentry. Still a plain Error to
+ * guard(), so it is logged, reported and answered generically exactly as before.
+ */
+export class DbError extends Error {
+  readonly code: string | undefined;
+  constructor(message: string, code: string | null | undefined) {
+    super(message);
+    this.name = "DbError";
+    this.code = typeof code === "string" && code.length > 0 ? code : undefined;
+  }
+}
+
+/** `what: message`, as a DbError carrying the code. */
+export function dbError(
+  what: string,
+  error: { message: string; code?: string | null },
+): DbError {
+  return new DbError(`${what}: ${error.message}`, error.code);
+}
 
 /** Per-request state shared between index.ts and the tool guard. */
 export interface RequestContext {
@@ -44,7 +68,7 @@ export function dbRefusal(
         (error.hint ? ` ${error.hint}` : ""),
     );
   }
-  return new Error(`${what}: ${error.message}`);
+  return dbError(what, error);
 }
 
 export function refuseIfEphemeral(ctx: RequestContext, action: string): void {
@@ -96,6 +120,7 @@ export async function guard(
     log("error", "tool_unexpected_error", {
       request_id: ctx.requestId,
       tool,
+      pg_code: pgCodeOf(err),
       error: message,
       stack: err instanceof Error ? err.stack : undefined,
     });

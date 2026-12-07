@@ -1,0 +1,72 @@
+# Database: views, functions, migrations
+
+Rationale behind the one-line rules in `AGENTS.md`. Moved here verbatim from
+AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
+
+## PostgREST bulk inserts
+
+- A PostgREST BULK insert fills a row's missing key with NULL, not with the
+  column default: the array is inserted with the union of every row's keys.
+  So a row builder must emit every defaulted column on EVERY row
+  (`prescriptionRows` writes `set_type` and `tracking` explicitly), or one row
+  that says 'warmup' turns eight rows that said nothing into eight NULLs in a
+  NOT NULL column. That was three 500s on a real "Lower + Activation" day.
+  Omitting a key to "let the default apply" is only true for a single row.
+
+## SECURITY DEFINER
+
+- No SECURITY DEFINER function in `public` is callable by `anon` or
+  `authenticated`: `validate-db` asserts it against an EMPTY allowlist, and
+  adding to it needs a decision entry. The history triggers
+  (`refuse_rewriting_used_training_max`, `refuse_orphaning_logged_sets`) are
+  definer functions with a pinned `search_path` and execute revoked, because an
+  invoker cannot read `auth.users` (decisions.md 2026-10-01). A view rewrite
+  starts from `pg_get_viewdef` of the replayed chain, never an old migration.
+
+## Derived metrics and coach observations
+
+- Derived metrics (e1RM, volume, adherence, rest) live in SQL views only,
+  never stored. Views are `security_invoker` so RLS applies, and every
+  set-derived view reads `v_live_sets` (voids and discards excluded) — never
+  `sets` directly.
+  `coach_observations` (20260917010000) is the one exception, and a narrow
+  one: `evidence` is a JSONB snapshot of the numbers the coach saw when it
+  wrote the observation, frozen so a later check-back can compare THEN
+  against NOW. No view, chart or MCP tool may read `evidence` as a current
+  metric — it is a memory of a metric, not one — and `v_trend_digest`
+  (`security_invoker`, over `v_bodyweight`/`v_e1rm`/`v_weekly_volume`/
+  `checkins`) stays the only live read, computed at read time like every
+  other derived view, so `get_trends` and the context block's TRENDS line
+  never disagree with what the log actually says right now. Writes to
+  `coach_observations` come only from the MCP service role
+  (`record_observation`/`resolve_observation`); RLS is owner SELECT and
+  DELETE only, no update — resolving one supersedes or closes it with a new
+  row's `outcome`/`status`, it never rewrites the old one's `observation` in
+  place. It is deletable, unlike the training record, for the same reason
+  `coach_memory` is: an opinion that stopped applying makes every future
+  answer worse.
+
+## Guarded extensions, pg_cron and push-alerts
+
+- A migration that needs an extension PGlite does not have is GUARDED, not
+  forked. `scripts/validate-db.mjs` replays the whole chain in PGlite, so a bare
+  `create extension pg_cron` fails the gate. `20260907060000` asks
+  `pg_available_extensions` first, which is a catalog view PGlite does have, so
+  one body of SQL is a no-op there and a real install on Supabase and the two
+  cannot drift. Prompt delivery is `pg_cron` every five minutes calling
+  `run_alert_sweep()`, which uses `pg_net` to POST `push-alerts/sweep` with
+  credentials read from VAULT at run time -- never a migration literal, because
+  this repository is public. Missing Vault rows make it do nothing and say so,
+  rather than firing unauthenticated requests forever. `push-alerts` is
+  deployed with the gateway's JWT check OFF (`verify_jwt = false`,
+  `--no-verify-jwt`): the cron caller has no Supabase JWT, user routes
+  authenticate through `auth.getUser`, and `/sweep` checks `x-sweep-secret`.
+  `rest_alerts.kind`
+  separates a rest (delivered by `POST /schedule`, which holds a worker open and
+  refuses anything longer than it can survive) from a prompt (`POST /arm` writes
+  the row, the sweep delivers it); the one-live-alert rule and the service
+  worker's notification `tag` are both PER KIND, or a check-in prompt cancels a
+  rest timer and replaces its notification. The sweep is idempotent and drops
+  anything more than six hours stale. If the cron is removed nothing breaks:
+  `pwa/src/lib/prompts.ts` decides WHEN to ask and is pure, so the app still
+  asks in-app on foreground; only asking while the app is CLOSED is lost.

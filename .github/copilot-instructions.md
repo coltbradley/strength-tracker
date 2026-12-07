@@ -14,9 +14,9 @@ before making changes. This file only adds Copilot-specific context.
   issues that meet that bar autonomously; anything security-sensitive,
   schema-changing, or product-ambiguous needs a human in the loop.
 - No `copilot-setup-steps.yml` exists yet for the cloud agent environment.
-  The local dev commands in `AGENTS.md` ("Development commands" /
+  The local dev commands in `AGENTS.md` ("Commands" /
   "Tests, by area") are the source of truth for what to run; there is no
   separate Copilot-only build step.
-- CI (`.github/workflows/ci.yml`) is the ground truth for what "passing"
-  means in this repo — run the same commands it runs for whatever area you
-  touched before treating a change as done.
+- `.github/workflows/ci.yml` defines what "passing" means in this repo, but
+  CI runs are unreliable: run the same commands locally for whatever area you
+  touched (`AGENTS.md` → "Tests, by area") before treating a change as done.
