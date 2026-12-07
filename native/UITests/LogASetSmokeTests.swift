@@ -32,7 +32,7 @@ final class LogASetSmokeTests: XCTestCase {
         app.buttons["fix-last"].tap()
         let fixLoad = app.textFields["fix-load"]
         XCTAssertTrue(fixLoad.waitForExistence(timeout: 5))
-        fixLoad.doubleTap() // selects "60" wherever the caret lands
+        fixLoad.tap() // a load field selects its whole number on focus
         fixLoad.typeText("62.5")
         XCTAssertEqual(fixLoad.value as? String, "62.5")
         app.buttons["fix-save"].tap()
