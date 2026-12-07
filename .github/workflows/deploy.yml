@@ -106,8 +106,14 @@ jobs:
       # --remote: CLI 3.x pushes to the local stack unless told otherwise.
       # --yes on every hosted change: CLI 3.x asks for confirmation and a CI
       # run cannot answer, so without it nothing deploys.
+      # --include-all: parallel branches reserve their own migration number
+      # ranges, so a branch can merge after one with a higher number has been
+      # applied. Without the flag `db push` refuses those files and the whole
+      # deploy (functions, then Pages) stops (2026-12-07, PR #46). It still
+      # applies only migrations missing from the remote history, never edits
+      # an applied one; migrations stay additive and independent of merge order.
       - if: steps.gate.outputs.on == 'true'
-        run: supabase db push --remote --yes
+        run: supabase db push --remote --yes --include-all
       # --no-verify-jwt on mcp-server every deploy: it does its own bearer auth
       # and the gateway must not demand a Supabase JWT. The coach is the
       # opposite on purpose: its caller has a session, so the gateway SHOULD.

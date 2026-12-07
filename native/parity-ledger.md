@@ -1,0 +1,73 @@
+# Test parity ledger (stub)
+
+Spec: `docs/superpowers/specs/2026-12-06-native-local-first-design.md`
+section 12, "Tests". Branch of origin: `feat/strengthcore-swift`.
+
+The ledger tracks every TypeScript module and test that moves to Swift. Its
+final form is one row per TypeScript test case, generated from the test
+names, each closed as one of:
+
+- `ported -> <Swift test name>`
+- `vectorised` (its inputs are recorded in `/vectors` and replayed by
+  `SharedVectorTests`)
+- `scenario` (becomes a named native scenario)
+- `obsolete (<reason>)`
+
+A module is done only when all of its rows are closed. This stub is
+**per file**: the per-test rows are not generated yet (open item 1 below).
+
+## Status values
+
+| Status | Meaning |
+| --- | --- |
+| **vectors pass** | Every vector for this module's vectored functions passes in Swift (`swift test`). |
+| **partial** | Some functions ported and vectored; others listed as open. |
+| **not started** | Nothing in Swift yet. |
+
+## Modules ported in this change (StrengthCore)
+
+All 28,410 vectors in the ten files pass (Swift 6.0.3, Linux, 2026-12-07).
+
+| TS module | Swift | Vectors (fns: count) | TS test file(s), approx. cases | Status | Open in this module |
+| --- | --- | --- | --- | --- | --- |
+| `pwa/src/lib/units.ts` | `Units.swift` | 3,498: kgToLb 308, lbToKg 305, toDisplay 751, toTypedDisplay 800, stagedDisplayLoad 329, fromDisplay 302, toStoredKg 702, constants 1 | `units.test.ts` (7) | partial | `stepKg`, `stepKgFor` read settings: wait for the Swift `Settings` type, then vector them with the setting as an argument (vectors/README.md). |
+| `pwa/src/lib/setLoad.ts` | `SetLoad.swift`, `ExactDecimal.swift` | 7,380: buildSetLoad 2,502, isAcceptedAuthoredLoad 1,526, solveTypedLoad 1,111, typedFromDraft 602, shownLoadValue 506, provenanceForTotal 504, repairAuthoredLoad 315, typedLoadCandidates 313, constants 1 | `setLoad.test.ts` (21); `scripts/load-integrity.test.mjs`; `scripts/vectors-trigger.test.mjs` | vectors pass | `assertAcceptedAuthoredLoad` is ported but only exercised through `buildSetLoad`. `isAcceptedAuthoredLoad` takes `load_kg` as a number only; the TS also accepts a numeric string (no vector uses one). The PGlite trigger check runs on the TS side only; a Swift-side property run against the trigger is open. |
+| `pwa/src/lib/displayLoad.ts` | `DisplayLoad.swift` | 9,155: formatLoad 3,674, loadableDefault 2,199, convertedLoadValue 1,413, stageLoad 508, formatPlanRef 505, formatSetLoad 403, formatTyped 153, formatLoadWithUnit 150, displayLoadNumber 150 | `displayLoad.test.ts` (20); decimals sweeps in `Session.focus.test.tsx`, `History.decimals.test.tsx` (vectored as `decimals-sweep`) | vectors pass | none |
+| `pwa/src/lib/loadEntry.ts` | `LoadEntry.swift` | 1,037: offersLoadEntry 294, resolveLoadEntry 293, defaultLoadEntry 219, totalKg 112, enteredKg 112, isBodyweightEquipment 7 | `loadEntry.test.ts` (18) | partial | `getLoadEntryOverride` reads the per-exercise pref (settings). |
+| `pwa/src/lib/plates.ts` | `Plates.swift` | 1,673: split 1,055, plateDisplayValue 618 | `plates.test.ts` (19), `plates.property.test.ts` (14) | vectors pass | none |
+| `pwa/src/lib/corrections.ts` | `Corrections.swift` | 411: isNoopCorrection 411 | `corrections.test.ts` (12) | partial | `correctedSet` mints a UUID; port with the mutation catalogue, with the id passed in so it can be vectored. |
+| `pwa/src/lib/sessionFocus.ts` | `SessionFocus.swift` | 3,330: supersetRoundView 2,713, circuitPlacement 403, roundPlacement 163, memberFinished 32, transitionPresentation 16, pinnedOverviewEntryKey 3 | `sessionFocus.test.ts` (34) | partial | `supersetGroupEntries`, `twoMemberSuperset`, `focusEntryKey`, `remainingProgress`, `isFocusEligible`, `railState` take `ExerciseEntry[]` and callbacks: port after `entries.ts`, and vector with the predicates as data. |
+| `pwa/src/lib/e1rm.ts` | `E1rm.swift` | 933: epleyE1rm 525, qualifiesForE1rm 408 | `e1rm.test.ts` (2) | vectors pass | none |
+| `pwa/src/lib/rpe.ts` | `Rpe.swift` | 1: constants | `rpe.test.ts` (4) | vectors pass | none |
+| `pwa/src/lib/format.ts` | `Format.swift` | 992: formatPlate 343, formatStoredTwin 332, formatAuthoredLoad 317 | `format.test.ts` (33) | partial | Not ported: `workoutName`, `formatRepRange`, `rxHasNoTm`, `rxLoadKg`, `formatRxTarget`, `formatRxSetLine` (need the resolved-prescription type), `formatClock`, and the date formatters (locale and time zone: decide how they are vectored first). |
+
+Approximate case counts are `it(`/`test(` lines and undercount `.each` tables.
+
+## Modules not started
+
+From the spec's section 12 table, in its dependency order. None is ported yet.
+
+| TS module(s) | Notes |
+| --- | --- |
+| `loadStyle`, `loadPicture` | Next after plates in the spec's order. Not vectored yet. |
+| `entries`, `sections`, `sessionOrder` | Unblock the rest of `sessionFocus`. |
+| `restCue` | With `sessionFocus`. |
+| `setReceipt`, `finishedProof` | LAST SET receipts: the spec asks for these as session-state vectors. |
+| `prefill`, `templateLoads` | |
+| `calendar`, `record` | |
+| `setLine`, `prescriptionCopy`, `fuzzy`, `discardOutcome`, `skips`, `trainingScene`, `checkinWeek`, `review`, `planChanges`, `coachChanges` | |
+| set-index allocation | Inline in `Session.tsx`; extract to a pure function, then vector it (vectors/README.md). |
+
+## Open items
+
+1. Generate per-test rows from the TypeScript test names (`*.test.ts` for
+   the ten modules above, about 184 cases) and close each one. The vectors
+   tagged `test` already carry these tests' inputs; the rows record that
+   per test.
+2. Run `swift test` in CI on every change to `vectors/`, `pwa/src/lib/` (the
+   vectored modules) or `native/StrengthCore/`, so a divergence fails CI on
+   both sides as the spec requires. Not wired in this change.
+3. A fresh reviewer reads each TypeScript module and its Swift port side by
+   side (spec section 12, "Who does the porting").
+4. Build and test on Apple platforms (Xcode 16+). This change was compiled
+   and tested on Linux only.
