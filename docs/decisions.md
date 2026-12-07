@@ -5028,3 +5028,68 @@ enables it are unverified until a real map is copied.
   `stage_check`; delivery
   through push-alerts or native; extraction-driven proposals from coach
   memory.
+
+## 2026-12-07: The owner's Garmin pull runs on the Mac mini (ST-96)
+
+Garmin's Personal API refuses the owner's valid key from Supabase. The token
+call returns HTTP 500 from the edge function and from the database's pg_net,
+and 401 for a dummy key, so Garmin knows the key and refuses the caller. From
+the owner's Mac mini the same key returns 200. The key in Vault and the one in
+the Keychain have the same sha256. So Garmin blocks datacenter egress for
+valid keys, and a server-side pull for this owner can only fail.
+
+- **The Mac pulls, the cloud stores and validates.** The Mac runs
+  endurance-sync's own `runGarmin` (`ingest.ts`), not a copy. The run is
+  written against a `GarminTarget`. On the server that is the Store
+  (`storeTarget`). On the Mac it is `remote_target.ts`: the key and the
+  24-hour Garmin bearer come from the Mac's Keychain, and every database step
+  goes through endurance-sync's `/mac` routes (`mac.ts`). Those routes are
+  coarse. The Mac hands over a Garmin original FIT, a Garmin summary, or
+  parsed wellness and weight values. The server parses the FIT itself, holds
+  the summary with its own `summaryRow`, bounds-checks every wellness and
+  weight value, sets `source`, `origin` and `fidelity` itself, and writes
+  through the same `ingestParsed` and Store as a server pull. The endurance
+  rules carry over unchanged: activities are written only by the sync, dedupe
+  stays in SQL, NULL ascent means unknown, and scale weight goes to
+  `bodyweight_log` with origin `garmin_api`.
+- **Credential: a per-device ingest token, not the owner's Supabase
+  session.** A refresh token on the Mac would carry everything the owner's
+  account can do, including writing sets. The ingest token
+  (`stgd_<64 hex>`, header `x-ingest-token`) does one thing: it writes this
+  user's Garmin rows through `/mac`, and only while that connection's
+  `pull_mode` is `mac`. `ingest_devices` stores only its sha256, with RLS on
+  and no policies (service role only, the `push_config` pattern). Revoking
+  sets `revoked_at`, so the row keeps the record of which device wrote.
+  `scripts/garmin-mac/register.sh` makes the token locally, puts it in the
+  Keychain through `security -i` on stdin, and sends Supabase only the hash,
+  through `supabase db query --remote` as owner-setup step 6 does.
+  The design has one Mac per owner. Registering, and `--revoke`, revoke
+  every live Garmin device of that user, so a renamed Mac cannot leave an
+  old token live. Every token also lapses after a year (`expires_at`,
+  checked on each request). The Mac never holds the service-role key, a
+  database password or a Supabase session. The pull's Deno process cannot
+  read the checkout, where gitignored `.env` files hold server secrets.
+  `supabase login` is project-admin, so the README says to `supabase logout`
+  on the Mac mini once registration is done.
+- **`integration_credentials.pull_mode`** is `server` by default and `mac`
+  for this owner. The sweep (`garminUsers`) selects only `server`
+  connections, and `/poll` and `/backfill` answer `mac_pull` without calling
+  Garmin. A future user whose key works from Supabase keeps the cloud pull
+  with no change.
+- **Health stays honest.** The Mac's runs write `integration_status` through
+  `/mac`, so `last_success_at`, `last_error` and the progress checkpoints are
+  the Mac's. The server stamps `pulled_by = 'mac'` on those writes and never
+  takes it from the client. `v_integration_health` gains `pulled_by`, so
+  "stale" now reads as "the Mac has not pulled for a day". The view's other
+  columns are unchanged.
+- **Schedule:** a launchd LaunchAgent runs hourly at :07 and at load. launchd
+  runs a missed calendar interval once on wake, which gives the at-wake run.
+  It writes JSON lines to `~/Library/Logs/strength-tracker/garmin-pull.log`,
+  holds a lock so the hourly run and a backfill never overlap, and runs with
+  Deno permissions limited to Garmin's host, the project host and
+  `/usr/bin/security`.
+- **Backfill** runs the same `runGarmin` with larger limits (`RunLimits`):
+  no 400-day floor, 300 downloads and 400 wellness days per pass, and weight
+  fetched a year per call (`weightChunkDays`; the server still makes one
+  call). It repeats until every stage's checkpoint is clear. Its start is
+  the oldest activity Garmin lists unless `--since` says otherwise.

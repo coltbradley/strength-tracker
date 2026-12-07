@@ -6337,6 +6337,38 @@ await db.exec("reset role;");
       where table_name = 'integration_status' and column_name = 'wellness_backfill_next'`);
     assertEq(col.rows, [{ data_type: "date" }], "date, nullable");
   });
+
+  await check("EB-32: the Mac pull: pull_mode defaults to server, ingest tokens are service-role only, health says who pulled", async () => {
+    const mode = await db.query(`select column_default, is_nullable from information_schema.columns
+      where table_name = 'integration_credentials' and column_name = 'pull_mode'`);
+    assertEq(mode.rows, [{ column_default: "'server'::text", is_nullable: "NO" }], "a new connection is pulled by the server");
+    const forced = await attemptCode(() => db.query(`insert into integration_credentials (user_id, provider, secret_enc, pull_mode)
+      values ('${GB}', 'garmin', '\\x00', 'laptop')`));
+    assertEq(forced, "23514", "pull_mode vocabulary closed");
+    const pol = await db.query(`select count(*)::int as n from pg_policies where tablename = 'ingest_devices'`);
+    assertEq(pol.rows[0].n, 0, "no policies: service role only");
+    const rls = await db.query(`select relrowsecurity from pg_class where relname = 'ingest_devices'`);
+    assertEq(rls.rows[0].relrowsecurity, true, "RLS on");
+    const expCol = await db.query(`select is_nullable, column_default from information_schema.columns
+      where table_name = 'ingest_devices' and column_name = 'expires_at'`);
+    assertEq(expCol.rows[0]?.is_nullable, "NO", "every token expires");
+    assert(/1 year/.test(expCol.rows[0]?.column_default ?? ""), `a year by default (${expCol.rows[0]?.column_default})`);
+    await asService(`insert into ingest_devices (user_id, label, token_sha256) values ($1, 'Mac mini', $2)`, [GA, "a".repeat(64)]);
+    const seen = await asUser(GA, `select count(*)::int as n from ingest_devices`).then((r) => r.rows[0].n, () => 0);
+    assertEq(seen, 0, "not even the owner reads token hashes");
+    const forge = await attemptCode(() => asUser(GA, `insert into ingest_devices (user_id, label, token_sha256) values ('${GA}', 'x', '${"b".repeat(64)}')`));
+    assertEq(forge, "42501", "a client cannot register a device");
+    const plain = await attemptCode(() => asService(`insert into ingest_devices (user_id, label, token_sha256) values ($1, 'x', 'stgd_plaintext')`, [GA]));
+    assertEq(plain, "23514", "only a sha256 is storable");
+    const ctl = await attemptCode(() => asService(`insert into ingest_devices (user_id, label, token_sha256) values ($1, E'a\\nb', $2)`, [GA, "c".repeat(64)]));
+    assertEq(ctl, "23514", "label is single-line");
+    await db.query(`update integration_status set pulled_by = 'mac' where user_id = $1 and provider = 'garmin'`, [GA]);
+    const h = await asUser(GA, `select pulled_by from v_integration_health where provider = 'garmin'`);
+    assertEq(h.rows, [{ pulled_by: "mac" }], "the owner sees which side pulled");
+    const badBy = await attemptCode(() => db.query(`update integration_status set pulled_by = 'client' where user_id = $1`, [GA]));
+    assertEq(badBy, "23514", "pulled_by vocabulary closed");
+    await asService(`delete from ingest_devices where user_id = $1`, [GA]);
+  });
 }
 
 // --- ST-103 added scope: prescription role (20261207040000) ---------------

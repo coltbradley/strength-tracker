@@ -417,6 +417,12 @@
     },
     {
       "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "update",
+      "target": "ingest_devices",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
       "target": "activities",
       "count": 1

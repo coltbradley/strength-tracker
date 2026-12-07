@@ -3,7 +3,7 @@
 // No real credential appears anywhere here; FAKE_KEY is 133 characters of
 // nothing, the length of a real key so the truncation hint is exercised.
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import type { StatusPatch, Store, WellnessRow } from "./ingest.ts";
+import type { GarminConnection, StatusPatch, Store, WellnessRow } from "./ingest.ts";
 import { heldFlags } from "./store.ts";
 import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
 
@@ -149,7 +149,9 @@ export class FakeStore implements Store {
   files = new Map<string, Uint8Array>();
   wellness = new Map<string, WellnessRow>();
   bodyweight: (WeightSample & { user_id: string })[] = [];
-  connections = new Map<string, { vaultSecret: string | null; enabled: boolean; keyExpiresAt: string | null }>();
+  connections = new Map<string, GarminConnection>();
+  /** token sha256 -> device */
+  devices = new Map<string, { deviceId: string; userId: string; revoked?: boolean; expiresAt?: string }>();
   vault = new Map<string, string>();
   tokens = new Map<string, CachedToken>();
   status = new Map<string, StatusPatch>();
@@ -283,7 +285,14 @@ export class FakeStore implements Store {
     return Promise.resolve(rows.length ? rows[rows.length - 1] : null);
   }
   garminUsers() {
-    return Promise.resolve([...this.connections.entries()].filter(([, c]) => c.enabled).map(([u]) => u));
+    return Promise.resolve(
+      [...this.connections.entries()].filter(([, c]) => c.enabled && (c.pullMode ?? "server") === "server").map(([u]) => u),
+    );
+  }
+  resolveIngestToken(sha: string) {
+    const d = this.devices.get(sha);
+    const live = d && !d.revoked && (!d.expiresAt || Date.parse(d.expiresAt) > Date.now());
+    return Promise.resolve(live ? { deviceId: d!.deviceId, userId: d!.userId } : null);
   }
 }
 
