@@ -4387,3 +4387,88 @@ whose keys are all extraction markers passes, and any other key in the same
 payload fails. The word budget (3,600) is above the ticket's 1,500 to 2,500
 target; the full invariant list did not fit that without dropping rules, and
 cutting further is Colt's call.
+## 2026-12-07: Mutations run as `app_mutator` in a non-public schema (ST-88, amends the definer rule)
+
+Branch `feat/mutation-contract`. Native spec section 4, "The grants problem
+and its fix". Migration `20261207010000`.
+
+**The rule being amended.** No SECURITY DEFINER function in `public` is
+callable by `anon` or `authenticated` (DB-13, empty allowlist). That rule
+stands unchanged: `public` gains only `apply_mutation`, which is SECURITY
+INVOKER. What is new is a second place definer functions may live, under
+stricter conditions than `public` ever had.
+
+**Why a definer at all.** M5 revokes table writes from `authenticated`, after
+which an invoker mutation cannot write. The writer has to be some other role.
+
+**The role.** `app_mutator` is NOLOGIN, not superuser, not BYPASSRLS, has no
+CREATEROLE/CREATEDB/REPLICATION, and owns no table. RLS therefore applies
+inside every mutation, against `auth.uid()` from the request's JWT, and every
+existing trigger (authored load, plan locks, late-set restore, lifecycle and
+history guards) fires as it does for a direct write. It owns every function in
+the `mutations` schema; only `mutations.apply` is executable by
+`authenticated`, so no write can skip the ledger.
+
+- **Membership in `authenticated`** is how the policies written `to
+  authenticated` apply to it and how it reaches `auth.uid()`. A migration run
+  as `postgres` cannot grant privileges on Supabase's `auth` schema to a new
+  role (Supabase KB, "Permission errors when granting custom roles access to
+  the auth schema"); membership is the supported route. The cost is that it
+  inherits everything `authenticated` may do, which is no more than the caller
+  already could.
+- **Direct table grants** on exactly the tables its mutations touch, so the M5
+  revoke from `authenticated` does not disable them. `validate-db` pins the
+  list; adding a table to it is a reviewed change.
+- **The ledger insert policy is `to app_mutator`**, not to the owner as the
+  spec sketched: a token holder who could insert a ledger row directly could
+  make a mutation id read as accepted without its data ever landing.
+
+**Results.** `accepted` and `rejected` are final and stored in
+`client_mutations` in the same transaction as the data, so a replay returns
+the first result. `retry` (transient SQLSTATEs, or a mutation's `MRTRY`, such
+as a parent still in the client's queue) and `unsupported` (unknown name,
+version outside the published range, registry row without a function) are
+never stored, so the same mutation id can succeed later. A malformed envelope
+is rejected without storing, since it may not carry a usable id. A mutation
+id reused under a different name is refused and the stored result kept.
+
+**Not changed here.** No grant is revoked and the PWA does not call mutations
+yet; that is M2 step 5 and M5. Production risk to watch on deploy: the
+migration needs `postgres` to create a role and grant it `authenticated`
+membership, which is documented Supabase practice but untested here against
+the hosted project.
+
+## 2026-12-07: Session lifecycle mutations (ST-88, closes ST-26 server-side)
+
+Migration `20261207010100`. `start_session`, `patch_session`, `finish_session`
+and `discard_session` (v1, queued) are thin wrappers: the sessions insert and
+`apply_session_patch` still do the work, so LWW, the BE-123 terminal guards,
+the plan lock on start, discard-with-sets 23514 and late-set restore are the
+same rules a direct write meets. Choices made here:
+
+- **Arguments are strict.** An unknown key is `invalid_args`, never ignored.
+  A newer client sending a field an older server silently drops is lost data;
+  a refusal is visible. Version skew is handled by versions, not by leniency.
+- **A start whose session id already exists for the caller is accepted**
+  (`created: false`, `matches` reports whether it agrees). Sets can attach to
+  that row, and rejecting it would kill every set queued behind the start.
+  Another account's id is `session_id_taken`.
+- **Another owner's or a missing planned day is `planned_workout_not_found`**,
+  checked before the insert. Final, but named, so the client can offer to
+  start the same session without the plan link rather than lose the workout.
+- **A patch to a session the caller cannot see is `retry`/`parent_missing`**,
+  never cached: the start may still be in the client's queue. The client turns
+  it dead only when the start it depends on is dead.
+- **Lifecycle fields have their own mutations.** `patch_session` takes only
+  `session_rpe`, `bodyweight_kg` and `notes`; `ended_at` needs `finish_session`
+  (preconditions `none` or `ended_at_null`), `discarded_at` needs
+  `discard_session` (`none` or `open`). Each result reports per field whether
+  this request's stamp is now `current` or was `superseded`, which is what the
+  client's overlay needs.
+- **M5 readiness is tested, not assumed.** validate-db revokes table writes on
+  `sessions` and `sets` from `authenticated` inside a transaction and runs all
+  four mutations successfully.
+
+`pwa/src/lib/mutations.ts` is the typed client helper (envelope builder that
+refuses `invalid_args` before queueing, result-to-queue-state mapping). It is
+not called yet; the outbox moves onto it in M2 step 5.
