@@ -523,6 +523,15 @@ minute 17, and read `select * from v_integration_health` as that user.
 of wellness; a `/backfill` with an older `since` continues the older wellness
 range 30 days per hourly run (`integration_status.wellness_backfill_next`).
 
+One command does the secret, `project_url` and the connection row below, then
+verifies and reports `last_success_at` / `last_error` (names and flags only, no
+secret value is printed; needs `supabase login`; safe to re-run, `--rotate`
+replaces the sweep secret):
+
+```bash
+scripts/owner-setup.sh --step 6
+```
+
 ## Coach changed (supabase/functions/coach/)
 
 ```bash
