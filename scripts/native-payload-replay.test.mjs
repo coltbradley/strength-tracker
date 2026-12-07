@@ -1,3 +1,7 @@
+// Also replays the plan editor's calls (native/fixtures/plan-edits.json, from
+// PlanEditFixtureTests.swift): create_planned_workout_atomic, the bulk
+// prescription insert, apply_plan_edit_with_delete, swap_planned_workout_order.
+//
 // Replays the native app's exact write payloads (native/fixtures/write-payloads.json,
 // produced and drift-checked by WritePayloadFixtureTests.swift) through the
 // whole migration chain in PGlite, as the signed-in lifter, the way PostgREST
@@ -43,7 +47,8 @@ before(async () => {
       ('Barbell_Squat', 'Barbell Squat', array['quadriceps']),
       ('Dumbbell_Row', 'Dumbbell Row', array['lats']),
       ('Pullups', 'Pullups', array['lats']),
-      ('Face_Pull', 'Face Pull', array['shoulders']);
+      ('Face_Pull', 'Face Pull', array['shoulders']),
+      ('Plank', 'Plank', array['abdominals']);
     insert into programs (id, user_id, name, confirmed_at) values ('${PROGRAM}', '${OWNER}', 'P', now());
     insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date)
       values ('${WORKOUT}', '${OWNER}', '${PROGRAM}', 0, 'A', current_date);
@@ -214,4 +219,82 @@ test("a coach proposal stays out of injury state until the athlete confirms it",
   assert.equal(await decide(P2, "confirmed_at"), 0, "a dismissed proposal is never confirmed");
   assert.equal(await decide(P1, "dismissed_at"), 0, "a confirmed one is never dismissed");
   assert.deepEqual(await visible(), [P1]);
+});
+
+// The plan editor (docs/rules/plans.md): every change to a day is one locking
+// atomic function call, the add is one bulk insert, and a day a session points
+// at refuses all of it.
+test("the plan editor's calls land through the atomic functions and respect the day lock", async () => {
+  const plan = JSON.parse(await readFile(join(root, "native/fixtures/plan-edits.json"), "utf8"));
+  const as = async (fn) => {
+    await db.exec(`set app.user_id = '${OWNER}'; set role authenticated;`);
+    try {
+      return await fn();
+    } finally {
+      await db.exec("reset role; reset app.user_id;");
+    }
+  };
+  const run = (step) => as(async () => {
+    const b = step.body;
+    if (step.kind === "create_day") {
+      const r = await db.query(
+        "select create_planned_workout_atomic($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, $6::jsonb) as r",
+        [b.p_user_id, b.p_operation_id, b.p_program_id, b.p_create_confirmed_program, JSON.stringify(b.p_workout), JSON.stringify(b.p_prescriptions)]);
+      return r.rows[0].r;
+    }
+    if (step.kind === "insert") {
+      const cols = Object.keys(b[0]).map((c) => `"${c}"`).join(", ");
+      await db.query(`insert into prescriptions (${cols}) select ${cols} from json_populate_recordset(null::prescriptions, $1::json)`,
+        [JSON.stringify(b)]);
+      return true;
+    }
+    if (step.kind === "apply") {
+      await db.query(
+        "select apply_plan_edit_with_delete($1::uuid, $2::uuid, $3::jsonb, $4::uuid[], $5, $6, $7::uuid[], $8::uuid)",
+        [b.p_planned_workout_id, b.p_target_id, JSON.stringify(b.p_patch), b.p_section_ids, b.p_section, b.p_apply_section,
+          b.p_ordered_ids, b.p_delete_id]);
+      return true;
+    }
+    if (step.kind === "swap") {
+      await db.query("select swap_planned_workout_order($1::uuid, $2::uuid)", [b.p_first_id, b.p_second_id]);
+      return true;
+    }
+    throw new Error(`unknown step ${step.kind}`);
+  });
+
+  const steps = plan.steps.filter((s) => s.kind !== "expect");
+  const expected = plan.steps.find((s) => s.kind === "expect").body;
+  const day = steps[0].body.p_operation_id;
+  const template = steps.find((s) => s.kind === "create_day" && s.body.p_workout.is_template).body.p_operation_id;
+  for (const step of steps) assert.ok(await run(step), step.kind);
+
+  const rows = await as(async () => (await db.query(
+    "select id, section, sets, position, load_kg::float8 as load_kg, entered_load::float8 as entered_load, entered_unit from prescriptions where planned_workout_id = $1 order by position",
+    [day])).rows);
+  assert.deepEqual(rows.map((r) => ({ id: r.id, section: r.section, sets: r.sets })), expected, "the day the editor showed is the day stored");
+  assert.deepEqual(rows.map((r) => r.position), rows.map((_, i) => i));
+  assert.equal(rows[1].entered_load, 225, "the edited top set keeps its typed 225 lb");
+
+  const swapped = await as(async () => (await db.query(
+    "select id, scheduled_date::text as d from planned_workouts where id = any($1::uuid[]) order by id",
+    [[day, steps.find((s) => s.kind === "swap").body.p_second_id]])).rows);
+  assert.deepEqual(swapped.map((r) => r.d), ["2026-12-12", "2026-12-10"], "the swap traded the two days' dates");
+
+  const tpl = await as(async () => (await db.query(
+    "select w.is_template, w.scheduled_date, count(p.id)::int as n from planned_workouts w left join prescriptions p on p.planned_workout_id = w.id where w.id = $1 group by w.id",
+    [template])).rows[0]);
+  assert.deepEqual(tpl, { is_template: true, scheduled_date: null, n: expected.length });
+
+  const replay = await run(steps[0]);
+  assert.equal(replay.replayed, true, "an ambiguous create retried with its operation id replays, never duplicates");
+
+  // A session now points at the day: its structure is locked for good.
+  await as(() => db.query("insert into sessions (id, user_id, planned_workout_id, started_at) values ($1, $2, $3, now())",
+    ["00000000-0000-4000-8000-000000000499", OWNER, day]));
+  const edit = { kind: "apply", body: {
+    p_planned_workout_id: day, p_target_id: rows[2].id, p_patch: { sets: 5 }, p_section_ids: [], p_section: null,
+    p_apply_section: false, p_ordered_ids: rows.map((r) => r.id), p_delete_id: null } };
+  await assert.rejects(run(edit), (e) => e.code === "55000" || e.code === "23001", "a locked day refuses the edit");
+  await assert.rejects(run({ kind: "insert", body: steps[1].body.map((r) => ({ ...r, id: r.id.replace("-0000000005", "-0000000008") })) }),
+    "and refuses an added exercise");
 });
