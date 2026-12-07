@@ -5877,5 +5877,246 @@ console.log("\nST-103 strength views:");
   });
 }
 
+// --- native M2: the mutation contract (20261207010000) ---------------------
+// Mutations are SECURITY DEFINER functions in the non-public `mutations`
+// schema, owned by app_mutator: NOLOGIN, not BYPASSRLS, not a table owner,
+// so RLS applies inside every one. docs/decisions.md 2026-12-07.
+console.log("\nmutation contract (ST-88):");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const MA = "00000000-0000-4000-8000-0000000c0001";
+  const MB = "00000000-0000-4000-8000-0000000c0002";
+  const MID = (n) => `00000000-0000-4000-8000-0000000d${String(n).padStart(4, "0")}`;
+  const MS = (n) => `00000000-0000-4000-8000-0000000e${String(n).padStart(4, "0")}`;
+  await db.exec(`insert into auth.users (id, email) values ('${MA}', 'ma@example.test'), ('${MB}', 'mb@example.test');
+    insert into sessions (id, user_id, started_at) values ('${MS(1)}', '${MA}', now() - interval '1 hour'), ('${MS(2)}', '${MB}', now() - interval '1 hour');`);
+  const env = (id, name, args, version = 1, extra = {}) =>
+    ({ mutation_id: id, name, version, client: { platform: "test", build: "0" }, issued_at: new Date().toISOString(), args, ...extra });
+  const apply = async (uid, envelope) =>
+    (await asUser(uid, `select public.apply_mutation($1::jsonb) as r`, [JSON.stringify(envelope)])).rows[0].r;
+  const ledger = async (uid, id) =>
+    (await db.query(`select name, version, status, code, result from client_mutations where user_id = $1 and mutation_id = $2`, [uid, id])).rows;
+  const notesOf = async (id) => (await db.query(`select notes from sessions where id = $1`, [id])).rows[0].notes;
+  // Exactly what the migrations grant app_mutator directly. Anything it may
+  // touch beyond this comes from its `authenticated` membership, which M5
+  // narrows; a new table here is a reviewed decision, not drift.
+  const MUTATOR_TABLE_GRANTS = [
+    "client_mutations:INSERT", "client_mutations:SELECT",
+    "mutation_versions:SELECT",
+  ];
+
+  await check("app_mutator: NOLOGIN, not superuser, not BYPASSRLS, no CREATEROLE/CREATEDB/REPLICATION", async () => {
+    const r = await db.query(`select rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolinherit
+      from pg_roles where rolname = 'app_mutator'`);
+    assertEq(r.rows.length, 1, "role exists");
+    assertEq(r.rows[0], { rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolcreaterole: false,
+      rolcreatedb: false, rolreplication: false, rolinherit: true }, "attributes");
+  });
+
+  await check("app_mutator: a member of authenticated and nothing else; nobody but the migrator is a member of it", async () => {
+    const memberOf = await db.query(`select r.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid
+      join pg_roles u on u.oid = m.member where u.rolname = 'app_mutator' order by 1`);
+    assertEq(memberOf.rows.map((x) => x.rolname), ["authenticated"], "member of");
+    const members = await db.query(`select u.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid
+      join pg_roles u on u.oid = m.member where r.rolname = 'app_mutator' order by 1`);
+    assert(members.rows.every((x) => !["authenticated", "anon", "service_role"].includes(x.rolname)),
+      `no client role may act as app_mutator: ${JSON.stringify(members.rows)}`);
+  });
+
+  await check("app_mutator: owns no table or view, and holds exactly its direct table grants", async () => {
+    const owned = await db.query(`select c.relname from pg_class c join pg_roles r on r.oid = c.relowner
+      where r.rolname = 'app_mutator'`);
+    assertEq(owned.rows, [], "owns nothing");
+    const grants = await db.query(`select table_schema, table_name || ':' || privilege_type as g
+      from information_schema.role_table_grants where grantee = 'app_mutator' order by 2`);
+    assert(grants.rows.every((x) => x.table_schema === "public"), "public tables only");
+    assertEq(grants.rows.map((x) => x.g), MUTATOR_TABLE_GRANTS, "direct table grants");
+    const cols = await db.query(`select table_name, column_name, privilege_type from information_schema.column_privileges
+      where grantee = 'app_mutator' and (table_name, privilege_type) not in
+        (select table_name, privilege_type from information_schema.role_table_grants where grantee = 'app_mutator')`);
+    assertEq(cols.rows, [], "no column-level grants beyond the table grants");
+  });
+
+  await check("mutations schema: owned functions only, pinned search_path, only apply() callable, nothing for anon or PUBLIC", async () => {
+    const fns = await db.query(`select p.proname, r.rolname as owner, p.prosecdef, p.proconfig,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as public_exec
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_roles r on r.oid = p.proowner
+      where n.nspname = 'mutations' order by 1`);
+    assert(fns.rows.length >= 2, "apply and is_transient exist");
+    for (const f of fns.rows) {
+      assertEq(f.owner, "app_mutator", `${f.proname} owner`);
+      assert((f.proconfig ?? []).some((c) => c.startsWith("search_path=")), `${f.proname} pins search_path`);
+      assertEq(f.anon, false, `${f.proname} anon`);
+      assertEq(f.public_exec, false, `${f.proname} PUBLIC`);
+      assertEq(f.authed, f.proname === "apply", `${f.proname} authenticated may execute only apply`);
+    }
+    const sch = await db.query(`select has_schema_privilege('anon', 'mutations', 'usage') as anon_usage,
+      has_schema_privilege('authenticated', 'mutations', 'create') as authed_create,
+      has_schema_privilege('app_mutator', 'mutations', 'create') as mutator_create`);
+    assertEq(sch.rows[0], { anon_usage: false, authed_create: false, mutator_create: false }, "schema privileges");
+  });
+
+  await check("public.apply_mutation is SECURITY INVOKER, authenticated-only, and the public definer allowlist stays empty", async () => {
+    const r = await db.query(`select p.prosecdef,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed
+      from pg_proc p where p.oid = 'public.apply_mutation(jsonb)'::regprocedure`);
+    assertEq(r.rows[0], { prosecdef: false, anon: false, authed: true }, "apply_mutation");
+    const definers = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.prosecdef and p.prokind = 'f'
+        and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`);
+    assertEq(definers.rows, [], "public definer allowlist");
+    assertEq(await attemptCode(() => (async () => {
+      await db.exec(`set role anon; select set_config('app.user_id', '${MA}', false);`);
+      try { await db.query(`select public.apply_mutation('{}'::jsonb)`); } finally { await db.exec("reset role; select set_config('app.user_id', '', false);"); }
+    })()), "42501", "anon cannot call");
+  });
+
+  await check("registry: every accepted version of every mutation has its function", async () => {
+    const r = await db.query(`select v.name, g.version,
+        to_regprocedure(format('mutations.%I(uuid,jsonb)', v.name || '_v' || g.version)) is not null as present
+      from mutation_versions v cross join lateral generate_series(v.min_version, v.max_version) as g(version)
+      order by 1, 2`);
+    assertEq(r.rows.filter((x) => !x.present).map((x) => `${x.name}_v${x.version}`), [], "missing implementations");
+    const all = await db.query(`select count(*)::int as n from mutation_versions`);
+    const seen = await asUser(MA, `select count(*)::int as n from mutation_versions`);
+    assertEq(seen.rows[0].n, all.rows[0].n, "the registry is published to every signed-in client");
+    assertEq(await attemptCode(() => asUser(MA, `insert into mutation_versions values ('evil', 1, 1, 'queued')`)), "42501", "clients cannot publish versions");
+  });
+
+  await check("ledger: owner reads own rows only; no client can write a result directly", async () => {
+    assertEq(await attemptCode(() => asUser(MA, `insert into client_mutations (user_id, mutation_id, name, version, status)
+      values ('${MA}', '${MID(900)}', 'probe', 1, 'accepted')`)), "42501", "direct insert refused by RLS");
+    const pol = await db.query(`select polname, polcmd from pg_policy where polrelid = 'client_mutations'::regclass order by 1`);
+    assertEq(pol.rows.map((x) => `${x.polname}:${x.polcmd}`), ["client_mutations_insert:a", "client_mutations_select:r"], "no update/delete policy");
+  });
+
+  // A probe mutation, harness-only, to drive the dispatcher's every branch.
+  await db.exec(`
+    grant create on schema mutations to app_mutator;
+    create function mutations.probe_v1(p_id uuid, p_args jsonb) returns jsonb
+      language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+    declare n integer;
+    begin
+      case p_args ->> 'action'
+        when 'ok' then return jsonb_build_object('who', current_user, 'uid', auth.uid());
+        when 'touch' then
+          update public.sessions set notes = p_args ->> 'notes' where id = (p_args ->> 'session_id')::uuid;
+          get diagnostics n = row_count;
+          return jsonb_build_object('n', n);
+        when 'insert_for' then
+          insert into public.sessions (id, user_id, started_at)
+          values ((p_args ->> 'session_id')::uuid, (p_args ->> 'user_id')::uuid, now());
+          return '{}'::jsonb;
+        when 'reject' then raise exception using errcode = 'MRREJ', message = 'nope', detail = 'because';
+        when 'sqlfail' then
+          update public.sessions set notes = 'leaked' where id = (p_args ->> 'session_id')::uuid;
+          raise exception using errcode = '23514', message = 'probe check failed';
+        when 'transient' then
+          update public.sessions set notes = 'leaked' where id = (p_args ->> 'session_id')::uuid;
+          raise exception using errcode = '40001', message = 'probe serialization';
+        when 'mretry' then raise exception using errcode = 'MRTRY', message = 'parent_missing';
+        else raise exception using errcode = '22023', message = 'unknown probe action';
+      end case;
+    end $$;
+    alter function mutations.probe_v1(uuid, jsonb) owner to app_mutator;
+    revoke all on function mutations.probe_v1(uuid, jsonb) from public;
+    revoke create on schema mutations from app_mutator;
+    insert into mutation_versions (name, min_version, max_version, mode) values
+      ('probe', 1, 1, 'queued'), ('probe_old', 2, 3, 'queued');
+  `);
+
+  await check("dispatch: runs as app_mutator under the caller's auth.uid(), and ledgers the accepted result", async () => {
+    const r = await apply(MA, env(MID(1), "probe", { action: "ok" }));
+    assertEq([r.status, r.replayed, r.data], ["accepted", false, { uid: MA, who: "app_mutator" }], "result");
+    assertEq((await ledger(MA, MID(1))).map((x) => [x.status, x.code, x.result]), [["accepted", null, { uid: MA, who: "app_mutator" }]], "ledger");
+  });
+
+  await check("replay: the same mutation_id returns the FIRST result and does not run again", async () => {
+    const first = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "first" }));
+    assertEq([first.status, first.data], ["accepted", { n: 1 }], "first");
+    await db.exec(`update sessions set notes = 'changed since' where id = '${MS(1)}'`);
+    const again = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "second" }));
+    assertEq([again.status, again.replayed, again.data], ["accepted", true, { n: 1 }], "replayed result");
+    assertEq(await notesOf(MS(1)), "changed since", "not executed again");
+  });
+
+  await check("rejected is final: ledgered with its code, its writes rolled back, and a replay returns it", async () => {
+    const r = await apply(MA, env(MID(3), "probe", { action: "reject" }));
+    assertEq([r.status, r.code, r.message], ["rejected", "nope", "because"], "semantic rejection");
+    await db.exec(`update sessions set notes = 'before' where id = '${MS(1)}'`);
+    const s = await apply(MA, env(MID(4), "probe", { action: "sqlfail", session_id: MS(1) }));
+    assertEq([s.status, s.code], ["rejected", "23514"], "SQL error rejection");
+    assertEq(await notesOf(MS(1)), "before", "the failed mutation's write is rolled back");
+    assertEq((await ledger(MA, MID(4))).map((x) => [x.status, x.code]), [["rejected", "23514"]], "ledgered");
+    const again = await apply(MA, env(MID(4), "probe", { action: "ok" }));
+    assertEq([again.status, again.code, again.replayed], ["rejected", "23514", true], "a replay, even with new args, stays rejected");
+  });
+
+  await check("retry is never cached: transient errors and MRTRY leave no ledger row and no writes", async () => {
+    await db.exec(`update sessions set notes = 'before' where id = '${MS(1)}'`);
+    const t = await apply(MA, env(MID(5), "probe", { action: "transient", session_id: MS(1) }));
+    assertEq([t.status, t.code], ["retry", "40001"], "transient");
+    assertEq(await notesOf(MS(1)), "before", "rolled back");
+    assertEq(await ledger(MA, MID(5)), [], "not ledgered");
+    const ok = await apply(MA, env(MID(5), "probe", { action: "ok" }));
+    assertEq([ok.status, ok.replayed], ["accepted", false], "the same id runs again and can succeed");
+    const m = await apply(MA, env(MID(6), "probe", { action: "mretry" }));
+    assertEq([m.status, m.code], ["retry", "parent_missing"], "MRTRY");
+    assertEq(await ledger(MA, MID(6)), [], "MRTRY not ledgered");
+  });
+
+  await check("unsupported is never cached: unknown name, too old, too new, registered but unimplemented", async () => {
+    const cases = [
+      [env(MID(7), "nope_not_real", {}), "unknown_mutation"],
+      [env(MID(8), "probe_old", {}, 1), "version_too_old"],
+      [env(MID(9), "probe", {}, 2), "version_too_new"],
+      [env(MID(10), "probe_old", {}, 2), "not_implemented"],
+    ];
+    for (const [e, code] of cases) {
+      const r = await apply(MA, e);
+      assertEq([r.status, r.code], ["unsupported", code], code);
+      assertEq(await ledger(MA, e.mutation_id), [], `${code} not ledgered`);
+    }
+    const old = await apply(MA, env(MID(8), "probe_old", {}, 1));
+    assertEq([old.min_version, old.max_version], [2, 3], "the client is told what is accepted");
+  });
+
+  await check("envelope: malformed is rejected uncached; a reused id under another name is refused", async () => {
+    for (const bad of [{}, { mutation_id: "x", name: "probe", version: 1, args: {} },
+      { mutation_id: MID(11), name: "probe", version: 1.5, args: {} },
+      { mutation_id: MID(11), name: "probe", version: 1, args: [] }]) {
+      const r = await apply(MA, bad);
+      assertEq([r.status, r.code], ["rejected", "invalid_envelope"], JSON.stringify(bad));
+    }
+    assertEq(await ledger(MA, MID(11)), [], "nothing stored");
+    const r = await apply(MA, env(MID(1), "probe_old", {}, 2));
+    assertEq([r.status, r.code], ["rejected", "mutation_id_reused"], "reused id");
+    assertEq((await ledger(MA, MID(1))).map((x) => x.name), ["probe"], "the stored result is untouched");
+  });
+
+  await check("RLS holds inside a mutation: another user's row is invisible and a cross-user write is refused", async () => {
+    await db.exec(`update sessions set notes = 'mb owns this' where id = '${MS(2)}'`);
+    const touch = await apply(MA, env(MID(12), "probe", { action: "touch", session_id: MS(2), notes: "hijack" }));
+    assertEq([touch.status, touch.data], ["accepted", { n: 0 }], "no row visible");
+    assertEq(await notesOf(MS(2)), "mb owns this", "unchanged");
+    const ins = await apply(MA, env(MID(13), "probe", { action: "insert_for", session_id: MS(3), user_id: MB }));
+    assertEq([ins.status, ins.code], ["rejected", "42501"], "insert as another user refused");
+    assertEq((await db.query(`select count(*)::int as n from sessions where id = '${MS(3)}'`)).rows[0].n, 0, "nothing inserted");
+  });
+
+  await check("ledger isolation: ids are per user, and nobody reads another's results", async () => {
+    const r = await apply(MB, env(MID(1), "probe", { action: "ok" }));
+    assertEq([r.status, r.replayed, r.data.uid], ["accepted", false, MB], "MB's own MID(1) is independent of MA's");
+    const seen = await asUser(MB, `select distinct user_id from client_mutations`);
+    assertEq(seen.rows.map((x) => x.user_id), [MB], "MB sees only MB");
+  });
+
+  await db.exec(`delete from mutation_versions where name in ('probe', 'probe_old');
+    drop function mutations.probe_v1(uuid, jsonb);`);
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

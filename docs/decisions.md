@@ -4311,3 +4311,54 @@ now asserts that no function or view reads `pg_timezone_names`, and that 5,000
 
 The general lesson, carried into the native spec: every SQL view the app reads
 needs a performance budget tested on production-shaped data.
+
+## 2026-12-07: Mutations run as `app_mutator` in a non-public schema (ST-88, amends the definer rule)
+
+Branch `feat/mutation-contract`. Native spec section 4, "The grants problem
+and its fix". Migration `20261207010000`.
+
+**The rule being amended.** No SECURITY DEFINER function in `public` is
+callable by `anon` or `authenticated` (DB-13, empty allowlist). That rule
+stands unchanged: `public` gains only `apply_mutation`, which is SECURITY
+INVOKER. What is new is a second place definer functions may live, under
+stricter conditions than `public` ever had.
+
+**Why a definer at all.** M5 revokes table writes from `authenticated`, after
+which an invoker mutation cannot write. The writer has to be some other role.
+
+**The role.** `app_mutator` is NOLOGIN, not superuser, not BYPASSRLS, has no
+CREATEROLE/CREATEDB/REPLICATION, and owns no table. RLS therefore applies
+inside every mutation, against `auth.uid()` from the request's JWT, and every
+existing trigger (authored load, plan locks, late-set restore, lifecycle and
+history guards) fires as it does for a direct write. It owns every function in
+the `mutations` schema; only `mutations.apply` is executable by
+`authenticated`, so no write can skip the ledger.
+
+- **Membership in `authenticated`** is how the policies written `to
+  authenticated` apply to it and how it reaches `auth.uid()`. A migration run
+  as `postgres` cannot grant privileges on Supabase's `auth` schema to a new
+  role (Supabase KB, "Permission errors when granting custom roles access to
+  the auth schema"); membership is the supported route. The cost is that it
+  inherits everything `authenticated` may do, which is no more than the caller
+  already could.
+- **Direct table grants** on exactly the tables its mutations touch, so the M5
+  revoke from `authenticated` does not disable them. `validate-db` pins the
+  list; adding a table to it is a reviewed change.
+- **The ledger insert policy is `to app_mutator`**, not to the owner as the
+  spec sketched: a token holder who could insert a ledger row directly could
+  make a mutation id read as accepted without its data ever landing.
+
+**Results.** `accepted` and `rejected` are final and stored in
+`client_mutations` in the same transaction as the data, so a replay returns
+the first result. `retry` (transient SQLSTATEs, or a mutation's `MRTRY`, such
+as a parent still in the client's queue) and `unsupported` (unknown name,
+version outside the published range, registry row without a function) are
+never stored, so the same mutation id can succeed later. A malformed envelope
+is rejected without storing, since it may not carry a usable id. A mutation
+id reused under a different name is refused and the stored result kept.
+
+**Not changed here.** No grant is revoked and the PWA does not call mutations
+yet; that is M2 step 5 and M5. Production risk to watch on deploy: the
+migration needs `postgres` to create a role and grant it `authenticated`
+membership, which is documented Supabase practice but untested here against
+the hosted project.
