@@ -1,0 +1,15 @@
+{
+  "name": "ST 5x1k @ 4:10-4:20",
+  "target": "pace",
+  "steps": [
+    { "kind": "warmup", "duration": { "time_s": 900 } },
+    {
+      "repeat": 5,
+      "steps": [
+        { "kind": "interval", "duration": { "distance_m": 1000 }, "target": { "pace_s_per_km": [260, 250] } },
+        { "kind": "recovery", "duration": { "time_s": 120 } }
+      ]
+    },
+    { "kind": "cooldown", "duration": { "time_s": 600 } }
+  ]
+}
