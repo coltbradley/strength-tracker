@@ -4438,6 +4438,107 @@ migration needs `postgres` to create a role and grant it `authenticated`
 membership, which is documented Supabase practice but untested here against
 the hosted project.
 
+## 2026-12-07: The PWA outbox writes through mutations (ST-88, M2 step 5)
+
+Branch `feat/pwa-on-mutations`. Migrations `20261207070000` (args hash),
+`20261207070100` (training-record catalogue), `20261207070200` (plan
+wrappers). Plan for what is deliberately not done yet (M5 revoke, legacy
+drain): `docs/superpowers/plans/2026-12-07-m5-grant-revoke-and-legacy-drain.md`.
+
+**Catalogue.** Queued: `log_set`, `void_set`, `set_set_note`, `skip_entries`,
+`log_bodyweight`, `edit_bodyweight`, `delete_bodyweight`, `set_exercise_pref`,
+`set_exercise_note`. Online: `apply_plan_edit`, `swap_day_order`,
+`create_planned_workout`, each a wrapper that calls the existing locking
+function with the caller's identity, never a second implementation. Same
+pattern as the session lifecycle: strict args, `auth.uid()`, pinned
+search_path, direct grants to `app_mutator` only for what each touches
+(validate-db pins the list). The M5-readiness test now revokes
+INSERT/UPDATE/DELETE on EVERY public table from `authenticated` and runs every
+mutation.
+
+**A reused mutation id with other args is refused.** `client_mutations`
+stores `md5(args::text)` (jsonb normalises key order). Same id, same name,
+other args: `rejected/mutation_id_reused`, not cached. Ledger rows from before
+the column have no hash and replay on name alone. The PWA gives an item a new
+id whenever its bytes change (prescription link dropped, load repair) or a
+dead item is retried, because the server ledgered the refusal under the old one.
+
+**Choices that differ from the direct path:**
+
+- **A deleted prescription is dropped server-side.** `log_set` nulls a
+  `prescription_id` the caller cannot see and says so
+  (`prescription_dropped: true`), instead of the client's 23503 rewrite. The
+  client rewrite stays for the fallback path.
+- **The held void is enforced on the server too.** A correction's `void_set`
+  carries `replacement_set_id`; the server refuses the void (`parent_missing`,
+  never cached) until the replacement is there, and refuses a replacement at a
+  different `set_index` or `performed_at` (`not_a_correction`). The client's
+  queue order is unchanged. An atomic `correct_set` is deferred to the M5 plan.
+- **`parent_missing` is dead and "blocked".** The queue replays in order, so a
+  missing parent is dead, held for another account or never queued here; Retry
+  re-runs it with a new id, as it does for a direct write's 23503.
+- **A server fault is never a final refusal.** The dispatcher used to ledger
+  every non-transient SQLSTATE as `rejected`, so a bug in a mutation function
+  (an undefined column, an unsupported feature) became a permanent refusal
+  the PWA showed with no Retry, and a fixed server would still have replayed
+  it to the same id. `mutations.is_server_fault` (class 42 except 42501, 0A,
+  38, 39, 2F, P0 except the P0001/P0002 that existing functions raise as
+  refusals) is now answered `retry` with the SQLSTATE and never ledgered. The
+  PWA reads a server-fault code, under `retry` or (from an older server)
+  `rejected`, as dead, so it does not stall the writes behind it, and
+  'unknown', so OutboxSheet offers Retry (`outbox.ts isServerFaultCode`). A
+  failed ASSERT (P0004) cannot be caught in plpgsql; it surfaces as the RPC's
+  own error and is read the same way.
+- **`mutation_id_reused` is "blocked", not "rejected".** Nothing about the row
+  is wrong; Retry gives it a fresh id and the row's client UUID keeps a write
+  that already landed a no-op.
+- **`prescription_dropped` reaches the listeners.** An accepted `log_set` that
+  dropped its prescription is reported to `onSynced` and the synced listeners
+  with `prescription_id: null`, as the direct path's fk-prescription rewrite
+  was, so what the device believes landed matches the server.
+
+**Kill switch.** Until M5 revokes the direct grants, deleting a mutation's
+`mutation_versions` row turns it off server-side for every client: the
+dispatcher answers `unsupported/unknown_mutation` (never ledgered) and the PWA
+falls back to the direct write. Pending items go direct on the next flush;
+dead retryable ones (server faults, `parent_missing`, `mutation_id_reused`)
+go direct when the lifter taps Retry, under a fresh id; dead `rejected` ones
+stay dead and exportable, by design. Runbook: `docs/deploy.md` "Rollback".
+After M5 there is no direct path to fall back to, and a broken mutation is a
+forward fix while its writes wait as retryable server faults.
+
+**Transport, not outbox.** `mutationTransport.ts` turns each op into an
+envelope (`mutationOps.ts`, a literal mapping, payload in, args out) and the
+answer back into the `TransportError` the outbox already reads: a Postgres
+class gets PostgREST's status (42501 -> 403, 23503/23505 -> 409, other 22/23
+-> 400, a server fault -> 500), a named refusal gets 422. So `classify()`,
+`deadKind()` (which learn only `mutation_id_reused` and the server-fault
+classes, above), held voids,
+per-user holding, 401 refresh and OutboxSheet are untouched, and a test pins
+that a mutation's refusal and the direct write's refusal produce the same
+OutboxSheet entry. `unsupported` and a missing `apply_mutation` (PGRST202)
+fall back to the direct write, reported once per reason and table per page
+load. That fallback is sent after the `apply_mutation` round trip, and a
+direct write's `user_id` is the live session's `auth.uid()`, so it is made
+only while the signed-in account is still the one the outbox sent the item as;
+otherwise the transport answers retryable and the outbox keeps the item, held
+for its owner (a weigh-in has no `user_id` in its payload, so this is what
+stops an account switch mid-request from filing it under the new account).
+Ops with no mutation yet (check-ins, symptoms, pain checks, prompts,
+readiness, feedback) write directly.
+
+**Flag.** `mutationsEnabled()`, default on; off for demo builds (the mock has
+no `apply_mutation`), `VITE_PWA_MUTATIONS=off`, or localStorage
+`strength-log.mutations = off` on one device. The live load-sync gate runs the
+demo, so `scripts/replay-payloads.mjs` replays every captured op a second time
+through `apply_mutation` (twice per id: the second must answer `replayed`)
+and requires the same sets, sessions and notes as the direct pass.
+
+**Not switched yet:** the PWA's online plan edits, reconciliation
+complete/discard and bodyweight edit/delete still call their RPCs or tables
+directly; the mutations exist and are tested. Moving them is Step 1 of the M5
+plan.
+
 ## 2026-12-07: Session lifecycle mutations (ST-88, closes ST-26 server-side)
 
 Migration `20261207010100`. `start_session`, `patch_session`, `finish_session`
@@ -4471,7 +4572,8 @@ same rules a direct write meets. Choices made here:
 
 `pwa/src/lib/mutations.ts` is the typed client helper (envelope builder that
 refuses `invalid_args` before queueing, result-to-queue-state mapping). It is
-not called yet; the outbox moves onto it in M2 step 5.
+not called yet; the outbox moves onto it in M2 step 5 (done: see "The PWA
+outbox writes through mutations" above).
 
 ## 2026-12-06: Garmin workouts over USB, first slice (ST-99)
 

@@ -39,6 +39,12 @@ null` is false: without it, saving an unrated set unrated writes a void and a
   weight only when `solveTypedLoad` proves it exactly (else null/null, total
   kept) and changes nothing but `entered_load`/`entered_unit`; the proof for a
   real queue is `scripts/rehearse-queue-repair.mjs`.
+- Through mutations (ST-88) the server enforces the same order: a correction's
+  `void_set` names its `replacement_set_id`, and is refused (`parent_missing`,
+  never cached) until that replacement is on the server, or refused outright
+  (`not_a_correction`) if the replacement is not at the same `set_index` and
+  `performed_at`. The client's queue order does not change because of this
+  (`docs/decisions.md`, 2026-12-07 "The PWA outbox writes through mutations").
 
 ## Session skips
 

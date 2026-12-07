@@ -458,7 +458,14 @@ class Run {
       const key = JSON.stringify([op.kind, op.table, op.payload ?? op.patch ?? null, op.id ?? null]);
       if (this.seen.has(key)) continue;
       this.seen.add(key);
-      const rec = { run: this.name, unitAtStart: this.unit, step: tag, op, owner: e.value.owner ?? null, t: e.t };
+      const rec = {
+        run: this.name, unitAtStart: this.unit, step: tag, op, owner: e.value.owner ?? null, t: e.t,
+        // What the mutation transport reads beside the op (replay-payloads.mjs
+        // replays the queue a second time through apply_mutation).
+        created_at: e.value.created_at ?? null,
+        correction_link: e.value.correction_link ?? null,
+        session_patch_timestamps: e.value.session_patch_timestamps ?? null,
+      };
       fresh.push(rec);
       payloads.push(rec);
     }
