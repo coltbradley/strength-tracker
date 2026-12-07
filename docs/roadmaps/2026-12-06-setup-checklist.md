@@ -7,8 +7,9 @@ From the repo on the Mac:
 ```bash
 scripts/owner-setup.sh --status    # what is already done (changes nothing)
 scripts/owner-setup.sh --dry-run   # what each step would do (changes nothing)
-scripts/owner-setup.sh             # walk steps 1-5, asking before each
+scripts/owner-setup.sh             # walk steps 1-6, asking before each
 scripts/owner-setup.sh --step 3    # run one step
+scripts/owner-setup.sh --step 6    # connect Garmin (after step 3 and the deploy)
 ```
 
 It does everything below that a script can: it opens each page, waits while you
@@ -19,7 +20,8 @@ checks it is 133 characters, and applies the ruleset unless it already exists.
 Secrets only move clipboard to destination; they are never echoed, logged or
 written to disk, and the clipboard is cleared afterwards, including on Ctrl-C.
 Every step can be skipped and re-run, and it ends with a done / skipped / failed
-summary. Supabase Vault, the SQL editor, intervals.icu and Apple have no API it
+summary. Step 6 (connect Garmin) needs `supabase login` once; see section 6.
+Supabase Vault, the SQL editor, intervals.icu and Apple have no API it
 can use, so those stay clicks.
 
 ## Manual steps (fallback)
@@ -137,7 +139,19 @@ Team `N95CJYGNM7` and its signing certificates are already on the Mac mini.
    Then delete the downloaded file.
 4. Tell the agent "apple set up".
 
-## 6. Later
+## 6. Connect Garmin (ST-96): after steps 1 and 3
+
+`scripts/owner-setup.sh --step 6` (add `--rotate` to replace the sweep secret).
+It needs `supabase login` once and `openssl`; it asks for your app sign-in email
+(default: your git email) and the Garmin key's expiry date (default: a year from
+today). It generates the sweep secret locally, sets it as the Edge Function secret
+`ENDURANCE_SWEEP_SECRET` and as Vault `endurance_sweep_secret` without printing
+it, sets Vault `project_url` if missing, upserts your `integration_credentials`
+row, then triggers the sweep and reports `last_success_at` / `last_error`.
+Re-running is safe: secrets that exist in both places are left alone. By hand,
+see "Endurance sync changed" in `docs/deploy.md`.
+
+## 7. Later
 
 - **Garmin Starter tier** (ST-94): apply about a month before automatic workout
   push or a second Garmin athlete is needed. It needs a public website and a

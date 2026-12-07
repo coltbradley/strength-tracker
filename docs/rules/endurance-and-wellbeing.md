@@ -122,4 +122,7 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - Listening views (20261207080100) keep every input optional: session load is
   NULL without an RPE, counts travel with means, energy compares only within
   a bucket and only when `evaluable`, and `v_event_ask_today` caps event asks
-  at one a day. Strength and running gaps are reported side by side.
+  at one a day. Strength and running gaps are reported side by side. Session load is one view
+  per side (`v_strength_session_load`, `v_endurance_session_load`); only the
+  weekly rollup and the gaps view read both, and strength views never read an
+  endurance one (EB-19).

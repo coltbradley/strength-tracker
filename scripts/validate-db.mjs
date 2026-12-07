@@ -5877,6 +5877,464 @@ console.log("\nST-103 strength views:");
   });
 }
 
+// --- E-B data foundation (ST-96, ST-109): 20261207020000..020400 -------------
+console.log("\nE-B endurance data foundation (canonical sport, fidelity, origin, streams):");
+await db.exec("reset role;");
+{
+  const GA = "00000000-0000-4000-8000-0000000eb001";
+  const GB = "00000000-0000-4000-8000-0000000eb002";
+  await db.exec(`insert into auth.users (id, email) values
+    ('${GA}', 'ga@example.test'), ('${GB}', 'gb@example.test') on conflict do nothing`);
+  const svcAct = async (o) => (await asService(`
+    insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s,
+      moving_s, distance_m, descent_m, fidelity, fit_file_id, origin, source_device, power_source)
+    values ($1,$2,$3,$4,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13)
+    returning id, sport, origin, duplicate_of, fidelity`,
+    [o.user ?? GA, o.source, o.ext, o.raw ?? "running", o.at, o.secs ?? 3600, o.dist ?? 10000,
+     o.descent ?? null, o.fidelity ?? 0, o.file ?? null, o.origin ?? null, o.device ?? null,
+     o.power ?? null])).rows[0];
+  const ids = {};
+
+  await check("EB-1: canonical_sport maps every spelling to the closed enum", async () => {
+    const cases = [
+      ["Run", "run"], ["running", "run"], ["running:road", "run"], ["street_running", "run"],
+      ["TrailRun", "trail_run"], ["trail_running", "trail_run"], ["running:trail", "trail_run"],
+      ["treadmill_running", "treadmill_run"], ["VirtualRun", "treadmill_run"], ["running:treadmill", "treadmill_run"],
+      ["track_running", "track"], ["running:track", "track"],
+      ["Walk", "walk"], ["walking", "walk"], ["Hike", "hike"], ["hiking", "hike"],
+      ["WeightTraining", "strength"], ["strength_training", "strength"],
+      ["Ride", "other"], ["cycling", "other"], ["track_cycling", "other"], ["cycling:mountain", "other"],
+      ["lap_swimming", "other"], ["", "other"], [null, "other"],
+    ];
+    const got = [];
+    for (const [raw] of cases) got.push((await db.query(`select canonical_sport($1) as s`, [raw])).rows[0].s);
+    assertEq(got, cases.map((c) => c[1]), "mapping");
+  });
+
+  await check("EB-2: ingest keeps the raw sport and stores the canonical one", async () => {
+    const r = await svcAct({ source: "garmin", ext: "g-trail", raw: "trail_running",
+      at: "2026-11-01T07:00:00Z", fidelity: 30 });
+    const row = (await db.query(`select sport, sport_raw, origin from activities where id = $1`, [r.id])).rows[0];
+    assertEq([row.sport, row.sport_raw, row.origin], ["trail_run", "trail_running", "garmin_api"], "canonical, raw, origin from source");
+  });
+
+  await check("EB-3: an original FIT outranks the Garmin API copy of the same recording, whichever lands first", async () => {
+    // API copy first, original second: the original becomes canonical.
+    const api = await svcAct({ source: "garmin", ext: "g-100", at: "2026-11-02T07:00:00Z", fidelity: 30, file: "3999:1100000000" });
+    await asService(`insert into activity_laps (activity_id, user_id, lap_index, started_at, distance_m)
+      values ($1, $2, 0, '2026-11-02T07:00:00Z', 1000)`, [api.id, GA]);
+    const orig = await svcAct({ source: "fit_upload", ext: "sha-a", at: "2026-11-02T07:00:00Z", fidelity: 40, file: "3999:1100000000" });
+    const rows = (await db.query(`select id, duplicate_of from activities where id in ($1,$2)`, [api.id, orig.id])).rows;
+    const byId = Object.fromEntries(rows.map((x) => [x.id, x.duplicate_of]));
+    assertEq([byId[orig.id], byId[api.id]], [null, orig.id], "original canonical, API copy marked");
+    const live = await db.query(`select id from v_live_activities where user_id = $1 and fit_file_id = '3999:1100000000'`, [GA]);
+    assertEq(live.rows.map((x) => x.id), [orig.id], "counted once, as the original");
+    const laps = await db.query(`select count(*)::int as n from activity_laps where activity_id = $1`, [api.id]);
+    assertEq(laps.rows[0].n, 1, "the API copy's laps are kept on its own row");
+    // Original first, API second: the API copy is marked on arrival.
+    const o2 = await svcAct({ source: "fit_upload", ext: "sha-b", at: "2026-11-03T07:00:00Z", fidelity: 40, file: "3999:1100090000" });
+    const a2 = await svcAct({ source: "garmin", ext: "g-101", at: "2026-11-03T07:00:05Z", fidelity: 30, file: "3999:1100090000" });
+    assertEq([o2.duplicate_of, a2.duplicate_of], [null, o2.id], "arrival order does not decide");
+    ids.orig = orig.id; ids.api = api.id;
+  });
+
+  await check("EB-4: a FIT outranks a summary-only row from another source via the time window", async () => {
+    const summary = await svcAct({ source: "strava", ext: "s-9", raw: "Run", at: "2026-11-04T07:00:00Z", fidelity: 10 });
+    const fit = await svcAct({ source: "garmin", ext: "g-9", raw: "running", at: "2026-11-04T07:00:20Z", fidelity: 30, file: "3999:1100100000" });
+    const s = (await db.query(`select duplicate_of from activities where id = $1`, [summary.id])).rows[0];
+    assertEq([fit.duplicate_of, s.duplicate_of], [null, fit.id], "summary demoted to duplicate of the FIT");
+    // A third, lower copy arrives later and attaches to the canonical row.
+    const late = await svcAct({ source: "intervals_icu", ext: "i-9", raw: "Run", at: "2026-11-04T07:00:10Z", fidelity: 10 });
+    assertEq(late.duplicate_of, fit.id, "later summary marked against the canonical FIT");
+    ids.fit = fit.id;
+  });
+
+  await check("EB-5: equal fidelity keeps the row already held (a re-sync never flips it)", async () => {
+    const first = await svcAct({ source: "garmin", ext: "g-eq", at: "2026-11-05T07:00:00Z", fidelity: 30, file: "3999:1100200000" });
+    const second = await svcAct({ source: "archive", ext: "sha-eq", at: "2026-11-05T07:00:00Z", fidelity: 30, file: "3999:1100200000" });
+    assertEq([first.duplicate_of, second.duplicate_of], [null, first.id], "held row wins the tie");
+  });
+
+  await check("EB-6: model eligibility is the most restrictive origin among an effort's copies", async () => {
+    // ids.orig: athlete_file canonical with a garmin_api duplicate -> not eligible by default.
+    const e = (await db.query(`select model_eligible, origins from v_activity_model_eligibility where activity_id = $1`, [ids.orig])).rows[0];
+    assertEq([e.model_eligible, e.origins], [false, ["athlete_file", "garmin_api"]], "Garmin copy makes it ineligible");
+    const lone = await svcAct({ source: "fit_upload", ext: "sha-lone", at: "2026-11-06T07:00:00Z", fidelity: 40 });
+    const l = (await db.query(`select model_eligible from v_activity_model_eligibility where activity_id = $1`, [lone.id])).rows[0];
+    assertEq(l.model_eligible, true, "the athlete's own file alone is eligible");
+    // The owner decision: a per-athlete override, written by an operator.
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason)
+      values ($1, 'garmin_api', true, 'test: owner decision 2026-12-06')`, [GA]);
+    const after = (await db.query(`select model_eligible from v_activity_model_eligibility where activity_id = $1`, [ids.orig])).rows[0];
+    assertEq(after.model_eligible, true, "override applies to this athlete");
+    const otherView = await asUser(GB, `select origin_model_eligible('${GA}', 'garmin_api') as e`);
+    assertEq(otherView.rows[0].e, false, "another user cannot read GA's override: default answer");
+    const asOwner = await asUser(GA, `select model_eligible from v_activity_model_eligibility where activity_id = '${ids.orig}'`);
+    assertEq(asOwner.rows[0].model_eligible, true, "the owner's own read agrees with the service path");
+    const unknown = (await db.query(`select origin_model_eligible($1, 'nonexistent') as e`, [GA])).rows[0];
+    assertEq(unknown.e, false, "an origin with no policy is never eligible");
+  });
+
+  await check("EB-7: a client cannot claim fidelity, origin or an override", async () => {
+    const r = await asUser(GA, `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, fidelity, origin)
+      values ('${GA}', 'fit_upload', 'client-1', 'Run', '2026-11-07T07:00:00Z', 600, 99, 'garmin_api')
+      returning fidelity, origin, sport`);
+    assertEq([r.rows[0].fidelity, r.rows[0].origin, r.rows[0].sport], [0, "athlete_file", "run"], "clamped");
+    const code = await attemptCode(() => asUser(GA, `insert into data_origin_overrides (user_id, origin, model_eligible, reason)
+      values ('${GA}', 'strava', true, 'self-serve')`));
+    assert(code !== "accepted" && code !== null, `client override refused (got ${code})`);
+    const pol = await attemptCode(() => asUser(GA, `update data_origin_policy set model_eligible = true where origin = 'garmin_api'`));
+    const still = (await db.query(`select model_eligible from data_origin_policy where origin = 'garmin_api'`)).rows[0];
+    assertEq(still.model_eligible, false, `policy unchanged by a client (${pol})`);
+  });
+
+  await check("EB-8: the owner corrects the canonical sport; raw sport, origin and fidelity are measurements", async () => {
+    const ok = await asUser(GA, `update activities set sport = 'treadmill_run' where id = '${ids.fit}' returning sport, sport_raw`);
+    assertEq([ok.rows[0].sport, ok.rows[0].sport_raw], ["treadmill_run", "running"], "correction kept, raw untouched");
+    for (const set of ["sport_raw = 'x'", "origin = 'manual'", "fidelity = 40", "fit_file_id = 'x'", "power_source = 'native'"]) {
+      const code = await attemptCode(() => asUser(GA, `update activities set ${set} where id = '${ids.fit}'`));
+      assertEq(code, "42501", `${set} refused`);
+    }
+    const bad = await attemptCode(() => asUser(GA, `update activities set sport = 'cycling' where id = '${ids.fit}'`));
+    assertEq(bad, "23514", "sport stays in the closed enum");
+  });
+
+  await check("EB-9: laps and streams are owner-read, sync-written, and never cross users", async () => {
+    await asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s)
+      values ($1, $2, 'time', 's', '{0,1,2,3,4,5,6,7}', 8, 1),
+             ($1, $2, 'altitude', 'm', '{100,110,120,130,120,110,100,90}', 8, 1),
+             ($1, $2, 'gct', 'ms', '{250,0,240,null,260,250,0,250}', 8, 1),
+             ($1, $2, 'gct_balance', '%', '{50.2,49.8,0,50.0,null,100,50.1,49.9}', 8, 1)`, [ids.orig, GA]);
+    await asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s, power_source)
+      values ($1, $2, 'power', 'W', '{300,310,null,305,300,0,295,300}', 8, 1, 'native')`, [ids.orig, GA]);
+    const mine = await asUser(GA, `select count(*)::int as n from activity_streams`);
+    const theirs = await asUser(GB, `select count(*)::int as n from activity_streams`);
+    const theirLaps = await asUser(GB, `select count(*)::int as n from activity_laps`);
+    assertEq([mine.rows[0].n, theirs.rows[0].n, theirLaps.rows[0].n], [5, 0, 0], "owner sees own; other sees none");
+    const ins = await attemptCode(() => asUser(GA, `insert into activity_laps (activity_id, user_id, lap_index, started_at)
+      values ('${ids.orig}', '${GA}', 7, now())`));
+    assert(ins !== "accepted", `a client cannot write laps (${ins})`);
+    const ins2 = await attemptCode(() => asUser(GA, `insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count)
+      values ('${ids.orig}', '${GA}', 'speed', 'm/s', '{1}', 1)`));
+    assert(ins2 !== "accepted", `a client cannot write streams (${ins2})`);
+    const cross = await attemptCode(() => asService(`insert into activity_laps (activity_id, user_id, lap_index, started_at)
+      values ('${ids.orig}', '${GB}', 0, now())`));
+    assertEq(cross, "23503", "a lap cannot point at another owner's activity");
+  });
+
+  await check("EB-10: stream integrity: count matches, power names its source", async () => {
+    const mismatch = await attemptCode(() => asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count)
+      values ('${ids.fit}', '${GA}', 'speed', 'm/s', '{1,2,3}', 2)`));
+    assertEq(mismatch, "23514", "cardinality = sample_count");
+    const nopower = await attemptCode(() => asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count)
+      values ('${ids.fit}', '${GA}', 'power', 'W', '{1}', 1)`));
+    assertEq(nopower, "23514", "power without power_source refused");
+    const hrsrc = await attemptCode(() => asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, power_source)
+      values ('${ids.fit}', '${GA}', 'heart_rate', 'bpm', '{1}', 1, 'native')`));
+    assertEq(hrsrc, "23514", "power_source only on the power channel");
+  });
+
+  await check("EB-11: running dynamics summary excludes stopped (zero) samples and reports counts", async () => {
+    const r = await asUser(GA, `select avg_gct_ms::float as gct, gct_samples, avg_gct_balance_left_pct::float as bal,
+      gct_balance_samples, avg_vertical_oscillation_mm from v_activity_running_dynamics where activity_id = '${ids.orig}'`);
+    assertEq(r.rows[0], { gct: 250, gct_samples: 5, bal: 50, gct_balance_samples: 5, avg_vertical_oscillation_mm: null },
+      "zeros and 100% balance dropped, absent channel null");
+    const none = await asUser(GB, `select count(*)::int as n from v_activity_running_dynamics`);
+    assertEq(none.rows[0].n, 0, "other user sees none");
+  });
+
+  await check("EB-12: descent from altitude is a view with provenance; the source column is untouched", async () => {
+    const r = (await db.query(`select source_descent_m, computed_descent_m::float as d, computed_ascent_m::float as u,
+      altitude_samples, method from v_activity_descent where activity_id = $1`, [ids.orig])).rows[0];
+    assertEq(r.source_descent_m, null, "the source said nothing; still unknown there");
+    assert(r.d > 0 && r.u > 0, `computed both directions (${r.d}, ${r.u})`);
+    assertEq([r.altitude_samples, r.method], [8, "altitude_ma5_v1"], "provenance");
+    const col = (await db.query(`select descent_m from activities where id = $1`, [ids.orig])).rows[0];
+    assertEq(col.descent_m, null, "activities.descent_m never written by the view");
+  });
+
+  await check("EB-13: weekly endurance counts on-foot work only (cycling is a row, not kilometres)", async () => {
+    await svcAct({ source: "garmin", ext: "g-ride", raw: "cycling", at: "2026-11-20T07:00:00Z", fidelity: 30, dist: 40000 });
+    await svcAct({ source: "garmin", ext: "g-walk", raw: "walking", at: "2026-11-20T12:00:00Z", fidelity: 30, dist: 3000 });
+    const w = (await db.query(`select activities, distance_m::float as d, runs from v_weekly_endurance
+      where user_id = $1 and week_start = '2026-11-16'`, [GA])).rows[0];
+    assertEq([w.activities, w.d, w.runs], [1, 3000, 0], "walk counted, ride excluded");
+    const live = (await db.query(`select count(*)::int as n from v_live_activities where user_id = $1 and sport = 'other'`, [GA])).rows[0];
+    assertEq(live.n, 1, "the ride still exists as a counted row");
+  });
+
+  await check("EB-14: wellness_daily is per user, nullable per measure, sync-written, never a composite", async () => {
+    await asService(`insert into wellness_daily (user_id, day, source, origin, resting_hr, hrv_overnight_ms, sleep_s)
+      values ($1, '2026-11-01', 'garmin', 'garmin_api', 48, 62.5, 27000),
+             ($1, '2026-11-02', 'garmin', 'garmin_api', null, 58, null),
+             ($2, '2026-11-01', 'garmin', 'garmin_api', 60, 40, 25000)`, [GA, GB]);
+    const mine = await asUser(GA, `select count(*)::int as n from wellness_daily`);
+    assertEq(mine.rows[0].n, 2, "own rows only");
+    const ins = await attemptCode(() => asUser(GA, `insert into wellness_daily (user_id, day, source, origin, resting_hr)
+      values ('${GA}', '2026-11-03', 'garmin', 'garmin_api', 50)`));
+    assert(ins !== "accepted", `client cannot write wellness (${ins})`);
+    const cols = (await db.query(`select column_name from information_schema.columns where table_name = 'wellness_daily'`)).rows.map((x) => x.column_name);
+    assertEq(cols.filter((c) => /score|readiness|battery|composite|stress/.test(c)), [], "no composite column");
+  });
+
+  await check("EB-15: scale bodyweight lands through bodyweight_log with provenance and reads in v_bodyweight", async () => {
+    await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, source_device, external_id)
+      values (gen_random_uuid(), $1, '2026-11-10T06:30:00Z', 74.8, 'garmin_api', 'INDEX_SCALE', '1700000000123')`, [GA]);
+    const dup = await attemptCode(() => asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, external_id)
+      values (gen_random_uuid(), '${GA}', '2026-11-10T06:30:00Z', 74.8, 'garmin_api', '1700000000123')`));
+    assertEq(dup, "23505", "the sample id is the idempotency key");
+    const typed = await asUser(GA, `insert into bodyweight_log (id, user_id, measured_at, weight_kg)
+      values (gen_random_uuid(), '${GA}', '2026-11-11T07:00:00Z', 75.2) returning origin`);
+    assertEq(typed.rows[0].origin, "manual", "the PWA's existing write is unchanged");
+    const forge = await attemptCode(() => asUser(GA, `insert into bodyweight_log (id, user_id, weight_kg, origin, external_id)
+      values (gen_random_uuid(), '${GA}', 70, 'garmin_api', 'x')`));
+    assertEq(forge, "42501", "a client cannot claim a scale reading");
+    const relabel = await attemptCode(() => asUser(GA, `update bodyweight_log set origin = 'manual' where external_id = '1700000000123'`));
+    assertEq(relabel, "42501", "provenance not editable");
+    const fix = await asUser(GA, `update bodyweight_log set weight_kg = 74.9 where external_id = '1700000000123'`);
+    assertEq(fix.affectedRows, 1, "the value itself stays correctable, as before");
+    const v = await asUser(GA, `select weight_kg::float as kg, source, origin, source_device from v_bodyweight order by measured_at`);
+    assertEq(v.rows, [
+      { kg: 74.9, source: "log", origin: "garmin_api", source_device: "INDEX_SCALE" },
+      { kg: 75.2, source: "log", origin: "manual", source_device: null },
+    ], "one read, both origins, provenance visible");
+    const other = await asUser(GB, `select count(*)::int as n from v_bodyweight`);
+    assertEq(other.rows[0].n, 0, "cross-user isolation");
+    const cols = (await db.query(`select column_name from information_schema.columns where table_name = 'v_bodyweight' order by ordinal_position`)).rows.map((x) => x.column_name);
+    assertEq(cols, ["user_id", "measured_at", "weight_kg", "source", "source_id", "origin", "source_device"], "original five columns first");
+  });
+
+  await check("EB-16: sync health is visible to its owner; credentials and tokens are not", async () => {
+    await db.query(`insert into integration_status (user_id, provider, last_attempt_at, last_success_at, last_error, last_error_at,
+        last_error_retryable, key_expires_at)
+      values ($1, 'garmin', now(), now() - interval '2 hours', 'Garmin rejected the API key (401)', now(), false, now() + interval '20 days'),
+             ($2, 'garmin', now(), now(), null, null, null, now() + interval '200 days')`, [GA, GB]);
+    const h = await asUser(GA, `select provider, failing, key_expires_soon, key_expired, stale from v_integration_health`);
+    assertEq(h.rows, [{ provider: "garmin", failing: true, key_expires_soon: true, key_expired: false, stale: false }], "warnings derived");
+    const hb = await asUser(GB, `select failing, key_expires_soon from v_integration_health`);
+    assertEq(hb.rows, [{ failing: false, key_expires_soon: false }], "GB sees only GB, healthy");
+    const pol = await db.query(`select tablename, count(*)::int as n from pg_policies
+      where tablename in ('integration_tokens','integration_credentials') group by tablename`);
+    assertEq(pol.rows, [], "no policies on tokens or credentials: service role only");
+    const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('integration_tokens','integration_status') order by 1`);
+    assertEq(rls.rows.map((x) => x.relrowsecurity), [true, true], "RLS on");
+    const prov = await attemptCode(() => db.query(`insert into integration_credentials (user_id, provider, secret_enc)
+      values ('${GA}', 'nope', '\\x00')`));
+    assertEq(prov, "23514", "provider vocabulary closed");
+  });
+
+  await check("EB-17: the Vault key reader answers only key names, only to the service role", async () => {
+    const bad = await attemptCode(() => asService(`select integration_vault_secret('project_url')`));
+    assertEq(bad, "42501", "arbitrary vault names refused");
+    const ok = await asService(`select integration_vault_secret('garmin_personal_api_key') as k`);
+    assertEq(ok.rows[0].k, null, "no vault here: null, not an error");
+    const fns = await db.query(`select p.proname,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('service_role', p.oid, 'execute') as svc,
+        p.prosecdef, p.proconfig is not null as pinned
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname in ('integration_vault_secret','run_endurance_sweep') order by 1`);
+    assertEq(fns.rows.map((x) => [x.proname, x.authed, x.anon, x.prosecdef, x.pinned]), [
+      ["integration_vault_secret", false, false, true, true],
+      ["run_endurance_sweep", false, false, true, true],
+    ], "definer, search_path pinned, no client execute");
+    assertEq(fns.rows[0].svc, true, "the service role may read the key");
+    const sweep = await db.query(`select run_endurance_sweep()`);
+    assert(sweep, "the sweep is a no-op without vault/pg_net, not an error");
+  });
+
+  await check("EB-18: every new view is security_invoker", async () => {
+    const opts = await db.query(`select relname, reloptions from pg_class where relname in
+      ('v_activity_model_eligibility','v_activity_running_dynamics','v_activity_descent','v_integration_health',
+       'v_bodyweight','v_bodyweight_model','v_live_activities','v_weekly_endurance') order by 1`);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]), [
+      ["v_activity_descent", true], ["v_activity_model_eligibility", true], ["v_activity_running_dynamics", true],
+      ["v_bodyweight", true], ["v_bodyweight_model", true], ["v_integration_health", true], ["v_live_activities", true],
+      ["v_weekly_endurance", true],
+    ], "security_invoker");
+  });
+
+  await check("EB-19: strength views do not read any endurance table (endurance is never a dependency)", async () => {
+    const deps = await db.query(`
+      select distinct v.relname as view, t.relname as uses
+        from pg_depend d
+        join pg_rewrite r on r.oid = d.objid
+        join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where t.relname in ('activities','activity_laps','activity_streams','wellness_daily','v_live_activities')
+         and v.relname in (select viewname from pg_views where schemaname = 'public')
+         and v.relname <> t.relname
+       order by 1, 2`);
+    const allowed = new Set(["v_live_activities", "v_weekly_endurance", "v_activity_model_eligibility",
+      "v_activity_running_dynamics", "v_activity_descent", "v_endurance_session_load"]);
+    const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
+    assertEq(strange, [], "only endurance views read endurance tables");
+  });
+
+  // ---- PR #51 review fixes
+  const liveFor = async (where, params) =>
+    (await db.query(`select id from v_live_activities where user_id = $1 and ${where}`, [GA, ...params])).rows.map((x) => x.id);
+
+  await check("EB-20: the exact canonical value 'track' stays track; track cycling stays other", async () => {
+    const got = [];
+    for (const raw of ["track", "Track", "track_cycling"]) got.push((await db.query(`select canonical_sport($1) as s`, [raw])).rows[0].s);
+    assertEq(got, ["track", "track", "other"], "track");
+  });
+
+  await check("EB-21: a later copy joins the group through a hidden duplicate, never a second live row", async () => {
+    // 1. Garmin X (file X) held; athlete FIT Y (file Y, same effort by time) promotes it;
+    //    a later upload carrying file X must resolve to Y, not to hidden X.
+    const x = await svcAct({ source: "garmin", ext: "g-seq1", at: "2026-10-01T07:00:00Z", fidelity: 30, file: "777:1" });
+    const y = await svcAct({ source: "fit_upload", ext: "sha-seq1-y", at: "2026-10-01T07:00:00Z", fidelity: 40, file: "777:2" });
+    // The later copy is the SAME source as the live root (fit_upload), so only
+    // the FIT-identity path can place it: the time window never pairs a
+    // source with itself.
+    const later = await svcAct({ source: "fit_upload", ext: "sha-seq1-x", at: "2026-10-01T07:00:00Z", fidelity: 40, file: "777:1" });
+    assertEq([y.duplicate_of, later.duplicate_of], [null, y.id], "later copy points at the live root");
+    assertEq(await liveFor(`started_at = '2026-10-01T07:00:00Z'`, []), [y.id], "one live row (1)");
+    // 2. Garmin A (file F, :05:00) held; upload B (no file, :07:00) promotes it by
+    //    the window; archive C (file F, :03:00) is 240 s from B but shares A's file.
+    const a = await svcAct({ source: "garmin", ext: "g-seq2", at: "2026-10-02T07:05:00Z", fidelity: 30, file: "777:3" });
+    const b = await svcAct({ source: "fit_upload", ext: "sha-seq2-b", at: "2026-10-02T07:07:00Z", fidelity: 40 });
+    const c = await svcAct({ source: "archive", ext: "sha-seq2-c", at: "2026-10-02T07:03:00Z", fidelity: 40, file: "777:3" });
+    const aNow = (await db.query(`select duplicate_of from activities where id = $1`, [a.id])).rows[0].duplicate_of;
+    assertEq([aNow, b.duplicate_of, c.duplicate_of], [b.id, null, b.id], "both copies point at B");
+    assertEq(await liveFor(`started_at::date = '2026-10-02'`, []), [b.id], "one live row (2)");
+    assert(x.id, "x held");
+  });
+
+  await check("EB-22: promotion carries the owner's annotations to the new canonical row", async () => {
+    const g = await svcAct({ source: "garmin", ext: "g-annot", raw: "running", at: "2026-10-03T07:00:00Z", fidelity: 30, file: "777:4" });
+    await asUser(GA, `update activities set perceived_rpe = 7, rpe_recorded_at = '2026-10-03T09:00:00Z',
+      name = 'Hill reps', sport = 'treadmill_run' where id = $1`, [g.id]);
+    const up = await svcAct({ source: "fit_upload", ext: "sha-annot", raw: "running", at: "2026-10-03T07:00:00Z", fidelity: 40, file: "777:4" });
+    const row = (await db.query(`select duplicate_of, perceived_rpe, name, sport, rpe_recorded_at from activities where id = $1`, [up.id])).rows[0];
+    assertEq([row.duplicate_of, row.perceived_rpe, row.name, row.sport], [null, 7, "Hill reps", "treadmill_run"], "annotations moved");
+    assert(row.rpe_recorded_at !== null, "rpe time moved with the rpe");
+    let refused = false;
+    try {
+      await asUser(GA, `update activities set details_written_at = now() where id = $1`, [up.id]);
+    } catch {
+      refused = true;
+    }
+    assert(refused, "details_written_at is the sync's, not the client's");
+  });
+
+  await check("EB-23: the sync's scale upsert names only its columns, and replays are no-ops", async () => {
+    const up = `insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, external_id)
+      values (gen_random_uuid(), $1, '2026-10-04T06:00:00Z', 71.2, 'garmin_api', 'sample-1')
+      on conflict (user_id, origin, external_id) do nothing returning id`;
+    assertEq((await asService(up, [GB])).rows.length, 1, "first insert");
+    assertEq((await asService(up, [GB])).rows.length, 0, "replay skipped, not an error");
+    await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg)
+      values (gen_random_uuid(), $1, '2026-10-04T07:00:00Z', 71.0), (gen_random_uuid(), $1, '2026-10-04T08:00:00Z', 71.1)`, [GB]);
+    const n = await db.query(`select count(*)::int as n from bodyweight_log where user_id = $1`, [GB]);
+    assertEq(n.rows[0].n, 3, "typed rows (no external id) still coexist");
+  });
+
+  await check("EB-24: a scale reading from a non-eligible origin never moves the trend digest", async () => {
+    const GC = "00000000-0000-4000-8000-0000000eb003";
+    await db.exec(`insert into auth.users (id, email) values ('${GC}', 'gc@example.test') on conflict do nothing`);
+    await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg)
+      values (gen_random_uuid(), $1, now() - interval '3 days', 80.0)`, [GC]);
+    await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, external_id)
+      values (gen_random_uuid(), $1, now() - interval '1 hour', 70.0, 'garmin_api', 'sample-gc')`, [GC]);
+    const read = async () => (await asUser(GC, `select bw_latest_kg::float as kg, bw_7d_mean_kg::float as m7, bw_7d_n,
+      bw_28d_mean_kg::float as m28, bw_28d_n, bw_28d_slope_kg_per_week is not null as has_slope
+      from v_trend_digest where user_id = $1`, [GC])).rows[0];
+    assertEq(await read(), { kg: 80, m7: 80, bw_7d_n: 1, m28: 80, bw_28d_n: 1, has_slope: false },
+      "Garmin reading withheld from latest, both means, both counts and the slope");
+    const all = await asUser(GC, `select count(*)::int as n from v_bodyweight`);
+    assertEq(all.rows[0].n, 2, "the owner's own read still has both");
+    await asService(`insert into data_origin_overrides (user_id, origin, model_eligible, reason) values ($1, 'garmin_api', true, 'test')`, [GC]);
+    assertEq(await read(), { kg: 70, m7: 75, bw_7d_n: 2, m28: 75, bw_28d_n: 2, has_slope: true },
+      "cleared by override, it counts everywhere");
+  });
+
+  // A source-order check, not a race test: PGlite is one connection, so two
+  // overlapping transactions cannot be staged here. It pins that the per-user
+  // lock is taken before the matcher reads.
+  await check("EB-25: source order: the per-athlete import lock is taken before the matcher runs", async () => {
+    const src = (await db.query(`select prosrc from pg_proc where proname = 'mark_duplicate_activity'`)).rows[0].prosrc;
+    const lock = src.indexOf("pg_advisory_xact_lock");
+    assert(lock > 0 && lock < src.indexOf("find_activity_match"), "lock taken before matching");
+  });
+
+  // ---- PR #51 review, round 2
+  await check("EB-26: trail hiking and trail walking stay on foot, not trail runs", async () => {
+    const got = [];
+    for (const raw of ["trail_hiking", "TrailWalk", "trail_running", "hiking:trail", "training:treadmill"]) {
+      got.push((await db.query(`select canonical_sport($1) as s`, [raw])).rows[0].s);
+    }
+    assertEq(got, ["hike", "walk", "trail_run", "hike", "treadmill_run"], "trail kinds");
+  });
+
+  await check("EB-27: a same-source split is never pulled into a group that already holds that source", async () => {
+    // U (athlete FIT) canonical; an archive copy of it joins (equal fidelity).
+    const u = await svcAct({ source: "fit_upload", ext: "sha-split-u", at: "2026-10-05T07:00:00Z", fidelity: 40, secs: 1800, file: "777:5" });
+    const a1 = await svcAct({ source: "archive", ext: "sha-split-a1", at: "2026-10-05T07:00:00Z", fidelity: 40, secs: 1800, file: "777:5" });
+    assertEq(a1.duplicate_of, u.id, "the archive copy joins U");
+    // A second archive row one minute later (Part 2, no shared file) is its own effort.
+    const a2 = await svcAct({ source: "archive", ext: "sha-split-a2", at: "2026-10-05T07:01:00Z", fidelity: 40, secs: 1800 });
+    assertEq(a2.duplicate_of, null, "Part 2 stays live");
+    assertEq((await liveFor(`started_at::date = '2026-10-05'`, [])).sort(), [u.id, a2.id].sort(), "two live rows");
+  });
+
+  await check("EB-28: the re-rank backfill flattens chains and carries annotations to the new canonical row", async () => {
+    // The backfill runs once, at migration time. Run the migration's own
+    // block (between its markers) over seeded pre-migration shapes, inside a
+    // transaction that is rolled back so no other check sees it.
+    const sql = await readFile(join(root, "supabase/migrations/20261207020100_activities_canonical_fidelity.sql"), "utf8");
+    const block = sql.slice(sql.indexOf("-- backfill-rerank:begin"), sql.indexOf("-- backfill-rerank:end"));
+    assert(block.length > 100, "block found");
+    const GD = "00000000-0000-4000-8000-0000000eb004";
+    await db.exec(`insert into auth.users (id, email) values ('${GD}', 'gd@example.test') on conflict do nothing`);
+    await db.exec("begin");
+    try {
+      const ins = async (ext, fidelity, dup, extra = "") => (await db.query(`
+        insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, fidelity, origin, duplicate_of ${extra ? ", perceived_rpe, rpe_recorded_at, name" : ""})
+        values ($1, 'strava', $2, 'running', 'run', '2026-09-01T07:00:00Z', 1800, $3, 'strava', $4 ${extra})
+        returning id`, [GD, ext, fidelity, dup])).rows[0].id;
+      // A (old canonical, annotated) <- B <- C: a chain the old insert path allowed.
+      const a = await ins("chain-a", 10, null, ", 6, '2026-09-01T09:00:00Z', 'Tempo'");
+      const b = await ins("chain-b", 20, a);
+      const c = await ins("chain-c", 40, b);
+      await db.exec(block);
+      const rows = (await db.query(`select id, duplicate_of, perceived_rpe, name from activities where user_id = $1`, [GD])).rows;
+      const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+      assertEq([by[a].duplicate_of, by[b].duplicate_of, by[c].duplicate_of], [c, c, null], "one group, best on top");
+      assertEq([by[c].perceived_rpe, by[c].name], [6, "Tempo"], "annotations moved to the new canonical row");
+      const live = await db.query(`select count(*)::int as n from v_live_activities where user_id = $1`, [GD]);
+      assertEq(live.rows[0].n, 1, "one live row for the effort");
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  await check("EB-29: running dynamics read only a cadence stream recorded in spm", async () => {
+    const ride = await svcAct({ source: "fit_upload", ext: "sha-rpm", at: "2026-10-06T07:00:00Z", fidelity: 40 });
+    await asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s)
+      values ($1, $2, 'cadence', 'rpm', '{88,90}', 2, 1), ($1, $2, 'gct', 'ms', '{240,250}', 2, 1)`, [ride.id, GA]);
+    const r = (await db.query(`select avg_cadence_spm, avg_gct_ms::float as gct from v_activity_running_dynamics where activity_id = $1`, [ride.id])).rows[0];
+    assertEq([r.avg_cadence_spm, r.gct], [null, 245], "rpm cadence ignored, the rest kept");
+  });
+
+  await check("EB-30: v_bodyweight_model shows a caller only their own readings", async () => {
+    const GC = "00000000-0000-4000-8000-0000000eb003";
+    const own = await asUser(GC, `select count(*)::int as n, count(distinct user_id)::int as u from v_bodyweight_model`);
+    assert(own.rows[0].n > 0 && own.rows[0].u === 1, `GC sees only GC (${JSON.stringify(own.rows[0])})`);
+    const other = await asUser(GA, `select count(*)::int as n from v_bodyweight_model where user_id = $1`, [GC]);
+    assertEq(other.rows[0].n, 0, "GA cannot read GC's model bodyweight");
+  });
+
+  await check("EB-31: a wellness backfill keeps its own checkpoint column", async () => {
+    const col = await db.query(`select data_type from information_schema.columns
+      where table_name = 'integration_status' and column_name = 'wellness_backfill_next'`);
+    assertEq(col.rows, [{ data_type: "date" }], "date, nullable");
+  });
+}
+
 // --- ST-103 added scope: prescription role (20261207040000) ---------------
 console.log("\nST-103 prescription role:");
 {
@@ -6123,7 +6581,12 @@ const st77BaseReads = `
     join pg_namespace tn on tn.oid = t.relnamespace and tn.nspname = 'public'
    where d.classid = 'pg_rewrite'::regclass
      and t.relname in ('sets', 'activities')
-     and v.relname not in ('v_live_sets', 'v_live_activities')
+     and v.relname not in ('v_live_sets', 'v_live_activities',
+       -- E-B: eligibility is the most restrictive origin over EVERY copy of
+       -- an effort, and the duplicates are exactly what v_live_activities
+       -- hides. It starts from v_live_activities and only reads the base
+       -- table for the copies' origins; it computes no metric (EB-6/EB-7).
+       'v_activity_model_eligibility')
    order by 1, 2`;
 const st77NotInvoker = `
   select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -6137,6 +6600,9 @@ const st77Ratios = `
     join information_schema.views v on v.table_schema = c.table_schema and v.table_name = c.table_name
    where c.table_schema = 'public'
      and c.column_name ~ '(^|_)(ratio|adherence_(pct|percent|rate)|(pct|percent)_done|done_(pct|percent)|completion_(rate|pct|percent))(_|$)'
+     -- Vertical ratio is a running-dynamics measurement (vertical oscillation
+     -- over step length, E-B), not a planned/done ratio.
+     and c.column_name !~ '(^|_)vertical_ratio(_|$)'
    order by 1`;
 
 await check("ST-77: no view reads sets or activities directly (v_live_sets / v_live_activities only)", async () => {
@@ -6164,7 +6630,7 @@ await check("ST-77: no view exposes a planned/done ratio column", async () => {
   // v_weekly_summary's two counts and every adherence read must stay counts:
   // a ratio renders a week nobody planned as 0%, which reads as failure.
   await db.exec(`create view st77_probe with (security_invoker = true) as
-    select 1 as adherence_pct, 2 as done_ratio, 3 as duration_seconds`);
+    select 1 as adherence_pct, 2 as done_ratio, 3 as duration_seconds, 4 as avg_vertical_ratio_pct`);
   const probe = await db.query(st77Ratios);
   await db.exec(`drop view st77_probe`);
   assertEq(probe.rows.map((x) => x.col), ["st77_probe.adherence_pct", "st77_probe.done_ratio"], "the check fires on ratio columns only");
@@ -7096,12 +7562,20 @@ console.log("\nST-100 listening and adaptation:");
       await db.query(`update sessions set ended_at = started_at + interval '60 minutes' where id = $1`, [sid]);
     }
     await db.query(`update sessions set session_rpe = 7 where id = $1`, [s1]);
+    // A lift whose clock ran five hours: counted, flagged, never corrected.
+    const s3 = "00000000-0000-4000-8000-0000000a1003";
+    await db.query(`insert into sessions (id, user_id, started_at) values ($1, $2, now() - interval '20 days')`, [s3, LA]);
+    await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                    values (gen_random_uuid(), $1, $2, 'Barbell_Squat', 0, 'working', 100, 5, now() - interval '20 days' + interval '5 minutes')`, [LA, s3]);
+    await db.query(`update sessions set ended_at = started_at + interval '5 hours' where id = $1`, [s3]);
     await asUser(LA, `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s)
                       values ('${LA}', 'manual', 'st100-run', 'Run', now() - interval '12 days', 3000, 2700),
                              ('${LA}', 'manual', 'st100-watch-lift', 'WeightTraining', now() - interval '3 days', 3600, 3600)`);
     const load = (await asUser(LA, `select modality, source, duration_min::float8 as m, rpe, load_au::float8 as au
-                                      from v_session_load order by local_date`)).rows;
+                                      from (select * from v_strength_session_load union all select * from v_endurance_session_load) x
+                                     order by local_date`)).rows;
     assertEq(load, [
+      { modality: "strength", source: "session", m: 300, rpe: null, au: null },
       { modality: "running", source: "activity", m: 45, rpe: null, au: null },
       { modality: "strength", source: "session", m: 60, rpe: null, au: null },
       { modality: "strength", source: "session", m: 60, rpe: 7, au: 420 },
@@ -7109,13 +7583,22 @@ console.log("\nST-100 listening and adaptation:");
     const gaps = (await asUser(LA, `select days_since_lift, strength_band, days_since_run, running_band, logged_gap from v_training_gaps`)).rows;
     assertEq(gaps, [{ days_since_lift: 3, strength_band: "up_to_7", days_since_run: 12, running_band: "8_14", logged_gap: "running_gap" }],
       "a running-only gap");
-    const wk = (await asUser(LA, `select sum(sessions)::int as s, sum(rated_sessions)::int as r from v_weekly_session_load where modality = 'strength'`)).rows[0];
-    assertEq([wk.s, wk.r], [2, 1], "weekly counts beside the sum");
-    assertEq((await asUser(LB, `select count(*)::int as n from v_session_load`)).rows[0].n, 0, "isolation");
+    const wk = (await asUser(LA, `select sum(sessions)::int as s, sum(rated_sessions)::int as r, sum(over_4h_sessions)::int as o from v_weekly_session_load where modality = 'strength'`)).rows[0];
+    assertEq([wk.s, wk.r, wk.o], [3, 1, 1], "weekly counts beside the sum; the over-4h lift is counted");
+    assertEq((await asUser(LB, `select count(*)::int as n from v_strength_session_load`)).rows[0].n, 0, "isolation");
+    assertEq((await asUser(LB, `select count(*)::int as n from v_endurance_session_load`)).rows[0].n, 0, "isolation (endurance)");
+    // The strength side never reads an endurance relation (EB-19), directly.
+    const dep = await db.query(`
+      select count(*)::int as n from pg_depend d
+        join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where v.relname = 'v_strength_session_load'
+         and t.relname in ('activities','activity_laps','activity_streams','wellness_daily','v_live_activities','v_endurance_session_load')`);
+    assertEq(dep.rows[0].n, 0, "v_strength_session_load reads no endurance relation");
   });
 
   await check("ST-100: new views are security_invoker; adaptation_proposals has no delete policy", async () => {
-    const views = ["v_adaptation_proposals", "v_active_adaptations", "v_session_load", "v_weekly_session_load",
+    const views = ["v_adaptation_proposals", "v_active_adaptations", "v_strength_session_load", "v_endurance_session_load", "v_weekly_session_load",
       "v_training_gaps", "v_wellbeing_signals", "v_checkin_tag_counts", "v_event_ask_today"];
     const opts = await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [views]);
     assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),

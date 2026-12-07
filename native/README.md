@@ -14,8 +14,9 @@ Branch of origin: `feat/strengthcore-swift`.
 | `StrengthCore/` | `StrengthCore` | Domain types and the pure rules: load maths, display formatting, correction rules, round and rest maths, RPE scale. Foundation only, no I/O, builds on Linux. | Started (this directory) |
 | `StrengthStore/` | `StrengthStore` | Local SQLite schema (GRDB), mutation log, overlay projection, local views, per-account database files, export and repair. | Not started |
 | `StrengthSync/` | `StrengthSync` | Download engine adapter and the upload worker. | Not started |
-| `StrengthUI/` | `StrengthUI` | SwiftUI screens shared by iPhone and Mac. | Not started |
-| app targets | | iPhone app, Mac app, widgets, controls, Live Activity. | Not started |
+| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
+| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Shell: history, trends, season, Garmin placeholder |
+| app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 in draft PR #43 |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Stub |
 
 ## StrengthCore
@@ -107,3 +108,65 @@ itself is what should change, that is a behaviour change: regenerate the
 vectors (`npm --prefix pwa run vectors`) with a `docs/decisions.md` entry, as
 `vectors/README.md` requires, and change both implementations in the same
 change.
+
+## StrengthUI and the Mac app
+
+Branch of origin: `feat/mac-app-shell` (ST-91). Decision:
+`docs/decisions.md` 2026-12-07, "The Mac app shell reads through
+`AnalysisReads`".
+
+```
+StrengthUI/
+  Package.swift                     depends on ../StrengthCore
+  Sources/StrengthReads/            Foundation only, builds on Linux
+    Cached.swift                    Cached, StaleReason, ReadCacheStore
+    AnalysisReads.swift             the Mac's read protocol
+    Rows.swift                      server rows (sessions, v_session_set_counts,
+                                    v_session_best_e1rm, training_plans,
+                                    plan_phases, v_phase_state, v_plan_workouts)
+    PostgRESTAnalysisReads.swift    PostgREST with the user's token (RLS scopes it)
+    FixtureReads.swift              made-up data for previews and the shell
+  Sources/StrengthPresentation/     pure view models, builds on Linux
+    History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
+  Sources/GarminDelivery/           the USB delivery seam (contract only)
+  Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
+Mac/
+  project.yml                       XcodeGen: macOS 14 app, sandboxed, unsigned by default
+  Sources/StrengthMacApp.swift      window, sidebar, settings (load unit)
+  build.sh                          swift test both packages, then xcodebuild
+```
+
+Rules this code is held to:
+
+- **Derived numbers come from the server's views.** Best e1RM is
+  `v_session_best_e1rm`, set counts are `v_session_set_counts`, the current
+  phase is `v_phase_state`. The Mac groups and orders them; it does not
+  recompute or store them. A phase whose dates contain today is not "current"
+  unless the server says so.
+- **Loads print through StrengthCore.** `DisplayLoad.formatLoadWithUnit` for
+  every label; charts plot `DisplayLoad.convertedLoadValue`, the same number.
+- **Day state:** done only with an ended session; zero exercises is a draft,
+  never "not done"; days are listed, never turned into a ratio.
+- **Offline is not refused.** No response serves the cache as offline; an
+  answered error or an unreadable body serves it as "couldn't refresh".
+- **Garmin receipts claim only what was proven**, word for word the receipts
+  of `scripts/garmin-workouts/deliver.mjs`. `NotBuiltDelivery` never claims a
+  copy. `RunWorkout` is checked against that script's examples.
+
+Tests (Linux or macOS):
+
+```bash
+cd native/StrengthUI && swift test
+docker run --rm -v "$PWD":/repo -w /repo/native/StrengthUI swift:6.0-noble swift test
+```
+
+The Mac app itself needs Xcode 16+ and XcodeGen on a Mac:
+
+```bash
+native/Mac/build.sh
+```
+
+What is not built yet: sign-in on the Mac (it shows fixtures, labelled), the
+user's `app_tz` (the Mac's zone stands in), the plan editor (read-only for
+now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
+which will also need the `com.apple.security.device.usb` entitlement).

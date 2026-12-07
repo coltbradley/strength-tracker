@@ -175,6 +175,14 @@ async function propose(
         `${args.disruption_id} is not one of the athlete's disruptions (record_disruption first).`,
       );
     }
+    // A coach-proposed disruption is not a fact until the athlete confirms it
+    // (the same rule as injury episodes): nothing may be adapted around one.
+    if (d[0].confirmed_at === null) {
+      throw new ToolError(
+        `${args.disruption_id} is a proposed disruption the athlete has not confirmed. ` +
+          "Adapt around it only once they have confirmed it (get_season lists confirmed disruptions).",
+      );
+    }
     disruption = d[0];
   }
 
@@ -234,7 +242,7 @@ async function propose(
     frozen.disruption = {
       disruption_id: disruption.id,
       kind: disruption.kind,
-      status: disruption.confirmed_at === null ? "proposed_unconfirmed" : "confirmed",
+      status: "confirmed",
     };
   }
 
@@ -301,10 +309,11 @@ async function propose(
       spec_notes: specNotes(draft),
       guardrail_note: verdict.note ?? null,
       note:
-        "Proposed, NOT confirmed. Nothing changes until the athlete confirms it " +
-        "in the app; do not describe it as done. Confirming records their " +
-        "decision; changing a planned day still goes through " +
-        "update_planned_workout with their approval.",
+        "Proposed, NOT confirmed, and NOT in effect. The app cannot confirm or " +
+        "dismiss a proposal yet: that surface arrives in a later app release, so " +
+        "it stays pending until then. Do not describe it as done, and do not " +
+        "tell the athlete to confirm it in the app today. Changing a planned " +
+        "day still goes through update_planned_workout with their approval.",
     },
   });
 }
@@ -329,8 +338,9 @@ export function registerProposeDeload(
         "reason (fatigue flags, a run of hard rated sessions, the athlete " +
         "saying they are worn down), and say which in explanation, citing " +
         "their numbers. The server freezes the evidence it read with the " +
-        "proposal. It lands UNCONFIRMED; the athlete confirms or dismisses it " +
-        "in the app.",
+        "proposal. It lands UNCONFIRMED and is NOT in effect: confirming or " +
+        "dismissing a proposal comes in a later app release, so until then it " +
+        "only waits.",
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         modality: z.enum(ADAPTATION_MODALITIES),
@@ -414,7 +424,8 @@ export function registerProposeAdjustment(
         "stress_swap (both need disruption_id; record_disruption proposes " +
         "one). Write explanation citing the athlete's own numbers; the " +
         "server freezes the evidence it read. It lands UNCONFIRMED; the " +
-        "athlete confirms or dismisses it in the app. For a deload use " +
+        "proposal is NOT in effect: confirming or dismissing it comes in a later " +
+        "app release, so until then it only waits. For a deload use " +
         "propose_deload; to move between phases use propose_phase_change.",
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: {
@@ -465,8 +476,9 @@ export function registerGetAdaptationProposals(server: McpServer, db: Db, ctx: R
     {
       title: "Get adaptation proposals",
       description:
-        "Adaptations for the athlete: pending (waiting for their yes or no; " +
-        "stale means its window ended and it can only be dismissed), active " +
+        "Adaptations for the athlete: pending (NOT in effect; waiting for their " +
+        "yes or no, which the app cannot take yet: confirming and dismissing " +
+        "come in a later app release; stale means its window ended), active " +
         "(confirmed and in effect today, or starting within two weeks) and " +
         "decided in the last 60 days. Check pending before proposing again.",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },

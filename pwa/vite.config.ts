@@ -34,6 +34,13 @@ const buildStamp = {
 
 export default defineConfig({
   base,
+  build: {
+    // Vite 6's default ("modules"), written out. Vite 7 and 8 raised the
+    // default to Safari 16.4 / Chrome 111, which would quietly stop the app
+    // loading on an older iPhone. Dropping browsers is a product decision,
+    // not something a dependency bump gets to make.
+    target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
+  },
   plugins: [
     react(),
     buildStamp,

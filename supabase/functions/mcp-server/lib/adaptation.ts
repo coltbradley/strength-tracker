@@ -180,7 +180,7 @@ export function specNotes(d: AdaptationDraft): string[] {
 const GAP_COLUMNS =
   "today, last_lift_on, days_since_lift, strength_band, last_run_on, days_since_run, running_band, logged_gap";
 const LOAD_COLUMNS =
-  "week_start, modality, sessions, rated_sessions, load_au, duration_min";
+  "week_start, modality, sessions, rated_sessions, load_au, duration_min, over_4h_sessions";
 const ENDURANCE_COLUMNS =
   "week_start, activities, runs, moving_s, distance_m, ascent_m, descent_m, longest_moving_s, longest_distance_m";
 const FLAG_COLUMNS =
@@ -357,6 +357,13 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
 
 /** Bytes of the evidence as stored (the column allows 32 KiB). */
 export const EVIDENCE_MAX_BYTES = 28_000;
+/**
+ * Items of the evidence as stored. The column's CHECK
+ * (adaptation_evidence_valid) allows 1 to 60, so a longer snapshot is refused
+ * at insert. Bytes alone do not hold it: small items stay under 28 KB long
+ * past 60.
+ */
+export const EVIDENCE_MAX_ITEMS = 60;
 
 /**
  * The evidence as frozen on a proposal: items relevant to its side first, the
@@ -382,6 +389,10 @@ export function freezeEvidence(
   };
   const size = () => new TextEncoder().encode(JSON.stringify(out)).byteLength;
   let trimmed = 0;
+  while (ordered.length > EVIDENCE_MAX_ITEMS) {
+    ordered.pop();
+    trimmed++;
+  }
   while (size() > EVIDENCE_MAX_BYTES && ordered.length > 1) {
     ordered.pop();
     trimmed++;

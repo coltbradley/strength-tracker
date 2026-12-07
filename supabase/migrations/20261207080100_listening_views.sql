@@ -51,16 +51,23 @@ as $$
     'weighttraining', 'strength', 'strength_training', 'crossfit', 'workout')
 $$;
 
--- 2. SESSION LOAD, BOTH SIDES -------------------------------------------------
+-- 2. SESSION LOAD, ONE VIEW PER SIDE ------------------------------------------
 --
--- One row per finished lift (a session with at least one live set) and per
--- live non-strength activity. load_au = RPE x minutes when BOTH are known;
--- an unrated session has load_au NULL, never 0: unrated is not easy.
--- rpe_recorded_at is part of the measurement (validity depends on ~30 min
--- post), so it rides along; a lift's is when its session_rpe was last set.
--- duration_over_4h marks a lift whose clock was probably left running (an
--- overnight sweep closing it, say): reported, never corrected.
-create or replace view v_session_load with (security_invoker = true) as
+-- Endurance is never a dependency of strength (AGENTS.md, validate-db EB-19),
+-- so session load is TWO views, each reading only its own side, and the one
+-- thing that puts them side by side (v_weekly_session_load) is a weekly
+-- rollup that is not a strength view.
+--
+-- load_au = RPE x minutes when BOTH are known; an unrated session has load_au
+-- NULL, never 0: unrated is not easy. rpe_recorded_at is part of the
+-- measurement (validity depends on ~30 min post), so it rides along; a lift's
+-- is when its session_rpe was last set. duration_over_4h marks a lift whose
+-- clock was probably left running (an overnight sweep closing it, say):
+-- reported and counted, never corrected.
+
+-- One row per finished lift (a session with at least one live set). Reads
+-- sessions and v_live_sets only.
+create or replace view v_strength_session_load with (security_invoker = true) as
 select s.user_id,
        'strength'::text                                     as modality,
        'session'::text                                      as source,
@@ -76,44 +83,62 @@ select s.user_id,
   from sessions s
  where s.ended_at is not null
    and s.discarded_at is null
-   and exists (select 1 from v_live_sets ls where ls.session_id = s.id and ls.user_id = s.user_id)
-union all
+   and exists (select 1 from v_live_sets ls where ls.session_id = s.id and ls.user_id = s.user_id);
+
+comment on view v_strength_session_load is
+  'Session RPE x minutes per finished lift. Strength tables only: it never reads an '
+  'endurance table. load_au NULL when the RPE is missing: unrated is not easy.';
+
+-- One row per live non-strength activity. Strength-like watch activities are
+-- excluded: the app's own log is the strength record. This is an ENDURANCE
+-- view (EB-19 allowlist).
+create or replace view v_endurance_session_load with (security_invoker = true) as
 select a.user_id,
-       case when public.is_running_sport(a.sport) then 'running' else 'other' end,
-       'activity',
-       a.id,
-       (a.started_at at time zone app_tz(a.user_id))::date,
-       round((coalesce(a.moving_s, a.elapsed_s) / 60.0)::numeric, 1),
-       a.perceived_rpe,
-       a.rpe_recorded_at,
+       case when public.is_running_sport(a.sport) then 'running' else 'other' end as modality,
+       'activity'::text                                     as source,
+       a.id                                                 as source_id,
+       (a.started_at at time zone app_tz(a.user_id))::date  as local_date,
+       round((coalesce(a.moving_s, a.elapsed_s) / 60.0)::numeric, 1) as duration_min,
+       a.perceived_rpe                                      as rpe,
+       a.rpe_recorded_at                                    as rpe_recorded_at,
        case when a.perceived_rpe is null then null
             else round((a.perceived_rpe * coalesce(a.moving_s, a.elapsed_s) / 60.0)::numeric, 0)
-       end,
-       false
+       end                                                  as load_au,
+       false                                                as duration_over_4h
   from v_live_activities a
  where not public.is_strength_activity_sport(a.sport);
 
-comment on view v_session_load is
-  'Session RPE x minutes per finished lift and per live activity (strength-like watch '
-  'activities excluded: the app log is the strength record). load_au NULL when the RPE '
-  'is missing: unrated is not easy.';
+comment on view v_endurance_session_load is
+  'Session RPE x minutes per live activity (strength-like watch activities excluded: the '
+  'app log is the strength record). An endurance view: strength views never read it.';
 
 -- Per week and side: counts beside every sum. rated_sessions is how many rows
--- the load sum stands on; load_au is NULL when none was rated.
+-- the load sum stands on; load_au is NULL when none was rated. over_4h_sessions
+-- is how many of the sessions ran past four hours (a clock left running), so a
+-- reader can discount a long-session load it would otherwise trust.
 create or replace view v_weekly_session_load with (security_invoker = true) as
+with l as (
+  select user_id, modality, local_date, rpe, load_au, duration_min, duration_over_4h
+    from v_strength_session_load
+  union all
+  select user_id, modality, local_date, rpe, load_au, duration_min, duration_over_4h
+    from v_endurance_session_load
+)
 select l.user_id,
        date_trunc('week', l.local_date)::date as week_start,
        l.modality,
        count(*)::int                           as sessions,
        count(l.rpe)::int                       as rated_sessions,
        sum(l.load_au)                          as load_au,
-       sum(l.duration_min)                     as duration_min
-  from v_session_load l
+       sum(l.duration_min)                     as duration_min,
+       (count(*) filter (where l.duration_over_4h))::int as over_4h_sessions
+  from l
  group by l.user_id, date_trunc('week', l.local_date)::date, l.modality;
 
 comment on view v_weekly_session_load is
   'Weekly session load per side. rated_sessions is the count the load_au sum rests on; '
-  'NULL load_au means nothing was rated, not a rest week.';
+  'NULL load_au means nothing was rated, not a rest week. over_4h_sessions counts lifts '
+  'whose clock ran past four hours.';
 
 -- 3. GAPS, PER SIDE -----------------------------------------------------------
 --
@@ -125,13 +150,15 @@ comment on view v_weekly_session_load is
 -- Never trained on a side: NULL, not a gap.
 create or replace view v_training_gaps with (security_invoker = true) as
 with users as (
-  select distinct user_id from v_session_load
+  select user_id from v_strength_session_load
+  union
+  select user_id from v_endurance_session_load
 ), last_by_side as (
   select u.user_id,
          (now() at time zone app_tz(u.user_id))::date as today,
-         (select max(l.local_date) from v_session_load l
-           where l.user_id = u.user_id and l.modality = 'strength') as last_lift_on,
-         (select max(l.local_date) from v_session_load l
+         (select max(l.local_date) from v_strength_session_load l
+           where l.user_id = u.user_id) as last_lift_on,
+         (select max(l.local_date) from v_endurance_session_load l
            where l.user_id = u.user_id and l.modality = 'running') as last_run_on
     from users u
 ), days as (

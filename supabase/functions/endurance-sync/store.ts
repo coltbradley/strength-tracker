@@ -1,0 +1,260 @@
+// The production Store: supabase-js as the service role.
+//
+// Service role bypasses RLS, so every query here scopes by user_id itself. The
+// Garmin key is read from Vault through integration_vault_secret (service role
+// only) and never stored, logged or returned; the 24-hour bearer is cached
+// encrypted in integration_tokens via the same encrypt/decrypt RPCs as every
+// other provider secret.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { CachedToken, WeightSample } from "./garmin.ts";
+import type { StatusPatch, Store, WellnessRow } from "./ingest.ts";
+import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
+
+export const BUCKET = "activity-files";
+
+function fail(what: string, error: { message: string } | null): never {
+  throw new Error(`${what}: ${error?.message ?? "unknown error"}`);
+}
+
+/**
+ * The Vault secret a decrypted credentials row names, or null. No default: a
+ * row without one is unusable, because the only name a default could be is
+ * the deployment owner's key, and any other user would sync THAT account.
+ */
+export function vaultSecretName(plain: unknown): string | null {
+  const name = plain !== null && typeof plain === "object" ? (plain as { vault_secret?: unknown }).vault_secret : undefined;
+  return typeof name === "string" && name.trim().length > 0 ? name : null;
+}
+
+/** What findActivity reads, as HeldActivity flags (shared with the tests' fake). */
+export function heldFlags(r: {
+  source: string;
+  duplicate_of: string | null;
+  fidelity: number | null;
+  raw_file_path: string | null;
+  details_written_at: string | null;
+}): { needs_file: boolean; details_pending: boolean } {
+  const canonical = r.duplicate_of === null;
+  const needsFile = canonical && r.source === "garmin" && r.fidelity === FIDELITY.apiSummary && r.raw_file_path === null;
+  const interrupted = canonical && r.raw_file_path !== null && r.details_written_at === null;
+  return { needs_file: needsFile, details_pending: needsFile || interrupted };
+}
+
+export function supabaseStore(db: SupabaseClient): Store {
+  return {
+    async findActivity(userId, source, externalId) {
+      const { data, error } = await db.from("activities")
+        .select("id, source, duplicate_of, fidelity, raw_sha256, raw_file_path, details_written_at")
+        .eq("user_id", userId).eq("source", source).eq("external_id", externalId).maybeSingle();
+      if (error) fail("find activity", error);
+      if (!data) return null;
+      const duplicateOf = (data.duplicate_of as string | null) ?? null;
+      return {
+        id: data.id as string,
+        duplicate_of: duplicateOf,
+        raw_sha256: (data.raw_sha256 as string | null) ?? null,
+        raw_file_path: (data.raw_file_path as string | null) ?? null,
+        ...heldFlags({
+          source: data.source as string,
+          duplicate_of: duplicateOf,
+          fidelity: (data.fidelity as number | null) ?? null,
+          raw_file_path: (data.raw_file_path as string | null) ?? null,
+          details_written_at: (data.details_written_at as string | null) ?? null,
+        }),
+      };
+    },
+
+    async attachFile(userId, activityId, row: NormalizedActivity) {
+      // Measurements only (the owner may have renamed it); guarded on "still no
+      // file", so two imports racing cannot both rewrite the row.
+      const { source: _s, external_id: _e, ...measurements } = measurementsOnly(row);
+      const { data, error } = await db.from("activities").update(measurements)
+        .eq("user_id", userId).eq("id", activityId).is("raw_file_path", null).select("id");
+      if (error) fail("attach file", error);
+      return (data ?? []).length > 0;
+    },
+
+    async insertActivity(userId, row: NormalizedActivity) {
+      const { data, error } = await db.from("activities")
+        .upsert({ ...row, user_id: userId }, { onConflict: "user_id,source,external_id", ignoreDuplicates: true })
+        .select("id, duplicate_of");
+      if (error) fail("insert activity", error);
+      const first = (data ?? [])[0] as { id: string; duplicate_of: string | null } | undefined;
+      return first ?? null;
+    },
+
+    async insertLaps(userId, activityId, laps: LapRow[]) {
+      if (laps.length === 0) return;
+      const { error } = await db.from("activity_laps").upsert(
+        laps.map((l) => ({ ...l, activity_id: activityId, user_id: userId })),
+        { onConflict: "activity_id,lap_index", ignoreDuplicates: true },
+      );
+      if (error) fail("insert laps", error);
+    },
+
+    async insertStreams(userId, activityId, streams: StreamRow[]) {
+      // One request per channel: a 20 000-sample array is ~400 kB of JSON.
+      for (const s of streams) {
+        const { error } = await db.from("activity_streams").upsert(
+          { ...s, activity_id: activityId, user_id: userId },
+          { onConflict: "activity_id,channel", ignoreDuplicates: true },
+        );
+        if (error) fail(`insert stream ${s.channel}`, error);
+      }
+    },
+
+    async markDetailsWritten(userId, activityId) {
+      const { error } = await db.from("activities").update({ details_written_at: new Date().toISOString() })
+        .eq("user_id", userId).eq("id", activityId);
+      if (error) fail("mark details written", error);
+    },
+
+    async putRawFile(path, bytes, contentType) {
+      const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType, upsert: false });
+      // The path is the content hash, so "already exists" is the same bytes.
+      if (error && !/exist|duplicate/i.test(error.message)) fail("store raw file", error);
+    },
+
+    async getRawFile(path) {
+      const { data, error } = await db.storage.from(BUCKET).download(path);
+      if (error) {
+        if (/not found|does not exist|404/i.test(error.message)) return null;
+        fail("read raw file", error);
+      }
+      return data ? new Uint8Array(await data.arrayBuffer()) : null;
+    },
+
+    async upsertWellness(rows: WellnessRow[]) {
+      const { error } = await db.from("wellness_daily").upsert(
+        rows.map((r) => ({ ...r, fetched_at: new Date().toISOString() })),
+        { onConflict: "user_id,day,source" },
+      );
+      if (error) fail("upsert wellness", error);
+    },
+
+    async insertBodyweight(userId, rows: WeightSample[]) {
+      const { data, error } = await db.from("bodyweight_log").upsert(
+        rows.map((w) => ({
+          id: crypto.randomUUID(),
+          user_id: userId,
+          measured_at: w.measured_at,
+          weight_kg: w.weight_kg,
+          origin: "garmin_api",
+          source_device: w.source_device,
+          external_id: w.external_id,
+        })),
+        { onConflict: "user_id,origin,external_id", ignoreDuplicates: true },
+      ).select("id");
+      if (error) fail("insert bodyweight", error);
+      return (data ?? []).length;
+    },
+
+    async garminConnection(userId) {
+      const { data, error } = await db.from("integration_credentials")
+        .select("secret_enc, enabled, key_expires_at")
+        .eq("user_id", userId).eq("provider", "garmin").maybeSingle();
+      if (error) fail("credentials", error);
+      if (!data) return null;
+      const { data: plain, error: decErr } = await db.rpc("decrypt_integration_secret", { ciphertext: data.secret_enc });
+      if (decErr) fail("credentials decrypt", decErr);
+      return {
+        vaultSecret: vaultSecretName(plain),
+        enabled: data.enabled as boolean,
+        keyExpiresAt: (data.key_expires_at as string | null) ?? null,
+      };
+    },
+
+    async readVaultSecret(name) {
+      const { data, error } = await db.rpc("integration_vault_secret", { secret_name: name });
+      if (error) fail("vault", error);
+      return typeof data === "string" && data.length > 0 ? data : null;
+    },
+
+    async readToken(userId) {
+      const { data, error } = await db.from("integration_tokens")
+        .select("token_enc, expires_at, key_fingerprint")
+        .eq("user_id", userId).eq("provider", "garmin").maybeSingle();
+      if (error) fail("token read", error);
+      if (!data) return null;
+      const { data: plain, error: decErr } = await db.rpc("decrypt_integration_secret", { ciphertext: data.token_enc });
+      if (decErr) {
+        // An unreadable cache is a miss, not a failure: the caller mints a new
+        // token. Still reported, so a broken encryption key is not invisible.
+        // Never the ciphertext or the token.
+        console.warn(JSON.stringify({ event: "endurance_token_cache_unreadable", user_id: userId, error: decErr.message.slice(0, 200) }));
+        return null;
+      }
+      const token = (plain as { token?: unknown } | null)?.token;
+      if (typeof token !== "string") return null;
+      return {
+        token,
+        expiresAt: Math.floor(Date.parse(data.expires_at as string) / 1000),
+        keyFingerprint: data.key_fingerprint as string,
+      } satisfies CachedToken;
+    },
+
+    async saveToken(userId, t) {
+      const { data: enc, error: encErr } = await db.rpc("encrypt_integration_secret", { plain: { token: t.token } });
+      if (encErr) fail("token encrypt", encErr);
+      const { error } = await db.from("integration_tokens").upsert({
+        user_id: userId,
+        provider: "garmin",
+        token_enc: enc,
+        expires_at: new Date(t.expiresAt * 1000).toISOString(),
+        key_fingerprint: t.keyFingerprint,
+        created_at: new Date().toISOString(),
+      }, { onConflict: "user_id,provider" });
+      if (error) fail("token save", error);
+    },
+
+    async dropToken(userId) {
+      const { error } = await db.from("integration_tokens").delete().eq("user_id", userId).eq("provider", "garmin");
+      if (error) fail("token drop", error);
+    },
+
+    async writeStatus(userId, provider, patch: StatusPatch) {
+      const { error } = await db.from("integration_status").upsert(
+        { user_id: userId, provider, ...patch },
+        { onConflict: "user_id,provider" },
+      );
+      if (error) fail("status", error);
+    },
+
+    async readProgress(userId, provider) {
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, activities_pending_from, weight_pending_from")
+        .eq("user_id", userId).eq("provider", provider).maybeSingle();
+      if (error) fail("progress", error);
+      return {
+        wellness_through: (data?.wellness_through as string | null | undefined) ?? null,
+        weight_through: (data?.weight_through as string | null | undefined) ?? null,
+        wellness_backfill_next: (data?.wellness_backfill_next as string | null | undefined) ?? null,
+        activities_pending_from: (data?.activities_pending_from as string | null | undefined) ?? null,
+        weight_pending_from: (data?.weight_pending_from as string | null | undefined) ?? null,
+      };
+    },
+
+    async pendingDetails(userId, source: Source, limit) {
+      const { data, error } = await db.from("activities").select("id, raw_file_path")
+        .eq("user_id", userId).eq("source", source)
+        .is("duplicate_of", null).is("details_written_at", null).not("raw_file_path", "is", null)
+        .order("started_at", { ascending: true }).limit(limit);
+      if (error) fail("pending details", error);
+      return (data ?? []).map((r) => ({ id: r.id as string, raw_file_path: r.raw_file_path as string }));
+    },
+
+    async newestStartedAt(userId, source: Source) {
+      const { data, error } = await db.from("activities").select("started_at")
+        .eq("user_id", userId).eq("source", source)
+        .order("started_at", { ascending: false }).limit(1).maybeSingle();
+      if (error) fail("newest", error);
+      return (data?.started_at as string | undefined) ?? null;
+    },
+
+    async garminUsers() {
+      const { data, error } = await db.from("integration_credentials").select("user_id")
+        .eq("provider", "garmin").eq("enabled", true);
+      if (error) fail("garmin users", error);
+      return (data ?? []).map((r) => r.user_id as string);
+    },
+  };
+}

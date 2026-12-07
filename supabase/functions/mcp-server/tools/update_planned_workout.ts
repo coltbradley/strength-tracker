@@ -83,7 +83,7 @@ export function registerUpdatePlannedWorkout(
       inputSchema: {
         planned_workout_id: z
           .string()
-          .uuid()
+          .guid()
           .describe("The day's id, from get_program."),
         prescriptions: z
           .array(prescriptionSchema)

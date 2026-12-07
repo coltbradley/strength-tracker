@@ -1,0 +1,71 @@
+# XcodeGen spec for the Mac app: `cd native/Mac && xcodegen generate` makes
+# StrengthMac.xcodeproj (generated, gitignored). A native macOS SwiftUI target,
+# not Catalyst. Separate from the iPhone's native/project.yml (draft PR #43) so
+# the two land in either order; they can merge into one spec later.
+#
+# Signing: "Sign to Run Locally" by default, so a plain `xcodebuild` works with
+# no Apple account. Distribution signing is set on the Mac mini (team, profile),
+# never committed. No secrets in this file.
+name: StrengthMac
+options:
+  bundleIdPrefix: productions.graphite
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  StrengthUI:
+    path: ../StrengthUI
+  StrengthCore:
+    path: ../StrengthCore
+targets:
+  StrengthMac:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    dependencies:
+      - package: StrengthUI
+        product: StrengthUI
+      - package: StrengthUI
+        product: StrengthReads
+      - package: StrengthUI
+        product: StrengthPresentation
+      - package: StrengthUI
+        product: GarminDelivery
+      - package: StrengthCore
+        product: StrengthCore
+    entitlements:
+      path: StrengthMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.files.user-selected.read-only: true
+        # Garmin over USB (libmtp) will need com.apple.security.device.usb;
+        # add it with the delivery implementation, not before.
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Strength
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.healthcare-fitness
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: productions.graphite.strength.mac
+        GENERATE_INFOPLIST_FILE: NO
+schemes:
+  StrengthMac:
+    build:
+      targets:
+        StrengthMac: all
+    archive:
+      config: Release

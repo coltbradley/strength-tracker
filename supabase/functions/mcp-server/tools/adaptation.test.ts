@@ -31,8 +31,8 @@ const fixtures = (over: Record<string, unknown[]> = {}) => ({
     logged_gap: "running_gap",
   }],
   v_weekly_session_load: [
-    { week_start: day(-14), modality: "strength", sessions: 3, rated_sessions: 2, load_au: 900, duration_min: 180 },
-    { week_start: day(-14), modality: "running", sessions: 2, rated_sessions: 0, load_au: null, duration_min: 95 },
+    { week_start: day(-14), modality: "strength", sessions: 3, rated_sessions: 2, load_au: 900, duration_min: 180, over_4h_sessions: 1 },
+    { week_start: day(-14), modality: "running", sessions: 2, rated_sessions: 0, load_au: null, duration_min: 95, over_4h_sessions: 0 },
   ],
   v_weekly_endurance: [{ week_start: day(-14), activities: 2, runs: 2, moving_s: 5700, distance_m: 15000 }],
   v_strength_fatigue_flags: [{
@@ -96,6 +96,9 @@ Deno.test("get_adaptation_evidence reads both sides, owner-scoped, with counts a
   // Load carries its rated count; an unrated week is null load, never zero.
   const run = items.find((i) => i.source === "v_weekly_session_load" && i.modality === "running")!;
   assertEquals([run.rated_sessions, run.load_au], [0, null]);
+  // A lift whose clock ran over four hours is counted beside the load it inflates.
+  const lift = items.find((i) => i.source === "v_weekly_session_load" && i.modality === "strength")!;
+  assertEquals(lift.over_4h_sessions, 1);
   // An energy bucket below baseline but without enough answers is not judged.
   const energy = items.find((i) => i.source === "v_wellbeing_signals")!;
   assertEquals([energy.recent_n, energy.evaluable, energy.lower], [2, false, null]);
@@ -233,8 +236,22 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
   });
   assertStringIncludes(res.content[0].text, "needs the illness");
 
-  const t = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
+  // A coach-proposed disruption is not a fact until the athlete confirms it.
+  const unconfirmed = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
     disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: null }],
+  }));
+  const refused = await unconfirmed.run({
+    kind: "illness_swap",
+    modality: "both",
+    disruption_id: ILLNESS,
+    change: { swap: "easy_for_quality", easy_days: 2 },
+    explanation: "Fever for two days.",
+  });
+  assertStringIncludes(refused.content[0].text, "has not confirmed");
+  assertEquals(unconfirmed.calls.some((c) => c.table === "adaptation_proposals" && c.insert), false);
+
+  const t = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
+    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z" }],
   }));
   const body = payload(await t.run({
     kind: "illness_swap",
@@ -245,8 +262,7 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
   }));
   const ins = t.calls.find((c) => c.table === "adaptation_proposals" && c.insert)!.insert as Record<string, unknown>;
   assertEquals(ins.disruption_id, ILLNESS);
-  // The disruption is itself still a proposal; the evidence says so.
-  assertEquals((ins.evidence as Record<string, Record<string, unknown>>).disruption.status, "proposed_unconfirmed");
+  assertEquals((ins.evidence as Record<string, Record<string, unknown>>).disruption.status, "confirmed");
   assertEquals(body.data.proposal.modality, "both");
   assertOwnerScoped(t.calls);
 
@@ -353,4 +369,33 @@ Deno.test("specNotes and freezeEvidence: notes only, trimmed evidence says it wa
   const frozen = freezeEvidence(big, "both");
   assertEquals((frozen.items as unknown[]).length < 60, true);
   assertEquals(typeof frozen.trimmed_items, "number");
+});
+
+Deno.test("freezeEvidence: 75 small items are capped at the column's 60-item CHECK, and say so", () => {
+  const many = {
+    as_of: "2026-12-07",
+    items: Array.from({ length: 75 }, (_, i) => ({ source: "x", i })),
+    not_evaluable: [],
+    reference: {} as never,
+  };
+  const frozen = freezeEvidence(many, "both");
+  const items = frozen.items as { i: number }[];
+  // Far under the byte cap, so only the item cap can have trimmed these.
+  assertEquals(new TextEncoder().encode(JSON.stringify(frozen)).byteLength < 28_000, true);
+  assertEquals(items.length, 60);
+  assertEquals(items[59].i, 59, "the earliest (highest priority) items are the ones kept");
+  assertEquals(frozen.trimmed_items, 15);
+});
+
+Deno.test("freezeEvidence: the item cap and the byte cap add up in trimmed_items", () => {
+  const both = {
+    as_of: "2026-12-07",
+    items: Array.from({ length: 75 }, (_, i) => ({ source: "x", i, pad: "y".repeat(1000) })),
+    not_evaluable: [],
+    reference: {} as never,
+  };
+  const frozen = freezeEvidence(both, "both");
+  const kept = (frozen.items as unknown[]).length;
+  assertEquals(kept < 60, true);
+  assertEquals(frozen.trimmed_items, 75 - kept);
 });

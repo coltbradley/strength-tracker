@@ -106,7 +106,7 @@ export function registerCoachObservations(
           .optional()
           .describe("What to do about it, if anything."),
         evidence: z
-          .record(z.unknown())
+          .record(z.string(), z.unknown())
           .optional()
           .describe(
             "The numbers behind this conclusion, e.g. a slice of " +
@@ -177,7 +177,7 @@ export function registerCoachObservations(
       inputSchema: {
         id: z
           .string()
-          .uuid()
+          .guid()
           .describe("Observation id, from get_observations."),
         status: z.enum(["resolved", "superseded"]),
         outcome: z
@@ -187,7 +187,7 @@ export function registerCoachObservations(
           .describe("What actually happened, in a sentence or two."),
         superseded_by: z
           .string()
-          .uuid()
+          .guid()
           .optional()
           .describe(
             "Required with status 'superseded': the id of the observation " +

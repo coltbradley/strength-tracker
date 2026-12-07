@@ -31,6 +31,32 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   checked a past day reads PAST rather than MISSED: not knowing is not failing.
   The separator is a field separator, not an envelope, which is what stops an
   exercise name closing anything.
+- Since ST-88 step 9 the block is built ON THE SERVER, in
+  `supabase/functions/coach/context.ts`, from the database, so the native apps
+  get the same coach with no PWA. Every read filters `user_id` in code (the
+  coach's handle is the service role); `context.test.ts` fails an unscoped
+  query. Injuries come only from the confirmed-only views, never
+  `symptom_episodes` or `v_injury_proposals`; the season and phase only from
+  `v_phase_state`; recent training only as `v_weekly_summary` counts. The block
+  is capped (`CONTEXT_CHAR_LIMIT`) and ordered by priority: standing facts,
+  injuries, profile, the running session and today's plan first, so a cut costs
+  the season, counts, trends, observations and week lines before any of them. A
+  section whose read fails says so; it is never rendered as "none". The views
+  join `exercises` by id with no visibility check, so every exercise the block
+  names passes the `canSeeExercise` rule first (shared rows, or the caller's own
+  custom rows); another account's custom exercise is shown as outside their
+  library, and a failed check fails the section closed. The client sends only `unit` and `week_starts_on`
+  (closed values); an older PWA's own envelope is accepted and stripped
+  (`lib/legacyContext.ts`), never trusted or recorded. It is built after the
+  quota reservation and FINISHED, under a deadline (`CONTEXT_TIMEOUT_MS`),
+  before the turn's token is minted or the provider-start marker written, so a
+  worker that dies mid-read leaves only a reclaimable reservation. It is
+  attached only to the model's copy of the latest turn,
+  so `record()` stores what the lifter typed.
+- Not yet: the spec's live-state payload (sets still queued on the device).
+  The block shows the sets that have reached the server and says so. Taking
+  set data from the client needs its own validation and bounds; it is a
+  follow-up, not a reason to trust a client-built block again.
 
 ## resolve_exercises vs search_exercises
 
