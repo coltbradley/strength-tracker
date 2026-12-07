@@ -1,0 +1,124 @@
+# Shared test vectors
+
+Branch of origin: `feat/shared-vectors` (Linear ST-88, step 1). Spec:
+`docs/superpowers/specs/2026-12-06-native-local-first-design.md`, sections 3
+("Two live implementations, one truth") and 12 ("Moving what exists to Swift").
+
+The pure rules (load maths, staging, display precision, no-op corrections,
+round and rest maths, the RPE scale) exist twice until M8: in TypeScript
+(`pwa/src/lib`) and in Swift (`StrengthCore`). These files are the one truth
+both are held to. They are **generated from the TypeScript** and committed;
+**both** suites replay them, and a vector that fails on either side is a
+divergence that fails CI.
+
+## The rule
+
+- **Swift must pass the same files, unmodified.** The Swift port reads
+  `vectors/*.json` and replays every vector. It never keeps its own copy and
+  never skips a vector.
+- **Regenerating with a changed OUTPUT is a behaviour change**, not a test
+  update. It needs a `docs/decisions.md` entry saying which rule changed and
+  why, in the same change, and the Swift implementation must change with it.
+  Adding inputs (new cases) whose outputs are new needs no entry.
+- The `setLoad` vectors are also checked against the REAL
+  `validate_entered_load_consistency` trigger and table checks
+  (`scripts/vectors-trigger.test.mjs`, PGlite running the whole migration
+  chain): every built load is accepted, every `isAcceptedAuthoredLoad` verdict
+  is the database's verdict, and every typed number `provenanceForTotal` or
+  `solveTypedLoad` claims reproduces its total.
+
+## Files
+
+One file per module, `vectors/<module>.json`:
+
+| File | Functions |
+| --- | --- |
+| `setLoad.json` | `buildSetLoad`, `isAcceptedAuthoredLoad`, `provenanceForTotal`, `typedFromDraft`, `shownLoadValue`, `typedLoadCandidates`, `solveTypedLoad`, `repairAuthoredLoad`, `constants` |
+| `displayLoad.json` | `convertedLoadValue`, `formatLoad`, `formatLoadWithUnit`, `formatTyped`, `displayLoadNumber`, `loadableDefault`, `formatSetLoad`, `stageLoad`, `formatPlanRef` |
+| `units.json` | `kgToLb`, `lbToKg`, `toDisplay`, `toTypedDisplay`, `stagedDisplayLoad`, `fromDisplay`, `toStoredKg`, `constants` |
+| `loadEntry.json` | `isBodyweightEquipment`, `defaultLoadEntry`, `resolveLoadEntry`, `offersLoadEntry`, `totalKg`, `enteredKg` |
+| `plates.json` | `plateDisplayValue`, `split` |
+| `corrections.json` | `isNoopCorrection` |
+| `sessionFocus.json` | `memberFinished`, `supersetRoundView`, `roundPlacement`, `circuitPlacement`, `pinnedOverviewEntryKey`, `transitionPresentation` |
+| `rpe.json` | `constants` (the set and session scales) |
+| `e1rm.json` | `epleyE1rm`, `qualifiesForE1rm` |
+| `format.json` | `formatAuthoredLoad`, `formatPlate`, `formatStoredTwin` |
+
+## Format
+
+```json
+{"format":1,"module":"setLoad","count":7380,"vectors":[
+{"fn":"buildSetLoad","input":[{"loadEntry":"total","typedUnit":"lb","typedValue":225}],"module":"setLoad","output":{"entered_load":225,"entered_unit":"lb","load_entry":"total","load_kg":102.06},"tag":"test"},
+...
+]}
+```
+
+Each vector is `{module, fn, input, output, tag}`:
+
+- `input` is the **argument list**, positional. A function that takes one
+  options object has a one-element list.
+- `output` is the return value, or `{"$throws": {"name", "code"}}` when the
+  call throws (`code` is present for `LoadIntegrityError`). Error messages are
+  not compared; a verdict object's `message` (`isAcceptedAuthoredLoad`) is,
+  because it is a return value.
+- `tag` says where the input came from: `test` (an input the module's own
+  `*.test.ts` exercises), `decimals-sweep` (the stored rows the screen
+  decimals sweeps in `Session.focus.test.tsx` and `History.decimals.test.tsx`
+  render, through the pure formatters those screens call) or `property`
+  (seeded generated cases: kg and lb, per side, bars and machine bases,
+  quarter-kg steps, nulls and undefined).
+
+Values JSON cannot hold are tagged:
+
+| Value | Encoded |
+| --- | --- |
+| `undefined` (an argument, or an object field that is present but undefined) | `{"$undefined":true}` |
+| `NaN`, `Infinity`, `-Infinity`, `-0` | `{"$number":"NaN"}` etc. |
+
+Every other number is written as JavaScript prints it: the shortest decimal
+text that reads back as the same IEEE-754 double, so a decoder that parses it
+as a `Double` gets the exact value. Object keys are sorted. Outputs are
+compared as canonical text (sorted keys, no whitespace), so `-0` vs `0`, an
+absent key vs `null`, and `1` vs `1.0000000000000002` are all mismatches.
+Strings are compared exactly: `formatLoad` returning `"102.1"` is the rule,
+not a rendering of it.
+
+An absent object key and a key whose value is `{"$undefined":true}` are
+different inputs. Swift models `undefined` as "absent" (an optional that is
+`nil` and was not supplied) where the TypeScript distinguishes it from `null`
+(for example `stagedDisplayLoad(entryKg, undefined, undefined, unit)` and
+`isNoopCorrection`'s `rpe` that predates the column).
+
+## Regenerating
+
+```bash
+cd pwa && npm run vectors      # writes ../vectors/*.json, then replays them
+cd pwa && npm test -- --run    # replays (src/lib/vectors.test.ts) with everything else
+node --test scripts/vectors-trigger.test.mjs   # setLoad vectors vs the real trigger
+```
+
+The inputs live in `pwa/src/lib/vectors/cases.ts` (fixed seeds, no clock, no
+settings); `registry.ts` lists the functions; `record.ts` runs them;
+`codec.ts` is the encoding above. `vectors.test.ts` fails when a file's
+outputs differ from the TypeScript, and also when its inputs differ from what
+`cases.ts` generates, so a new case cannot be added without regenerating.
+
+## Not vectored, and why
+
+Only pure functions are vectored: no settings, clock, randomness or I/O.
+
+- `units.stepKg`, `units.stepKgFor`, `loadEntry.getLoadEntryOverride` read the
+  device settings registry. Their inputs are a setting; vector them once the
+  Swift `Settings` type exists, with the setting as an explicit argument.
+- `corrections.correctedSet` mints a fresh UUID for the replacement row. Its
+  rule (same place, new numbers, provenance kept only when the total is
+  unchanged) would vector cleanly with the id passed in.
+- `sessionFocus` functions over `ExerciseEntry[]` with predicate callbacks
+  (`supersetGroupEntries`, `twoMemberSuperset`, `focusEntryKey`,
+  `remainingProgress`, `isFocusEligible`, `railState`): callbacks are not
+  data. The round and rest maths they feed (`supersetRoundView`,
+  `roundPlacement`, `circuitPlacement`) is vectored.
+- Set-index allocation (spec section 3) is inline in `Session.tsx`, not a pure
+  exported function; extracting it is a separate change.
+- The screen decimals sweeps scan rendered DOM; what is vectored is the pure
+  formatting of the rows they render.
