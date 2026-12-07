@@ -1,83 +1,314 @@
-import StrengthCoreShim
+import CoreBridge
 import StrengthStore
 import StrengthSync
 import SwiftUI
 
-/// The live workout. The middle band (every exercise) scrolls above ONE dock:
-/// the rest bar, LAST SET with its receipt, and the editor for the open entry.
+/// The live workout, Version D: Focus (one exercise, the rest timer, LAST SET)
+/// or List (every exercise), both above ONE dock editor. Mirrors
+/// pwa/src/screens/Session.tsx; the rules are docs/rules/live-session.md.
 struct SessionView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
+    @Environment(RestController.self) private var rest
     @State private var model: SessionModel
+    @State private var mode: Mode = .focus
     @State private var fixing: SetRow?
     @State private var finishing = false
     @State private var adding = false
+    @State private var showRpe = false
+
+    enum Mode { case focus, list }
 
     init(model: SessionModel) {
         _model = State(initialValue: model)
     }
 
+    var focus: Entry? { model.entries.first { $0.id == model.openEntryId } }
+
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
-                    if model.entries.isEmpty && !model.loading {
-                        Text("No exercises yet. Add one to start logging.").foregroundStyle(Theme.textDim)
-                    }
-                    ForEach(Array(model.entries.enumerated()), id: \.element.id) { i, e in
-                        if let section = e.section, i == 0 || model.entries[i - 1].section != section {
-                            Text(section.uppercased()).font(.caption.weight(.bold)).foregroundStyle(Theme.textDim)
-                                .padding(.top, 8)
-                        } else if e.section == nil, i > 0, model.entries[i - 1].section != nil {
-                            Text("MAIN WORK").font(.caption.weight(.bold)).foregroundStyle(Theme.textDim).padding(.top, 8)
-                        }
-                        EntryCard(model: model, entry: e)
-                            .id(e.id)
-                            .onTapGesture { model.openEntryId = e.id }
-                    }
-                    Button { adding = true } label: { Label("Add exercise", systemImage: "plus") }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .padding(.top, 4)
+        NavigationStack {
+            VStack(spacing: 0) {
+                header
+                Group {
+                    if mode == .focus { focusBody } else { listBody }
                 }
-                .padding(16)
+                .frame(maxHeight: .infinity)
+                Dock(model: model, fixing: $fixing, showRpe: $showRpe)
             }
-            .onChange(of: model.openEntryId) { _, id in
-                if let id { withAnimation { proxy.scrollTo(id, anchor: .top) } }
+            .background(Theme.paper.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $finishing) {
+                EndView(model: model) {
+                    app.setActive(nil)
+                    app.presentedSession = nil
+                }
             }
+            .sheet(item: $fixing) { s in CorrectionSheet(model: model, original: s) }
+            .sheet(isPresented: $adding) { AddExerciseSheet(model: model) }
         }
-        .background(Theme.paper.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) { Dock(model: model, fixing: $fixing) }
-        .navigationTitle(model.session.label ?? "Workout")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { SyncChip() }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Unit for this workout", selection: Binding(get: { model.unit }, set: { model.setUnit($0) })) {
-                        Text("kg").tag(LoadUnit.kg)
-                        Text("lb").tag(LoadUnit.lb)
-                    }
-                    Button("Finish workout") { finishing = true }
-                } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
-                    .accessibilityIdentifier("session-menu")
-            }
-        }
-        .sheet(item: $fixing) { s in
-            CorrectionSheet(model: model, original: s)
-        }
-        .sheet(isPresented: $finishing) {
-            FinishSheet(model: model) {
-                app.setActive(nil)
-                dismiss()
-            }
-        }
-        .sheet(isPresented: $adding) { AddExerciseSheet(model: model) }
         .task {
             model.defaultRest = app.settings.defaultRestSeconds
             await model.load()
         }
         .onChange(of: app.logRevision) { _, _ in model.refreshSets() }
+    }
+
+    // MARK: header (≡ n/total · Focus | List · sync)
+
+    var header: some View {
+        HStack(spacing: Tokens.s5) {
+            Menu {
+                Button("Home") { app.presentedSession = nil }
+                Button("Finish workout") { finishing = true }
+                Button("Add exercise") { adding = true }
+                Picker("Unit for this workout", selection: Binding(get: { model.unit }, set: { model.setUnit($0) })) {
+                    Text("kg").tag(LoadUnit.kg)
+                    Text("lb").tag(LoadUnit.lb)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "line.3.horizontal")
+                    Text("\(model.sets.count)/\(model.entries.reduce(0) { $0 + $1.plannedSets })")
+                }
+                .font(Typeface.sans(16, .bold))
+                .foregroundStyle(Theme.text)
+                .frame(minWidth: 72, minHeight: Theme.minTarget)
+                .padding(.horizontal, Tokens.s4)
+                .overlay(Capsule().stroke(Theme.text, lineWidth: 1.5))
+            }
+            .accessibilityIdentifier("session-menu")
+
+            HStack(spacing: 0) {
+                modeButton("Focus", .focus)
+                modeButton("List", .list)
+            }
+            .padding(2)
+            .overlay(Capsule().stroke(Theme.text, lineWidth: 1.5))
+
+            Spacer()
+            SyncChip()
+        }
+        .padding(.horizontal, Theme.gutter)
+        .frame(minHeight: 64)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.rule).frame(height: 1) }
+    }
+
+    func modeButton(_ title: String, _ m: Mode) -> some View {
+        Button { mode = m } label: {
+            Text(title).font(Typeface.sans(15, .bold))
+                .foregroundStyle(mode == m ? Theme.onAccent : Theme.textDim)
+                .frame(minWidth: 56, minHeight: 40)
+                .background(mode == m ? Theme.accent : .clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("mode-\(title.lowercased())")
+    }
+
+    // MARK: Focus
+
+    var focusBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.s8) {
+                if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
+                if let e = focus {
+                    if let ss = model.supersetPosition(e) {
+                        Text("\(ss.label) · superset").eyebrow(Theme.accent, weight: .bold)
+                    }
+                    Text(e.name).font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
+                        .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text)
+                        .accessibilityIdentifier("focus-title")
+                    if e.plannedSets > 0 {
+                        Text("Set \(min(model.setsFor(e).count + 1, e.plannedSets)) of \(e.plannedSets)").eyebrow(size: 14)
+                        SetSegments(done: model.setsFor(e).count, total: e.plannedSets)
+                    }
+                    if let r = rest.rest, r.sessionId == model.session.id {
+                        RestBlock(rest: r)
+                    } else if let b = e.bracket(after: model.setsFor(e).count) {
+                        Text(schemeText(b, unit: model.unit)).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                        if let n = b.notes, !n.isEmpty {
+                            (Text("Coach cue · ").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.info)
+                             + Text(n).font(Typeface.sans(16)).foregroundStyle(Theme.text))
+                        }
+                    }
+                    if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
+                    upNext(after: e)
+                } else if !model.loading {
+                    Text("No exercises yet. Add one to start logging.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                    Button("Add exercise") { adding = true }.buttonStyle(KeyButtonStyle())
+                }
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.vertical, Tokens.s8)
+        }
+    }
+
+    @ViewBuilder
+    func upNext(after e: Entry) -> some View {
+        if model.isFinished(e), let next = model.firstUnfinished(), next.id != e.id {
+            Button { model.openEntryId = next.id } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Up next").eyebrow(weight: .bold)
+                    Text(next.name).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardStyle(radius: Tokens.rPanel)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: List
+
+    var listBody: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Tokens.s6) {
+                if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
+                HStack {
+                    Text(model.session.label ?? "Workout").eyebrow(weight: .bold)
+                    Spacer()
+                    Text("\(model.entries.filter(model.isFinished).count) of \(model.entries.count) done").eyebrow()
+                }
+                if let r = rest.rest, r.sessionId == model.session.id { RestStrip(rest: r, next: r.next) }
+                ForEach(Array(model.entries.enumerated()), id: \.element.id) { i, e in
+                    if let section = e.section, i == 0 || model.entries[i - 1].section != section {
+                        Text(section).eyebrow(weight: .bold).padding(.top, Tokens.s4)
+                    } else if e.section == nil, i > 0, model.entries[i - 1].section != nil {
+                        Text("Main work").eyebrow(weight: .bold).padding(.top, Tokens.s4)
+                    }
+                    EntryCard(model: model, entry: e)
+                        .id(e.id)
+                        .onTapGesture {
+                            model.openEntryId = e.id
+                            mode = .focus
+                        }
+                }
+                HStack(spacing: Tokens.s6) {
+                    Button("Home") { app.presentedSession = nil }.buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
+                    Button("Finish") { finishing = true }.buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
+                        .accessibilityIdentifier("list-finish")
+                }
+                .padding(.top, Tokens.s6)
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.vertical, Tokens.s8)
+        }
+    }
+}
+
+// MARK: - pieces
+
+/// One segment per planned set: done, current, future.
+struct SetSegments: View {
+    let done: Int
+    let total: Int
+    var body: some View {
+        HStack(spacing: Tokens.s2) {
+            ForEach(0..<total, id: \.self) { i in
+                Capsule()
+                    .fill(i < done ? Theme.completed : i == done ? Theme.current : .clear)
+                    .overlay(Capsule().stroke(i <= done ? .clear : Theme.future, lineWidth: 1.5))
+                    .frame(height: 12)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("\(done) of \(total) sets done")
+    }
+}
+
+/// RESTING, ±30, the big countdown and its bar (Focus).
+struct RestBlock: View {
+    let rest: RestState
+    @Environment(RestController.self) private var controller
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s5) {
+            HStack {
+                Label("Resting", systemImage: "clock").eyebrow(Theme.accent, size: 14, weight: .bold)
+                Spacer()
+                Button("−30") { controller.add(seconds: -30) }.buttonStyle(RoundKeyStyle())
+                Button("+30") { controller.add(seconds: 30) }.buttonStyle(RoundKeyStyle())
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let left = max(0, rest.endsAt.timeIntervalSince(ctx.date))
+                let total = max(1, rest.endsAt.timeIntervalSince(rest.startedAt))
+                VStack(alignment: .leading, spacing: Tokens.s4) {
+                    Text(left > 0 ? Self.clock(left) : "Go")
+                        .font(Typeface.sans(64, .heavy, relativeTo: .largeTitle).monospacedDigit())
+                        .foregroundStyle(Theme.text)
+                        .accessibilityIdentifier("rest-clock")
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.ruleHair)
+                            Capsule().fill(Theme.accent).frame(width: g.size.width * min(1, left / total))
+                        }
+                    }
+                    .frame(height: 5)
+                }
+            }
+        }
+    }
+
+    static func clock(_ s: TimeInterval) -> String {
+        let n = Int(s.rounded(.up))
+        return "\(n / 60):\(String(format: "%02d", n % 60))"
+    }
+}
+
+/// The compact rest strip in List.
+struct RestStrip: View {
+    let rest: RestState
+    let next: String?
+    @Environment(RestController.self) private var controller
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s3) {
+            HStack(spacing: Tokens.s5) {
+                Label("Resting", systemImage: "clock").eyebrow(Theme.accent, size: 13, weight: .bold)
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text(RestBlock.clock(max(0, rest.endsAt.timeIntervalSince(ctx.date))))
+                        .font(Typeface.sans(24, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
+                }
+                Spacer()
+                Button("−30") { controller.add(seconds: -30) }.buttonStyle(LinkButtonStyle(color: Theme.text))
+                Button("+30") { controller.add(seconds: 30) }.buttonStyle(LinkButtonStyle(color: Theme.text))
+            }
+            if let next { Text("Next: \(next)").font(Typeface.mono(13)).foregroundStyle(Theme.textDim) }
+        }
+        .padding(Tokens.s6)
+        .background(Theme.key, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+    }
+}
+
+struct RoundKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Typeface.sans(17, .bold))
+            .foregroundStyle(Theme.text)
+            .frame(minWidth: 52, minHeight: Theme.minTarget)
+            .background(configuration.isPressed ? Theme.keyPress : Theme.key, in: Capsule())
+    }
+}
+
+/// LAST SET: one set's own receipt, never a claim it has not earned.
+struct LastSetCard: View {
+    @Bindable var model: SessionModel
+    let last: LoggedSet
+    @Binding var fixing: SetRow?
+
+    var body: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: Tokens.s2) {
+                Text("Last set").eyebrow(size: 13)
+                Text("\(model.entryName(for: last.row.exerciseId)) · set \(model.ordinal(of: last.row)) · \(formatSet(last.row, unit: model.unit))")
+                    .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+                    .accessibilityIdentifier("last-set-line")
+                ReceiptLabel(receipt: last.receipt)
+            }
+            Spacer()
+            Button("Fix") { fixing = last.row }.buttonStyle(LinkButtonStyle())
+                .accessibilityIdentifier("fix-last-card")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(radius: Tokens.rPanel)
     }
 }
 
@@ -85,76 +316,96 @@ struct EntryCard: View {
     @Bindable var model: SessionModel
     let entry: Entry
 
-    var isOpen: Bool { model.openEntryId == entry.id }
-
     var body: some View {
         let logged = model.setsFor(entry)
-        VStack(alignment: .leading, spacing: 8) {
+        let planned = max(entry.plannedSets, logged.count)
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 if let ss = model.supersetPosition(entry) {
-                    Text(ss.label).font(.footnote.weight(.bold)).foregroundStyle(Theme.accent)
+                    Text(ss.label).font(Typeface.mono(14, .bold)).foregroundStyle(Theme.accent)
                 }
-                Text(entry.name).font(.headline).foregroundStyle(Theme.text)
+                Text(entry.name).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
                 Spacer()
                 Text(entry.plannedSets > 0 ? "\(logged.count)/\(entry.plannedSets)" : "\(logged.count)")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(model.isFinished(entry) ? Theme.completed : Theme.textDim)
+                    .font(Typeface.mono(14)).foregroundStyle(Theme.textDim)
             }
-            ForEach(entry.brackets) { b in
-                Text(prescriptionLine(b)).font(.footnote).foregroundStyle(Theme.textDim)
-                if let n = b.notes, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Theme.text) }
+            .padding(.bottom, Tokens.s4)
+            ForEach(0..<planned, id: \.self) { i in
+                row(i, logged: logged)
             }
-            ForEach(Array(logged.enumerated()), id: \.element.id) { i, s in
-                HStack {
-                    Text("\(i + 1)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.textDim).frame(width: 20)
-                    Text(setLine(s.row)).font(.body.monospacedDigit()).foregroundStyle(Theme.text)
-                    Spacer()
-                    ReceiptLabel(receipt: s.receipt)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("logged-set")
+            if planned == 0 {
+                Text("No sets yet").font(Typeface.mono(14)).foregroundStyle(Theme.textDim).padding(.vertical, Tokens.s4)
             }
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+        .cardStyle(padding: Tokens.s8, radius: Tokens.radiusCard)
         .overlay(alignment: .leading) {
-            if isOpen { RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 4).padding(.vertical, 8) }
+            if model.openEntryId == entry.id {
+                RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 3).padding(.vertical, Tokens.s6)
+            }
         }
         .contentShape(Rectangle())
         .accessibilityIdentifier("entry-\(entry.exerciseId)")
     }
 
-    func prescriptionLine(_ b: ResolvedPrescription) -> String {
-        let reps = b.tracking == "done" ? "done" : b.tracking == "time" ? "timed"
-            : b.repsMin == b.repsMax ? "\(b.repsMin)" : "\(b.repsMin)–\(b.repsMax)"
-        var line = "\(b.sets) × \(reps)"
-        if let kg = b.resolvedLoadKg ?? b.loadKg {
-            let typed = b.enteredLoad.flatMap { v in b.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v, unit: $0) } }
-            line += " @ \(formatLoadWithUnit(kg, model.unit, typed: typed))"
-        } else if let pct = b.loadPctTm {
-            line += " @ \(jsNumberText(pct))% TM (no TM set)"
+    @ViewBuilder
+    func row(_ i: Int, logged: [LoggedSet]) -> some View {
+        if i < logged.count {
+            let s = logged[i]
+            HStack(spacing: Tokens.s6) {
+                Text("\(i + 1)").font(Typeface.mono(14)).foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
+                Text(formatSet(s.row, unit: model.unit) + (s.row.restSecondsActual.map { " · rest \(RestBlock.clock(TimeInterval($0)))" } ?? ""))
+                    .font(Typeface.mono(15)).foregroundStyle(Theme.text)
+                Spacer()
+                Text(receiptMark(s.receipt)).font(Typeface.mono(15, .bold)).foregroundStyle(receiptColor(s.receipt))
+                    .accessibilityLabel(s.receipt.label)
+            }
+            .frame(minHeight: Theme.minTarget)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("logged-set")
+        } else {
+            let isNext = i == logged.count
+            let b = entry.bracket(after: i)
+            HStack(spacing: Tokens.s6) {
+                Text("\(i + 1)").font(Typeface.mono(14, isNext ? .bold : .regular))
+                    .foregroundStyle(isNext ? Theme.current : Theme.textDim).frame(width: 22, alignment: .leading)
+                Text(b.map { plannedLine($0) } ?? "—").font(Typeface.mono(15, isNext ? .bold : .regular))
+                    .foregroundStyle(isNext ? Theme.text : Theme.textDim)
+                Spacer()
+                if isNext { Text("NEXT").font(Typeface.mono(13, .bold)).tracking(13 * Tokens.track2).foregroundStyle(Theme.current) }
+            }
+            .frame(minHeight: Theme.minTarget)
+            .padding(.horizontal, isNext ? Tokens.s4 : 0)
+            .background(isNext ? Theme.surfaceCurrent : .clear, in: RoundedRectangle(cornerRadius: Tokens.rCard))
         }
-        if let t = b.setType, t != .working { line += " · \(t.rawValue)" }
-        if let r = b.restSeconds { line += " · rest \(r / 60):\(String(format: "%02d", r % 60))" }
-        return line
     }
 
-    func setLine(_ s: SetRow) -> String { formatSet(s, unit: model.unit) }
+    func plannedLine(_ b: ResolvedPrescription) -> String {
+        let reps = b.tracking == "done" ? "done" : b.tracking == "time" ? "timed"
+            : b.repsMin == b.repsMax ? "\(b.repsMin)" : "\(b.repsMin)-\(b.repsMax)"
+        guard let kg = b.resolvedLoadKg ?? b.loadKg else { return "× \(reps)" }
+        let typedUnit = b.enteredUnit.flatMap(LoadUnit.init(rawValue:))
+        if b.loadEntry == "per_side" {
+            let side = (b.enteredLoad.flatMap { v in typedUnit == model.unit ? jsNumberText(v) : nil })
+                ?? jsNumberText(convertedLoadValue(kg / 2, model.unit))
+            return "\(side) × 2 \(model.unit.rawValue) × \(reps)"
+        }
+        let typed = b.enteredLoad.flatMap { v in typedUnit.map { TypedValue(value: v, unit: $0) } }
+        return "\(formatLoadWithUnit(kg, model.unit, typed: typed)) × \(reps)"
+    }
 }
 
-/// "100 kg × 5", "30 × 2 kg × 10", typed loads read back as typed.
+/// "60 kg × 15", "30 × 2 kg × 10" (per hand), "BW × 12"; typed loads read back as typed.
 func formatSet(_ s: SetRow, unit: LoadUnit) -> String {
-    let typed = s.enteredLoad.flatMap { v in s.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v, unit: $0) } }
+    let typedUnit = s.enteredUnit.flatMap(LoadUnit.init(rawValue:))
     var load: String
     if s.loadKg == 0 {
         load = "BW"
     } else if s.loadEntry == "per_side" {
-        let side = typed.map { TypedValue(value: $0.value * 2, unit: $0.unit) }
-        let total = formatLoad(s.loadKg, unit, typed: side)
-        let each = typed.flatMap { $0.unit == unit ? jsNumberText($0.value) : nil }
+        let side = (s.enteredLoad.flatMap { v in typedUnit == unit ? jsNumberText(v) : nil })
             ?? jsNumberText(convertedLoadValue(s.loadKg / 2, unit))
-        load = "\(each) × 2 (\(total) \(unit.rawValue))"
+        load = "\(side) × 2 \(unit.rawValue)"
     } else {
+        let typed = s.enteredLoad.flatMap { v in typedUnit.map { TypedValue(value: v, unit: $0) } }
         load = formatLoadWithUnit(s.loadKg, unit, typed: typed)
     }
     var out: String
@@ -164,196 +415,170 @@ func formatSet(_ s: SetRow, unit: LoadUnit) -> String {
     return out
 }
 
+func receiptMark(_ r: SetReceipt) -> String {
+    switch r {
+    case .saved: "✓"
+    case .onThisPhone, .correctionWaiting: "◐"
+    case .sending: "↑"
+    case .needsReview: "!"
+    case .held: "‖"
+    }
+}
+
+func receiptColor(_ r: SetReceipt) -> Color {
+    switch r {
+    case .needsReview: Theme.danger
+    case .saved: Theme.text
+    default: Theme.textDim
+    }
+}
+
 struct ReceiptLabel: View {
     let receipt: SetReceipt
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-            Text(receipt.label)
-        }
-        .font(.caption)
-        .foregroundStyle(color)
-        .accessibilityIdentifier("receipt")
-    }
-    var icon: String {
-        switch receipt {
-        case .onThisPhone: "iphone"
-        case .sending: "arrow.up.circle"
-        case .saved: "checkmark.circle"
-        case .correctionWaiting: "clock.arrow.2.circlepath"
-        case .needsReview: "exclamationmark.triangle"
-        case .held: "pause.circle"
-        }
-    }
-    var color: Color {
-        switch receipt {
-        case .needsReview: Theme.danger
-        case .saved: Theme.completed
-        default: Theme.textDim
-        }
+        Text("\(receiptMark(receipt)) \(receipt.label)")
+            .font(Typeface.mono(13))
+            .foregroundStyle(receipt.isReview ? Theme.danger : Theme.textDim)
+            .accessibilityIdentifier("receipt")
     }
 }
 
+extension SetReceipt {
+    var isReview: Bool { if case .needsReview = self { return true } else { return false } }
+}
+
+// MARK: - the dock
+
+/// The ONE editor: NEXT SET eyebrow (+ End rest now), the load and reps cards,
+/// the keys, LOG SET. Never reads or writes a correction's draft.
 struct Dock: View {
     @Bindable var model: SessionModel
     @Binding var fixing: SetRow?
+    @Binding var showRpe: Bool
     @Environment(RestController.self) private var rest
-
-    var body: some View {
-        VStack(spacing: 10) {
-            if let r = rest.rest, r.sessionId == model.session.id {
-                RestBar(rest: r)
-            }
-            if let last = model.lastSet {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("LAST SET · \(model.entryName(for: last.row.exerciseId))").font(.caption.weight(.bold))
-                            .foregroundStyle(Theme.textDim).lineLimit(1)
-                        Text(formatSet(last.row, unit: model.unit)).font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Theme.text)
-                        ReceiptLabel(receipt: last.receipt)
-                    }
-                    Spacer()
-                    Button("Fix last") { fixing = last.row }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .accessibilityIdentifier("fix-last")
-                }
-            }
-            if let reason = model.blockedReason {
-                HStack {
-                    Text(reason).font(.callout).foregroundStyle(Theme.danger)
-                    Spacer()
-                    Button("Reload") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
-                }
-            }
-            if let error = model.error, error != model.blockedReason {
-                Text(error).font(.callout).foregroundStyle(Theme.danger).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let id = model.openEntryId, let e = model.entries.first(where: { $0.id == id }) {
-                Editor(model: model, entry: e)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.bar)
-    }
-}
-
-struct RestBar: View {
-    let rest: RestState
-    @Environment(RestController.self) private var controller
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("REST").font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    if rest.endsAt > ctx.date {
-                        Text(timerInterval: ctx.date...rest.endsAt, countsDown: true)
-                            .font(.title.monospacedDigit().weight(.semibold))
-                    } else {
-                        Text("Rest over").font(.title3.weight(.semibold))
-                    }
-                }
-                .foregroundStyle(Theme.text)
-            }
-            Spacer()
-            Button("+30 s") { controller.add(seconds: 30) }.buttonStyle(SecondaryButtonStyle())
-            Button("End rest") { controller.stop(cancelNotification: true) }.buttonStyle(SecondaryButtonStyle())
-        }
-        .padding(10)
-        .background(Theme.restSurface, in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-/// The one editor for the open entry.
-struct Editor: View {
-    @Bindable var model: SessionModel
-    let entry: Entry
-    @State private var showRpe = false
     @FocusState private var loadFocused: Bool
 
-    static let rpeChoices: [Double] = [6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]
-
-    var draft: Binding<Draft> {
-        Binding(get: { model.draft(for: entry) }, set: { model.drafts[entry.id] = $0 })
-    }
-
-    var step: Double {
-        let perSide = draft.wrappedValue.loadEntry == .perSide
-        switch model.unit {
-        case .kg: return perSide ? 1 : 2.5
-        case .lb: return perSide ? 2.5 : 5
-        }
-    }
+    var entry: Entry? { model.entries.first { $0.id == model.openEntryId } }
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text(entry.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                Spacer()
-                Text("Set \(model.setsFor(entry).count + 1)").font(.subheadline).foregroundStyle(Theme.textDim)
-            }
-            if !entry.isTick {
-                HStack(spacing: 8) {
-                    Button { bump(-step) } label: { Image(systemName: "minus") }.buttonStyle(SecondaryButtonStyle())
-                        .accessibilityLabel("Less weight")
-                    VStack(spacing: 0) {
-                        TextField("0", text: draft.load)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.center)
-                            .font(.title2.monospacedDigit().weight(.semibold))
-                            .focused($loadFocused)
-                            .accessibilityIdentifier("load-field")
-                        Text(unitCaption).font(.caption).foregroundStyle(Theme.textDim)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Theme.input, in: RoundedRectangle(cornerRadius: 12))
-                    Button { bump(step) } label: { Image(systemName: "plus") }.buttonStyle(SecondaryButtonStyle())
-                        .accessibilityLabel("More weight")
-                    if entry.isTimed {
-                        Stepper("\(draft.wrappedValue.durationSeconds)s", value: draft.durationSeconds, in: 5...7200, step: 5)
-                            .fixedSize()
-                    } else {
-                        RepsControl(reps: draft.reps)
-                    }
-                }
+        VStack(spacing: Tokens.s6) {
+            if let e = entry {
                 HStack {
-                    if model.offersPerSide(entry) {
-                        Picker("Load", selection: Binding(get: { draft.wrappedValue.loadEntry }, set: { v in
-                            model.entryOverride[entry.exerciseId] = v
-                            draft.wrappedValue.loadEntry = v
-                        })) {
-                            Text("Total").tag(LoadEntryMode.total)
-                            Text("Per hand").tag(LoadEntryMode.perSide)
-                        }
-                        .pickerStyle(.segmented).frame(maxWidth: 200)
-                    }
+                    Text(eyebrowText(e)).eyebrow(Theme.current, size: 13, weight: .bold).lineLimit(1)
                     Spacer()
-                    Button(draft.wrappedValue.rpe.map { "RPE \(jsNumberText($0))" } ?? "RPE") { showRpe.toggle() }
-                        .buttonStyle(SecondaryButtonStyle())
-                }
-                if showRpe {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            ForEach(Self.rpeChoices, id: \.self) { v in
-                                Button(jsNumberText(v)) { draft.wrappedValue.rpe = draft.wrappedValue.rpe == v ? nil : v }
-                                    .buttonStyle(SecondaryButtonStyle())
-                                    .overlay(RoundedRectangle(cornerRadius: 12)
-                                        .stroke(draft.wrappedValue.rpe == v ? Theme.accent : .clear, lineWidth: 2))
-                            }
+                    if let r = rest.rest, r.sessionId == model.session.id {
+                        Button { rest.stop(cancelNotification: true) } label: {
+                            Text("End rest now ›").underline()
                         }
+                        .buttonStyle(LinkButtonStyle())
+                        .accessibilityIdentifier("end-rest")
                     }
                 }
+                if let reason = model.blockedReason {
+                    HStack {
+                        Text(reason).font(Typeface.sans(14)).foregroundStyle(Theme.danger)
+                        Spacer()
+                        Button("Reload") { Task { await model.load() } }.buttonStyle(KeyButtonStyle()).fixedSize()
+                    }
+                }
+                if let error = model.error, error != model.blockedReason {
+                    Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                editor(e)
             }
-            Button(entry.isTick ? "Done" : "Log set") {
-                loadFocused = false
-                if model.log(entry, draft: draft.wrappedValue) { showRpe = false }
-            }
-            .buttonStyle(PrimaryButtonStyle(tint: model.blockedReason == nil ? Theme.accent : Theme.completed))
-            .disabled(model.blockedReason != nil)
-            .accessibilityIdentifier("log-set")
         }
+        .padding(.horizontal, Tokens.s6)
+        .padding(.top, Tokens.s8)
+        .padding(.bottom, Tokens.s4)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: Tokens.rDock, topTrailingRadius: Tokens.rDock)
+                .fill(Theme.dock)
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: Tokens.rDock, topTrailingRadius: Tokens.rDock)
+                    .stroke(Theme.dockEdge, lineWidth: 1).padding(.bottom, -2))
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    func eyebrowText(_ e: Entry) -> String {
+        let n = model.setsFor(e).count + 1
+        let label = model.supersetPosition(e).map { "\($0.label) · " } ?? ""
+        if e.plannedSets > 0 {
+            return n > e.plannedSets ? "\(label)Extra set \(n)" : "\(label)Next set · set \(n) of \(e.plannedSets)"
+        }
+        return "\(label)Set \(n)"
+    }
+
+    @ViewBuilder
+    func editor(_ e: Entry) -> some View {
+        let d = Binding(get: { model.draft(for: e) }, set: { model.drafts[e.id] = $0 })
+        if !e.isTick {
+            HStack(spacing: Tokens.s6) {
+                NumberCard(
+                    minus: { bump(d, -step(d.wrappedValue)) }, plus: { bump(d, step(d.wrappedValue)) },
+                    caption: caption(d.wrappedValue), minusLabel: "Less weight", plusLabel: "More weight"
+                ) {
+                    TextField("0", text: d.load)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.center)
+                        .font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
+                        .foregroundStyle(Theme.text)
+                        .minimumScaleFactor(0.5)
+                        .focused($loadFocused)
+                        .accessibilityIdentifier("load-field")
+                }
+                .frame(maxWidth: .infinity)
+                if e.isTimed {
+                    NumberCard(minus: { d.wrappedValue.durationSeconds = max(5, d.wrappedValue.durationSeconds - 5) },
+                               plus: { d.wrappedValue.durationSeconds = min(7200, d.wrappedValue.durationSeconds + 5) },
+                               caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
+                        Text("\(d.wrappedValue.durationSeconds)").font(Typeface.sans(44, .heavy).monospacedDigit())
+                            .foregroundStyle(Theme.text)
+                    }
+                    .frame(width: 150)
+                } else {
+                    NumberCard(minus: { d.wrappedValue.reps = max(0, d.wrappedValue.reps - 1) },
+                               plus: { d.wrappedValue.reps = min(100, d.wrappedValue.reps + 1) },
+                               caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
+                        Text("\(d.wrappedValue.reps)").font(Typeface.sans(44, .heavy).monospacedDigit())
+                            .foregroundStyle(Theme.text)
+                            .accessibilityIdentifier("reps-value")
+                    }
+                    .frame(width: 150)
+                }
+            }
+            if showRpe { rpeRow(d) }
+            HStack(spacing: Tokens.s4) {
+                Button(d.wrappedValue.rpe.map { "RPE \(jsNumberText($0))" } ?? "RPE") { showRpe.toggle() }
+                    .buttonStyle(KeyButtonStyle(selected: d.wrappedValue.rpe != nil))
+                if model.offersPerSide(e) {
+                    Button(d.wrappedValue.loadEntry == .perSide ? "Per hand" : "Total") {
+                        let next: LoadEntryMode = d.wrappedValue.loadEntry == .perSide ? .total : .perSide
+                        model.entryOverride[e.exerciseId] = next
+                        d.wrappedValue.loadEntry = next
+                        d.wrappedValue.carried = nil
+                    }
+                    .buttonStyle(KeyButtonStyle())
+                    .accessibilityIdentifier("per-hand")
+                }
+                Button(model.unit == .kg ? "kg → lb" : "lb → kg") { model.setUnit(model.unit == .kg ? .lb : .kg) }
+                    .buttonStyle(KeyButtonStyle())
+                    .accessibilityIdentifier("unit-toggle")
+                Button("Fix last") { fixing = model.lastSet?.row }
+                    .buttonStyle(KeyButtonStyle())
+                    .disabled(model.lastSet == nil)
+                    .opacity(model.lastSet == nil ? 0.5 : 1)
+                    .accessibilityIdentifier("fix-last")
+            }
+        }
+        Button("Log set") {
+            loadFocused = false
+            if model.log(e, draft: d.wrappedValue) { showRpe = false }
+        }
+        .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 26, weight: .heavy, uppercase: true,
+                                        enabled: model.blockedReason == nil))
+        .disabled(model.blockedReason != nil)
+        .accessibilityIdentifier("log-set")
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -362,37 +587,72 @@ struct Editor: View {
         }
     }
 
-    var unitCaption: String {
-        var s = draft.wrappedValue.loadEntry == .perSide ? "\(model.unit.rawValue) per hand" : model.unit.rawValue
-        if let source = draft.wrappedValue.source { s += " · \(source)" }
+    func rpeRow(_ d: Binding<Draft>) -> some View {
+        HStack(spacing: Tokens.s2) {
+            ForEach([6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10] as [Double], id: \.self) { v in
+                Button(jsNumberText(v)) { d.wrappedValue.rpe = d.wrappedValue.rpe == v ? nil : v }
+                    .buttonStyle(KeyButtonStyle(selected: d.wrappedValue.rpe == v, size: 14))
+            }
+        }
+    }
+
+    func step(_ d: Draft) -> Double {
+        let perSide = d.loadEntry == .perSide
+        switch model.unit {
+        case .kg: return perSide ? 1 : 2.5
+        case .lb: return perSide ? 2.5 : 5
+        }
+    }
+
+    func caption(_ d: Draft) -> String {
+        var s = d.loadEntry == .perSide ? "\(model.unit.rawValue) per hand" : model.unit.rawValue
+        if let source = d.source { s += " · \(source)" }
         return s
     }
 
-    func bump(_ delta: Double) {
-        let current = Double(draft.wrappedValue.load.replacingOccurrences(of: ",", with: ".")) ?? 0
+    func bump(_ d: Binding<Draft>, _ delta: Double) {
+        let current = Double(d.wrappedValue.load.replacingOccurrences(of: ",", with: ".")) ?? 0
         let next = max(0, ((current + delta) * 1000).rounded() / 1000)
-        draft.wrappedValue.load = jsNumberText(next)
-        draft.wrappedValue.source = nil
-        draft.wrappedValue.carried = nil
+        d.wrappedValue.load = jsNumberText(next)
+        d.wrappedValue.source = nil
+        d.wrappedValue.carried = nil
     }
 }
 
-struct RepsControl: View {
-    @Binding var reps: Int
+/// A white number card: − value +, the unit caption under the value.
+struct NumberCard<Value: View>: View {
+    var minus: (() -> Void)?
+    var plus: (() -> Void)?
+    let caption: String
+    var minusLabel = ""
+    var plusLabel = ""
+    @ViewBuilder let value: () -> Value
+
     var body: some View {
-        HStack(spacing: 4) {
-            Button { reps = max(0, reps - 1) } label: { Image(systemName: "minus") }
-                .buttonStyle(SecondaryButtonStyle()).accessibilityLabel("Fewer reps")
-            VStack(spacing: 0) {
-                Text("\(reps)").font(.title2.monospacedDigit().weight(.semibold)).accessibilityIdentifier("reps-value")
-                Text("reps").font(.caption).foregroundStyle(Theme.textDim)
+        HStack(spacing: 0) {
+            if let minus {
+                Button(action: minus) { Image(systemName: "minus").font(.system(size: 22, weight: .semibold)) }
+                    .frame(width: Theme.minTarget, height: 64)
+                    .accessibilityLabel(minusLabel)
             }
-            .frame(minWidth: 44)
-            Button { reps = min(100, reps + 1) } label: { Image(systemName: "plus") }
-                .buttonStyle(SecondaryButtonStyle()).accessibilityLabel("More reps")
+            VStack(spacing: 0) {
+                value()
+                Text(caption).font(Typeface.mono(13)).foregroundStyle(Theme.textDim).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity)
+            if let plus {
+                Button(action: plus) { Image(systemName: "plus").font(.system(size: 22, weight: .semibold)) }
+                    .frame(width: Theme.minTarget, height: 64)
+                    .accessibilityLabel(plusLabel)
+            }
         }
+        .foregroundStyle(Theme.text)
+        .frame(minHeight: 84)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Tokens.rPanel))
     }
 }
+
+// MARK: - sheets
 
 /// Fix a logged set: a void plus a new row at the same place, in the SET's
 /// own load convention. Never reads or writes the staged next-set draft.
@@ -410,39 +670,53 @@ struct CorrectionSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Was") { Text(formatSet(original, unit: model.unit)).monospacedDigit() }
-                Section(mode == .perSide ? "Weight (\(unit.rawValue) per hand)" : "Weight (\(unit.rawValue))") {
-                    TextField("0", text: $load).keyboardType(.decimalPad).accessibilityIdentifier("fix-load")
-                }
-                Section("Reps") { Stepper("\(reps)", value: $reps, in: 0...100) }
-                Section("RPE") {
-                    Picker("RPE", selection: $rpe) {
-                        Text("Not rated").tag(Double?.none)
-                        ForEach([5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10] as [Double], id: \.self) {
-                            Text(jsNumberText($0)).tag(Double?.some($0))
+            ScrollView {
+                VStack(alignment: .leading, spacing: Tokens.s8) {
+                    VStack(alignment: .leading, spacing: Tokens.s2) {
+                        Text("Was").eyebrow()
+                        Text("\(model.entryName(for: original.exerciseId)) · set \(model.ordinal(of: original)) · \(formatSet(original, unit: model.unit))")
+                            .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+                    }
+                    HStack(spacing: Tokens.s6) {
+                        NumberCard(caption: mode == .perSide ? "\(unit.rawValue) per hand" : unit.rawValue) {
+                            TextField("0", text: $load).keyboardType(.decimalPad).multilineTextAlignment(.center)
+                                .font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
+                                .accessibilityIdentifier("fix-load")
+                        }
+                        NumberCard(minus: { reps = max(0, reps - 1) }, plus: { reps = min(100, reps + 1) },
+                                   caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
+                            Text("\(reps)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
+                        }
+                        .frame(width: 150)
+                    }
+                    Text("RPE").eyebrow()
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s2), count: 6), spacing: Tokens.s2) {
+                        Button("—") { rpe = nil }.buttonStyle(KeyButtonStyle(selected: rpe == nil, size: 14))
+                        ForEach([5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10] as [Double], id: \.self) { v in
+                            Button(jsNumberText(v)) { rpe = v }.buttonStyle(KeyButtonStyle(selected: rpe == v, size: 14))
                         }
                     }
-                }
-                Section("Type") {
-                    Picker("Type", selection: $setType) {
-                        ForEach(SetType.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    Text("Type").eyebrow()
+                    HStack(spacing: Tokens.s2) {
+                        ForEach(SetType.allCases, id: \.self) { t in
+                            Button(t.rawValue.capitalized) { setType = t }.buttonStyle(KeyButtonStyle(selected: setType == t, size: 15))
+                        }
                     }
-                    .pickerStyle(.segmented)
-                }
-                if let e = model.error { Text(e).foregroundStyle(Theme.danger) }
-            }
-            .navigationTitle("Fix set")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    if let e = model.error { Text(e).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
+                    Button("Save fix") {
                         if model.correct(original, load: load, reps: reps, rpe: rpe, setType: setType) { dismiss() }
                     }
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                     .accessibilityIdentifier("fix-save")
+                    Text("Fixing replaces this set and removes the original. Its place in the workout stays the same.")
+                        .font(Typeface.sans(13)).foregroundStyle(Theme.textDim)
                 }
+                .padding(Theme.gutter)
             }
+            .background(Theme.paper.ignoresSafeArea())
+            .navigationTitle("Fix set")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .onAppear {
                 load = SessionModel.correctionPrefill(original).text
                 reps = original.reps
@@ -450,45 +724,68 @@ struct CorrectionSheet: View {
                 setType = original.setType
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 }
 
-struct FinishSheet: View {
+/// Finish: "That’s the session.", the server / phone receipt counts, the
+/// optional session RPE, End session. Mirrors pwa/src/screens/End.tsx.
+struct EndView: View {
     @Bindable var model: SessionModel
-    let onFinished: () -> Void
+    let onEnded: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var rpe: Double?
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("\(model.sets.count) set\(model.sets.count == 1 ? "" : "s") logged").foregroundStyle(Theme.text)
-                Text("How hard was the whole session? (optional)").foregroundStyle(Theme.textDim)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 44)), count: 6), spacing: 8) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.s8) {
+                Text("That’s the session.").font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
+                    .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text)
+                Text(summary).eyebrow(size: 13)
+                HStack(spacing: Tokens.s6) {
+                    countCard("✓ On server", saved)
+                    countCard("◐ On phone", model.sets.count - saved)
+                }
+                Text("How hard was it overall?").font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s4), count: 6), spacing: Tokens.s4) {
                     ForEach(0...10, id: \.self) { v in
                         Button("\(v)") { rpe = rpe == Double(v) ? nil : Double(v) }
-                            .buttonStyle(SecondaryButtonStyle())
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(rpe == Double(v) ? Theme.accent : .clear, lineWidth: 2))
+                            .buttonStyle(KeyButtonStyle(selected: rpe == Double(v), height: 56, size: 18))
                     }
                 }
-                if let e = model.error { Text(e).foregroundStyle(Theme.danger) }
-                Spacer()
-                Button("Finish workout") {
-                    if model.finish(sessionRpe: rpe) {
-                        dismiss()
-                        onFinished()
-                    }
+                if let e = model.error { Text(e).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
+                Button("End session") {
+                    if model.finish(sessionRpe: rpe) { onEnded() }
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
                 .accessibilityIdentifier("finish")
+                Text("Sets still on this phone keep sending after you end.").font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+                Button("‹ Back") { dismiss() }.buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
             }
-            .padding(20)
-            .navigationTitle("Finish")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Not yet") { dismiss() } } }
+            .padding(Theme.gutter)
         }
-        .presentationDetents([.medium, .large])
+        .background(Theme.paper.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    var saved: Int { model.sets.filter { $0.receipt == .saved }.count }
+
+    var summary: String {
+        let started = ISOTime.date(model.session.startedAt) ?? Date()
+        let minutes = max(0, Int(Date().timeIntervalSince(started) / 60))
+        let exercises = Set(model.sets.map(\.row.exerciseId)).count
+        let n = model.sets.count
+        return "\(minutes) min · \(n) set\(n == 1 ? "" : "s") logged · \(exercises) of \(model.entries.count) exercises"
+    }
+
+    func countCard(_ title: String, _ n: Int) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.s2) {
+            Text(title).eyebrow(Theme.text, size: 13)
+            Text("\(n)").font(Typeface.sans(34, .heavy)).foregroundStyle(Theme.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Tokens.s8)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Tokens.rPanel))
     }
 }
 
@@ -506,8 +803,8 @@ struct AddExerciseSheet: View {
                     dismiss()
                 } label: {
                     VStack(alignment: .leading) {
-                        Text(x.name).foregroundStyle(Theme.text)
-                        if let eq = x.equipment { Text(eq).font(.caption).foregroundStyle(Theme.textDim) }
+                        Text(x.name).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+                        if let eq = x.equipment { Text(eq).font(Typeface.mono(13)).foregroundStyle(Theme.textDim) }
                     }
                     .frame(minHeight: 44)
                 }

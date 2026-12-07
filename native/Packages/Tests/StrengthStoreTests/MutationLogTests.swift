@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import StrengthCoreShim
+import CoreBridge
 @testable import StrengthStore
 
 private let owner = "11111111-1111-1111-1111-111111111111"

@@ -10,7 +10,7 @@ import Supabase
 import SwiftUI
 
 /// The session this device is running, kept in the account's own log file.
-struct ActiveSession: Codable, Equatable, Hashable {
+struct ActiveSession: Codable, Equatable, Hashable, Identifiable {
     var id: String
     var plannedWorkoutId: String?
     var startedAt: String
@@ -43,6 +43,8 @@ final class AppModel {
     var phase: Phase = .loading
     private(set) var account: Account?
     var activeSession: ActiveSession?
+    /// The session screen, shown over everything while open.
+    var presentedSession: ActiveSession?
     var uploadStatus = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil)
     var counts = MutationLog.Counts(pending: 0, dead: 0, acked: 0)
     /// Bumped whenever the log changes, so views re-read their local state.
@@ -56,12 +58,22 @@ final class AppModel {
     private var authTask: Task<Void, Never>?
 
     static var isUITest: Bool { ProcessInfo.processInfo.arguments.contains("-uitest") }
+    static var isDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
+    /// Either fixture mode: an offline account with the demo plan, no server, no sign-in.
+    static var isFixture: Bool { isUITest || isDemo }
 
     init() {
         let info = Bundle.main.infoDictionary ?? [:]
         let host = (info["SupabaseHost"] as? String) ?? ""
         let key = (info["SupabaseAnonKey"] as? String) ?? ""
-        if AppModel.isUITest {
+        if ProcessInfo.processInfo.arguments.contains("-login") {
+            // Screenshot mode for the sign-in screen: no client, nothing sent.
+            client = nil
+            config = nil
+            phase = .signedOut
+            return
+        }
+        if AppModel.isFixture {
             client = nil
             config = nil
             openUITestAccount()
@@ -216,16 +228,17 @@ final class AppModel {
 
     // MARK: UI test harness
 
-    /// `-uitest`: an offline account with a fixed plan, so the smoke test logs
-    /// a set without a network or a sign-in. The transport never answers.
+    /// `-uitest` / `-demo`: an offline account with the demo plan, so a set can
+    /// be logged without a network or a sign-in (see Fixtures.swift).
     private func openUITestAccount() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-\(UUID().uuidString)")
         do {
             let owner = "00000000-0000-0000-0000-00000000000a"
             let log = try MutationLog(directory: dir, ownerId: owner)
             let cache = try ReadCache(directory: dir, ownerId: owner)
-            let worker = UploadWorker(log: log, transport: OfflineTransport(), currentUserId: { owner })
-            install(Account(ownerId: owner, email: "uitest@example.com", log: log, cache: cache, worker: worker,
+            let transport: MutationTransport = AppModel.isDemo ? DemoAckTransport() : OfflineTransport()
+            let worker = UploadWorker(log: log, transport: transport, currentUserId: { owner })
+            install(Account(ownerId: owner, email: "demo@example.com", log: log, cache: cache, worker: worker,
                             reads: FixtureReads()))
         } catch {
             phase = .misconfigured(error.localizedDescription)

@@ -3,7 +3,7 @@
 // notes, finish. And the local view of a session's sets with their receipts.
 
 import Foundation
-import StrengthCoreShim
+import CoreBridge
 
 public struct SetWriteRefused: Error, LocalizedError, Equatable {
     public let message: String

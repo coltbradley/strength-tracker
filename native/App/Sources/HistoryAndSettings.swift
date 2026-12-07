@@ -1,4 +1,4 @@
-import StrengthCoreShim
+import CoreBridge
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -9,24 +9,49 @@ struct HistoryView: View {
     @State private var sessions: Cached<[SessionSummary]>?
     @State private var labels: [String: String] = [:]
 
+    @State private var open: SessionSummary?
+
     var body: some View {
-        List {
-            if let stale = sessions?.stale, let at = sessions?.fetchedAt { StaleNote(stale: stale, asOf: at) }
-            ForEach(merged) { s in
-                NavigationLink(value: s) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.plannedWorkoutId.flatMap { labels[$0] } ?? "Workout").foregroundStyle(Theme.text)
-                        Text(Self.when(s)).font(.footnote).foregroundStyle(Theme.textDim)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Tokens.s6) {
+                    Text("Record").font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
+                        .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text).padding(.top, Tokens.s9)
+                    if let stale = sessions?.stale, let at = sessions?.fetchedAt { StaleNote(stale: stale, asOf: at) }
+                    Text("Recent sessions").eyebrow(weight: .bold).padding(.top, Tokens.s6)
+                    if merged.isEmpty {
+                        Text("No sessions yet.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
                     }
-                    .frame(minHeight: 44)
+                    ForEach(merged) { s in
+                        Button { open = s } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: Tokens.s2) {
+                                    Text(s.plannedWorkoutId.flatMap { labels[$0] } ?? "Workout")
+                                        .font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
+                                    Text(Self.when(s)).font(Typeface.mono(14)).textCase(.uppercase).foregroundStyle(Theme.textDim)
+                                }
+                                Spacer()
+                                if let rpe = s.sessionRpe {
+                                    Text("RPE \(jsNumberText(rpe))").font(Typeface.mono(14, .bold)).foregroundStyle(Theme.text)
+                                }
+                                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
+                            }
+                            .frame(minHeight: Theme.minTarget)
+                            .cardStyle(radius: Tokens.radiusCard)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("history-row")
+                    }
                 }
+                .padding(.horizontal, Theme.gutter)
+                .padding(.bottom, Tokens.s9)
             }
+            .background(Theme.paper)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(item: $open) { s in SessionDetailView(summary: s) }
+            .refreshable { await load() }
+            .task { await load() }
         }
-        .navigationTitle("History")
-        .navigationDestination(for: SessionSummary.self) { s in SessionDetailView(summary: s) }
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SyncChip() } }
-        .refreshable { await load() }
-        .task { await load() }
     }
 
     /// Server sessions plus any this phone started that have not reached it yet.
@@ -48,7 +73,9 @@ struct HistoryView: View {
 
     static func when(_ s: SessionSummary) -> String {
         guard let d = ISOTime.date(s.startedAt) else { return s.startedAt }
-        let day = d.formatted(.dateTime.weekday(.abbreviated).month().day().hour().minute())
+        let f = DateFormatter()
+        f.dateFormat = "EEE d MMM · HH:mm"
+        let day = f.string(from: d)
         return s.endedAt == nil ? "\(day) · open" : day
     }
 
@@ -69,20 +96,34 @@ struct SessionDetailView: View {
     @State private var names: [String: String] = [:]
 
     var body: some View {
-        List {
-            ForEach(grouped, id: \.0) { exerciseId, rows in
-                Section(names[exerciseId] ?? "Exercise") {
-                    ForEach(rows) { s in
-                        HStack {
-                            Text(formatSet(s.row, unit: .init(rawValue: model.settings.unit) ?? .kg)).monospacedDigit()
-                            Spacer()
-                            ReceiptLabel(receipt: s.receipt)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.s6) {
+                Text(HistoryView.when(summary)).eyebrow(weight: .bold)
+                if sets.isEmpty {
+                    Text("No sets in this session.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                }
+                ForEach(grouped, id: \.0) { exerciseId, rows in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(names[exerciseId] ?? "Exercise").font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
+                            .padding(.bottom, Tokens.s4)
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, s in
+                            HStack(spacing: Tokens.s6) {
+                                Text("\(i + 1)").font(Typeface.mono(14)).foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
+                                Text(formatSet(s.row, unit: .init(rawValue: model.settings.unit) ?? .kg))
+                                    .font(Typeface.mono(15)).foregroundStyle(Theme.text)
+                                Spacer()
+                                Text(receiptMark(s.receipt)).font(Typeface.mono(15, .bold)).foregroundStyle(receiptColor(s.receipt))
+                                    .accessibilityLabel(s.receipt.label)
+                            }
+                            .frame(minHeight: Theme.minTarget)
                         }
                     }
+                    .cardStyle(radius: Tokens.radiusCard)
                 }
             }
+            .padding(Theme.gutter)
         }
-        .navigationTitle(HistoryView.when(summary))
+        .background(Theme.paper)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }

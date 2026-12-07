@@ -1,5 +1,7 @@
-// UI-test harness only (`-uitest`): a fixed plan and a transport that never
-// reaches a server, so the smoke test proves logging works offline.
+// Offline fixture modes, never touching a server or an account:
+//   -uitest  the smoke test: a transport that never answers (receipts stay "On this phone")
+//   -demo    a walkthrough: the PWA demo's day, and a transport that acknowledges after a moment
+// Both run on a throwaway log in the temporary directory.
 
 import Foundation
 import StrengthStore
@@ -12,46 +14,82 @@ struct OfflineTransport: MutationTransport {
     func refreshAuth() async throws -> Bool { throw URLError(.notConnectedToInternet) }
 }
 
+/// Demo only: acknowledges every write after a short delay, so the receipts
+/// can be seen moving from On this phone to Saved.
+struct DemoAckTransport: MutationTransport {
+    func send(_ m: Mutation) async -> TransportError? {
+        try? await Task.sleep(for: .milliseconds(900))
+        return nil
+    }
+    func refreshAuth() async throws -> Bool { true }
+}
+
 struct FixtureReads: StrengthSync {
     static let workoutId = "pw-fixture-1"
 
-    static func rx(_ id: String, _ ex: String, _ name: String, pos: Int, sets: Int, reps: Int, kg: Double?,
-                   group: Int? = nil, rest: Int? = 90) -> ResolvedPrescription {
+    static func iso(_ offsetDays: Int) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Calendar.current.date(byAdding: .day, value: offsetDays, to: Date())!)
+    }
+
+    static func rx(_ id: String, _ ex: String, _ name: String, pos: Int, sets: Int, reps: (Int, Int), kg: Double?,
+                   group: Int? = nil, rest: Int? = 90, entry: String = "total", unit: String = "kg",
+                   typed: Double? = nil, setType: String = "working", notes: String? = nil) -> ResolvedPrescription {
         var o: [String: Any] = [
             "id": id, "planned_workout_id": workoutId, "exercise_id": ex, "exercise_name": name, "position": pos,
-            "sets": sets, "reps_min": reps, "reps_max": reps, "rest_seconds": rest as Any,
+            "sets": sets, "reps_min": reps.0, "reps_max": reps.1, "set_type": setType,
         ]
+        if let rest { o["rest_seconds"] = rest }
+        if let notes { o["notes"] = notes }
         if let kg {
             o["load_kg"] = kg
             o["resolved_load_kg"] = kg
-            o["load_entry"] = "total"
-            o["entered_load"] = kg
-            o["entered_unit"] = "kg"
+            o["load_entry"] = entry
+            o["entered_load"] = typed ?? (entry == "per_side" ? kg / 2 : kg)
+            o["entered_unit"] = unit
         }
         if let group { o["superset_group"] = group }
-        let data = try! JSONSerialization.data(withJSONObject: o.compactMapValues { $0 is NSNull ? nil : $0 })
+        let data = try! JSONSerialization.data(withJSONObject: o)
         return try! JSONDecoder().decode(ResolvedPrescription.self, from: data)
     }
 
-    func today(_ localDate: String) async -> Cached<TodayPlan>? {
-        let w = try! JSONDecoder().decode(PlannedWorkout.self, from: Data("""
-        {"id":"\(Self.workoutId)","program_id":"p1","day_index":1,"label":"Lower A","scheduled_date":"\(localDate)","exercise_count":3}
-        """.utf8))
-        return Cached(value: TodayPlan(workouts: [w], doneWorkoutIds: []), fetchedAt: Date(), stale: nil)
+    static func day(_ id: String, _ offset: Int, _ label: String, count: Int = 6, skipped: Bool = false) -> PlannedWorkout {
+        var o: [String: Any] = ["id": id, "program_id": "p1", "day_index": offset + 10, "label": label,
+                                "scheduled_date": iso(offset), "exercise_count": count]
+        if skipped { o["skipped_at"] = iso(offset) + "T09:00:00Z" }
+        if id == workoutId { o["notes"] = "Bar speed is the readout today. If the top set grinds, cut the last one." }
+        return try! JSONDecoder().decode(PlannedWorkout.self, from: JSONSerialization.data(withJSONObject: o))
+    }
+
+    func week(from: String, to: String) async -> Cached<TodayPlan>? {
+        let days = [
+            Self.day("pw-a", -6, "Upper A"), Self.day("pw-b", -5, "Lower B"), Self.day("pw-c", -4, "Upper B", skipped: true),
+            Self.day(Self.workoutId, 0, "Full Body · Squat Focus", count: 5),
+        ].filter { ($0.scheduledDate ?? "") >= from && ($0.scheduledDate ?? "") <= to }
+        return Cached(value: TodayPlan(workouts: days, doneWorkoutIds: ["pw-a"], programNames: ["p1": "Off-season block 2"]),
+                      fetchedAt: Date(), stale: nil)
     }
 
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>? {
         Cached(value: [
-            Self.rx("rx1", "ex-squat", "Back Squat", pos: 0, sets: 3, reps: 5, kg: 100),
-            Self.rx("rx2", "ex-rdl", "Romanian Deadlift", pos: 1, sets: 3, reps: 8, kg: 80, group: 1),
-            Self.rx("rx3", "ex-row", "Dumbbell Row", pos: 2, sets: 3, reps: 10, kg: nil, group: 1),
+            Self.rx("rx1", "ex-squat", "Barbell Squat", pos: 0, sets: 1, reps: (8, 15), kg: 60, rest: 120, setType: "warmup",
+                    notes: "Top set is the session. Stop at a hard 3 if speed drops."),
+            Self.rx("rx2", "ex-squat", "Barbell Squat", pos: 1, sets: 3, reps: (3, 5), kg: 112.5, rest: 180),
+            Self.rx("rx3", "ex-rdl", "Romanian Deadlift", pos: 2, sets: 3, reps: (8, 10), kg: 100, group: 1),
+            Self.rx("rx4", "ex-facepull", "Face Pull", pos: 3, sets: 3, reps: (12, 15), kg: 25, group: 1),
+            Self.rx("rx5", "ex-row", "Dumbbell Row", pos: 4, sets: 3, reps: (10, 12), kg: 58.97, rest: 90,
+                    entry: "per_side", unit: "lb", typed: 65),
         ], fetchedAt: Date(), stale: nil)
     }
 
     func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>? {
         let all = [
-            ExerciseInfo(id: "ex-squat", name: "Back Squat", equipment: "barbell"),
+            ExerciseInfo(id: "ex-squat", name: "Barbell Squat", equipment: "barbell"),
             ExerciseInfo(id: "ex-rdl", name: "Romanian Deadlift", equipment: "barbell"),
+            ExerciseInfo(id: "ex-facepull", name: "Face Pull", equipment: "cable"),
             ExerciseInfo(id: "ex-row", name: "Dumbbell Row", equipment: "dumbbell"),
         ]
         return Cached(value: all.filter { ids.contains($0.id) }, fetchedAt: Date(), stale: nil)
@@ -62,7 +100,17 @@ struct FixtureReads: StrengthSync {
             .filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
-    func sessionSets(sessionId: String) async -> Cached<[SetRow]>? { nil }
-    func recentSessions() async -> Cached<[SessionSummary]>? { nil }
-    func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>? { nil }
+    func sessionSets(sessionId: String) async -> Cached<[SetRow]>? {
+        sessionId.hasPrefix("past-") ? Cached(value: [], fetchedAt: Date(), stale: nil) : nil
+    }
+
+    func recentSessions() async -> Cached<[SessionSummary]>? {
+        let s = [SessionSummary(id: "past-1", plannedWorkoutId: "pw-a", startedAt: Self.iso(-6) + "T17:30:00.000Z",
+                                endedAt: Self.iso(-6) + "T18:40:00.000Z", sessionRpe: 7)]
+        return Cached(value: s, fetchedAt: Date(), stale: nil)
+    }
+
+    func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>? {
+        Cached(value: [Self.day("pw-a", -6, "Upper A")].filter { ids.contains($0.id) }, fetchedAt: Date(), stale: nil)
+    }
 }

@@ -5,6 +5,7 @@
 // second is what the PWA sends.
 
 import Foundation
+import CoreBridge
 
 /// ISO-8601 with milliseconds and Z, as JavaScript's toISOString prints it.
 public enum ISOTime {
@@ -40,9 +41,8 @@ public enum ISOTime {
     }
 }
 
-public enum SetType: String, Codable, Sendable, CaseIterable {
-    case warmup, working, backoff
-}
+/// warmup / working / backoff: StrengthCore's type, one definition.
+public typealias SetType = StrengthCore.SetType
 
 /// One row of `sets` (pwa SetInsert). `load_kg` is ALWAYS the total system load.
 public struct SetRow: Codable, Equatable, Sendable, Identifiable {

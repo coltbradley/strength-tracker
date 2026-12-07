@@ -4,7 +4,7 @@
 
 import Foundation
 import Observation
-import StrengthCoreShim
+import CoreBridge
 import StrengthStore
 import StrengthSync
 
@@ -147,7 +147,6 @@ final class SessionModel {
         if let read { serverSets = read.value }
         blockedReason = try? SessionWrites.logBlockedReason(
             account.log, sessionId: session.id, serverReadFresh: read != nil && read?.stale == nil)
-        if AppModel.isUITest { blockedReason = nil }
         refreshSets()
         claimOrphans()
         if openEntryId == nil { openEntryId = firstUnfinished()?.id ?? entries.first?.id }
@@ -219,7 +218,11 @@ final class SessionModel {
         var load = ""
         var source: String?
         var carried: TypedValue?
-        if let last = logged.last?.row, !e.isTick {
+        // The last set carries forward only within its own bracket: a ramp's
+        // next bracket stages its own plan (the warmup's 60 is not the top set).
+        let sameBracket = logged.last.map { bracket == nil || $0.row.prescriptionId == bracket?.id } ?? false
+        let carryFrom = sameBracket ? logged.last?.row : nil
+        if let last = carryFrom, !e.isTick {
             if let el = last.enteredLoad, let eu = last.enteredUnit.flatMap(LoadUnit.init(rawValue:)),
                last.loadEntry == mode.rawValue {
                 carried = TypedValue(value: el, unit: eu)
@@ -238,7 +241,7 @@ final class SessionModel {
                 source = "plan \(formatLoadWithUnit(kg, unit, typed: b.enteredLoad.flatMap { v in b.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v, unit: $0) } }))"
             }
         }
-        let reps = logged.last?.row.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? 5
+        let reps = carryFrom?.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? 5
         return Draft(load: load, reps: e.isTimed ? 0 : max(reps, 0), rpe: nil,
                      durationSeconds: logged.last?.row.durationSeconds ?? 60,
                      setType: bracket?.setType ?? .working, loadEntry: mode, source: source,
@@ -265,7 +268,7 @@ final class SessionModel {
     @discardableResult
     func log(_ e: Entry, draft d: Draft) -> Bool {
         error = nil
-        guard identityMatches || AppModel.isUITest else {
+        guard identityMatches else {
             error = "This workout belongs to a different account than the one signed in, so nothing was logged."
             return false
         }
@@ -312,7 +315,8 @@ final class SessionModel {
         var next = d
         next.rpe = nil
         next.source = nil
-        drafts[e.id] = next
+        // Carry the staged numbers forward within a bracket; a new bracket stages its own plan.
+        drafts[e.id] = e.bracket(after: logged.count + 1)?.id == bracket?.id ? next : nil
         refreshSets()
         Task { await account.worker.flush() }
 
@@ -352,6 +356,12 @@ final class SessionModel {
     /// LAST SET is derived from the live sets (newest by performed_at, then
     /// set_index), never a held copy, so nothing targets a voided row.
     var lastSet: LoggedSet? { sets.last }
+
+    /// The set's number within its exercise as the lifter counts it (1-based).
+    func ordinal(of s: SetRow) -> Int {
+        let same = sets.filter { $0.row.exerciseId == s.exerciseId }.map(\.row)
+        return (same.firstIndex { $0.id == s.id } ?? same.count) + 1
+    }
 
     func entryName(for exerciseId: String) -> String {
         entries.first { $0.exerciseId == exerciseId }?.name ?? "Exercise"

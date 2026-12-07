@@ -168,3 +168,18 @@ mutation function (`feat/mutation-contract`, catalogue ST-88), first:
 - treat a 200 carrying `{"status":"rejected"}` as rejected, not acked, in
   `PostgRESTTransport.perform`;
 - keep the PostgREST path for every case not yet flipped.
+
+### Look and feel (build 3)
+
+- Colours, type sizes, spacing and radii come from `pwa/src/styles.css`:
+  `node native/scripts/generate-tokens.mjs` writes
+  `App/Sources/Tokens.generated.swift`, and `--check` fails if it is stale.
+  Screens use `Theme` roles only, never a literal colour.
+- Type is the PWA's self-hosted Chivo and Chivo Mono (variable fonts, SIL OFL),
+  converted from `pwa/public/fonts/*.woff2` to TTF into `App/Resources/Fonts`.
+- The app icon is option C "Stride" (`Icon/c-stride`); `python3
+  Icon/make_icons.py --install=c-stride` renders it into the asset catalogue.
+- `-demo` runs the PWA demo's day offline with a transport that acknowledges
+  writes; `-uitest` never acknowledges; `-login` shows the sign-in screen.
+  `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
+  screenshots (light and dark) from `UITests/WalkthroughScreenshots.swift`.

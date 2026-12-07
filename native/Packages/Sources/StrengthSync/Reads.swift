@@ -117,19 +117,29 @@ public struct SessionSummary: Codable, Hashable, Sendable, Identifiable {
 }
 
 public struct TodayPlan: Codable, Equatable, Sendable {
-    /// Days scheduled for the asked date, across live confirmed programs.
+    /// Days scheduled in the asked date range, across live confirmed programs.
     public var workouts: [PlannedWorkout]
     /// Planned days that are DONE (their session has ended_at).
     public var doneWorkoutIds: [String]
-    public init(workouts: [PlannedWorkout], doneWorkoutIds: [String]) {
+    /// Program id -> name, for the "TODAY · PROGRAM" eyebrow.
+    public var programNames: [String: String]
+    public init(workouts: [PlannedWorkout], doneWorkoutIds: [String], programNames: [String: String] = [:]) {
         self.workouts = workouts
         self.doneWorkoutIds = doneWorkoutIds
+        self.programNames = programNames
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        workouts = try c.decode([PlannedWorkout].self, forKey: .workouts)
+        doneWorkoutIds = try c.decode([String].self, forKey: .doneWorkoutIds)
+        programNames = (try? c.decode([String: String].self, forKey: .programNames)) ?? [:]
     }
 }
 
 /// The read surface the screens use. Swapped for the sync engine later.
 public protocol StrengthSync: Sendable {
-    func today(_ localDate: String) async -> Cached<TodayPlan>?
+    /// Planned days from `from` to `to` (local dates, inclusive): the week strip and today.
+    func week(from: String, to: String) async -> Cached<TodayPlan>?
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>?
     func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>?
     func searchExercises(_ query: String) async -> [ExerciseInfo]
@@ -207,17 +217,17 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
 
     static func inList(_ ids: [String]) -> String { "in.(\(ids.joined(separator: ",")))" }
 
-    public func today(_ localDate: String) async -> Cached<TodayPlan>? {
-        await cached("today:\(localDate)") {
-            struct P: Codable { var id: String }
+    public func week(from: String, to: String) async -> Cached<TodayPlan>? {
+        await cached("week:\(from):\(to)") {
+            struct P: Codable { var id: String; var name: String? }
             let programs = try decode([P].self, try await get("programs", [
-                ("select", "id"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
+                ("select", "id,name"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
             ]))
             guard !programs.isEmpty else { return TodayPlan(workouts: [], doneWorkoutIds: []) }
             let workouts = try decode([PlannedWorkout].self, try await get("v_plan_workouts", [
                 ("select", "id,program_id,day_index,label,notes,scheduled_date,plan_note,skipped_at,exercise_count"),
-                ("program_id", Self.inList(programs.map(\.id))), ("scheduled_date", "eq.\(localDate)"),
-                ("order", "day_index"),
+                ("program_id", Self.inList(programs.map(\.id))), ("scheduled_date", "gte.\(from)"),
+                ("scheduled_date", "lte.\(to)"), ("order", "scheduled_date,day_index"),
             ]))
             var done: [String] = []
             if !workouts.isEmpty {
@@ -228,7 +238,9 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
                 ]))
                 done = ended.compactMap(\.planned_workout_id)
             }
-            return TodayPlan(workouts: workouts, doneWorkoutIds: done)
+            var names: [String: String] = [:]
+            for p in programs { names[p.id] = p.name }
+            return TodayPlan(workouts: workouts, doneWorkoutIds: done, programNames: names)
         }
     }
 

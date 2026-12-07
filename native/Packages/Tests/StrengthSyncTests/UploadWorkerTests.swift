@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import StrengthCoreShim
+import CoreBridge
 import StrengthStore
 @testable import StrengthSync
 

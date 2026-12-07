@@ -5,6 +5,7 @@ source of truth; never hand-edit the PNGs.
 
     python3 native/Icon/make_icons.py            # all options
     python3 native/Icon/make_icons.py --mockups  # also home-screen mockups
+    python3 native/Icon/make_icons.py --install=c-stride  # the chosen icon -> AppIcon
 """
 import os, subprocess, sys, base64
 
@@ -139,6 +140,23 @@ def mockup(key, title):
     open(path, "w").write("\n".join(out))
     subprocess.run(["rsvg-convert", "-o", os.path.join(d, "mockup.png"), path], check=True)
 
+def install(key):
+    """Render one option into the app's AppIcon set (light opaque; dark and
+    tinted with transparent backgrounds, as iOS 18 expects)."""
+    import json
+    d = os.path.join(HERE, "..", "App", "Resources", "Assets.xcassets", "AppIcon.appiconset")
+    for f in os.listdir(d):
+        if f.endswith(".png"):
+            os.remove(os.path.join(d, f))
+    for mode in ("light", "dark", "tinted"):
+        render(os.path.join(HERE, key, f"{mode}.svg"), os.path.join(d, f"icon-{mode}.png"))
+    images = [{"filename": "icon-light.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}]
+    for mode in ("dark", "tinted"):
+        images.append({"appearances": [{"appearance": "luminosity", "value": mode}],
+                       "filename": f"icon-{mode}.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"})
+    json.dump({"images": images, "info": {"author": "xcode", "version": 1}}, open(os.path.join(d, "Contents.json"), "w"), indent=2)
+    print("installed", key)
+
 def main():
     for key, o in OPTIONS.items():
         d = os.path.join(HERE, key)
@@ -150,6 +168,9 @@ def main():
         if "--mockups" in sys.argv:
             mockup(key, o["title"])
         print("wrote", key)
+    for arg in sys.argv:
+        if arg.startswith("--install="):
+            install(arg.split("=", 1)[1])
 
 if __name__ == "__main__":
     main()

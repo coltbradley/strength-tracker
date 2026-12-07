@@ -31,7 +31,7 @@ targets:
       - Shared
     dependencies:
       - package: StrengthPackages
-        product: StrengthCoreShim
+        product: CoreBridge
       - package: StrengthPackages
         product: StrengthStore
       - package: StrengthPackages
@@ -53,6 +53,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
+        UIAppFonts: [chivo-latin.ttf, chivo-mono-latin.ttf]
         SupabaseHost: $(SUPABASE_HOST)
         SupabaseAnonKey: $(SUPABASE_ANON_KEY)
     settings:

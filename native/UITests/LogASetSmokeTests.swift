@@ -1,5 +1,5 @@
-// Smoke: start today's workout, log a set offline, see it On this phone,
-// fix it, finish. `-uitest` runs an offline account with a fixed plan.
+// Smoke: start today's workout, log a set offline, see it On this phone
+// (never Saved: the -uitest transport never answers), fix it, finish.
 import XCTest
 
 final class LogASetSmokeTests: XCTestCase {
@@ -16,32 +16,34 @@ final class LogASetSmokeTests: XCTestCase {
 
         let log = app.buttons["log-set"]
         XCTAssertTrue(log.waitForExistence(timeout: 10))
-        let load = app.textFields["load-field"]
-        XCTAssertEqual(load.value as? String, "100")
+        XCTAssertEqual(app.textFields["load-field"].value as? String, "60")
         log.tap()
 
-        // Durable on the phone, never claimed as saved (the transport is offline).
-        let receipt = app.staticTexts["On this phone"].firstMatch
-        XCTAssertTrue(receipt.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Saved"].exists)
+        let line = app.staticTexts["last-set-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertTrue(line.label.contains("60 kg × 15"))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'On this phone'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Saved'")).firstMatch.exists)
 
-        // Fix last: 100 -> 102.5 kg, a correction rather than a new set.
+        // The ramp's next bracket stages its own plan, not the warmup's numbers.
+        XCTAssertEqual(app.textFields["load-field"].value as? String, "112.5")
+
+        // Fix last: 60 -> 62.5 kg is a correction, not a new set.
         app.buttons["fix-last"].tap()
         let fixLoad = app.textFields["fix-load"]
         XCTAssertTrue(fixLoad.waitForExistence(timeout: 5))
-        fixLoad.tap()
-        fixLoad.press(forDuration: 1.0)
-        if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
-        fixLoad.typeText("102.5")
+        fixLoad.doubleTap() // selects "60" wherever the caret lands
+        fixLoad.typeText("62.5")
+        XCTAssertEqual(fixLoad.value as? String, "62.5")
         app.buttons["fix-save"].tap()
-        XCTAssertTrue(app.staticTexts["100 kg × 5"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '102.5 kg × 5'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '62.5 kg × 15'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["session-menu"].label.contains("1/"), true)
 
         app.buttons["session-menu"].tap()
         app.buttons["Finish workout"].tap()
         let finish = app.buttons["finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 5))
         finish.tap()
-        XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForNonExistence(timeout: 5) || true)
+        XCTAssertTrue(app.buttons["tab-train"].waitForExistence(timeout: 5))
     }
 }
