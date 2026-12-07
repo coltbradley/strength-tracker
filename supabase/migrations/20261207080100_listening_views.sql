@@ -313,19 +313,24 @@ with people as (
   select n.user_id, n.today, 'next_morning_pain'::text as kind, 1 as priority,
          pc.episode_id, pc.id as because_of_pain_check_id
     from not_yet_asked n
+    -- The latest of yesterday's pain checks still without an answer: a
+    -- next-morning check for the same episode captured AFTER it. Filtered
+    -- before the limit, so an answered later check never hides an unanswered
+    -- earlier one; compared by time, so this morning's answer to an older
+    -- check does not cover a newer one.
     join lateral (
       select c.id, c.episode_id
         from pain_checks c
        where c.user_id = n.user_id
          and c.phase in ('during', 'post')
          and (c.captured_at at time zone app_tz(n.user_id))::date = n.today - 1
+         and not exists (
+           select 1 from pain_checks m
+            where m.user_id = c.user_id and m.phase = 'next_morning'
+              and m.captured_at > c.captured_at
+              and (m.episode_id is not distinct from c.episode_id))
        order by c.captured_at desc
        limit 1) pc on true
-   where not exists (
-     select 1 from pain_checks m
-      where m.user_id = n.user_id and m.phase = 'next_morning'
-        and (m.captured_at at time zone app_tz(n.user_id))::date >= n.today - 1
-        and (m.episode_id is not distinct from pc.episode_id))
   union all
   select n.user_id, n.today, 'ostrc_weekly', 2, e.id, null::uuid
     from not_yet_asked n

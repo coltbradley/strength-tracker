@@ -38,8 +38,10 @@ import {
   type AdaptationModality,
   addDays,
   buildEvidence,
+  type EvidenceItem,
   freezeEvidence,
   type GuardrailEngine,
+  isSummaryItem,
   pendingEngine,
   specNotes,
   SWAPS,
@@ -53,6 +55,33 @@ const ACTIVE_COLUMNS =
   "adaptation_id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on, change, explanation, confirmed_at, in_effect";
 const DECIDED_COLUMNS =
   "id, kind, modality, exercise_id, starts_on, ends_on, change, confirmed_at, dismissed_at";
+const DETAIL_COLUMNS =
+  "id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on, change, explanation, evidence, guardrail, proposed_by, created_at, confirmed_at, dismissed_at";
+const PENDING_SCOPE_COLUMNS =
+  "id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on, change";
+
+type Side = "strength" | "running";
+const BOTH_SIDES: readonly Side[] = ["strength", "running"];
+// Which side(s) a disruption stops. Only running_gap is one-sided; illness,
+// injury, travel, stress and total inactivity can stop either.
+const DISRUPTION_SIDES: Record<string, readonly Side[]> = {
+  running_gap: ["running"],
+  total_inactivity: BOTH_SIDES,
+  illness: BOTH_SIDES,
+  injury: BOTH_SIDES,
+  travel: BOTH_SIDES,
+  stress: BOTH_SIDES,
+};
+
+/** Key-order independent JSON, to compare a draft's change with a stored one. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    return `{${Object.keys(v as Record<string, unknown>).sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
 
 // ---------------------------------------------------------------------------
 // get_adaptation_evidence
@@ -201,16 +230,26 @@ async function propose(
   }
 
   const evidence = await buildEvidence(db, today);
-  if (args.kind === "detraining_replan" && disruption === null) {
-    const sides = args.modality === "both" ? ["strength", "running"] : [args.modality];
-    const gapped = evidence.items.some((i) =>
-      i.source === "v_training_gaps" && sides.includes(i.side as string) &&
-      typeof i.days_since === "number" && i.days_since > 7
+  if (args.kind === "detraining_replan") {
+    // Every side the replan changes needs its own gap: one in the log over 7
+    // days, or a disruption that stops that side. A 'both' replan with a gap on
+    // one side only would cut the other side's training for nothing.
+    const sides: readonly Side[] = args.modality === "both" ? BOTH_SIDES : [args.modality as Side];
+    const covered = disruption !== null ? DISRUPTION_SIDES[disruption.kind] ?? [] : [];
+    const missing = sides.filter((side) =>
+      !covered.includes(side) &&
+      !evidence.items.some((i) =>
+        i.source === "v_training_gaps" && i.side === side &&
+        typeof i.days_since === "number" && i.days_since > 7
+      )
     );
-    if (!gapped) {
+    if (missing.length > 0) {
       throw new ToolError(
-        "The log shows no gap over 7 days on that side. A replan needs a gap: pass " +
-          "disruption_id if the athlete told you about one, or there is nothing to replan.",
+        `No gap over 7 days on ${missing.join(" or ")} in the log` +
+          (disruption !== null ? `, and a ${disruption.kind} disruption does not stop it` : "") +
+          ". A replan needs a gap on every side it changes: pass disruption_id if the " +
+          "athlete told you about one" +
+          (args.modality === "both" ? ", or propose only the side that has one." : "."),
       );
     }
   }
@@ -232,38 +271,59 @@ async function propose(
     throw new ToolError(`A guardrail refused this draft: ${why}. Fix the draft and propose again.`);
   }
 
-  const frozen = freezeEvidence(evidence, args.modality);
-  if ((frozen.items as unknown[]).length === 0) {
+  // The disruption the proposal stands on is cited evidence in its own right
+  // (an illness reported by someone with no history yet), pinned first.
+  const pinned: EvidenceItem[] = disruption === null ? [] : [{
+    source: "disruptions",
+    disruption_id: disruption.id,
+    kind: disruption.kind,
+    status: "confirmed", // an unconfirmed disruption is refused above
+  }];
+  const frozen = freezeEvidence(evidence, args.modality, pinned);
+  // The log's overall gap label is context, not a citation.
+  if ((frozen.items as EvidenceItem[]).filter((i) => !isSummaryItem(i)).length === 0) {
     throw new ToolError(
       "There is no data on that side to cite. A proposal must rest on something the athlete logged or told you.",
     );
   }
-  if (disruption !== null) {
-    frozen.disruption = {
-      disruption_id: disruption.id,
-      kind: disruption.kind,
-      status: "confirmed",
-    };
-  }
 
-  const pending = must(
-    await db.client
-      .from("adaptation_proposals")
-      .select("id, kind, modality, exercise_id, starts_on, ends_on")
-      .eq("user_id", db.ownerId)
-      .is("confirmed_at", null)
-      .is("dismissed_at", null),
-    "pending adaptations",
-  ) as unknown as Record<string, unknown>[];
-  const duplicate = pending.find((p) =>
-    p.kind === draft.kind && p.modality === draft.modality &&
-    (p.exercise_id ?? null) === draft.exercise_id &&
-    p.starts_on === starts_on && p.ends_on === ends_on
-  );
-  const id = duplicate ? (duplicate.id as string) : crypto.randomUUID();
-  if (!duplicate) {
-    must(
+  // One pending proposal per scope (kind, side, lift, dates); the database
+  // holds the same rule (uq_adaptation_proposals_pending) for concurrent calls.
+  const findPending = async () =>
+    (must(
       await db.client
+        .from("adaptation_proposals")
+        .select(PENDING_SCOPE_COLUMNS)
+        .eq("user_id", db.ownerId)
+        .is("confirmed_at", null)
+        .is("dismissed_at", null),
+      "pending adaptations",
+    ) as unknown as Record<string, unknown>[]).find((p) =>
+      p.kind === draft.kind && p.modality === draft.modality &&
+      (p.exercise_id ?? null) === draft.exercise_id &&
+      p.starts_on === starts_on && p.ends_on === ends_on
+    );
+  // Same scope and same change: a retry, answered with the stored row. Same
+  // scope, different change: refused, so the athlete never sees one change
+  // while the coach believes it proposed another.
+  const settle = (p: Record<string, unknown>) => {
+    const same = canonical(p.change) === canonical(draft.change) &&
+      (p.phase_id ?? null) === draft.phase_id &&
+      (p.disruption_id ?? null) === draft.disruption_id;
+    if (!same) {
+      throw new ToolError(
+        `A ${draft.kind} (${draft.modality}) for ${starts_on} to ${ends_on} is already waiting ` +
+          `for the athlete (${p.id}, change ${JSON.stringify(p.change)}). They answer that one ` +
+          "first; propose different dates only if this is a separate change.",
+      );
+    }
+    return p;
+  };
+  let stored = await findPending();
+  if (stored !== undefined) settle(stored);
+  const id = stored ? (stored.id as string) : crypto.randomUUID();
+  if (!stored) {
+    const { error } = await db.client
         .from("adaptation_proposals")
         .insert({
           id,
@@ -284,28 +344,35 @@ async function propose(
           // session may write a confirmed row.
           confirmed_at: null,
         })
-        .select("id"),
-      "propose adaptation",
-    );
+        .select("id");
+    if (error && error.code === "23505") {
+      // A concurrent identical call won the race: answer with its row.
+      stored = await findPending();
+      if (stored === undefined) must({ data: null, error }, "propose adaptation");
+      settle(stored!);
+    } else if (error) {
+      must({ data: null, error }, "propose adaptation");
+    }
   }
+  const resultId = stored ? (stored.id as string) : id;
 
   return jsonResult({
     data: {
       proposal: {
-        proposal_id: id,
+        proposal_id: resultId,
         status: "proposed_unconfirmed",
         kind: draft.kind,
         modality: draft.modality,
         exercise_id: draft.exercise_id,
         starts_on,
         ends_on,
-        change: draft.change,
+        change: stored ? stored.change : draft.change,
         evidence_items: (frozen.items as unknown[]).length,
         guardrail: verdict.status,
       },
     },
     metadata: {
-      already_proposed: duplicate !== undefined,
+      already_proposed: stored !== undefined,
       spec_notes: specNotes(draft),
       guardrail_note: verdict.note ?? null,
       note:
@@ -480,12 +547,42 @@ export function registerGetAdaptationProposals(server: McpServer, db: Db, ctx: R
         "yes or no, which the app cannot take yet: confirming and dismissing " +
         "come in a later app release; stale means its window ended), active " +
         "(confirmed and in effect today, or starting within two weeks) and " +
-        "decided in the last 60 days. Check pending before proposing again.",
+        "decided in the last 60 days. Check pending before proposing again. " +
+        "Pass proposal_id for one proposal in full, with the evidence frozen " +
+        "when it was proposed (get_adaptation_evidence is today's data).",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-      inputSchema: {},
+      inputSchema: {
+        proposal_id: UUID.optional().describe("One proposal, with its frozen evidence."),
+      },
     },
-    () =>
+    ({ proposal_id }: { proposal_id?: string }) =>
       guard(ctx, "get_adaptation_proposals", async () => {
+        if (proposal_id !== undefined) {
+          const found = must(
+            await db.client.from("adaptation_proposals").select(DETAIL_COLUMNS)
+              .eq("user_id", db.ownerId).eq("id", proposal_id),
+            "adaptation proposal",
+          ) as unknown as Record<string, unknown>[];
+          if (found.length === 0) {
+            throw new ToolError(`${proposal_id} is not one of the athlete's adaptation proposals.`);
+          }
+          const r = found[0];
+          return jsonResult({
+            data: {
+              proposal: {
+                ...r,
+                decision: r.confirmed_at !== null
+                  ? "confirmed"
+                  : r.dismissed_at !== null
+                  ? "dismissed"
+                  : "pending",
+              },
+            },
+            metadata: {
+              note: "evidence is the snapshot frozen when this was proposed, not a current metric.",
+            },
+          });
+        }
         const today = await todayIso(db);
         const since = `${addDays(today, -60)}T00:00:00Z`;
         const [pending, active, decided] = await Promise.all([

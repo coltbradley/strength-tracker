@@ -226,6 +226,17 @@ async function rows(
   return must(await q as { data: Row[] | null; error: { message: string } | null }, what);
 }
 
+/** A read that may fail without failing the rest (endurance only). */
+async function settled(
+  p: Promise<Row[]>,
+): Promise<{ ok: true; rows: Row[] } | { ok: false; error: string }> {
+  try {
+    return { ok: true, rows: await p };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /**
  * Everything the listening loop reads, as of the athlete's `today`. Every
  * query is owner-scoped. Windows are short on purpose: the last four weeks of
@@ -257,11 +268,14 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
         .gte("week_start", since28).order("week_start", { ascending: true }),
       "session load",
     ),
-    rows(
+    // The endurance half may never become a dependency of the strength half:
+    // a failed endurance read is reported as unavailable, never as an empty
+    // log, and the strength evidence still stands.
+    settled(rows(
       c.from("v_weekly_endurance").select(ENDURANCE_COLUMNS).eq("user_id", me)
         .gte("week_start", since28).order("week_start", { ascending: true }),
       "endurance volume",
-    ),
+    )),
     rows(
       c.from("v_strength_fatigue_flags").select(FLAG_COLUMNS).eq("user_id", me)
         .order("latest_performed_at", { ascending: false }).limit(20),
@@ -328,7 +342,18 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
       "No session in the last four weeks was rated: session load is unknown (not low).",
     );
   }
-  for (const w of endurance) items.push({ source: "v_weekly_endurance", side: "running", ...w });
+  if (endurance.ok) {
+    // On-foot volume (run, trail, treadmill, track, walk, hike), not runs alone;
+    // `runs` counts the runs. Cycling and other cross-training are not in it.
+    for (const w of endurance.rows) {
+      items.push({ source: "v_weekly_endurance", side: "running", scope: "on_foot", ...w });
+    }
+  } else {
+    notEvaluable.push(
+      `Weekly endurance volume could not be read (${endurance.error}): unavailable, not zero. ` +
+        "Strength evidence is unaffected.",
+    );
+  }
   for (const f of flags) items.push({ source: "v_strength_fatigue_flags", side: "strength", ...f });
   for (const m of dose) items.push({ source: "v_weekly_fractional_sets", side: "strength", ...m });
   for (const d of disruptions) items.push({ source: "v_disruptions", ...d });
@@ -361,22 +386,25 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
 
 /** Bytes of the evidence as stored (the column allows 32 KiB). */
 export const EVIDENCE_MAX_BYTES = 28_000;
-/**
- * Items of the evidence as stored. The column's CHECK
- * (adaptation_evidence_valid) allows 1 to 60, so a longer snapshot is refused
- * at insert. Bytes alone do not hold it: small items stay under 28 KB long
- * past 60.
- */
+/** Items in a stored snapshot (the column allows 1 to 60). */
 export const EVIDENCE_MAX_ITEMS = 60;
 
+/** A row-free summary (the log's overall gap label): context, not a citation. */
+export function isSummaryItem(i: EvidenceItem): boolean {
+  return i.source === "v_training_gaps" && i.side === undefined;
+}
+
 /**
- * The evidence as frozen on a proposal: items relevant to its side first, the
- * reference dropped (it is static text), and trimmed to fit the column. A
- * trimmed snapshot says so.
+ * The evidence as frozen on a proposal: `pinned` items first (what the
+ * proposal cites directly, such as its disruption), then items relevant to its
+ * side, the reference dropped (it is static text), and trimmed to fit the
+ * column's byte and item limits. Pinned items are never trimmed. A trimmed
+ * snapshot says so.
  */
 export function freezeEvidence(
   ev: Evidence,
   modality: AdaptationModality,
+  pinned: EvidenceItem[] = [],
 ): Record<string, unknown> {
   const side = (i: EvidenceItem): boolean => {
     if (modality === "both") return true;
@@ -384,7 +412,7 @@ export function freezeEvidence(
     // Cross-training ('other') is load on both sides; a 'both' row is too.
     return s === undefined || s === modality || s === "other" || s === "both";
   };
-  const ordered = [...ev.items.filter(side)];
+  const ordered = [...pinned, ...ev.items.filter(side)];
   const out: Record<string, unknown> = {
     as_of: ev.as_of,
     items: ordered,
@@ -393,11 +421,10 @@ export function freezeEvidence(
   };
   const size = () => new TextEncoder().encode(JSON.stringify(out)).byteLength;
   let trimmed = 0;
-  while (ordered.length > EVIDENCE_MAX_ITEMS) {
-    ordered.pop();
-    trimmed++;
-  }
-  while (size() > EVIDENCE_MAX_BYTES && ordered.length > 1) {
+  while (
+    (size() > EVIDENCE_MAX_BYTES || ordered.length > EVIDENCE_MAX_ITEMS) &&
+    ordered.length > Math.max(1, pinned.length)
+  ) {
     ordered.pop();
     trimmed++;
   }

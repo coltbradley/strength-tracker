@@ -194,6 +194,11 @@ create index idx_adaptation_proposals_phase on adaptation_proposals (phase_id, u
 create index idx_adaptation_proposals_exercise on adaptation_proposals (exercise_id);
 create index idx_adaptation_proposals_disruption on adaptation_proposals (disruption_id)
   where disruption_id is not null;
+-- At most one PENDING proposal per scope, so two concurrent identical calls
+-- cannot leave two cards. A null exercise is a value here (whole side).
+create unique index uq_adaptation_proposals_pending on adaptation_proposals
+  (user_id, kind, modality, coalesce(exercise_id, ''), starts_on, ends_on)
+  where confirmed_at is null and dismissed_at is null;
 
 -- 3. THE GUARD ----------------------------------------------------------------
 create or replace function guard_adaptation_proposal()

@@ -214,12 +214,20 @@ Deno.test("propose_deload: an unknown or private exercise is unknown; a proposal
       kind: "deload",
       modality: "strength",
       exercise_id: null,
+      phase_id: null,
+      disruption_id: null,
       starts_on: today,
       ends_on: day(6),
+      change: { intensity: "held", volume_pct: -40 },
     }],
   }));
   const body = payload(await pending.run({ modality: "strength", explanation: "x" }));
   assertEquals([body.data.proposal.proposal_id, body.metadata.already_proposed], ["p1", true]);
+  assertEquals(pending.calls.some((c) => c.insert !== undefined), false);
+
+  // Same scope, a different change: refused, never answered with the old row.
+  const rival = await pending.run({ modality: "strength", volume_pct: -20, explanation: "x" });
+  assertStringIncludes(rival.content[0].text, "already waiting for the athlete (p1");
   assertEquals(pending.calls.some((c) => c.insert !== undefined), false);
 });
 
@@ -262,7 +270,9 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
   }));
   const ins = t.calls.find((c) => c.table === "adaptation_proposals" && c.insert)!.insert as Record<string, unknown>;
   assertEquals(ins.disruption_id, ILLNESS);
-  assertEquals((ins.evidence as Record<string, Record<string, unknown>>).disruption.status, "confirmed");
+  // The disruption is cited first, and it is a confirmed one.
+  const cited = ((ins.evidence as Record<string, unknown>).items as Record<string, unknown>[])[0];
+  assertEquals([cited.source, cited.disruption_id, cited.status], ["disruptions", ILLNESS, "confirmed"]);
   assertEquals(body.data.proposal.modality, "both");
   assertOwnerScoped(t.calls);
 
@@ -287,7 +297,7 @@ Deno.test("propose_adjustment: a replan needs a gap the log shows, or one the at
     change: { first_session_pct: 90 },
     explanation: "x",
   });
-  assertStringIncludes(noGap.content[0].text, "no gap over 7 days");
+  assertStringIncludes(noGap.content[0].text, "No gap over 7 days on strength");
 
   const body = payload(await t.run({
     kind: "detraining_replan",
@@ -398,4 +408,169 @@ Deno.test("freezeEvidence: the item cap and the byte cap add up in trimmed_items
   const kept = (frozen.items as unknown[]).length;
   assertEquals(kept < 60, true);
   assertEquals(frozen.trimmed_items, 75 - kept);
+});
+
+// ---------------------------------------------------------------------------
+// Review fixes (PR #62)
+
+Deno.test("buildEvidence: a failed endurance read leaves the strength evidence standing", async () => {
+  const t = toolHarness(
+    registerGetAdaptationEvidence,
+    "get_adaptation_evidence",
+    fixtures(),
+    TEST_USER,
+    { requestId: "t" },
+    { errors: { v_weekly_endurance: { code: "57014", message: "statement timeout" } } },
+  );
+  const body = payload(await t.run({}));
+  const items = body.data.items as Record<string, unknown>[];
+  assertEquals(items.some((i) => i.source === "v_strength_fatigue_flags"), true);
+  assertEquals(items.some((i) => i.source === "v_weekly_endurance"), false);
+  assertStringIncludes(body.data.not_evaluable.join(" "), "unavailable, not zero");
+
+  const ok = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures());
+  const vol = (payload(await ok.run({})).data.items as Record<string, unknown>[])
+    .find((i) => i.source === "v_weekly_endurance")!;
+  assertEquals(vol.scope, "on_foot");
+});
+
+Deno.test("freezeEvidence keeps at most 60 items and never trims what is pinned", () => {
+  const many = Array.from({ length: 90 }, (_, n) => ({ source: "pain_checks", n }));
+  const pin = { source: "disruptions", disruption_id: ILLNESS };
+  const out = freezeEvidence(
+    { as_of: today, items: many, not_evaluable: [], reference: {} as never },
+    "both",
+    [pin],
+  );
+  const items = out.items as Record<string, unknown>[];
+  assertEquals(items.length, 60);
+  assertEquals(items[0], pin);
+  assertEquals(out.trimmed_items, 31);
+});
+
+Deno.test("a replan's disruption must stop the side it changes; 'both' needs both sides", async () => {
+  // Lifted two days ago; a running_gap says nothing about lifting.
+  const t = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
+    disruptions: [{ id: ILLNESS, kind: "running_gap", confirmed_at: "2026-12-01T00:00:00Z" }],
+  }));
+  const strength = await t.run({
+    kind: "detraining_replan",
+    modality: "strength",
+    disruption_id: ILLNESS,
+    change: { first_session_pct: 90 },
+    explanation: "x",
+  });
+  assertStringIncludes(strength.content[0].text, "a running_gap disruption does not stop it");
+
+  // The log shows a running gap only: a 'both' replan would cut lifting for nothing.
+  const both = await toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures()).run({
+    kind: "detraining_replan",
+    modality: "both",
+    change: { volume_pct: -25 },
+    explanation: "x",
+  });
+  assertStringIncludes(both.content[0].text, "No gap over 7 days on strength");
+  assertStringIncludes(both.content[0].text, "propose only the side that has one");
+
+  // Total inactivity stops both sides.
+  const ti = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
+    disruptions: [{ id: ILLNESS, kind: "total_inactivity", confirmed_at: "2026-12-01T00:00:00Z" }],
+  }));
+  const okBody = payload(await ti.run({
+    kind: "detraining_replan",
+    modality: "both",
+    disruption_id: ILLNESS,
+    change: { volume_pct: -25 },
+    explanation: "Two weeks off everything (their words).",
+  }));
+  assertEquals(okBody.data.proposal.modality, "both");
+});
+
+Deno.test("the log's overall gap label is not evidence; a reported illness is", async () => {
+  // Only a recent run on record: a strength deload would cite nothing but the label.
+  const onlyRun = fixtures({
+    v_training_gaps: [{
+      today, last_lift_on: null, days_since_lift: null, strength_band: null,
+      last_run_on: day(-1), days_since_run: 1, running_band: "up_to_7", logged_gap: "none",
+    }],
+    v_weekly_session_load: [],
+    v_strength_fatigue_flags: [],
+    v_wellbeing_signals: [],
+    v_checkin_tag_counts: [],
+  });
+  const t = toolHarness(registerProposeDeload, "propose_deload", onlyRun);
+  const res = await t.run({ modality: "strength", explanation: "x" });
+  assertStringIncludes(res.content[0].text, "no data on that side to cite");
+
+  // Nothing logged at all, but the athlete reported an illness: that is the evidence.
+  const empty = fixtures({
+    v_training_gaps: [],
+    v_weekly_session_load: [],
+    v_weekly_endurance: [],
+    v_strength_fatigue_flags: [],
+    v_wellbeing_signals: [],
+    v_checkin_tag_counts: [],
+    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z" }],
+  });
+  const ill = toolHarness(registerProposeAdjustment, "propose_adjustment", empty);
+  const body = payload(await ill.run({
+    kind: "illness_swap",
+    modality: "both",
+    disruption_id: ILLNESS,
+    change: { easy_days: 2 },
+    explanation: "Fever for two days (their words).",
+  }));
+  assertEquals(body.data.proposal.evidence_items, 1);
+});
+
+Deno.test("a concurrent identical proposal is answered with the row that won", async () => {
+  const winner = {
+    id: "p9", kind: "deload", modality: "running", exercise_id: null, phase_id: null, disruption_id: null,
+    starts_on: today, ends_on: day(6), change: { volume_pct: -40, intensity: "held" },
+  };
+  let lost = false;
+  // The first pending read finds nothing; the insert then loses to the twin
+  // (unique violation), and the re-read finds the twin's row.
+  const fx = new Proxy(fixtures(), {
+    get: (o, k) => (k === "adaptation_proposals" ? (lost ? [winner] : []) : (o as Record<string, unknown>)[k as string]),
+  }) as Record<string, unknown[]>;
+  const t = toolHarness(
+    (s, db, ctx) => {
+      const from = db.client.from.bind(db.client);
+      const client = {
+        ...db.client,
+        from: (table: string) => {
+          const q = from(table);
+          if (table !== "adaptation_proposals") return q;
+          return Object.assign(q, {
+            insert: () => ({
+              select: () => {
+                lost = true;
+                return Promise.resolve({ data: null, error: { code: "23505", message: "duplicate key" } });
+              },
+            }),
+          });
+        },
+      };
+      registerProposeDeload(s, { ...db, client } as typeof db, ctx);
+    },
+    "propose_deload",
+    fx,
+  );
+  const body = payload(await t.run({ modality: "running", explanation: "x" }));
+  assertEquals([body.data.proposal.proposal_id, body.metadata.already_proposed], ["p9", true]);
+});
+
+Deno.test("get_adaptation_proposals with proposal_id returns the frozen evidence", async () => {
+  const frozen = { as_of: day(-3), items: [{ source: "v_strength_fatigue_flags", exercise_id: "Barbell_Squat" }], frozen: true };
+  const t = toolHarness(registerGetAdaptationProposals, "get_adaptation_proposals", fixtures({
+    adaptation_proposals: [{
+      id: "p1", kind: "deload", modality: "strength", evidence: frozen,
+      confirmed_at: null, dismissed_at: null,
+    }],
+  }));
+  const body = payload(await t.run({ proposal_id: "44444444-4444-4444-8444-000000000001" }));
+  assertEquals(body.data.proposal.evidence, frozen);
+  assertEquals(body.data.proposal.decision, "pending");
+  assertOwnerScoped(t.calls);
 });
