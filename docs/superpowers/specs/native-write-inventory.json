@@ -164,6 +164,24 @@
       "count": 1
     },
     {
+      "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "outbox_insert",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "outbox_update",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "rpc",
+      "target": "apply_mutation",
+      "count": 1
+    },
+    {
       "file": "pwa/src/lib/outbox.ts",
       "kind": "outbox_insert",
       "target": "set_notes",
