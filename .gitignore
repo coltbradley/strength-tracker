@@ -41,3 +41,9 @@ scripts/.cache/
 
 # live load-sync e2e output (pwa/e2e/live-load-sync.mjs)
 live-e2e-out/
+
+# devmgr: per-machine overrides, never committed. This repo is worked on from
+# more than one Mac, and what differs between them belongs here, not in the
+# shared config.
+.devmgr/local.toml
+CLAUDE.local.md

@@ -332,6 +332,7 @@ export function registerUpdatePlannedWorkout(
               p.superset_group == null
                 ? null
                 : String.fromCharCode(64 + p.superset_group),
+            role: p.role ?? null,
           })),
           note:
             program.confirmed_at !== null

@@ -420,6 +420,7 @@ const EXPECTED_ANNOTATIONS: Record<
   get_training_maxes: { readOnly: true, destructive: false },
   get_week_summary: { readOnly: true, destructive: false },
   get_strength_status: { readOnly: true, destructive: false },
+  suggest_trim: { readOnly: true, destructive: false },
   get_memory: { readOnly: true, destructive: false },
   list_programs: { readOnly: true, destructive: false },
   get_program: { readOnly: true, destructive: false },
@@ -443,6 +444,12 @@ const EXPECTED_ANNOTATIONS: Record<
   resolve_observation: { readOnly: false, destructive: false },
   // Additive: a new UNCONFIRMED episode; the athlete confirms it in the app.
   propose_injury_episode: { readOnly: false, destructive: false },
+  // ST-98: drafts and proposals the athlete confirms in the app; none changes
+  // existing data or takes effect on its own.
+  get_season: { readOnly: true, destructive: false },
+  propose_season: { readOnly: false, destructive: false },
+  propose_phase_change: { readOnly: false, destructive: false },
+  record_disruption: { readOnly: false, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },

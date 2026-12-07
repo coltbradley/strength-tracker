@@ -1,3 +1,7 @@
+---
+status: active
+---
+
 # Native apps on a local-first, server-authoritative core
 
 - **Branch:** `feat/native-local-first`

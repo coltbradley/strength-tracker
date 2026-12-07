@@ -9,7 +9,12 @@ import { PGlite } from "@electric-sql/pglite";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-export async function bootChain() {
+// `platformTableGrants` also models Supabase's default TABLE privileges
+// (anon, authenticated and service_role get every table in public), granted
+// through default privileges BEFORE the migrations run, so a migration that
+// revokes a table from authenticated keeps that revoke, as it does on the
+// platform. Off by default: existing callers need only the schema.
+export async function bootChain({ platformTableGrants = false } = {}) {
   const db = new PGlite();
   await db.exec(`
     create schema auth;
@@ -22,6 +27,17 @@ export async function bootChain() {
     create role service_role nologin bypassrls;
     alter default privileges in schema public grant execute on functions to anon, authenticated;
   `);
+  if (platformTableGrants) {
+    await db.exec(`
+      grant usage on schema public to anon, authenticated, service_role;
+      grant usage on schema auth to authenticated, service_role;
+      grant execute on all functions in schema auth to anon, authenticated, service_role;
+      grant select on auth.users to service_role;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to service_role;
+    `);
+  }
   const migDir = join(root, "supabase", "migrations");
   const migrations = (await readdir(migDir)).filter((f) => f.endsWith(".sql")).sort();
   if (migrations.length === 0) throw new Error("no migrations found");

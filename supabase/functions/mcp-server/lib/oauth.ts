@@ -17,6 +17,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import type { Caller } from "./auth.ts";
+import { clockSkewFetch } from "./db.ts";
 import { log } from "./log.ts";
 
 export type GetUser = (token: string) => Promise<{
@@ -94,6 +95,9 @@ const defaultGetUser: GetUser = async (token) => {
     Deno.env.get("SUPABASE_ANON_KEY") ?? "",
     {
       auth: { persistSession: false, autoRefreshToken: false },
+      // The token in hand may be a second old by Auth's clock and a second in
+      // the future by this one; the same single retry as the database path.
+      global: { fetch: clockSkewFetch() },
     },
   );
   const { data, error } = await client.auth.getUser(token);

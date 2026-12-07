@@ -36,7 +36,7 @@ four times before asking what she actually wanted, and made her type "Yes" then
 Which of those are structural (the tool surface cannot express the right move)
 and which are judgment (a capable model chose wrong) is the question that
 decides whether to build a tool, rewrite a prompt, or change the model. Run 1
-answered it: `docs/superpowers/plans/2026-09-04-coach-eval-run1.md`.
+answered it: `docs/superpowers/archive/plans/2026-09-04-coach-eval-run1.md`.
 
 ## Setup
 
@@ -118,7 +118,7 @@ hand.
 
 It cannot answer the model question: a subagent runs under Claude Code's own
 harness prompt with no `effort` control. See
-`docs/superpowers/plans/2026-09-04-coach-eval-run1.md` for what it did settle.
+`docs/superpowers/archive/plans/2026-09-04-coach-eval-run1.md` for what it did settle.
 
 `run.mjs --smoke` is the one to run after any change to the stack, the fixture
 or the checks. It exercises every moving part and costs nothing.
