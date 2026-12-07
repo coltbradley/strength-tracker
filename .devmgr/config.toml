@@ -17,6 +17,12 @@
 #   ln -s ~/code/development-manager/bin/devmgr /opt/homebrew/bin/devmgr
 #   git config core.hooksPath .devmgr/hooks
 # Node must be the .nvmrc major, or every run is incomplete by design.
+#
+# Installed by hand, so `devmgr upgrade` lists about ten kit files this repo
+# has not taken (hosted workflows, agent definitions, docs seeds). That is
+# deliberate for now: take one with `devmgr upgrade --write --only <path>`,
+# never a bare `--write`, which would add the agent-gates workflow, and that
+# workflow fails here because the kit is not vendored.
 schema = 1
 tier = 1
 
