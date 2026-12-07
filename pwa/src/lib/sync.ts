@@ -15,6 +15,10 @@ import {
   type OutboxTransportContext,
   type TransportError,
 } from "./outbox";
+import { createMutationTransport } from "./mutationTransport";
+import { mutationsEnabled } from "./mutations";
+import { buildStamp } from "./build";
+import { reportError } from "./errors";
 
 function toTransportError(
   error: { message: string; code?: string } | null,
@@ -107,9 +111,31 @@ export const transport: OutboxTransport = {
   },
 };
 
+/**
+ * What the outbox actually sends through (ST-88): each op as a mutation to
+ * `apply_mutation`, falling back to `transport` above (the direct write) for
+ * ops with no mutation yet, when the flag is off, or when the server does not
+ * have the contract. `transport` stays exported as the direct path.
+ */
+const reportedFallbacks = new Set<string>();
+export const mutationTransport: OutboxTransport = createMutationTransport({
+  legacy: transport,
+  client: supabase as never,
+  enabled: mutationsEnabled,
+  clientInfo: () => ({ platform: "pwa", build: buildStamp() }),
+  onFallback: (op, reason) => {
+    // The server lacks the contract or this version of a mutation: the write
+    // still lands directly. Reported once per reason and table per page load.
+    const key = `${reason}:${op.table}`;
+    if (reportedFallbacks.has(key)) return;
+    reportedFallbacks.add(key);
+    reportError(new Error(`mutation fell back to a direct write (${reason}, ${op.table})`), "mutationTransport");
+  },
+});
+
 export const outbox = createOutbox({
   getDb,
-  transport,
+  transport: mutationTransport,
   // Queued writes leave `user_id` to the database default (auth.uid()), so
   // without this a set queued by one user and flushed after a different user
   // signed in would be stamped with the wrong owner — permanently, because

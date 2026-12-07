@@ -6195,11 +6195,21 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // touch beyond this comes from its `authenticated` membership, which M5
   // narrows; a new table here is a reviewed decision, not drift.
   const MUTATOR_TABLE_GRANTS = [
+    "bodyweight_log:DELETE", "bodyweight_log:INSERT", "bodyweight_log:SELECT", "bodyweight_log:UPDATE",
     "client_mutations:INSERT", "client_mutations:SELECT",
+    "exercise_notes:INSERT", "exercise_notes:SELECT", "exercise_notes:UPDATE",
+    "exercise_prefs:INSERT", "exercise_prefs:SELECT", "exercise_prefs:UPDATE",
+    "exercises:SELECT",
     "mutation_versions:SELECT",
-    "planned_workouts:SELECT", "planned_workouts:UPDATE",
+    "plan_creation_receipts:INSERT", "plan_creation_receipts:SELECT",
+    "planned_workouts:INSERT", "planned_workouts:SELECT", "planned_workouts:UPDATE",
+    "prescriptions:DELETE", "prescriptions:INSERT", "prescriptions:SELECT", "prescriptions:UPDATE",
+    "programs:INSERT", "programs:SELECT", "programs:UPDATE",
+    "session_skips:INSERT", "session_skips:SELECT",
     "sessions:INSERT", "sessions:SELECT", "sessions:UPDATE",
-    "sets:SELECT",
+    "set_notes:INSERT", "set_notes:SELECT", "set_notes:UPDATE",
+    "set_voids:INSERT", "set_voids:SELECT",
+    "sets:INSERT", "sets:SELECT",
   ];
 
   await check("app_mutator: NOLOGIN, not superuser, not BYPASSRLS, no CREATEROLE/CREATEDB/REPLICATION", async () => {
@@ -6335,9 +6345,21 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const first = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "first" }));
     assertEq([first.status, first.data], ["accepted", { n: 1 }], "first");
     await db.exec(`update sessions set notes = 'changed since' where id = '${MS(1)}'`);
-    const again = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "second" }));
+    const again = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "first" }));
     assertEq([again.status, again.replayed, again.data], ["accepted", true, { n: 1 }], "replayed result");
     assertEq(await notesOf(MS(1)), "changed since", "not executed again");
+  });
+
+  await check("replay: the same mutation_id with DIFFERENT args is mutation_id_reused, uncached, and runs nothing", async () => {
+    const reused = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "second" }));
+    assertEq([reused.status, reused.code, reused.replayed], ["rejected", "mutation_id_reused", false], "refused");
+    assertEq(await notesOf(MS(1)), "changed since", "not executed");
+    assertEq((await ledger(MA, MID(2))).map((x) => [x.status, x.result]), [["accepted", { n: 1 }]], "the stored result is untouched");
+    const ordered = await apply(MA, env(MID(2), "probe", { notes: "first", session_id: MS(1), action: "touch" }));
+    assertEq([ordered.status, ordered.replayed], ["accepted", true], "key order is not a difference (jsonb normalises it)");
+    await db.exec(`update client_mutations set args_hash = null where user_id = '${MA}' and mutation_id = '${MID(2)}'`);
+    const legacy = await apply(MA, env(MID(2), "probe", { action: "touch", session_id: MS(1), notes: "other" }));
+    assertEq([legacy.status, legacy.replayed], ["accepted", true], "a row from before the hash replays on name alone");
   });
 
   await check("rejected is final: ledgered with its code, its writes rolled back, and a replay returns it", async () => {
@@ -6348,8 +6370,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([s.status, s.code], ["rejected", "23514"], "SQL error rejection");
     assertEq(await notesOf(MS(1)), "before", "the failed mutation's write is rolled back");
     assertEq((await ledger(MA, MID(4))).map((x) => [x.status, x.code]), [["rejected", "23514"]], "ledgered");
-    const again = await apply(MA, env(MID(4), "probe", { action: "ok" }));
-    assertEq([again.status, again.code, again.replayed], ["rejected", "23514", true], "a replay, even with new args, stays rejected");
+    const again = await apply(MA, env(MID(4), "probe", { action: "sqlfail", session_id: MS(1) }));
+    assertEq([again.status, again.code, again.replayed], ["rejected", "23514", true], "a replay stays rejected");
   });
 
   await check("retry is never cached: transient errors and MRTRY leave no ledger row and no writes", async () => {
@@ -6532,10 +6554,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const endedAt = iso(600_000);
     const stamp = iso(2000);
     const id = nextId();
-    const r = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: endedAt, session_rpe: 8 },
-      field_timestamps: { ended_at: stamp, session_rpe: stamp } }, id);
+    const finishArgs = { session_id: MS(10), patch: { ended_at: endedAt, session_rpe: 8 },
+      field_timestamps: { ended_at: stamp, session_rpe: stamp } };
+    const r = await run(SU, "finish_session", finishArgs, id);
     assertEq([r.status, r.data.fields], ["accepted", { ended_at: "current", session_rpe: "current" }], "finished");
-    const again = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(0) } }, id);
+    const again = await run(SU, "finish_session", finishArgs, id);
     assertEq([again.replayed, again.data.fields], [true, { ended_at: "current", session_rpe: "current" }], "replay returns the first result");
     assertEq(new Date((await sessionRow(MS(10))).ended_at).toISOString(), endedAt, "replay did not move ended_at");
     const older = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(9000) } });
@@ -6563,11 +6586,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await run(SU, "start_session", { session_id: MS(15), started_at: iso(60_000) });
     await addSet(SU, MS(15), "55555555-0000-4000-8000-0000000c0015");
     const id = nextId();
-    const withSets = await run(SU, "discard_session", { session_id: MS(15), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } }, id);
+    const discardArgs = { session_id: MS(15), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } };
+    const withSets = await run(SU, "discard_session", discardArgs, id);
     assertEq([withSets.status, withSets.code], ["rejected", "23514"], "refused");
     assertEq((await sessionRow(MS(15))).discarded_at, null, "still live");
     assertEq((await ledger(SU, id)).map((x) => [x.status, x.code]), [["rejected", "23514"]], "final");
-    const replay = await run(SU, "discard_session", { session_id: MS(15), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } }, id);
+    const replay = await run(SU, "discard_session", discardArgs, id);
     assertEq([replay.status, replay.code, replay.replayed], ["rejected", "23514", true], "replay stays rejected");
 
     const open = await run(SU, "discard_session", { session_id: MS(10), patch: { discarded_at: iso(0) },
@@ -6584,18 +6608,264 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([rediscard.status, rediscard.code], ["rejected", "23514"], "and once it has a set it cannot be discarded again");
   });
 
-  await check("M5 readiness: the lifecycle mutations still work with table writes revoked from authenticated", async () => {
-    await db.exec(`begin; revoke insert, update, delete on sessions, sets, planned_workouts from authenticated;`);
+  // --- record mutations (20261207070100) and plan wrappers (070200) ---------
+  const RS = (n) => `55555555-0000-4000-8000-0000000d${String(n).padStart(4, "0")}`;
+  const RP = (n) => `66666666-0000-4000-8000-0000000d${String(n).padStart(4, "0")}`;
+  const RW = (n) => `77777777-0000-4000-8000-0000000d${String(n).padStart(4, "0")}`;
+  const setArgs = (id, sid, extra = {}) => ({ id, session_id: sid, exercise_id: "Barbell_Squat", set_index: 0,
+    set_type: "working", load_kg: 100, reps: 5, performed_at: "2026-12-07T10:00:00.000Z",
+    rest_seconds_actual: null, load_entry: "total", entered_load: 100, entered_unit: "kg", rpe: null,
+    prescription_id: null, ...extra });
+  const setRow = async (id) => (await db.query(`select user_id, session_id, set_index, prescription_id, load_kg::float8 as kg,
+      reps, performed_at from sets where id = $1`, [id])).rows[0];
+  const voided = async (id) => (await db.query(`select count(*)::int as n from set_voids where set_id = $1`, [id])).rows[0].n === 1;
+  await run(SU, "start_session", { session_id: MS(30), started_at: iso(3600_000) });
+
+  await check("registry: the record and plan mutations are published, queued vs online as the spec says", async () => {
+    const r = await db.query(`select name || ':' || mode as x from mutation_versions
+      where name not like '%session' and name not like 'probe%' order by 1`);
+    assertEq(r.rows.map((x) => x.x), [
+      "apply_plan_edit:online", "create_planned_workout:online", "delete_bodyweight:queued", "edit_bodyweight:queued",
+      "log_bodyweight:queued", "log_set:queued", "set_exercise_note:queued", "set_exercise_pref:queued",
+      "set_set_note:queued", "skip_entries:queued", "swap_day_order:online", "void_set:queued",
+    ], "registry rows");
+  });
+
+  await check("log_set: inserts the caller's set, replays, and the same row under a new id is accepted unchanged", async () => {
+    const id = nextId();
+    const r = await run(SU, "log_set", setArgs(RS(1), MS(30)), id);
+    assertEq([r.status, r.data], ["accepted", { set_id: RS(1), created: true, prescription_dropped: false }], "created");
+    const row = await setRow(RS(1));
+    assertEq([row.user_id, row.session_id, row.kg, new Date(row.performed_at).toISOString()],
+      [SU, MS(30), 100, "2026-12-07T10:00:00.000Z"], "row");
+    const again = await run(SU, "log_set", setArgs(RS(1), MS(30)), id);
+    assertEq([again.status, again.replayed], ["accepted", true], "replay");
+    const legacy = await run(SU, "log_set", setArgs(RS(1), MS(30)));
+    assertEq([legacy.status, legacy.data.created], ["accepted", false], "same row, new mutation id");
+    assertEq((await db.query(`select count(*)::int as n from sets where id = '${RS(1)}'`)).rows[0].n, 1, "one row");
+  });
+
+  await check("log_set: a missing or foreign session is retry(parent_missing), uncached; another account's set id is set_id_taken", async () => {
+    const id = nextId();
+    const r = await run(SU, "log_set", setArgs(RS(2), MS(31)), id);
+    assertEq([r.status, r.code], ["retry", "parent_missing"], "not started yet");
+    assertEq(await ledger(SU, id), [], "not ledgered");
+    await run(SU, "start_session", { session_id: MS(31), started_at: iso(3600_000) });
+    const later = await run(SU, "log_set", setArgs(RS(2), MS(31)), id);
+    assertEq([later.status, later.data.created], ["accepted", true], "the same mutation lands once its session has");
+    const foreign = await run(SO, "log_set", setArgs(RS(3), MS(30)));
+    assertEq([foreign.status, foreign.code], ["retry", "parent_missing"], "another user's session is invisible");
+    await run(SO, "start_session", { session_id: MS(32), started_at: iso(3600_000) });
+    const taken = await run(SO, "log_set", setArgs(RS(1), MS(32)));
+    assertEq([taken.status, taken.code], ["rejected", "set_id_taken"], "another user's set id");
+    assertEq((await setRow(RS(1))).user_id, SU, "owner unchanged");
+  });
+
+  await check("log_set: strict args, and every existing set rule is a final rejection with its SQLSTATE", async () => {
+    for (const [args, code, what] of [
+      [{ ...setArgs(RS(4), MS(30)), user_id: SO }, "invalid_args", "identity is never an argument"],
+      [{ ...setArgs(RS(4), MS(30)), created_at: iso(0) }, "invalid_args", "unknown key"],
+      [(({ performed_at, ...rest }) => rest)(setArgs(RS(4), MS(30))), "invalid_args", "performed_at is required"],
+      [setArgs(RS(4), MS(30), { entered_load: 90 }), "23514", "authored load must reproduce load_kg"],
+      [setArgs(RS(4), MS(30), { duration_seconds: 0 }), "23514", "a 0 s hold"],
+      [setArgs(RS(4), MS(30), { set_type: "heroic" }), "22P02", "an unknown set_type"],
+      [setArgs(RS(4), MS(30), { rpe: 4 }), "23514", "rpe below the scale"],
+    ]) {
+      const r = await run(SU, "log_set", args);
+      assertEq([r.status, r.code], ["rejected", code], what);
+    }
+    assertEq(await setRow(RS(4)), undefined, "nothing written");
+  });
+
+  await check("log_set: a prescription deleted since is dropped and the set kept; a discarded empty session is restored", async () => {
+    const r = await run(SU, "log_set", setArgs(RS(5), MS(30), { prescription_id: RP(999) }));
+    assertEq([r.status, r.data.prescription_dropped], ["accepted", true], "kept without the link");
+    assertEq((await setRow(RS(5))).prescription_id, null, "link dropped");
+    await run(SU, "start_session", { session_id: MS(33), started_at: iso(3600_000) });
+    await run(SU, "discard_session", { session_id: MS(33), patch: { discarded_at: iso(1000) }, field_timestamps: { discarded_at: iso(1000) } });
+    assert((await sessionRow(MS(33))).discarded_at !== null, "discarded");
+    const late = await run(SU, "log_set", setArgs(RS(6), MS(33)));
+    assertEq(late.status, "accepted", JSON.stringify(late));
+    assertEq((await sessionRow(MS(33))).discarded_at, null, "late set restored the session (existing trigger)");
+  });
+
+  await check("void_set: voids the caller's set; a correction's void waits for its replacement at the same place", async () => {
+    const missing = await run(SU, "void_set", { set_id: RS(50) });
+    assertEq([missing.status, missing.code], ["retry", "parent_missing"], "unknown set");
+    const foreign = await run(SO, "void_set", { set_id: RS(1) });
+    assertEq([foreign.status, foreign.code], ["retry", "parent_missing"], "another user's set is invisible");
+    assertEq(await voided(RS(1)), false, "not voided by another user");
+
+    const id = nextId();
+    const held = await run(SU, "void_set", { set_id: RS(1), replacement_set_id: RS(7) }, id);
+    assertEq([held.status, held.code], ["retry", "parent_missing"], "replacement not landed yet");
+    assertEq(await voided(RS(1)), false, "original still live");
+    await run(SU, "log_set", setArgs(RS(8), MS(30), { set_index: 1, load_kg: 105, entered_load: 105 }));
+    const wrong = await run(SU, "void_set", { set_id: RS(1), replacement_set_id: RS(8) });
+    assertEq([wrong.status, wrong.code], ["rejected", "not_a_correction"], "a replacement at another set_index");
+    await run(SU, "log_set", setArgs(RS(7), MS(30), { load_kg: 102.5, entered_load: 102.5 }));
+    const ok = await run(SU, "void_set", { set_id: RS(1), replacement_set_id: RS(7) }, id);
+    assertEq([ok.status, ok.data], ["accepted", { set_id: RS(1), created: true }], "void lands after its replacement");
+    assertEq(await voided(RS(1)), true, "voided");
+    const twice = await run(SU, "void_set", { set_id: RS(1) });
+    assertEq([twice.status, twice.data.created], ["accepted", false], "a second void is a no-op, as the direct insert was");
+    const self = await run(SU, "void_set", { set_id: RS(7), replacement_set_id: RS(7) });
+    assertEq([self.status, self.code], ["rejected", "invalid_args"], "a set cannot replace itself");
+  });
+
+  await check("set_set_note: last write wins on the client stamp; a missing set is parent_missing", async () => {
+    const a = await run(SU, "set_set_note", { set_id: RS(7), note: "grindy", updated_at: iso(2000) });
+    assertEq([a.status, a.data.state], ["accepted", "current"], "first");
+    const old = await run(SU, "set_set_note", { set_id: RS(7), note: "stale", updated_at: iso(9000) });
+    assertEq([old.status, old.data.state], ["accepted", "superseded"], "older stamp loses");
+    assertEq((await db.query(`select note from set_notes where set_id = '${RS(7)}'`)).rows[0].note, "grindy", "kept");
+    const miss = await run(SU, "set_set_note", { set_id: RS(51), note: "x", updated_at: iso(0) });
+    assertEq([miss.status, miss.code], ["retry", "parent_missing"], "missing set");
+    const future = await run(SU, "set_set_note", { set_id: RS(7), note: "x", updated_at: new Date(Date.now() + 3 * 86400_000).toISOString() });
+    assertEq([future.status, future.code], ["rejected", "23514"], "a stamp days ahead");
+  });
+
+  await check("skip_entries: appends the session's skips, drops a deleted prescription, refuses a bad scope", async () => {
+    const r = await run(SU, "skip_entries", { session_id: MS(30), skips: [
+      { id: RW(1), exercise_id: "Barbell_Squat", scope: "warmups", prescription_id: RP(998), reason: null }] });
+    assertEq([r.status, r.data.created], ["accepted", 1], "created");
+    assertEq((await db.query(`select prescription_id, scope from session_skips where id = '${RW(1)}'`)).rows[0],
+      { prescription_id: null, scope: "warmups" }, "row");
+    const dup = await run(SU, "skip_entries", { session_id: MS(30), skips: [{ id: RW(1), exercise_id: "Barbell_Squat", scope: "warmups" }] });
+    assertEq([dup.status, dup.data.created], ["accepted", 0], "same skip, new id: no second row");
+    const bad = await run(SU, "skip_entries", { session_id: MS(30), skips: [{ id: RW(2), exercise_id: "Barbell_Squat", scope: "everything" }] });
+    assertEq([bad.status, bad.code], ["rejected", "23514"], "scope check");
+    const miss = await run(SU, "skip_entries", { session_id: MS(39), skips: [{ id: RW(3), exercise_id: "Barbell_Squat", scope: "exercise" }] });
+    assertEq([miss.status, miss.code], ["retry", "parent_missing"], "missing session");
+  });
+
+  await check("bodyweight: log, edit and delete the caller's weigh-in; a missing one is parent_missing; ids are per owner", async () => {
+    const l = await run(SU, "log_bodyweight", { id: RW(10), measured_at: iso(60_000), weight_kg: 81.4 });
+    assertEq([l.status, l.data.created], ["accepted", true], "logged");
+    const taken = await run(SO, "log_bodyweight", { id: RW(10), measured_at: iso(0), weight_kg: 60 });
+    assertEq([taken.status, taken.code], ["rejected", "bodyweight_id_taken"], "another account's id");
+    const e = await run(SU, "edit_bodyweight", { id: RW(10), weight_kg: 81.2 });
+    assertEq([e.status, Number(e.data.weight_kg)], ["accepted", 81.2], "edited");
+    const fe = await run(SO, "edit_bodyweight", { id: RW(10), weight_kg: 1 });
+    assertEq([fe.status, fe.code], ["retry", "parent_missing"], "another user's weigh-in is invisible");
+    const bad = await run(SU, "edit_bodyweight", { id: RW(10), weight_kg: -1 });
+    assertEq([bad.status, bad.code], ["rejected", "23514"], "the weight check");
+    const d = await run(SU, "delete_bodyweight", { id: RW(10) });
+    assertEq(d.status, "accepted", "deleted");
+    assertEq((await db.query(`select count(*)::int as n from bodyweight_log where id = '${RW(10)}'`)).rows[0].n, 0, "gone");
+    const again = await run(SU, "delete_bodyweight", { id: RW(10) });
+    assertEq([again.status, again.code], ["retry", "parent_missing"], "nothing to delete (its log may be queued)");
+  });
+
+  await check("set_exercise_pref: LWW on the client stamp, owner must be the caller, an invisible exercise is 23503/42501", async () => {
+    const base = { exercise_id: "Barbell_Squat", bar_kg: 20, rest_seconds: 180, load_step_kg: 2.5,
+      load_unit: "kg", load_entry: "total", load_style: "plates" };
+    const a = await run(SU, "set_exercise_pref", { ...base, user_id: SU, updated_at: iso(2000) });
+    assertEq([a.status, a.data.state], ["accepted", "current"], "set");
+    const old = await run(SU, "set_exercise_pref", { ...base, rest_seconds: 60, updated_at: iso(9000) });
+    assertEq([old.status, old.data.state], ["accepted", "superseded"], "older stamp loses");
+    const clear = await run(SU, "set_exercise_pref", { exercise_id: "Barbell_Squat", bar_kg: null, rest_seconds: null,
+      load_step_kg: null, load_unit: null, load_entry: null, load_style: null, updated_at: iso(1000) });
+    assertEq([clear.status, clear.data.state], ["accepted", "current"], "tombstone");
+    assertEq((await db.query(`select rest_seconds from exercise_prefs where user_id = '${SU}' and exercise_id = 'Barbell_Squat'`)).rows[0].rest_seconds,
+      null, "cleared");
+    const other = await run(SU, "set_exercise_pref", { ...base, user_id: SO, updated_at: iso(0) });
+    assertEq([other.status, other.code], ["rejected", "owner_mismatch"], "another account's row");
+    const gone = await run(SU, "set_exercise_pref", { ...base, exercise_id: "No_Such_Exercise", updated_at: iso(0) });
+    assert(gone.status === "rejected" && ["23503", "42501"].includes(gone.code), `invisible exercise: ${JSON.stringify(gone)}`);
+  });
+
+  await check("set_exercise_note: newer stamp wins; an exercise the caller cannot see is exercise_not_found", async () => {
+    const a = await run(SU, "set_exercise_note", { exercise_id: "Barbell_Squat", note: "brace first", updated_at: iso(2000) });
+    assertEq([a.status, a.data.state], ["accepted", "current"], "set");
+    const old = await run(SU, "set_exercise_note", { exercise_id: "Barbell_Squat", note: "stale", updated_at: iso(9000) });
+    assertEq([old.status, old.data.state], ["accepted", "superseded"], "older loses");
+    assertEq((await db.query(`select note from exercise_notes where user_id = '${SU}'`)).rows[0].note, "brace first", "kept");
+    const gone = await run(SU, "set_exercise_note", { exercise_id: "No_Such_Exercise", note: "x", updated_at: iso(0) });
+    assertEq([gone.status, gone.code], ["rejected", "exercise_not_found"], "missing exercise");
+  });
+
+  const presc = (id, pos, extra = {}) => ({ id, exercise_id: "Barbell_Squat", position: pos, sets: 3, reps_min: 5, reps_max: 5,
+    load_kg: null, load_pct_tm: null, rest_seconds: 120, notes: null, set_type: "working", section: null, tracking: "reps",
+    superset_group: null, load_entry: null, entered_load: null, entered_unit: null, role: null, ...extra });
+  const createDay = (uid, opId, prescriptions, program_id = undefined) => run(uid, "create_planned_workout", {
+    operation_id: opId, create_confirmed_program: program_id === undefined, ...(program_id ? { program_id } : {}),
+    workout: { label: `Day ${opId.slice(-2)}`, scheduled_date: null, notes: null, plan_note: null, is_template: false },
+    prescriptions });
+
+  await check("create_planned_workout: wraps the atomic create for the caller only, idempotent on its operation id", async () => {
+    const r = await createDay(SU, RW(20), [presc(RP(1), 0), presc(RP(2), 1)]);
+    assertEq([r.status, r.data.planned_workout_id, r.data.replayed], ["accepted", RW(20), false], JSON.stringify(r));
+    const again = await createDay(SU, RW(20), [presc(RP(1), 0), presc(RP(2), 1)]);
+    assertEq([again.status, again.data.replayed], ["accepted", true], "the function's own receipt replays a new mutation id");
+    const reused = await createDay(SU, RW(20), [presc(RP(1), 0)]);
+    assertEq([reused.status, reused.code], ["rejected", "22023"], "the same operation id for another request");
+    const owner = await run(SU, "create_planned_workout", { operation_id: RW(21), create_confirmed_program: true,
+      workout: {}, prescriptions: [], user_id: SO });
+    assertEq([owner.status, owner.code], ["rejected", "invalid_args"], "no owner argument");
+    const second = await createDay(SU, RW(22), [presc(RP(3), 0)], r.data.program_id);
+    assertEq(second.status, "accepted", JSON.stringify(second));
+  });
+
+  await check("apply_plan_edit / swap_day_order: wrap the locking RPCs and meet the same plan locks", async () => {
+    const edit = await run(SU, "apply_plan_edit", { planned_workout_id: RW(20), ordered_ids: [RP(2), RP(1)],
+      target_id: RP(1), patch: { sets: 4 } });
+    assertEq(edit.status, "accepted", JSON.stringify(edit));
+    const rows = (await db.query(`select id, position, sets from prescriptions where planned_workout_id = '${RW(20)}' order by position`)).rows;
+    assertEq(rows.map((x) => [x.id, x.sets]), [[RP(2), 3], [RP(1), 4]], "reordered and patched in one transaction");
+    const del = await run(SU, "apply_plan_edit", { planned_workout_id: RW(20), ordered_ids: [], delete_id: RP(2) });
+    assertEq(del.status, "accepted", JSON.stringify(del));
+    const swap = await run(SU, "swap_day_order", { first_id: RW(20), second_id: RW(22) });
+    assertEq(swap.status, "accepted", JSON.stringify(swap));
+    const foreign = await run(SO, "apply_plan_edit", { planned_workout_id: RW(20), ordered_ids: [RP(1)] });
+    assertEq([foreign.status, foreign.code], ["rejected", "42501"], "another user's day");
+    await run(SU, "start_session", { session_id: MS(34), planned_workout_id: RW(22), started_at: iso(60_000) });
+    const locked = await run(SU, "apply_plan_edit", { planned_workout_id: RW(22), ordered_ids: [RP(3)], target_id: RP(3), patch: { sets: 9 } });
+    assertEq([locked.status, locked.code], ["rejected", "55000"], "a day a session references is locked, as for a direct call");
+    const strict = await run(SU, "swap_day_order", { first_id: RW(20), second_id: RW(22), force: true });
+    assertEq([strict.status, strict.code], ["rejected", "invalid_args"], "strict args");
+  });
+
+  await check("M5 readiness: EVERY mutation still works with INSERT/UPDATE/DELETE revoked from authenticated on every public table", async () => {
+    await db.exec(`begin;
+      do $$ declare t text; begin
+        for t in select tablename from pg_tables where schemaname = 'public' loop
+          execute format('revoke insert, update, delete on public.%I from authenticated', t);
+        end loop;
+      end $$;`);
     try {
-      const door = await db.query(`select has_table_privilege('authenticated', 'sessions', 'insert') as ins,
-        has_table_privilege('authenticated', 'sessions', 'update') as upd`);
-      assertEq(door.rows[0], { ins: false, upd: false }, "the direct door is shut in this simulation");
-      const s = await run(SU, "start_session", { session_id: MS(16), planned_workout_id: null, started_at: iso(60_000) });
-      const p = await run(SU, "patch_session", { session_id: MS(16), patch: { notes: "n" }, field_timestamps: { notes: iso(1000) } });
-      const f = await run(SU, "finish_session", { session_id: MS(16), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(0) } });
-      await run(SU, "start_session", { session_id: MS(17), planned_workout_id: DAY, started_at: iso(60_000) });
-      const d = await run(SU, "discard_session", { session_id: MS(17), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } });
-      assertEq([s.status, p.status, f.status, d.status], ["accepted", "accepted", "accepted", "accepted"], JSON.stringify([s, p, f, d]));
+      const door = await db.query(`select count(*)::int as n from pg_tables t where schemaname = 'public'
+        and (has_table_privilege('authenticated', format('public.%I', t.tablename), 'insert')
+          or has_table_privilege('authenticated', format('public.%I', t.tablename), 'update')
+          or has_table_privilege('authenticated', format('public.%I', t.tablename), 'delete'))`);
+      assertEq(door.rows[0].n, 0, "every direct door is shut in this simulation");
+      const results = {};
+      const go = async (label, name, args) => { results[label] = (await run(SU, name, args)); };
+      await go("start", "start_session", { session_id: MS(40), planned_workout_id: null, started_at: iso(3600_000) });
+      await go("start_planned", "start_session", { session_id: MS(41), planned_workout_id: RW(20), started_at: iso(3600_000) });
+      await go("patch", "patch_session", { session_id: MS(40), patch: { notes: "n" }, field_timestamps: { notes: iso(5000) } });
+      await go("log_set", "log_set", setArgs(RS(40), MS(40), { prescription_id: RP(1) }));
+      await go("log_repl", "log_set", setArgs(RS(41), MS(40), { load_kg: 110, entered_load: 110 }));
+      await go("void", "void_set", { set_id: RS(40), replacement_set_id: RS(41) });
+      await go("note", "set_set_note", { set_id: RS(41), note: "m5", updated_at: iso(4000) });
+      await go("skip", "skip_entries", { session_id: MS(40), skips: [{ id: RW(40), exercise_id: "Barbell_Squat", scope: "exercise" }] });
+      await go("finish", "finish_session", { session_id: MS(40), patch: { ended_at: iso(1000) }, field_timestamps: { ended_at: iso(1000) } });
+      await go("discard", "discard_session", { session_id: MS(41), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } });
+      await go("bw_log", "log_bodyweight", { id: RW(41), measured_at: iso(60_000), weight_kg: 80 });
+      await go("bw_edit", "edit_bodyweight", { id: RW(41), weight_kg: 80.5 });
+      await go("bw_delete", "delete_bodyweight", { id: RW(41) });
+      await go("pref", "set_exercise_pref", { exercise_id: "Barbell_Squat", bar_kg: 15, rest_seconds: null, load_step_kg: null,
+        load_unit: null, load_entry: null, load_style: null, updated_at: iso(0) });
+      await go("ex_note", "set_exercise_note", { exercise_id: "Barbell_Squat", note: "m5", updated_at: iso(0) });
+      await go("create", "create_planned_workout", { operation_id: RW(42), create_confirmed_program: true,
+        workout: { label: "M5", scheduled_date: null, notes: null, plan_note: null, is_template: false }, prescriptions: [presc(RP(42), 0), presc(RP(43), 1)] });
+      await go("create_more", "create_planned_workout", { operation_id: RW(43), create_confirmed_program: false,
+        program_id: results.create.data?.program_id, workout: { label: "M5b" }, prescriptions: [] });
+      await go("edit", "apply_plan_edit", { planned_workout_id: RW(42), ordered_ids: [RP(43), RP(42)], target_id: RP(42), patch: { reps_max: 8 } });
+      await go("delete", "apply_plan_edit", { planned_workout_id: RW(42), ordered_ids: [], delete_id: RP(43) });
+      await go("swap", "swap_day_order", { first_id: RW(42), second_id: RW(43) });
+      const bad = Object.entries(results).filter(([, r]) => r.status !== "accepted");
+      assertEq(bad.map(([k, r]) => `${k}:${r.status}:${r.code}:${r.message ?? ""}`), [], "every mutation accepted");
     } finally {
       await db.exec(`rollback;`);
     }

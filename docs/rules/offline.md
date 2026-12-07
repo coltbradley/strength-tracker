@@ -7,6 +7,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 
 - All client writes carry client-generated UUIDs; replay is idempotent
   (`on conflict do nothing`). Do not break this.
+- Each outbox item also carries a durable `mutation_id` (ST-88): the same id
+  for every retry of the same bytes, so a lost response replays the server's
+  first answer; a NEW id when the bytes are rewritten or a dead item is
+  retried, because the server ledgers a refusal under the old id and refuses
+  the same id with other args (`mutation_id_reused`). The row's own UUID still
+  makes a write that did land a no-op.
 
 ## Calendar days
 

@@ -1,0 +1,171 @@
+// The outbox's durable mutation ids (ST-88): one id per item for its life, so
+// a lost response replays the server's first answer; a new one whenever the
+// item's bytes change or a dead item is retried, because the server ledgers a
+// refusal under the old id and refuses the same id with other args.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  createOutbox,
+  type OutboxTransport,
+  type OutboxTransportContext,
+  type TransportError,
+} from "./outbox";
+import { getDb, resetDbForTests, type OutboxItem } from "./db";
+import { createMutationTransport, type RawMutationRpc } from "./mutationTransport";
+import { LOAD_MISMATCH_MESSAGE } from "./setLoad";
+import type { SetInsert } from "./types";
+
+const SID = "11111111-1111-4111-8111-111111111111";
+const set = (id: string, prescription: string | null = null): SetInsert => ({
+  id,
+  session_id: SID,
+  exercise_id: "Barbell_Squat",
+  prescription_id: prescription,
+  set_index: 0,
+  set_type: "working",
+  load_kg: 100,
+  reps: 5,
+  performed_at: "2026-12-07T10:00:00.000Z",
+  rest_seconds_actual: null,
+});
+const A = set("22222222-2222-4222-8222-222222222222");
+const REP = set("33333333-3333-4333-8333-333333333333");
+
+function scripted(script: Array<TransportError | null>) {
+  const seen: Array<{ table: string; context?: OutboxTransportContext }> = [];
+  const transport: OutboxTransport = {
+    async insert(table, _payload, context) {
+      seen.push({ table, context });
+      return script.shift() ?? null;
+    },
+    async update(table, _id, _patch, context) {
+      seen.push({ table, context });
+      return script.shift() ?? null;
+    },
+  };
+  return { seen, transport };
+}
+
+const netErr: TransportError = { message: "network down", code: null, status: null };
+const rlsErr: TransportError = { message: "new row violates row-level security policy", code: "42501", status: 403 };
+const parentMissing: TransportError = { message: "not on the server yet", code: "parent_missing", status: null };
+
+describe("outbox mutation ids", () => {
+  let online: boolean;
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory();
+    resetDbForTests();
+    online = false;
+  });
+  const build = (transport: OutboxTransport) => createOutbox({ getDb, transport, isOnline: () => online });
+
+  it("sends an item under one id across retries", async () => {
+    const { seen, transport } = scripted([netErr]);
+    const box = build(transport);
+    await box.enqueue({ kind: "insert", table: "sets", payload: A });
+    online = true;
+    await box.flush();
+    await box.flush();
+    expect(seen).toHaveLength(2);
+    expect(seen[0].context?.mutationId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(seen[1].context?.mutationId).toBe(seen[0].context?.mutationId);
+  });
+
+  it("gives an item queued before mutation ids one, durably, before its first send", async () => {
+    const db = await getDb();
+    const legacy: OutboxItem = {
+      op: { kind: "insert", table: "sets", payload: A },
+      created_at: "2026-12-07T10:00:00.000Z",
+      revision: 0,
+      retries: 0,
+      last_error: null,
+      status: "pending",
+    };
+    await db.add("outbox", legacy);
+    const { seen, transport } = scripted([netErr]);
+    const box = build(transport);
+    online = true;
+    await box.flush();
+    const [stored] = await db.getAll("outbox");
+    expect(stored.mutation_id).toBeDefined();
+    expect(seen[0].context?.mutationId).toBe(stored.mutation_id);
+  });
+
+  it("passes a correction's link with its void", async () => {
+    const { seen, transport } = scripted([]);
+    const box = build(transport);
+    await box.enqueueCorrection(SID, REP, A.id);
+    online = true;
+    await box.flush();
+    const voidSend = seen.find((s) => s.table === "set_voids");
+    expect(voidSend?.context?.correctionLink).toEqual({ session_id: SID, replacement_id: REP.id, original_id: A.id });
+    expect(seen.find((s) => s.table === "sets")?.context?.correctionLink).toBeUndefined();
+  });
+
+  it("takes a new id when Retry re-queues a dead item", async () => {
+    for (const refusal of [rlsErr, parentMissing]) {
+      globalThis.indexedDB = new IDBFactory();
+      resetDbForTests();
+      online = false;
+      const { seen, transport } = scripted([refusal]);
+      const box = build(transport);
+      await box.enqueue({ kind: "insert", table: "sets", payload: A });
+      online = true;
+      await box.flush();
+      expect(box.getStatus().dead).toBe(1);
+      await box.retryDead();
+      expect(seen).toHaveLength(2);
+      expect(seen[1].context?.mutationId).not.toBe(seen[0].context?.mutationId);
+      expect(box.getStatus().dead).toBe(0);
+    }
+  });
+
+  it("takes a new id when the prescription link is dropped and the set resent", async () => {
+    const rx = set("44444444-4444-4444-8444-444444444444", "99999999-9999-4999-8999-999999999999");
+    const fk: TransportError = { message: "violates foreign key constraint sets_prescription_id_fkey", code: "23503", status: 409 };
+    const { seen, transport } = scripted([fk]);
+    const box = build(transport);
+    await box.enqueue({ kind: "insert", table: "sets", payload: rx });
+    online = true;
+    await box.flush();
+    expect(seen).toHaveLength(2);
+    expect(seen[1].context?.mutationId).not.toBe(seen[0].context?.mutationId);
+  });
+
+  // OutboxSheet reads only inspect(): if a mutation's refusal and the direct
+  // write's refusal give the same entry, the sheet shows them identically.
+  it("shows a mutation's refusal exactly as the direct write's", async () => {
+    const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const cases: Array<{ direct: TransportError; mutation: { code: string; message: string } }> = [
+      { direct: { message: LOAD_MISMATCH_MESSAGE, code: "23514", status: 400 }, mutation: { code: "23514", message: LOAD_MISMATCH_MESSAGE } },
+      { direct: { message: 'violates check constraint "sets_reps_check"', code: "23514", status: 400 }, mutation: { code: "23514", message: 'violates check constraint "sets_reps_check"' } },
+      { direct: { message: rlsErr.message, code: "42501", status: 403 }, mutation: { code: "42501", message: rlsErr.message } },
+      { direct: { message: "violates foreign key constraint sets_session_id_fkey", code: "23503", status: 409 }, mutation: { code: "23503", message: "violates foreign key constraint sets_session_id_fkey" } },
+    ];
+    const run = async (transport: OutboxTransport) => {
+      globalThis.indexedDB = new IDBFactory();
+      resetDbForTests();
+      online = false;
+      const box = createOutbox({ getDb, transport, isOnline: () => online, currentUserId: () => owner });
+      await box.enqueue({ kind: "insert", table: "sets", payload: A });
+      online = true;
+      await box.flush();
+      const [entry] = await box.inspect();
+      const { key: _k, created_at: _c, ...rest } = entry;
+      return rest;
+    };
+    for (const c of cases) {
+      const direct = await run(scripted([c.direct]).transport);
+      const rpc = async () => ({ data: { status: "rejected", mutation_id: undefined, ...c.mutation }, error: null });
+      const viaMutation = await run(createMutationTransport({
+        legacy: scripted([]).transport,
+        client: { rpc } as unknown as RawMutationRpc,
+        enabled: () => true,
+        clientInfo: () => ({ platform: "pwa", build: "test" }),
+      }));
+      expect(viaMutation).toEqual(direct);
+      expect(viaMutation.state).toBe("dead");
+    }
+  });
+});

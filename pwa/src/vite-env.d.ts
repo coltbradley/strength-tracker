@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_SENTRY_DSN?: string;
   /** dev-only demo harness (see src/dev/) — "1" swaps in the mock client */
   readonly VITE_DEMO?: string;
+  /** "off" disables the mutation contract (lib/mutations.ts mutationsEnabled). */
+  readonly VITE_PWA_MUTATIONS?: string;
 }
 
 interface ImportMeta {
