@@ -36,7 +36,10 @@ export interface FakeError {
 export interface HarnessOptions {
   /** Resolve EVERY query on this table with a PostgREST-shaped error. */
   errors?: Record<string, FakeError>;
-  /** Handlers for `client.rpc(name, args)`; default resolves `{data:null}`. */
+  /**
+   * Handlers for `client.rpc(name, args)`; default resolves `{data:null}`,
+   * except guardrail_check_*, which default to a clean pass.
+   */
   rpc?: Record<
     string,
     (args: unknown) => { data?: unknown; error?: FakeError | null }
@@ -175,7 +178,10 @@ export function toolHarness(
   const client = {
     rpc(name: string, args: unknown) {
       rpcCalls.push({ name, args });
-      const r = opts.rpc?.[name]?.(args) ?? { data: null };
+      const r = opts.rpc?.[name]?.(args) ??
+        // The guardrails engine answers "nothing to refuse" unless a test
+        // says otherwise; a null answer would (correctly) fail the tool.
+        (name.startsWith("guardrail_check_") ? { data: { refused: false, verdicts: [] } } : { data: null });
       return Promise.resolve({ data: r.data ?? null, error: r.error ?? null });
     },
     from(table: string) {

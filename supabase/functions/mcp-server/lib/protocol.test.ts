@@ -447,6 +447,8 @@ const EXPECTED_ANNOTATIONS: Record<
   // ST-98: drafts and proposals the athlete confirms in the app; none changes
   // existing data or takes effect on its own.
   get_season: { readOnly: true, destructive: false },
+  get_guardrails: { readOnly: true, destructive: false },
+  calculate_zones: { readOnly: true, destructive: false },
   propose_season: { readOnly: false, destructive: false },
   propose_phase_change: { readOnly: false, destructive: false },
   record_disruption: { readOnly: false, destructive: false },

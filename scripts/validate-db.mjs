@@ -6898,9 +6898,9 @@ console.log("\nST-98 seasons, phases, exit gates:");
 
   await check("ST-98: only the athlete overrides a guardrail, and an override is append-only", async () => {
     const o = (await asUser(PA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
-                                 values ('${PA}', 'spike.weekly_cap', '{"pct": 15}', 'race week, I know') returning id`)).rows[0].id;
+                                 values ('${PA}', 'quality_cap', '{"per_week": 3}', 'race week, I know') returning id`)).rows[0].id;
     assertEq(await codeOf(() => asService(
-      `insert into guardrail_overrides (user_id, rule_key, reason) values ($1, 'spike.weekly_cap', 'coach says')`, [PA])), "42501",
+      `insert into guardrail_overrides (user_id, rule_key, value, reason) values ($1, 'quality_cap', '{"per_week": 3}', 'coach says')`, [PA])), "42501",
       "the coach (service role) cannot override");
     assertEq((await asUser(PA, `update guardrail_overrides set reason = 'x' where id = '${o}' returning id`)).rows.length, 0,
       "no update policy");
@@ -6909,7 +6909,7 @@ console.log("\nST-98 seasons, phases, exit gates:");
     assertEq((await asUser(PA, `delete from guardrail_overrides returning id`)).rows.length, 0, "no delete");
     assertEq((await asUser(OTHER, `select count(*)::int as n from guardrail_overrides where user_id = '${PA}'`)).rows[0].n, 0, "isolation");
     await asUser(PA, `insert into guardrail_overrides (user_id, rule_key, reason, revokes_id)
-                      values ('${PA}', 'spike.weekly_cap', 'race is over', '${o}')`);
+                      values ('${PA}', 'quality_cap', 'race is over', '${o}')`);
     assertEq((await asUser(PA, `select count(*)::int as n from v_active_guardrail_overrides`)).rows[0].n, 0, "revoked");
   });
 
@@ -6944,6 +6944,385 @@ console.log("\nST-98 seasons, phases, exit gates:");
     const opts = await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [views]);
     assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
       [...views].sort().map((v) => [v, true]), "security_invoker");
+  });
+}
+
+// --- ST-97 guardrails engine (20261207060000-0200) --------------------------
+// The pure rules are replayed from vectors/guardrails.json by
+// scripts/guardrail-vectors.test.mjs. These checks are the parts that read
+// data: owner scoping, the 30-day baseline, safety, gate evaluation, and the
+// draft checks the MCP tools refuse on.
+console.log("\nST-97 guardrails engine:");
+{
+  const GA = "00000000-0000-4000-8000-0000000a9701"; // the athlete under test
+  const GB = "00000000-0000-4000-8000-0000000a9702"; // another athlete, for scoping
+  await db.exec(`insert into auth.users (id, email) values ('${GA}', 'ga@example.test'), ('${GB}', 'gb@example.test');`);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [GA])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const at = (n, hour = 12) => `${day(n)}T${String(hour).padStart(2, "0")}:00:00Z`;
+  let ext = 0;
+  const run = (uid, n, km, extra = {}) => one(
+    `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, distance_m)
+     values ($1, 'manual', $2, $3, $4, $5, $6) returning id`,
+    [uid, `g${++ext}`, extra.sport ?? "Run", at(n), extra.seconds ?? Math.round(km * 360), km * 1000]).then((r) => r.id);
+  const session = async (uid, n, sets) => {
+    const id = (await one(`insert into sessions (id, user_id, started_at, ended_at) values (gen_random_uuid(), $1, $2, $3) returning id`,
+      [uid, at(n, 8), at(n, 9)])).id;
+    let i = 0;
+    for (const s of sets) {
+      await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, rpe, performed_at)
+                      values (gen_random_uuid(), $1, $2, $3, $4, 'working', $5, $6, $7, $8)`,
+        [uid, id, s.ex ?? "Barbell_Squat", i++, s.kg, s.reps, s.rpe ?? null, at(n, 8)]);
+    }
+    return id;
+  };
+  const plan = async (uid) => (await one(
+    `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+     values ($1, 'Guardrails season', $2, $3, now()) returning id`, [uid, day(-60), day(120)])).id;
+  const phase = async (uid, planId, pos, name, modality, kind, s, e, gates = { all: [], any: [] }) => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [uid, planId, pos, name, modality, kind, s, e, JSON.stringify(gates)])).id;
+  const startPhase = (uid, planId, phaseId, on) => asUser(uid,
+    `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on) values ($1, $2, $3, 'start', $4)`,
+    [uid, planId, phaseId, on]);
+
+  // GA: runs over the last month, the longest a 20 km race that the baseline
+  // must ignore; the longest training run is 16 km.
+  await run(GA, -25, 10);
+  await run(GA, -18, 15);
+  await run(GA, -11, 16);
+  const raceRun = await run(GA, -4, 20);
+  await run(GA, -2, 8, { sport: "WeightTraining" }); // not a run
+  await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)
+                  values ($1, 'race', 'Tune-up half', $2, 'B', 20, $3)`, [GA, day(-4), raceRun]);
+  // GB: a 40 km run GA must never see.
+  await run(GB, -5, 40);
+
+  await check("ST-97 spike_cap / spike_cap.exclude_events / spike_cap.floor: the 30-day baseline is the longest RUN, races excluded, owner only", async () => {
+    const b = (await one(`select guardrail_run_baseline($1) as b`, [GA])).b;
+    assertEq(Number(b.max_km), 16, "longest training run (the 20 km race and GB's 40 km are excluded)");
+    assertEq(b.runs, 3, "three runs in the window");
+    assertEq(Number(b.next_allowed_km), 17.6, "1.10 x 16");
+    // The floor: after a 5 km longest run, 10% is 0.5 km, so the 1 km floor
+    // (an athlete may move it within 0-2 km) sets the next allowed run.
+    const GF = "00000000-0000-4000-8000-0000000a9704";
+    await db.exec(`insert into auth.users (id, email) values ('${GF}', 'gf@example.test')`);
+    await run(GF, -6, 5);
+    assertEq(Number((await one(`select guardrail_run_baseline($1) as b`, [GF])).b.next_allowed_km), 6, "5 + the 1 km floor");
+    await asUser(GF, `insert into guardrail_overrides (user_id, rule_key, value, reason) values ($1, 'spike_cap.floor', '{"km": 0}', 'percent only')`, [GF]);
+    assertEq(Number((await one(`select guardrail_run_baseline($1) as b`, [GF])).b.next_allowed_km), 5.5, "floor overridden to 0");
+  });
+
+  await check("ST-97 guardrails: a signed-in athlete may only evaluate themselves", async () => {
+    assertEq(await codeOf(() => asUser(GA, `select guardrail_run_baseline($1)`, [GB])), "42501", "GA asking about GB");
+    assertEq(await codeOf(() => asUser(GA, `select guardrail_status($1)`, [GA])), null, "GA asking about GA");
+    const anon = await one(`select has_function_privilege('anon', 'guardrail_status(uuid)', 'execute') as x`);
+    assertEq(anon.x, false, "anon cannot execute");
+    const definer = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                     where n.nspname = 'public' and p.prosecdef
+                                       and (p.proname like 'gr\\_%' or p.proname like 'guardrail%' or p.proname like 'evaluate\\_%')`);
+    assertEq(definer.rows, [], "no SECURITY DEFINER in the engine");
+  });
+
+  await check("ST-97 overrides: only CONVENTION rules, only within bounds, and they move the threshold", async () => {
+    const ins = (rule, value) => codeOf(() => asUser(GA,
+      `insert into guardrail_overrides (user_id, rule_key, value, reason) values ($1, $2, $3, 'athlete choice')`,
+      [GA, rule, value === undefined ? null : JSON.stringify(value)]));
+    assertEq(await ins("spike_cap", { ratio: 1.3 }), "23514", "the MODERATE spike cap is fixed");
+    assertEq(await ins("taper", { min_days: 3 }), "23514", "the STRONG taper is fixed");
+    assertEq(await ins("pain.tendon", { max_nrs: 7 }), "23514", "the MODERATE tendon rule is fixed");
+    assertEq(await ins("quality_cap", { per_week: 9 }), "23514", "a CONVENTION value outside its bounds");
+    assertEq(await ins("quality_cap", { sessions: 3 }), "23514", "an unknown parameter");
+    assertEq(await ins("quality_cap"), "23514", "an override always carries a value");
+    assertEq(await ins("spike_cap.exclude_events"), "23514", "a rule with no parameter cannot be switched off");
+    assertEq(await ins("no.such.rule", { x: 1 }), "23514", "an unknown rule");
+    assertEq(Number((await one(`select guardrail_param($1, 'quality_cap', 'per_week') as v`, [GA])).v), 2, "default");
+    assertEq(await ins("quality_cap", { per_week: 3 }), null, "CONVENTION within bounds");
+    assertEq(Number((await one(`select guardrail_param($1, 'quality_cap', 'per_week') as v`, [GA])).v), 3, "override applies");
+    assertEq(Number((await one(`select guardrail_param($1, 'quality_cap', 'per_week') as v`, [GB])).v), 2,
+      "and only to its own athlete");
+    assertEq(Number((await one(`select guardrail_param($1, 'spike_cap', 'ratio') as v`, [GA])).v), 1.1, "STRONG/MODERATE ignore the table");
+    const eff = (await one(`select guardrail_effective($1) as e`, [GA])).e;
+    assertEq([eff.quality_cap.params.per_week.effective, eff.quality_cap.params.per_week.overridden, eff.spike_cap.overridable],
+      [3, true, false], "the effective view says what moved");
+  });
+
+  // GA's season: a strength phase and a running phase, both started.
+  const planA = await plan(GA);
+  const squatGates = {
+    all: [{ gate: "working_sets_done", min_sets: 6 }, { gate: "time_in_phase", min_weeks: 2, max_weeks: 8 }],
+    any: [{ gate: "e1rm_gain", exercise_id: "Barbell_Squat" },
+          { gate: "rpe_drop_at_load", exercise_id: "Barbell_Squat", load_kg: 100, reps: 5 }],
+  };
+  const strengthA = await phase(GA, planA, 0, "Accumulation", "strength", "accumulation", day(-30), day(20), squatGates);
+  const strengthB = await phase(GA, planA, 1, "Intensification", "strength", "intensification", day(21), day(60));
+  const runA = await phase(GA, planA, 2, "Base", "running", "base", day(-30), day(20), {
+    all: [{ gate: "sessions_done", count: 3, window_weeks: 4 }, { gate: "no_reported_pain" }, { gate: "long_run_reached", distance_km: 16 }],
+    any: [],
+  });
+  const runB = await phase(GA, planA, 3, "Build", "running", "build", day(21), day(60));
+  await startPhase(GA, planA, strengthA, day(-30));
+  await startPhase(GA, planA, runA, day(-30));
+  // Before the block: best squat e1RM 100 x 5 = 116.7. In it: 110 x 5 = 128.3.
+  await session(GA, -40, [{ kg: 100, reps: 5, rpe: 8 }]);
+  await session(GA, -20, [{ kg: 100, reps: 5 }, { kg: 105, reps: 5 }]);
+  await session(GA, -10, [{ kg: 105, reps: 5 }, { kg: 110, reps: 5 }]);
+  await session(GA, -3, [{ kg: 110, reps: 5 }, { kg: 100, reps: 5 }]);
+
+  await check("ST-97 phase_gates: gates are counts and measured changes, shown as N of M", async () => {
+    const e = (await one(`select evaluate_phase_gates($1, $2) as e`, [GA, strengthA])).e;
+    assertEq(e.found && e.in_phase, true, "found and current");
+    const byGate = Object.fromEntries([...e.all, ...e.any].map((g) => [g.gate, g]));
+    assertEq([byGate.working_sets_done.status, byGate.working_sets_done.shown], ["pass", "6 of 6 working sets"], "working sets");
+    assertEq(byGate.time_in_phase.status, "pass", "two weeks in");
+    assertEq([byGate.e1rm_gain.status, Number(byGate.e1rm_gain.start_kg), Number(byGate.e1rm_gain.now_kg)],
+      ["pass", 116.7, 128.3], "best-of-3 e1RM before vs now");
+    assertEq(byGate.rpe_drop_at_load.status, "not_evaluable", "RPE missing is never a failure");
+    assertEq([e.ready, e.proposal], [true, "advance"], "ready to advance");
+    assert(!JSON.stringify(e).match(/%"|percent|adherence/), "no ratio anywhere in the evaluation");
+    const r = (await one(`select evaluate_phase_gates($1, $2) as e`, [GA, runA])).e;
+    const rg = Object.fromEntries(r.all.map((g) => [g.gate, g]));
+    assertEq([rg.sessions_done.status, rg.sessions_done.shown], ["pass", "3 of 3 sessions"], "runs in the last 4 weeks (race and weight training excluded)");
+    assertEq(rg.long_run_reached.status, "pass", "16 km reached within the cap (15 km before it)");
+    const over = (await one(`select evaluate_gate($1, '{"gate":"long_run_reached","distance_km":16}', 'running', $2, $3) as g`,
+      [GA, day(-30), day(-11)])).g;
+    assertEq(over.status, "pass", "and on the day itself");
+    await run(GA, -9, 19);
+    const spiked = (await one(`select evaluate_gate($1, '{"gate":"long_run_reached","distance_km":18}', 'running', $2, $3) as g`,
+      [GA, day(-30), day(-9)])).g;
+    assertEq(spiked.status, "not_met", "19 km after a 16 km longest is over the cap, so it does not count");
+    await db.query(`delete from activities where user_id = $1 and started_at::date = $2`, [GA, day(-9)]);
+    assertEq(rg.no_reported_pain.status, "pass", "no pain reported counts as not blocking");
+  });
+
+  await check("ST-97 phase_gates: another athlete's ids inside the gate JSON resolve to nothing", async () => {
+    // The database only shape-checks these ids (review of PR #49). GB's event,
+    // GB's custom exercise and GB's phase must all be invisible to GA's gates.
+    const gbEvent = (await one(`insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)
+                                values ($1, 'race', 'GB race', $2, 'A', 40, (select id from activities where user_id = $1 limit 1))
+                                returning id`, [GB, day(-5)])).id;
+    await db.query(`insert into exercises (id, name, primary_muscles, source) values ('GB_Secret_Lift', 'GB secret', array['quadriceps'], 'custom')`);
+    await db.query(`insert into exercise_owners (exercise_id, user_id) values ('GB_Secret_Lift', $1)`, [GB]);
+    await session(GB, -20, [{ ex: "GB_Secret_Lift", kg: 100, reps: 5 }]);
+    await session(GB, -2, [{ ex: "GB_Secret_Lift", kg: 150, reps: 5 }]);
+    const gate = (g) => one(`select evaluate_gate($1, $2, 'both', $3, $4) as g`, [GA, JSON.stringify(g), day(-30), today]).then((r) => r.g);
+    const ev = await gate({ gate: "key_session_done", label: "Their race", event_id: gbEvent });
+    assertEq([ev.status, ev.shown], ["waiting", "no such event for this athlete"], "another athlete's event (which they DID run)");
+    const own = await gate({ gate: "key_session_done", label: "Tune-up",
+      event_id: (await one(`select id from events where user_id = $1`, [GA])).id });
+    assertEq(own.status, "pass", "the athlete's own run event passes, so the lookup works");
+    const lift = await gate({ gate: "e1rm_gain", exercise_id: "GB_Secret_Lift" });
+    assertEq(lift.status, "waiting", "another athlete's lift has no sets for this athlete");
+    assertEq((await one(`select evaluate_phase_gates($1, $2) as e`, [GB, strengthA])).e.found, false,
+      "another athlete's phase id finds nothing");
+    // The same through a season draft: a goal pointing at GB's A race is not
+    // judged as GA's race (no taper demanded for it).
+    const chk = (await one(`select guardrail_check_season($1, $2) as c`, [GA, JSON.stringify({
+      goals: [{ kind: "race", priority: "A", label: "x", event_id: gbEvent }],
+      phases: [{ name: "Base", kind: "base", modality: "running", starts_on: day(0), ends_on: day(40) }],
+      events: [] })])).c;
+    assertEq(chk.verdicts.filter((v) => v.rule === "taper").length, 0, "GB's race is not GA's");
+  });
+
+  await check("ST-97 phase_gates: advancing is refused while the gates say no; extend is never refused for gates", async () => {
+    const strict = await phase(GA, planA, 4, "Strict", "running", "recovery", day(61), day(70), {
+      all: [{ gate: "time_in_phase", min_weeks: 3 }], any: [] });
+    void strict;
+    const adv = (await one(`select guardrail_check_phase_change($1, 'advance', $2, $3) as c`, [GA, strengthA, strengthB])).c;
+    assertEq(adv.refused, false, "strength gates pass: advance allowed");
+    assertEq(adv.evaluation.ready, true, "evaluation rides along for the snapshot");
+    // A running phase whose 3-of-3 sessions gate fails.
+    const runGates = await phase(GB, await plan(GB), 0, "GB base", "running", "base", day(-10), day(30), {
+      all: [{ gate: "sessions_done", count: 12 }, { gate: "time_in_phase", min_weeks: 4 }], any: [] });
+    const gbBuild = (await one(`select id from plan_phases where user_id = $1 and position = 0`, [GB])).id;
+    void gbBuild;
+    const refused = (await one(`select guardrail_check_phase_change($1, 'advance', $2, $2) as c`, [GB, runGates])).c;
+    assertEq(refused.refused, true, "advance refused");
+    assert(refused.verdicts[0].rule === "phase_gates" && /1 of 12 sessions|0 of 12 sessions/.test(refused.verdicts[0].reason),
+      `the reason names the count: ${refused.verdicts[0]?.reason}`);
+    const ext = (await one(`select guardrail_check_phase_change($1, 'extend', $2, $2) as c`, [GB, runGates])).c;
+    assertEq(ext.refused, false, "extend is not held by the gates");
+  });
+
+  await check("ST-97 red_flag.bone_stress / pain: a red flag stops running and refers; lifting continues", async () => {
+    const ep = (await one(`insert into symptom_episodes (id, user_id, body_region, opened_on) values (gen_random_uuid(), $1, 'shin', $2) returning id`,
+      [GA, day(-3)])).id;
+    await db.query(`insert into red_flags (id, user_id, episode_id, focal_bone_tenderness, reported_at) values (gen_random_uuid(), $1, $2, true, now())`, [GA, ep]);
+    const s = (await one(`select guardrail_safety($1) as s`, [GA])).s;
+    assertEq([s.blocks_running, s.blocks_training, s.refer], [true, false, true], "running stops, training does not");
+    const into = (await one(`select guardrail_check_phase_change($1, 'advance', $2, $3) as c`, [GA, runA, runB])).c;
+    assertEq([into.refused, into.verdicts[0].rule, into.verdicts[0].outcome], [true, "red_flag.bone_stress", "refer"],
+      "no advance into running over a referral");
+    const lift = (await one(`select guardrail_check_phase_change($1, 'advance', $2, $3) as c`, [GA, strengthA, strengthB])).c;
+    assertEq(lift.refused, false, "the strength side is not held by a running red flag");
+    const back = (await one(`select guardrail_check_phase_change($1, 'drop_back', $2, $2) as c`, [GA, runA])).c;
+    assertEq(back.refused, false, "dropping back is never held by safety");
+    const gate = (await one(`select evaluate_gate($1, '{"gate":"no_red_flags"}', 'running', $2, $3) as g`, [GA, day(-30), today])).g;
+    assertEq(gate.status, "blocked", "no_red_flags blocks");
+    const draft = (await one(`select guardrail_check_season($1, $2) as c`, [GA, JSON.stringify({
+      phases: [{ name: "Build", kind: "build", modality: "running", starts_on: day(1), ends_on: day(40) },
+               { name: "Return", kind: "return_to_run", modality: "running", starts_on: day(41), ends_on: day(60) }],
+      events: [], goals: [] })])).c;
+    assertEq(draft.refused, true, "a season putting running in the next 4 weeks is refused");
+    assertEq(draft.verdicts.filter((v) => v.phase === "Return").length, 0, "a return_to_run phase is the way back, not refused");
+    await db.query(`update symptom_episodes set closed_on = $2 where id = $1`, [ep, today]);
+    assertEq((await one(`select guardrail_safety($1) as s`, [GA])).s.blocks_running, false, "closing the episode clears it");
+  });
+
+  await check("ST-97 pain.other: running pain above 3/10 holds running; not reported does not", async () => {
+    const pid = (await one(`insert into pain_checks (id, user_id, phase, nrs_0_10) values (gen_random_uuid(), $1, 'post', 4) returning id`, [GB])).id;
+    const s = (await one(`select guardrail_safety($1) as s`, [GB])).s;
+    assertEq([s.blocks_running, s.verdicts.map((v) => v.rule)], [true, ["pain.other"]], "4/10 holds running");
+    await db.query(`delete from pain_checks where id = $1`, [pid]);
+    assertEq((await one(`select guardrail_safety($1) as s`, [GB])).s.verdicts, [], "nothing reported, nothing held");
+  });
+
+  await check("ST-97 illness.fever: an ongoing fever stops training; a 'sick' check-in only asks", async () => {
+    await asUser(GB, `insert into disruptions (user_id, kind, starts_on, fever_days) values ($1, 'illness', $2, 2)`, [GB, day(-1)]);
+    const s = (await one(`select guardrail_safety($1) as s`, [GB])).s;
+    assertEq([s.blocks_training, s.blocks_running], [true, true], "fever stops everything");
+    const gbPhase = (await one(`select id from plan_phases where user_id = $1 limit 1`, [GB])).id;
+    const c = (await one(`select guardrail_check_phase_change($1, 'start', null, $2) as c`, [GB, gbPhase])).c;
+    assertEq([c.refused, c.verdicts[0].rule], [true, "illness.fever"], "no start during a fever");
+    await db.query(`insert into checkins (id, user_id, kind, tags, recorded_at) values (gen_random_uuid(), $1, 'spontaneous', '{sick}', now())`, [GA]);
+    const a = (await one(`select guardrail_safety($1) as s`, [GA])).s;
+    assertEq([a.blocks_training, a.verdicts.some((v) => v.rule === "illness.fever" && v.outcome === "warn")], [false, true],
+      "a sick check-in asks about fever rather than stopping");
+  });
+
+  await check("ST-97 illness.resting_hr: a raised resting HR is a flag, never a stop", async () => {
+    // Nothing stores resting HR since the morning panel was removed
+    // (20260916000000_checkin_redesign), so this is the rule alone; the
+    // vectors carry its boundaries.
+    const v = (await one(`select gr_illness(false, false, null, 13, 10, 1) as v`)).v;
+    assertEq([v.rule, v.outcome], ["illness.resting_hr", "warn"], "13 bpm over baseline is a warn");
+  });
+
+  await check("ST-97 reds.screen: recurrent bone stress refers; cycle data and subjective check-ins change nothing", async () => {
+    const before = (await one(`select guardrail_status($1) as s`, [GA])).s;
+    await db.query(`insert into cycle_context (user_id, status) values ($1, 'natural')`, [GA]);
+    await db.query(`insert into cycle_events (id, user_id, kind, local_date) values (gen_random_uuid(), $1, 'period_start', $2)`, [GA, day(-60)]);
+    await db.query(`insert into checkins (id, user_id, kind, energy, feeling, tags, recorded_at)
+                    values (gen_random_uuid(), $1, 'spontaneous', 1, 1, '{slept_badly,stressed,unusually_sore}', now())`, [GA]);
+    const after = (await one(`select guardrail_status($1) as s`, [GA])).s;
+    assertEq(after, before, "cycle data and subjective check-ins gate nothing");
+    const e1 = (await one(`insert into symptom_episodes (id, user_id, body_region, opened_on, closed_on) values (gen_random_uuid(), $1, 'foot', $2, $3) returning id`,
+      [GA, day(-300), day(-200)])).id;
+    await db.query(`insert into red_flags (id, user_id, episode_id, focal_bone_tenderness, reported_at) values (gen_random_uuid(), $1, $2, true, now() - interval '290 days')`, [GA, e1]);
+    const s = (await one(`select guardrail_safety($1) as s`, [GA])).s;
+    const reds = s.verdicts.find((v) => v.rule === "reds.screen");
+    assertEq([reds?.outcome, reds?.signs], ["refer", ["recurrent_bone_stress"]], "two bone-stress episodes in two years");
+    assert(!("severity" in reds) && !("score" in reds), "never graded");
+  });
+
+  await check("ST-97 concurrent.race_week: lower-body volume near an A race is refused; a human coach's is a warning", async () => {
+    await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km) values ($1, 'race', 'A marathon', $2, 'A', 42.195)`,
+      [GA, day(10)]);
+    const days = (sets, n = 7) => JSON.stringify([{ scheduled_date: day(n), prescriptions: [
+      { exercise_id: "Barbell_Squat", sets }, { exercise_id: "Pullups", sets: 10 }] }]);
+    const heavy = (await one(`select guardrail_check_program($1, $2) as c`, [GA, days(5)])).c;
+    assertEq([heavy.refused, heavy.verdicts[0].rule, heavy.verdicts[0].lower_body_sets], [true, "concurrent.race_week", 5],
+      "5 squat sets 3 days out (pull-ups are not lower body)");
+    assertEq((await one(`select guardrail_check_program($1, $2) as c`, [GA, days(3)])).c.refused, false, "3 maintenance sets");
+    assertEq((await one(`select guardrail_check_program($1, $2) as c`, [GA, days(5, 2)])).c.refused, false, "8 days out");
+    const coach = (await one(`select guardrail_check_program($1, $2, true) as c`, [GA, days(5)])).c;
+    assertEq([coach.refused, coach.verdicts[0].outcome], [false, "warn"], "a human coach's program is warned, never rewritten");
+    const theirs = JSON.stringify([{ scheduled_date: day(7), prescriptions: [{ exercise_id: "GB_Secret_Lift", sets: 8 }] }]);
+    assertEq((await one(`select guardrail_check_program($1, $2) as c`, [GA, theirs])).c.refused, false,
+      "another athlete's custom exercise resolves to nothing");
+    await asUser(GA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                      values ($1, 'concurrent.race_week', '{"maintenance_max_sets": 0}', 'nothing in race week')`, [GA]);
+    assertEq((await one(`select guardrail_check_program($1, $2) as c`, [GA, days(3)])).c.refused, true,
+      "the athlete's CONVENTION override tightens it");
+  });
+
+  await check("ST-97 taper / ramp_feasibility / ramp_feasibility.recovery_cadence / quality_cap: a season draft that breaks them is refused with the reason", async () => {
+    const draft = (phases) => one(`select guardrail_check_season($1, $2) as c`, [GA, JSON.stringify({
+      phases, goals: [{ kind: "race", priority: "A", label: "Spring half", event_index: 0 }],
+      events: [{ kind: "race", name: "Spring half", event_on: day(60), priority: "A", distance_km: 21.1 }] })]).then((r) => r.c);
+    const good = [
+      { name: "Build", kind: "build", modality: "running", starts_on: day(0), ends_on: day(45),
+        rules: { target_long_run_km: 21, quality_sessions_per_week: 2 } },
+      { name: "Taper", kind: "taper", modality: "running", starts_on: day(46), ends_on: day(60),
+        rules: { taper_volume_cut_pct: 50 } },
+    ];
+    const ok = await draft(good);
+    assertEq(ok.refused, false, `a sound draft passes: ${JSON.stringify(ok.verdicts)}`);
+    const noTaper = await draft([{ ...good[0], ends_on: day(60) }]);
+    assertEq([noTaper.refused, noTaper.verdicts[0].rule], [true, "taper"], "an A half with no taper");
+    const farRamp = await draft([{ ...good[0], rules: { target_long_run_km: 40 } }, good[1]]);
+    const ramp = farRamp.verdicts.find((v) => v.rule === "ramp_feasibility");
+    assertEq([farRamp.refused, ramp?.outcome], [true, "block"], "40 km from a 16 km baseline in 6 weeks");
+    assert(/needs \d+ weeks/.test(ramp.reason), `says how long it needs: ${ramp.reason}`);
+    // Recovery weeks every 4th week cost time: more weeks than build steps.
+    assert(ramp.weeks_needed > ramp.min_steps, `recovery weeks counted: ${ramp.weeks_needed} weeks for ${ramp.min_steps} steps`);
+    const pure = (await one(`select gr_ramp_feasibility(16, 40, 30, 1.10, 1, 4) as v`)).v;
+    const recovery = pure.schedule.filter((w) => w.recovery).map((w) => w.week);
+    assert(recovery.length > 0 && recovery.every((w) => w % 4 === 0), `a recovery week every 4th week: ${recovery}`);
+    const quality = await draft([{ ...good[0], rules: { quality_sessions_per_week: 4 } }, good[1]]);
+    assertEq(quality.verdicts.find((v) => v.rule === "quality_cap")?.outcome, "block", "4 a week is over even GA's override of 3");
+    const three = await draft([{ ...good[0], rules: { quality_sessions_per_week: 3 } }, good[1]]);
+    assertEq(three.verdicts.find((v) => v.rule === "quality_cap"), undefined, "GA's override allows 3");
+    assertEq(three.verdicts.map((v) => v.precedence), [...three.verdicts.map((v) => v.precedence)].sort(), "highest precedence first");
+  });
+
+  await check("ST-97 ultra.descent / ultra.fuelling / taper.beyond_marathon: an ultra draft is checked and warned", async () => {
+    const c = (await one(`select guardrail_check_season($1, $2) as c`, [GA, JSON.stringify({
+      phases: [{ name: "Specific", kind: "specific", modality: "running", starts_on: day(0), ends_on: day(100),
+                 rules: { descent_every_days: 7, fuelling_g_per_h: 75, fuelling_from: day(40) } }],
+      goals: [], events: [{ kind: "race", name: "100k", event_on: day(110), priority: "A", distance_km: 100, descent_m: 4000 }] })])).c;
+    const by = Object.fromEntries(c.verdicts.map((v) => [v.rule, v.outcome]));
+    assertEq([by["ultra.descent"], by["ultra.fuelling"], by["taper.beyond_marathon"]], ["block", undefined, "warn"],
+      "descent every 7 days refused; fuelling from 70 days out at 75 g/h fine; taper length asked");
+  });
+
+  await check("ST-97 novice_ramp / novice_ramp.definition: a novice's fast fortnight is a warning, never a refusal", async () => {
+    // GA's first run was 25 days ago: a novice. Previous fortnight 24 km
+    // (10 + 14), last fortnight 16 km (the race is excluded): no warning.
+    const n = (await one(`select guardrail_novice_ramp($1) as n`, [GA])).n;
+    assertEq([n.is_novice, n.outcome], [true, "ok"], "falling volume");
+    await run(GA, -1, 20);
+    const w = (await one(`select guardrail_novice_ramp($1) as n`, [GA])).n;
+    assertEq(w.outcome, "warn", "36 km after 25 km is +44%");
+    // Novice means less than 26 weeks of running history (CONVENTION, 8-104).
+    // GB's first run was 5 days ago too, so a long history is shown with a
+    // run backdated past the definition.
+    await run(GB, -200, 5);
+    assertEq((await one(`select guardrail_novice_ramp($1) as n`, [GB])).n.is_novice, false, "200 days of history is not a novice");
+  });
+
+  await check("ST-97 detraining: a phase change after a gap carries the detraining advice", async () => {
+    const GC = "00000000-0000-4000-8000-0000000a9703";
+    await db.exec(`insert into auth.users (id, email) values ('${GC}', 'gc@example.test')`);
+    await run(GC, -20, 10);
+    await session(GC, -3, [{ kg: 60, reps: 5 }]);
+    const p = await plan(GC);
+    const base = await phase(GC, p, 0, "Base", "running", "base", day(-60), day(0));
+    const build = await phase(GC, p, 1, "Build", "running", "build", day(1), day(40));
+    const c = (await one(`select guardrail_check_phase_change($1, 'advance', $2, $3) as c`, [GC, base, build])).c;
+    const d = c.verdicts.find((v) => v.rule === "detraining");
+    assertEq([d?.band, d?.action, d?.reason.includes("running_gap")], ["15_to_28", "drop_back", true],
+      "20 days without running while lifting: a running-only gap, drop back");
+  });
+
+  await check("ST-97: the engine stores nothing and its functions are security invoker", async () => {
+    const tables = await db.query(`select tablename from pg_tables where schemaname = 'public'
+                                     and (tablename like 'guardrail%' or tablename like 'gate%')`);
+    assertEq(tables.rows.map((r) => r.tablename), ["guardrail_overrides"], "no table of results");
   });
 }
 

@@ -57,6 +57,7 @@ import {
   TRANSITION_KINDS,
   type TransitionKind,
 } from "../lib/seasons.ts";
+import { checkGuardrails, guardrailSummary, refuseIfBlocked } from "../lib/guardrails.ts";
 
 const UUID = z.string().uuid();
 
@@ -699,6 +700,7 @@ export function registerGetSeason(server: McpServer, db: Db, ctx: RequestContext
           },
           metadata: {
             gates_evaluated: false,
+            gates_tool: "get_guardrails evaluates the current phases' exit gates and safety.",
             note: plan === null
               ? "No live season. propose_season drafts one for the athlete to confirm in the app."
               : "Exit gates are definitions; nothing here says whether one has passed. " +
@@ -800,6 +802,14 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
           }
         }
 
+        // The guardrails engine (ST-97): a draft that breaks a STRONG or
+        // MODERATE rule, or the athlete's own CONVENTION setting, is refused
+        // with the rule's reason before anything is written.
+        const guardrails = await checkGuardrails(db, "guardrail_check_season", {
+          p_draft: { goals: season.goals, phases: season.phases, events: season.events },
+        });
+        refuseIfBlocked(guardrails, "This season draft");
+
         const live = await livePlan(db);
         const content = {
           objective: args.objective,
@@ -878,6 +888,7 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
           metadata: {
             already_proposed: duplicate !== undefined,
             other_pending_drafts: pending.filter((p) => p.id !== id).length,
+            guardrails: guardrailSummary(guardrails),
             note:
               "Drafted, NOT confirmed. The current plan stays in force until the " +
               "athlete confirms this in the app; do not describe it as their plan. " +
@@ -964,9 +975,23 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
           state,
         );
 
+        // Safety (red flags, illness, pain) holds a move into training; an
+        // advance or skip is held until the phase's exit gates say ready.
+        // drop_back is never held. The gate evaluation is stored in the
+        // snapshot as what the engine saw, never as a live metric.
+        const guardrails = await checkGuardrails(db, "guardrail_check_phase_change", {
+          p_kind: kind,
+          p_from_phase: from?.id ?? null,
+          p_to_phase: to.id,
+          p_effective_on: effective_on,
+        });
+        refuseIfBlocked(guardrails, `This ${kind}`);
+
         const snapshot = {
           source: "coach_proposal",
           proposed_on: today,
+          gates: guardrails.evaluation ?? null,
+          guardrails: guardrailSummary(guardrails).warnings,
           state_then: state.map((s) => ({
             track: s.track,
             phase: s.phase_name,
@@ -1033,9 +1058,11 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
               effective_on,
               revised_ends_on: args.revised_ends_on ?? null,
             },
+            gates: guardrails.evaluation ?? null,
           },
           metadata: {
             already_proposed: duplicate !== undefined,
+            guardrails: guardrailSummary(guardrails),
             note:
               "Proposed, NOT confirmed. The athlete's current phase is unchanged " +
               "until they confirm this in the app; do not describe it as done.",

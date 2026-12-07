@@ -380,6 +380,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/lib/guardrails.ts",
+      "kind": "rpc",
+      "target": "<dynamic:fn>",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/coach_observations.ts",
       "kind": "insert",
       "target": "coach_observations",
@@ -425,6 +431,18 @@
       "file": "supabase/functions/mcp-server/tools/feedback.ts",
       "kind": "update",
       "target": "feedback",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/guardrails.ts",
+      "kind": "rpc",
+      "target": "gr_zones_from",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/guardrails.ts",
+      "kind": "rpc",
+      "target": "guardrail_status",
       "count": 1
     },
     {
