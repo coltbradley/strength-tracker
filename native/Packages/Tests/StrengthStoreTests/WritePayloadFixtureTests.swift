@@ -48,6 +48,10 @@ func fixtureLog() throws -> MutationLog {
         SessionSkipInsert(sessionId: session, prescriptionId: "00000000-0000-4000-8000-0000000000e1", exerciseId: "Barbell_Squat",
                           scope: .warmups, reason: nil),
     ])
+    try SessionWrites.checkIn(log, CheckinInsert(id: "00000000-0000-4000-8000-000000000201",
+                                                 userId: "00000000-0000-4000-8000-0000000000a1",
+                                                 recordedAt: "2026-12-06T08:00:00.000Z", note: "  Legs heavy  ",
+                                                 energy: 3, tags: ["slept_badly", "unusually_sore"]))
     return log
 }
 

@@ -42,53 +42,83 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 10))
         shot(app, "02-today", mode)
 
+        tapWhenReady(app.buttons["check-in"])
+        tapWhenReady(app.buttons["Slept badly"])
+        app.buttons["3"].tap()
+        shot(app, "02b-check-in", mode)
+        tapWhenReady(app.buttons["checkin-save"])
+        XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 5))
+
         tapWhenReady(app.buttons["start-pw-fixture-1"])
         XCTAssertTrue(app.buttons["log-set"].waitForExistence(timeout: 8))
         shot(app, "03-focus", mode)
 
+        XCTAssertTrue(app.staticTexts["plate-text"].exists, "the plate picture is drawn for a barbell")
+        XCTAssertTrue(app.staticTexts["last-time"].exists, "Last time is shown")
         app.buttons["log-set"].tap()
         sleep(2) // the demo transport acknowledges after a moment: On this phone -> Saved
         shot(app, "04-rest-last-set", mode)
 
+        // Note on the last set.
+        tapWhenReady(app.buttons["note"])
+        let note = app.textViews["note-text"].exists ? app.textViews["note-text"] : app.textFields["note-text"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("Bar speed good")
+        shot(app, "05-note", mode)
+        tapWhenReady(app.buttons["note-save"])
+        XCTAssertTrue(app.staticTexts["last-set-note"].waitForExistence(timeout: 5))
+
         tapWhenReady(app.buttons["mode-list"])
-        shot(app, "05-list", mode)
+        shot(app, "06-list", mode)
 
         // Superset: Romanian Deadlift (A1) then Face Pull (A2), member by member.
-        tapWhenReady(app.otherElements["entry-ex-rdl"].firstMatch.exists ? app.otherElements["entry-ex-rdl"].firstMatch
-                     : app.descendants(matching: .any)["entry-ex-rdl"].firstMatch)
+        tapWhenReady(app.descendants(matching: .any)["entry-ex-rdl"].firstMatch)
         XCTAssertTrue(app.staticTexts["focus-title"].waitForExistence(timeout: 5))
-        shot(app, "06-superset-a1", mode)
+        shot(app, "07-superset-a1", mode)
         app.buttons["log-set"].tap()
         sleep(1)
-        shot(app, "07-superset-a2", mode)
+        shot(app, "08-superset-a2", mode)
         app.buttons["log-set"].tap()
         sleep(1)
 
-        // Per-hand dumbbells in lb.
+        // Per-hand dumbbells, this workout in lb.
         tapWhenReady(app.buttons["mode-list"])
         let row = app.descendants(matching: .any)["entry-ex-row"].firstMatch
         if !row.isHittable { app.swipeUp() }
         tapWhenReady(row)
-        tapWhenReady(app.buttons["unit-toggle"])
-        shot(app, "08-per-hand-lb", mode)
+        tapWhenReady(app.buttons["session-menu"])
+        tapWhenReady(app.buttons["lb"])
+        sleep(1)
+        shot(app, "09-per-hand-lb", mode)
         app.buttons["log-set"].tap()
         sleep(2)
-        shot(app, "09-per-hand-logged", mode)
+        shot(app, "10-per-hand-logged", mode)
 
         tapWhenReady(app.buttons["fix-last"])
         XCTAssertTrue(app.textFields["fix-load"].waitForExistence(timeout: 5))
-        shot(app, "10-fix-last", mode)
+        shot(app, "11-fix-last", mode)
         app.buttons["Cancel"].tap()
+
+        // Skip the rest of the rows, with a reason; written at Finish.
+        tapWhenReady(app.buttons["skip"])
+        let reason = app.textFields["skip-reason"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        reason.tap()
+        reason.typeText("Grip gone")
+        shot(app, "12-skip", mode)
+        tapWhenReady(app.buttons["skip-confirm"])
+        sleep(1)
 
         tapWhenReady(app.buttons["session-menu"])
         tapWhenReady(app.buttons["Finish workout"])
         XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 5))
-        shot(app, "11-finish", mode)
+        shot(app, "13-finish", mode)
         app.buttons["finish"].tap()
 
         tapWhenReady(app.buttons["tab-record"])
         sleep(1)
-        shot(app, "12-record", mode)
+        shot(app, "14-record", mode)
         app.terminate()
     }
 }

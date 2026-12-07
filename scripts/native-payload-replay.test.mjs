@@ -27,6 +27,7 @@ const TABLE = {
   void_set: ["set_voids", "set_id", false],
   insert_session_skip: ["session_skips", "id", false],
   set_note: ["set_notes", "set_id", true],
+  insert_checkin: ["checkins", "id", false],
 };
 
 let db;
@@ -122,6 +123,8 @@ test("the result is what the lifter did", async () => {
     const notes = await db.query("select note from set_notes order by note");
     assert.deepEqual(notes.rows.map((r) => r.note), ["Felt fast", "Fixed load"]);
     const skips = await db.query("select exercise_id, scope, reason, prescription_id from session_skips order by exercise_id");
+    const checkins = await db.query("select kind, note, energy, tags from checkins");
+    assert.deepEqual(checkins.rows, [{ kind: "spontaneous", note: "Legs heavy", energy: 3, tags: ["slept_badly", "unusually_sore"] }]);
     assert.deepEqual(skips.rows.map((r) => [r.exercise_id, r.scope, r.reason, r.prescription_id]), [
       ["Barbell_Squat", "warmups", null, RX],
       ["Face_Pull", "exercise", "Shoulder tight", null],

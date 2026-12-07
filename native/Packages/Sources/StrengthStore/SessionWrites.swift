@@ -156,6 +156,13 @@ public enum SessionWrites {
         try log.append(batch, now: endedAt)
     }
 
+    public static func checkIn(_ log: MutationLog, _ c: CheckinInsert) throws {
+        guard !c.isEmpty else { throw SetWriteRefused("Say something, pick a tag or an energy to check in.") }
+        if let e = c.energy, !(1...5).contains(e) { throw SetWriteRefused("Energy is 1 to 5.") }
+        guard c.userId == log.ownerId else { throw SetWriteRefused("This check-in belongs to another account.") }
+        try log.append([NewMutation(name: .insertCheckin, payload: c, sessionId: nil, entityId: c.id)])
+    }
+
     /// The newest note this log holds for each set (set_notes is last-write-wins).
     public static func localNotes(_ log: MutationLog, sessionId: String) throws -> [String: String] {
         var out: [String: String] = [:]

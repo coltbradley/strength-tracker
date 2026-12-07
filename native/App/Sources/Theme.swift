@@ -39,6 +39,14 @@ enum Theme {
     static let surfaceDanger = role(Tokens.surfaceDanger)
     static let restSurface = role(Tokens.restSurface)
     static let placeholder = role(Tokens.placeholder)
+    static let plate25 = role(Tokens.plate25)
+    static let plate20 = role(Tokens.plate20)
+    static let plate15 = role(Tokens.plate15)
+    static let plate10 = role(Tokens.plate10)
+    static let plate5 = role(Tokens.plate5)
+    static let plate2h = role(Tokens.plate2h)
+    static let plate1h = role(Tokens.plate1h)
+    static let plateSteel = role(Tokens.plateSteel)
 
     /// AGENTS: controls are at least 44 pt.
     static let minTarget: CGFloat = Tokens.tapMin

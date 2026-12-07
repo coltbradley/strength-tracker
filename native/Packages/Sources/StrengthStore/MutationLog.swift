@@ -28,6 +28,8 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case patchSession = "patch_session"
     /// `session_skips` upsert on id, ignore duplicates (queued at Finish).
     case insertSessionSkip = "insert_session_skip"
+    /// `checkins` upsert on id, ignore duplicates.
+    case insertCheckin = "insert_checkin"
 }
 
 public enum MutationState: String, Codable, Sendable {

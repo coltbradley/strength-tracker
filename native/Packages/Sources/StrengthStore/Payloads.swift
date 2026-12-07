@@ -218,6 +218,70 @@ public struct SessionSkipInsert: Codable, Equatable, Sendable {
     }
 }
 
+/// `checkins` insert (pwa CheckinInsert, buildCheckinOps): a spontaneous
+/// check-in. Every column present, explicit nulls; user_id is the owner.
+public struct CheckinInsert: Codable, Equatable, Sendable {
+    /// The database CHECK decides what is legal; this list is the order and words (checkins.ts).
+    public static let tags: [(value: String, label: String)] = [
+        ("great", "Great"), ("slept_badly", "Slept badly"), ("unusually_sore", "Unusually sore"),
+        ("stressed", "Stressed"), ("sick", "Sick"),
+    ]
+    public var id: String
+    public var userId: String
+    public var kind: String
+    public var recordedAt: String
+    public var note: String?
+    public var energy: Int?
+    public var feeling: Int?
+    public var tags: [String]
+    public var episodeId: String?
+    public var trainingImpact: String?
+    public var sessionId: String?
+    public var activityId: String?
+
+    public init(id: String = UUID().uuidString.lowercased(), userId: String, recordedAt: String, note: String?,
+                energy: Int?, tags: [String]) {
+        self.id = id
+        self.userId = userId
+        kind = "spontaneous"
+        self.recordedAt = recordedAt
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.note = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        self.energy = energy
+        feeling = nil
+        self.tags = tags
+        episodeId = nil
+        trainingImpact = nil
+        sessionId = nil
+        activityId = nil
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, note, energy, feeling, tags
+        case userId = "user_id", recordedAt = "recorded_at", episodeId = "episode_id"
+        case trainingImpact = "training_impact", sessionId = "session_id", activityId = "activity_id"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(userId, forKey: .userId)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(recordedAt, forKey: .recordedAt)
+        try c.encode(note, forKey: .note)
+        try c.encode(energy, forKey: .energy)
+        try c.encode(feeling, forKey: .feeling)
+        try c.encode(tags, forKey: .tags)
+        try c.encode(episodeId, forKey: .episodeId)
+        try c.encode(trainingImpact, forKey: .trainingImpact)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(activityId, forKey: .activityId)
+    }
+
+    /// Anything to say at all: text, a tag or an energy.
+    public var isEmpty: Bool { note == nil && tags.isEmpty && energy == nil }
+}
+
 /// `set_voids` insert: hides one set from every view. Append-only.
 public struct SetVoidInsert: Codable, Equatable, Sendable {
     public var setId: String

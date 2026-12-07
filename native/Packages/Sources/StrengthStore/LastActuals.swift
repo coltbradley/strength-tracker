@@ -10,6 +10,10 @@ public struct LastActual: Codable, Equatable, Sendable {
     public var top: SetRow
     /// That session's sets of this exercise, oldest first, at most six.
     public var run: [SetRow]
+    public init(top: SetRow, run: [SetRow]) {
+        self.top = top
+        self.run = run
+    }
 }
 
 public enum LastActuals {

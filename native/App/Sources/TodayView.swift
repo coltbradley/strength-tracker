@@ -10,14 +10,21 @@ struct TodayView: View {
     @State private var plan: Cached<TodayPlan>?
     @State private var rx: [ResolvedPrescription] = []
     @State private var loading = true
+    @State private var checkingIn = false
 
     var week: [String] { Self.weekDates(model.localDate) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.s8) {
-                Text(Self.longDate(model.localDate)).eyebrow(size: 13, weight: .bold)
-                    .padding(.top, Tokens.s9)
+                HStack {
+                    Text(Self.longDate(model.localDate)).eyebrow(size: 13, weight: .bold)
+                    Spacer()
+                    Button("Check in") { checkingIn = true }
+                        .buttonStyle(KeyButtonStyle(size: 16)).fixedSize()
+                        .accessibilityIdentifier("check-in")
+                }
+                .padding(.top, Tokens.s9)
                 WeekStrip(dates: week, today: model.localDate, plan: plan?.value,
                           finishedHere: finishedOnThisPhone)
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
@@ -36,6 +43,7 @@ struct TodayView: View {
             .padding(.bottom, Tokens.s9)
         }
         .refreshable { await load() }
+        .sheet(isPresented: $checkingIn) { CheckInSheet() }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
     }
 

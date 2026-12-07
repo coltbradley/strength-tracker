@@ -111,6 +111,12 @@ final class SessionModel {
     var blockedReason: String?
     /// Session-local per-side choice per exercise (not an account pref).
     var entryOverride: [String: LoadEntryMode] = [:]
+    /// "Last time" per exercise (the previous session's run).
+    var lastActuals: [String: LastActual] = [:]
+    /// Entries skipped in THIS session (written as session_skips at Finish).
+    var skips: [String: SkipRecord] = [:]
+    /// The newest note on each set this phone wrote.
+    var notes: [String: String] = [:]
 
     init(session: ActiveSession, account: Account, rest: RestController, deviceUnit: LoadUnit) {
         self.session = session
@@ -143,6 +149,11 @@ final class SessionModel {
             entries.append(Entry(id: "extra:\(x.id)", exerciseId: x.id, name: x.name, brackets: [], supersetGroup: nil,
                                  section: nil, equipment: x.equipment))
         }
+        skips = (try? account.log.value([String: SkipRecord].self, for: "session_skips:\(session.id)")) ?? [:]
+        let exerciseIdsForLast = Array(Set(entries.map(\.exerciseId)))
+        if let last = await account.reads.lastActuals(exerciseIds: exerciseIdsForLast, excludingSession: session.id) {
+            lastActuals = last.value
+        }
         let read = await account.reads.sessionSets(sessionId: session.id)
         if let read { serverSets = read.value }
         blockedReason = try? SessionWrites.logBlockedReason(
@@ -155,6 +166,7 @@ final class SessionModel {
     func refreshSets() {
         sets = (try? SessionWrites.liveSets(account.log, sessionId: session.id, serverSets: serverSets,
                                             identityMatches: identityMatches)) ?? sets
+        notes = (try? SessionWrites.localNotes(account.log, sessionId: session.id)) ?? notes
     }
 
     /// Every logged set must be visible somewhere: one whose exercise has no
@@ -181,7 +193,10 @@ final class SessionModel {
         }
     }
 
-    func isFinished(_ e: Entry) -> Bool { e.plannedSets > 0 && setsFor(e).count >= e.plannedSets }
+    /// Done, or skipped: a skipped member counts as finished (AGENTS superset rule).
+    func isFinished(_ e: Entry) -> Bool {
+        skips[e.id]?.scope == .exercise || (e.plannedSets > 0 && setsFor(e).count >= e.plannedSets)
+    }
 
     func firstUnfinished() -> Entry? { entries.first { !isFinished($0) } }
 
@@ -423,7 +438,12 @@ final class SessionModel {
 
     func finish(sessionRpe: Double?) -> Bool {
         do {
-            try SessionWrites.finish(account.log, sessionId: session.id, endedAt: Date(), sessionRpe: sessionRpe)
+            // One row per entry STILL skipped when Finish is tapped (End.tsx).
+            let rows = skips.values.sorted { $0.exerciseId < $1.exerciseId }.map {
+                SessionSkipInsert(sessionId: session.id, prescriptionId: $0.prescriptionId, exerciseId: $0.exerciseId,
+                                  scope: $0.scope, reason: $0.reason)
+            }
+            try SessionWrites.finish(account.log, sessionId: session.id, endedAt: Date(), sessionRpe: sessionRpe, skips: rows)
         } catch {
             self.error = error.localizedDescription
             return false
@@ -431,6 +451,85 @@ final class SessionModel {
         rest.stop(cancelNotification: true)
         Task { await account.worker.flush() }
         return true
+    }
+}
+
+/// A skip held on this phone until Finish writes it.
+struct SkipRecord: Codable, Equatable {
+    var exerciseId: String
+    var prescriptionId: String?
+    var scope: SessionSkipInsert.Scope
+    var reason: String?
+}
+
+extension SessionModel {
+    func skip(_ e: Entry, scope: SessionSkipInsert.Scope, reason: String?) {
+        let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        skips[e.id] = SkipRecord(exerciseId: e.exerciseId, prescriptionId: e.brackets.first?.id, scope: scope,
+                                 reason: (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(200)))
+        persistSkips()
+        if scope == .exercise, openEntryId == e.id { openEntryId = firstUnfinished()?.id ?? e.id }
+    }
+
+    func unskip(_ e: Entry) {
+        skips[e.id] = nil
+        persistSkips()
+    }
+
+    private func persistSkips() {
+        try? account.log.setValue(skips, for: "session_skips:\(session.id)")
+    }
+
+    /// Note on the LAST set (the Note target is derived from the live sets).
+    func saveNote(_ text: String, on set: SetRow) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return false }
+        do {
+            try SessionWrites.setNote(account.log, sessionId: session.id, setId: set.id, note: String(t.prefix(500)))
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+        refreshSets()
+        Task { await account.worker.flush() }
+        return true
+    }
+
+    /// "Last time · 60 kg × 8, 8, 6", in this entry's convention (Session.tsx lastTime).
+    func lastTimeText(_ e: Entry) -> String? {
+        guard let a = lastActuals[e.exerciseId] else { return nil }
+        let mode = loadEntryMode(e)
+        func shown(_ s: SetRow) -> String {
+            let typedHere = s.enteredLoad != nil && s.enteredUnit == unit.rawValue && (s.loadEntry ?? nil) == mode.rawValue
+            let kg = mode == .perSide ? s.loadKg / 2 : s.loadKg
+            let value = formatLoad(kg, unit, typed: typedHere ? TypedValue(value: s.enteredLoad!, unit: unit) : nil)
+            return "\(value) \(unit.rawValue)\(mode == .perSide ? "/side" : "")"
+        }
+        if e.isTick { return nil }
+        if a.run.allSatisfy({ $0.loadKg == 0 }) { return "Last time · \(a.run.map { "\($0.reps)" }.joined(separator: ", ")) reps" }
+        let run = a.run.isEmpty ? [a.top] : a.run
+        let same = run.allSatisfy { $0.loadKg == run[0].loadKg }
+        let body = same ? "\(shown(run[0])) × \(run.map { "\($0.reps)" }.joined(separator: ", "))"
+            : run.map { "\(shown($0)) × \($0.reps)" }.joined(separator: " · ")
+        return "Last time · \(body)"
+    }
+
+    /// The staged total in kg, for the load picture (presentation only).
+    func stagedTotalKg(_ e: Entry) -> Double? {
+        let d = draft(for: e)
+        guard let t = d.typedForWrite(unit), let b = try? buildSetLoad(typedValue: t.value, typedUnit: t.unit, loadEntry: d.loadEntry)
+        else { return nil }
+        return b.loadKg
+    }
+
+    var isBarbell: (Entry) -> Bool {
+        { ($0.equipment ?? "").lowercased() == "barbell" }
+    }
+
+    /// Bar and plates on hand for this unit (the PWA's device defaults).
+    var barKg: Double { unit == .kg ? 20 : 45 * kgPerLb }
+    var plateInventory: [Double] {
+        unit == .kg ? [25, 20, 15, 10, 5, 2.5, 1.25] : [45, 35, 25, 10, 5, 2.5].map { $0 * kgPerLb }
     }
 }
 

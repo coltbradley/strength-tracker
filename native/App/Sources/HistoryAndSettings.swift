@@ -228,6 +228,8 @@ struct QueueView: View {
         case .voidSet: "Correction (remove original)"
         case .setNote: "Set note"
         case .patchSession: "Workout finished"
+        case .insertSessionSkip: "Skipped exercise"
+        case .insertCheckin: "Check-in"
         }
     }
 

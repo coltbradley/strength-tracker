@@ -159,3 +159,32 @@ func makeSet(_ id: String = UUID().uuidString.lowercased(), session: String = "s
         #expect(try SessionWrites.logBlockedReason(log, sessionId: "here", serverReadFresh: false) == nil)
     }
 }
+
+@Suite struct LastActualsTests {
+    func set(_ id: String, session: String, ex: String = "ex1", kg: Double, reps: Int, type: SetType = .working,
+             at: String) -> SetRow {
+        SetRow(id: id, sessionId: session, exerciseId: ex, prescriptionId: nil, setIndex: 0, setType: type, loadKg: kg,
+               reps: reps, performedAt: at, restSecondsActual: nil, loadEntry: "total", enteredLoad: nil, enteredUnit: nil,
+               rpe: nil, durationSeconds: nil)
+    }
+
+    @Test func theNewestWorkingRunOfAnotherSessionInOrder() {
+        // newest first, as v_live_sets is read
+        let rows = [
+            set("now", session: "current", kg: 100, reps: 5, at: "2026-12-06T10:10:00.000Z"),
+            set("c", session: "prev", kg: 60, reps: 6, at: "2026-12-01T10:03:00.000Z"),
+            set("b", session: "prev", kg: 60, reps: 8, at: "2026-12-01T10:02:00.000Z"),
+            set("w", session: "prev", kg: 40, reps: 10, type: .warmup, at: "2026-12-01T10:01:30.000Z"),
+            set("a", session: "prev", kg: 60, reps: 8, at: "2026-12-01T10:01:00.000Z"),
+            set("old", session: "older", kg: 55, reps: 8, at: "2026-11-20T10:00:00.000Z"),
+        ]
+        let last = LastActuals.build(rows, excludingSession: "current")["ex1"]!
+        #expect(last.top.id == "c")
+        #expect(last.run.map(\.reps) == [8, 8, 6])
+    }
+
+    @Test func fallsBackToAnySetTypeWhenNoWorkingSet() {
+        let rows = [set("w", session: "prev", kg: 20, reps: 10, type: .warmup, at: "2026-12-01T10:00:00.000Z")]
+        #expect(LastActuals.build(rows, excludingSession: nil)["ex1"]?.top.id == "w")
+    }
+}

@@ -110,6 +110,23 @@ struct FixtureReads: StrengthSync {
         return Cached(value: s, fetchedAt: Date(), stale: nil)
     }
 
+    func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>? {
+        func set(_ ex: String, _ kg: Double, _ reps: Int, _ i: Int, typed: Double? = nil, unit: String? = nil,
+                 entry: String = "total") -> SetRow {
+            SetRow(id: "past-\(ex)-\(i)", sessionId: "past-1", exerciseId: ex, prescriptionId: nil, setIndex: i, setType: .working,
+                   loadKg: kg, reps: reps, performedAt: Self.iso(-6) + "T17:5\(i):00.000Z", restSecondsActual: nil,
+                   loadEntry: entry, enteredLoad: typed, enteredUnit: unit, rpe: nil, durationSeconds: nil)
+        }
+        let squat = [set("ex-squat", 110, 5, 0, typed: 110, unit: "kg"), set("ex-squat", 110, 5, 1, typed: 110, unit: "kg"),
+                     set("ex-squat", 110, 4, 2, typed: 110, unit: "kg")]
+        let row = [set("ex-row", 54.43, 12, 0, typed: 60, unit: "lb", entry: "per_side"),
+                   set("ex-row", 54.43, 10, 1, typed: 60, unit: "lb", entry: "per_side")]
+        var out: [String: LastActual] = [:]
+        out["ex-squat"] = LastActual(top: squat.last!, run: squat)
+        out["ex-row"] = LastActual(top: row.last!, run: row)
+        return Cached(value: out.filter { exerciseIds.contains($0.key) }, fetchedAt: Date(), stale: nil)
+    }
+
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>? {
         Cached(value: [Self.day("pw-a", -6, "Upper A")].filter { ids.contains($0.id) }, fetchedAt: Date(), stale: nil)
     }

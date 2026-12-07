@@ -15,6 +15,8 @@ struct SessionView: View {
     @State private var finishing = false
     @State private var adding = false
     @State private var showRpe = false
+    @State private var noting: SetRow?
+    @State private var skipping: Entry?
 
     enum Mode { case focus, list }
 
@@ -32,7 +34,7 @@ struct SessionView: View {
                     if mode == .focus { focusBody } else { listBody }
                 }
                 .frame(maxHeight: .infinity)
-                Dock(model: model, fixing: $fixing, showRpe: $showRpe)
+                Dock(model: model, fixing: $fixing, showRpe: $showRpe, noting: $noting, skipping: $skipping)
             }
             .background(Theme.paper.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -44,6 +46,8 @@ struct SessionView: View {
             }
             .sheet(item: $fixing) { s in CorrectionSheet(model: model, original: s) }
             .sheet(isPresented: $adding) { AddExerciseSheet(model: model) }
+            .sheet(item: $noting) { s in NoteSheet(model: model, target: s) }
+            .sheet(item: $skipping) { e in SkipSheet(model: model, entry: e) }
         }
         .task {
             model.defaultRest = app.settings.defaultRestSeconds
@@ -107,29 +111,40 @@ struct SessionView: View {
 
     var focusBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Tokens.s8) {
+            VStack(alignment: .leading, spacing: Tokens.s6) {
                 if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
                 if let e = focus {
                     if let ss = model.supersetPosition(e) {
                         Text("\(ss.label) · superset").eyebrow(Theme.accent, weight: .bold)
                     }
-                    Text(e.name).font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
-                        .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text)
+                    Text(e.name).font(Typeface.sans(32, .heavy, relativeTo: .largeTitle))
+                        .tracking(32 * Tokens.trackTight).foregroundStyle(Theme.text)
                         .accessibilityIdentifier("focus-title")
                     if e.plannedSets > 0 {
                         Text("Set \(min(model.setsFor(e).count + 1, e.plannedSets)) of \(e.plannedSets)").eyebrow(size: 14)
                         SetSegments(done: model.setsFor(e).count, total: e.plannedSets)
                     }
-                    if let r = rest.rest, r.sessionId == model.session.id {
+                    if let skip = model.skips[e.id], skip.scope == .exercise {
+                        skippedBlock(e, skip)
+                    } else if let r = rest.rest, r.sessionId == model.session.id {
                         RestBlock(rest: r)
-                    } else if let b = e.bracket(after: model.setsFor(e).count) {
-                        Text(schemeText(b, unit: model.unit)).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                        if let n = b.notes, !n.isEmpty {
-                            (Text("Coach cue · ").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.info)
-                             + Text(n).font(Typeface.sans(16)).foregroundStyle(Theme.text))
+                        if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
+                        LoadPicture(model: model, entry: e, compact: true)
+                    } else {
+                        if let b = e.bracket(after: model.setsFor(e).count) {
+                            Text(schemeText(b, unit: model.unit)).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                            if let n = b.notes, !n.isEmpty {
+                                (Text("Coach cue · ").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.info)
+                                 + Text(n).font(Typeface.sans(16)).foregroundStyle(Theme.text))
+                            }
                         }
+                        LoadPicture(model: model, entry: e)
+                        if let last = model.lastTimeText(e) {
+                            Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                                .accessibilityIdentifier("last-time")
+                        }
+                        if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
                     }
-                    if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
                     upNext(after: e)
                 } else if !model.loading {
                     Text("No exercises yet. Add one to start logging.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
@@ -137,8 +152,20 @@ struct SessionView: View {
                 }
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.vertical, Tokens.s8)
+            .padding(.vertical, Tokens.s6)
         }
+    }
+
+    func skippedBlock(_ e: Entry, _ skip: SkipRecord) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Text("Skipped").eyebrow(Theme.danger, weight: .bold)
+            if let r = skip.reason { Text(r).font(Typeface.sans(16)).foregroundStyle(Theme.text) }
+            Text("Recorded when you finish, so the coach knows why.").font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+            Button("Unskip") { model.unskip(e) }.buttonStyle(KeyButtonStyle()).fixedSize()
+                .accessibilityIdentifier("unskip")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(radius: Tokens.rPanel)
     }
 
     @ViewBuilder
@@ -220,7 +247,7 @@ struct RestBlock: View {
     @Environment(RestController.self) private var controller
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.s5) {
+        VStack(alignment: .leading, spacing: Tokens.s2) {
             HStack {
                 Label("Resting", systemImage: "clock").eyebrow(Theme.accent, size: 14, weight: .bold)
                 Spacer()
@@ -232,7 +259,7 @@ struct RestBlock: View {
                 let total = max(1, rest.endsAt.timeIntervalSince(rest.startedAt))
                 VStack(alignment: .leading, spacing: Tokens.s4) {
                     Text(left > 0 ? Self.clock(left) : "Go")
-                        .font(Typeface.sans(64, .heavy, relativeTo: .largeTitle).monospacedDigit())
+                        .font(Typeface.sans(54, .heavy, relativeTo: .largeTitle).monospacedDigit())
                         .foregroundStyle(Theme.text)
                         .accessibilityIdentifier("rest-clock")
                     GeometryReader { g in
@@ -301,6 +328,10 @@ struct LastSetCard: View {
                 Text("\(model.entryName(for: last.row.exerciseId)) · set \(model.ordinal(of: last.row)) · \(formatSet(last.row, unit: model.unit))")
                     .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("last-set-line")
+                if let note = model.notes[last.row.id] {
+                    Text("Note · \(note)").font(Typeface.sans(14)).foregroundStyle(Theme.text)
+                        .accessibilityIdentifier("last-set-note")
+                }
                 ReceiptLabel(receipt: last.receipt)
             }
             Spacer()
@@ -455,6 +486,8 @@ struct Dock: View {
     @Bindable var model: SessionModel
     @Binding var fixing: SetRow?
     @Binding var showRpe: Bool
+    @Binding var noting: SetRow?
+    @Binding var skipping: Entry?
     @Environment(RestController.self) private var rest
     @FocusState private var loadFocused: Bool
 
@@ -551,19 +584,16 @@ struct Dock: View {
             HStack(spacing: Tokens.s4) {
                 Button(d.wrappedValue.rpe.map { "RPE \(jsNumberText($0))" } ?? "RPE") { showRpe.toggle() }
                     .buttonStyle(KeyButtonStyle(selected: d.wrappedValue.rpe != nil))
-                if model.offersPerSide(e) {
-                    Button(d.wrappedValue.loadEntry == .perSide ? "Per hand" : "Total") {
-                        let next: LoadEntryMode = d.wrappedValue.loadEntry == .perSide ? .total : .perSide
-                        model.entryOverride[e.exerciseId] = next
-                        d.wrappedValue.loadEntry = next
-                        d.wrappedValue.carried = nil
-                    }
+                Button("Note") { noting = model.lastSet?.row }
                     .buttonStyle(KeyButtonStyle())
-                    .accessibilityIdentifier("per-hand")
+                    .disabled(model.lastSet == nil)
+                    .opacity(model.lastSet == nil ? 0.5 : 1)
+                    .accessibilityIdentifier("note")
+                Button(model.skips[e.id] == nil ? "Skip" : "Unskip") {
+                    if model.skips[e.id] == nil { skipping = e } else { model.unskip(e) }
                 }
-                Button(model.unit == .kg ? "kg → lb" : "lb → kg") { model.setUnit(model.unit == .kg ? .lb : .kg) }
-                    .buttonStyle(KeyButtonStyle())
-                    .accessibilityIdentifier("unit-toggle")
+                .buttonStyle(KeyButtonStyle())
+                .accessibilityIdentifier("skip")
                 Button("Fix last") { fixing = model.lastSet?.row }
                     .buttonStyle(KeyButtonStyle())
                     .disabled(model.lastSet == nil)
@@ -818,5 +848,92 @@ struct AddExerciseSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+    }
+}
+
+/// A note on the LAST set (set_notes, last-write-wins).
+struct NoteSheet: View {
+    @Bindable var model: SessionModel
+    let target: SetRow
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: Tokens.s8) {
+                Text("\(model.entryName(for: target.exerciseId)) · set \(model.ordinal(of: target)) · \(formatSet(target, unit: model.unit))")
+                    .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+                TextField("How did it go?", text: $text, axis: .vertical)
+                    .font(Typeface.sans(18)).lineLimit(3...6)
+                    .padding(Tokens.s8)
+                    .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+                    .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1.5))
+                    .accessibilityIdentifier("note-text")
+                Button("Save note") { if model.saveNote(text, on: target) { dismiss() } }
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: !text.trimmingCharacters(in: .whitespaces).isEmpty))
+                    .accessibilityIdentifier("note-save")
+                Spacer()
+            }
+            .padding(Theme.gutter)
+            .background(Theme.paper.ignoresSafeArea())
+            .navigationTitle("Note")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .onAppear { text = model.notes[target.id] ?? "" }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// Skip this exercise (or only its warmups), with an optional reason the
+/// coach reads next time. Held on the phone; written at Finish.
+struct SkipSheet: View {
+    @Bindable var model: SessionModel
+    let entry: Entry
+    @Environment(\.dismiss) private var dismiss
+    @State private var reason = ""
+
+    var hasUnloggedWarmups: Bool {
+        entry.brackets.contains { $0.setType == .warmup } && !model.setsFor(entry).contains { $0.row.setType == .warmup }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: Tokens.s8) {
+                Text("Skip \(entry.name)?").font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
+                VStack(alignment: .leading, spacing: Tokens.s4) {
+                    Text("Why (optional)").eyebrow(weight: .bold)
+                    TextField("Sore shoulder, no rack free…", text: $reason)
+                        .font(Typeface.sans(18))
+                        .padding(.horizontal, Tokens.s8).frame(minHeight: Tokens.tap)
+                        .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+                        .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1.5))
+                        .accessibilityIdentifier("skip-reason")
+                    Text("\(reason.count)/200").font(Typeface.mono(12)).foregroundStyle(reason.count > 200 ? Theme.danger : Theme.textDim)
+                }
+                Button("Skip exercise") {
+                    model.skip(entry, scope: .exercise, reason: reason)
+                    dismiss()
+                }
+                .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: reason.count <= 200))
+                .disabled(reason.count > 200)
+                .accessibilityIdentifier("skip-confirm")
+                if hasUnloggedWarmups {
+                    Button("Already warm · skip warmups only") {
+                        model.skip(entry, scope: .warmups, reason: reason)
+                        dismiss()
+                    }
+                    .buttonStyle(KeyButtonStyle(height: Tokens.tap))
+                }
+                Text("Skips are saved when you finish the workout, so the coach can plan around them.")
+                    .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+                Spacer()
+            }
+            .padding(Theme.gutter)
+            .background(Theme.paper.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

@@ -181,6 +181,26 @@
       },
       "created_at" : "2026-12-06T11:00:00.000Z",
       "name" : "patch_session"
+    },
+    {
+      "args" : {
+        "activity_id" : null,
+        "energy" : 3,
+        "episode_id" : null,
+        "feeling" : null,
+        "id" : "00000000-0000-4000-8000-000000000201",
+        "kind" : "spontaneous",
+        "note" : "Legs heavy",
+        "recorded_at" : "2026-12-06T08:00:00.000Z",
+        "session_id" : null,
+        "tags" : [
+          "slept_badly",
+          "unusually_sore"
+        ],
+        "training_impact" : null,
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "name" : "insert_checkin"
     }
   ]
 }
