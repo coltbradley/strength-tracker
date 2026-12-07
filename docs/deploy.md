@@ -188,9 +188,8 @@ select jobname, schedule, active from cron.job where jobname = 'alert-sweep';
 
 ### Optional, any time after
 
-- **Connect an endurance source** — see setup.md. intervals.icu first: it is the
-  only one that carries elevation LOSS, and `inserted_with_descent` on the first
-  backfill is the number to read.
+- **Connect Garmin** — Vault rows, the function secret and the connection row
+  under "Endurance sync changed" below.
 - **Add the second person** — account, MCP token (`--project-ref` makes the
   printed config paste-ready), and optionally a `coach_access` row.
 
@@ -459,33 +458,79 @@ nothing about push. The only thing lost is being asked while the app is CLOSED.
 
 ## Endurance sync changed (supabase/functions/endurance-sync/)
 
+The source is the Garmin Personal API (E-B, ST-96). intervals.icu and Strava
+are retired; their rows stay readable but nothing pulls them.
+
 ```bash
-supabase functions deploy endurance-sync
+supabase functions deploy endurance-sync --no-verify-jwt
 ```
 
-No `--no-verify-jwt`, same reason as the coach: the caller authenticates with
-their Supabase session and the gateway should demand a JWT.
+`--no-verify-jwt` for the same reason as push-alerts (`supabase/config.toml`
+says so too): the hourly pg_cron `/sweep` has no Supabase JWT and authenticates
+with `x-sweep-secret`. `/poll`, `/backfill` and `/upload` call
+`auth.getUser` themselves, so they still refuse a request with no session.
 
-Nothing to set as a secret. The provider credentials are per USER and live in
-`integration_credentials` (service role only), not in the function's
-environment, because they are user data rather than deployment configuration.
-A user with no row for a provider simply has that provider not connected.
+One function secret, the sweep's shared secret. The function refuses `/sweep`
+with 503 while it is unset, so an unset secret never means "open":
 
-Smoke test after deploying, with any user's session JWT:
+```bash
+supabase secrets set ENDURANCE_SWEEP_SECRET=<random, 32+ bytes>
+```
+
+Three Vault rows (Dashboard -> Project Settings -> Vault, or
+`select vault.create_secret('<value>', '<name>')`). Never in a migration,
+config file or chat:
+
+- `endurance_sweep_secret`: the same value as `ENDURANCE_SWEEP_SECRET`.
+  `run_endurance_sweep()` sends it.
+- `project_url`: already there if the alert sweep is set up
+  (`https://<ref>.supabase.co`).
+- `garmin_personal_api_key`: the owner's Personal API key, placed by the owner.
+  Read server-side only, by `integration_vault_secret()`, never logged. It lasts
+  a year; `v_integration_health.key_expires_soon` warns 30 days ahead.
+
+While either of the first two is missing, the cron job runs and does nothing
+(a notice, no request).
+
+The connection row. Nothing pulls for a user until it exists; it names the
+Vault secret, never holds the key:
+
+```sql
+insert into integration_credentials (user_id, provider, secret_enc, enabled, key_expires_at)
+values ('<user uuid>', 'garmin',
+        encrypt_integration_secret('{"vault_secret": "garmin_personal_api_key"}'),
+        true, '<key expiry, ISO date>')
+on conflict (user_id, provider) do update
+  set secret_enc = excluded.secret_enc, enabled = true, key_expires_at = excluded.key_expires_at;
+```
+
+Smoke test after deploying, with a session JWT for a user who has NO Garmin
+row:
 
 ```bash
 curl -X POST "$FUNCTIONS_URL/endurance-sync/poll" -H "Authorization: Bearer <jwt>"
 ```
 
-A user with nothing connected must come back **200** with
-`"connected": []`, not an error. If that is a 4xx or 5xx, the "neither source"
-path has regressed and the endurance layer has started being a dependency of
-an app that must work without it.
+It must come back **200** with a not-connected note ("Garmin is not connected
+for this account. Uploading a FIT file still works."), not an error. A 4xx or
+5xx means the endurance layer has started being a dependency of an app that
+must work without it.
 
-On a first backfill, read `inserted_with_descent` in the response. Zero from a
-full backfill means the descent rules later in the plan have nothing to gate on.
-Expect zero if only Strava is connected: its activity list carries elevation
-gain only.
+Then for the connected user: run the same call with their JWT, or wait for
+minute 17, and read `select * from v_integration_health` as that user.
+`failing` false and a recent `last_success_at` is a working pull;
+`last_error` says what Garmin answered otherwise. A first run fetches 30 days
+of wellness; a `/backfill` with an older `since` continues the older wellness
+range 30 days per hourly run (`integration_status.wellness_backfill_next`).
+
+One command does the secret, `project_url` and the connection row below, then
+verifies and reports `last_success_at` / `last_error` (names and flags only, no
+secret value is printed; needs `supabase login`; safe to re-run, `--rotate`
+replaces the sweep secret):
+
+```bash
+scripts/owner-setup.sh --step 6
+```
 
 ## Coach changed (supabase/functions/coach/)
 

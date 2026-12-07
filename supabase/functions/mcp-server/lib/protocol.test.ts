@@ -129,6 +129,11 @@ Deno.test("tools/list advertises every tool with a usable schema", async () => {
     // Both sources v_bodyweight unions: the standalone log and the figure
     // captured at Finish.
     "get_bodyweight",
+    // Endurance (E-B): activities, one activity's laps and running dynamics,
+    // daily wellness. Read-only and filtered by the data-origin policy.
+    "get_activities",
+    "get_activity",
+    "get_wellness",
     "get_goal_progress",
     // Trends without recomputation, and the session diff it is built beside:
     // what changed between the plan and what actually happened, for
@@ -411,6 +416,9 @@ const EXPECTED_ANNOTATIONS: Record<
   get_checkins: { readOnly: true, destructive: false },
   get_checkin_buckets: { readOnly: true, destructive: false },
   get_bodyweight: { readOnly: true, destructive: false },
+  get_activities: { readOnly: true, destructive: false },
+  get_activity: { readOnly: true, destructive: false },
+  get_wellness: { readOnly: true, destructive: false },
   get_injuries: { readOnly: true, destructive: false },
   get_goal_progress: { readOnly: true, destructive: false },
   get_trends: { readOnly: true, destructive: false },
