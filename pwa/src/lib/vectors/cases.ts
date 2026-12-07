@@ -15,6 +15,7 @@
 // (pwa/) and commit both. Changing an OUTPUT needs a docs/decisions.md entry.
 
 import { KG_PER_LB, buildSetLoad, type BuiltLoad } from "../setLoad";
+import { planBlocks } from "../sections";
 
 export type VectorTag = "test" | "decimals-sweep" | "property";
 
@@ -77,6 +78,7 @@ export function vectorCases(): VectorCase[] {
   rpeCases(add);
   e1rmCases(add);
   formatCases(add);
+  sectionsCases(add);
   return out;
 }
 
@@ -861,4 +863,74 @@ function formatCases(add: Add) {
     add(M, "formatStoredTwin", "property", dp(g.rand() * 400, 2), g.pick(UNITS));
     add(M, "formatPlate", "property", g.rand() < 0.5 ? dp(g.rand() * 50, 2) : lbToKg(g.int(1, 200) * 0.25), g.pick(UNITS));
   }
+}
+
+// ---- sections ----------------------------------------------------------------
+// A planned day's structure (ramp, superset, section). Rows carry only the
+// fields the rules read, so a recorded entry or block is small.
+
+function sectionsCases(add: Add) {
+  const M = "sections";
+  type Row = { id: string; exercise_id: string; section: string | null; superset_group: number | null };
+  const row = (id: string, exercise_id: string, section: string | null = null, superset_group: number | null = null): Row =>
+    ({ id, exercise_id, section, superset_group });
+  const T = (fn: string, ...a: unknown[]) => add(M, fn, "test", ...a);
+  for (const s of [null, undefined, "", "   ", " Abs ", "Activations"]) T("normalizeSection", s);
+  for (const s of [null, "Activations", "Warm-up", "warmup", "Prep", "Mobility drills", "Cool-down", "Stretch", "Finisher", "Abs", "Grip"])
+    T("sectionRank", s);
+
+  // the shapes sections.test.ts names: ramp + superset, interrupted section,
+  // scattered superset, ranked parts, a ramp inside a superset
+  const days: Row[][] = [
+    [row("a", "squat"), row("b", "squat"), row("c", "squat"), row("d", "bench", null, 1), row("e", "row", null, 1), row("f", "curl")],
+    [row("a", "squat"), row("b", "bench"), row("c", "squat")],
+    [row("a", "bench", null, 1), row("b", "curl"), row("c", "row", null, 1)],
+    [row("a", "bench", null, 1), row("b", "bench", null, 1), row("c", "row", null, 1)],
+    [row("a", "squat", null, 1), row("b", "squat")],
+    [row("a", "plank", "Abs"), row("b", "squat"), row("c", "crunch", "Abs")],
+    [row("a", "stretch", "Cooldown"), row("b", "squat"), row("c", "band", "Activations"), row("d", "bench"), row("e", "grip", "Grip")],
+    [row("a", "band", "Activations"), row("b", "hip", "Activations"), row("c", "squat"), row("d", "squat"), row("e", "bench", "Activations", 1), row("f", "row", "Activations", 1)],
+    [row("a", "bench", null, 1), row("b", "row", null, 2), row("c", "curl", null, 1)],
+    [row("a", "bench", null, 1)],
+    [],
+  ];
+  const g = gen(20261207);
+  const EX = ["squat", "bench", "row", "curl", "plank"];
+  const SEC = [null, null, null, null, "Activations", "Abs", "Cooldown", "Grip", "  "];
+  for (let i = 0; i < 48; i++) {
+    const n = g.int(1, 7);
+    const rows: Row[] = [];
+    for (let j = 0; j < n; j++) {
+      const prev = rows[j - 1];
+      const repeat = prev !== undefined && g.rand() < 0.3;
+      rows.push(row(
+        String.fromCharCode(97 + j),
+        repeat ? prev.exercise_id : g.pick(EX),
+        repeat && g.rand() < 0.8 ? prev.section : g.pick(SEC),
+        repeat && g.rand() < 0.8 ? prev.superset_group : g.rand() < 0.25 ? g.int(1, 2) : null,
+      ));
+    }
+    days.push(rows);
+  }
+  days.forEach((rows, i) => {
+    const tag = i < 11 ? "test" : "property";
+    add(M, "supersetRunIssues", tag, rows);
+    add(M, "planEntries", tag, rows);
+    add(M, "planBlocks", tag, rows);
+    add(M, "canonicalRowIds", tag, rows);
+    const blocks = planBlocks(rows as never);
+    for (const r of rows) add(M, "sectionUnit", tag, rows, r.id);
+    add(M, "sectionUnit", tag, rows, "nope");
+    for (const b of blocks) {
+      add(M, "blockBand", tag, blocks, b.key);
+      for (const dir of [-1, 1]) add(M, "moveBlock", tag, blocks, b.key, dir);
+      for (const e of b.entries) {
+        add(M, "entryBand", tag, blocks, e.key);
+        for (const dir of [-1, 1]) add(M, "moveEntry", tag, blocks, e.key, dir);
+      }
+    }
+    add(M, "entryBand", tag, blocks, "nope");
+    add(M, "blockBand", tag, blocks, "nope");
+    add(M, "moveEntry", tag, blocks, "nope", 1);
+  });
 }

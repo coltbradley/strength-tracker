@@ -43,6 +43,7 @@ One file per module, `vectors/<module>.json`:
 | `rpe.json` | `constants` (the set and session scales) |
 | `e1rm.json` | `epleyE1rm`, `qualifiesForE1rm` |
 | `format.json` | `formatAuthoredLoad`, `formatPlate`, `formatStoredTwin` |
+| `sections.json` | `normalizeSection`, `supersetRunIssues`, `sectionRank`, `planEntries`, `planBlocks`, `canonicalRowIds`, `sectionUnit`, `entryBand`, `blockBand`, `moveBlock`, `moveEntry` (a planned day's ramp, superset and section structure; rows carry only `id`, `exercise_id`, `section`, `superset_group`) |
 
 ## Format
 

@@ -33,6 +33,49 @@ private func outcome(_ run: () throws(LoadIntegrityError) -> JSValue) -> JSValue
     }
 }
 
+// MARK: - sections
+
+struct VRow: PlanRowShape {
+    var id: String
+    var exerciseId: String
+    var section: String?
+    var supersetGroup: Int?
+}
+
+private func vRow(_ r: VRow) -> JSValue {
+    obj(["id": s(r.id), "exercise_id": s(r.exerciseId), "section": s(r.section),
+         "superset_group": r.supersetGroup.map { n(Double($0)) } ?? .null])
+}
+
+private func vRows(_ v: JSValue) throws -> [VRow] {
+    try v.arr().map {
+        VRow(id: try $0["id"].str(), exerciseId: try $0["exercise_id"].str(), section: try $0["section"].optStr(),
+             supersetGroup: try $0["superset_group"].optNum().map { Int($0) })
+    }
+}
+
+private func vEntry(_ e: PlanEntry<VRow>) -> JSValue {
+    obj(["key": s(e.key), "rows": .array(e.rows.map(vRow)), "section": s(e.section),
+         "supersetGroup": e.supersetGroup.map { n(Double($0)) } ?? .null, "exercises": n(Double(e.exercises))])
+}
+
+private func vBlock(_ b: PlanBlock<VRow>) -> JSValue {
+    obj(["key": s(b.key), "section": s(b.section), "entries": .array(b.entries.map(vEntry))])
+}
+
+private func vBlocks(_ v: JSValue) throws -> [PlanBlock<VRow>] {
+    try v.arr().map { b in
+        PlanBlock(key: try b["key"].str(), section: try b["section"].optStr(), entries: try b["entries"].arr().map { e in
+            PlanEntry(key: try e["key"].str(), rows: try vRows(e["rows"]), section: try e["section"].optStr(),
+                      supersetGroup: try e["supersetGroup"].optNum().map { Int($0) }, exercises: try e["exercises"].int())
+        })
+    }
+}
+
+private func vBand(_ x: (Int, Int)?) -> JSValue {
+    x.map { .array([n(Double($0.0)), n(Double($0.1))]) } ?? .null
+}
+
 // MARK: - shared decoders
 
 private func authoredFields(_ row: JSValue) throws -> AuthoredLoadFields {
@@ -303,6 +346,23 @@ let vectorAdapters: [String: [String: Adapter]] = [
                 enteredUnit: try x["entered_unit"].optUnit(), rpe: try x["rpe"].optNum()
             )
             return b(Corrections.isNoopCorrection(old: old, next: next))
+        },
+    ],
+    "sections": [
+        "normalizeSection": { a in s(Sections.normalizeSection(try a.arg(0).optStr())) },
+        "sectionRank": { a in n(Double(Sections.sectionRank(try a.arg(0).optStr()))) },
+        "supersetRunIssues": { a in .array(Sections.supersetRunIssues(try vRows(a.arg(0))).map(s)) },
+        "planEntries": { a in .array(Sections.planEntries(try vRows(a.arg(0))).map(vEntry)) },
+        "planBlocks": { a in .array(Sections.planBlocks(try vRows(a.arg(0))).map(vBlock)) },
+        "canonicalRowIds": { a in .array(Sections.canonicalRowIds(try vRows(a.arg(0))).map(s)) },
+        "sectionUnit": { a in .array(Sections.sectionUnit(try vRows(a.arg(0)), try a.arg(1).str()).map(vRow)) },
+        "entryBand": { a in vBand(Sections.entryBand(try vBlocks(a.arg(0)), try a.arg(1).str())) },
+        "blockBand": { a in vBand(Sections.blockBand(try vBlocks(a.arg(0)), try a.arg(1).str())) },
+        "moveBlock": { a in
+            Sections.moveBlock(try vBlocks(a.arg(0)), try a.arg(1).str(), try a.arg(2).int()).map { .array($0.map(vBlock)) } ?? .null
+        },
+        "moveEntry": { a in
+            Sections.moveEntry(try vBlocks(a.arg(0)), try a.arg(1).str(), try a.arg(2).int()).map { .array($0.map(vBlock)) } ?? .null
         },
     ],
     "sessionFocus": [

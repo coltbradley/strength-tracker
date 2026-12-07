@@ -17,6 +17,7 @@ import * as sessionFocus from "../sessionFocus";
 import * as rpe from "../rpe";
 import * as e1rm from "../e1rm";
 import * as format from "../format";
+import * as sections from "../sections";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fn = (...args: any[]) => unknown;
@@ -104,6 +105,19 @@ export const REGISTRY: Record<string, Record<string, Fn>> = {
     formatAuthoredLoad: format.formatAuthoredLoad,
     formatPlate: format.formatPlate,
     formatStoredTwin: format.formatStoredTwin,
+  },
+  sections: {
+    normalizeSection: sections.normalizeSection,
+    supersetRunIssues: sections.supersetRunIssues,
+    sectionRank: sections.sectionRank,
+    planEntries: sections.planEntries,
+    planBlocks: sections.planBlocks,
+    canonicalRowIds: sections.canonicalRowIds,
+    sectionUnit: sections.sectionUnit,
+    entryBand: sections.entryBand,
+    blockBand: sections.blockBand,
+    moveBlock: sections.moveBlock,
+    moveEntry: sections.moveEntry,
   },
 };
 
