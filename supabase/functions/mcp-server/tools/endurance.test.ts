@@ -65,7 +65,7 @@ Deno.test("get_activities: sport and window filters; 28-day default", async () =
 
 function detailFixtures(eligibleFlag = true) {
   return {
-    activities: [{ id: A1, duplicate_of: null as string | null }],
+    activities: [{ id: A1, duplicate_of: null } as Record<string, unknown>],
     v_live_activities: [activity(A1)],
     v_activity_model_eligibility: [{ activity_id: A1, model_eligible: eligibleFlag, origins: ["athlete_file"], attribution: "Your own file" }],
     activity_laps: [{ activity_id: A1, user_id: TEST_USER, lap_index: 0, avg_gct_ms: 245 }],
@@ -105,7 +105,7 @@ Deno.test("get_activity: a duplicate's id resolves to the counted row", async ()
   f.activities = [{ id: DUP, duplicate_of: A1 }];
   const t = toolHarness(registerGetActivity, "get_activity", f);
   const body = payload(await t.run({ activity_id: DUP }));
-  assertEquals(body.metadata, { activity_id: A1, resolved_from: DUP });
+  assertEquals([body.metadata.activity_id, body.metadata.resolved_from], [A1, DUP]);
   assertEquals(t.calls[1].filters.includes(`eq:id=${A1}`), true);
 });
 
@@ -200,4 +200,29 @@ Deno.test("origin policy: a database error is reported, not silently read as 'wi
     wellness_daily: [{ day: "2026-09-10", source: "garmin", origin: "garmin_api", resting_hr: 48, hrv_overnight_ms: null, sleep_s: null }],
   }, undefined, undefined, { rpc: { origin_model_eligible: () => ({ data: null, error: { message: "boom" } }) } }).run({ to: "2026-09-10" });
   assertEquals(r.isError, true);
+});
+
+// ------------------------------------------------ review round 3 (PR #51)
+
+Deno.test("get_activity: an import whose details never landed says so, rather than looking unrecorded", async () => {
+  const f = detailFixtures();
+  f.activities = [{ id: A1, duplicate_of: null, raw_file_path: "u/x.fit", details_written_at: null }];
+  const body = payload(await toolHarness(registerGetActivity, "get_activity", f).run({ activity_id: A1 }));
+  assertEquals(body.metadata.details, "pending");
+  assertStringIncludes(body.metadata.note, "NOT evidence");
+  f.activities = [{ id: A1, duplicate_of: null, raw_file_path: "u/x.fit", details_written_at: "2026-01-16T08:00:00Z" }];
+  const done = payload(await toolHarness(registerGetActivity, "get_activity", f).run({ activity_id: A1 }));
+  assertEquals([done.metadata.details, done.metadata.note], ["complete", undefined]);
+  f.activities = [{ id: A1, duplicate_of: null, raw_file_path: null, details_written_at: null }];
+  const summary = payload(await toolHarness(registerGetActivity, "get_activity", f).run({ activity_id: A1 }));
+  assertEquals(summary.metadata.details, "summary_only", "no file, no details by design");
+});
+
+Deno.test("get_wellness: a wide range is read in pages, ordered by its key", async () => {
+  const t = toolHarness(registerGetWellness, "get_wellness", {
+    wellness_daily: [{ day: "2024-01-01", source: "garmin", origin: "manual", resting_hr: 48, hrv_overnight_ms: null, sleep_s: null }],
+  }, undefined, undefined, eligible(() => true));
+  const body = payload(await t.run({ from: "2022-01-01", to: "2026-12-07" }));
+  assertEquals(t.calls[0].range, [0, 499], "paged, not one capped read");
+  assertEquals(body.metadata.count, 1);
 });

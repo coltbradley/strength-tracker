@@ -6187,7 +6187,10 @@ await db.exec("reset role;");
     //    a later upload carrying file X must resolve to Y, not to hidden X.
     const x = await svcAct({ source: "garmin", ext: "g-seq1", at: "2026-10-01T07:00:00Z", fidelity: 30, file: "777:1" });
     const y = await svcAct({ source: "fit_upload", ext: "sha-seq1-y", at: "2026-10-01T07:00:00Z", fidelity: 40, file: "777:2" });
-    const later = await svcAct({ source: "archive", ext: "sha-seq1-x", at: "2026-10-01T07:00:00Z", fidelity: 40, file: "777:1" });
+    // The later copy is the SAME source as the live root (fit_upload), so only
+    // the FIT-identity path can place it: the time window never pairs a
+    // source with itself.
+    const later = await svcAct({ source: "fit_upload", ext: "sha-seq1-x", at: "2026-10-01T07:00:00Z", fidelity: 40, file: "777:1" });
     assertEq([y.duplicate_of, later.duplicate_of], [null, y.id], "later copy points at the live root");
     assertEq(await liveFor(`started_at = '2026-10-01T07:00:00Z'`, []), [y.id], "one live row (1)");
     // 2. Garmin A (file F, :05:00) held; upload B (no file, :07:00) promotes it by
@@ -6237,12 +6240,16 @@ await db.exec("reset role;");
       values (gen_random_uuid(), $1, now() - interval '3 days', 80.0)`, [GC]);
     await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, external_id)
       values (gen_random_uuid(), $1, now() - interval '1 hour', 70.0, 'garmin_api', 'sample-gc')`, [GC]);
-    const read = async () => (await asUser(GC, `select bw_latest_kg::float as kg, bw_7d_n from v_trend_digest where user_id = $1`, [GC])).rows[0];
-    assertEq(await read(), { kg: 80, bw_7d_n: 1 }, "Garmin reading withheld from latest and means");
+    const read = async () => (await asUser(GC, `select bw_latest_kg::float as kg, bw_7d_mean_kg::float as m7, bw_7d_n,
+      bw_28d_mean_kg::float as m28, bw_28d_n, bw_28d_slope_kg_per_week is not null as has_slope
+      from v_trend_digest where user_id = $1`, [GC])).rows[0];
+    assertEq(await read(), { kg: 80, m7: 80, bw_7d_n: 1, m28: 80, bw_28d_n: 1, has_slope: false },
+      "Garmin reading withheld from latest, both means, both counts and the slope");
     const all = await asUser(GC, `select count(*)::int as n from v_bodyweight`);
     assertEq(all.rows[0].n, 2, "the owner's own read still has both");
     await asService(`insert into data_origin_overrides (user_id, origin, model_eligible, reason) values ($1, 'garmin_api', true, 'test')`, [GC]);
-    assertEq(await read(), { kg: 70, bw_7d_n: 2 }, "cleared by override, it counts");
+    assertEq(await read(), { kg: 70, m7: 75, bw_7d_n: 2, m28: 75, bw_28d_n: 2, has_slope: true },
+      "cleared by override, it counts everywhere");
   });
 
   // A source-order check, not a race test: PGlite is one connection, so two
@@ -6274,13 +6281,35 @@ await db.exec("reset role;");
     assertEq((await liveFor(`started_at::date = '2026-10-05'`, [])).sort(), [u.id, a2.id].sort(), "two live rows");
   });
 
-  await check("EB-28: the re-rank backfill moves annotations to the new canonical row before repointing", async () => {
-    // The backfill runs once, at migration time, over rows this harness cannot
-    // seed first; pin the order in the migration text instead.
+  await check("EB-28: the re-rank backfill flattens chains and carries annotations to the new canonical row", async () => {
+    // The backfill runs once, at migration time. Run the migration's own
+    // block (between its markers) over seeded pre-migration shapes, inside a
+    // transaction that is rolled back so no other check sees it.
     const sql = await readFile(join(root, "supabase/migrations/20261207020100_activities_canonical_fidelity.sql"), "utf8");
-    const copy = sql.indexOf("perceived_rpe      = coalesce(h.perceived_rpe, n.perceived_rpe)");
-    const repoint = sql.indexOf("set duplicate_of = nullif(b.best_id, a.id)");
-    assert(copy > 0 && repoint > 0 && copy < repoint, "annotations copied before the repoint");
+    const block = sql.slice(sql.indexOf("-- backfill-rerank:begin"), sql.indexOf("-- backfill-rerank:end"));
+    assert(block.length > 100, "block found");
+    const GD = "00000000-0000-4000-8000-0000000eb004";
+    await db.exec(`insert into auth.users (id, email) values ('${GD}', 'gd@example.test') on conflict do nothing`);
+    await db.exec("begin");
+    try {
+      const ins = async (ext, fidelity, dup, extra = "") => (await db.query(`
+        insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, fidelity, origin, duplicate_of ${extra ? ", perceived_rpe, rpe_recorded_at, name" : ""})
+        values ($1, 'strava', $2, 'running', 'run', '2026-09-01T07:00:00Z', 1800, $3, 'strava', $4 ${extra})
+        returning id`, [GD, ext, fidelity, dup])).rows[0].id;
+      // A (old canonical, annotated) <- B <- C: a chain the old insert path allowed.
+      const a = await ins("chain-a", 10, null, ", 6, '2026-09-01T09:00:00Z', 'Tempo'");
+      const b = await ins("chain-b", 20, a);
+      const c = await ins("chain-c", 40, b);
+      await db.exec(block);
+      const rows = (await db.query(`select id, duplicate_of, perceived_rpe, name from activities where user_id = $1`, [GD])).rows;
+      const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+      assertEq([by[a].duplicate_of, by[b].duplicate_of, by[c].duplicate_of], [c, c, null], "one group, best on top");
+      assertEq([by[c].perceived_rpe, by[c].name], [6, "Tempo"], "annotations moved to the new canonical row");
+      const live = await db.query(`select count(*)::int as n from v_live_activities where user_id = $1`, [GD]);
+      assertEq(live.rows[0].n, 1, "one live row for the effort");
+    } finally {
+      await db.exec("rollback");
+    }
   });
 
   await check("EB-29: running dynamics read only a cadence stream recorded in spm", async () => {

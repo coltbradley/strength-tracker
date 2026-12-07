@@ -347,7 +347,17 @@ Deno.test("handler: backfill is clamped to 400 days", async () => {
   assertEquals(res.status, 200);
   const list = g.calls.find((c) => c.url.startsWith("/activitylist-service"))!;
   const start = new URL("http://x" + list.url).searchParams.get("startDate")!;
-  assert(Date.parse(start) > Date.parse("2024-01-01"), `clamped start ${start}`);
+  // One clock (NOW) for the handler and the pull: 400 days before 2026-01-16.
+  assertEquals(start, "2024-12-12", "clamped to exactly 400 days");
+  // A recent `since` is used as given.
+  const fresh = connected();
+  const g2 = mockGarmin({ activities: [] });
+  await handle(
+    new Request("http://x/endurance-sync/backfill", { method: "POST", body: JSON.stringify({ since: "2025-12-01" }) }),
+    { ...handlerDeps(fresh), garmin: { fetchFn: g2.fetchFn, now: () => NOW } },
+  );
+  const l2 = g2.calls.find((c) => c.url.startsWith("/activitylist-service"))!;
+  assertEquals(new URL("http://x" + l2.url).searchParams.get("startDate"), "2025-12-01", "a since inside 400 days is used as given");
 });
 
 // ------------------------------------------------ review fixes (PR #51)
@@ -411,9 +421,10 @@ Deno.test("syncGarmin: wellness and weight keep their own progress; a failed sta
   const two = deps({});
   await syncGarmin(store, U, { ...two.d, now: () => new Date("2026-01-17T12:00:00Z") });
   const hrv = two.g.calls.filter((c) => c.url.startsWith("/hrv-service")).map((c) => c.url);
-  assert(hrv[0].includes("/2025-12-19/2025-12-25"), `full retry window, first chunk: ${hrv[0]}`);
-  assert(hrv.at(-1)!.endsWith("/2026-01-17"), `through today: ${hrv.at(-1)}`);
+  assert(hrv[0].endsWith("/2026-01-17/2026-01-17"), `today first: ${hrv[0]}`);
+  assert(hrv.some((u) => u.includes("/2025-12-18/")), `the failed first run's start is kept, not shifted a day: ${hrv}`);
   assertEquals(store.status.get(U)!.wellness_through, "2026-01-17");
+  assertEquals(store.status.get(U)!.wellness_backfill_next, "2026-01-16", "30 days a run; the last pending day waits");
   const weight = two.g.calls.find((c) => c.url.startsWith("/weight-service"))!.url;
   assert(weight.includes("/2026-01-14/2026-01-17"), `weight from its own progress less overlap: ${weight}`);
 });
@@ -603,21 +614,23 @@ Deno.test("syncGarmin: wellness is saved chunk by chunk, so a failure mid-range 
   const { g, d } = deps({ restingHr: 50 });
   let hrvCalls = 0;
   const failSecond = (input: string, init?: RequestInit) => {
-    if (new URL(input).pathname.startsWith("/hrv-service") && ++hrvCalls === 2) {
+    if (new URL(input).pathname.startsWith("/hrv-service") && ++hrvCalls === 3) {
       return Promise.resolve(new Response("fail", { status: 503 }));
     }
     return g.fetchFn(input, init);
   };
   const r = await syncGarmin(store, U, { ...d, fetchFn: failSecond });
   assertEquals(r.status, "failed");
-  assertEquals(store.status.get(U)!.wellness_through, "2025-12-24", "first chunk (7 days) saved");
-  assertEquals(store.wellness.size, 7);
-  // The next run resumes from the saved chunk (less the overlap), not from 30 days back.
+  // Today, then the first 7 days of the first-run range, landed and were saved.
+  assertEquals(store.status.get(U)!.wellness_through, "2026-01-16");
+  assertEquals(store.status.get(U)!.wellness_backfill_next, "2025-12-25", "resumes after the saved chunk");
+  assertEquals(store.wellness.size, 8);
   const next = deps({ restingHr: 50 });
   await syncGarmin(store, U, next.d);
-  const first = next.g.calls.find((c) => c.url.startsWith("/hrv-service"))!.url;
-  assert(first.includes("/2025-12-22/"), `resumed: ${first}`);
-  assertEquals(store.status.get(U)!.wellness_through, "2026-01-16");
+  const hrv = next.g.calls.filter((c) => c.url.startsWith("/hrv-service")).map((c) => c.url);
+  assert(hrv.some((u) => u.includes("/2025-12-25/")), `resumed: ${hrv}`);
+  assertEquals(store.status.get(U)!.wellness_backfill_next, null, "first-run range complete");
+  assertEquals(store.wellness.size, 30);
 });
 
 Deno.test("syncGarmin: a backfill's older wellness range continues run by run on its own checkpoint", async () => {
@@ -647,4 +660,58 @@ Deno.test("ingest: a repair rebuilds details from the row's stored file, not a n
   assertEquals(r.status, "repaired");
   assertEquals(store.streams.get(store.activities[0].id)!.length, 13, "from the stored original");
   assertEquals(store.laps.get(store.activities[0].id)!.length, parsed.laps.length);
+});
+
+// ------------------------------------------------ review round 3 (PR #51)
+
+Deno.test("syncGarmin: a capped backfill resumes its older range even when a newer activity is held", async () => {
+  const store = connected();
+  // A newer activity is already held (the normal cursor starts near it).
+  const newest = deps({ activities: [summary(999, "2026-01-15 07:00:00")], downloads: { "999": await garminZip("999") } });
+  await syncGarmin(store, U, newest.d);
+  // A backfill finds 30 older activities: 25 download, 5 are deferred.
+  const older = Array.from({ length: 30 }, (_, i) => summary(100 + i, `2025-11-${String(i + 1).padStart(2, "0")} 07:00:00`));
+  const downloads: Record<string, Uint8Array> = {};
+  for (const a of older) downloads[String(a.activityId)] = await garminZip(String(a.activityId));
+  const all = [...older, summary(999, "2026-01-15 07:00:00")];
+  const b = deps({ activities: all, downloads });
+  const r1 = await syncGarmin(store, U, b.d, { since: new Date("2025-11-01T00:00:00Z") });
+  assertEquals(r1.activities!.deferred, 5);
+  assertEquals(store.status.get(U)!.activities_pending_from, "2025-11-26T07:00:00.000Z", "oldest deferred start saved");
+  // The next plain poll lists from the pending start, not from the newest row.
+  const next = deps({ activities: all, downloads });
+  const r2 = await syncGarmin(store, U, next.d);
+  const list = next.g.calls.find((c) => c.url.startsWith("/activitylist-service"))!;
+  assertEquals(new URL("http://x" + list.url).searchParams.get("startDate"), "2025-11-26");
+  assertEquals(r2.activities!.deferred, 0);
+  assertEquals(store.status.get(U)!.activities_pending_from, null, "cleared once complete");
+  assertEquals(store.activities.filter((a) => a.source === "garmin").length, 31);
+});
+
+Deno.test("syncGarmin: a row whose details never landed is repaired from its stored file, outside the poll window", async () => {
+  const store = connected();
+  // An older backfill dies after the row commits, before its streams.
+  const old = deps({ activities: [summary(111, "2025-10-01 07:00:00")], downloads: { "111": await garminZip("111") } });
+  store.failNextStreams = true;
+  await syncGarmin(store, U, old.d, { since: new Date("2025-09-30T00:00:00Z") }).catch(() => null);
+  assertEquals(store.streams.size, 0);
+  // A plain poll whose window does not reach October.
+  const { g, d } = deps({ activities: [] });
+  const r = await syncGarmin(store, U, d);
+  assertEquals(r.activities!.repaired, 1);
+  assertEquals(store.streams.get(store.activities[0].id)!.length, 13);
+  assertEquals(g.calls.filter((c) => c.url.startsWith("/download-service")).length, 0, "no re-download");
+});
+
+Deno.test("syncGarmin: a failed weight backfill keeps its start for the next run", async () => {
+  const store = connected();
+  store.status.set(U, { weight_through: "2026-01-15" });
+  const one = deps({ failPaths: { "/weight-service": 503 } });
+  await syncGarmin(store, U, one.d, { since: new Date("2025-06-01T00:00:00Z") });
+  assertEquals(store.status.get(U)!.weight_pending_from, "2025-06-01");
+  const two = deps({});
+  await syncGarmin(store, U, two.d);
+  const w = two.g.calls.find((c) => c.url.startsWith("/weight-service"))!.url;
+  assert(w.includes("/2025-06-01/"), `retried from the backfill start: ${w}`);
+  assertEquals(store.status.get(U)!.weight_pending_from, null);
 });

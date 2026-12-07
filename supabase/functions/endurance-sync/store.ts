@@ -177,7 +177,13 @@ export function supabaseStore(db: SupabaseClient): Store {
       if (error) fail("token read", error);
       if (!data) return null;
       const { data: plain, error: decErr } = await db.rpc("decrypt_integration_secret", { ciphertext: data.token_enc });
-      if (decErr) return null; // an unreadable cache is a miss, not a failure
+      if (decErr) {
+        // An unreadable cache is a miss, not a failure: the caller mints a new
+        // token. Still reported, so a broken encryption key is not invisible.
+        // Never the ciphertext or the token.
+        console.warn(JSON.stringify({ event: "endurance_token_cache_unreadable", user_id: userId, error: decErr.message.slice(0, 200) }));
+        return null;
+      }
       const token = (plain as { token?: unknown } | null)?.token;
       if (typeof token !== "string") return null;
       return {
@@ -215,14 +221,25 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async readProgress(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next")
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, activities_pending_from, weight_pending_from")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
       if (error) fail("progress", error);
       return {
         wellness_through: (data?.wellness_through as string | null | undefined) ?? null,
         weight_through: (data?.weight_through as string | null | undefined) ?? null,
         wellness_backfill_next: (data?.wellness_backfill_next as string | null | undefined) ?? null,
+        activities_pending_from: (data?.activities_pending_from as string | null | undefined) ?? null,
+        weight_pending_from: (data?.weight_pending_from as string | null | undefined) ?? null,
       };
+    },
+
+    async pendingDetails(userId, source: Source, limit) {
+      const { data, error } = await db.from("activities").select("id, raw_file_path")
+        .eq("user_id", userId).eq("source", source)
+        .is("duplicate_of", null).is("details_written_at", null).not("raw_file_path", "is", null)
+        .order("started_at", { ascending: true }).limit(limit);
+      if (error) fail("pending details", error);
+      return (data ?? []).map((r) => ({ id: r.id as string, raw_file_path: r.raw_file_path as string }));
     },
 
     async newestStartedAt(userId, source: Source) {

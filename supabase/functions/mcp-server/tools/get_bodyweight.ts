@@ -123,7 +123,11 @@ export function registerGetBodyweight(
           "bodyweight",
         ) as unknown as BodyweightRow[];
         const verdicts = await originVerdicts(db, all.map((r) => r.origin));
-        const rows = all.filter((r) => verdicts.get(r.origin)?.eligible);
+        // Each shown point names whose measurement it is (the policy's
+        // attribution), wherever values from that origin appear.
+        const rows = all
+          .filter((r) => verdicts.get(r.origin)?.eligible)
+          .map((r) => ({ ...r, attribution: verdicts.get(r.origin)!.attribution }));
         const withheld = all.length - rows.length;
 
         const meanOver = (days: number) => {

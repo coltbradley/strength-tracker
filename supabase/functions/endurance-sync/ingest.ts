@@ -62,12 +62,18 @@ export interface StatusPatch {
   weight_through?: string | null;
   /** Next day of an older range a backfill asked for; null when none is pending. */
   wellness_backfill_next?: string | null;
+  /** Oldest activity start not yet known complete (deferred, failed or asked for by a backfill). */
+  activities_pending_from?: string | null;
+  /** Start of a weight range asked for and not yet fetched. */
+  weight_pending_from?: string | null;
 }
 
 export interface Progress {
   wellness_through: string | null;
   weight_through: string | null;
   wellness_backfill_next: string | null;
+  activities_pending_from: string | null;
+  weight_pending_from: string | null;
 }
 
 export interface HeldActivity {
@@ -123,6 +129,8 @@ export interface Store {
   writeStatus(userId: string, provider: "garmin", patch: StatusPatch): Promise<void>;
   readProgress(userId: string, provider: "garmin"): Promise<Progress>;
   newestStartedAt(userId: string, source: Source): Promise<string | null>;
+  /** Canonical rows of this source whose laps and streams never landed, oldest first. */
+  pendingDetails(userId: string, source: Source, limit: number): Promise<{ id: string; raw_file_path: string }[]>;
   garminUsers(): Promise<string[]>;
 }
 
@@ -507,9 +515,51 @@ export async function syncGarmin(
 
   // --- activities
   const acts = { listed: 0, inserted: 0, duplicates: 0, already_held: 0, repaired: 0, upgraded: 0, summary_only: 0, deferred: 0 };
+  const progress = await store.readProgress(userId, "garmin");
+
+  // Rows whose details never landed are rebuilt from their own stored file,
+  // wherever they fall: the listing below only covers the poll window, and an
+  // interrupted backfill of an older month would otherwise stay half-written.
+  // One row's failure (a bad file, a row the database refuses) is that row's
+  // alone: recorded, and the next one is tried.
   try {
-    const since = opts.since ??
-      pollSince(await store.newestStartedAt(userId, "garmin"), now.getTime(), OVERLAP_MS, FIRST_SYNC_DAYS);
+    for (const p of await store.pendingDetails(userId, "garmin", MAX_DOWNLOADS_PER_RUN)) {
+      try {
+        const bytes = await store.getRawFile(p.raw_file_path);
+        if (!bytes) {
+          errors.push(new GarminError(`activity ${p.id}: stored file ${p.raw_file_path} is missing`, null, false));
+          continue;
+        }
+        await writeDetails(store, userId, p.id, parseActivityFile(p.raw_file_path, bytes));
+        acts.repaired++;
+      } catch (e) {
+        if (e instanceof ParseError || e instanceof ZipError) {
+          errors.push(new GarminError(`activity ${p.id}: ${e.message}`, null, false));
+        } else {
+          await record("activities", e, `activity ${p.id}: `);
+        }
+      }
+    }
+  } catch (e) {
+    await record("activities", e);
+  }
+
+  // The listing window: from the newest row held (less an overlap), or from
+  // an older start still pending (a backfill, or a run that stopped early),
+  // whichever is earlier. The pending start is saved BEFORE the listing so a
+  // run killed mid-way still resumes from it.
+  const normalSince = pollSince(await store.newestStartedAt(userId, "garmin"), now.getTime(), OVERLAP_MS, FIRST_SYNC_DAYS);
+  const floor = now.getTime() - 400 * DAY_MS;
+  let since = normalSince;
+  const pendingMs = progress.activities_pending_from ? Date.parse(progress.activities_pending_from) : NaN;
+  if (!Number.isNaN(pendingMs) && pendingMs < since.getTime()) since = new Date(pendingMs);
+  if (opts.since && opts.since.getTime() < since.getTime()) since = opts.since;
+  if (since.getTime() < floor) since = new Date(floor);
+  if (since.getTime() < normalSince.getTime() && progress.activities_pending_from !== since.toISOString()) {
+    await store.writeStatus(userId, "garmin", { activities_pending_from: since.toISOString() });
+  }
+  let stoppedAt: string | null = null;
+  try {
     const listed: GarminActivitySummary[] = [];
     for (let page = 0; page < MAX_PAGES; page++) {
       const rows = await client.listActivities(page * PAGE, PAGE, isoDate(since), isoDate(new Date(now.getTime() + 86_400_000)));
@@ -534,6 +584,7 @@ export async function syncGarmin(
         }
         if (downloads >= MAX_DOWNLOADS_PER_RUN) {
           acts.deferred++;
+          stoppedAt ??= whenUtc(s.startTimeGMT);
           continue;
         }
         downloads++;
@@ -547,7 +598,10 @@ export async function syncGarmin(
         // same way. Stop the stage so nothing newer is held ahead of this one;
         // the next run starts again from here. No row: the activity is not
         // at fault, and a summary would stand in for its file for good.
-        if ((e instanceof GarminError && e.retryable) || authRefused(e)) throw e;
+        if ((e instanceof GarminError && e.retryable) || authRefused(e)) {
+          stoppedAt ??= whenUtc(s.startTimeGMT);
+          throw e;
+        }
         if (noUsableFile(e) && !held) {
           // No usable file: hold the summary so the effort still counts, at
           // the lowest fidelity, and say so. A later run that gets the file
@@ -575,6 +629,19 @@ export async function syncGarmin(
     }
   } catch (e) {
     await record("activities", e);
+    // The stage stopped: everything from `since` is still pending, unless a
+    // later start was already noted.
+    stoppedAt ??= since.toISOString();
+  }
+  // Save where unfinished work starts, or clear it once a run got through.
+  try {
+    if (stoppedAt !== null) {
+      await store.writeStatus(userId, "garmin", { activities_pending_from: stoppedAt });
+    } else if (progress.activities_pending_from !== null || since.getTime() < normalSince.getTime()) {
+      await store.writeStatus(userId, "garmin", { activities_pending_from: null });
+    }
+  } catch (e) {
+    await record("activities", e);
   }
 
   // --- wellness and weight: each from ITS OWN last successful day, not from
@@ -587,8 +654,6 @@ export async function syncGarmin(
     if (through) return new Date(Date.parse(`${through}T00:00:00Z`) - STAGE_OVERLAP_DAYS * DAY_MS);
     return new Date(now.getTime() - (FIRST_SYNC_DAYS - 1) * DAY_MS);
   };
-  let progress: Progress | null = null;
-  const readProgress = async () => (progress ??= await store.readProgress(userId, "garmin"));
 
   // resting HR, overnight HRV, sleep (never a composite). Two calls a day, so
   // the work is chunked: each chunk is written and its progress saved before
@@ -602,13 +667,23 @@ export async function syncGarmin(
   // forward progress back.
   let wellnessDays = 0;
   try {
-    const saved = await readProgress();
-    let through = saved.wellness_through;
-    const forwardStart = maxDay(
-      through ? addDays(through, -STAGE_OVERLAP_DAYS) : addDays(today, -(FIRST_SYNC_DAYS - 1)),
-      floorDay,
-    );
-    let backfillNext = saved.wellness_backfill_next;
+    let through = progress.wellness_through;
+    let backfillNext = progress.wellness_backfill_next;
+    let forwardStart: string;
+    if (through) {
+      forwardStart = maxDay(addDays(through, -STAGE_OVERLAP_DAYS), floorDay);
+    } else {
+      // No progress yet: the forward range is today alone, and the rest of the
+      // first FIRST_SYNC_DAYS runs as a backfill whose start is saved before
+      // any call. A failed first run then retries the SAME days the next day,
+      // not a window shifted forward by a day.
+      forwardStart = today;
+      const firstStart = maxDay(addDays(today, -(FIRST_SYNC_DAYS - 1)), floorDay);
+      if (backfillNext === null && firstStart < today) {
+        backfillNext = firstStart;
+        await store.writeStatus(userId, "garmin", { wellness_backfill_next: backfillNext });
+      }
+    }
     if (opts.since) {
       const asked = maxDay(isoDate(opts.since), floorDay);
       if (asked < forwardStart && (backfillNext === null || asked < backfillNext)) {
@@ -667,9 +742,16 @@ export async function syncGarmin(
   let weights = 0;
   let weightsSkipped: GarminRunResult["weights_skipped"];
   try {
-    const { weight_through } = await readProgress();
-    const first = new Date(Math.max(stageStart(weight_through).getTime(), now.getTime() - 400 * DAY_MS));
-    const w = parseWeights(await client.weightRange(isoDate(first), today));
+    // The start is the earliest of: the stage's own progress less the overlap
+    // (or the first-run window), a backfill's `since`, and a start saved by an
+    // earlier run that failed. It is saved before the call, so a failure keeps
+    // the same start for the next run instead of a window shifted by a day.
+    let first = maxDay(isoDate(stageStart(progress.weight_through)), floorDay);
+    if (progress.weight_pending_from && progress.weight_pending_from < first) first = maxDay(progress.weight_pending_from, floorDay);
+    if (first !== progress.weight_pending_from) {
+      await store.writeStatus(userId, "garmin", { weight_pending_from: first });
+    }
+    const w = parseWeights(await client.weightRange(first, today));
     if (w.samples.length) weights = await store.insertBodyweight(userId, w.samples);
     if (w.skippedNoUtcTime > 0) {
       weightsSkipped = {
@@ -677,9 +759,10 @@ export async function syncGarmin(
         reason: "Garmin sent no UTC time (timestampGMT) for these readings, only local wall-clock time, so they were not placed.",
       };
     }
-    if (!weight_through || today > weight_through) {
-      await store.writeStatus(userId, "garmin", { weight_through: today });
-    }
+    await store.writeStatus(userId, "garmin", {
+      weight_pending_from: null,
+      ...(!progress.weight_through || today > progress.weight_through ? { weight_through: today } : {}),
+    });
   } catch (e) {
     await record("weight", e);
   }

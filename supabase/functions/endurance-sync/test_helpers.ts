@@ -222,11 +222,22 @@ export class FakeStore implements Store {
       wellness_through: s.wellness_through ?? null,
       weight_through: s.weight_through ?? null,
       wellness_backfill_next: s.wellness_backfill_next ?? null,
+      activities_pending_from: s.activities_pending_from ?? null,
+      weight_pending_from: s.weight_pending_from ?? null,
     });
   }
   putRawFile(path: string, bytes: Uint8Array) {
     this.files.set(path, bytes);
     return Promise.resolve();
+  }
+  pendingDetails(userId: string, source: Source, limit: number) {
+    return Promise.resolve(
+      this.activities
+        .filter((a) => a.user_id === userId && a.source === source && a.duplicate_of === null && a.raw_file_path && !a.details_written_at)
+        .sort((a, b) => a.started_at.localeCompare(b.started_at))
+        .slice(0, limit)
+        .map((a) => ({ id: a.id, raw_file_path: a.raw_file_path! })),
+    );
   }
   getRawFile(path: string) {
     return Promise.resolve(this.files.get(path) ?? null);
