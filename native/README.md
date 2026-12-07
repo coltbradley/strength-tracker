@@ -45,3 +45,16 @@ Uses Xcode automatic signing with the Apple ID signed in to Xcode (team
 - Sign-out never deletes the log.
 - Every set passes `isAcceptedAuthoredLoad` before it is appended;
   `load_kg` is always the total, derived only by `buildSetLoad`.
+
+## Before any write moves to `apply_mutation`
+
+Nothing here calls it yet. When a `MutationName` case flips to the server
+mutation function (`feat/mutation-contract`, catalogue ST-88), first:
+
+- map local names to the server's (`insert_session` -> `start_session`, …), or
+  rename them with an upcaster for rows already in a log;
+- re-shape the args the server's STRICT schema wants (`SessionInsert.id` is
+  `session_id` there), versioned per mutation, not the hardcoded `version: 1`;
+- treat a 200 carrying `{"status":"rejected"}` as rejected, not acked, in
+  `PostgRESTTransport.perform`;
+- keep the PostgREST path for every case not yet flipped.

@@ -20,13 +20,23 @@ public struct SupabaseConfig: Sendable {
 
 public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
     let config: SupabaseConfig
-    let auth: AuthClient
-    let session: URLSession
+    let http: HTTPClient
+    let refresh: @Sendable () async throws -> Void
 
-    public init(config: SupabaseConfig, auth: AuthClient, session: URLSession = .shared) {
+    public convenience init(config: SupabaseConfig, auth: AuthClient, session: URLSession = .shared) {
+        self.init(
+            config: config,
+            // Refreshes an expired token when it can.
+            token: { try await auth.session.accessToken },
+            refresh: { _ = try await auth.refreshSession() },
+            load: { try await session.data(for: $0) })
+    }
+
+    init(config: SupabaseConfig, token: @escaping HTTPClient.Token, refresh: @escaping @Sendable () async throws -> Void,
+         load: @escaping HTTPClient.Load, wait: @escaping HTTPClient.Wait = { try? await Task.sleep(for: $0) }) {
         self.config = config
-        self.auth = auth
-        self.session = session
+        self.http = HTTPClient(anonKey: config.anonKey, token: token, load: load, wait: wait)
+        self.refresh = refresh
     }
 
     public func send(_ m: Mutation) async -> TransportError? {
@@ -44,23 +54,16 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
         }
     }
 
+    /// false ONLY when there is no session to refresh. Anything else (network,
+    /// a 5xx or 429 from Auth) THROWS: we never found out, so the write stays
+    /// retryable ("a 401 whose refresh threw is not a 401 whose refresh returned false").
     public func refreshAuth() async throws -> Bool {
         do {
-            _ = try await auth.refreshSession()
+            try await refresh()
             return true
-        } catch let e as URLError {
-            throw e // never found out
         } catch AuthError.sessionMissing {
             return false
-        } catch let e as AuthError {
-            if case .api = e { return false }
-            throw e
         }
-    }
-
-    func accessToken() async throws -> String {
-        // Refreshes an expired token when it can; a network failure throws URLError (retryable).
-        try await auth.session.accessToken
     }
 
     func upsert(_ table: String, onConflict: String, merge: Bool, body: Data) async -> TransportError? {
@@ -100,27 +103,16 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
     func perform(_ request: URLRequest) async -> (data: Data?, error: TransportError?) {
         var req = request
         req.timeoutInterval = 20
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(config.anonKey, forHTTPHeaderField: "apikey")
-        do {
-            let token = try await accessToken()
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        } catch let e as URLError {
-            return (nil, TransportError(message: e.localizedDescription, code: nil, status: nil))
-        } catch {
-            // No usable session: the server would answer 401; let classify try one refresh.
-            return (nil, TransportError(message: error.localizedDescription, code: nil, status: 401))
-        }
-        do {
-            let (data, response) = try await session.data(for: req)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch await http.send(req) {
+        case .token(.signedOut(let m)):
+            // No session at all: what the server would answer. classify tries one refresh.
+            return (nil, TransportError(message: m, code: nil, status: 401))
+        case .token(.noAnswer(let m)), .network(let m):
+            return (nil, TransportError(message: m, code: nil, status: nil))
+        case .response(let data, let status):
             if (200..<300).contains(status) { return (data, nil) }
-            let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            let code = (body?["code"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            let message = body?["message"] as? String ?? HTTPURLResponse.localizedString(forStatusCode: status)
+            let (code, message) = postgrestError(data, status: status)
             return (data, TransportError(message: message, code: code, status: status))
-        } catch {
-            return (nil, TransportError(message: error.localizedDescription, code: nil, status: nil))
         }
     }
 }

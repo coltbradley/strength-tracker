@@ -219,7 +219,14 @@ struct Dock: View {
                         .accessibilityIdentifier("fix-last")
                 }
             }
-            if let error = model.error {
+            if let reason = model.blockedReason {
+                HStack {
+                    Text(reason).font(.callout).foregroundStyle(Theme.danger)
+                    Spacer()
+                    Button("Reload") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
+                }
+            }
+            if let error = model.error, error != model.blockedReason {
                 Text(error).font(.callout).foregroundStyle(Theme.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let id = model.openEntryId, let e = model.entries.first(where: { $0.id == id }) {
@@ -343,7 +350,8 @@ struct Editor: View {
                 loadFocused = false
                 if model.log(entry, draft: draft.wrappedValue) { showRpe = false }
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(PrimaryButtonStyle(tint: model.blockedReason == nil ? Theme.accent : Theme.completed))
+            .disabled(model.blockedReason != nil)
             .accessibilityIdentifier("log-set")
         }
         .toolbar {
@@ -365,6 +373,7 @@ struct Editor: View {
         let next = max(0, ((current + delta) * 1000).rounded() / 1000)
         draft.wrappedValue.load = jsNumberText(next)
         draft.wrappedValue.source = nil
+        draft.wrappedValue.carried = nil
     }
 }
 
@@ -396,7 +405,7 @@ struct CorrectionSheet: View {
     @State private var rpe: Double?
     @State private var setType: SetType = .working
 
-    var unit: LoadUnit { original.enteredUnit.flatMap(LoadUnit.init(rawValue:)) ?? model.unit }
+    var unit: LoadUnit { SessionModel.correctionPrefill(original).unit }
     var mode: LoadEntryMode { LoadEntryMode(rawValue: original.loadEntry ?? "total") ?? .total }
 
     var body: some View {
@@ -435,12 +444,7 @@ struct CorrectionSheet: View {
                 }
             }
             .onAppear {
-                if let el = original.enteredLoad, original.enteredUnit != nil {
-                    load = jsNumberText(el)
-                } else {
-                    let side = mode == .perSide ? original.loadKg / 2 : original.loadKg
-                    load = jsNumberText(convertedLoadValue(side, unit))
-                }
+                load = SessionModel.correctionPrefill(original).text
                 reps = original.reps
                 rpe = original.rpe
                 setType = original.setType

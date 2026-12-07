@@ -66,6 +66,17 @@ public enum SessionWrites {
         }
     }
 
+    /// AGENTS: a session bootstrap that FAILED is not an empty log. If the
+    /// server's sets for this session could not be read fresh, LOG is refused
+    /// (set_index would be computed on top of sets we cannot see, and `sets`
+    /// is append-only) unless this device started the session, so every set
+    /// of it is in this log. Returns the reason, or nil when logging is safe.
+    public static func logBlockedReason(_ log: MutationLog, sessionId: String, serverReadFresh: Bool) throws -> String? {
+        if serverReadFresh { return nil }
+        if try log.forSession(sessionId).contains(where: { $0.name == .insertSession }) { return nil }
+        return "This workout’s sets could not be read, so LOG is unavailable. Pull to reload and try again."
+    }
+
     public static func startSession(_ log: MutationLog, _ s: SessionInsert) throws {
         try log.append([NewMutation(name: .insertSession, payload: s, sessionId: s.id, entityId: s.id)])
     }

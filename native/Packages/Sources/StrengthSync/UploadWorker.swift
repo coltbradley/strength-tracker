@@ -48,6 +48,7 @@ public actor UploadWorker {
     let currentUserId: @Sendable () -> String?
     let retryDelays: [Duration]
     private var flushing = false
+    private var stopped = false
     private var again = false
     private var consecutiveFailures = 0
     private var retryTask: Task<Void, Never>?
@@ -78,6 +79,7 @@ public actor UploadWorker {
 
     /// Send what can be sent. Re-entrant calls coalesce into one more pass.
     public func flush() async {
+        if stopped { return }
         if flushing { again = true; return }
         flushing = true
         defer { flushing = false }
@@ -99,8 +101,7 @@ public actor UploadWorker {
                 status.state = .idle
                 return
             }
-            let all = (try? log.all()) ?? []
-            let stateById = Dictionary(uniqueKeysWithValues: all.map { ($0.mutationId, $0.state) })
+            let stateById = (try? log.states(of: Array(Set(queue.flatMap(\.dependencies))))) ?? [:]
             // The first item whose parents are all acked (or gone) is next; a
             // dead parent makes the child dead.
             var next: Mutation?
@@ -117,6 +118,12 @@ public actor UploadWorker {
             guard let m = next else {
                 // Everything left waits behind something still pending; nothing to send now.
                 status.state = .idle
+                return
+            }
+            // Identity is re-checked before EVERY send: an account switch mid-pass
+            // must never send one person's write with another person's token.
+            guard !stopped, identityMatches() else {
+                status.state = stopped ? .idle : .held
                 return
             }
             status.state = .sending
@@ -183,6 +190,13 @@ public actor UploadWorker {
             guard !Task.isCancelled else { return }
             await self?.flush()
         }
+    }
+
+    /// This worker's account is closing: send nothing more, cancel any backoff.
+    public func stop() {
+        stopped = true
+        retryTask?.cancel()
+        retryTask = nil
     }
 
     /// Re-queue the dead writes a retry could actually help (deadKind), and flush.

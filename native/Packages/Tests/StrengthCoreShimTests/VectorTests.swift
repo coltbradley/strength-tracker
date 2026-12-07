@@ -148,3 +148,18 @@ private func same(_ a: Double?, _ b: Any?) -> Bool {
     }
     #expect(failures.isEmpty, "\(failures.count) failures: \(failures.prefix(10))")
 }
+
+@Test func toTypedDisplayVectors() throws {
+    var failures: [String] = []
+    var n = 0
+    for v in try load("units") where v.fn == "toTypedDisplay" {
+        guard let unit = LoadUnit(rawValue: str(v.input[1]) ?? "") else { continue }
+        n += 1
+        let got = toTypedDisplay(num(v.input[0]) ?? .nan, unit)
+        if !same(got, v.output) && !(got.isNaN && num(v.output)?.isNaN == true) {
+            failures.append("\(v.input) -> \(got) expected \(v.output)")
+        }
+    }
+    #expect(n > 500)
+    #expect(failures.isEmpty, "\(failures.count) failures: \(failures.prefix(10))")
+}

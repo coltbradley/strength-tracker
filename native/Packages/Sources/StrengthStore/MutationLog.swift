@@ -296,6 +296,15 @@ public final class MutationLog: @unchecked Sendable {
         }
     }
 
+    /// The state of each listed mutation id (missing ids are absent).
+    public func states(of ids: [String]) throws -> [String: MutationState] {
+        guard !ids.isEmpty else { return [:] }
+        return try db.read { db in
+            let rows = try Mutation.filter(ids.contains(Mutation.CodingKeys.mutationId)).fetchAll(db)
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.mutationId, $0.state) })
+        }
+    }
+
     public func forSession(_ sessionId: String) throws -> [Mutation] {
         try db.read {
             try Mutation.filter(Mutation.CodingKeys.sessionId == sessionId).order(Mutation.CodingKeys.seq).fetchAll($0)

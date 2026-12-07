@@ -62,6 +62,33 @@ struct Draft: Equatable {
     var loadEntry: LoadEntryMode
     /// Where a staged number came from, quoted beside it ("plan 100 kg").
     var source: String?
+    /// A typed pair this draft came from (a logged set, a plan, a unit
+    /// switch). While the field still shows `carriedText`, THIS pair is what
+    /// gets written, so a quoted conversion never becomes the stored number.
+    var carried: TypedValue?
+    var carriedText: String?
+
+    /// What to write: the carried pair while untouched, else the field in `unit`.
+    func typedForWrite(_ unit: LoadUnit) -> (value: Double, unit: LoadUnit)? {
+        if let carried, load == carriedText { return (carried.value, carried.unit) }
+        let text = load.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+        guard let v = Double(text.isEmpty ? "0" : text) else { return nil }
+        return (v, unit)
+    }
+}
+
+/// How a typed pair reads in `unit`: as typed in its own unit, else a quote.
+func shownText(_ t: TypedValue, in unit: LoadUnit) -> String {
+    t.unit == unit ? jsNumberText(t.value) : jsNumberText(convertedLoadValue(t.unit == .kg ? t.value : t.value * kgPerLb, unit))
+}
+
+/// A plan number with no typed pair in this unit, staged as a loadable value
+/// on the unit's step grid (5 lb / 2.5 kg; per hand 2.5 lb / 1 kg).
+func stagedPlanValue(sideKg: Double, unit: LoadUnit, perSide: Bool) -> Double {
+    let step: Double = unit == .kg ? (perSide ? 1 : 2.5) : (perSide ? 2.5 : 5)
+    let v = toTypedDisplay(sideKg, unit)
+    let onGrid = (v / step).rounded() * step
+    return abs(onGrid - v) < 1e-9 ? v : (onGrid > 0 ? onGrid : v)
 }
 
 @MainActor @Observable
@@ -80,6 +107,8 @@ final class SessionModel {
     var asOf: Date?
     var stale: StaleReason?
     var error: String?
+    /// Why LOG is refused right now (the session's sets could not be read).
+    var blockedReason: String?
     /// Session-local per-side choice per exercise (not an account pref).
     var entryOverride: [String: LoadEntryMode] = [:]
 
@@ -114,7 +143,11 @@ final class SessionModel {
             entries.append(Entry(id: "extra:\(x.id)", exerciseId: x.id, name: x.name, brackets: [], supersetGroup: nil,
                                  section: nil, equipment: x.equipment))
         }
-        if let s = await account.reads.sessionSets(sessionId: session.id) { serverSets = s.value }
+        let read = await account.reads.sessionSets(sessionId: session.id)
+        if let read { serverSets = read.value }
+        blockedReason = try? SessionWrites.logBlockedReason(
+            account.log, sessionId: session.id, serverReadFresh: read != nil && read?.stale == nil)
+        if AppModel.isUITest { blockedReason = nil }
         refreshSets()
         claimOrphans()
         if openEntryId == nil { openEntryId = firstUnfinished()?.id ?? entries.first?.id }
@@ -185,37 +218,45 @@ final class SessionModel {
         let mode = loadEntryMode(e)
         var load = ""
         var source: String?
+        var carried: TypedValue?
         if let last = logged.last?.row, !e.isTick {
-            load = typedText(last, mode: mode)
+            if let el = last.enteredLoad, let eu = last.enteredUnit.flatMap(LoadUnit.init(rawValue:)),
+               last.loadEntry == mode.rawValue {
+                carried = TypedValue(value: el, unit: eu)
+                load = shownText(carried!, in: unit)
+            } else {
+                let side = mode == .perSide ? last.loadKg / 2 : last.loadKg
+                load = jsNumberText(toTypedDisplay(side, unit))
+            }
         } else if let b = bracket, !e.isTick {
-            if let entered = b.enteredLoad, let eu = b.enteredUnit, eu == unit.rawValue,
-               (b.loadEntry ?? "total") == mode.rawValue {
+            if let entered = b.enteredLoad, let eu = b.enteredUnit.flatMap(LoadUnit.init(rawValue:)), eu == unit,
+               (b.loadEntry ?? "total") == mode.rawValue, b.loadPctTm == nil {
                 load = jsNumberText(entered)
             } else if let kg = b.resolvedLoadKg ?? b.loadKg {
                 let side = mode == .perSide ? kg / 2 : kg
-                load = jsNumberText(convertedLoadValue(side, unit))
-                source = "plan \(formatLoadWithUnit(kg, unit))"
+                load = jsNumberText(stagedPlanValue(sideKg: side, unit: unit, perSide: mode == .perSide))
+                source = "plan \(formatLoadWithUnit(kg, unit, typed: b.enteredLoad.flatMap { v in b.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v, unit: $0) } }))"
             }
         }
         let reps = logged.last?.row.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? 5
         return Draft(load: load, reps: e.isTimed ? 0 : max(reps, 0), rpe: nil,
                      durationSeconds: logged.last?.row.durationSeconds ?? 60,
-                     setType: bracket?.setType ?? .working, loadEntry: mode, source: source)
-    }
-
-    /// A logged set's load as the lifter typed it, in this entry's convention.
-    func typedText(_ s: SetRow, mode: LoadEntryMode) -> String {
-        if let el = s.enteredLoad, s.enteredUnit == unit.rawValue, s.loadEntry == mode.rawValue {
-            return jsNumberText(el)
-        }
-        let side = mode == .perSide ? s.loadKg / 2 : s.loadKg
-        return side == 0 ? "0" : jsNumberText(convertedLoadValue(side, unit))
+                     setType: bracket?.setType ?? .working, loadEntry: mode, source: source,
+                     carried: carried, carriedText: carried == nil ? nil : load)
     }
 
     func setUnit(_ u: LoadUnit) {
+        // A staged number keeps the pair it was typed as; the new unit only quotes it.
+        for (k, d) in drafts {
+            guard let t = d.typedForWrite(unit), t.value > 0 else { continue }
+            var next = d
+            next.carried = TypedValue(value: t.value, unit: t.unit)
+            next.load = shownText(next.carried!, in: u)
+            next.carriedText = next.load
+            drafts[k] = next
+        }
         unit = u
         try? account.log.setValue(u.rawValue, for: "session_unit:\(session.id)")
-        drafts = [:]
     }
 
     // MARK: writes
@@ -228,6 +269,10 @@ final class SessionModel {
             error = "This workout belongs to a different account than the one signed in, so nothing was logged."
             return false
         }
+        if let blockedReason {
+            error = blockedReason
+            return false
+        }
         let logged = setsFor(e)
         let bracket = e.bracket(after: logged.count)
         let built: BuiltLoad
@@ -235,12 +280,11 @@ final class SessionModel {
             if e.isTick {
                 built = BuiltLoad(loadKg: 0, loadEntry: .total, enteredLoad: nil, enteredUnit: nil)
             } else {
-                let text = d.load.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
-                guard let typed = Double(text.isEmpty ? "0" : text) else {
+                guard let typed = d.typedForWrite(unit) else {
                     error = "Enter the weight as a number."
                     return false
                 }
-                built = try buildSetLoad(typedValue: typed, typedUnit: unit, loadEntry: d.loadEntry, maxTotalKg: 999)
+                built = try buildSetLoad(typedValue: typed.value, typedUnit: typed.unit, loadEntry: d.loadEntry, maxTotalKg: 999)
             }
         } catch {
             self.error = error.localizedDescription
@@ -314,17 +358,36 @@ final class SessionModel {
     }
 
     /// Fix last: a correction in the SET's own load convention.
+    /// The unit and text a correction starts from: the set's own typed pair,
+    /// else its stored kg total at two decimals (exact for numeric(6,2)).
+    static func correctionPrefill(_ s: SetRow) -> (unit: LoadUnit, text: String) {
+        let mode = LoadEntryMode(rawValue: s.loadEntry ?? "total") ?? .total
+        if let el = s.enteredLoad, let u = s.enteredUnit.flatMap(LoadUnit.init(rawValue:)) {
+            return (u, jsNumberText(el))
+        }
+        return (.kg, jsNumberText(toTypedDisplay(mode == .perSide ? s.loadKg / 2 : s.loadKg, .kg)))
+    }
+
     func correct(_ original: SetRow, load: String, reps: Int, rpe: Double?, setType: SetType) -> Bool {
         error = nil
         let mode = LoadEntryMode(rawValue: original.loadEntry ?? "total") ?? .total
-        let u = original.enteredUnit.flatMap(LoadUnit.init(rawValue:)) ?? unit
+        let prefill = Self.correctionPrefill(original)
         do {
-            let text = load.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
-            guard let typed = Double(text.isEmpty ? "0" : text) else {
-                error = "Enter the weight as a number."
-                return false
+            let built: BuiltLoad
+            if load == prefill.text {
+                // The load was not touched: keep it exactly, so a reps- or
+                // RPE-only fix never rewrites what was lifted.
+                built = BuiltLoad(loadKg: original.loadKg, loadEntry: mode, enteredLoad: original.enteredLoad,
+                                  enteredUnit: original.enteredUnit.flatMap(LoadUnit.init(rawValue:)))
+            } else {
+                let text = load.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+                guard let typed = Double(text.isEmpty ? "0" : text) else {
+                    error = "Enter the weight as a number."
+                    return false
+                }
+                built = try buildSetLoad(typedValue: typed, typedUnit: prefill.unit, loadEntry: typed == 0 ? .total : mode,
+                                         maxTotalKg: 999)
             }
-            let built = try buildSetLoad(typedValue: typed, typedUnit: u, loadEntry: typed == 0 ? .total : mode, maxTotalKg: 999)
             try SessionWrites.correct(account.log, original: original, built: built, reps: reps, setType: setType, rpe: rpe)
         } catch {
             self.error = error.localizedDescription

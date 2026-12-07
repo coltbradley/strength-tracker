@@ -33,6 +33,8 @@ public func classify(_ m: Mutation, _ err: TransportError) -> ErrorClass {
         // session_id (the session insert has not landed) must not destroy it.
         return .fkPrescription
     }
+    // A clock-skew 401 is not an auth answer: a refresh would make it worse (ST-114).
+    if isClockSkew(message: err.message, status: err.status) { return .retry }
     if err.status == 401 { return .auth }
     if err.code == "PGRST116" { return .dead }
     if let code = err.code, code.range(of: #"^23\d{3}$"#, options: .regularExpression) != nil || code == "42501" {

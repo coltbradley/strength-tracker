@@ -71,3 +71,15 @@ public func defaultLoadEntry(equipment: String?, name: String) -> LoadEntryMode 
     let range = NSRange(name.startIndex..., in: name)
     return unilateralName.firstMatch(in: name, range: range) != nil ? .total : .perSide
 }
+
+// MARK: units
+
+/// JavaScript's Math.round: half rounds toward +infinity.
+func jsMathRound(_ x: Double) -> Double { (x + 0.5).rounded(.down) }
+
+/// kg -> the number a stepper or a write-feeding field shows in `unit`: kg
+/// keeps two decimals (numeric(6,2), the 1.25 kg step), lb one. For anything
+/// that FEEDS A WRITE; `convertedLoadValue` is for read-only quotes.
+public func toTypedDisplay(_ kg: Double, _ unit: LoadUnit) -> Double {
+    unit == .kg ? jsMathRound(kg * 100) / 100 : jsMathRound(kg / kgPerLb * 10) / 10
+}

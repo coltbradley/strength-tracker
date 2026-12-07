@@ -14,6 +14,11 @@ if [[ -z "$url" || -z "$key" ]]; then
   done
 fi
 [[ -n "$url" && -n "$key" ]] || { echo "could not find the public Supabase URL/anon key" >&2; exit 1; }
+# Refuse anything but the anon role: the service-role key must never ship in an app.
+if [[ "$key" == eyJ* ]]; then
+  role=$(python3 -c 'import sys,base64,json; p=sys.argv[1].split(".")[1]; p+="="*(-len(p)%4); print(json.loads(base64.urlsafe_b64decode(p)).get("role",""))' "$key")
+  [[ "$role" == "anon" ]] || { echo "refusing a key whose role is '$role', not anon" >&2; exit 1; }
+fi
 # xcconfig treats // as a comment; split the scheme.
 host="${url#https://}"
 cat > Config/Secrets.xcconfig <<CFG

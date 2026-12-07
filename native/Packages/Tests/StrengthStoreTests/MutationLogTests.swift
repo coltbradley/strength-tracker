@@ -145,3 +145,17 @@ func makeSet(_ id: String = UUID().uuidString.lowercased(), session: String = "s
         #expect((rows[0]["args"] as? [String: Any])?["load_kg"] as? Double == 100)
     }
 }
+
+@Suite struct LogBlockedTests {
+    @Test func aFailedSetsReadRefusesLogForASessionStartedElsewhere() throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        #expect(try SessionWrites.logBlockedReason(log, sessionId: "remote", serverReadFresh: false) != nil)
+        #expect(try SessionWrites.logBlockedReason(log, sessionId: "remote", serverReadFresh: true) == nil)
+    }
+
+    @Test func aSessionStartedOnThisDeviceCanLogOffline() throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        try SessionWrites.startSession(log, SessionInsert(id: "here", plannedWorkoutId: nil, startedAt: "2026-12-06T09:00:00.000Z"))
+        #expect(try SessionWrites.logBlockedReason(log, sessionId: "here", serverReadFresh: false) == nil)
+    }
+}

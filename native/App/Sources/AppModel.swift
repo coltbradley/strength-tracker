@@ -166,6 +166,7 @@ final class AppModel {
     }
 
     private func close() {
+        if let worker = account?.worker { Task { await worker.stop() } }
         account = nil
         activeSession = nil
     }

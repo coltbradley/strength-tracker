@@ -140,15 +140,19 @@ public protocol StrengthSync: Sendable {
 
 public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     let config: SupabaseConfig
-    let auth: AuthClient
     let cache: ReadCache
-    let session: URLSession
+    let http: HTTPClient
 
-    public init(config: SupabaseConfig, auth: AuthClient, cache: ReadCache, session: URLSession = .shared) {
+    public convenience init(config: SupabaseConfig, auth: AuthClient, cache: ReadCache, session: URLSession = .shared) {
+        self.init(config: config, cache: cache, token: { try await auth.session.accessToken },
+                  load: { try await session.data(for: $0) })
+    }
+
+    init(config: SupabaseConfig, cache: ReadCache, token: @escaping HTTPClient.Token, load: @escaping HTTPClient.Load,
+         wait: @escaping HTTPClient.Wait = { try? await Task.sleep(for: $0) }) {
         self.config = config
-        self.auth = auth
         self.cache = cache
-        self.session = session
+        self.http = HTTPClient(anonKey: config.anonKey, token: token, load: load, wait: wait)
     }
 
     enum ReadError: Error {
@@ -163,25 +167,18 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
         }
         var req = URLRequest(url: comps.url!)
         req.timeoutInterval = 12
-        req.setValue(config.anonKey, forHTTPHeaderField: "apikey")
-        do {
-            let token = try await auth.session.accessToken
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        } catch let e as URLError {
-            throw ReadError.offline(e.localizedDescription)
+        switch await http.send(req) {
+        case .network(let m):
+            throw ReadError.offline(m)
+        case .token(.signedOut):
+            throw ReadError.refused("signed out")
+        case .token(.noAnswer(let m)):
+            // Auth answered with an error (5xx, 429): not offline, "couldn't refresh".
+            throw ReadError.refused(m)
+        case .response(let data, let status):
+            guard (200..<300).contains(status) else { throw ReadError.refused(postgrestError(data, status: status).message) }
+            return data
         }
-        let data: Data, response: URLResponse
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw ReadError.offline(error.localizedDescription)
-        }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            throw ReadError.refused(body?["message"] as? String ?? "HTTP \(status)")
-        }
-        return data
     }
 
     /// Fetch fresh; on failure serve the cache, saying why.
