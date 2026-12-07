@@ -2121,7 +2121,7 @@ fires while it is open, and a reopened app shows the right time.
 ## The loop: a percentage with no training max is written, a day is recognised and repeated, and the session gets a review
 
 Built from the first real coach-parsed session
-(`docs/superpowers/plans/2026-09-05-plan-and-review-loop.md`). Parse, train,
+(`docs/superpowers/archive/plans/2026-09-05-plan-and-review-loop.md`). Parse, train,
 review and repeat each existed; nothing connected them, and the evidence was in
 the edges of one 52-minute session.
 
@@ -2224,7 +2224,7 @@ for standing facts about the PERSON and is capped at 300 characters for a
 reason. The visible symptom was one program per coach screenshot: two months of
 parsing would have been sixteen one-day programs and a `list_programs` result
 nobody could read. Designed in
-[2026-09-05-plan-and-review-loop.md](superpowers/plans/2026-09-05-plan-and-review-loop.md);
+[2026-09-05-plan-and-review-loop.md](superpowers/archive/plans/2026-09-05-plan-and-review-loop.md);
 this entry records what was built and where it departs from that design.
 
 Two tables (`20260905060000`). `training_plans` is the strategy: an objective,
@@ -2645,7 +2645,7 @@ does not get cut.
 E0 of the endurance layer (20260907030000). The design is
 [endurance-plan.md](endurance-plan.md), the evidence
 [endurance-research.md](endurance-research.md), the build
-[the implementation spec](superpowers/plans/2026-09-06-endurance-implementation-spec.md).
+[the implementation spec](superpowers/archive/plans/2026-09-06-endurance-implementation-spec.md).
 What follows is the part that had to be decided rather than looked up.
 
 **A run is not a session, and that cost something to keep true.** `sessions` is
@@ -2953,7 +2953,7 @@ call would have nothing to read.
 
 ## Check-ins become the one subjective capture
 
-Spec: `docs/superpowers/specs/2026-09-16-checkin-redesign-design.md`.
+Spec: `docs/superpowers/archive/specs/2026-09-16-checkin-redesign-design.md`.
 Migration: 20260916000000.
 
 The sheet had become two forms with two save models: a spontaneous check-in
@@ -3003,7 +3003,7 @@ and `get_injuries` exist for patterns and episodes.
 
 ## Live session adaptation
 
-Spec: `docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md`.
+Spec: `docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md`.
 Migrations: `20260917000000` through `20260917030000`.
 
 **The lifter decides what a set is, not the slot it filled.** Set type,
@@ -3964,7 +3964,7 @@ is still the source of truth for a draft. All of it lives in ONE module,
 ## 2026-10-01 Audit remediation: database
 
 Ids refer to `docs/audits/2026-10-01-repository-audit.md`; the plan is
-`docs/superpowers/plans/2026-10-01-audit-remediation.md`. Migrations
+`docs/superpowers/archive/plans/2026-10-01-audit-remediation.md`. Migrations
 `20261002000000` and `20261002010000`.
 
 - **History triggers are SECURITY DEFINER** (DB-1, DB-2).
@@ -4350,3 +4350,40 @@ and left and right are not told apart. Hop tests are exercises whose library
 `category` is `plyometrics`; a custom plyometric with no category is missed.
 Timed carries count as `hold_time` because they are logged the same way.
 `get_strength_status` returns them as `benchmarks`, alongside the e1RM gates.
+## 2026-12-07: AGENTS.md is rules and pointers; prose rules become checks (ST-73, ST-74, ST-77)
+
+AGENTS.md had grown to 1,177 lines and about 12,000 words, mixing each rule
+with its rationale and incident history. With many agents about to work in
+parallel on the native app and the training engine, a file that size is
+skimmed, which defeats it. It is now about 360 lines: each invariant in one or
+two sentences with a pointer to its reasoning. The reasoning moved, verbatim,
+into `docs/rules/<topic>.md` (record, loads, live-session, plans, database,
+exercises, offline, coach-and-mcp, endurance-and-wellbeing, conventions,
+process). Every non-blank line of the old file can still be found in
+AGENTS.md, `docs/README.md` or `docs/rules/`.
+
+Docs have one entry point, `docs/README.md`. Plans and specs carry `status:`
+front matter (active, done, superseded with `superseded_by`); 45 finished or
+superseded files moved to `docs/superpowers/archive/` with links rewritten.
+The dated production snapshot left `docs/deploy.md` (now a runbook only) for
+the historical 2026-09-19 roadmap.
+
+`scripts/check-invariants.mjs` (tested, in CI) enforces rules that only prose
+enforced: applied migrations are never edited or deleted (diff against
+`origin/main`, so the CI checkout fetches full history); no Edge Function
+writes `sets`, `sessions`, `set_voids`, `set_notes` or `session_skips`; no
+update or delete policy survives on an append-only table (`pw_delete_template`
+is the one allowlisted delete); AGENTS.md stays under a word budget and names
+only existing paths; plan/spec front matter matches its folder.
+`validate-db.mjs` gains three generic schema checks: no view reads `sets` or
+`activities` except their live views, every public view is `security_invoker`,
+and no view exposes a ratio-shaped column.
+
+The edge-write check found that the coach's memory extraction updates
+`set_notes.memory_extracted_at` and `sessions.notes_memory_extracted_at`. That
+is the deliberate, migration-documented read-marker design (20260917020000,
+20261004091000), so it is now written down as the one exception: an update
+whose keys are all extraction markers passes, and any other key in the same
+payload fails. The word budget (3,600) is above the ticket's 1,500 to 2,500
+target; the full invariant list did not fit that without dropping rules, and
+cutting further is Colt's call.

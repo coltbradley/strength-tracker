@@ -1,0 +1,69 @@
+# The exercise library
+
+Rationale behind the one-line rules in `AGENTS.md`. Moved here verbatim from
+AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
+
+## Images and instructions
+
+- `exercises.images` and `exercises.instructions` (20260905040000) are the
+  seed's demo photos and how-to steps. `images` holds PATHS under the upstream
+  repo, never URLs, and a CHECK pins that shape: the library is shared, so an
+  image URL a person could type into a shared row would be a tracking pixel in
+  every other account's session screen. The host is one constant in
+  `pwa/src/lib/exerciseMedia.ts`. Photos are cross-origin and deliberately not
+  cached by the service worker; the steps ride on the row and are cached like
+  every other read.
+
+## Library sources, ownership and names
+
+- Exercise library sources: 'free-exercise-db' (generated seed), 'curated'
+  (hand-maintained seed), 'edited' (a seeded row a human changed), 'custom'
+  (MCP add_exercise / PWA). The column carries TWO facts and the vocabulary
+  keeps them apart: which seed may overwrite the row, and whether it is
+  shared. Only 'custom' is private. Every policy and every MCP guard branches
+  on `= 'custom'` vs `<> 'custom'`, so the other three land on the shared side
+  without any of them needing to know the difference, and a CHECK closes the
+  set because a typo here ('Custom') would publish a private row.
+  Each seed only updates its own source's rows; update_exercise re-tags an
+  edited SEEDED row 'edited' so re-seeds can't revert it, and it stays shared.
+  (It re-tagged to 'custom' until 20260901010000: that made the row private,
+  and private to NOBODY, because the claim trigger fires on insert and the MCP
+  path is the service role with no auth.uid(). The row became readable by no
+  one, and v_resolved_prescriptions inner-joins exercises, so every
+  prescription naming it silently left the plan.) delete_exercise removes ONLY
+  custom exercises that nothing references (FKs enforce it); seeded or
+  referenced exercises are never deleted — history is never orphaned.
+  `exercises` never grows a column whose value differs per VIEWER, and never a
+  column the generated seed cannot populate: 873 rows would sit null forever
+  and each re-seed would write it back. Ownership therefore lives in
+  `exercise_owners`: SEEDED rows have no entry and are shared by everyone, a
+  'custom' row belongs to one person. An `after insert` trigger claims it for
+  `auth.uid()`; the service-role (MCP) path has no auth.uid() and writes the
+  owner row itself.
+  The service role bypasses RLS, so every MCP read of `exercises` must scope
+  by owner in code — `requireExercise` is the gate. Another user's custom
+  exercise reports as UNKNOWN, never as forbidden. Movement hints (unilateral,
+  bar type) are derived client-side from `equipment` and the name; a person's
+  overrides live in their per-exercise prefs (`exercise_prefs`, below), never
+  on `exercises`.
+  The per-user-column rule has exactly one carve-out, `updated_at` /
+  `updated_by` (20260905020000), and it rests on the distinction the rule is
+  really about. Those two are a single GLOBAL fact about the row rather than a
+  different answer per reader; null there IS the answer ("unmodified since it
+  was seeded"), not a placeholder; and neither seed's ON CONFLICT clause names
+  them, so no re-seed writes them back. A `before update` trigger stamps them,
+  the authenticated `auth.uid()` always wins. The service-role path with
+  no live auth identity may explicitly supply the token user in `updated_by`;
+  omitting it clears attribution instead of inheriting the previous actor.
+  Metadata-only changes preserve the previous stamp, and an update that
+  changes no content stamps nothing (20261004020000). They are an AUDIT TRAIL and nothing else: no policy, no view and no
+  MCP guard may branch on `updated_by`. It answers "who touched this", never
+  "whose is this" — ownership remains `exercise_owners` and only
+  `exercise_owners`, which is exactly the distinction `source` failed to make.
+  `exercises.name` is bounded (20260905020000) to 80 characters of single-line
+  printable text: no C0/C1 controls, no U+2028/U+2029, no invisible formatting
+  characters. It is the one field a user writes that every OTHER user's coach
+  reads — through `search_exercises`, `get_program` and the per-turn context
+  block — which makes it untrusted cross-user input rather than a label. The
+  constraint names what is dangerous instead of whitelisting what is allowed,
+  so it cannot refuse a script nobody here happens to read.

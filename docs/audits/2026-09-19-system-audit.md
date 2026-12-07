@@ -567,7 +567,7 @@ the answer.
 `isNoopCorrection` compares kilogram loads with exact IEEE-754 equality
 ([pwa/src/lib/corrections.ts:52-58](../../pwa/src/lib/corrections.ts)). In pound and per-side entry modes, the UI can round a stored total such as 6.35 kg to a displayed
 per-side value and calculate 6.36 kg when it is re-entered. The unresolved
-roadmap reproduces that exact case ([docs/superpowers/plans/2026-09-04-gaps-roadmap.md:245-252](../superpowers/plans/2026-09-04-gaps-roadmap.md)). Saving without a meaningful user change appends a replacement set and voids the original, permanently polluting history and volume.
+roadmap reproduces that exact case ([docs/superpowers/archive/plans/2026-09-04-gaps-roadmap.md:245-252](../superpowers/archive/plans/2026-09-04-gaps-roadmap.md)). Saving without a meaningful user change appends a replacement set and voids the original, permanently polluting history and volume.
 
 ### A-66. OAuth tokens are not bound to this MCP resource or a permission scope
 
@@ -581,14 +581,14 @@ whether it belongs to the same user
 
 The note chips include a literal `"Left shoulder"`
 ([pwa/src/screens/End.tsx:44-49](../../pwa/src/screens/End.tsx)). The earlier audit documentation identifies it as the deployment owner's body and specifies per-user injury facts instead
-([docs/superpowers/plans/2026-09-04-gaps-roadmap.md:305-316](../superpowers/plans/2026-09-04-gaps-roadmap.md)). Other users are nudged to record an irrelevant medical symptom, contaminating the qualitative record the coach reads.
+([docs/superpowers/archive/plans/2026-09-04-gaps-roadmap.md:305-316](../superpowers/archive/plans/2026-09-04-gaps-roadmap.md)). Other users are nudged to record an irrelevant medical symptom, contaminating the qualitative record the coach reads.
 
 ### A-68. A failed cross-device set-note read disappears without telemetry
 
 Session bootstrap requests notes written on another device but ends the promise
 chain with `.catch(() => undefined)`
 ([pwa/src/screens/Session.tsx:529-541](../../pwa/src/screens/Session.tsx)). A failed request leaves the user with stale or absent notes and creates neither a visible recovery state nor an error record. The prior audit explicitly called for reporting this rejection
-([docs/superpowers/plans/2026-09-04-gaps-roadmap.md:254-263](../superpowers/plans/2026-09-04-gaps-roadmap.md)).
+([docs/superpowers/archive/plans/2026-09-04-gaps-roadmap.md:254-263](../superpowers/archive/plans/2026-09-04-gaps-roadmap.md)).
 
 ### A-69. Push subscription registration creates an authenticated SSRF primitive
 
@@ -760,13 +760,13 @@ Session code derives the next index from what it currently sees
 
 The redesign requires tags, episode linkage, training impact, pain follow-up,
 new views, and a new sheet
-([docs/superpowers/specs/2026-09-16-checkin-redesign-design.md:36-88](../superpowers/specs/2026-09-16-checkin-redesign-design.md), [docs/superpowers/plans/2026-09-16-checkin-redesign.md:5-59](../superpowers/plans/2026-09-16-checkin-redesign.md)). The migration directory stops before its planned migration, while the current sheet still offers a free-text/energy check-in and the old readiness panel
+([docs/superpowers/archive/specs/2026-09-16-checkin-redesign-design.md:36-88](../superpowers/archive/specs/2026-09-16-checkin-redesign-design.md), [docs/superpowers/archive/plans/2026-09-16-checkin-redesign.md:5-59](../superpowers/archive/plans/2026-09-16-checkin-redesign.md)). The migration directory stops before its planned migration, while the current sheet still offers a free-text/energy check-in and the old readiness panel
 ([pwa/src/components/CheckInSheet.tsx:65-100](../../pwa/src/components/CheckInSheet.tsx), [pwa/src/components/CheckInSheet.tsx:120-194](../../pwa/src/components/CheckInSheet.tsx)). Pain episodes and their effect on training are therefore reduced to unstructured text or not captured at all.
 
 ### A-97. Users cannot review their own check-in history
 
 The approved design requires a week grid and check-in detail
-([docs/superpowers/specs/2026-09-16-checkin-redesign-design.md:232-278](../superpowers/specs/2026-09-16-checkin-redesign-design.md)), but History loads only exercise/set/session information and never queries check-ins
+([docs/superpowers/archive/specs/2026-09-16-checkin-redesign-design.md:232-278](../superpowers/archive/specs/2026-09-16-checkin-redesign-design.md)), but History loads only exercise/set/session information and never queries check-ins
 ([pwa/src/screens/History.tsx:100-390](../../pwa/src/screens/History.tsx)). Captured wellbeing and symptom information has no user-facing review surface, making it difficult to correct, recognize trends, or assess what the coach used.
 
 ### A-98. The advertised export is neither a full account archive nor a complete set record
@@ -820,7 +820,7 @@ Skipping updates only React state and a per-session cache
 ([pwa/src/screens/Session.tsx:1616-1629](../../pwa/src/screens/Session.tsx)); no `session_skips` table or outbox operation exists
 ([pwa/src/lib/db.ts:39-84](../../pwa/src/lib/db.ts)). Finishing clears the cache
 ([pwa/src/screens/End.tsx:300-313](../../pwa/src/screens/End.tsx)). The approved adaptation design calls for durable skip rows and reasons
-([docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md:146-173](../superpowers/specs/2026-09-16-live-session-adaptation-design.md)). History and the coach cannot distinguish skipped from unattempted work.
+([docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md:146-173](../superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md)). History and the coach cannot distinguish skipped from unattempted work.
 
 ### A-106. Time-tracked prescriptions cannot be logged as duration
 
@@ -835,7 +835,7 @@ The normal LOG path first applies the set to React state, then fires cache and
 outbox writes without awaiting either
 ([pwa/src/screens/Session.tsx:1197-1203](../../pwa/src/screens/Session.tsx)). If IndexedDB fails or the app is killed in that gap, the lifter has been shown a logged set that disappears after reload and never reaches the server. The superset path correctly makes `enqueueBatch` its local commit point before updating UI
 ([pwa/src/screens/Session.tsx:1341-1355](../../pwa/src/screens/Session.tsx)); the focus-deck design requires that same order
-([docs/superpowers/specs/2026-09-12-session-focus-deck-design.md:119-130](../superpowers/specs/2026-09-12-session-focus-deck-design.md)).
+([docs/superpowers/archive/specs/2026-09-12-session-focus-deck-design.md:119-130](../superpowers/archive/specs/2026-09-12-session-focus-deck-design.md)).
 
 ### A-108. Last-actual prefill silently truncates after 20,000 rows
 
@@ -912,12 +912,12 @@ The set-note column is unrestricted text
 
 The adaptation design specifies durable `coach_observations`, MCP tools, due
 observations in coach context, and a History management surface
-([docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md:280-316](../superpowers/specs/2026-09-16-live-session-adaptation-design.md)). Its reserved migration and all corresponding code are absent. Coach conclusions and check-back dates therefore disappear after conversation, so the app cannot know whether a recommendation worked.
+([docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md:280-316](../superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md)). Its reserved migration and all corresponding code are absent. Coach conclusions and check-back dates therefore disappear after conversation, so the app cannot know whether a recommendation worked.
 
 ### A-120. Session and set notes never reach coach-memory extraction
 
 The adaptation design calls for these notes to feed reusable coach memory
-([docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md:81-85](../superpowers/specs/2026-09-16-live-session-adaptation-design.md)), but the sync hook triggers extraction only for check-ins
+([docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md:81-85](../superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md)), but the sync hook triggers extraction only for check-ins
 ([pwa/src/lib/sync.ts:81-87](../../pwa/src/lib/sync.ts)), and the coach endpoint selects only unprocessed check-ins
 ([supabase/functions/coach/index.ts:740-757](../../supabase/functions/coach/index.ts)). A note such as an injured knee during a set never becomes a durable constraint for later coaching.
 
@@ -1432,7 +1432,7 @@ reports also receive that invalid route context ([pwa/src/App.tsx:95](../../pwa/
 
 The active adaptation specification limits its duplicate lock to LOG taps for
 200 ms and explicitly excludes corrections
-([docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md:74-76](../superpowers/specs/2026-09-16-live-session-adaptation-design.md), [docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md:178-182](../superpowers/specs/2026-09-16-live-session-adaptation-design.md)). The implementation uses a 400 ms shared lock
+([docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md:74-76](../superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md), [docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md:178-182](../superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md)). The implementation uses a 400 ms shared lock
 ([pwa/src/screens/Session.tsx:151](../../pwa/src/screens/Session.tsx)) and `saveCorrection` returns while it is held
 ([pwa/src/screens/Session.tsx:1506-1508](../../pwa/src/screens/Session.tsx)). The focus test waits 450 ms before correcting
 ([pwa/src/screens/Session.focus.test.tsx:880-884](../../pwa/src/screens/Session.focus.test.tsx)), so green coverage deliberately misses the prohibited path. An athlete who immediately fixes a typo receives no warning and loses the correction.
@@ -1441,7 +1441,7 @@ The active adaptation specification limits its duplicate lock to LOG taps for
 
 The active specification requires exact reconstruction for a listed set of
 pound loads including 135 and 65 lb
-([docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md:121-123](../superpowers/specs/2026-09-16-live-session-adaptation-design.md), [docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md:466-468](../superpowers/specs/2026-09-16-live-session-adaptation-design.md)). Session rounds converted pound input to two kilogram decimals
+([docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md:121-123](../superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md), [docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md:466-468](../superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md)). Session rounds converted pound input to two kilogram decimals
 ([pwa/src/screens/Session.tsx:1798-1801](../../pwa/src/screens/Session.tsx), [pwa/src/screens/Session.tsx:1833-1837](../../pwa/src/screens/Session.tsx)), while `split` demands exact lb-equivalent plate arithmetic with `EPS = 1e-6`
 ([pwa/src/lib/plates.ts:24-27](../../pwa/src/lib/plates.ts), [pwa/src/lib/plates.ts:62-75](../../pwa/src/lib/plates.ts)). Values such as 135 and 65 lb can be suggested as lower builds. Tests cover only an exact 225-lb case
 ([pwa/src/lib/plates.test.ts:55-60](../../pwa/src/lib/plates.test.ts)), leaving the required regression table unprotected.
@@ -1450,7 +1450,7 @@ pound loads including 135 and 65 lb
 
 The active specification distinguishes barbell, plate-machine, stack/cable,
 dumbbell, kettlebell, and bodyweight modes
-([docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md:94-120](../superpowers/specs/2026-09-16-live-session-adaptation-design.md)). Current Session treats every `machine` as plateable
+([docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md:94-120](../superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md)). Current Session treats every `machine` as plateable
 ([pwa/src/screens/Session.tsx:839-842](../../pwa/src/screens/Session.tsx)), and PlateSheet always calculates plates
 ([pwa/src/components/PlateSheet.tsx:34-36](../../pwa/src/components/PlateSheet.tsx)). Preferences offer only bar weight and entry mode, not a load-style distinction
 ([pwa/src/lib/settings.ts:62-74](../../pwa/src/lib/settings.ts), [pwa/src/lib/settings.ts:204-212](../../pwa/src/lib/settings.ts)). Stack/cable users can receive false plate instructions, while machine-base/sled entry is unavailable; current tests assert total load but not the required load-system distinction
@@ -1747,7 +1747,7 @@ token, DB reads/turn, input tokens, and cost per useful answer.
 ### O-20. Tune RLS only from representative query plans
 
 The readiness audit records 97 `auth_rls_initplan` findings
-([docs/superpowers/plans/2026-09-12-production-readiness-audit.md:31-35](../superpowers/plans/2026-09-12-production-readiness-audit.md)); policies repeatedly call `auth.uid()`
+([docs/superpowers/archive/plans/2026-09-12-production-readiness-audit.md:31-35](../superpowers/archive/plans/2026-09-12-production-readiness-audit.md)); policies repeatedly call `auth.uid()`
 ([supabase/migrations/20260825120002_rls.sql:25-62](../../supabase/migrations/20260825120002_rls.sql)). Convert only benchmarked candidates to `(select auth.uid())`,
 one policy family at a time, while preserving cross-user denial coverage. This
 is a planner optimization, not a presumed win. Measure p95 authenticated

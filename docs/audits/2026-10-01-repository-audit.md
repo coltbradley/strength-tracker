@@ -1,6 +1,6 @@
 # Repository audit, 2026-10-01
 
-> Ran at `d5e7b64`, re-verified at `902266d`. Current verdicts and priorities live in the re-verification appendices and in `docs/superpowers/plans/2026-10-01-audit-remediation.md`. The original summary below predates the re-check: SESS-1, SESS-2, SESS-5, SESS-7, SESS-9, SESS-11 and PLAN-9 are since fixed, and MCP-9 is not a bug.
+> Ran at `d5e7b64`, re-verified at `902266d`. Current verdicts and priorities live in the re-verification appendices and in `docs/superpowers/archive/plans/2026-10-01-audit-remediation.md`. The original summary below predates the re-check: SESS-1, SESS-2, SESS-5, SESS-7, SESS-9, SESS-11 and PLAN-9 are since fixed, and MCP-9 is not a bug.
 
 
 ## Scope pin

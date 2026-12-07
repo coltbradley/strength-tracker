@@ -6107,6 +6107,70 @@ console.log("\nST-103 benchmarks:");
     assert(ms < 5000, `v_strength_benchmarks over 3,000 sets took ${ms} ms (budget 5000 ms in PGlite)`);
   });
 }
+// ST-77: AGENTS.md rules that only prose enforced. Generic over EVERY view, so
+// a new view is covered the moment it lands rather than when someone adds it
+// to a list.
+console.log("\ninvariants (ST-77):");
+await db.exec("reset role;");
+
+const st77BaseReads = `
+  select distinct v.relname as view, t.relname as base
+    from pg_depend d
+    join pg_rewrite rw on rw.oid = d.objid
+    join pg_class v on v.oid = rw.ev_class and v.relkind = 'v'
+    join pg_namespace vn on vn.oid = v.relnamespace and vn.nspname = 'public'
+    join pg_class t on t.oid = d.refobjid and t.relkind = 'r'
+    join pg_namespace tn on tn.oid = t.relnamespace and tn.nspname = 'public'
+   where d.classid = 'pg_rewrite'::regclass
+     and t.relname in ('sets', 'activities')
+     and v.relname not in ('v_live_sets', 'v_live_activities')
+   order by 1, 2`;
+const st77NotInvoker = `
+  select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'v'
+     and not coalesce('security_invoker=true' = any(c.reloptions), false)
+     and not coalesce('security_invoker=on' = any(c.reloptions), false)
+   order by 1`;
+const st77Ratios = `
+  select c.table_name || '.' || c.column_name as col
+    from information_schema.columns c
+    join information_schema.views v on v.table_schema = c.table_schema and v.table_name = c.table_name
+   where c.table_schema = 'public'
+     and c.column_name ~ '(^|_)(ratio|adherence_(pct|percent|rate)|(pct|percent)_done|done_(pct|percent)|completion_(rate|pct|percent))(_|$)'
+   order by 1`;
+
+await check("ST-77: no view reads sets or activities directly (v_live_sets / v_live_activities only)", async () => {
+  // pg_depend records each table a view's rewrite rule references. Voids and
+  // discards are applied in v_live_sets and v_live_activities alone; any
+  // other view reading the base table counts a voided set as real.
+  await db.exec(`create view st77_probe with (security_invoker = true) as select id from sets`);
+  const probe = await db.query(st77BaseReads);
+  await db.exec(`drop view st77_probe`);
+  assertEq(probe.rows.map((x) => x.view), ["st77_probe"], "the check fires on a view over sets");
+  const r = await db.query(st77BaseReads);
+  assertEq(r.rows.map((x) => `${x.view} -> ${x.base}`), [], "views reading a base table instead of its live view");
+});
+
+await check("ST-77: every public view is security_invoker", async () => {
+  await db.exec(`create view st77_probe as select 1 as x`);
+  const probe = await db.query(st77NotInvoker);
+  await db.exec(`drop view st77_probe`);
+  assertEq(probe.rows.map((x) => x.relname), ["st77_probe"], "the check fires on a definer-rights view");
+  const r = await db.query(st77NotInvoker);
+  assertEq(r.rows.map((x) => x.relname), [], "views without security_invoker (RLS would not apply)");
+});
+
+await check("ST-77: no view exposes a planned/done ratio column", async () => {
+  // v_weekly_summary's two counts and every adherence read must stay counts:
+  // a ratio renders a week nobody planned as 0%, which reads as failure.
+  await db.exec(`create view st77_probe with (security_invoker = true) as
+    select 1 as adherence_pct, 2 as done_ratio, 3 as duration_seconds`);
+  const probe = await db.query(st77Ratios);
+  await db.exec(`drop view st77_probe`);
+  assertEq(probe.rows.map((x) => x.col), ["st77_probe.adherence_pct", "st77_probe.done_ratio"], "the check fires on ratio columns only");
+  const r = await db.query(st77Ratios);
+  assertEq(r.rows.map((x) => x.col), [], "ratio-shaped view columns");
+});
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
