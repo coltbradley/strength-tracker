@@ -1,0 +1,101 @@
+# ST-87 spike, candidate (A): PowerSync Sync Streams for spec §6.
+# SPIKE CODE. If (A) is chosen this file is reviewed like a migration and gets a
+# decisions.md entry, because it IS an authorization boundary: the PowerSync
+# replication role bypasses RLS, so these WHERE clauses are the only thing
+# keeping one person's rows off another person's phone.
+#
+# Rules this file follows, each forced by the engine (see FINDINGS.md):
+#   * every output row needs a single text `id`; tables keyed otherwise get a
+#     synthetic one (set_voids, set_notes, composite-key tables);
+#   * queries in one stream must share a parameter pattern, so global data
+#     (seeded library, app_config) is its own stream;
+#   * no now() in a stream query: "last 30 days" of the ledger becomes a
+#     scheduled server-side delete, which syncs as a delete;
+#   * coach_observations lists its columns, so `evidence` never ships;
+#   * NEVER SYNCED (no query names them): coach_usage, mcp_tokens,
+#     integration_credentials, push_config, rest_alerts, rest_alert_deliveries,
+#     push_subscriptions, push_subscription_revocations, coach_access, feedback,
+#     plan_creation_receipts, exercise_owners, valid_time_zones, report_prompts.
+#
+# Every stream auto-subscribes: the device holds the whole training record.
+
+config:
+  edition: 3
+
+streams:
+  my_training:
+    auto_subscribe: true
+    priority: 1
+    queries:
+      - SELECT * FROM sessions WHERE user_id = auth.user_id()
+      - SELECT * FROM sets WHERE user_id = auth.user_id()
+      - SELECT set_id AS id, * FROM set_voids WHERE user_id = auth.user_id()
+      - SELECT set_id AS id, * FROM set_notes WHERE user_id = auth.user_id()
+      - SELECT * FROM session_skips WHERE user_id = auth.user_id()
+
+  my_plan:
+    auto_subscribe: true
+    priority: 1
+    queries:
+      - SELECT * FROM training_plans WHERE user_id = auth.user_id()
+      - SELECT * FROM plan_phases WHERE user_id = auth.user_id()
+      - SELECT * FROM programs WHERE user_id = auth.user_id()
+      - SELECT * FROM planned_workouts WHERE user_id = auth.user_id()
+      - SELECT * FROM prescriptions WHERE user_id = auth.user_id()
+      - SELECT * FROM training_maxes WHERE user_id = auth.user_id()
+      - SELECT * FROM goals WHERE user_id = auth.user_id()
+
+  my_body:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM bodyweight_log WHERE user_id = auth.user_id()
+      - SELECT * FROM checkins WHERE user_id = auth.user_id()
+      - SELECT * FROM symptom_episodes WHERE user_id = auth.user_id()
+      - SELECT * FROM symptom_reports WHERE user_id = auth.user_id()
+      - SELECT * FROM pain_checks WHERE user_id = auth.user_id()
+      - SELECT * FROM red_flags WHERE user_id = auth.user_id()
+      - SELECT user_id AS id, * FROM cycle_context WHERE user_id = auth.user_id()
+      - SELECT * FROM cycle_events WHERE user_id = auth.user_id()
+
+  my_endurance:
+    auto_subscribe: true
+    queries:
+      # the v_live_activities rule: a discard or duplicate mark leaves the device
+      - SELECT * FROM activities WHERE user_id = auth.user_id() AND discarded_at IS NULL AND duplicate_of IS NULL
+
+  my_prefs:
+    auto_subscribe: true
+    queries:
+      - SELECT user_id || '|' || exercise_id AS id, * FROM exercise_prefs WHERE user_id = auth.user_id()
+      - SELECT user_id || '|' || exercise_id AS id, * FROM exercise_notes WHERE user_id = auth.user_id()
+      - SELECT * FROM coach_memory WHERE user_id = auth.user_id()
+      # column-selected: `evidence` is a frozen memory of a metric and never ships
+      - SELECT id, user_id, topic, observation, recommendation, check_back_on, status, outcome, superseded_by, created_at, resolved_at FROM coach_observations WHERE user_id = auth.user_id()
+
+  my_config:
+    auto_subscribe: true
+    priority: 0
+    queries:
+      - SELECT user_id AS id, * FROM user_config WHERE user_id = auth.user_id()
+
+  app_config:
+    auto_subscribe: true
+    priority: 0
+    query: SELECT key AS id, * FROM app_config
+
+  my_mutations:
+    auto_subscribe: true
+    priority: 0
+    # the overlay watermark; 30-day retention is a server-side delete job
+    query: SELECT user_id || '|' || mutation_id AS id, * FROM client_mutations WHERE user_id = auth.user_id()
+
+  library:
+    auto_subscribe: true
+    priority: 2
+    query: SELECT * FROM exercises WHERE source != 'custom'
+
+  my_custom_exercises:
+    auto_subscribe: true
+    priority: 2
+    # ownership via exercise_owners; another user's custom row is simply absent
+    query: SELECT * FROM exercises WHERE source = 'custom' AND id IN (SELECT exercise_id FROM exercise_owners WHERE user_id = auth.user_id())

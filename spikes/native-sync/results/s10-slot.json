@@ -1,0 +1,87 @@
+{
+  "budget": "48MB",
+  "alert_bytes": 4194304,
+  "phases": [
+    {
+      "name": "service stopped, writes within budget",
+      "accepted_while_down": 200,
+      "slot_while_down": {
+        "slot_name": "powersync_1_bc4c",
+        "active": false,
+        "wal_status": "reserved",
+        "lag_bytes": "6851768",
+        "safe_bytes": "53614136"
+      },
+      "alert_fired": true,
+      "converge_after_restart": {
+        "ok": true,
+        "ms": 44772
+      },
+      "restart_to_converged_ms": 47749,
+      "slot_after": {
+        "slot_name": "powersync_1_bc4c",
+        "active": true,
+        "wal_status": "reserved",
+        "lag_bytes": "10816904",
+        "safe_bytes": "49649000"
+      }
+    },
+    {
+      "name": "service stopped, writes exceed max_slot_wal_keep_size",
+      "slot_while_down": {
+        "slot_name": "powersync_1_bc4c",
+        "active": false,
+        "wal_status": "lost",
+        "lag_bytes": "120409624",
+        "safe_bytes": null
+      },
+      "database_kept_accepting_writes": 36209,
+      "converge_after_restart": {
+        "ok": true,
+        "ms": 36
+      },
+      "probe_write": "accepted",
+      "probe_reached_device": {
+        "ok": false,
+        "diff": [
+          "missing sets:1e278f50-c6ae-4769-9886-089aab25e697",
+          "missing client_mutations:aaaaaaaa-0000-4000-8000-000000000001|294dc352-9d86-44d8-97fa-1836a4a31da6"
+        ]
+      },
+      "stream_closed_by_service": true,
+      "probe_after_reconnect": {
+        "ok": true,
+        "ms": 28,
+        "reconnect_ms": 243
+      },
+      "restart_to_result_ms": 98663,
+      "slot_after": {
+        "slot_name": "powersync_2_deea",
+        "active": true,
+        "wal_status": "reserved",
+        "lag_bytes": "496",
+        "safe_bytes": "63166288"
+      },
+      "service_log_tail": [
+        "{\"level\":\"info\",\"message\":\"[powersync_2_deea] Waiting before creating checkpoint, currently at 00000000/00000000. Last op: null. Current state: {\\\"snapshot_done\\\":true,\\\"last_checkpoint_lsn\\\":null,\\\"no_checkpoint_before\\\":\\\"00000000/46FFF930\\\"}\",\"timestamp\":\"2026-12-07T01:06:08.028Z\"}",
+        "{\"level\":\"info\",\"message\":\"[powersync_2_deea] Waiting before creating checkpoint, currently at 00000000/4102D018. Last op: 62537. Current state: {\\\"snapshot_done\\\":true,\\\"last_checkpoint_lsn\\\":null,\\\"no_checkpoint_before\\\":\\\"00000000/46FFF930\\\"}\",\"timestamp\":\"2026-12-07T01:06:08.330Z\"}",
+        "{\"level\":\"info\",\"message\":\"[powersync_2_deea] Activated new replication stream at 00000000/46FFFBF0\",\"timestamp\":\"2026-12-07T01:06:08.336Z\"}",
+        "{\"bson\":false,\"client_id\":\"spike\",\"close_reason\":\"service closing stream\",\"data_sent_bytes\":261422,\"data_synced_bytes\":1617229,\"encoding\":\"gzip\",\"large_buckets\":{\"1#library|0[]\":982,\"1#my_mutations|0[\\\"aaaaaaaa-0000-4000-8000-000000000001\\\"]\":200,\"1#my_training|0[\\\"aaaaaaaa-0000-4000-8000-000000000001\\\"]\":209},\"level\":\"info\",\"message\":\"Sync stream complete\",\"operation_counts\":{\"clear\":0,\"move\":0,\"",
+        "{\"level\":\"info\",\"message\":\"Cleaning up Postgres replication slot: powersync_1_bc4c...\",\"timestamp\":\"2026-12-07T01:06:09.975Z\"}"
+      ]
+    }
+  ],
+  "baseline": {
+    "slot": {
+      "slot_name": "powersync_1_bc4c",
+      "active": true,
+      "wal_status": "reserved",
+      "lag_bytes": "4356672",
+      "safe_bytes": "60588680"
+    },
+    "converge": {
+      "ok": true,
+      "ms": 33
+    }
+  }
+}

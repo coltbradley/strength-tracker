@@ -1,0 +1,14 @@
+{
+  "name": "native-sync-spike",
+  "private": true,
+  "type": "module",
+  "description": "ST-87 server-side sync spike. Never merged as-is.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "pg": "^8.13.0",
+    "yaml": "^2.6.0"
+  }
+}

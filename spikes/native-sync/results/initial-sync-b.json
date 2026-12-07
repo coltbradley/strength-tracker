@@ -1,0 +1,68 @@
+[
+  {
+    "label": "pglite (wasm, single backend)",
+    "sets": 30000,
+    "full_p1000": {
+      "ms": 3348,
+      "pages": 43,
+      "rows": 43510,
+      "json_mb": 23.61,
+      "gzip_mb": 2.06
+    },
+    "full_p5000": {
+      "ms": 2185,
+      "pages": 9,
+      "rows": 43510,
+      "json_mb": 23.61,
+      "gzip_mb": 2.5
+    },
+    "first_screen": {
+      "ms": 456,
+      "pages": 9,
+      "rows": 7503,
+      "gzip_mb": 0.35
+    },
+    "incremental_one_session": {
+      "ms": 14,
+      "rows": 30
+    },
+    "sqlite_mb": 30.67,
+    "changelog": {
+      "entries": 43540,
+      "mb": 11.9
+    }
+  },
+  {
+    "label": "postgres 16 (native)",
+    "sets": 30000,
+    "full_p1000": {
+      "ms": 1848,
+      "pages": 43,
+      "rows": 43510,
+      "json_mb": 23.71,
+      "gzip_mb": 2.07
+    },
+    "full_p5000": {
+      "ms": 1703,
+      "pages": 9,
+      "rows": 43510,
+      "json_mb": 23.71,
+      "gzip_mb": 2.54
+    },
+    "first_screen": {
+      "ms": 221,
+      "pages": 9,
+      "rows": 7503,
+      "gzip_mb": 0.34
+    },
+    "incremental_one_session": {
+      "ms": 6,
+      "rows": 30
+    },
+    "sqlite_mb": 30.68,
+    "changelog": {
+      "entries": 43540,
+      "mb": 12.04
+    }
+  }
+]

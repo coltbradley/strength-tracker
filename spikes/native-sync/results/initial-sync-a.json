@@ -1,0 +1,22 @@
+{
+  "label": "powersync 1.x open edition, postgres 16 source",
+  "service_ready_ms": 17624,
+  "initial": {
+    "ms": 1280,
+    "rows": 43511,
+    "decoded_mb": 32.71,
+    "buckets": 6
+  },
+  "incremental_one_session_ms": 144,
+  "service_reported": {
+    "data_sent_bytes": 4168821,
+    "data_synced_bytes": 32734762,
+    "encoding": "gzip",
+    "operation_counts": {
+      "clear": 0,
+      "move": 0,
+      "put": 43541,
+      "remove": 0
+    }
+  }
+}

@@ -1,0 +1,24 @@
+# PowerSync service config for the spike. powersync/run.mjs fills the
+# placeholders at run time (a throwaway HS256 key, generated per run) and
+# the local trust-auth Postgres ignores the password the service insists on;
+# writes the result to a temp dir; nothing secret is committed.
+replication:
+  connections:
+    - type: postgresql
+      uri: postgresql://powersync_repl:local-only@127.0.0.1:__PGPORT__/__SOURCE_DB__
+      sslmode: disable
+storage:
+  type: postgresql
+  uri: postgresql://postgres:local-only@127.0.0.1:__PGPORT__/__STORAGE_DB__
+  sslmode: disable
+port: __PORT__
+sync_config:
+  path: sync-config.yaml
+client_auth:
+  audience: ['powersync-spike']
+  jwks:
+    keys:
+      - kty: oct
+        alg: HS256
+        kid: spike
+        k: '__JWT_K__'
