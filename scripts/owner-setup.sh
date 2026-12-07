@@ -5,6 +5,7 @@
 #   scripts/owner-setup.sh --step 3      run one step
 #   scripts/owner-setup.sh --dry-run     print what each step would do, change nothing
 #   scripts/owner-setup.sh --status      report what is already done, change nothing
+#   scripts/owner-setup.sh --step 6 --rotate   also replace the Garmin sweep secret
 #
 # It automates what a script can and stops only where a human must click. Every
 # step is skippable and re-runnable: a step that is already done says so.
@@ -14,6 +15,12 @@
 # (so it never reaches shell history), and the clipboard is cleared afterwards,
 # including when the script is interrupted. Checks on a secret's shape read the
 # clipboard through a pipe and print only pass or fail.
+#
+# The one exception is step 6, which MAKES a secret rather than moving one: the
+# Garmin sweep secret is generated locally (openssl rand), held in a local
+# variable only, and handed to `supabase secrets set` and to the database
+# through pipes (printf is a builtin, so it is never in an argument list). It is
+# never printed, exported, logged or written to a file.
 #
 # macOS only (open, pbcopy, pbpaste, security). Written for the bash 3.2 that
 # ships with macOS as well as a newer Homebrew bash.
@@ -42,12 +49,17 @@ STEP_TITLES=(
   "Garmin key into Supabase Vault (ST-94)"
   "Protect main (ST-66)"
   "Apple app ID, App Store Connect and APNs key (ST-86, optional)"
+  "Connect Garmin: sweep secret, project URL, connection row (ST-96)"
 )
-LAST_STEP=5
+LAST_STEP=6
+GARMIN_VAULT_SECRET="garmin_personal_api_key"
+SWEEP_VAULT_NAME="endurance_sweep_secret"
+SWEEP_FN_SECRET="ENDURANCE_SWEEP_SECRET"
 
 DRY_RUN=0
 MODE=walk
 ONLY_STEP=""
+ROTATE=0
 CLIPBOARD_HOLDS_SECRET=0
 
 cd "$(dirname "$0")/.."
@@ -68,7 +80,7 @@ err() { printf '  %s%s%s\n' "$RED" "$*" "$RESET" >&2; }
 dry() { printf '  %s[dry-run] %s%s\n' "$DIM" "$*" "$RESET"; }
 
 usage() {
-  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # ---------------------------------------------------------- interaction ----
@@ -507,6 +519,269 @@ step_5() {
   info "Tell the agent: \"apple set up\"."
 }
 
+# ---- step 6 helpers: production SQL through the Supabase CLI ----------------
+# `supabase db query --remote=<ref>` runs as the postgres role over the
+# management API, so it needs `supabase login` and no database password. SQL
+# goes in on stdin (--file /dev/stdin), so nothing in it is ever an argument.
+
+sb_ready() {
+  need supabase || return 1
+  if ! supabase projects list >/dev/null 2>&1; then
+    err "The Supabase CLI is not signed in. Run: supabase login"
+    return 1
+  fi
+}
+
+db_read() { # db_read "sql" -> output on stdout; fails on any error
+  local out rc=0
+  out=$(printf '%s\n' "$1" | supabase db query --remote="$PROJECT_REF" --read-only --file /dev/stdin 2>&1) || rc=$?
+  if ((rc != 0)) || printf '%s' "$out" | grep -q '"_tag":"Error"'; then
+    err "Database read failed: $(printf '%s' "$out" | head -c 300)"
+    return 1
+  fi
+  printf '%s' "$out"
+}
+
+db_write() { # db_write "what it does"  (SQL on stdin; output is never shown)
+  local rc=0
+  supabase db query --remote="$PROJECT_REF" --file /dev/stdin >/dev/null 2>&1 || rc=$?
+  if ((rc != 0)); then
+    err "Database write failed ($1). Its output is withheld because it may quote the SQL."
+    return 1
+  fi
+}
+
+garmin_vault_names() { # which of the three Vault names exist, one "N:<name>" per line
+  db_read "select 'N:' || name from vault.secrets where name in ('$GARMIN_VAULT_SECRET', '$SWEEP_VAULT_NAME', 'project_url')"
+}
+
+fn_secret_present() { # 0 present, 1 absent, 2 could not list (names only, never values)
+  local out
+  out=$(supabase secrets list --remote="$PROJECT_REF" 2>&1) || return 2
+  printf '%s' "$out" | grep -q "$SWEEP_FN_SECRET"
+}
+
+# Generate once, write to the function secret and to Vault, print nothing. The
+# value is hex, so it needs no SQL quoting; its shape is checked first.
+set_sweep_secret() {
+  local value
+  value=$(openssl rand -hex 32)
+  if [[ ! $value =~ ^[0-9a-f]{64}$ ]]; then
+    err "openssl did not produce a 64-character hex secret."
+    return 1
+  fi
+  if ! printf '%s=%s\n' "$SWEEP_FN_SECRET" "$value" |
+    supabase secrets set --remote="$PROJECT_REF" --env-file /dev/stdin >/dev/null 2>&1; then
+    value=""
+    err "supabase secrets set $SWEEP_FN_SECRET failed."
+    return 1
+  fi
+  ok "Set the Edge Function secret $SWEEP_FN_SECRET."
+  if ! printf '%s\n' \
+    "do \$\$ declare v_id uuid; begin" \
+    "  select id into v_id from vault.secrets where name = '$SWEEP_VAULT_NAME';" \
+    "  if v_id is null then" \
+    "    perform vault.create_secret('$value', '$SWEEP_VAULT_NAME', 'Shared secret for the hourly endurance-sync /sweep call (owner-setup step 6)');" \
+    "  else perform vault.update_secret(v_id, '$value'); end if;" \
+    "end \$\$;" | db_write "Vault $SWEEP_VAULT_NAME"; then
+    value=""
+    return 1
+  fi
+  value=""
+  ok "Stored the same value as Vault $SWEEP_VAULT_NAME."
+}
+
+garmin_default_expiry() {
+  date -v+1y +%Y-%m-%d 2>/dev/null || date -d '+1 year' +%Y-%m-%d
+}
+
+step_6_dry() {
+  dry "supabase projects list   (proves 'supabase login' was done)"
+  dry "read-only SQL: which of $GARMIN_VAULT_SECRET, $SWEEP_VAULT_NAME, project_url exist in vault.secrets"
+  dry "supabase secrets list --remote=$PROJECT_REF   (names only: is $SWEEP_FN_SECRET set)"
+  dry "if both sweep secrets exist: leave alone (unless --rotate); otherwise:"
+  dry "  value=\$(openssl rand -hex 32)   local variable, never printed"
+  dry "  printf '$SWEEP_FN_SECRET=%s\\n' \"\$value\" | supabase secrets set --remote=$PROJECT_REF --env-file /dev/stdin"
+  dry "  SQL on stdin: vault.create_secret / vault.update_secret for $SWEEP_VAULT_NAME"
+  dry "if project_url is missing: vault.create_secret('https://$PROJECT_REF.supabase.co', 'project_url')"
+  dry "ask: sign-in email [$(git config user.email 2>/dev/null || echo you@example.com)]; key expiry [$(garmin_default_expiry)]"
+  dry "SQL: find the user in auth.users by email; skip if the garmin row is already enabled with that expiry, else upsert"
+  dry "  integration_credentials (provider garmin, vault_secret $GARMIN_VAULT_SECRET, enabled, key_expires_at)"
+  dry "verify (names and flags only): Vault names, function secret, credentials row; select run_endurance_sweep();"
+  dry "  wait, then read v_integration_health for that user: last_success_at, last_error, failing"
+}
+
+# garmin_verify USER_ID: names and flags only, never a secret value.
+garmin_verify() {
+  local uid=$1 names n row health="" tries=0 rc=0
+  names=$(garmin_vault_names) || return 1
+  for n in "$GARMIN_VAULT_SECRET" "$SWEEP_VAULT_NAME" project_url; do
+    if printf '%s' "$names" | grep -q "N:$n"; then
+      ok "Vault has $n."
+    else
+      err "Vault is missing $n."
+      return 1
+    fi
+  done
+  fn_secret_present || rc=$?
+  if ((rc != 0)); then
+    err "Edge Function secret $SWEEP_FN_SECRET is not set (or could not be listed)."
+    return 1
+  fi
+  ok "Edge Function secret $SWEEP_FN_SECRET is set."
+  row=$(db_read "select 'C:' || enabled::text from integration_credentials where user_id = '$uid' and provider = 'garmin'") || return 1
+  if ! printf '%s' "$row" | grep -q 'C:true'; then
+    err "The Garmin connection row is missing or disabled."
+    return 1
+  fi
+  ok "integration_credentials has the Garmin row, enabled."
+
+  info "Triggering the sweep now (the hourly one runs at minute 17): select run_endurance_sweep()"
+  printf '%s\n' "select run_endurance_sweep();" | db_write "run_endurance_sweep()" || return 1
+  info "Waiting for the first pull, up to about 90 s (it fetches 30 days of wellness)..."
+  while ((tries < 9)); do
+    sleep 10
+    tries=$((tries + 1))
+    health=$(db_read "select 'H:last_success_at ' || coalesce(last_success_at::text, 'never') || ' | last_error ' || coalesce(last_error, 'none') || ' | failing ' || failing::text from v_integration_health where user_id = '$uid' and provider = 'garmin'") || return 1
+    health=$(printf '%s' "$health" | grep -Eo 'H:[^"}]*' | head -1 || true)
+    health=${health#H:}
+    # Done when it has succeeded or has recorded an error; otherwise keep waiting.
+    if [[ -n $health && ( $health != "last_success_at never | last_error none"* ) ]]; then
+      break
+    fi
+  done
+  if [[ -z $health ]]; then
+    warn "No integration_status row yet (the function may not be deployed, or the sweep is still running)."
+    info "Check later: select * from v_integration_health;   in the Supabase SQL editor,"
+    info "or run: scripts/owner-setup.sh --status"
+    return 0
+  fi
+  info "$health"
+  if [[ $health == *"failing true"* ]]; then
+    warn "The pull is failing; last_error above says what Garmin or the function answered."
+    return 1
+  fi
+  if [[ $health == "last_success_at never"* ]]; then
+    warn "No success recorded yet. Re-run --status in a few minutes."
+    return 0
+  fi
+  ok "Garmin sync is connected."
+}
+
+step_6() {
+  need git openssl || return 1
+  if ((DRY_RUN)); then
+    step_6_dry
+    return 0
+  fi
+  sb_ready || return 1
+
+  # 1. The Garmin key must already be in Vault (step 3). It is never read here.
+  local names
+  names=$(garmin_vault_names) || return 1
+  if ! printf '%s' "$names" | grep -q "N:$GARMIN_VAULT_SECRET"; then
+    err "Vault has no $GARMIN_VAULT_SECRET. Run: scripts/owner-setup.sh --step 3"
+    return 1
+  fi
+  ok "Vault has $GARMIN_VAULT_SECRET (not read)."
+
+  # 2. The sweep secret lives in two places that must match. Both present: leave
+  #    alone. Anything else, or --rotate: write a fresh value to both.
+  local in_vault=0 in_fn=0 fn_rc=0
+  printf '%s' "$names" | grep -q "N:$SWEEP_VAULT_NAME" && in_vault=1
+  fn_secret_present || fn_rc=$?
+  if ((fn_rc == 2)); then
+    err "Could not list the Edge Function secrets."
+    return 1
+  fi
+  ((fn_rc == 0)) && in_fn=1
+  if ((in_vault && in_fn && !ROTATE)); then
+    ok "$SWEEP_FN_SECRET and Vault $SWEEP_VAULT_NAME both exist. Left alone (--rotate replaces them)."
+  else
+    if ((in_vault != in_fn)); then
+      warn "Only one of $SWEEP_FN_SECRET / Vault $SWEEP_VAULT_NAME exists, so they cannot be known to match. Rewriting both."
+    fi
+    set_sweep_secret || return 1
+  fi
+
+  # 3. project_url is not secret.
+  if printf '%s' "$names" | grep -q "N:project_url"; then
+    ok "Vault project_url already set."
+  else
+    printf '%s\n' "select vault.create_secret('https://$PROJECT_REF.supabase.co', 'project_url', 'Project base URL for the pg_cron sweeps (owner-setup step 6)');" |
+      db_write "Vault project_url" || return 1
+    ok "Set Vault project_url to https://$PROJECT_REF.supabase.co."
+  fi
+
+  # 4. The connection row.
+  local email expiry default_email user_id existing
+  default_email=$(git config user.email 2>/dev/null || true)
+  email=$(prompt_line "Your sign-in email for the app${default_email:+ [$default_email]}:")
+  email=${email:-$default_email}
+  if [[ ! $email =~ ^[^\'\"\;\\[:space:]]+@[^\'\"\;\\[:space:]]+$ ]]; then
+    err "That does not look like an email address."
+    return 1
+  fi
+  expiry=$(prompt_line "Garmin key expiry date, YYYY-MM-DD [$(garmin_default_expiry)]:")
+  expiry=${expiry:-$(garmin_default_expiry)}
+  if [[ ! $expiry =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    err "Expiry must be YYYY-MM-DD."
+    return 1
+  fi
+  user_id=$(db_read "select 'U:' || id from auth.users where lower(email) = lower('$email')") || return 1
+  user_id=$(printf '%s' "$user_id" | grep -Eo 'U:[0-9a-f-]{36}' | head -1 || true)
+  user_id=${user_id#U:}
+  if [[ -z $user_id ]]; then
+    err "No user with sign-in email $email. Sign in to the app once with it, then re-run."
+    return 1
+  fi
+  ok "Found the account for $email."
+  existing=$(db_read "select 'C:' || enabled::text || ':' || coalesce(key_expires_at::date::text, '') from integration_credentials where user_id = '$user_id' and provider = 'garmin'") || return 1
+  existing=$(printf '%s' "$existing" | grep -Eo 'C:(true|false):[0-9-]*' | head -1 || true)
+  if [[ $existing == "C:true:$expiry" ]]; then
+    ok "The Garmin connection row already exists, enabled, key expiring $expiry. Left alone."
+  else
+    if [[ -n $existing ]]; then
+      info "A Garmin row exists (${existing#C:}); it will be set to enabled, key expiring $expiry."
+    fi
+    printf '%s\n' \
+      "insert into integration_credentials (user_id, provider, secret_enc, enabled, key_expires_at)" \
+      "values ('$user_id', 'garmin'," \
+      "        encrypt_integration_secret('{\"vault_secret\": \"$GARMIN_VAULT_SECRET\"}')," \
+      "        true, '$expiry')" \
+      "on conflict (user_id, provider) do update" \
+      "  set secret_enc = excluded.secret_enc, enabled = true, key_expires_at = excluded.key_expires_at;" |
+      db_write "integration_credentials garmin row" || return 1
+    ok "Upserted the Garmin connection row (enabled, key expires $expiry)."
+  fi
+
+  garmin_verify "$user_id"
+}
+
+garmin_status() {
+  if ! command -v supabase >/dev/null 2>&1 || ! supabase projects list >/dev/null 2>&1; then
+    warn "supabase CLI missing or not signed in (supabase login): cannot check the sweep, Vault or the connection"
+    return 0
+  fi
+  local names n out rc=0
+  if names=$(garmin_vault_names 2>/dev/null); then
+    for n in "$GARMIN_VAULT_SECRET" "$SWEEP_VAULT_NAME" project_url; do
+      if printf '%s' "$names" | grep -q "N:$n"; then ok "Vault has $n"; else warn "Vault is missing $n"; fi
+    done
+  else
+    warn "could not read the Vault names"
+  fi
+  fn_secret_present || rc=$?
+  if ((rc == 0)); then ok "Edge Function secret $SWEEP_FN_SECRET is set"; else warn "Edge Function secret $SWEEP_FN_SECRET is not set (or could not be listed)"; fi
+  if out=$(db_read "select 'H:' || count(*) || ' connection(s), ' || count(*) filter (where enabled) || ' enabled' from integration_credentials where provider = 'garmin'" 2>/dev/null); then
+    info "garmin connection rows: $(printf '%s' "$out" | grep -Eo 'H:[^"}]*' | head -1 | sed 's/^H://')"
+  fi
+  if out=$(db_read "select 'H:last_success_at ' || coalesce(last_success_at::text, 'never') || ' | last_error ' || coalesce(last_error, 'none') || ' | failing ' || failing::text from v_integration_health where provider = 'garmin'" 2>/dev/null); then
+    out=$(printf '%s' "$out" | grep -Eo 'H:[^"}]*' | sed 's/^H:/  /' || true)
+    if [[ -n $out ]]; then info "${out#  }"; else info "no integration_status row yet"; fi
+  fi
+}
+
 # =============================================================== status =====
 
 status() {
@@ -570,6 +845,10 @@ status() {
   p8=$(find_p8)
   if [[ -n $p8 ]]; then warn "an APNs key file is still in Downloads: $p8"; else info "no AuthKey_*.p8 left in ~/Downloads"; fi
   info "app ID, App Store Connect record and Vault entries: not checkable from here"
+
+  say ""
+  say "6. Connect Garmin (ST-96)"
+  garmin_status
 }
 
 # ================================================================= main =====
@@ -607,14 +886,15 @@ while (($#)); do
   case $1 in
     --dry-run) DRY_RUN=1 ;;
     --status) MODE=status ;;
+    --rotate) ROTATE=1 ;;
     --step)
       shift
-      [[ ${1:-} =~ ^[1-5]$ ]] || { err "--step takes 1 to $LAST_STEP"; exit 64; }
+      [[ ${1:-} =~ ^[1-6]$ ]] || { err "--step takes 1 to $LAST_STEP"; exit 64; }
       ONLY_STEP=$1
       ;;
     --step=*)
       ONLY_STEP=${1#--step=}
-      [[ $ONLY_STEP =~ ^[1-5]$ ]] || { err "--step takes 1 to $LAST_STEP"; exit 64; }
+      [[ $ONLY_STEP =~ ^[1-6]$ ]] || { err "--step takes 1 to $LAST_STEP"; exit 64; }
       ;;
     -h | --help) usage; exit 0 ;;
     *) err "unknown argument: $1"; usage >&2; exit 64 ;;
