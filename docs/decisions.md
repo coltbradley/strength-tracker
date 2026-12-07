@@ -4311,3 +4311,54 @@ now asserts that no function or view reads `pg_timezone_names`, and that 5,000
 
 The general lesson, carried into the native spec: every SQL view the app reads
 needs a performance budget tested on production-shaped data.
+
+## 2026-12-07: E-B data foundation for Garmin data (ST-96, ST-109)
+
+Built on the 2026-12-06 owner decisions (Garmin Personal API as the default
+source; intervals.icu and Strava retired). Migrations `20261207020000` to
+`20261207020400`; the edge function `endurance-sync` is rewritten.
+
+- **One effort, one row, the best copy counts.** Each copy carries a
+  `fidelity` (athlete's original FIT 40, Garmin API FIT 30, GPX/TCX 20, API
+  summary 10). Dedup now matches the same `fit_file_id` from any source as well
+  as the old cross-source two-minute window. A newcomer that ranks higher is
+  promoted: the held row and its duplicates repoint to it. Laps and streams
+  stay on the row whose file produced them, and only the canonical row gets a
+  set. Clients cannot claim a fidelity (clamped to 0) or an origin.
+- **Eligibility is the most restrictive copy.** `v_activity_model_eligibility`
+  is `bool_and` over every copy's origin. This follows the brief rather than
+  spec §3.3, which reads as "own upload is eligible". Today, a run whose Garmin
+  API copy is ineligible stays withheld even after the athlete uploads the same
+  file. The owner's own exception is a row in `data_origin_overrides`, written
+  by the operator. It is never a migration literal, because this repository is
+  public.
+- **Canonical sport at ingest, raw kept.** `canonical_sport()` maps to
+  run/trail_run/treadmill_run/track/walk/hike/strength/other, and `sport_raw`
+  keeps the source's words. Cycling is ingested and stored as `other`;
+  `v_weekly_endurance` now counts on-foot sports only.
+- **Descent from altitude is a view, never a write.** `v_activity_descent`
+  puts the source's descent beside one computed from the altitude stream (a
+  5-sample moving average, `method = altitude_ma5_v1`). `activities.descent_m`
+  stays the source's measurement.
+- **Wellness is three numbers, never a score.** `wellness_daily` holds resting
+  HR, overnight HRV and sleep seconds as Garmin reports them.
+- **Scale weight goes through the bodyweight path.** `bodyweight_log` gains
+  `origin`, `source_device` and `external_id`, and `v_bodyweight` stays the one
+  read. A client may only write `manual` rows. Deleting an imported reading is
+  allowed, but the next sync brings it back.
+- **The Garmin key stays in Vault.** `integration_vault_secret()` (definer,
+  service role only, name-pinned) reads it. The 24-hour JWT is cached encrypted
+  in `integration_tokens`, keyed to a fingerprint of the key.
+  `integration_status` (owner-readable) records every run's outcome and the
+  key's expiry, and `v_integration_health` flags failing, expired, expires
+  within 30 days, and stale.
+- **Scheduled pull.** pg_cron runs `run_endurance_sweep()` at minute 17 every
+  hour. It POSTs `endurance-sync/sweep` with `x-sweep-secret` read from Vault.
+  The function is deployed with `--no-verify-jwt`, like push-alerts. Missing
+  Vault rows mean it does nothing.
+- **MCP reads are policy-filtered.** `get_activities`, `get_activity` and
+  `get_wellness` are new, and `get_bodyweight` now filters by origin.
+  Withheld rows are counted, never described, and an unanswered policy
+  question withholds. Known gap: `v_trend_digest` (and so `get_trends` and the
+  coach's TRENDS line) still reads all of `v_bodyweight`, so Garmin scale
+  weight can reach the coach there. Follow-up.
