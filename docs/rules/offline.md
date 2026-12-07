@@ -141,7 +141,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   ancestor row are retryable (the ancestor is usually the session insert
   sitting ahead in the same queue); a constraint violation is not, because the
   same bytes get the same answer, and a button that cannot work is worse than
-  no button. Retry looks only at DEAD items, which is what structurally keeps
+  no button. A SERVER fault (`isServerFaultCode`: class 42 except 42501, 0A,
+  38, 39, 2F, P0 except P0001/P0002) is the opposite case: dead, so a server
+  bug does not stall every write behind it, and retryable, because a fixed
+  server answers differently (ST-88; the mutation dispatcher never ledgers
+  one). Retry looks only at DEAD items, which is what structurally keeps
   it from replaying a HELD one under the wrong identity.
 
 ## Sign-out copy

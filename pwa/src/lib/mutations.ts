@@ -2,9 +2,17 @@
 // supabase/migrations/20261207010000 and 20261207010100).
 //
 // Called by the outbox transport (mutationTransport.ts) for every queued
-// training-record write, and by data.ts for the online plan and bodyweight
-// edits, while `mutationsEnabled()` is true (the default). It is also the
-// Swift port's reference for the envelope and the result handling.
+// write that has a mutation (sessions, sets, voids, notes, skips, new
+// weigh-ins, exercise prefs and notes) while `mutationsEnabled()` is true
+// (the default). data.ts does NOT route anything through it yet: the online
+// plan edits still call their RPCs (`apply_plan_edit_with_delete`, ...)
+// directly, and a weigh-in edit or delete is still a direct `bodyweight_log`
+// update/delete. The server already publishes those mutations
+// (`apply_plan_edit`, `swap_day_order`, `create_planned_workout`,
+// `edit_bodyweight`, `delete_bodyweight`); moving data.ts onto them is the
+// remaining step before M5 (docs/superpowers/plans/2026-12-07-m5-grant-revoke-
+// and-legacy-drain.md). It is also the Swift port's reference for the
+// envelope and the result handling.
 //
 // One mutation per request, through the single PostgREST door
 // `rpc("apply_mutation", { p_envelope })`. The server answers with a status:

@@ -13,8 +13,12 @@
 --
 -- Parent rows. A write whose parent (session, set, weigh-in) is not visible
 -- to the caller is `retry/parent_missing`, never cached: the parent may still
--- be in this client's queue. A client turns it dead only when that parent is
--- itself dead (the PWA outbox does so at once; see outbox.ts `classify`).
+-- be in this client's queue. The PWA outbox's `classify()` turns it dead at
+-- once, whatever the parent's state: the queue replays in order, so by then
+-- the parent has landed, died, is held for another account, or was never
+-- queued here, and stopping the flush fixes none of those. `deadKind()` calls
+-- it 'blocked', so Retry (retryDead) re-runs it in queue order, under a fresh
+-- mutation id, once the parent is there (outbox.ts PARENT_MISSING_CODE).
 --
 -- Idempotency is twofold. The ledger replays a mutation id. Independently,
 -- every row carries a client UUID and inserts are `on conflict do nothing`,

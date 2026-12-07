@@ -123,6 +123,7 @@ export const mutationTransport: OutboxTransport = createMutationTransport({
   client: supabase as never,
   enabled: mutationsEnabled,
   clientInfo: () => ({ platform: "pwa", build: buildStamp() }),
+  currentUserId: getCurrentUserId,
   onFallback: (op, reason) => {
     // The server lacks the contract or this version of a mutation: the write
     // still lands directly. Reported once per reason and table per page load.

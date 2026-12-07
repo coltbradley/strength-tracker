@@ -6791,6 +6791,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
           update public.sessions set notes = 'leaked' where id = (p_args ->> 'session_id')::uuid;
           raise exception using errcode = '40001', message = 'probe serialization';
         when 'mretry' then raise exception using errcode = 'MRTRY', message = 'parent_missing';
+        when 'raise' then
+          update public.sessions set notes = 'leaked' where id = (p_args ->> 'session_id')::uuid;
+          raise exception using errcode = p_args ->> 'sqlstate', message = 'probe raised ' || (p_args ->> 'sqlstate');
         else raise exception using errcode = '22023', message = 'unknown probe action';
       end case;
     end $$;
@@ -6851,6 +6854,46 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const m = await apply(MA, env(MID(6), "probe", { action: "mretry" }));
     assertEq([m.status, m.code], ["retry", "parent_missing"], "MRTRY");
     assertEq(await ledger(MA, MID(6)), [], "MRTRY not ledgered");
+  });
+
+  await check("a SERVER fault is retry, never ledgered: class 42 (not 42501), 0A, 38, 39, 2F, P0 (not P0001/P0002)", async () => {
+    let k = 9200;
+    for (const state of ["42703", "42883", "42P01", "0A000", "38000", "39000", "2F005", "P0000", "P0003"]) {
+      await db.exec(`update sessions set notes = 'before' where id = '${MS(1)}'`);
+      const id = MID(++k);
+      const r = await apply(MA, env(id, "probe", { action: "raise", sqlstate: state, session_id: MS(1) }));
+      assertEq([r.status, r.code, r.replayed], ["retry", state, false], `${state} is retry`);
+      assertEq(await notesOf(MS(1)), "before", `${state}: the failed mutation's write is rolled back`);
+      assertEq(await ledger(MA, id), [], `${state} not ledgered`);
+      const fixed = await apply(MA, env(id, "probe", { action: "ok" }));
+      assertEq([fixed.status, fixed.replayed], ["accepted", false], `${state}: the same id runs once the server is fixed`);
+    }
+    // P0004 (a failed ASSERT) cannot be caught by plpgsql's WHEN OTHERS, so it
+    // never reaches the ledger: the call itself errors with that SQLSTATE,
+    // which the PWA reads as a server fault (outbox.ts isServerFaultCode).
+    const assertId = MID(++k);
+    assertEq(await attemptCode(() => apply(MA, env(assertId, "probe", { action: "raise", sqlstate: "P0004", session_id: MS(1) }))),
+      "P0004", "an assert failure surfaces as an error");
+    assertEq(await ledger(MA, assertId), [], "P0004 not ledgered");
+    // A judgement on the row stays a final, ledgered rejection.
+    for (const state of ["42501", "P0001", "P0002", "22023", "23514"]) {
+      const id = MID(++k);
+      const r = await apply(MA, env(id, "probe", { action: "raise", sqlstate: state, session_id: MS(1) }));
+      assertEq([r.status, r.code], ["rejected", state], `${state} is rejected`);
+      assertEq((await ledger(MA, id)).map((x) => [x.status, x.code]), [["rejected", state]], `${state} ledgered`);
+    }
+  });
+
+  await check("replay: a REJECTED ledger row with different args under the same id is mutation_id_reused", async () => {
+    const id = MID(9300);
+    const first = await apply(MA, env(id, "probe", { action: "reject" }));
+    assertEq([first.status, first.code], ["rejected", "nope"], "first send rejected and ledgered");
+    const reused = await apply(MA, env(id, "probe", { action: "ok" }));
+    assertEq([reused.status, reused.code, reused.replayed], ["rejected", "mutation_id_reused", false],
+      "different args under the rejected id are refused, not given the stored rejection or run");
+    assertEq((await ledger(MA, id)).map((x) => [x.status, x.code]), [["rejected", "nope"]], "the stored rejection is untouched");
+    const same = await apply(MA, env(id, "probe", { action: "reject" }));
+    assertEq([same.status, same.code, same.replayed], ["rejected", "nope", true], "the same args still replay the rejection");
   });
 
   await check("unsupported is never cached: unknown name, too old, too new, registered but unimplemented", async () => {
@@ -7027,6 +7070,27 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const again = await run(SU, "finish_session", finishArgs, id);
     assertEq([again.replayed, again.data.fields], [true, { ended_at: "current", session_rpe: "current" }], "replay returns the first result");
     assertEq(new Date((await sessionRow(MS(10))).ended_at).toISOString(), endedAt, "replay did not move ended_at");
+    // The check above cannot fail on its own: re-running identical args lands
+    // the same ended_at. Make re-execution visible: move ended_at elsewhere
+    // under an OLDER stamp than this Finish's, so a Finish that ran again
+    // would win LWW and move it back. The replay must leave it where it is.
+    const moved = iso(900_000);
+    await db.exec(`begin;`);
+    try {
+      // The lifecycle guard rightly refuses this as a client write; the
+      // harness steps around it for the one tampering update only.
+      await db.exec(`alter table sessions disable trigger sessions_guard_lifecycle_update;`);
+      await db.query(`update sessions set ended_at = $1, ended_at_updated_at = $2 where id = $3`,
+        [moved, iso(3_000_000), MS(10)]);
+      await db.exec(`alter table sessions enable trigger sessions_guard_lifecycle_update;`);
+      const replayOverOlder = await run(SU, "finish_session", finishArgs, id);
+      assertEq([replayOverOlder.status, replayOverOlder.replayed], ["accepted", true], "replayed, under an older stored stamp");
+      assertEq(new Date((await sessionRow(MS(10))).ended_at).toISOString(), moved,
+        "the replay did not run again (a re-run would have won LWW and moved ended_at)");
+    } finally {
+      await db.exec(`rollback;`);
+    }
+    assertEq(new Date((await sessionRow(MS(10))).ended_at).toISOString(), endedAt, "state restored");
     const older = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) }, field_timestamps: { ended_at: iso(9000) } });
     assertEq([older.status, older.data.fields], ["accepted", { ended_at: "superseded" }], "an older Finish loses");
     const auto = await run(SU, "finish_session", { session_id: MS(10), patch: { ended_at: iso(0) },
@@ -7059,6 +7123,18 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await ledger(SU, id)).map((x) => [x.status, x.code]), [["rejected", "23514"]], "final");
     const replay = await run(SU, "discard_session", discardArgs, id);
     assertEq([replay.status, replay.code, replay.replayed], ["rejected", "23514", true], "replay stays rejected");
+    // A re-run would be refused 23514 too, so make it able to succeed: with
+    // the sets guard off, only the ledger stands between the replay and a
+    // discard. The replay must still answer the stored rejection and write
+    // nothing.
+    await db.exec(`begin; alter table sessions disable trigger sessions_prevent_discard_with_sets;`);
+    try {
+      const unguarded = await run(SU, "discard_session", discardArgs, id);
+      assertEq([unguarded.status, unguarded.code, unguarded.replayed], ["rejected", "23514", true], "the stored rejection, not a re-run");
+      assertEq((await sessionRow(MS(15))).discarded_at, null, "a re-run would have discarded it; the replay did not");
+    } finally {
+      await db.exec(`rollback;`);
+    }
 
     const open = await run(SU, "discard_session", { session_id: MS(10), patch: { discarded_at: iso(0) },
       field_timestamps: { discarded_at: iso(0) }, precondition: "open" });
@@ -7293,18 +7369,29 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 
   await check("M5 readiness: EVERY mutation still works with INSERT/UPDATE/DELETE revoked from authenticated on every public table", async () => {
+    // Tables are addressed by oid, never by a name re-built with
+    // format('public.%I', relname): the planner may push a privilege qual
+    // down to the pg_class scan BEFORE the namespace filter, so a name-built
+    // check runs for auth.users too and fails with `relation "public.users"
+    // does not exist` (PGlite 0.6.1 plans it that way). relkind r and p is
+    // exactly what pg_tables lists: ordinary and partitioned tables.
     await db.exec(`begin;
-      do $$ declare t text; begin
-        for t in select tablename from pg_tables where schemaname = 'public' loop
-          execute format('revoke insert, update, delete on public.%I from authenticated', t);
+      do $$ declare t regclass; begin
+        for t in select c.oid::regclass from pg_class c
+          where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') loop
+          execute format('revoke insert, update, delete on %s from authenticated', t);
         end loop;
       end $$;`);
     try {
-      const door = await db.query(`select count(*)::int as n from pg_tables t where schemaname = 'public'
-        and (has_table_privilege('authenticated', format('public.%I', t.tablename), 'insert')
-          or has_table_privilege('authenticated', format('public.%I', t.tablename), 'update')
-          or has_table_privilege('authenticated', format('public.%I', t.tablename), 'delete'))`);
-      assertEq(door.rows[0].n, 0, "every direct door is shut in this simulation");
+      const tables = await db.query(`select count(*)::int as n from pg_class c
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')`);
+      assert(tables.rows[0].n > 20, `the simulation covers the public tables (saw ${tables.rows[0].n})`);
+      const door = await db.query(`select coalesce(array_agg(c.relname::text order by c.relname), '{}') as open from pg_class c
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+          and (has_table_privilege('authenticated', c.oid, 'insert')
+            or has_table_privilege('authenticated', c.oid, 'update')
+            or has_table_privilege('authenticated', c.oid, 'delete'))`);
+      assertEq(door.rows[0].open, [], "every direct door is shut in this simulation");
       const results = {};
       const go = async (label, name, args) => { results[label] = (await run(SU, name, args)); };
       await go("start", "start_session", { session_id: MS(40), planned_workout_id: null, started_at: iso(3600_000) });

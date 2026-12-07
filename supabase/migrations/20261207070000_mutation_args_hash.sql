@@ -16,8 +16,48 @@
 -- but a client must never rewrite the args of an entry that may already have
 -- reached the server under the same id (native spec section 4). The PWA
 -- outbox gives a rewritten item a fresh id for that reason (outbox.ts).
+--
+-- A server fault is not the client's fault. Until now every SQLSTATE that was
+-- not transient was ledgered as a final rejection, so a bug in a mutation
+-- function (an undefined column after a bad migration, a feature the server
+-- lacks, a plpgsql assertion) turned the write into a permanent refusal that
+-- even a fixed server would replay to the same mutation id. Those classes
+-- are now `retry` with the SQLSTATE as the code, never ledgered: once the
+-- server is fixed the same id (or the fresh id the PWA's Retry gives it) runs
+-- for real. What counts is `mutations.is_server_fault` below; a judgement on
+-- the ROW (class 22/23, 42501, MRREJ, the named P0001/P0002 refusals) stays a
+-- ledgered rejection.
 
 alter table public.client_mutations add column args_hash text;
+
+-- SQLSTATEs that say the SERVER is wrong, not the write:
+--   42 (except 42501)  syntax error or access rule violation: an undefined
+--                      column/table/function is a migration bug. 42501 is the
+--                      policy judging the caller, a real refusal.
+--   0A                 feature not supported
+--   38, 39             external routine exception / invocation
+--   2F                 SQL routine exception (a function fell off its end)
+--   P0 (except P0001 raise_exception, P0002 no_data_found, which existing
+--   functions raise on purpose as refusals): plpgsql_error, too_many_rows.
+--   (assert_failure, P0004, is listed for completeness: plpgsql's WHEN OTHERS
+--   cannot catch it, so it surfaces as an error from apply_mutation itself
+--   and is never ledgered either way.)
+-- Owned by app_mutator like is_transient; ALTER OWNER needs the new owner to
+-- hold CREATE on the schema, granted for this statement only.
+grant create on schema mutations to app_mutator;
+create function mutations.is_server_fault(p_sqlstate text)
+returns boolean
+language sql
+immutable
+set search_path = pg_catalog, pg_temp
+as $$
+  select (left(p_sqlstate, 2) = '42' and p_sqlstate <> '42501')
+      or left(p_sqlstate, 2) in ('0A', '38', '39', '2F')
+      or (left(p_sqlstate, 2) = 'P0' and p_sqlstate not in ('P0001', 'P0002'));
+$$;
+alter function mutations.is_server_fault(text) owner to app_mutator;
+revoke all on function mutations.is_server_fault(text) from public;
+revoke create on schema mutations from app_mutator;
 
 create or replace function mutations.apply(p_envelope jsonb)
 returns jsonb
@@ -121,7 +161,9 @@ begin
         'mutation_id', v_id, 'name', v_name, 'version', v_version, 'replayed', false);
     when others then
       get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_detail = pg_exception_detail;
-      if mutations.is_transient(v_state) then
+      if mutations.is_transient(v_state) or mutations.is_server_fault(v_state) then
+        -- Not ledgered: a transient error or a server bug says nothing about
+        -- the write, and the same id must be able to succeed later.
         return jsonb_build_object('status', 'retry', 'code', v_state, 'message', v_msg,
           'mutation_id', v_id, 'name', v_name, 'version', v_version, 'replayed', false);
       end if;

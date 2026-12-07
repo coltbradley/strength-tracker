@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMutationTransport, statusForRejection, type RawMutationRpc } from "./mutationTransport";
-import { classify, deadKind, type OutboxTransport } from "./outbox";
+import type { OutboxItem } from "./db";
+import { classify, deadKind, isServerFaultCode, isRetryable, type OutboxTransport } from "./outbox";
 import type { SetInsert } from "./types";
 
 const T = "2026-12-07T10:00:00.000Z";
@@ -80,6 +81,62 @@ describe("mutation transport", () => {
     expect(classify({ kind: "insert", table: "sets", payload: set }, err!)).toBe("retry");
   });
 
+  it("reads a server fault as dead but retryable, whether answered retry or rejected", async () => {
+    const op = { kind: "insert", table: "sets", payload: set } as const;
+    for (const code of ["42703", "42883", "42P01", "0A000", "38000", "39000", "2F005", "P0000", "P0003"]) {
+      for (const status of ["retry", "rejected"] as const) {
+        const { t } = setup({ data: { status, code, message: `boom ${code}`, mutation_id: MID }, error: null });
+        const err = await t.insert("sets", set, ctx);
+        expect(err).toEqual({ message: `boom ${code}`, code, status: 500 });
+        // dead: a server bug must not stall every write behind it
+        expect(classify(op, err!)).toBe("dead");
+        // unknown: a fixed server answers differently, so Retry is offered
+        expect(deadKind(err!.code, err!.status)).toBe("unknown");
+        expect(isRetryable({ status: "dead", last_code: err!.code, last_status: err!.status } as OutboxItem)).toBe(true);
+      }
+    }
+  });
+
+  it("reads a failed ASSERT (P0004, uncatchable in plpgsql) from the RPC error as a server fault", async () => {
+    const { t } = setup({ data: null, error: { message: "assertion failed", code: "P0004" }, status: 500 });
+    const err = await t.insert("sets", set, ctx);
+    expect(err).toEqual({ message: "assertion failed", code: "P0004", status: 500 });
+    expect(classify({ kind: "insert", table: "sets", payload: set }, err!)).toBe("dead");
+    expect(deadKind(err!.code, err!.status)).toBe("unknown");
+  });
+
+  it("keeps a judgement on the row final: 42501, P0001, P0002 and class 22/23 are not server faults", () => {
+    for (const code of ["42501", "P0001", "P0002", "22023", "23514", "23503", "MRREJ", "PGRST116", "parent_missing"]) {
+      expect(isServerFaultCode(code)).toBe(false);
+    }
+    expect(deadKind("P0001", statusForRejection("P0001"))).toBe("rejected");
+    expect(deadKind("22023", statusForRejection("22023"))).toBe("rejected");
+  });
+
+  it("reads mutation_id_reused as blocked, so Retry sends it under a fresh id", async () => {
+    const { t } = setup({ data: { status: "rejected", code: "mutation_id_reused", message: "used", mutation_id: MID }, error: null });
+    const err = await t.insert("sets", set, ctx);
+    expect(err).toEqual({ message: "used", code: "mutation_id_reused", status: null });
+    expect(classify({ kind: "insert", table: "sets", payload: set }, err!)).toBe("dead");
+    expect(deadKind(err!.code, err!.status)).toBe("blocked");
+    // whatever status a server attaches, the code decides
+    expect(deadKind("mutation_id_reused", 422)).toBe("blocked");
+  });
+
+  it("tells the outbox when the server kept a set without its deleted prescription", async () => {
+    const linked = { ...set, prescription_id: "33333333-3333-4333-8333-333333333333" };
+    const dropped = setup({ data: { status: "accepted", mutation_id: MID,
+      data: { set_id: set.id, created: true, prescription_dropped: true } }, error: null });
+    const onLanded = vi.fn();
+    expect(await dropped.t.insert("sets", linked, { ...ctx, onLanded })).toBeNull();
+    expect(onLanded).toHaveBeenCalledWith({ prescriptionDropped: true });
+    const kept = setup({ data: { status: "accepted", mutation_id: MID,
+      data: { set_id: set.id, created: true, prescription_dropped: false } }, error: null });
+    const quiet = vi.fn();
+    expect(await kept.t.insert("sets", linked, { ...ctx, onLanded: quiet })).toBeNull();
+    expect(quiet).not.toHaveBeenCalled();
+  });
+
   it("passes a 401 through so the outbox refreshes", async () => {
     const { t } = setup({ data: null, error: { message: "JWT expired" }, status: 401 });
     const err = await t.insert("sets", set, ctx);
@@ -96,6 +153,45 @@ describe("mutation transport", () => {
       expect(await t.insert("sets", set, ctx)).toBeNull();
       expect(legacy.insert).toHaveBeenCalledTimes(1);
       expect(onFallback).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("never falls back to a direct write once the signed-in account changed during the round trip", async () => {
+    const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    for (const answer of [
+      { data: null, error: { message: "not found", code: "PGRST202" }, status: 404 },
+      { data: { status: "unsupported", code: "unknown_mutation", mutation_id: MID }, error: null },
+    ]) {
+      let who = A;
+      const legacy: OutboxTransport = { insert: vi.fn(async () => null), update: vi.fn(async () => null) };
+      const onFallback = vi.fn();
+      const t = createMutationTransport({
+        legacy,
+        client: { rpc: vi.fn(async () => { who = B; return answer; }) } as unknown as RawMutationRpc,
+        enabled: () => true,
+        clientInfo: () => ({ platform: "pwa", build: "test" }),
+        currentUserId: () => who,
+        onFallback,
+      });
+      const bw = { id: MID, measured_at: T, weight_kg: 80 };
+      const err = await t.insert("bodyweight_log", bw as never, { ...ctx, ownerId: A });
+      expect(legacy.insert).not.toHaveBeenCalled();
+      expect(onFallback).not.toHaveBeenCalled();
+      expect(err).toMatchObject({ code: null, status: null });
+      // retryable: the outbox keeps the item and holds it for A
+      expect(classify({ kind: "insert", table: "bodyweight_log", payload: bw } as never, err!)).toBe("retry");
+      // the same account still falls back
+      who = A;
+      const same = createMutationTransport({
+        legacy,
+        client: { rpc: vi.fn(async () => answer) } as unknown as RawMutationRpc,
+        enabled: () => true,
+        clientInfo: () => ({ platform: "pwa", build: "test" }),
+        currentUserId: () => who,
+      });
+      expect(await same.insert("bodyweight_log", bw as never, { ...ctx, ownerId: A })).toBeNull();
+      expect(legacy.insert).toHaveBeenCalledTimes(1);
     }
   });
 
@@ -122,6 +218,8 @@ describe("mutation transport", () => {
     expect(statusForRejection("23503")).toBe(409);
     expect(statusForRejection("23514")).toBe(400);
     expect(statusForRejection("22P02")).toBe(400);
-    expect(statusForRejection("mutation_id_reused")).toBe(422);
+    expect(statusForRejection("set_id_taken")).toBe(422);
+    expect(statusForRejection("42703")).toBe(500);
+    expect(statusForRejection("0A000")).toBe(500);
   });
 });
