@@ -300,3 +300,24 @@ describe("getCoachDrafts paging", () => {
     await expect(getCoachDrafts("u1")).rejects.toThrow("timeout");
   });
 });
+
+describe("parseGuardrailReview", () => {
+  it("reads a stored review, keeps a coach claim even with no warning, and drops malformed warnings", async () => {
+    const { parseGuardrailReview } = await import("./coachDrafts");
+    expect(parseGuardrailReview(null)).toBeNull();
+    expect(parseGuardrailReview({ authored_by: "claude", warnings: [] })).toBeNull();
+    expect(parseGuardrailReview({ authored_by: "human_coach", warnings: [] })).toEqual({
+      authored_by: "human_coach",
+      warnings: [],
+    });
+    expect(
+      parseGuardrailReview({
+        authored_by: "claude",
+        warnings: [{ rule: "r", reason: "why", scheduled_date: "2026-12-09" }, 7, { rule: "x" }],
+      }),
+    ).toEqual({
+      authored_by: "claude",
+      warnings: [{ rule: "r", reason: "why", scheduled_date: "2026-12-09", downgraded_from: null }],
+    });
+  });
+});
