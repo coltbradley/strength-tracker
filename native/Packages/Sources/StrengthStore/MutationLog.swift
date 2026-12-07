@@ -30,6 +30,10 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case insertSessionSkip = "insert_session_skip"
     /// `checkins` upsert on id, ignore duplicates.
     case insertCheckin = "insert_checkin"
+    /// `symptom_episodes` upsert on id, ignore duplicates (a pain check-in's new episode).
+    case insertEpisode = "insert_symptom_episode"
+    /// `symptom_episodes` update closed_on (the athlete's "cleared up").
+    case closeEpisode = "close_symptom_episode"
 }
 
 public enum MutationState: String, Codable, Sendable {

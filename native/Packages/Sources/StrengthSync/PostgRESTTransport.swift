@@ -51,6 +51,10 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
             return await upsert("set_notes", onConflict: "set_id", merge: true, body: m.args)
         case .patchSession:
             return await patchSession(m)
+        case .insertEpisode:
+            return await upsert("symptom_episodes", onConflict: "id", merge: false, body: m.args)
+        case .closeEpisode:
+            return await closeEpisode(m)
         case .insertCheckin:
             return await upsert("checkins", onConflict: "id", merge: false, body: m.args)
         case .insertSessionSkip:
@@ -79,6 +83,25 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
                      forHTTPHeaderField: "Prefer")
         req.httpBody = body
         return await perform(req).error
+    }
+
+    /// PATCH symptom_episodes?id=eq.X {closed_on}, asking for the row back: a
+    /// zero-row update must not leave the queue as synced (A-91), as the
+    /// PWA's update transport does with .single().
+    func closeEpisode(_ m: Mutation) async -> TransportError? {
+        guard let c = try? m.decodeArgs(EpisodeClose.self) else {
+            return TransportError(message: "Unreadable episode close", code: "local_decode", status: 400)
+        }
+        var comps = URLComponents(url: config.url.appendingPathComponent("rest/v1/symptom_episodes"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "id", value: "eq.\(c.id)"), URLQueryItem(name: "select", value: "id")]
+        var req = URLRequest(url: comps.url!)
+        req.httpMethod = "PATCH"
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["closed_on": c.closedOn])
+        let (data, err) = await perform(req)
+        if let err { return err }
+        let rows = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
+        return rows.isEmpty ? TransportError(message: "Episode update matched no owned row", code: "PGRST116", status: 406) : nil
     }
 
     func patchSession(_ m: Mutation) async -> TransportError? {

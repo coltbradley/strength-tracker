@@ -28,6 +28,7 @@ struct TodayView: View {
                 WeekStrip(dates: week, today: model.localDate, plan: plan?.value,
                           finishedHere: finishedOnThisPhone)
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
+                InjuryProposalCard()
 
                 if let active = model.activeSession {
                     resumeCard(active)

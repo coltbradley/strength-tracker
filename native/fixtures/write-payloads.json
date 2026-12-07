@@ -201,6 +201,62 @@
         "user_id" : "00000000-0000-4000-8000-0000000000a1"
       },
       "name" : "insert_checkin"
+    },
+    {
+      "args" : {
+        "body_region" : "Knee",
+        "id" : "00000000-0000-4000-8000-000000000301",
+        "opened_on" : "2026-12-06",
+        "side" : "left",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "name" : "insert_symptom_episode"
+    },
+    {
+      "args" : {
+        "activity_id" : null,
+        "energy" : null,
+        "episode_id" : "00000000-0000-4000-8000-000000000301",
+        "feeling" : null,
+        "id" : "00000000-0000-4000-8000-000000000302",
+        "kind" : "spontaneous",
+        "note" : null,
+        "recorded_at" : "2026-12-06T08:30:00.000Z",
+        "session_id" : null,
+        "tags" : [
+          "pain"
+        ],
+        "training_impact" : "modified",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "name" : "insert_checkin"
+    },
+    {
+      "args" : {
+        "activity_id" : null,
+        "energy" : 2,
+        "episode_id" : "00000000-0000-4000-8000-000000000301",
+        "feeling" : null,
+        "id" : "00000000-0000-4000-8000-000000000303",
+        "kind" : "spontaneous",
+        "note" : "Sharp on stairs",
+        "recorded_at" : "2026-12-06T09:30:00.000Z",
+        "session_id" : null,
+        "tags" : [
+          "slept_badly",
+          "pain"
+        ],
+        "training_impact" : "stopped",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "name" : "insert_checkin"
+    },
+    {
+      "args" : {
+        "closed_on" : "2026-12-06",
+        "id" : "00000000-0000-4000-8000-000000000301"
+      },
+      "name" : "close_symptom_episode"
     }
   ]
 }

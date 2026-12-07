@@ -26,9 +26,11 @@ final class Account {
     let worker: UploadWorker
     let reads: StrengthSync
     let drafts: DraftSource
+    let proposals: ProposalSource
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
-         drafts: DraftSource) {
+         drafts: DraftSource, proposals: ProposalSource) {
+        self.proposals = proposals
         self.ownerId = ownerId
         self.email = email
         self.log = log
@@ -164,7 +166,8 @@ final class AppModel {
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { AppModel.liveUserId(client) })
             let reads = SupabaseReads(config: config, auth: client.auth, cache: cache)
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
-                            drafts: CoachDraftService(config: config, auth: client.auth)))
+                            drafts: CoachDraftService(config: config, auth: client.auth),
+                            proposals: InjuryProposalService(config: config, auth: client.auth)))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -266,7 +269,7 @@ final class AppModel {
             let transport: MutationTransport = AppModel.isDemo ? DemoAckTransport() : OfflineTransport()
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { owner })
             install(Account(ownerId: owner, email: "demo@example.com", log: log, cache: cache, worker: worker,
-                            reads: DemoReads(), drafts: FixtureDrafts()))
+                            reads: DemoReads(), drafts: FixtureDrafts(), proposals: FixtureProposals()))
         } catch {
             phase = .misconfigured(error.localizedDescription)
         }
@@ -281,6 +284,15 @@ protocol DraftSource: Sendable {
 }
 
 extension CoachDraftService: DraftSource {}
+
+/// Coach-proposed injury history: read and answered online.
+protocol ProposalSource: Sendable {
+    func proposals(ownerId: String) async throws -> [InjuryProposal]
+    func confirm(_ id: String) async throws
+    func dismiss(_ id: String) async throws
+}
+
+extension InjuryProposalService: ProposalSource {}
 
 /// Device-local settings (AGENTS: settings never sync).
 struct DeviceSettings: Codable, Equatable {

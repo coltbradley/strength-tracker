@@ -188,3 +188,43 @@ func makeSet(_ id: String = UUID().uuidString.lowercased(), session: String = "s
         #expect(LastActuals.build(rows, excludingSession: nil)["ex1"]?.top.id == "w")
     }
 }
+
+@Suite struct InjuryTests {
+    func injury(_ id: String, region: String = "Knee", side: EpisodeSide? = .left, opened: String, closed: String? = nil,
+                last: String? = nil) -> InjuryState {
+        InjuryState(episodeId: id, bodyRegion: region, side: side, openedOn: opened, closedOn: closed, lastReportedAt: nil,
+                    lastReportedOn: last, reports: 0, state: closed == nil ? "active" : "closed")
+    }
+
+    @Test func painMatchesTheNewestOpenEpisodeOnRegionAndSide() {
+        let list = [injury("a", opened: "2026-10-01"), injury("b", opened: "2026-11-01"),
+                    injury("c", opened: "2026-12-01", closed: "2026-12-03"), injury("d", side: .right, opened: "2026-12-02")]
+        #expect(Injuries.match(list, region: "Knee", side: .left)?.episodeId == "b")
+        #expect(Injuries.match(list, region: "Knee", side: .na) == nil)
+    }
+
+    @Test func noMatchOpensAnEpisodeAndTheCheckinThreadsOntoIt() {
+        var n = 0
+        let w = Injuries.checkinWrites(ownerId: "o", now: "2026-12-06T08:00:00.000Z", today: "2026-12-06", note: nil,
+                                       tags: ["pain"], energy: nil, pain: PainAnswer(region: "Ankle", side: nil, impact: .noChange),
+                                       injuries: [], newId: { n += 1; return "id\(n)" })
+        #expect(w.episode?.side == .na)
+        #expect(w.episode?.openedOn == "2026-12-06")
+        #expect(w.checkin.episodeId == w.episode?.id)
+        #expect(w.checkin.trainingImpact == "none")
+    }
+
+    @Test func painOffWritesNoEpisodeAndNoImpact() {
+        let w = Injuries.checkinWrites(ownerId: "o", now: "t", today: "2026-12-06", note: "fine", tags: ["great"], energy: 4,
+                                       pain: PainAnswer(region: "Knee", side: .left, impact: .stopped), injuries: [])
+        #expect(w.episode == nil)
+        #expect(w.checkin.episodeId == nil && w.checkin.trainingImpact == nil)
+    }
+
+    @Test func stillThereAsksAboutEarlierDaysOnlyThreeAtMost() {
+        let list = [injury("a", opened: "2026-12-06"), injury("b", opened: "2026-11-01", last: "2026-12-05"),
+                    injury("c", opened: "2026-11-02"), injury("d", opened: "2026-11-03"), injury("e", opened: "2026-11-04"),
+                    injury("x", opened: "2026-11-01", closed: "2026-11-20")]
+        #expect(Injuries.stillThere(list, today: "2026-12-06").map(\.episodeId) == ["b", "e", "d"])
+    }
+}

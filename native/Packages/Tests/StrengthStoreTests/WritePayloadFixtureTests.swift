@@ -52,6 +52,21 @@ func fixtureLog() throws -> MutationLog {
                                                  userId: "00000000-0000-4000-8000-0000000000a1",
                                                  recordedAt: "2026-12-06T08:00:00.000Z", note: "  Legs heavy  ",
                                                  energy: 3, tags: ["slept_badly", "unusually_sore"]))
+    // Pain: a new left-knee episode, then a second report that threads onto it
+    // (found through the still-queued insert), then "cleared up".
+    var ids = ["00000000-0000-4000-8000-000000000301", "00000000-0000-4000-8000-000000000302",
+               "00000000-0000-4000-8000-000000000303"].makeIterator()
+    let owner = "00000000-0000-4000-8000-0000000000a1"
+    let first = Injuries.checkinWrites(ownerId: owner, now: "2026-12-06T08:30:00.000Z", today: "2026-12-06", note: nil,
+                                       tags: ["pain"], energy: nil, pain: PainAnswer(region: "Knee", side: .left, impact: .modified),
+                                       injuries: [], newId: { ids.next()! })
+    try SessionWrites.checkIn(log, episode: first.episode, checkin: first.checkin)
+    let second = Injuries.checkinWrites(ownerId: owner, now: "2026-12-06T09:30:00.000Z", today: "2026-12-06", note: "Sharp on stairs",
+                                        tags: ["pain", "slept_badly"], energy: 2,
+                                        pain: PainAnswer(region: "Knee", side: .left, impact: .stopped),
+                                        injuries: Injuries.withPending([], log: log), newId: { ids.next()! })
+    try SessionWrites.checkIn(log, episode: second.episode, checkin: second.checkin)
+    try SessionWrites.closeEpisode(log, id: "00000000-0000-4000-8000-000000000301", on: "2026-12-06")
     return log
 }
 

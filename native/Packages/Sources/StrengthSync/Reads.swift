@@ -148,6 +148,8 @@ public protocol StrengthSync: Sendable {
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>?
     /// "Last time" for these exercises, from sessions other than `excludingSession`.
     func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>?
+    /// Confirmed injury episodes (v_injury_state), cached like every read.
+    func injuries(ownerId: String) async -> Cached<[InjuryState]>?
 }
 
 public final class SupabaseReads: StrengthSync, @unchecked Sendable {
@@ -302,6 +304,15 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             if let excludingSession { query.append(("session_id", "neq.\(excludingSession)")) }
             let rows = try decode([SetRow].self, try await get("v_live_sets", query))
             return LastActuals.build(rows, excludingSession: excludingSession)
+        }
+    }
+
+    public func injuries(ownerId: String) async -> Cached<[InjuryState]>? {
+        await cached("injuries:\(ownerId)") {
+            try decode([InjuryState].self, try await get("v_injury_state", [
+                ("select", "episode_id,body_region,side,opened_on,closed_on,last_reported_at,last_reported_on,reports,state"),
+                ("user_id", "eq.\(ownerId)"), ("order", "opened_on.desc"),
+            ]))
         }
     }
 

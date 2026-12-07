@@ -163,6 +163,29 @@ public enum SessionWrites {
         try log.append([NewMutation(name: .insertCheckin, payload: c, sessionId: nil, entityId: c.id)])
     }
 
+    /// A check-in with pain: its new episode (when it matches none) and the
+    /// check-in, in that order, in one transaction (the check-in depends on it).
+    public static func checkIn(_ log: MutationLog, episode: SymptomEpisodeInsert?, checkin c: CheckinInsert) throws {
+        guard !c.isEmpty else { throw SetWriteRefused("Say something, pick a tag or an energy to check in.") }
+        if let e = c.energy, !(1...5).contains(e) { throw SetWriteRefused("Energy is 1 to 5.") }
+        guard c.userId == log.ownerId, episode == nil || episode!.userId == log.ownerId else {
+            throw SetWriteRefused("This check-in belongs to another account.")
+        }
+        var batch: [NewMutation] = []
+        if let episode {
+            batch.append(try NewMutation(name: .insertEpisode, payload: episode, sessionId: nil, entityId: episode.id))
+        }
+        batch.append(try NewMutation(name: .insertCheckin, payload: c, dependsOn: batch.map(\.id), sessionId: nil, entityId: c.id))
+        try log.append(batch)
+    }
+
+    /// "Cleared up": close the episode today. Waits behind its own insert if that is still queued.
+    public static func closeEpisode(_ log: MutationLog, id: String, on day: String) throws {
+        let parents = try log.all().filter { $0.name == .insertEpisode && $0.entityId == id && $0.state != .acked }.map(\.mutationId)
+        try log.append([NewMutation(name: .closeEpisode, payload: EpisodeClose(id: id, closedOn: day), dependsOn: parents,
+                                    sessionId: nil, entityId: id)])
+    }
+
     /// The newest note this log holds for each set (set_notes is last-write-wins).
     public static func localNotes(_ log: MutationLog, sessionId: String) throws -> [String: String] {
         var out: [String: String] = [:]

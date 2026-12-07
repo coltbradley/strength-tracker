@@ -42,10 +42,19 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 10))
         shot(app, "02-today", mode)
 
+        // The coach's proposed injury history: a yes/no, not a fact until yes.
+        XCTAssertTrue(app.buttons["proposal-yes"].waitForExistence(timeout: 5))
+        shot(app, "02a-injury-proposal", mode)
+        tapWhenReady(app.buttons["proposal-yes"])
+        XCTAssertTrue(app.buttons["proposal-yes"].waitForNonExistence(timeout: 5))
+
         tapWhenReady(app.buttons["check-in"])
-        tapWhenReady(app.buttons["Slept badly"])
-        app.buttons["3"].tap()
-        shot(app, "02b-check-in", mode)
+        tapWhenReady(app.buttons["Still there"])   // the open left-knee episode
+        XCTAssertTrue(app.staticTexts["pain-match"].waitForExistence(timeout: 5))
+        tapWhenReady(app.buttons["impact-modified"])
+        tapWhenReady(app.buttons["tag-slept_badly"])
+        shot(app, "02b-check-in-pain", mode)
+        app.swipeUp()
         tapWhenReady(app.buttons["checkin-save"])
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 5))
 

@@ -127,6 +127,12 @@ struct DemoReads: StrengthSync {
         return Cached(value: out.filter { exerciseIds.contains($0.key) }, fetchedAt: Date(), stale: nil)
     }
 
+    func injuries(ownerId: String) async -> Cached<[InjuryState]>? {
+        Cached(value: [InjuryState(episodeId: "ep-1", bodyRegion: "Knee", side: .left, openedOn: Self.iso(-9), closedOn: nil,
+                                   lastReportedAt: nil, lastReportedOn: Self.iso(-3), reports: 2, state: "active")],
+               fetchedAt: Date(), stale: nil)
+    }
+
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>? {
         Cached(value: [Self.day("pw-a", -6, "Upper A")].filter { ids.contains($0.id) }, fetchedAt: Date(), stale: nil)
     }
@@ -154,4 +160,16 @@ final class FixtureDrafts: DraftSource, @unchecked Sendable {
 
     func confirm(_ draft: CoachDraft, now: Date) async throws { pending = false }
     func discard(_ draft: CoachDraft, now: Date) async throws { pending = false }
+}
+
+/// Demo coach-proposed injury: one shoulder strain the coach heard about in chat.
+final class FixtureProposals: ProposalSource, @unchecked Sendable {
+    private var pending = true
+    func proposals(ownerId: String) async throws -> [InjuryProposal] {
+        pending ? [InjuryProposal(episodeId: "prop-1", bodyRegion: "Shoulder", side: .right, openedOn: "2025-03-01",
+                                  closedOn: "2025-05-01", status: "resolved", note: "Rotator cuff strain",
+                                  proposedAt: ISOTime.string(Date()))] : []
+    }
+    func confirm(_ id: String) async throws { pending = false }
+    func dismiss(_ id: String) async throws { pending = false }
 }

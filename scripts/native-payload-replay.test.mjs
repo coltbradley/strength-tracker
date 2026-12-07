@@ -28,6 +28,7 @@ const TABLE = {
   insert_session_skip: ["session_skips", "id", false],
   set_note: ["set_notes", "set_id", true],
   insert_checkin: ["checkins", "id", false],
+  insert_symptom_episode: ["symptom_episodes", "id", false],
 };
 
 let db;
@@ -70,6 +71,11 @@ async function apply(m) {
         p.sessionId, JSON.stringify(patch), JSON.stringify(stamps),
       ]);
       return r.rows[0].ok;
+    }
+    if (m.name === "close_symptom_episode") {
+      // PATCH symptom_episodes?id=eq.X {closed_on} with the row asked back
+      const r = await db.query("update symptom_episodes set closed_on = $2::date where id = $1 returning id", [m.args.id, m.args.closed_on]);
+      return r.rows.length === 1;
     }
     const [table, key, merge] = TABLE[m.name];
     const cols = Object.keys(m.args);
@@ -123,8 +129,15 @@ test("the result is what the lifter did", async () => {
     const notes = await db.query("select note from set_notes order by note");
     assert.deepEqual(notes.rows.map((r) => r.note), ["Felt fast", "Fixed load"]);
     const skips = await db.query("select exercise_id, scope, reason, prescription_id from session_skips order by exercise_id");
-    const checkins = await db.query("select kind, note, energy, tags from checkins");
-    assert.deepEqual(checkins.rows, [{ kind: "spontaneous", note: "Legs heavy", energy: 3, tags: ["slept_badly", "unusually_sore"] }]);
+    const checkins = await db.query("select kind, note, energy, tags, episode_id, training_impact from checkins order by recorded_at");
+    assert.deepEqual(checkins.rows.map((r) => [r.note, r.energy, r.tags, r.episode_id, r.training_impact]), [
+      ["Legs heavy", 3, ["slept_badly", "unusually_sore"], null, null],
+      [null, null, ["pain"], "00000000-0000-4000-8000-000000000301", "modified"],
+      ["Sharp on stairs", 2, ["slept_badly", "pain"], "00000000-0000-4000-8000-000000000301", "stopped"],
+    ]);
+    // the athlete's own episode is a confirmed fact, reported twice, then cleared up
+    const injury = await db.query("select body_region, side, opened_on::text, closed_on::text, reports::int from v_injury_state");
+    assert.deepEqual(injury.rows, [{ body_region: "Knee", side: "left", opened_on: "2026-12-06", closed_on: "2026-12-06", reports: 2 }]);
     assert.deepEqual(skips.rows.map((r) => [r.exercise_id, r.scope, r.reason, r.prescription_id]), [
       ["Barbell_Squat", "warmups", null, RX],
       ["Face_Pull", "exercise", "Shoulder tight", null],
@@ -164,4 +177,41 @@ test("confirm and discard decide a pending draft once, as its owner", async () =
   assert.equal(await decide(OWNER, DRAFT_B, "confirmed_at"), 0, "a discarded draft is never revived");
   const rows = await db.query(`select id, confirmed_at is not null as c, discarded_at is not null as d from programs where id in ($1, $2) order by id`, [DRAFT_A, DRAFT_B]);
   assert.deepEqual(rows.rows.map((r) => [r.c, r.d]), [[true, false], [false, true]]);
+});
+
+// Coach-proposed injury history (ST-108): not a fact until the athlete says
+// yes in the app (InjuryProposalService.decide, a guarded PATCH as the owner).
+test("a coach proposal stays out of injury state until the athlete confirms it", async () => {
+  const P1 = "00000000-0000-4000-8000-000000000401";
+  const P2 = "00000000-0000-4000-8000-000000000402";
+  await db.exec(`
+    insert into symptom_episodes (id, user_id, body_region, side, opened_on, proposed_by, confirmed_at, note)
+    values ('${P1}', '${OWNER}', 'Shoulder', 'right', '2025-03-01', 'coach', null, 'Rotator cuff strain'),
+           ('${P2}', '${OWNER}', 'Lower back', 'n/a', '2024-06-01', 'coach', null, null);
+  `);
+  const visible = async () => {
+    await db.exec(`set app.user_id = '${OWNER}'; set role authenticated;`);
+    try {
+      return (await db.query("select episode_id from v_injury_state where episode_id in ($1, $2)", [P1, P2])).rows.map((r) => r.episode_id);
+    } finally {
+      await db.exec("reset role; reset app.user_id;");
+    }
+  };
+  const decide = async (id, column) => {
+    await db.exec(`set app.user_id = '${OWNER}'; set role authenticated;`);
+    try {
+      const r = await db.query(
+        `update symptom_episodes set ${column} = $2::timestamptz where id = $1 and confirmed_at is null and dismissed_at is null returning id`,
+        [id, "2026-12-06T12:00:00.000Z"]);
+      return r.rows.length;
+    } finally {
+      await db.exec("reset role; reset app.user_id;");
+    }
+  };
+  assert.deepEqual(await visible(), []);
+  assert.equal(await decide(P1, "confirmed_at"), 1);
+  assert.equal(await decide(P2, "dismissed_at"), 1);
+  assert.equal(await decide(P2, "confirmed_at"), 0, "a dismissed proposal is never confirmed");
+  assert.equal(await decide(P1, "dismissed_at"), 0, "a confirmed one is never dismissed");
+  assert.deepEqual(await visible(), [P1]);
 });

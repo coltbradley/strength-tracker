@@ -230,6 +230,8 @@ struct QueueView: View {
         case .patchSession: "Workout finished"
         case .insertSessionSkip: "Skipped exercise"
         case .insertCheckin: "Check-in"
+        case .insertEpisode: "New injury episode"
+        case .closeEpisode: "Injury cleared up"
         }
     }
 

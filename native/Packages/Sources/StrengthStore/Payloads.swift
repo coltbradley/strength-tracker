@@ -224,7 +224,7 @@ public struct CheckinInsert: Codable, Equatable, Sendable {
     /// The database CHECK decides what is legal; this list is the order and words (checkins.ts).
     public static let tags: [(value: String, label: String)] = [
         ("great", "Great"), ("slept_badly", "Slept badly"), ("unusually_sore", "Unusually sore"),
-        ("stressed", "Stressed"), ("sick", "Sick"),
+        ("stressed", "Stressed"), ("sick", "Sick"), ("pain", "Pain"),
     ]
     public var id: String
     public var userId: String
@@ -249,7 +249,9 @@ public struct CheckinInsert: Codable, Equatable, Sendable {
         self.note = (trimmed?.isEmpty ?? true) ? nil : trimmed
         self.energy = energy
         feeling = nil
-        self.tags = tags
+        // CHECKIN_TAGS order, as toggleTag keeps it, so rows compare cleanly.
+        let order = Self.tags.map(\.value)
+        self.tags = tags.sorted { (order.firstIndex(of: $0) ?? 99) < (order.firstIndex(of: $1) ?? 99) }
         episodeId = nil
         trainingImpact = nil
         sessionId = nil
