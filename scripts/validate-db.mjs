@@ -6167,7 +6167,13 @@ await db.exec("reset role;");
          and v.relname <> t.relname
        order by 1, 2`);
     const allowed = new Set(["v_live_activities", "v_weekly_endurance", "v_activity_model_eligibility",
-      "v_activity_running_dynamics", "v_activity_descent"]);
+      "v_activity_running_dynamics", "v_activity_descent",
+      // ST-111/112: annotations, gear and race debriefs are endurance reads.
+      "v_activity_annotations", "v_gear_mileage", "v_race_debriefs", "v_race_lap_splits",
+      // ST-110: the weekly read puts lifts and runs side by side. It is a
+      // read surface over both halves; no strength view, trigger or write
+      // path reads it, so strength still depends on nothing endurance.
+      "v_weekly_continuity"]);
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
     assertEq(strange, [], "only endurance views read endurance tables");
   });
@@ -6586,7 +6592,11 @@ const st77BaseReads = `
        -- an effort, and the duplicates are exactly what v_live_activities
        -- hides. It starts from v_live_activities and only reads the base
        -- table for the copies' origins; it computes no metric (EB-6/EB-7).
-       'v_activity_model_eligibility')
+       'v_activity_model_eligibility',
+       -- ST-111: an annotation written against a copy follows duplicate_of to
+       -- the canonical row. It reads only id/duplicate_of from the base
+       -- table; every measurement comes from v_live_activities.
+       'v_activity_annotations')
    order by 1, 2`;
 const st77NotInvoker = `
   select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -7407,6 +7417,232 @@ console.log("\nST-98 seasons, phases, exit gates:");
     assertEq(del.rows.map((x) => x.tablename), [], "no delete policies");
     const views = ["v_phase_state", "v_phase_transition_proposals", "v_disruptions", "v_disruption_proposals",
       "v_active_guardrail_overrides"];
+    const opts = await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [views]);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
+      [...views].sort().map((v) => [v, true]), "security_invoker");
+  });
+}
+
+// --- ST-110/111/112 weekly continuity, annotations, debriefs (20261207100*) --
+console.log("\nST-110/111/112 weekly continuity, activity annotations, race debriefs:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const WA = "00000000-0000-4000-8000-0000000f1001"; // the athlete under test
+  const WB = "00000000-0000-4000-8000-0000000f1002"; // someone else
+  await db.exec(`insert into auth.users (id, email) values ('${WA}', 'wa@example.test'), ('${WB}', 'wb@example.test');
+                 insert into user_config (user_id, tz) values ('${WA}', 'America/Denver');`);
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  // Week n relative to the current local week (0 = this week), as its Monday.
+  const monday = (await db.query(
+    `select date_trunc('week', now() at time zone app_tz($1::uuid))::date::text as d`, [WA])).rows[0].d;
+  const wk = (n, plusDays = 0) => {
+    const d = new Date(`${monday}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 7 * n + plusDays);
+    return d.toISOString().slice(0, 10);
+  };
+  // Local noon on that day, as an instant in the athlete's zone.
+  const noon = (n, plusDays = 0) => `${wk(n, plusDays)} 12:00:00 America/Denver`;
+  let seq = 0;
+  const run = async (n, d, distance, o = {}) => (await asService(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                             distance_m, fidelity, fit_file_id)
+     values ($1, $2, $3, $4, $4, $5::timestamptz, $6, $6, $7, $8, $9) returning id`,
+    [o.user ?? WA, o.source ?? "garmin", `w-${++seq}`, o.sport ?? "running", noon(n, d), o.secs ?? 3600,
+     distance, o.fidelity ?? 30, o.file ?? null])).rows[0].id;
+  const lift = async (n, d, uid = WA) => db.query(
+    `insert into sessions (id, user_id, started_at, ended_at)
+     values (gen_random_uuid(), $1, $2::timestamptz, $2::timestamptz + interval '1 hour')`, [uid, noon(n, d)]);
+
+  await check("ST-110: only the athlete sets a weekly minimum; it is append-only and starts on a Monday", async () => {
+    assertEq(await codeOf(() => asService(
+      `insert into weekly_minimums (user_id, effective_from, min_lifts) values ($1, $2, 2)`, [WA, wk(-6)])), "42501",
+      "the coach (service role) cannot set the floor");
+    const r = await asUser(WA, `insert into weekly_minimums (user_id, effective_from, min_lifts, min_runs)
+                                values ('${WA}', '${wk(-6, 3)}', 2, 2) returning effective_from::text as f, id`);
+    assertEq(r.rows[0].f, wk(-6), "normalized to the week's Monday");
+    assertEq((await asUser(WA, `update weekly_minimums set min_runs = 1 returning id`)).rows.length, 0, "no update policy");
+    assertEq(await codeOf(() => asService(`update weekly_minimums set min_runs = 1 where id = $1`, [r.rows[0].id])), "23514",
+      "not even for the service role");
+    assertEq((await asUser(WA, `delete from weekly_minimums returning id`)).rows.length, 0, "no delete policy");
+    assert((await codeOf(() => asUser(WB, `insert into weekly_minimums (user_id, min_lifts) values ('${WA}', 1)`))) !== null,
+      "not for someone else");
+  });
+
+  await check("ST-110: weeks side by side, empty weeks shown, streak paused by a confirmed reason and broken by none", async () => {
+    // wk-6 met; wk-5 short (a coach PROPOSAL does not excuse it); wk-4 met;
+    // wk-3 met; wk-2 nothing, but a confirmed illness; wk-1 met; wk0 open.
+    for (const n of [-6, -4, -3, -1]) { await lift(n, 0); await lift(n, 2); }
+    await lift(-5, 1);
+    await run(-6, 1, 8000); await run(-6, 3, 8000);
+    await run(-4, 1, 10000); await run(-4, 3, 10000);
+    await run(-3, 1, 14000); await run(-3, 3, 14000);
+    await run(-1, 1, 5000); await run(-1, 3, null);
+    await run(-3, 5, 6000, { sport: "hiking" });
+    await asService(`insert into disruptions (user_id, kind, starts_on, proposed_by, confirmed_at)
+                     values ($1, 'stress', $2, 'coach', null)`, [WA, wk(-5, 2)]);
+    await asUser(WA, `insert into disruptions (user_id, kind, starts_on, ends_on, fever_days)
+                      values ('${WA}', 'illness', '${wk(-2, 1)}', '${wk(-2, 4)}', 2)`);
+    const rows = (await asUser(WA, `select week_start::text as w, lifts, runs, walks_hikes, status, streak_weeks,
+                                           disruption_kinds, in_progress
+                                      from v_weekly_continuity order by week_start`)).rows;
+    assertEq(rows.map((x) => [x.w, x.lifts, x.runs, x.status, x.streak_weeks]), [
+      [wk(-6), 2, 2, "met", 1],
+      [wk(-5), 1, 0, "below_minimum", 0],
+      [wk(-4), 2, 2, "met", 1],
+      [wk(-3), 2, 2, "met", 2],
+      [wk(-2), 0, 0, "excused", 2],
+      [wk(-1), 2, 2, "met", 3],
+      [wk(0), 0, 0, "in_progress", 3],
+    ], "statuses and streak");
+    assertEq(rows[1].disruption_kinds, null, "a proposal is not a reason");
+    assertEq(rows[4].disruption_kinds, ["illness"], "the confirmed reason is shown");
+    assertEq(rows[3].walks_hikes, 1, "hikes counted beside runs, not inside them");
+    assertEq(rows[6].in_progress, true, "the current week is open");
+    assertEq((await asUser(WB, `select count(*)::int as n from v_weekly_continuity where user_id = '${WA}'`)).rows[0].n, 0,
+      "isolation");
+  });
+
+  await check("ST-110: the ramp warning compares kilometres and time with last week; unknown distance is unknown", async () => {
+    const rows = (await asUser(WA, `select week_start::text as w, run_distance_m::float as d, run_distance_change_m::float as dd,
+                                           distance_ramp_warning as dw, time_ramp_warning as tw, run_moving_s as s
+                                      from v_weekly_continuity order by week_start`)).rows;
+    const at = (n) => rows.find((x) => x.w === wk(n));
+    assertEq([at(-4).d, at(-4).dw, at(-4).tw], [20000, false, false], "20 km after 16 km is +25%");
+    assertEq([at(-3).d, at(-3).dd, at(-3).dw, at(-3).tw], [28000, 8000, true, false], "28 km after 20 km is +40%; time flat");
+    assertEq([at(-2).dw, at(-2).tw], [false, false], "an empty week is no ramp");
+    assertEq([at(-1).dw, at(-1).tw], [null, false], "a run with no distance makes the distance ramp unknown; after an empty week, no baseline");
+  });
+
+  await check("ST-110: a changed minimum applies from its week; earlier weeks keep theirs", async () => {
+    await asUser(WA, `insert into weekly_minimums (user_id, effective_from, min_lifts) values ('${WA}', '${wk(-1)}', 3)`);
+    const rows = (await asUser(WA, `select week_start::text as w, min_lifts, min_runs, status
+                                      from v_weekly_continuity where week_start >= '${wk(-3)}' order by week_start`)).rows;
+    assertEq(rows.map((x) => [x.w, x.min_lifts, x.min_runs, x.status]), [
+      [wk(-3), 2, 2, "met"], [wk(-2), 2, 2, "excused"], [wk(-1), 3, null, "below_minimum"], [wk(0), 3, null, "in_progress"],
+    ], "new floor from wk-1 only");
+    await asUser(WA, `insert into weekly_minimums (user_id, effective_from) values ('${WA}', '${wk(-1)}')`);
+    const after = (await asUser(WA, `select status, streak_weeks from v_weekly_continuity where week_start = '${wk(-1)}'`)).rows[0];
+    assertEq([after.status, after.streak_weeks], ["no_minimum", null], "both null clears the minimum");
+  });
+
+  // ---- ST-111 annotations and gear
+  const shoe = (await asUser(WA, `insert into gear (user_id, name, initial_km, retire_at_km)
+                                  values ('${WA}', 'Trail shoe', 100, 112) returning id`)).rows[0].id;
+  const longRun = await run(-1, 5, 12000, { secs: 7200, file: "w-file-1" });
+
+  await check("ST-111: the athlete annotates; per-hour fuelling and gear mileage are derived", async () => {
+    await asUser(WA, `insert into activity_annotations (user_id, activity_id, carbs_g, sodium_mg, fluid_ml, gear_id, hr_source)
+                      values ('${WA}', '${longRun}', 120, 800, 1000, '${shoe}', 'chest_strap')`);
+    const a = (await asUser(WA, `select carbs_g_per_h::float as c, sodium_mg_per_h::float as s, hr_source, gear_name
+                                   from v_activity_annotations where activity_id = '${longRun}'`)).rows[0];
+    assertEq([a.c, a.s, a.hr_source, a.gear_name], [60, 400, "chest_strap", "Trail shoe"], "rates from the run's own time");
+    const g = (await asUser(WA, `select distance_km::float as km, activities, retire_due from v_gear_mileage where gear_id = '${shoe}'`)).rows[0];
+    assertEq([g.km, g.activities, g.retire_due], [112, 1, true], "initial 100 + 12 km reaches the athlete's 112 km");
+    assertEq(await codeOf(() => asUser(WA, `insert into activity_annotations (user_id, activity_id) values ('${WA}', '${longRun}')`)),
+      "23514", "an annotation says something");
+    assert((await codeOf(() => asUser(WB, `insert into activity_annotations (user_id, activity_id, carbs_g)
+                                             values ('${WB}', '${longRun}', 10)`))) !== null, "not on someone else's activity");
+    assertEq((await asUser(WB, `select count(*)::int as n from activity_annotations`)).rows[0].n, 0, "isolation");
+    assertEq((await asUser(WA, `delete from activity_annotations returning id`)).rows.length, 0, "no delete");
+  });
+
+  await check("ST-111: a coach annotation is a proposal until the athlete confirms it in one tap", async () => {
+    assertEq(await codeOf(() => asService(
+      `insert into activity_annotations (user_id, activity_id, carbs_g, proposed_by) values ($1, $2, 90, 'coach')`,
+      [WA, longRun])), "23514", "a coach row cannot land confirmed (the default)");
+    assertEq(await codeOf(() => asService(
+      `insert into activity_annotations (user_id, activity_id, carbs_g, proposed_by) values ($1, $2, 90, 'athlete')`,
+      [WA, longRun])), "42501", "the service role cannot write the athlete's row");
+    const p = (await asService(
+      `insert into activity_annotations (user_id, activity_id, carbs_g, note, proposed_by, confirmed_at)
+       values ($1, $2, 150, 'two gels I forgot', 'coach', null) returning id`, [WA, longRun])).rows[0].id;
+    let live = await asUser(WA, `select carbs_g from v_activity_annotations where activity_id = '${longRun}'`);
+    assertEq(live.rows.map((x) => x.carbs_g), [120], "invisible until confirmed");
+    assertEq((await asUser(WA, `select count(*)::int as n from v_activity_annotation_proposals`)).rows[0].n, 1, "pending");
+    assertEq(await codeOf(() => asService(`update activity_annotations set confirmed_at = now() where id = $1`, [p])), "42501",
+      "the service role cannot confirm");
+    assertEq(await codeOf(() => asUser(WA, `update activity_annotations set carbs_g = 1 where id = '${p}'`)), "23514",
+      "confirmed or dismissed as written");
+    await asUser(WA, `update activity_annotations set confirmed_at = now() where id = '${p}'`);
+    live = await asUser(WA, `select carbs_g, gear_id, proposed_by from v_activity_annotations where activity_id = '${longRun}'`);
+    assertEq(live.rows.map((x) => [x.carbs_g, x.gear_id, x.proposed_by]), [[150, null, "coach"]], "the confirmed proposal replaces the old one");
+    const kept = await asUser(WA, `select count(*)::int as n from activity_annotations where superseded_at is not null`);
+    assertEq(kept.rows[0].n, 1, "the old one is kept, superseded");
+    assertEq((await asUser(WA, `select activities from v_gear_mileage where gear_id = '${shoe}'`)).rows[0].activities, 0,
+      "mileage follows the live annotation");
+  });
+
+  await check("ST-111: a retired shoe takes no new runs; an annotation follows its run to the canonical copy", async () => {
+    await asUser(WA, `update gear set retired_at = now() where id = '${shoe}'`);
+    assertEq(await codeOf(() => asUser(WA, `insert into activity_annotations (user_id, activity_id, gear_id)
+                                            values ('${WA}', '${longRun}', '${shoe}')`)), "23514", "retired");
+    const better = await run(-1, 5, 12100, { source: "fit_upload", secs: 7200, fidelity: 40, file: "w-file-1" });
+    const live = await asUser(WA, `select activity_id from v_activity_annotations where carbs_g = 150`);
+    assertEq(live.rows.map((x) => x.activity_id), [better], "shown on the canonical row");
+  });
+
+  // ---- ST-112 race debriefs
+  const raceRun = await run(-1, 6, 21100, { secs: 7500, sport: "trail_running" });
+  const race = (await asUser(WA, `insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)
+                                  values ('${WA}', 'race', 'Hill half', '${wk(-1, 6)}', 'B', 21.1, '${raceRun}') returning id`)).rows[0].id;
+  await asService(`insert into activity_laps (activity_id, user_id, lap_index, started_at, elapsed_s, distance_m) values
+                   ($1, $2, 0, now(), 2400, 7000), ($1, $2, 1, now(), 2600, null), ($1, $2, 2, now(), 2500, 7100)`, [raceRun, WA]);
+
+  await check("ST-112: the athlete debriefs a past race; fuelling per hour of finish time is derived", async () => {
+    await asUser(WA, `insert into race_debriefs (user_id, event_id, finish_s, place_overall, splits, carbs_g, problems, lessons)
+                      values ('${WA}', '${race}', 7200, 12,
+                              '[{"label":"Aid 1","at_km":7,"elapsed_s":2400},{"label":"Aid 2","elapsed_s":5000}]',
+                              180, 'cramped at 15 km', 'more sodium before the climb')`);
+    const d = (await asUser(WA, `select event_name, finish_s, carbs_g_per_h::float as c, activity_id, lessons
+                                   from v_race_debriefs`)).rows[0];
+    assertEq([d.event_name, d.finish_s, d.c, d.activity_id, d.lessons],
+      ["Hill half", 7200, 90, raceRun, "more sodium before the climb"], "debrief read");
+    const fut = (await asUser(WA, `insert into events (user_id, kind, name, event_on, priority) values
+                                   ('${WA}', 'race', 'Later', '${wk(4)}', 'A') returning id`)).rows[0].id;
+    assertEq(await codeOf(() => asUser(WA, `insert into race_debriefs (user_id, event_id) values ('${WA}', '${fut}')`)),
+      "23514", "not before the race");
+    assertEq(await codeOf(() => asUser(WA, `insert into race_debriefs (user_id, event_id, splits) values
+                                            ('${WA}', '${race}', '[{"label":"B","elapsed_s":50},{"label":"A","elapsed_s":10}]')`)),
+      "23514", "splits run forward");
+    assertEq(await codeOf(() => asUser(WA, `insert into race_debriefs (user_id, event_id, outcome, finish_s) values
+                                            ('${WA}', '${race}', 'dnf', 9000)`)), "23514", "a DNF has no finish time");
+    assertEq((await asUser(WB, `select count(*)::int as n from race_debriefs`)).rows[0].n, 0, "isolation");
+    assertEq((await asUser(WA, `delete from race_debriefs returning id`)).rows.length, 0, "no delete");
+  });
+
+  await check("ST-112: a coach debrief is a proposal; confirming supersedes; laps give the file's splits", async () => {
+    assertEq(await codeOf(() => asService(
+      `insert into race_debriefs (user_id, event_id, lessons, proposed_by) values ($1, $2, 'x', 'coach')`, [WA, race])),
+      "23514", "a coach row lands unconfirmed");
+    const p = (await asService(
+      `insert into race_debriefs (user_id, event_id, finish_s, lessons, proposed_by, confirmed_at)
+       values ($1, $2, 7195, 'start slower', 'coach', null) returning id`, [WA, race])).rows[0].id;
+    assertEq((await asUser(WA, `select lessons from v_race_debriefs`)).rows.map((x) => x.lessons),
+      ["more sodium before the climb"], "not a fact yet");
+    assertEq(await codeOf(() => asService(`update race_debriefs set confirmed_at = now() where id = $1`, [p])), "42501",
+      "the service role cannot confirm");
+    await asUser(WA, `update race_debriefs set confirmed_at = now() where id = '${p}'`);
+    assertEq((await asUser(WA, `select lessons, finish_s from v_race_debriefs`)).rows.map((x) => [x.lessons, x.finish_s]),
+      [["start slower", 7195]], "one live debrief per race");
+    const laps = (await asUser(WA, `select lap_index, cumulative_elapsed_s::float as t, cumulative_distance_m::float as d
+                                      from v_race_lap_splits where event_id = '${race}' order by lap_index`)).rows;
+    assertEq(laps.map((x) => [x.lap_index, x.t, x.d]), [[0, 2400, 7000], [1, 5000, 7000], [2, 7500, 14100]],
+      "cumulative from the laps; a lap with no distance adds none");
+  });
+
+  await check("ST-110/111/112: no delete policies; new views are security_invoker", async () => {
+    const del = await db.query(`select tablename from pg_policies where cmd in ('DELETE', 'ALL')
+                                   and tablename in ('weekly_minimums', 'gear', 'activity_annotations', 'race_debriefs')`);
+    assertEq(del.rows.map((x) => x.tablename), [], "no delete policies");
+    const views = ["v_weekly_continuity", "v_activity_annotations", "v_activity_annotation_proposals", "v_gear_mileage",
+      "v_race_debriefs", "v_race_debrief_proposals", "v_race_lap_splits"];
     const opts = await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [views]);
     assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
       [...views].sort().map((v) => [v, true]), "security_invoker");

@@ -44,6 +44,47 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   connected: both, either or neither is supported and the app works in all four
   cases.
 
+## Annotations, gear, continuity and debriefs
+
+- `activity_annotations`, `gear` and `race_debriefs` (20261207100100,
+  20261207100200, ST-111/112) are the athlete's word about an effort, so they
+  are their own tables: `activities` stays the sync's, and nothing the athlete
+  says can be overwritten by a re-sync. Fuelling is stored as TOTALS actually
+  taken (g, mg, ml); per-hour rates are derived in the views from the
+  activity's moving time or the race's finish time. `hr_source` NULL means
+  not said, never "wrist".
+- A coach row is a PROPOSAL (the disruptions pattern): `proposed_by = 'coach'`,
+  unconfirmed, invisible to every fact view (`v_activity_annotations`,
+  `v_gear_mileage`, `v_race_debriefs`) until the athlete confirms it. Triggers
+  refuse a confirmed row, a confirmation or a dismissal from anything but the
+  owner's own session, so the service-role MCP server can only propose. A row's
+  content is fixed once written; a revision is a new row, and confirming it
+  supersedes the previous live one (one live row per activity or race). No
+  delete policies.
+- An annotation attaches to the row it was written against and follows
+  `duplicate_of` to the canonical copy; nothing is moved. That is the one reason
+  `v_activity_annotations` reads `activities` (id and `duplicate_of` only).
+- Gear mileage is `initial_km` plus counted activities whose live annotation
+  names it. `activities_without_distance` makes the total a floor. `retire_due`
+  compares with the athlete's own `retire_at_km` only: there is no default
+  shoe lifespan, because the figures are convention, not evidence.
+- `v_weekly_continuity` (20261207100000, ST-110) is per local ISO week, empty
+  weeks included: finished strength sessions and runs side by side, each with
+  the athlete's optional minimum (`weekly_minimums`, append-only, athlete-only;
+  the earliest row also covers earlier weeks). Status is `met`,
+  `below_minimum`, `excused` (short, with a CONFIRMED disruption overlapping the
+  week, the one-tap reason), `in_progress` or `no_minimum`. An excused or
+  in-progress week pauses the streak; an unexplained short week breaks it. The
+  ramp warning is week-over-week run distance and time above +30% (the novice
+  rule); distance is NULL (unknown) when a run in either week has no distance.
+  Counts only: no column or tool output divides one count by another.
+- Origin policy: counts of runs reach the model whatever the source; the
+  measurements do not. `get_weekly_continuity` withholds a week's run
+  distance, time and ramp (and the next week's ramp) when it holds a run from
+  an origin not cleared for the model; `get_gear` withholds a distance built on
+  one; `get_race_debriefs` withholds the file's lap splits, never the athlete's
+  own debrief.
+
 ## Subjective capture
 
 - Subjective capture (20260907040000) is THREE CADENCES IN THREE TABLES, and

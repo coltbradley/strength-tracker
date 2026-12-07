@@ -458,6 +458,12 @@ const EXPECTED_ANNOTATIONS: Record<
   propose_season: { readOnly: false, destructive: false },
   propose_phase_change: { readOnly: false, destructive: false },
   record_disruption: { readOnly: false, destructive: false },
+  // ST-110/111/112: reads, and proposals the athlete confirms in the app.
+  get_weekly_continuity: { readOnly: true, destructive: false },
+  get_gear: { readOnly: true, destructive: false },
+  propose_activity_annotation: { readOnly: false, destructive: false },
+  get_race_debriefs: { readOnly: true, destructive: false },
+  propose_race_debrief: { readOnly: false, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },

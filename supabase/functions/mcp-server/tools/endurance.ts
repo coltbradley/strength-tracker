@@ -214,7 +214,7 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
           );
         }
 
-        const [laps, dynamics, descent, streams] = await Promise.all([
+        const [laps, dynamics, descent, streams, annotation, proposals] = await Promise.all([
           db.client.from("activity_laps").select("*").eq("user_id", db.ownerId).eq("activity_id", id)
             .order("lap_index", { ascending: true }),
           db.client.from("v_activity_running_dynamics").select(
@@ -225,6 +225,14 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
             "source_descent_m, source_ascent_m, computed_descent_m, computed_ascent_m, altitude_samples, method",
           ).eq("user_id", db.ownerId).eq("activity_id", id).maybeSingle(),
           db.client.from("activity_streams").select("channel, unit, samples, sample_count, stride_s, power_source")
+            .eq("user_id", db.ownerId).eq("activity_id", id),
+          // ST-111: the athlete's confirmed post-run log, and how many coach
+          // proposals for it still wait for their yes (never their content).
+          db.client.from("v_activity_annotations").select(
+            "annotation_id, carbs_g, sodium_mg, fluid_ml, carbs_g_per_h, sodium_mg_per_h, fluid_ml_per_h, " +
+              "gear_id, gear_name, hr_source, note, proposed_by, confirmed_at",
+          ).eq("user_id", db.ownerId).eq("activity_id", id).maybeSingle(),
+          db.client.from("v_activity_annotation_proposals").select("annotation_id")
             .eq("user_id", db.ownerId).eq("activity_id", id),
         ]);
         const lapRows = (must(laps, "laps") as unknown as Record<string, unknown>[])
@@ -244,10 +252,12 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
             running_dynamics: maybe(dynamics, "running dynamics"),
             descent: maybe(descent, "descent"),
             streams: summarized,
+            annotation: maybe(annotation, "annotation"),
           },
           metadata: {
             activity_id: id,
             details,
+            pending_annotation_proposals: (must(proposals, "annotation proposals") as unknown as unknown[]).length,
             ...(details === "pending"
               ? { note: "This file's laps and streams are still being written (an import was interrupted; the next sync repairs it). Missing channels here are NOT evidence the watch did not record them." }
               : {}),

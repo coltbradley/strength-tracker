@@ -46,6 +46,9 @@ import { registerExerciseNotes } from "../tools/exercise_notes.ts";
 import { registerFeedback } from "../tools/feedback.ts";
 import { registerGetBodyweight } from "../tools/get_bodyweight.ts";
 import { registerGetActivities, registerGetActivity, registerGetWellness } from "../tools/endurance.ts";
+import { registerGetGear, registerProposeActivityAnnotation } from "../tools/annotations.ts";
+import { registerGetWeeklyContinuity } from "../tools/continuity.ts";
+import { registerGetRaceDebriefs, registerProposeRaceDebrief } from "../tools/race_debriefs.ts";
 import { registerGetCheckinBuckets } from "../tools/get_checkin_buckets.ts";
 import { registerGetCheckins } from "../tools/get_checkins.ts";
 import { registerGetGoalProgress } from "../tools/get_goal_progress.ts";
@@ -164,6 +167,13 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   registerProposeSeason(server, db, ctx);
   registerProposePhaseChange(server, db, ctx);
   registerRecordDisruption(server, db, ctx);
+  // ST-110/111/112: the weekly continuity read, the post-run log and race
+  // debriefs. The two writes are proposals the athlete confirms in the app.
+  registerGetWeeklyContinuity(server, db, ctx);
+  registerGetGear(server, db, ctx);
+  registerProposeActivityAnnotation(server, db, ctx);
+  registerGetRaceDebriefs(server, db, ctx);
+  registerProposeRaceDebrief(server, db, ctx);
   return server;
 }
 
