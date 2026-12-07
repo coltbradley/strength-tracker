@@ -26,6 +26,12 @@
       "count": 1
     },
     {
+      "file": "pwa/src/lib/coachDrafts.ts",
+      "kind": "update",
+      "target": "programs",
+      "count": 1
+    },
+    {
       "file": "pwa/src/lib/data.ts",
       "kind": "delete",
       "target": "bodyweight_log",

@@ -71,6 +71,18 @@ Deno.test("in-app coach cannot confirm programs or live plan changes", () => {
   assertEquals(PROMPT.includes("confirm_change=true"), false);
 });
 
+// ST-65: the prompt used to send the lifter to "confirm in the plan editor",
+// a control that never existed, so a parsed program never reached the
+// calendar. It must name the real control: the card on the Program tab, its
+// Confirm and Discard buttons.
+Deno.test("coach names the real control for confirming a draft program", () => {
+  assertStringIncludes(PROMPT, '"Draft from your coach"');
+  assertStringIncludes(PROMPT, "Program tab");
+  assertStringIncludes(PROMPT, "tap Confirm there");
+  assertStringIncludes(PROMPT, "Discard");
+  assertEquals(/confirm\s+in\s+the\s+plan\s+editor/.test(PROMPT), false);
+});
+
 Deno.test("coach quotes converted loads at human precision and typed loads exactly", () => {
   const lb = systemPrompt("2026-09-16", "lb");
   assertStringIncludes(lb, "at most one decimal");
