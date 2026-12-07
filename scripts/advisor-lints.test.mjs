@@ -23,6 +23,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { bootChain, root } from "./lib/pglite-chain.mjs";
 
 const INITPLAN_MIGRATION = "20261207051000_rls_initplan_select_auth_uid.sql";
+const FOLLOWUP_MIGRATION = "20261207054000_initplan_and_fk_indexes_followup.sql";
 
 let db;
 before(async () => {
@@ -75,7 +76,7 @@ test("lint 0003: no policy re-evaluates auth.uid() per row", async () => {
   );
 });
 
-test("20261207051000 changes no policy's meaning", async () => {
+test("20261207051000 and its follow-up change no policy's meaning", async () => {
   // Rebuild the chain without the initplan migration (and anything after it).
   const pre = new PGlite();
   try {
@@ -95,8 +96,11 @@ test("20261207051000 changes no policy's meaning", async () => {
     for (const m of all.filter((f) => f < INITPLAN_MIGRATION)) await pre.exec(await readFile(join(migDir, m), "utf8"));
     const before = (await pre.query(POLICIES)).rows;
 
-    // Apply just that migration on top and compare.
-    await pre.exec(await readFile(join(migDir, INITPLAN_MIGRATION), "utf8"));
+    // Apply that migration and everything after it up to the follow-up
+    // (20261207054000 does the same for tables added in parallel), then compare.
+    for (const m of all.filter((f) => f >= INITPLAN_MIGRATION && f <= FOLLOWUP_MIGRATION)) {
+      await pre.exec(await readFile(join(migDir, m), "utf8"));
+    }
     const afterRows = (await pre.query(POLICIES)).rows;
 
     const unwrap = (e) => (e == null ? e : e.replace(/\( SELECT auth\.uid\(\) AS uid\)/g, "auth.uid()"));
