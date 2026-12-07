@@ -6292,21 +6292,33 @@ await db.exec("reset role;");
     await db.exec(`insert into auth.users (id, email) values ('${GD}', 'gd@example.test') on conflict do nothing`);
     await db.exec("begin");
     try {
-      const ins = async (ext, fidelity, dup, extra = "") => (await db.query(`
-        insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, fidelity, origin, duplicate_of ${extra ? ", perceived_rpe, rpe_recorded_at, name" : ""})
-        values ($1, 'strava', $2, 'running', 'run', '2026-09-01T07:00:00Z', 1800, $3, 'strava', $4 ${extra})
-        returning id`, [GD, ext, fidelity, dup])).rows[0].id;
-      // A (old canonical, annotated) <- B <- C: a chain the old insert path allowed.
-      const a = await ins("chain-a", 10, null, ", 6, '2026-09-01T09:00:00Z', 'Tempo'");
-      const b = await ins("chain-b", 20, a);
-      const c = await ins("chain-c", 40, b);
+      const PG = "00000000-0000-4000-8000-0000000eb0a1";
+      const PW = "00000000-0000-4000-8000-0000000eb0a2";
+      await db.query(`insert into programs (id, user_id, name, confirmed_at) values ($1, $2, 'EB-28', now())`, [PG, GD]);
+      await db.query(`insert into planned_workouts (id, user_id, program_id, day_index, label) values ($1, $2, $3, 0, 'Easy')`, [PW, GD, PG]);
+      // As the migration's first statements leave them: sport_raw is the
+      // pre-migration `sport` (source label, or the owner's edit of it).
+      const ins = async (ext, fidelity, dup, raw, extra = "") => (await db.query(`
+        insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, fidelity, origin, duplicate_of ${extra ? ", perceived_rpe, rpe_recorded_at, name, planned_workout_id" : ""})
+        values ($1, 'strava', $2, $5, canonical_sport($5), '2026-09-01T07:00:00Z', 1800, $3, 'strava', $4 ${extra})
+        returning id`, [GD, ext, fidelity, dup, raw])).rows[0].id;
+      // A (old canonical, annotated, sport corrected by the owner after the
+      // match: 'Running' -> 'Hike') <- B <- C: a chain the old insert path allowed.
+      const a = await ins("chain-a", 10, null, "Hike", `, 6, '2026-09-01T09:00:00Z', 'Tempo', '${PW}'`);
+      const b = await ins("chain-b", 20, a, "running");
+      const c = await ins("chain-c", 40, b, "Running");
+      // A second group whose labels agree apart from case: nothing to carry.
+      const d = await ins("same-d", 10, null, "Running");
+      const e = await ins("same-e", 40, d, "running");
       await db.exec(block);
-      const rows = (await db.query(`select id, duplicate_of, perceived_rpe, name from activities where user_id = $1`, [GD])).rows;
+      const rows = (await db.query(`select id, duplicate_of, perceived_rpe, name, planned_workout_id, sport from activities where user_id = $1`, [GD])).rows;
       const by = Object.fromEntries(rows.map((r) => [r.id, r]));
       assertEq([by[a].duplicate_of, by[b].duplicate_of, by[c].duplicate_of], [c, c, null], "one group, best on top");
-      assertEq([by[c].perceived_rpe, by[c].name], [6, "Tempo"], "annotations moved to the new canonical row");
+      assertEq([by[c].perceived_rpe, by[c].name, by[c].planned_workout_id], [6, "Tempo", PW], "annotations moved to the new canonical row");
+      assertEq(by[c].sport, "hike", "the owner's sport correction moved with them");
+      assertEq([by[d].duplicate_of, by[e].sport], [e, "run"], "a label that only differs in case is not a correction");
       const live = await db.query(`select count(*)::int as n from v_live_activities where user_id = $1`, [GD]);
-      assertEq(live.rows[0].n, 1, "one live row for the effort");
+      assertEq(live.rows[0].n, 2, "one live row per effort");
     } finally {
       await db.exec("rollback");
     }
@@ -6328,10 +6340,14 @@ await db.exec("reset role;");
     assertEq(other.rows[0].n, 0, "GA cannot read GC's model bodyweight");
   });
 
-  await check("EB-31: a wellness backfill keeps its own checkpoint column", async () => {
-    const col = await db.query(`select data_type from information_schema.columns
-      where table_name = 'integration_status' and column_name = 'wellness_backfill_next'`);
-    assertEq(col.rows, [{ data_type: "date" }], "date, nullable");
+  await check("EB-31: a wellness backfill keeps its own checkpoint columns", async () => {
+    const col = await db.query(`select column_name, data_type, is_nullable from information_schema.columns
+      where table_name = 'integration_status' and column_name in ('wellness_backfill_next', 'wellness_backfill_from')
+      order by column_name`);
+    assertEq(col.rows, [
+      { column_name: "wellness_backfill_from", data_type: "date", is_nullable: "YES" },
+      { column_name: "wellness_backfill_next", data_type: "date", is_nullable: "YES" },
+    ], "both dates, nullable");
   });
 }
 

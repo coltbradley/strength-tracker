@@ -222,6 +222,7 @@ export class FakeStore implements Store {
       wellness_through: s.wellness_through ?? null,
       weight_through: s.weight_through ?? null,
       wellness_backfill_next: s.wellness_backfill_next ?? null,
+      wellness_backfill_from: s.wellness_backfill_from ?? null,
       activities_pending_from: s.activities_pending_from ?? null,
       weight_pending_from: s.weight_pending_from ?? null,
     });

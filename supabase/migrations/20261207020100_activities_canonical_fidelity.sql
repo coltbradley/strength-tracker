@@ -103,8 +103,13 @@ update activities set fidelity = case source
 -- First the owner's annotations move to the new canonical row, by the same
 -- rule as promote_higher_fidelity_activity below (the old canonical row's
 -- value wins; the new one's fills only a gap), so a re-rank never hides an
--- RPE or a planned-day link on a row v_live_activities drops. Sport is not
--- carried: it was recomputed from sport_raw above for every row.
+-- RPE or a planned-day link on a row v_live_activities drops.
+--
+-- Sport: before this migration `sport` held the source's label, and the owner
+-- could edit it. The old matcher grouped rows only when their labels matched
+-- case-insensitively, so inside an existing group a label that differs from
+-- the new canonical row's was changed after matching: the owner's correction.
+-- That row's (canonical) sport is carried; an unchanged label is not.
 -- backfill-rerank:begin (validate-db EB-28 runs this block against seeded rows)
 with recursive walk as (
   select id, duplicate_of as up, 1 as depth
@@ -143,7 +148,9 @@ update activities n
    set perceived_rpe      = coalesce(h.perceived_rpe, n.perceived_rpe),
        rpe_recorded_at    = case when h.perceived_rpe is not null then h.rpe_recorded_at else n.rpe_recorded_at end,
        planned_workout_id = coalesce(h.planned_workout_id, n.planned_workout_id),
-       name               = coalesce(h.name, n.name)
+       name               = coalesce(h.name, n.name),
+       sport              = case when lower(h.sport_raw) is distinct from lower(n.sport_raw)
+                                 then h.sport else n.sport end
   from best b
   join activities h on h.id = b.root
  where n.id = b.best_id

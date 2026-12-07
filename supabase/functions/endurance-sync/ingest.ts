@@ -62,6 +62,8 @@ export interface StatusPatch {
   weight_through?: string | null;
   /** Next day of an older range a backfill asked for; null when none is pending. */
   wellness_backfill_next?: string | null;
+  /** First day of that range as asked for, so a repeated request does not restart it. */
+  wellness_backfill_from?: string | null;
   /** Oldest activity start not yet known complete (deferred, failed or asked for by a backfill). */
   activities_pending_from?: string | null;
   /** Start of a weight range asked for and not yet fetched. */
@@ -72,6 +74,7 @@ export interface Progress {
   wellness_through: string | null;
   weight_through: string | null;
   wellness_backfill_next: string | null;
+  wellness_backfill_from: string | null;
   activities_pending_from: string | null;
   weight_pending_from: string | null;
 }
@@ -320,6 +323,8 @@ export async function ingestUpload(
 export interface GarminDeps {
   fetchFn: Fetch;
   now: () => Date;
+  /** Milliseconds for run budgets (monotonic enough; default Date.now). Tests inject a slow clock. */
+  elapsedMs?: () => number;
   base?: string;
   /** Report an error that is OURS (the database, a bug), never Garmin saying no. */
   capture?: (e: unknown, tags: Record<string, string | undefined>) => Promise<void> | void;
@@ -669,6 +674,18 @@ export async function syncGarmin(
   try {
     let through = progress.wellness_through;
     let backfillNext = progress.wellness_backfill_next;
+    let backfillFrom = progress.wellness_backfill_from;
+    // Starts (or widens) the older range. A range already in flight that
+    // covers `asked` keeps its checkpoint: repeating a request never refetches
+    // days it has already done.
+    const askBackfill = async (asked: string) => {
+      const inFlight = backfillNext !== null && backfillFrom !== null && asked >= backfillFrom;
+      if (inFlight) return;
+      if (backfillNext !== null && asked >= backfillNext) return;
+      backfillNext = asked;
+      backfillFrom = asked;
+      await store.writeStatus(userId, "garmin", { wellness_backfill_next: asked, wellness_backfill_from: asked });
+    };
     let forwardStart: string;
     if (through) {
       forwardStart = maxDay(addDays(through, -STAGE_OVERLAP_DAYS), floorDay);
@@ -679,42 +696,45 @@ export async function syncGarmin(
       // not a window shifted forward by a day.
       forwardStart = today;
       const firstStart = maxDay(addDays(today, -(FIRST_SYNC_DAYS - 1)), floorDay);
-      if (backfillNext === null && firstStart < today) {
-        backfillNext = firstStart;
-        await store.writeStatus(userId, "garmin", { wellness_backfill_next: backfillNext });
-      }
+      if (backfillNext === null && firstStart < today) await askBackfill(firstStart);
     }
     if (opts.since) {
       const asked = maxDay(isoDate(opts.since), floorDay);
-      if (asked < forwardStart && (backfillNext === null || asked < backfillNext)) {
-        backfillNext = asked;
-        await store.writeStatus(userId, "garmin", { wellness_backfill_next: asked });
-      }
+      if (asked < forwardStart) await askBackfill(asked);
     }
-    const started = Date.now();
+    // The budget is checked before EVERY Garmin request, not between chunks:
+    // a slow upstream stops the stage within one request of the budget, and
+    // the days done so far are written and their progress saved.
+    const clock = deps.elapsedMs ?? Date.now;
+    const started = clock();
+    const inBudget = () => clock() - started < WELLNESS_BUDGET_MS;
     let daysLeft = WELLNESS_DAYS_PER_RUN;
-    const more = () => daysLeft > 0 && Date.now() - started < WELLNESS_BUDGET_MS;
+    const more = () => daysLeft > 0 && inBudget();
+    /** Fetches from `from`; returns the last day done, or the day before `from` if none. */
     const chunk = async (from: string, lastAllowed: string): Promise<string> => {
       const n = Math.min(WELLNESS_CHUNK_DAYS, daysLeft, daysBetween(from, lastAllowed) + 1);
-      const last = addDays(from, n - 1);
-      const hrv = parseHrv(await client.hrvRange(from, last));
+      const hrv = parseHrv(await client.hrvRange(from, addDays(from, n - 1)));
       const rows: WellnessRow[] = [];
-      for (let i = 0; i < n; i++) {
+      let done = 0;
+      for (let i = 0; i < n && inBudget(); i++) {
         const day = addDays(from, i);
         const resting = parseRestingHr(await client.dailyHeartRate(day));
+        if (!inBudget()) break;
         const sleep = parseSleepSeconds(await client.dailySleep(day));
+        done = i + 1;
         const h = hrv.get(day) ?? null;
         if (resting === null && sleep === null && h === null) continue;
         rows.push({ user_id: userId, day, source: "garmin", origin: "garmin_api", resting_hr: resting, hrv_overnight_ms: h, sleep_s: sleep });
       }
       if (rows.length) await store.upsertWellness(rows);
       wellnessDays += rows.length;
-      daysLeft -= n;
-      return last;
+      daysLeft -= Math.max(done, 1);
+      return addDays(from, done - 1);
     };
 
     for (let from = forwardStart; from <= today && more();) {
       const last = await chunk(from, today);
+      if (last < from) break;
       // Never move progress backwards.
       if (!through || last > through) {
         await store.writeStatus(userId, "garmin", { wellness_through: last });
@@ -724,14 +744,19 @@ export async function syncGarmin(
     }
     if (backfillNext !== null) {
       const end = addDays(forwardStart, -1);
-      for (let from = backfillNext; from <= end && more();) {
+      for (let from: string = backfillNext; from <= end && more();) {
         const last = await chunk(from, end);
+        if (last < from) break;
         from = addDays(last, 1);
-        backfillNext = from <= end ? from : null;
-        await store.writeStatus(userId, "garmin", { wellness_backfill_next: backfillNext });
+        const done = from > end;
+        backfillNext = done ? null : from;
+        if (done) backfillFrom = null;
+        await store.writeStatus(userId, "garmin", { wellness_backfill_next: backfillNext, ...(done ? { wellness_backfill_from: null } : {}) });
       }
       if (backfillNext !== null && backfillNext > end) {
-        await store.writeStatus(userId, "garmin", { wellness_backfill_next: null });
+        backfillNext = null;
+        backfillFrom = null;
+        await store.writeStatus(userId, "garmin", { wellness_backfill_next: null, wellness_backfill_from: null });
       }
     }
   } catch (e) {
