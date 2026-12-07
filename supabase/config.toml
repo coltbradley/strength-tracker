@@ -70,3 +70,9 @@ verify_jwt = false
 # verify_jwt on, the gateway 401s the sweep before the function runs.
 [functions.push-alerts]
 verify_jwt = false
+
+# endurance-sync: the same shape as push-alerts. The hourly pg_cron /sweep has
+# no Supabase JWT and authenticates with x-sweep-secret; /poll, /backfill and
+# /upload call auth.getUser themselves.
+[functions.endurance-sync]
+verify_jwt = false

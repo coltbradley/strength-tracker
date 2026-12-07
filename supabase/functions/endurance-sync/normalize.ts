@@ -1,20 +1,35 @@
-// The one shape every provider is flattened into before it reaches Postgres.
+// The shapes every ingest path is flattened into before it reaches Postgres.
 //
-// Adapters do NOT write rows. They return this, and one place turns it into an
-// insert. That is what keeps "add a third provider" from meaning "reread the
-// dedup rule, the null handling and the column list and hope you matched them".
+// Parsers (FIT, GPX, TCX) and the Garmin pull do NOT write rows. They return
+// these, and ingest.ts turns them into inserts. That keeps "add a source" from
+// meaning "reread the dedup rule, the null handling and the column list".
+//
+// The intervals.icu and Strava adapters were retired on 2026-12-06
+// (decisions.md): rows they wrote stay, and nothing here writes new ones.
+
+export type Source = "garmin" | "fit_upload" | "archive";
+export type Origin = "garmin_api" | "athlete_file";
+
+/** Fidelity rank, mirrored from the column comment in 20261207020100. */
+export const FIDELITY = {
+  athleteFit: 40,
+  garminApiFit: 30,
+  gpxOrTcx: 20,
+  apiSummary: 10,
+} as const;
 
 /** A row as `activities` wants it, minus the user and the bookkeeping. */
 export interface NormalizedActivity {
-  source: "intervals_icu" | "strava";
+  source: Source;
   external_id: string;
-  sport: string;
+  /** What the source called it; Postgres maps it to the canonical sport. */
+  sport_raw: string;
   /** ISO 8601 with an offset. */
   started_at: string;
   elapsed_s: number;
   moving_s: number | null;
   distance_m: number | null;
-  /** Null means the provider did not say, which is not the same as flat. */
+  /** Null means the source did not say, which is not the same as flat. */
   ascent_m: number | null;
   descent_m: number | null;
   avg_hr: number | null;
@@ -22,6 +37,58 @@ export interface NormalizedActivity {
   avg_power_w: number | null;
   avg_cadence: number | null;
   name: string | null;
+  origin: Origin;
+  fidelity: number;
+  source_device: string | null;
+  power_source: "native" | "developer" | null;
+  fit_file_id: string | null;
+  raw_sha256: string | null;
+  raw_file_path: string | null;
+}
+
+export interface LapRow {
+  lap_index: number;
+  started_at: string;
+  elapsed_s: number | null;
+  moving_s: number | null;
+  distance_m: number | null;
+  ascent_m: number | null;
+  descent_m: number | null;
+  avg_hr: number | null;
+  max_hr: number | null;
+  avg_speed_mps: number | null;
+  avg_power_w: number | null;
+  avg_cadence_spm: number | null;
+  avg_gct_ms: number | null;
+  avg_gct_balance_left_pct: number | null;
+  avg_vertical_oscillation_mm: number | null;
+  avg_vertical_ratio_pct: number | null;
+  avg_step_length_mm: number | null;
+  avg_temperature_c: number | null;
+  intensity: string | null;
+  lap_trigger: string | null;
+}
+
+export type Channel =
+  | "time" | "distance" | "heart_rate" | "speed" | "power" | "cadence"
+  | "altitude" | "gct" | "gct_balance" | "vertical_oscillation"
+  | "vertical_ratio" | "step_length" | "temperature";
+
+export interface StreamRow {
+  channel: Channel;
+  unit: string;
+  samples: (number | null)[];
+  sample_count: number;
+  stride_s: number | null;
+  power_source: "native" | "developer" | null;
+}
+
+/** What a parser returns for one file. */
+export interface ParsedActivity {
+  activity: Omit<NormalizedActivity, "source" | "external_id" | "origin" | "fidelity" | "raw_file_path" | "raw_sha256" | "name"> & { name?: string | null };
+  laps: LapRow[];
+  streams: StreamRow[];
+  format: "fit" | "gpx" | "tcx";
 }
 
 /**
@@ -46,10 +113,39 @@ export function nonNeg(v: unknown): number | null {
   return n === null || n < 0 ? null : n;
 }
 
+/**
+ * A value a `numeric(precision, scale)` column holds, or null.
+ *
+ * Rounded to `scale` places first (what Postgres stores), then refused when it
+ * would overflow the column or fall outside [min, max]. An out-of-range sensor
+ * value is dropped, never clamped and never sent to fail the whole insert:
+ * one bad lap must not cost the activity its laps (bpm() is the same rule).
+ * `exclusiveMin` is for columns checked `> 0`.
+ */
+export function fitsNumeric(
+  v: unknown,
+  precision: number,
+  scale: number,
+  { min = -Infinity, max = Infinity, exclusiveMin = false }: { min?: number; max?: number; exclusiveMin?: boolean } = {},
+): number | null {
+  const n = num(v);
+  if (n === null) return null;
+  const f = 10 ** scale;
+  const r = Math.round(n * f) / f;
+  if (Math.abs(r) >= 10 ** (precision - scale)) return null;
+  if (exclusiveMin ? r <= min : r < min) return null;
+  return r > max ? null : r;
+}
+
+/** The largest value an `int` column holds. */
+export const INT_MAX = 2_147_483_647;
+
 /** An integer count of seconds, or null. */
 export function secs(v: unknown): number | null {
   const n = nonNeg(v);
-  return n === null ? null : Math.round(n);
+  if (n === null) return null;
+  const r = Math.round(n);
+  return r <= INT_MAX ? r : null;
 }
 
 /**
@@ -97,18 +193,6 @@ export function whenUtc(v: unknown): string | null {
     return when(`${v.trim()}Z`);
   }
   return when(v);
-}
-
-/**
- * intervals.icu start time (EDGE-2). `start_date_local` is the athlete's wall
- * clock with no zone, so reading it as UTC shifts the row by their offset and
- * the two-minute cross-source dedup never matches Strava's true-UTC
- * `start_date`. Prefer `start_date` (UTC, sent without a designator). Only when
- * it is absent do we fall back to the local string, stored as if UTC: the
- * athlete's zone is not in this payload, so that row stays offset until it is.
- */
-export function intervalsStartedAt(a: Record<string, unknown>): string | null {
-  return whenUtc(a.start_date) ?? whenUtc(a.start_date_local);
 }
 
 /**
