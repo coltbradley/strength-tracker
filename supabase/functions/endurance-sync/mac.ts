@@ -1,0 +1,296 @@
+// The owner's Mac pull, server side (decisions.md 2026-12-07).
+//
+// Garmin refuses a valid Personal API key from Supabase's egress and accepts
+// it from the owner's Mac mini, so the Mac runs the SAME pull (runGarmin in
+// ingest.ts) with a target that talks to these routes. The Mac fetches from
+// Garmin; this side parses, validates and writes, exactly as a server pull
+// would:
+//
+//   POST /mac        {"op": ...} JSON operations, one per GarminTarget method
+//   POST /mac/file   ?id=<garmin activity id>&name=<activity name>, the FIT
+//                    bytes as the body: parsed HERE and stored as source
+//                    garmin, origin garmin_api, fidelity garminApiFit
+//
+// Authentication is an ingest device token (`x-ingest-token: stgd_<64 hex>`),
+// stored only as its sha256 in ingest_devices, revocable, and good for one
+// thing: this user's Garmin rows through these routes. It is not a Supabase
+// session and opens nothing else. Every route but `connection` also requires
+// that user's Garmin connection to be enabled with pull_mode = 'mac', so a
+// device cannot write for a connection the server pulls.
+//
+// The token is never logged; neither is a body.
+import { type GarminActivitySummary, sha256Hex, type WeightSample } from "./garmin.ts";
+import { json, readBounded } from "./http.ts";
+import {
+  type GarminDeps,
+  ingestParsed,
+  repairPendingDetails,
+  type StatusPatch,
+  type Store,
+  summaryRow,
+  UPLOAD_MAX_BYTES,
+  type WellnessRow,
+} from "./ingest.ts";
+import { FIDELITY } from "./normalize.ts";
+import { ParseError, parseActivityFile } from "./parse.ts";
+import { ZipError } from "./zip.ts";
+
+export const INGEST_TOKEN_HEADER = "x-ingest-token";
+export const INGEST_TOKEN_RE = /^stgd_[0-9a-f]{64}$/;
+
+const JSON_LIMIT = 2 * 1024 * 1024;
+const MAX_WELLNESS_ROWS = 400;
+const MAX_WEIGHT_SAMPLES = 20_000;
+const MAX_REPAIR = 100;
+const GARMIN_ID_RE = /^[0-9]{1,20}$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isMacPath(path: string): boolean {
+  return /\/mac(\/file)?\/?$/.test(path);
+}
+
+class Invalid extends Error {}
+
+// ------------------------------------------------------------- validation
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function day(v: unknown, what: string): string {
+  if (typeof v !== "string" || !DAY_RE.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`)) ||
+    new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v) {
+    throw new Invalid(`${what} is not a YYYY-MM-DD day`);
+  }
+  return v;
+}
+
+function instant(v: unknown, what: string): string {
+  if (typeof v !== "string" || v.length > 40) throw new Invalid(`${what} is not a timestamp`);
+  const ms = Date.parse(v);
+  if (Number.isNaN(ms)) throw new Invalid(`${what} is not a timestamp`);
+  return new Date(ms).toISOString();
+}
+
+const nullable = <T>(v: unknown, f: (v: unknown) => T): T | null => (v === null ? null : f(v));
+
+/**
+ * What a Mac run may write to its own integration_status row: the run's
+ * bookkeeping, each key typed. `pulled_by` is set here, never taken.
+ */
+export function validateStatusPatch(raw: unknown): StatusPatch {
+  if (!isObj(raw)) throw new Invalid("patch must be an object");
+  const out: StatusPatch = {};
+  for (const [k, v] of Object.entries(raw)) {
+    switch (k) {
+      case "last_attempt_at":
+      case "last_success_at":
+        out[k] = instant(v, k);
+        break;
+      case "last_error_at":
+      case "key_expires_at":
+      case "activities_pending_from":
+        out[k] = nullable(v, (x) => instant(x, k));
+        break;
+      case "wellness_through":
+      case "weight_through":
+      case "wellness_backfill_next":
+      case "weight_pending_from":
+        out[k] = nullable(v, (x) => day(x, k));
+        break;
+      case "last_error":
+        if (v !== null && typeof v !== "string") throw new Invalid("last_error must be text");
+        out.last_error = v === null ? null : v.slice(0, 500);
+        break;
+      case "last_error_retryable":
+        if (v !== null && typeof v !== "boolean") throw new Invalid("last_error_retryable must be a boolean");
+        out.last_error_retryable = v;
+        break;
+      case "last_result":
+        if (v !== null && !isObj(v)) throw new Invalid("last_result must be an object");
+        if (JSON.stringify(v).length > 8192) throw new Invalid("last_result is too large");
+        out.last_result = v;
+        break;
+      default:
+        throw new Invalid(`unknown status field ${k}`);
+    }
+  }
+  out.pulled_by = "mac";
+  return out;
+}
+
+/** The bounds of wellness_daily, as garmin.ts's parsers produce them. Source and origin are set here. */
+export function validateWellnessRows(raw: unknown): Omit<WellnessRow, "user_id">[] {
+  if (!Array.isArray(raw) || raw.length > MAX_WELLNESS_ROWS) throw new Invalid(`rows must be an array of at most ${MAX_WELLNESS_ROWS}`);
+  return raw.map((r, i) => {
+    if (!isObj(r)) throw new Invalid(`row ${i} is not an object`);
+    const rhr = r.resting_hr ?? null;
+    const hrv = r.hrv_overnight_ms ?? null;
+    const sleep = r.sleep_s ?? null;
+    if (rhr !== null && !(Number.isInteger(rhr) && (rhr as number) >= 20 && (rhr as number) <= 250)) throw new Invalid(`row ${i}: resting_hr`);
+    if (hrv !== null && !(typeof hrv === "number" && hrv > 0 && hrv < 1000)) throw new Invalid(`row ${i}: hrv_overnight_ms`);
+    if (sleep !== null && !(Number.isInteger(sleep) && (sleep as number) >= 0 && (sleep as number) <= 86400)) throw new Invalid(`row ${i}: sleep_s`);
+    if (rhr === null && hrv === null && sleep === null) throw new Invalid(`row ${i} carries no value`);
+    return {
+      day: day(r.day, `row ${i} day`),
+      source: "garmin" as const,
+      origin: "garmin_api" as const,
+      resting_hr: rhr as number | null,
+      hrv_overnight_ms: hrv === null ? null : Math.round((hrv as number) * 10) / 10,
+      sleep_s: sleep as number | null,
+    };
+  });
+}
+
+/** Scale readings as parseWeights produces them: a UTC instant, kg at two decimals. */
+export function validateWeightSamples(raw: unknown, now: Date): WeightSample[] {
+  if (!Array.isArray(raw) || raw.length > MAX_WEIGHT_SAMPLES) throw new Invalid(`samples must be an array of at most ${MAX_WEIGHT_SAMPLES}`);
+  return raw.map((s, i) => {
+    if (!isObj(s)) throw new Invalid(`sample ${i} is not an object`);
+    const id = s.external_id;
+    if (typeof id !== "string" || id.length === 0 || id.length > 80) throw new Invalid(`sample ${i}: external_id`);
+    const at = instant(s.measured_at, `sample ${i} measured_at`);
+    if (Date.parse(at) > now.getTime() + 86_400_000) throw new Invalid(`sample ${i} is in the future`);
+    const kg = s.weight_kg;
+    if (typeof kg !== "number" || !(kg > 0 && kg < 1000)) throw new Invalid(`sample ${i}: weight_kg`);
+    const dev = s.source_device ?? null;
+    if (dev !== null && typeof dev !== "string") throw new Invalid(`sample ${i}: source_device`);
+    return {
+      external_id: id,
+      measured_at: at,
+      weight_kg: Math.round(kg * 100) / 100,
+      source_device: dev === null ? null : dev.slice(0, 120),
+    };
+  });
+}
+
+function garminId(v: unknown): string {
+  const id = typeof v === "number" && Number.isSafeInteger(v) ? String(v) : v;
+  if (typeof id !== "string" || !GARMIN_ID_RE.test(id)) throw new Invalid("not a Garmin activity id");
+  return id;
+}
+
+// ------------------------------------------------------------------ routes
+
+export interface MacDeps {
+  log: (fields: Record<string, unknown>) => void;
+  capture?: GarminDeps["capture"];
+  now?: () => Date;
+}
+
+/** The device behind the token header, or null. Constant work whatever the token. */
+async function resolveDevice(req: Request, store: Store): Promise<{ deviceId: string; userId: string } | null> {
+  const token = req.headers.get(INGEST_TOKEN_HEADER)?.trim() ?? "";
+  if (!INGEST_TOKEN_RE.test(token)) return null;
+  return await store.resolveIngestToken(await sha256Hex(token));
+}
+
+export async function handleMac(req: Request, path: string, store: Store, deps: MacDeps): Promise<Response> {
+  const device = await resolveDevice(req, store);
+  if (!device) return json({ error: "Unknown or revoked ingest device." }, 401);
+  const userId = device.userId;
+  const now = deps.now?.() ?? new Date();
+  const started = Date.now();
+
+  const conn = await store.garminConnection(userId);
+  const isFile = /\/mac\/file\/?$/.test(path);
+
+  try {
+    let op = "file";
+    let body: Record<string, unknown> = {};
+    if (!isFile) {
+      const raw = await readBounded(req, JSON_LIMIT);
+      if (raw === null) return json({ error: `Body is over ${JSON_LIMIT} bytes.` }, 413);
+      try {
+        const parsed = JSON.parse(new TextDecoder().decode(raw));
+        if (!isObj(parsed) || typeof parsed.op !== "string") throw new Error();
+        body = parsed;
+        op = parsed.op;
+      } catch {
+        return json({ error: 'Send JSON with an "op".' }, 400);
+      }
+      if (op === "connection") {
+        return json({
+          connection: conn
+            ? { enabled: conn.enabled, key_expires_at: conn.keyExpiresAt, pull_mode: conn.pullMode ?? "server" }
+            : null,
+        });
+      }
+    }
+    if (!conn || !conn.enabled) return json({ error: "Garmin is not connected or is disabled for this account." }, 409);
+    if (conn.pullMode !== "mac") {
+      return json({ error: "This Garmin connection is pulled by the server (pull_mode is not 'mac')." }, 409);
+    }
+
+    if (isFile) {
+      const url = new URL(req.url);
+      const id = garminId(url.searchParams.get("id"));
+      const name = url.searchParams.get("name");
+      const bytes = await readBounded(req, UPLOAD_MAX_BYTES);
+      if (bytes === null) return json({ error: `File is over ${UPLOAD_MAX_BYTES} bytes.` }, 413);
+      if (bytes.length === 0) return json({ error: "Empty file." }, 400);
+      let parsed;
+      try {
+        parsed = parseActivityFile(`${id}.fit`, bytes);
+      } catch (e) {
+        if (e instanceof ParseError || e instanceof ZipError) return json({ error: e.message, parse_error: true }, 422);
+        throw e;
+      }
+      if (parsed.format !== "fit") return json({ error: "A Garmin original must be a FIT file.", parse_error: true }, 422);
+      const result = await ingestParsed(store, userId, `${id}.fit`, bytes, parsed, {
+        source: "garmin", origin: "garmin_api", fidelity: FIDELITY.garminApiFit, externalId: id,
+        name: name === null ? null : name.slice(0, 200),
+      });
+      deps.log({ mode: "mac", op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started, status: result.status });
+      return json({ result });
+    }
+
+    let out: unknown;
+    switch (op) {
+      case "progress":
+        out = { progress: await store.readProgress(userId, "garmin") };
+        break;
+      case "newest":
+        out = { started_at: await store.newestStartedAt(userId, "garmin") };
+        break;
+      case "find":
+        out = { held: await store.findActivity(userId, "garmin", garminId(body.id)) };
+        break;
+      case "status":
+        await store.writeStatus(userId, "garmin", validateStatusPatch(body.patch));
+        out = { ok: true };
+        break;
+      case "summary": {
+        if (!isObj(body.summary)) throw new Invalid("summary must be an object");
+        const s = body.summary as GarminActivitySummary;
+        garminId(s.activityId);
+        const row = summaryRow(s);
+        out = { held: row ? (await store.insertActivity(userId, row)) !== null : false };
+        break;
+      }
+      case "repair": {
+        const limit = typeof body.limit === "number" ? Math.max(1, Math.min(MAX_REPAIR, Math.floor(body.limit))) : 25;
+        out = await repairPendingDetails(store, userId, limit, deps.capture);
+        break;
+      }
+      case "wellness": {
+        const rows = validateWellnessRows(body.rows);
+        if (rows.length) await store.upsertWellness(rows.map((r) => ({ ...r, user_id: userId })));
+        out = { upserted: rows.length };
+        break;
+      }
+      case "weight": {
+        const samples = validateWeightSamples(body.samples, now);
+        out = { inserted: samples.length ? await store.insertBodyweight(userId, samples) : 0 };
+        break;
+      }
+      default:
+        return json({ error: `Unknown op ${op}.` }, 400);
+    }
+    if (op !== "find" && op !== "progress" && op !== "newest") {
+      deps.log({ mode: "mac", op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started });
+    }
+    return json(out);
+  } catch (e) {
+    if (e instanceof Invalid) return json({ error: e.message }, 400);
+    throw e;
+  }
+}

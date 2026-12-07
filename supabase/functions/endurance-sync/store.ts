@@ -151,7 +151,7 @@ export function supabaseStore(db: SupabaseClient): Store {
 
     async garminConnection(userId) {
       const { data, error } = await db.from("integration_credentials")
-        .select("secret_enc, enabled, key_expires_at")
+        .select("secret_enc, enabled, key_expires_at, pull_mode")
         .eq("user_id", userId).eq("provider", "garmin").maybeSingle();
       if (error) fail("credentials", error);
       if (!data) return null;
@@ -161,6 +161,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         vaultSecret: vaultSecretName(plain),
         enabled: data.enabled as boolean,
         keyExpiresAt: (data.key_expires_at as string | null) ?? null,
+        pullMode: data.pull_mode === "mac" ? "mac" : "server",
       };
     },
 
@@ -252,9 +253,23 @@ export function supabaseStore(db: SupabaseClient): Store {
 
     async garminUsers() {
       const { data, error } = await db.from("integration_credentials").select("user_id")
-        .eq("provider", "garmin").eq("enabled", true);
+        .eq("provider", "garmin").eq("enabled", true).eq("pull_mode", "server");
       if (error) fail("garmin users", error);
       return (data ?? []).map((r) => r.user_id as string);
+    },
+
+    async resolveIngestToken(tokenSha256) {
+      const { data, error } = await db.from("ingest_devices").select("id, user_id")
+        .eq("token_sha256", tokenSha256).eq("provider", "garmin").is("revoked_at", null).maybeSingle();
+      if (error) fail("ingest device", error);
+      if (!data) return null;
+      // Seen, for the owner's "last used": at most every five minutes (a
+      // backfill makes thousands of calls), and best effort: a failed stamp
+      // never refuses the device.
+      const now = Date.now();
+      await db.from("ingest_devices").update({ last_used_at: new Date(now).toISOString() }).eq("id", data.id)
+        .or(`last_used_at.is.null,last_used_at.lt.${new Date(now - 5 * 60_000).toISOString()}`);
+      return { deviceId: data.id as string, userId: data.user_id as string };
     },
   };
 }
