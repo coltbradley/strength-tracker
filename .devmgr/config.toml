@@ -137,12 +137,12 @@ stage = 2
 inputs = ["supabase/**", "scripts/**", "pwa/src/**"]
 probe = "node --version"
 
-# The list is CI's, verbatim (ci.yml at 3602380). A test file added to scripts/ and not here is
+# The list is CI's, verbatim (ci.yml at e2a3680). A test file added to scripts/ and not here is
 # not run by CI either; that drift is ST's to fix, not this file's to hide.
 [[gate.step]]
 group = "scripts"
 label = "scripts node tests"
-cmd = "node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/shared-copies.test.mjs scripts/check-invariants.test.mjs"
+cmd = "node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/shared-copies.test.mjs scripts/check-invariants.test.mjs scripts/write-inventory.test.mjs scripts/acceptance/generate.test.mjs scripts/acceptance/receipts.test.mjs scripts/acceptance/record.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs"
 stage = 2
 inputs = ["scripts/**", "docs/**", "supabase/**", "pwa/**"]
 probe = "node --version"
