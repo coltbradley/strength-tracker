@@ -44,7 +44,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
 import { systemPrompt } from "./prompt.ts";
-import { captureError } from "./sentry.ts";
+import { captureError, pgCodeOf, withRequestScope } from "./sentry.ts";
 import {
   extractFromCheckins,
   extractFromSessionNotes,
@@ -867,8 +867,58 @@ async function handleCheckinMemory(req: Request): Promise<Response> {
   return json({ complete, retryable, ...(blockedReason ? { reason: blockedReason } : {}), processed, written }, status);
 }
 
-export async function handleCoachRequest(req: Request): Promise<Response> {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+/**
+ * Liveness without a database round trip or a model call: is this function
+ * configured to answer at all. Says nothing about who may use it. The gateway
+ * verifies JWTs for this function, so a monitor sends the anon key as its
+ * bearer (ST-71).
+ */
+export function coachHealth(): Response {
+  const configured = Boolean(
+    Deno.env.get("ANTHROPIC_API_KEY") &&
+      Deno.env.get("SUPABASE_URL") &&
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+  );
+  return json(
+    { status: configured ? "ok" : "unavailable", function: "coach" },
+    configured ? 200 : 503,
+  );
+}
+
+/**
+ * The entry point: one request id per request, carried by every Sentry capture
+ * below it (sentry.ts, scoped to this request's async chain), and a last catch
+ * so an unexpected throw is logged and reported instead of becoming a bare
+ * runtime 500 that nothing records.
+ */
+export function handleCoachRequest(req: Request): Promise<Response> {
+  const requestId = crypto.randomUUID();
+  return withRequestScope({ function: "coach", request_id: requestId }, async () => {
+    if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+    if (req.method === "GET" && new URL(req.url).pathname.endsWith("/health")) {
+      return coachHealth();
+    }
+    try {
+      return await handleCoachRequestScoped(req);
+    } catch (e) {
+      console.error(
+        JSON.stringify({
+          event: "coach_unhandled_error",
+          request_id: requestId,
+          pg_code: pgCodeOf(e),
+          error: e instanceof Error ? e.message : String(e),
+        }),
+      );
+      await captureError(e, { stage: "unhandled" });
+      return json(
+        { error: "The coach hit an unexpected error.", request_id: requestId },
+        500,
+      );
+    }
+  });
+}
+
+async function handleCoachRequestScoped(req: Request): Promise<Response> {
 
   // The one branch off the chat endpoint's own path. Everything below this
   // block is the original single-endpoint behaviour, untouched.
@@ -990,6 +1040,15 @@ export async function handleCoachRequest(req: Request): Promise<Response> {
       },
     );
     if (reserveError) {
+      // Returned, not thrown, by supabase-js, so the catch below never saw it
+      // and a reservation failing (a statement timeout included) reached no
+      // one. The turn is refused before a token is spent either way.
+      await captureError(
+        Object.assign(new Error(`reserve_coach_turn: ${reserveError.message}`), {
+          code: reserveError.code,
+        }),
+        { stage: "reserve_turn", user_id: userId, turn_id: turnId },
+      );
       return json({ error: "Could not reserve this turn." }, 503);
     }
     const reserve = reserveData as { ok: boolean; reason?: string };
