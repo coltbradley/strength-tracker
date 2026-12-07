@@ -249,6 +249,15 @@ describe("sendBugReport", () => {
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 
+  it("samples one trace in ten (ST-71); errors and on-error replays stay unsampled", async () => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://key@o0.ingest.sentry.io/1");
+    await initSentry();
+    const options = vi.mocked(Sentry.init).mock.calls.at(-1)?.[0];
+    expect(options?.tracesSampleRate).toBe(0.1);
+    expect(options?.replaysOnErrorSampleRate).toBe(1.0);
+    expect(options).not.toHaveProperty("sampleRate");
+  });
+
   it("saves the shown diagnostics and mirrors a durable report to Sentry", async () => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://key@o0.ingest.sentry.io/1");
     await initSentry();

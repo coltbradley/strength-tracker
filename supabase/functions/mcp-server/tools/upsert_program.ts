@@ -152,8 +152,8 @@ function summaryTable(
   dayIndexOf: (w: Program["workouts"][number]) => number,
 ): string[] {
   const lines = [
-    "| Day | Date | Label | Section | # | Exercise | SS | Type | Sets x Reps | Load | Rest |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Day | Date | Label | Section | # | Exercise | SS | Type | Role | Sets x Reps | Load | Rest |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const w of [...program.workouts].sort(
     (a, b) => a.day_index - b.day_index,
@@ -173,6 +173,7 @@ function summaryTable(
               : String.fromCharCode(64 + p.superset_group)
           } ` +
           `| ${p.set_type ?? "working"} ` +
+          `| ${p.role ?? ""} ` +
           `| ${
             p.tracking === "done"
               ? "tick"

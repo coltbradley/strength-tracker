@@ -14,6 +14,16 @@ import { todayIso } from "./dates.ts";
 import { ToolError } from "./errors.ts";
 import { buildSetLoad, LoadIntegrityError } from "./setLoad.ts";
 
+/** The closed vocabulary of prescriptions.role (20261207040000). NULL in the
+ *  column is "unspecified", never one of these. */
+export const PRESCRIPTION_ROLES = [
+  "primary",
+  "accessory",
+  "prehab",
+  "optional",
+] as const;
+export type PrescriptionRole = typeof PRESCRIPTION_ROLES[number];
+
 // NOTE: there is deliberately no `position` field. The ARRAY ORDER is the
 // order of the day, and both tools renumber from it. A caller-supplied
 // position was a second source of truth that could disagree with the array —
@@ -152,6 +162,19 @@ export const prescriptionSchema = z
           "what you assumed, not the lifter's name, not a date, not a " +
           "percentage you could not resolve (that is load_pct_tm). Those go " +
           "in chat.",
+      ),
+    role: z
+      .enum(PRESCRIPTION_ROLES)
+      .optional()
+      .describe(
+        "This exercise's role in the day, when the coach made it clear: " +
+          "'primary' (the lift the day is built around), 'accessory' " +
+          "(supporting work), 'prehab' (tendon, joint or injury-prevention " +
+          "work), 'optional' (a finisher or extra). Omit when it is not " +
+          "clear: unset means unspecified, and suggest_trim never drops an " +
+          "unspecified entry on a guess. Give every row of one ramp or " +
+          "superset the same role. Restate roles when you rewrite a day, or " +
+          "they come back unset.",
       ),
     superset_group: z
       .number()
@@ -441,6 +464,10 @@ export function prescriptionRows(
     // 'working' either way. Explicit here, homogeneous keys, no surprise.
     set_type: p.set_type ?? "working",
     tracking: p.tracking ?? "reps",
+    // Same rule, and the reason it is spelled out: role is nullable, so a
+    // missing key would land as NULL anyway, but only by the accident that
+    // its default happens to be null too. Every row names every column.
+    role: p.role ?? null,
     };
   });
 }

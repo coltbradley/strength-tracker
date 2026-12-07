@@ -752,6 +752,7 @@ export async function buildCoachContext(): Promise<string> {
               `  - ${r.exercise_name}: ${r.sets}x${r.reps_min === r.reps_max ? r.reps_min : `${r.reps_min}-${r.reps_max}`} @ ${target}` +
                 `${r.set_type && r.set_type !== "working" ? ` [${r.set_type}]` : ""}` +
                 `${r.superset_group !== null ? ` [superset ${String.fromCharCode(64 + r.superset_group)}]` : ""}` +
+                `${r.role ? ` [${r.role}]` : ""}` +
                 `${r.notes ? ` — ${r.notes}` : ""}`,
             );
           }
