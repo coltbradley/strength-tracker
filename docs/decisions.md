@@ -4971,3 +4971,60 @@ enables it are unverified until a real map is copied.
   - A space shortfall was refused before any device write.
 - **The ST-99 workouts.** The watch had imported both, renaming them after
   the workout names with the bytes unchanged.
+
+## 2026-12-07: Listening and adaptation loop (ST-100)
+
+- **One proposal table, the ST-108 shape.** `adaptation_proposals` holds
+  deloads, load and volume adjustments, detraining replans and illness or
+  stress swaps. A coach row lands unconfirmed; a trigger refuses confirmation
+  from anything but the owner's own session; the row is fixed once decided;
+  there is no delete policy. An athlete can write one confirmed directly.
+  Phase changes stay with the existing `propose_phase_change`.
+- **Confirming records a decision, it does not edit the plan.** Applying a
+  confirmed adaptation goes through `update_planned_workout` with the
+  athlete's approval, as every other program change does. A proposal whose
+  window has passed can only be dismissed.
+- **Evidence is built by the server and frozen.** `get_adaptation_evidence`
+  and the propose tools read owner-scoped views; the model never supplies
+  evidence. The snapshot keeps items for the proposal's modality, is capped
+  at 32 KB, and lists what could not be evaluated (no rated sessions means
+  load is unknown, not low).
+- **Guardrails are a seam, not built here.** `GuardrailEngine` in
+  `mcp-server/lib/adaptation.ts` is the interface ST-97 implements;
+  `pendingEngine` stamps `not_evaluated`. A `refused` verdict can never be
+  stored (CHECK). The spec's deload band (volume -30 to -50%, intensity held,
+  5 to 7 days) and the detraining table are reported as notes, never
+  enforced, because they are CONVENTION and belong to ST-97.
+- **Listening never forces tracking.** Session load is RPE x minutes or NULL;
+  weekly counts carry `rated_sessions`. Check-in energy is compared only
+  within its time-of-day bucket and only after 42 days of history, 3 recent
+  and 14 baseline answers; otherwise `lower` is NULL. No composite score.
+  Cycle data is not read at all.
+- **One event ask a day, enforced where asks are chosen.** `v_event_ask_today`
+  returns at most one ask and none if an event-driven prompt already went out
+  today. `report_prompts` rows are never refused, since the PWA records skips.
+- **Session load is two views, one per side.** `v_strength_session_load`
+  reads sessions and `v_live_sets` only; `v_endurance_session_load` reads
+  `v_live_activities` and is on the EB-19 allowlist. `v_weekly_session_load`
+  and `v_training_gaps` are the places the two sides meet; strength views
+  never read an endurance view. `over_4h_sessions` counts lifts whose clock
+  ran past four hours (reported, never corrected) and rides on the weekly row
+  and the evidence item. A proposal's evidence is capped at 60 items (the
+  CHECK) as well as 28 KB, and `trimmed_items` counts both. A proposal may
+  cite only a CONFIRMED disruption.
+- **Deferred: the confirm/dismiss surface (`ST-100-CONFIRM`).** Nothing in
+  the PWA, the coach or the MCP server can confirm or dismiss an adaptation
+  proposal: a coach proposal lands unconfirmed, the trigger refuses anything
+  but the owner's own session, and the owner's session today means direct
+  PostgREST. The proposal tools and the coach context say so in plain words
+  (a pending proposal is NOT in effect; confirming comes in a later app
+  release) rather than send the lifter to a button that is not there. Built
+  in the native app (a confirm/dismiss sheet over `v_adaptation_proposals`
+  and `v_active_adaptations`, writing through `adaptation_proposals` as the
+  owner); the PWA is frozen to fixes and does not grow it. Until it ships,
+  proposals stay pending and nothing changes.
+- **Deferred, named seams:** the resting-HR/HRV flag over `wellness_daily`
+  (the table landed with PR #51; the flag is not built); arming `red_flag` and
+  `stage_check`; delivery
+  through push-alerts or native; extraction-driven proposals from coach
+  memory.

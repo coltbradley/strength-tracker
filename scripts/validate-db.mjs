@@ -6166,8 +6166,12 @@ await db.exec("reset role;");
          and v.relname in (select viewname from pg_views where schemaname = 'public')
          and v.relname <> t.relname
        order by 1, 2`);
+    // v_endurance_session_load (ST-100) is the endurance half of session
+    // load; the strength half, v_strength_session_load, reads no endurance
+    // relation (checked in the ST-100 block). Only the weekly rollup and the
+    // gaps view read both.
     const allowed = new Set(["v_live_activities", "v_weekly_endurance", "v_activity_model_eligibility",
-      "v_activity_running_dynamics", "v_activity_descent"]);
+      "v_activity_running_dynamics", "v_activity_descent", "v_endurance_session_load"]);
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
     assertEq(strange, [], "only endurance views read endurance tables");
   });
@@ -7769,6 +7773,235 @@ console.log("\nST-98 seasons, phases, exit gates:");
       [...views].sort().map((v) => [v, true]), "security_invoker");
   });
 }
+
+// --- ST-100 listening and adaptation (20261207080000-0100) ----------------
+console.log("\nST-100 listening and adaptation:");
+{
+  const LA = "00000000-0000-4000-8000-0000001a0001"; // the athlete under test
+  const LB = "00000000-0000-4000-8000-0000001a0002"; // another athlete (isolation)
+  await db.exec(`insert into auth.users (id, email) values ('${LA}', 'la@example.test'), ('${LB}', 'lb@example.test');`);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select (now() at time zone app_tz($1::uuid))::date::text as d`, [LA])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const EVIDENCE = JSON.stringify({ as_of: today, items: [{ source: "v_training_gaps", side: "strength", days_since: 3 }] });
+  const coachRow = (uid, extra = {}) => asService(
+    `insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on, change, explanation, evidence, proposed_by, confirmed_at, guardrail, disruption_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, 'coach', null, $9, $10) returning id`,
+    [uid, extra.kind ?? "deload", extra.modality ?? "strength", extra.starts_on ?? today, extra.ends_on ?? day(6),
+     JSON.stringify(extra.change ?? { volume_pct: -40, intensity: "held" }), extra.explanation ?? "Squat e1RM down twice.",
+     extra.evidence ?? EVIDENCE, JSON.stringify(extra.guardrail ?? { status: "not_evaluated" }), extra.disruption_id ?? null],
+  ).then((r) => r.rows[0].id);
+
+  await check("ST-100: an adaptation is proposed by the coach and decided only by the athlete", async () => {
+    const p = await coachRow(LA);
+    assertEq((await asUser(LA, `select count(*)::int as n from v_adaptation_proposals`)).rows[0].n, 1, "pending is visible");
+    assertEq((await asUser(LA, `select count(*)::int as n from v_active_adaptations`)).rows[0].n, 0, "a proposal is not active");
+    assertEq(await codeOf(() => asService(
+      `insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on, change, explanation, evidence, proposed_by)
+       values ($1, 'deload', 'running', $2, $3, '{"volume_pct": -40}', 'x', $4, 'athlete')`, [LA, today, day(6), EVIDENCE])), "42501",
+      "the service role cannot write a confirmed (athlete) row");
+    assertEq(await codeOf(() => asService(
+      `insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on, change, explanation, evidence, proposed_by, confirmed_at)
+       values ($1, 'deload', 'running', $2, $3, '{"volume_pct": -40}', 'x', $4, 'coach', now())`, [LA, today, day(6), EVIDENCE])), "23514",
+      "a coach row lands unconfirmed");
+    assertEq(await codeOf(() => asService(`update adaptation_proposals set confirmed_at = now() where id = $1`, [p])), "42501",
+      "the service role cannot confirm");
+    assertEq((await asUser(LB, `update adaptation_proposals set confirmed_at = now() where id = '${p}' returning id`)).rows.length, 0,
+      "another athlete cannot confirm");
+    assertEq((await asUser(LB, `select count(*)::int as n from adaptation_proposals where user_id = '${LA}'`)).rows[0].n, 0, "isolation");
+    assertEq(await codeOf(() => asUser(LA, `update adaptation_proposals set explanation = 'edited' where id = '${p}'`)), "23514",
+      "decided as written");
+    await asUser(LA, `update adaptation_proposals set confirmed_at = now() where id = '${p}'`);
+    const row = await one(`select confirmed_by from adaptation_proposals where id = $1`, [p]);
+    assertEq(row.confirmed_by, LA, "confirmed_by is the athlete");
+    const act = (await asUser(LA, `select kind, in_effect from v_active_adaptations`)).rows;
+    assertEq(act, [{ kind: "deload", in_effect: true }], "active once confirmed");
+    assertEq(await codeOf(() => asUser(LA, `update adaptation_proposals set dismissed_at = now() where id = '${p}'`)), "23514",
+      "a confirmed adaptation stays confirmed");
+    assertEq((await asUser(LA, `delete from adaptation_proposals returning id`)).rows.length, 0, "no delete");
+  });
+
+  await check("ST-100: a proposal must cite evidence and say what it changes; a refused draft is not a proposal", async () => {
+    assertEq(await codeOf(() => coachRow(LA, { evidence: JSON.stringify({ as_of: today, items: [] }) })), "23514", "no evidence items");
+    assertEq(await codeOf(() => coachRow(LA, { evidence: JSON.stringify({ items: [{ source: "x" }] }) })), "23514", "no as_of");
+    assertEq(await codeOf(() => coachRow(LA, { guardrail: { engine: null } })), "23514", "a guardrail verdict has a status");
+    assertEq(await codeOf(() => coachRow(LA, { change: { volume_pct: 10 } })), "23514", "a deload takes volume off");
+    assertEq(await codeOf(() => coachRow(LA, { kind: "load_adjustment", change: { volume_pct: -10 } })), "23514",
+      "a load adjustment says the load");
+    assertEq(await codeOf(() => coachRow(LA, { change: { volume_pct: -40, readiness: 3 } })), "23514", "closed keys");
+    assertEq(await codeOf(() => coachRow(LA, { explanation: " " })), "23514", "an explanation is required");
+    assertEq(await codeOf(() => coachRow(LA, { guardrail: { status: "refused" } })), "23514", "a refused draft");
+    assertEq(await codeOf(() => coachRow(LA, { ends_on: day(100) })), "23514", "a window, not a phase");
+    const theirs = (await asUser(LB, `insert into disruptions (user_id, kind, starts_on) values ('${LB}', 'illness', '${day(-2)}') returning id`)).rows[0].id;
+    assertEq(await codeOf(() => coachRow(LA, { kind: "illness_swap", change: { easy_days: 2 }, disruption_id: theirs })), "23514",
+      "another athlete's disruption");
+  });
+
+  await check("ST-100: a proposal whose window has ended can only be dismissed", async () => {
+    const stale = await coachRow(LA, { kind: "volume_adjustment", modality: "running", change: { volume_pct: -20 },
+                                        starts_on: day(-10), ends_on: day(-4) });
+    assertEq((await asUser(LA, `select stale from v_adaptation_proposals where proposal_id = '${stale}'`)).rows[0].stale, true, "listed stale");
+    assertEq(await codeOf(() => asUser(LA, `update adaptation_proposals set confirmed_at = now() where id = '${stale}'`)), "23514",
+      "a past week is not confirmed");
+    await asUser(LA, `update adaptation_proposals set dismissed_at = now() where id = '${stale}'`);
+    assertEq((await asUser(LA, `select count(*)::int as n from v_adaptation_proposals where proposal_id = '${stale}'`)).rows[0].n, 0,
+      "dismissed is gone from pending");
+  });
+
+  await check("ST-100: one pending proposal per scope; a dismissed one frees it", async () => {
+    const scope = { kind: "volume_adjustment", modality: "running", change: { volume_pct: -15 }, starts_on: day(1), ends_on: day(7) };
+    const first = await coachRow(LA, scope);
+    assertEq(await codeOf(() => coachRow(LA, scope)), "23505", "a concurrent twin cannot insert");
+    assertEq(await codeOf(() => coachRow(LA, { ...scope, change: { volume_pct: -25 } })), "23505", "nor a rival change for the same scope");
+    await coachRow(LA, { ...scope, modality: "strength" }); // another side is another scope
+    await coachRow(LB, scope); // another athlete
+    await asUser(LA, `update adaptation_proposals set dismissed_at = now() where id = '${first}'`);
+    await coachRow(LA, scope); // the athlete said no; a new proposal may follow
+  });
+
+  await check("ST-100: report_prompts records the new ask kinds and no others", async () => {
+    for (const kind of ["session_rpe", "red_flag", "stage_check"]) {
+      await asUser(LA, `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped)
+                        values (gen_random_uuid(), '${LA}', '${kind}', now() - interval '3 days', 'in_app', true)`);
+    }
+    assertEq(await codeOf(() => asUser(LA, `insert into report_prompts (id, user_id, kind, scheduled_for, channel)
+                                             values (gen_random_uuid(), '${LA}', 'morning_form', now(), 'push')`)), "23514",
+      "no morning form");
+  });
+
+  await check("ST-100: at most one event-driven ask a day, and none once one was asked", async () => {
+    const ep = (await asUser(LA, `insert into symptom_episodes (id, user_id, body_region, side, opened_on)
+                                  values (gen_random_uuid(), '${LA}', 'Achilles', 'left', '${day(-20)}') returning id`)).rows[0].id;
+    await asUser(LA, `insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10, captured_at)
+                      values (gen_random_uuid(), '${LA}', '${ep}', 'post', 4, ('${day(-1)}'::date + time '18:00') at time zone app_tz('${LA}'))`);
+    let asks = (await asUser(LA, `select kind from v_event_ask_today`)).rows;
+    assertEq(asks, [{ kind: "next_morning_pain" }], "pain yesterday wins over the weekly OSTRC");
+    assertEq((await asUser(LB, `select count(*)::int as n from v_event_ask_today`)).rows[0].n, 0, "isolation");
+    await asUser(LA, `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped)
+                      values (gen_random_uuid(), '${LA}', 'next_morning_pain', now(), 'push', true)`);
+    asks = (await asUser(LA, `select kind from v_event_ask_today`)).rows;
+    assertEq(asks, [], "a skipped ask still counts as today's one ask");
+  });
+
+  await check("ST-100: the pain follow-up asks about the latest UNANSWERED check, answered by time", async () => {
+    const at = (d, hm) => `('${d}'::date + time '${hm}') at time zone app_tz('${LB}')`;
+    const ep = async (region) => (await asUser(LB, `insert into symptom_episodes (id, user_id, body_region, side, opened_on)
+                               values (gen_random_uuid(), '${LB}', '${region}', 'left', '${day(-20)}') returning id`)).rows[0].id;
+    const a = await ep("Achilles"), b = await ep("Knee");
+    const pain = async (e, phase, d, hm) => (await asUser(LB, `insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10, captured_at)
+                      values (gen_random_uuid(), '${LB}', '${e}', '${phase}', 3, ${d === null ? "now()" : at(d, hm)}) returning id`)).rows[0].id;
+    const pa = await pain(a, "post", day(-1), "10:00");
+    await pain(b, "post", day(-1), "18:00");
+    await pain(b, "next_morning", null); // this morning
+    let asks = (await asUser(LB, `select kind, episode_id, because_of_pain_check_id from v_event_ask_today`)).rows;
+    assertEq(asks, [{ kind: "next_morning_pain", episode_id: a, because_of_pain_check_id: pa }],
+      "B was answered; A still is not, and is not hidden behind B");
+    // A's only answer predates a newer pain check on A: the newer one is still open.
+    await pain(a, "next_morning", day(-1), "08:00");
+    asks = (await asUser(LB, `select episode_id from v_event_ask_today`)).rows;
+    assertEq(asks, [{ episode_id: a }], "an answer from before the pain does not cover it");
+    await pain(a, "next_morning", null);
+    assertEq((await asUser(LB, `select kind from v_event_ask_today`)).rows.filter((r) => r.kind === "next_morning_pain"), [],
+      "answered this morning");
+  });
+
+  await check("ST-100: check-in energy is compared within its bucket, needs six weeks, and a missing answer is not fine", async () => {
+    // Morning energy: 30 baseline days alternating 4/5, then three recent 2s.
+    const at = (d, hour) => `('${d}'::date + time '${hour}:00') at time zone app_tz('${LA}')`;
+    for (let i = 8; i < 50; i += 1) {
+      await asUser(LA, `insert into checkins (id, user_id, kind, energy, recorded_at)
+                        values (gen_random_uuid(), '${LA}', 'spontaneous', ${i % 2 === 0 ? 4 : 5}, ${at(day(-i), "07")})`);
+    }
+    for (const i of [0, 1, 2]) {
+      await asUser(LA, `insert into checkins (id, user_id, kind, energy, recorded_at)
+                        values (gen_random_uuid(), '${LA}', 'spontaneous', 2, ${at(day(-i), "07")})`);
+    }
+    // An evening check-in with a tag and no energy: counted as a tag, moves no mean.
+    await asUser(LA, `insert into checkins (id, user_id, kind, tags, recorded_at)
+                      values (gen_random_uuid(), '${LA}', 'spontaneous', '{slept_badly}', ${at(day(-1), "20")})`);
+    const sig = (await asUser(LA, `select item, recent_n, baseline_n, evaluable, lower from v_wellbeing_signals order by item`)).rows;
+    assertEq(sig, [{ item: "energy_morning", recent_n: 3, baseline_n: 42, evaluable: true, lower: true }],
+      "one bucket, its counts, judged against its own baseline");
+    const tags = (await asUser(LA, `select tag, last_7d from v_checkin_tag_counts`)).rows;
+    assertEq(tags, [{ tag: "slept_badly", last_7d: 1 }], "tags are counts");
+    // LB: two recent morning answers and no history is NOT evaluable, and NOT "fine".
+    for (const i of [0, 1]) {
+      await asUser(LB, `insert into checkins (id, user_id, kind, energy, recorded_at)
+                        values (gen_random_uuid(), '${LB}', 'spontaneous', 1, ('${day(-i)}'::date + time '07:00') at time zone app_tz('${LB}'))`);
+    }
+    const lb = (await asUser(LB, `select evaluable, lower from v_wellbeing_signals`)).rows;
+    assertEq(lb, [{ evaluable: false, lower: null }], "not evaluable is null, never false");
+  });
+
+  await check("ST-100: session load is RPE x minutes on both sides, unrated is null, gaps are per side", async () => {
+    const s1 = "00000000-0000-4000-8000-0000000a1001";
+    const s2 = "00000000-0000-4000-8000-0000000a1002";
+    for (const [sid, ago] of [[s1, 3], [s2, 10]]) {
+      await db.query(`insert into sessions (id, user_id, started_at) values ($1, $2, now() - make_interval(days => $3))`, [sid, LA, ago]);
+      await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                      values (gen_random_uuid(), $1, $2, 'Barbell_Squat', 0, 'working', 100, 5, now() - make_interval(days => $3) + interval '5 minutes')`,
+        [LA, sid, ago]);
+      await db.query(`update sessions set ended_at = started_at + interval '60 minutes' where id = $1`, [sid]);
+    }
+    await db.query(`update sessions set session_rpe = 7 where id = $1`, [s1]);
+    // A lift whose clock ran five hours: counted, flagged, never corrected.
+    const s3 = "00000000-0000-4000-8000-0000000a1003";
+    await db.query(`insert into sessions (id, user_id, started_at) values ($1, $2, now() - interval '20 days')`, [s3, LA]);
+    await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                    values (gen_random_uuid(), $1, $2, 'Barbell_Squat', 0, 'working', 100, 5, now() - interval '20 days' + interval '5 minutes')`, [LA, s3]);
+    await db.query(`update sessions set ended_at = started_at + interval '5 hours' where id = $1`, [s3]);
+    await asUser(LA, `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s)
+                      values ('${LA}', 'manual', 'st100-run', 'Run', now() - interval '12 days', 3000, 2700),
+                             ('${LA}', 'manual', 'st100-watch-lift', 'WeightTraining', now() - interval '3 days', 3600, 3600)`);
+    const load = (await asUser(LA, `select modality, source, duration_min::float8 as m, rpe, load_au::float8 as au
+                                      from (select * from v_strength_session_load union all select * from v_endurance_session_load) x
+                                     order by local_date`)).rows;
+    assertEq(load, [
+      { modality: "strength", source: "session", m: 300, rpe: null, au: null },
+      { modality: "running", source: "activity", m: 45, rpe: null, au: null },
+      { modality: "strength", source: "session", m: 60, rpe: null, au: null },
+      { modality: "strength", source: "session", m: 60, rpe: 7, au: 420 },
+    ], "unrated is null; a watch's copy of a lift is not counted");
+    const gaps = (await asUser(LA, `select days_since_lift, strength_band, days_since_run, running_band, logged_gap from v_training_gaps`)).rows;
+    assertEq(gaps, [{ days_since_lift: 3, strength_band: "up_to_7", days_since_run: 12, running_band: "8_14", logged_gap: "running_gap" }],
+      "a running-only gap");
+    const wk = (await asUser(LA, `select sum(sessions)::int as s, sum(rated_sessions)::int as r, sum(over_4h_sessions)::int as o from v_weekly_session_load where modality = 'strength'`)).rows[0];
+    assertEq([wk.s, wk.r, wk.o], [3, 1, 1], "weekly counts beside the sum; the over-4h lift is counted");
+    assertEq((await asUser(LB, `select count(*)::int as n from v_strength_session_load`)).rows[0].n, 0, "isolation");
+    assertEq((await asUser(LB, `select count(*)::int as n from v_endurance_session_load`)).rows[0].n, 0, "isolation (endurance)");
+    // The strength side never reads an endurance relation (EB-19), directly.
+    const dep = await db.query(`
+      select count(*)::int as n from pg_depend d
+        join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where v.relname = 'v_strength_session_load'
+         and t.relname in ('activities','activity_laps','activity_streams','wellness_daily','v_live_activities','v_endurance_session_load')`);
+    assertEq(dep.rows[0].n, 0, "v_strength_session_load reads no endurance relation");
+  });
+
+  await check("ST-100: new views are security_invoker; adaptation_proposals has no delete policy", async () => {
+    const views = ["v_adaptation_proposals", "v_active_adaptations", "v_strength_session_load", "v_endurance_session_load", "v_weekly_session_load",
+      "v_training_gaps", "v_wellbeing_signals", "v_checkin_tag_counts", "v_event_ask_today"];
+    const opts = await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [views]);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
+      [...views].sort().map((v) => [v, true]), "security_invoker");
+    const del = await db.query(`select policyname from pg_policies where tablename = 'adaptation_proposals' and cmd = 'DELETE'`);
+    assertEq(del.rows, [], "no delete policy");
+  });
+}
+
 
 // --- ST-97 guardrails engine (20261207060000-0200) --------------------------
 // The pure rules are replayed from vectors/server/guardrails.json by
