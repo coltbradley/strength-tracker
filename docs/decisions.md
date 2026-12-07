@@ -4311,3 +4311,42 @@ now asserts that no function or view reads `pg_timezone_names`, and that 5,000
 
 The general lesson, carried into the native spec: every SQL view the app reads
 needs a performance budget tested on production-shaped data.
+
+## 2026-12-07: Prescription roles, trim proposals and non-e1RM benchmarks (ST-103 added scope)
+
+Branch `feat/strength-roles-benchmarks`. Two pieces of real feedback: "short on
+time, trim by priority" and "progress is more than e1RM" (isometric holds,
+single-leg calf reps, hop tests).
+
+**Role.** `prescriptions.role` (`20261207040000`) is `primary | accessory |
+prehab | optional`, nullable, text with a CHECK. NULL means unspecified and is
+never read as optional. It is not an enum because the plan RPCs read rows out
+of JSON as text. The four plan-writing functions
+(`replace_planned_workout_prescriptions`, `create_planned_workout_atomic`,
+`write_program_atomic`, `repeat_planned_workout_atomic`) list their insert
+columns, so they were re-created with `role` added and nothing else changed;
+without that the column would have been silently dropped on every MCP and PWA
+write. Every row builder emits `role` on every row (bulk-insert rule).
+
+**Trim.** `proposeTrim` (`pwa/src/lib/trimSession.ts`, byte-identical copy in
+`supabase/functions/mcp-server/lib/`) and MCP `suggest_trim` PROPOSE and never
+write. Drop order: optional, then prehab, then accessory; latest in the day
+first within a role. Primary and unspecified entries are never dropped. The
+unit is the entry (ramp or superset); an entry takes its most protected row's
+role. Minutes are an estimate from sets, rest and fixed work times returned as
+`basis`. Prehab is droppable by default because that is the order asked for;
+`keep_prehab` exists because for an injured lifter prehab may be the point of
+the day. That default is a judgement call worth revisiting with real use.
+
+**Benchmarks.** `v_strength_benchmarks` (`20261207040100`) and four filtered
+views (`v_rep_capacity_at_load`, `v_hold_time_at_load`,
+`v_unilateral_capacity_at_load`, `v_hop_test_capacity`) compare a baseline
+session with later sessions at one FIXED load, like `v_strength_gate_inputs`.
+Measured values and counts only, no RPE, `improved` NULL when nothing came
+after. Unilateral is decided by the exercise name with the PWA's
+`UNILATERAL_NAME` pattern, not by `load_entry`: `per_side` means a pair of
+implements, which is bilateral. Sides are not modelled, so one set is one side
+and left and right are not told apart. Hop tests are exercises whose library
+`category` is `plyometrics`; a custom plyometric with no category is missed.
+Timed carries count as `hold_time` because they are logged the same way.
+`get_strength_status` returns them as `benchmarks`, alongside the e1RM gates.

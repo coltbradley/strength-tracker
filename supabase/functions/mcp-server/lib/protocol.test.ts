@@ -420,6 +420,7 @@ const EXPECTED_ANNOTATIONS: Record<
   get_training_maxes: { readOnly: true, destructive: false },
   get_week_summary: { readOnly: true, destructive: false },
   get_strength_status: { readOnly: true, destructive: false },
+  suggest_trim: { readOnly: true, destructive: false },
   get_memory: { readOnly: true, destructive: false },
   list_programs: { readOnly: true, destructive: false },
   get_program: { readOnly: true, destructive: false },

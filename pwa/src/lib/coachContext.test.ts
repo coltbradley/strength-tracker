@@ -364,13 +364,35 @@ describe("buildCoachContext", () => {
         resolved_load_kg: null,
         plate_load_kg: null,
         superset_group: null,
+        role: "primary",
+      },
+      {
+        id: "rx2",
+        planned_workout_id: "pw-today",
+        exercise_id: "calf-raise",
+        exercise_name: "Calf Raise",
+        position: 1,
+        sets: 2,
+        reps_min: 15,
+        reps_max: 15,
+        rest_seconds: null,
+        notes: null,
+        load_kg: null,
+        load_pct_tm: null,
+        tm_kg: null,
+        resolved_load_kg: null,
+        plate_load_kg: null,
+        superset_group: null,
+        role: null,
       },
     ]);
 
     const ctx = await buildCoachContext();
 
     expect(ctx).toContain("SCHEDULED TODAY: LEGS");
-    expect(ctx).toContain("Barbell Squat: 3x5 @ 100 kg");
+    expect(ctx).toContain("Barbell Squat: 3x5 @ 100 kg [primary]");
+    // Unspecified says nothing rather than claiming a role.
+    expect(ctx).toMatch(/Calf Raise: 2x15[^\n[]*\n/);
     expect(ctx.indexOf("SCHEDULED TODAY")).toBeLessThan(
       ctx.indexOf("THIS WEEK"),
     );
