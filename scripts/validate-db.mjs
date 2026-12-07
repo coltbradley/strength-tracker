@@ -6608,8 +6608,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 // --- ST-98 seasons, phases, exit gates (20261207030000-0300) ---------------
 console.log("\nST-98 seasons, phases, exit gates:");
 {
-  const PA = "00000000-0000-4000-8000-0000000c0001"; // the athlete under test
-  const PB = "00000000-0000-4000-8000-0000000c0002"; // a second athlete (overlap, isolation)
+  const PA = "00000000-0000-4000-8000-0000000f0001"; // the athlete under test
+  const PB = "00000000-0000-4000-8000-0000000f0002"; // a second athlete (overlap, isolation)
   await db.exec(`insert into auth.users (id, email) values ('${PA}', 'pa@example.test'), ('${PB}', 'pb@example.test');`);
   const one = async (sql, params) => (await db.query(sql, params)).rows[0];
   /** The SQLSTATE a statement fails with, or null when it succeeds. */
