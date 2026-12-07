@@ -200,6 +200,17 @@ Deno.test("validateSeason: same-side overlap, kind/modality and goal references"
   assertEquals([ok.starts_on, ok.ends_on], ["2027-01-04", "2027-02-28"]);
 });
 
+Deno.test("validateSeason: a side's phases are listed in date order (position is time)", () => {
+  const s = season();
+  const later = { ...s.phases[1], name: "Build", kind: "build", starts_on: "2027-03-01", ends_on: "2027-03-31" };
+  assertThrows(
+    () => validateSeason({ ...s, phases: [s.phases[0], later, s.phases[1]] } as never),
+    ToolError,
+    "date order",
+  );
+  validateSeason({ ...s, phases: [s.phases[0], s.phases[1], later] } as never);
+});
+
 // ---------------------------------------------------------------------------
 // propose_phase_change
 

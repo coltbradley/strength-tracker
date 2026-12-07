@@ -6833,6 +6833,25 @@ console.log("\nST-98 seasons, phases, exit gates:");
     assertEq(priorState.rows[0].n, 0, "the superseded plan has no state");
   });
 
+  await check("ST-98 review: a confirmation must start from the phase the athlete is in", async () => {
+    const base = await phaseId("Base");
+    const build = await phaseId("Build");
+    // Running side today is Base (Build is only future-dated). A coach change
+    // written as if the athlete were already in Build is stale.
+    const stale = (await asService(
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, proposed_by, confirmed_at)
+       values ($1, $2, $3, $4, 'drop_back', $5, 'coach', null) returning id`,
+      [PA, newPlan, build, base, today])).rows[0].id;
+    assertEq(await codeOf(() => asUser(PA, `update phase_transitions set confirmed_at = now() where id = '${stale}'`)), "23514",
+      "confirming a change from a phase the athlete is not in");
+    assertEq(await codeOf(() => asUser(PA,
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, proposed_by)
+       values ('${PA}', '${newPlan}', null, '${base}', 'start', '${today}', 'athlete')`)), "23514",
+      "a second start on a side that already has a phase");
+    await asUser(PA, `update phase_transitions set dismissed_at = now() where id = '${stale}'`);
+    assertEq((await state())[0].phase_name, "Base", "state unchanged");
+  });
+
   await check("ST-98: a draft against a plan that has since changed is refused at confirm", async () => {
     const a = await draft(PA, newPlan, { objective: "A" });
     const b = await draft(PA, newPlan, { objective: "B" });

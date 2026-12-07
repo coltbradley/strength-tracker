@@ -218,6 +218,22 @@ export function validateSeason(args: {
       block_lead: p.block_lead,
     });
   });
+  // position comes from array order and resolveTransition reads it as time
+  // (advance, skip, drop_back), so a side's phases must be listed by date.
+  for (const track of ["strength", "running"] as const) {
+    let prev: SeasonPhaseInput | undefined;
+    for (const p of phases) {
+      if (p.modality !== track && p.modality !== "both") continue;
+      if (prev && p.starts_on <= prev.starts_on) {
+        throw new ToolError(
+          `Phases must be listed in date order per side: "${p.name}" ` +
+            `(from ${p.starts_on}) is listed after "${prev.name}" (from ` +
+            `${prev.starts_on}) on the ${track} side. Reorder the array; position follows it.`,
+        );
+      }
+      prev = p;
+    }
+  }
   assertNoSameTrackOverlap(
     phases.map((p) => ({
       name: p.name,
@@ -1090,7 +1106,10 @@ export function registerRecordDisruption(server: McpServer, db: Db, ctx: Request
               .select("id")
               .eq("user_id", db.ownerId)
               .eq("id", args.episode_id)
-              .is("dismissed_at", null),
+              .is("dismissed_at", null)
+              // A coach-proposed episode stays invisible until the athlete
+              // confirms it; a disruption must not surface it early.
+              .not("confirmed_at", "is", null),
             "episode lookup",
           ) as unknown as { id: string }[];
           if (ep.length === 0) {

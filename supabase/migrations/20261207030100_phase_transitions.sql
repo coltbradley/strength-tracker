@@ -89,6 +89,58 @@ create index idx_phase_transitions_from_phase on phase_transitions (from_phase_i
   where from_phase_id is not null;
 
 -- THE GUARD -------------------------------------------------------------------
+-- A confirmation must describe the athlete's actual state (review of PR #49):
+-- a 'start' only where no confirmed phase is in effect yet on the to-phase's
+-- sides, anything else only FROM the phase the athlete is in, on every side
+-- the from-phase trains, as of effective_on. "In" uses v_phase_state's rule:
+-- the latest confirmed transition on that side, ties to the later
+-- confirmation. Serialised per athlete so two confirmations cannot both pass.
+create or replace function assert_transition_current(
+  p_user uuid, p_plan uuid, p_id uuid, p_kind text, p_from uuid, p_to uuid, p_on date)
+returns void
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_tracks text[];
+  v_track text;
+  v_cur uuid;
+  v_mod text;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('phase_transition:' || p_user::text, 0));
+  select modality into v_mod from plan_phases
+   where id = case when p_kind = 'start' or p_from is null then p_to else p_from end;
+  v_tracks := case v_mod when 'both' then array['strength', 'running'] else array[v_mod] end;
+  foreach v_track in array v_tracks loop
+    select pt.to_phase_id into v_cur
+      from phase_transitions pt
+      join plan_phases p on p.id = pt.to_phase_id
+     where pt.user_id = p_user and pt.plan_id = p_plan and pt.id <> p_id
+       and pt.confirmed_at is not null and pt.effective_on <= p_on
+       and (p.modality = v_track or p.modality = 'both')
+     order by pt.effective_on desc, pt.confirmed_at desc, pt.created_at desc, pt.id desc
+     limit 1;
+    if p_kind = 'start' or p_from is null then
+      if v_cur is not null then
+        raise exception 'the % side already has a phase in effect on %; a start would rewrite it', v_track, p_on
+          using errcode = '23514',
+                hint = 'Dismiss this proposal and propose a change from the current phase.';
+      end if;
+    elsif v_cur is distinct from p_from then
+      raise exception 'this change starts from a phase the athlete is no longer in on the % side', v_track
+        using errcode = '23514',
+              hint = 'Dismiss this proposal and propose it again from the current phase.';
+    end if;
+    v_cur := null;
+  end loop;
+end;
+$$;
+
+revoke all on function assert_transition_current(uuid, uuid, uuid, text, uuid, uuid, date) from public, anon;
+-- Called from the guard trigger as the confirming athlete, so EXECUTE is
+-- needed; it reads only RLS-visible rows and can only raise.
+grant execute on function assert_transition_current(uuid, uuid, uuid, text, uuid, uuid, date) to authenticated;
+
 create or replace function guard_phase_transition()
 returns trigger
 language plpgsql
@@ -132,6 +184,10 @@ begin
       raise exception 'plan % was superseded; a transition belongs to the live season', new.plan_id
         using errcode = '23514';
     end if;
+    if new.confirmed_at is not null then
+      perform assert_transition_current(new.user_id, new.plan_id, new.id, new.kind,
+        new.from_phase_id, new.to_phase_id, new.effective_on);
+    end if;
     return new;
   end if;
 
@@ -171,6 +227,8 @@ begin
         raise exception 'plan % was superseded; this proposal can only be dismissed', old.plan_id
           using errcode = '23514';
       end if;
+      perform assert_transition_current(old.user_id, old.plan_id, old.id, old.kind,
+        old.from_phase_id, old.to_phase_id, old.effective_on);
       new.confirmed_at := now();
       new.confirmed_by := auth.uid();
     else
