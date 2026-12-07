@@ -43,6 +43,7 @@ One file per module, `vectors/<module>.json`:
 | `rpe.json` | `constants` (the set and session scales) |
 | `e1rm.json` | `epleyE1rm`, `qualifiesForE1rm` |
 | `format.json` | `formatAuthoredLoad`, `formatPlate`, `formatStoredTwin` |
+| `guardrails.json` | The guardrail rules (`gr_*` in `supabase/migrations/20261207060100_guardrail_rules.sql`); a different format, below |
 
 ## Format
 
@@ -102,6 +103,35 @@ settings); `registry.ts` lists the functions; `record.ts` runs them;
 `codec.ts` is the encoding above. `vectors.test.ts` fails when a file's
 outputs differ from the TypeScript, and also when its inputs differ from what
 `cases.ts` generates, so a new case cannot be added without regenerating.
+
+## Guardrails (`guardrails.json`)
+
+The training guardrails (ST-97) are SQL functions, so their vectors are
+written by hand against the rule table in
+`docs/superpowers/specs/2026-12-06-adaptive-training-design.md` (sections 5
+to 7) rather than recorded from TypeScript:
+
+```json
+{"functions": {"gr_spike_cap": {"args": ["text", "numeric", ...],
+  "cases": [{"name": "spike_cap: ...", "args": [...], "expect": {...}}]}}}
+```
+
+- `args` are the SQL types, in order; each case's `args` are positional.
+- `expect` is a SUBSET of the returned JSON (numbers compare as numbers);
+  `throws` is a SQLSTATE; `absent` lists keys that must not be present.
+- A case's name starts with the catalogue rule key it proves, and every key
+  in `guardrail_catalogue()` has a case or a `ST-97 <key>` check in
+  `scripts/validate-db.mjs`.
+
+`node --test scripts/guardrail-vectors.test.mjs` replays every case through
+the whole migration chain in PGlite and checks each verdict's tag and
+precedence against the catalogue. A native port runs the same cases against
+its own implementation of the rules; the thresholds themselves come from the
+catalogue, never from a copy.
+
+What reads data (the 30-day baseline, gate evaluation, safety, the draft
+checks) is not vectored: it is proven against a database by the `ST-97`
+checks in `scripts/validate-db.mjs`.
 
 ## Not vectored, and why
 

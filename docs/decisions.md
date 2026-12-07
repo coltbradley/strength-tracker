@@ -4569,3 +4569,54 @@ migration role may not hold on the hosted project, and would run unattended
 on merge. `run_alert_sweep()` already calls `net.http_post` by its own
 schema, and no client role can execute it. The advisor warning is accepted
 here, not fixed.
+
+## 2026-12-07: The guardrails engine lives in Postgres, tagged by evidence (ST-97)
+
+Spec: `docs/superpowers/specs/2026-12-06-adaptive-training-design.md`,
+sections 5 to 7 and 17. Migrations 20261207060000 (catalogue and overrides),
+20261207060100 (pure rules) and 20261207060200 (evaluation over data).
+
+- **Where.** Every rule is a SQL function. The pure ones (`gr_*`) are
+  IMMUTABLE and replayed from `vectors/guardrails.json`; the ones that read
+  data are STABLE and SECURITY INVOKER, take `p_user`, filter by it, and
+  refuse a signed-in caller asking about someone else (42501). Nothing is
+  stored: baselines, gate counts and zones are computed on each call from
+  `v_live_activities` and `v_live_sets`. Endurance stays optional: a strength
+  athlete with no activities gets empty running answers, and no strength
+  check reads an activity.
+- **Tags decide who may move a threshold.** `guardrail_catalogue()` tags every
+  rule STRONG, MODERATE or CONVENTION and gives each a precedence (1 safety, 2
+  spike cap, 3 race protection, 4 key sessions, 5 separation, 6 defaults).
+  Only CONVENTION parameters carry bounds, and a trigger on
+  `guardrail_overrides` refuses any other override: a STRONG or MODERATE
+  rule, an unknown parameter, a value out of bounds, or a value-less row (an
+  override never switches a rule off). The model writes no overrides; the
+  athlete does, in the app.
+- **Spike cap.** By distance, 1.10 times the longest run in the previous 30
+  days with the athlete's races excluded (Frandsen 2025, replacing a coaching
+  blog in `docs/endurance-research.md`). The duration twin and the +1 km /
+  +10 min floor are CONVENTION. A run with no run in the 30 days before it
+  has no baseline, so it never counts toward `long_run_reached`: the gate
+  cannot be met by a first run nobody could judge.
+- **Refusals.** `guardrail_check_season`, `guardrail_check_phase_change` and
+  `guardrail_check_program` return verdicts; a block or refer refuses the MCP
+  write with every reason. An engine that answers nothing fails the tool
+  closed. Warnings ride along in the result. A program the athlete's human
+  coach wrote (`authored_by: "human_coach"`) is warned, never refused: Claude
+  records a coach's plan and does not rewrite it. drop_back is never held.
+- **Programs carry no running**, so the program check is the race-week rule
+  only: lower-body sets in the last days before an A race. The running
+  checks (spike, ramp, quality, taper, ultra) run on the season draft.
+- **Gates** report counts and measured changes (`N of M`), never a ratio.
+  RPE never logged is `not_evaluable`, not a failure. `stage_completed` and
+  `retest_not_regressed` answer `waiting` until benchmark efforts are linked
+  to planned runs. Ids inside `exit_gates` and `goals` JSON are looked up
+  with the owner's id, so another athlete's event, exercise or phase
+  resolves to nothing (validate-db proves each).
+- **Inputs that no longer exist.** The morning readiness panel, and with it
+  resting HR, was removed by 20260916000000_checkin_redesign. A 'sick'
+  check-in tag asks about fever (warn); the resting-HR rule is kept as a pure
+  function with no data behind it until something records resting HR.
+  `pain_checks` do not record tissue, so running pain is held at the stricter
+  non-tendon threshold (3/10). Cycle data and check-in energy, feeling and
+  tags gate nothing, and no composite readiness score exists.
