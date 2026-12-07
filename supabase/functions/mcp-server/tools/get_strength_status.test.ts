@@ -49,6 +49,26 @@ const gate = (exercise_id: string, baseline_date: string, extra = {}) => ({
   ...extra,
 });
 
+const bench = (exercise_id: string, kind: string, load_kg: number, baseline_date: string, extra = {}) => ({
+  exercise_id,
+  kind,
+  unilateral: kind === "unilateral",
+  load_kg,
+  measure: "reps",
+  baseline_session_id: `${exercise_id}-${kind}-${load_kg}-${baseline_date}`,
+  baseline_date,
+  baseline_value: 10,
+  baseline_total: 10,
+  baseline_sets: 1,
+  latest_session_id: "latest",
+  latest_date: "2026-11-16",
+  latest_value: 12,
+  sessions_after_baseline: 2,
+  best_after_value: 12,
+  improved: true,
+  ...extra,
+});
+
 const FIXTURES = {
   v_weekly_fractional_sets: [
     { week_start: "2026-11-09", muscle: "chest", fractional_sets: 8, direct_sets: 8, indirect_sets: 0, below_minimum_dose: false },
@@ -64,6 +84,14 @@ const FIXTURES = {
     gate("Barbell_Squat", "2026-11-02"),
     gate("Barbell_Squat", "2026-11-06"),
   ],
+  // As SQL returns them: exercise, kind, load, then baseline date.
+  v_strength_benchmarks: [
+    bench("Calf_Raise", "unilateral", 0, "2026-11-02", { baseline_value: 15, best_after_value: 18, improved: true }),
+    bench("Calf_Raise", "unilateral", 0, "2026-11-09", { baseline_value: 18, best_after_value: null, improved: null, sessions_after_baseline: 0 }),
+    bench("Plank", "hold_time", 0, "2026-11-02", { measure: "seconds", baseline_value: 45, best_after_value: 60, improved: true }),
+    bench("Plank", "hold_time", 10, "2026-11-09", { measure: "seconds", baseline_value: 30, best_after_value: null, improved: null, sessions_after_baseline: 0 }),
+    bench("Pogo", "hop_test", 0, "2026-11-02", { baseline_value: 20, baseline_total: 35 }),
+  ],
 };
 
 Deno.test("reads all three strength views, each scoped to the caller", async () => {
@@ -74,6 +102,7 @@ Deno.test("reads all three strength views, each scoped to the caller", async () 
     "v_weekly_fractional_sets",
     "v_strength_fatigue_flags",
     "v_strength_gate_inputs",
+    "v_strength_benchmarks",
   ]);
   for (const call of t.calls) {
     assertEquals(call.filters[0], `eq:user_id=${TEST_USER}`, call.table);
@@ -104,7 +133,7 @@ Deno.test("gates: the earliest baseline per lift, nothing derived on top", async
     [],
   );
   assertEquals(squat.rpe_drop_at_load, null, "not evaluable stays null");
-  assertEquals(body.metadata.counts, { muscles: 2, fatigue_flags: 1, gates: 2 });
+  assertEquals(body.metadata.counts, { muscles: 2, fatigue_flags: 1, gates: 2, benchmarks: 4 });
 });
 
 Deno.test("block_start goes to Postgres as the baseline floor; default is the weeks window", async () => {
@@ -165,4 +194,43 @@ Deno.test("is read-only, and says RPE absence and the counts are never a verdict
   assertStringIncludes(d, "never a failure");
   assertStringIncludes(d, "never divide");
   assertStringIncludes(d, "propose");
+});
+
+Deno.test("benchmarks: the earliest baseline per lift, kind and load; measured values pass through", async () => {
+  const t = h(FIXTURES);
+  const body = payload(await t.run({ block_start: "2026-11-01" }));
+  assertEquals(
+    body.data.benchmarks.map((b: Record<string, unknown>) => [b.exercise_id, b.kind, b.load_kg, b.baseline_date]),
+    [
+      ["Calf_Raise", "unilateral", 0, "2026-11-02"],
+      ["Plank", "hold_time", 0, "2026-11-02"],
+      ["Plank", "hold_time", 10, "2026-11-09"],
+      ["Pogo", "hop_test", 0, "2026-11-02"],
+    ],
+    "the 10 kg plank is its own series; the later calf baseline is not picked",
+  );
+  const plank10 = body.data.benchmarks[2];
+  assertEquals([plank10.measure, plank10.improved], ["seconds", null], "nothing after: waits, never false");
+  assertEquals(body.data.benchmarks[3].baseline_total, 35, "hop contacts total passes through");
+  for (const b of body.data.benchmarks) {
+    assertEquals(
+      Object.keys(b).filter((k) => /ratio|percent|pct|adherence|rpe|score/.test(k)),
+      [],
+      "measured values and counts only",
+    );
+  }
+  const bq = t.calls.find((c) => c.table === "v_strength_benchmarks")!;
+  assertEquals(bq.filters.includes("gte:baseline_date=2026-11-01"), true);
+  assertEquals(
+    bq.order.map((o) => o.column),
+    ["exercise_id", "kind", "load_kg", "baseline_date", "baseline_session_id"],
+  );
+});
+
+Deno.test("benchmarks: exercise_id narrows them too", async () => {
+  const t = h(FIXTURES);
+  await t.run({ exercise_id: "Plank" });
+  const bq = t.calls.find((c) => c.table === "v_strength_benchmarks")!;
+  assertEquals(bq.filters.includes("eq:exercise_id=Plank"), true);
+  assertEquals(bq.filters[0], `eq:user_id=${TEST_USER}`);
 });

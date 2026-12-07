@@ -1,0 +1,148 @@
+# Offline, identity and device state (PWA)
+
+Rationale behind the one-line rules in `AGENTS.md`. Moved here verbatim from
+AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
+
+## Idempotent client writes
+
+- All client writes carry client-generated UUIDs; replay is idempotent
+  (`on conflict do nothing`). Do not break this.
+
+## Calendar days
+
+- Calendar days are per user: `app_tz(user_id)`, defaulting to `app_config.tz`
+  then UTC. Views pass the user_id OF THE ROW they bucket, not `auth.uid()`,
+  so the answer is the same on the PWA and service-role paths. The PWA keeps
+  using the device clock — the phone travels with the lifter — but that day has
+  to be a value that KEEPS UP with the clock, never one read during render. An
+  installed PWA is not a page load: iOS suspends and resumes it with the same
+  heap, so a screen left open on Monday evening still offered MONDAY's Start
+  button on Tuesday and filed the whole workout against Monday's planned day.
+  `useLocalToday` watches a midnight timer, `visibilitychange` and `online`,
+  none of which is sufficient alone, and computes the boundary from the
+  calendar date so DST lands on the real one. The day-change re-run of
+  reconciliation must stand down while this device holds a LIVE session, or a
+  23:50 start is auto-completed at its last logged set out from under someone
+  still lifting.
+
+## Queued writes carry their owner
+
+- Every queued write carries the id of the user who made it. The flusher HOLDS
+  another user's items rather than replaying them (payloads leave `user_id` to
+  the DB default, so replaying as the wrong user would misattribute a set
+  permanently — `sets` is append-only). Held, never dropped. An UNKNOWN
+  identity holds too: `getCurrentUserId()` returns null for "signed out" and
+  for "not known yet" alike, and "not known yet" is the state the app BOOTS
+  in — start() flushes after two IndexedDB round trips while identity is a
+  network token refresh. Treating null as permission is how one person's set
+  reaches another's log. Because holding is only safe if something un-holds
+  it, `start()` also re-runs the queue when identity arrives.
+
+## A 401 whose refresh threw
+
+- A 401 whose refresh THREW is not a 401 whose refresh returned false. Only
+  the second is an answer; the first means we never found out, and must stay
+  retryable. The refresh is attempted once per flush, so treating a timeout as
+  a verdict dead-letters the whole queue for a transient condition.
+
+## Null session with a retryable error
+
+- For the same reason, a null session carrying a RETRYABLE error is not a
+  sign-out. `getSession()` tries to refresh an expired token and, when it
+  cannot reach the server, returns `session: null` with an error — the same
+  shape as a real sign-out, which put a lifter in a basement gym on the Login
+  screen and HELD every write she queued. `pwa/src/lib/persistedSession.ts`
+  reads the session auth-js has on disk so `useAuth`, `currentUser` and the
+  outbox transport can tell "no" from "we could not ask". That fallback is
+  IDENTITY, NEVER AUTHORIZATION: it answers whose data this device is holding
+  so the shell renders and the outbox stamps an owner, and every request still
+  carries the real token and is still refused by the server if that token is no
+  good. It reads the auth library's private storage key, which is a coupling,
+  so it is deliberately loose about it — any unexpected shape, any unreadable
+  store, any missing refresh token returns null and puts the app back on the
+  old behaviour.
+
+## Cached reads: no answer vs no
+
+- A cached read tells "the server never answered" apart from "the server said
+  no". `fetchWithCache` serves the device cache in BOTH cases, because a stale
+  plan beats a blank screen in a gym, but only the first is offline. postgrest-js
+  marks a fetch that got no response with an EMPTY error code; anything carrying
+  a SQLSTATE or PGRST code is an answer, and an answer of no is REPORTED (once
+  per message per 30 s, so seven views over one broken column are one toast)
+  and shown as "couldn’t refresh", never as "offline". `throwIf` throws
+  `QueryError` with the code intact for exactly this reason: collapsing it to
+  `Error(message)` is how a missing view column would have read as a basement
+  on every device with a cache, while Report-a-problem said RECENT ERRORS: none.
+
+## Device cache owner
+
+- The device cache belongs to one user, tracked by a localStorage marker, and
+  is cleared when that changes. Cache keys are NOT namespaced by user on
+  purpose: one marker has one place to be wrong, forty key builders do not.
+
+## Settings and synced exercise prefs
+
+- Settings are DEVICE-LOCAL, with one exception. They are in a typed registry
+  (`pwa/src/lib/settings.ts`) behind a versioned envelope; migrations there are
+  additive too. Global settings (plate and bar inventories, display unit, load
+  steps, rest defaults, display) never sync and there is no `user_settings`
+  table; adding one needs a decision entry. The exception is the per-exercise
+  `ExercisePref` (base weight, plates vs stack, one vs two dumbbells, rest,
+  step, unit): since 2026-10-01 (`docs/decisions.md`) it syncs PER USER through
+  `exercise_prefs` (20261001000000). Written by the PWA ONLY, through the
+  outbox (merging upsert on `(user_id, exercise_id)`, owner RLS, no delete
+  policy: clearing is a tombstone row of nulls), last-write-wins on a
+  client-stamped `updated_at` that a trigger enforces, so an older replay is a
+  no-op. Prefs carry an owner on the device and are dropped, never uploaded,
+  when a different account signs in (`pwa/src/lib/exercisePrefsSync.ts`). It is
+  presentation only: no view, derived metric or MCP tool reads it, and none
+  may.
+
+## App updates never lose device data
+
+- App updates must never lose device data: the IndexedDB database
+  ("strength-log") holds unsynced sets in the outbox. Version bumps must be
+  strictly additive (see the comment in `pwa/src/lib/db.ts`); never rename
+  the database, delete stores, or clear storage in an update path. Postgres
+  migrations are equally append-only once deployed. The same rule governs the
+  SERVICE WORKER: `registerType` is "prompt", never "autoUpdate", because
+  autoUpdate plus `registerSW({immediate:true})` reloads the open page the
+  moment a build lands — mid-set that takes the staged reps, the load and any
+  half-typed note. But a waiting worker also has to be NOTICED: the browser
+  only looks on registration, so main.tsx checks on every return to the
+  foreground and hourly, and applies immediately when no session is open.
+  While one is open it waits for the session to CLOSE, re-checking on every
+  visibility change and every minute (`pwa/src/lib/swUpdate.ts`). It used to
+  apply on the next hide, and a phone locked between sets is a hide, so that
+  reloaded workouts mid-set (A-04). Deferring without checking is how a
+  shipped build sits unnoticed for days; that has happened once.
+
+## Persistent storage
+
+- The outbox is the only copy of an unsynced set, and WebKit clears IndexedDB
+  after about a week idle, so `navigator.storage.persist()` is requested at
+  startup. Best-effort and never awaited on the boot path.
+
+## The visible queue
+
+- Because it is the only copy, the queue is VISIBLE (`OutboxSheet`): every
+  waiting write, its state, its age, and the reason a held one is held. Two
+  functions answer two different questions and must not be merged. `classify()`
+  decides what the flusher does with a failure in the moment; `deadKind()`
+  decides what a Retry button may PROMISE, from the recorded code and status
+  rather than from the message text. Auth, a policy refusal and a missing
+  ancestor row are retryable (the ancestor is usually the session insert
+  sitting ahead in the same queue); a constraint violation is not, because the
+  same bytes get the same answer, and a button that cannot work is worse than
+  no button. Retry looks only at DEAD items, which is what structurally keeps
+  it from replaying a HELD one under the wrong identity.
+
+## Sign-out copy
+
+- Sign-out copy must match what sign-out actually does. It claimed for a while
+  that signing out discarded the queue and that this was its only copy; nothing
+  in that path touches the outbox (`cacheClearAll` drops the kv cache and the
+  coach thread), while the half that IS destructive, the cached log, went
+  unmentioned. An over-warning about the safe half and silence about the
+  dangerous one is worse than no copy at all.

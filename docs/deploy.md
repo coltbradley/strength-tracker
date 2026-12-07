@@ -1,10 +1,26 @@
 # Release runbook
 
-## Where production stands (checked 2026-09-24)
+## How a release reaches production
 
-Pushing to `main` deploys. `deploy.yml` runs `supabase db push`, deploys all
-four functions, and only then publishes Pages. It does not wait on CI (A-134:
-Actions billing). Check a release with `gh run list` and two log lines:
+This file is a runbook, not a status page. For what is live right now, ask the
+systems (`gh run list --workflow deploy.yml`, the served `build.json`, the
+Supabase dashboard's migration list); the dated snapshot that used to open this
+file now lives in `docs/roadmaps/2026-09-19-consolidated-roadmap.md` ("Production
+snapshot, 2026-09-24").
+
+- **Migrations** apply on merge to `main` through the Supabase GitHub
+  integration. `deploy.yml` also runs `supabase db push --remote --yes`, which
+  then normally reports the remote database up to date.
+- **Edge Functions and the PWA** deploy from `.github/workflows/deploy.yml`:
+  all four functions on any `supabase/` change, then Pages. The Supabase CLI is
+  pinned to 3.5.0; CLI 3.x needs `--remote` on `db push` (it otherwise targets
+  the local stack) and `--yes` on every hosted change (it otherwise waits for a
+  confirmation CI cannot give).
+- **CI is unreliable** (dropped push events, Actions billing, A-134). Run the
+  local commands in `AGENTS.md` ("Tests, by area") before merging; a green or
+  missing CI run is not evidence on its own.
+
+Check a release with `gh run list` and two log lines:
 
 - `migrations + edge functions`: "Remote database is up to date" or the
   migrations it applied. A `supabase/` push without all three credentials
@@ -13,21 +29,6 @@ Actions billing). Check a release with `gh run list` and two log lines:
   polls the served `build.json` until it names the pushed commit and fails the
   job otherwise (A-135), so `served_sha` equal to `sha` means Pages is serving
   that exact build.
-
-Live as of that check: migrations match local through `20260924200000`;
-`mcp-server` v62, `coach` v24, `push-alerts` v9, `endurance-sync` v6 all
-ACTIVE; `/mcp-server/health` answers ok. `COACH_ALLOWED_USERS` is set (the
-coach is fail-closed without it). Run 36052798728's receipt showed
-`served_sha` equal to `sha`.
-
-Still open:
-
-- **The prompt sweep is not configured**, and that is deferred to Phase 5
-  (A-137/A-138). No `SWEEP_SECRET` function secret and no Vault rows exist,
-  so every cron run succeeds while delivering nothing. Rest alerts are
-  unaffected. Check-in prompts appear in-app on foreground.
-- **Push on a real phone** has still never been verified end to end (see
-  "What needs a phone").
 
 ## 2026-10-01 per-exercise prefs sync (`feat/exercise-prefs-sync`)
 
@@ -56,7 +57,7 @@ entry with correct plate math, a focus-hero session screen with a
 tap-to-jump progress rail, calmer sync, and coach trends and observations
 that read live instead of being recomputed or forgotten (`coach_observations`,
 `v_trend_digest`). Spec:
-`docs/superpowers/specs/2026-09-16-live-session-adaptation-design.md`;
+`docs/superpowers/archive/specs/2026-09-16-live-session-adaptation-design.md`;
 deviations: `docs/decisions.md`'s "Live session adaptation" section.
 
 ### What CI will do on merge to main
@@ -639,7 +640,7 @@ update mcp_tokens set revoked_at = now() where label = '<that label>';
 
 ## Version D branch-local evidence
 
-See the [2026-10-01 local verification report](superpowers/plans/2026-10-01-version-d-local-verification.md) for the codex branch's own evidence (`codex/version-d-light-plan` at `125d203`, 1,178 tests). It is not evidence for the integrated branch and says so in its header. This implementation run has no served SHA or deployment receipt.
+See the [2026-10-01 local verification report](superpowers/archive/plans/2026-10-01-version-d-local-verification.md) for the codex branch's own evidence (`codex/version-d-light-plan` at `125d203`, 1,178 tests). It is not evidence for the integrated branch and says so in its header. This implementation run has no served SHA or deployment receipt.
 
 The integrated branch (`feat/version-d`) DOES change the database: two new migrations (below). It does not change the IndexedDB version (`openDB(dbName, 1)`, stores `outbox` and `kv`, unchanged); new outbox fields are additive. Keep device storage during rollback. Its correction relationship witness remains in the outbox outside visible counts and replay. Older code can replay the void idempotently then delete the witness; after KV clearing, that can lose the relation and make the replacement look like an ordinary Synced set. The local evidence report records this limit and storage cost.
 
@@ -654,9 +655,9 @@ follow-up deploy.
 The former OPEN decision is RESOLVED: the owner chose to deploy and repair the
 phone's failed writes on the phone (step 6), not to waive them. The two
 documents that disagreed ("release waives recovery" in
-`docs/superpowers/plans/2026-09-30-version-d-execution.md` and the Version D
+`docs/superpowers/archive/plans/2026-09-30-version-d-execution.md` and the Version D
 spec, versus "do not deploy without reviewing the queue" in
-`docs/superpowers/plans/2026-09-30-load-sync-recovery.md`) are both superseded
+`docs/superpowers/archive/plans/2026-09-30-load-sync-recovery.md`) are both superseded
 by that choice.
 
 ### 1. Migrations, in order

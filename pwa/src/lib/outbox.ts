@@ -29,6 +29,7 @@
 
 import { assertAcceptedAuthoredLoad, LOAD_MISMATCH_MESSAGE, repairAuthoredLoad } from "./setLoad";
 import type { IDBPTransaction } from "idb";
+import { isClockSkewError } from "./clockSkew";
 import { cacheKeys, type Database, type OutboxItem, type OutboxOp, type StrengthDB } from "./db";
 import type { SessionPatchField, SetInsert } from "./types";
 
@@ -283,6 +284,12 @@ function classify(op: OutboxOp, err: TransportError): ErrorClass {
   ) {
     return "fk-prescription";
   }
+  // A 401 that says the token was issued in the FUTURE is two clocks a second
+  // apart, not a bad token (ST-114). The transport's fetch already waited and
+  // retried once; if it is still skewed, wait for the next flush. Read as
+  // "auth" it would refresh (a NEWER iat, so worse) and then dead-letter the
+  // write on the second skew answer.
+  if (isClockSkewError(err)) return "retry";
   if (err.status === 401) return "auth";
   // An update that matched no row (the transport asks for it back with
   // .single(), and PostgREST answers zero rows with 406 PGRST116). Nothing

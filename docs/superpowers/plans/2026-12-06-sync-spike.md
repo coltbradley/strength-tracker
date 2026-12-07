@@ -1,3 +1,7 @@
+---
+status: active
+---
+
 # Sync spike: local-first core on the real schema
 
 - **Branch:** `feat/native-local-first` (spike code on `spike/native-sync`, never merged as is)

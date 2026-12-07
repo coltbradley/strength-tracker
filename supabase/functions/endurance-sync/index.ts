@@ -15,6 +15,7 @@
 // is testable without a running edge function.
 import { createClient } from "@supabase/supabase-js";
 import { fetchIntervals, fetchStrava, ProviderError } from "./providers.ts";
+import { captureError, pgCodeOf, withRequestScope } from "./sentry.ts";
 import {
   measurementsOnly,
   type NormalizedActivity,
@@ -185,6 +186,11 @@ async function runProvider(
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     const retryable = e instanceof ProviderError ? e.retryable : true;
+    // A provider saying no (rate limit, revoked token, their outage) is
+    // recorded on the row below and is not a bug here. Anything else is ours.
+    if (!(e instanceof ProviderError)) {
+      await captureError(e, { stage: `sync_${provider}`, user_id: userId });
+    }
     // Recorded on the credentials row so a broken connection is visible
     // without reading logs. One provider failing must not stop the other:
     // that is the whole point of "both, either, or neither".
@@ -197,7 +203,49 @@ async function runProvider(
   }
 }
 
-Deno.serve(async (req: Request) => {
+/**
+ * Liveness without a database round trip or a provider call: is this function
+ * configured to run. The gateway verifies JWTs for this function, so a monitor
+ * sends the anon key as its bearer (ST-71).
+ */
+export function enduranceHealth(): Response {
+  const configured = Boolean(
+    Deno.env.get("SUPABASE_URL") && Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+  );
+  return json(
+    { status: configured ? "ok" : "unavailable", function: "endurance-sync" },
+    configured ? 200 : 503,
+  );
+}
+
+/** One request id per request, carried by every Sentry capture below it. */
+export function handleSyncRequest(req: Request): Promise<Response> {
+  const requestId = crypto.randomUUID();
+  return withRequestScope(
+    { function: "endurance-sync", request_id: requestId },
+    async () => {
+      if (req.method === "GET" && new URL(req.url).pathname.endsWith("/health")) {
+        return enduranceHealth();
+      }
+      try {
+        return await handleScoped(req);
+      } catch (e) {
+        console.error(JSON.stringify({
+          event: "endurance_sync_unhandled",
+          request_id: requestId,
+          pg_code: pgCodeOf(e),
+          error: e instanceof Error ? e.message : String(e),
+        }));
+        await captureError(e, { stage: "unhandled" });
+        return json({ error: "Sync failed unexpectedly.", request_id: requestId }, 500);
+      }
+    },
+  );
+}
+
+if (import.meta.main) Deno.serve(handleSyncRequest);
+
+async function handleScoped(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   const userId = await resolveUser(req);
@@ -256,6 +304,7 @@ Deno.serve(async (req: Request) => {
     } catch (e) {
       // A failure that is OURS (the database, not the provider) rather than
       // one provider's. Still does not stop the other.
+      await captureError(e, { stage: `sync_${p}_since`, user_id: userId });
       results.push({
         provider: p,
         status: "failed",
@@ -306,4 +355,4 @@ Deno.serve(async (req: Request) => {
     },
     allFailed ? 502 : 200,
   );
-});
+}

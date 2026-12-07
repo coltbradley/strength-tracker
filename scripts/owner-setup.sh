@@ -27,10 +27,8 @@ PROJECT_REF="idjjdmtgchcpwqmtkoza"
 PAGES_BUILD_JSON="https://coltbradley.github.io/strength-tracker/build.json"
 DASH="https://supabase.com/dashboard"
 VAULT_URL="$DASH/project/$PROJECT_REF/integrations/vault/secrets"
-SQL_URL="$DASH/project/$PROJECT_REF/sql/new"
 DB_SETTINGS_URL="$DASH/project/$PROJECT_REF/database/settings"
 TOKENS_URL="$DASH/account/tokens"
-INTERVALS_EXPORT_DIR="$HOME/Downloads/intervals-export"
 GARMIN_KEYCHAIN_SERVICE="strength-tracker-garmin-key"
 GARMIN_KEY_LENGTH=133
 APPLE_TEAM="N95CJYGNM7"
@@ -361,50 +359,13 @@ step_1() {
 }
 
 step_2() {
-  need open pbcopy || return 1
-  info "intervals.icu holds the only copy of 2026 scale weight, wellness and ground-contact history."
-  info "Export it BEFORE revoking the key. Revoking deletes nothing in intervals.icu itself."
-  if ((DRY_RUN)); then
-    dry "mkdir -p $INTERVALS_EXPORT_DIR && open it in Finder"
-  else
-    mkdir -p "$INTERVALS_EXPORT_DIR" || return 1
-    open "$INTERVALS_EXPORT_DIR"
-  fi
-  open_url "https://intervals.icu/settings"
-  info "Under Settings, export activities and wellness (CSV) into $INTERVALS_EXPORT_DIR"
-  while :; do
-    pause "Save the export files into $INTERVALS_EXPORT_DIR."
-    if ((DRY_RUN)); then
-      dry "check $INTERVALS_EXPORT_DIR is not empty"
-      break
-    fi
-    if [[ -n $(find "$INTERVALS_EXPORT_DIR" -type f ! -name '.DS_Store' -print -quit 2>/dev/null) ]]; then
-      ok "Export folder has: $(find "$INTERVALS_EXPORT_DIR" -type f ! -name '.DS_Store' | wc -l | tr -d ' ') file(s)."
-      break
-    fi
-    warn "$INTERVALS_EXPORT_DIR is empty."
-    ask "Check again?" y || { warn "Not revoking anything without an export."; return 2; }
-  done
-
-  open_url "https://intervals.icu/settings"
-  info "Scroll to 'Developer Settings' and regenerate or delete the API key."
-  pause "Revoke the intervals.icu API key."
-
-  local sql="delete from public.integration_credentials where provider = 'intervals_icu';"
-  if ((DRY_RUN)); then
-    dry "copy to clipboard: $sql"
-  else
-    printf '%s\n' "$sql" | pbcopy
-  fi
-  info "SQL (now on the clipboard):"
-  info "  $sql"
-  open_url "$SQL_URL"
-  pause "Paste the SQL into the editor and click Run."
-  if ask "Did it report the delete succeeded?" y; then
-    info "Tell the agent: \"intervals exported\" and \"intervals key gone\"."
-    return 0
-  fi
-  return 1
+  # ST-102 closed 2026-12-07: the owner chose not to keep intervals.icu history,
+  # and production stores no intervals.icu credential (integration_credentials
+  # is empty), so nothing has to happen here before the 2026-12-31 terms change.
+  ok "Nothing to do: intervals.icu is retired (ST-102 closed). No export, no stored key."
+  info "Optional: revoke the key at https://intervals.icu/settings (Developer Settings)"
+  info "only if your separate intervals-icu-mcp server no longer needs it."
+  return 0
 }
 
 step_3() {
@@ -581,12 +542,7 @@ status() {
 
   say ""
   say "2. intervals.icu (ST-102)"
-  if [[ -n $(find "$INTERVALS_EXPORT_DIR" -type f ! -name '.DS_Store' -print -quit 2>/dev/null) ]]; then
-    ok "export folder has files: $INTERVALS_EXPORT_DIR"
-  else
-    warn "no export in $INTERVALS_EXPORT_DIR"
-  fi
-  info "key revoked / row deleted: not checkable from here (Supabase SQL editor)"
+  ok "retired (ST-102 closed 2026-12-07): no export wanted, no stored key in production"
 
   say ""
   say "3. Garmin key (ST-94)"

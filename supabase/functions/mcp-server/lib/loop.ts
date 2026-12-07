@@ -89,6 +89,8 @@ export interface RxRow {
   section: string | null;
   set_type: "warmup" | "working" | "backoff";
   tracking: "reps" | "done" | "time";
+  /** prescriptions.role; absent on rows read before the column existed */
+  role?: "primary" | "accessory" | "prehab" | "optional" | null;
 }
 
 /** A logged set as `v_live_sets` returns it, with the note joined on. */

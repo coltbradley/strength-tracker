@@ -10976,7 +10976,7 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/lib/lastTime.ts:121 max 10 empty-session probes and per-chunk SET_CAP at 147 can exclude a session.",
-        "docs/superpowers/plans/2026-10-01-audit-remediation.md:207 integration review leaves this residual.",
+        "docs/superpowers/archive/plans/2026-10-01-audit-remediation.md:207 integration review leaves this residual.",
         "Supabase MCP lastTime.ts SET_CAP per chunk; sets_truncated reported; integration follow-up distinct from PWA getLastActuals."
       ],
       "test_evidence": [
@@ -10987,7 +10987,7 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.",
       "files": [
-        "docs/superpowers/plans/2026-10-01-audit-remediation.md",
+        "docs/superpowers/archive/plans/2026-10-01-audit-remediation.md",
         "supabase/functions/mcp-server/lib/lastTime.ts",
         "supabase/functions/mcp-server/lib/lastTime.test.ts"
       ],

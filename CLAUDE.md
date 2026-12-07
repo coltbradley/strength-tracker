@@ -11,7 +11,10 @@ before making changes. This file only adds Claude Code-specific notes.
 - Spec/plan artifacts for larger changes live under `docs/superpowers/plans/`
   and `docs/superpowers/specs/` (the "superpowers" spec-driven-development
   workflow). If you're running a planned, multi-step change, follow that
-  existing convention rather than starting a new ad hoc format.
+  existing convention rather than starting a new ad hoc format. Each file
+  opens with `status:` front matter; finished ones move to
+  `docs/superpowers/archive/` (`docs/README.md`, enforced by
+  `scripts/check-invariants.mjs`).
 - `.claude/launch.json` defines debug launch configs for the PWA dev/demo
   servers (`npm --prefix pwa run dev|demo`) — use it if you need a running
   dev server rather than guessing at ports.

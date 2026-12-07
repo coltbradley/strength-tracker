@@ -5877,6 +5877,301 @@ console.log("\nST-103 strength views:");
   });
 }
 
+// --- ST-103 added scope: prescription role (20261207040000) ---------------
+console.log("\nST-103 prescription role:");
+{
+  const RO = await freshId();
+  await db.query(`insert into auth.users(id,email) values ($1,'role-owner@example.test')`, [RO]);
+  const rx = (exercise_id, position, extra = {}) => ({
+    exercise_id, position, sets: 3, reps_min: 5, reps_max: 5,
+    set_type: "working", tracking: "reps", superset_group: null, section: null,
+    load_kg: null, load_pct_tm: null, load_entry: null, entered_load: null, entered_unit: null,
+    rest_seconds: null, notes: null, ...extra,
+  });
+  const roles = async (day) =>
+    (await db.query(`select role from prescriptions where planned_workout_id = $1 order by position`, [day])).rows.map((r) => r.role);
+
+  await check("ST-103 role: nullable, closed vocabulary, no default", async () => {
+    const col = await db.query(
+      `select is_nullable, column_default from information_schema.columns
+        where table_name = 'prescriptions' and column_name = 'role'`);
+    assertEq(col.rows, [{ is_nullable: "YES", column_default: null }], "nullable, no default");
+    const prog = (await db.query(`insert into programs (id,user_id,name,confirmed_at) values (gen_random_uuid(),$1,'Role',now()) returning id`, [RO])).rows[0].id;
+    const day = (await db.query(`insert into planned_workouts (id,user_id,program_id,day_index,scheduled_date) values (gen_random_uuid(),$1,$2,0,'2026-12-20') returning id`, [RO, prog])).rows[0].id;
+    assertEq(await attemptCode(() => asUser(RO,
+      `insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, role)
+       values ($1,$2,'Barbell_Squat',0,3,5,5,'main')`, [RO, day])), "23514", "'main' is not a role");
+  });
+
+  await check("ST-103 role: a mixed bulk insert keeps every row's role, and unlabelled stays NULL", async () => {
+    // The PostgREST bulk-insert rule (AGENTS.md): the builders emit role on
+    // EVERY row. A row that says null is unspecified; nothing defaults it.
+    const prog = (await db.query(`insert into programs (id,user_id,name,confirmed_at) values (gen_random_uuid(),$1,'Role bulk',now()) returning id`, [RO])).rows[0].id;
+    const day = (await db.query(`insert into planned_workouts (id,user_id,program_id,day_index,scheduled_date) values (gen_random_uuid(),$1,$2,1,'2026-12-21') returning id`, [RO, prog])).rows[0].id;
+    const rows = [
+      rx("Barbell_Squat", 0, { role: "primary" }),
+      rx("Barbell_Squat", 1, { role: null }),
+      rx("Barbell_Squat", 2, { role: "optional" }),
+    ].map((r) => ({ ...r, user_id: RO, planned_workout_id: day }));
+    await asUser(RO,
+      `insert into prescriptions select * from jsonb_populate_recordset(null::prescriptions, $1::jsonb)`,
+      [JSON.stringify(rows.map((r) => ({ ...r, id: crypto.randomUUID() })))]);
+    assertEq(await roles(day), ["primary", null, "optional"], "bulk insert");
+    const v = await asUser(RO, `select role from v_resolved_prescriptions where planned_workout_id = $1 order by position`, [day]);
+    assertEq(v.rows.map((r) => r.role), ["primary", null, "optional"], "v_resolved_prescriptions carries role");
+  });
+
+  await check("ST-103 role: all four plan-writing functions keep it", async () => {
+    // PWA create (duplicate / template / apply-template all go through it).
+    const op = await freshId();
+    const made = (await asUser(RO,
+      `select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,$4::jsonb) as r`,
+      [RO, op, JSON.stringify({ scheduled_date: "2026-12-22" }),
+       JSON.stringify([rx("Barbell_Squat", 0, { role: "primary" }), rx("Barbell_Squat", 1, { role: "prehab" }), rx("Barbell_Squat", 2)])])).rows[0].r;
+    assertEq(await roles(made.planned_workout_id), ["primary", "prehab", null], "create_planned_workout_atomic");
+
+    // MCP update_planned_workout.
+    await db.exec("set role service_role");
+    try {
+      await db.query(`select replace_planned_workout_prescriptions($1,$2,$3::jsonb,'{}'::jsonb)`,
+        [RO, made.planned_workout_id, JSON.stringify([rx("Barbell_Squat", 0, { role: "accessory" }), rx("Barbell_Squat", 1, { role: null })])]);
+    } finally {
+      await db.exec("reset role");
+    }
+    assertEq(await roles(made.planned_workout_id), ["accessory", null], "replace_planned_workout_prescriptions");
+
+    // MCP upsert_program, then repeat_planned_workout from its day.
+    await db.exec("set role service_role");
+    try {
+      const prog = (await db.query(`select write_program_atomic($1,$2,null,false,$3::jsonb) as r`, [RO, await freshId(), JSON.stringify({
+        name: "Role program",
+        workouts: [{ day_index: 0, scheduled_date: "2026-12-23", prescriptions: [rx("Barbell_Squat", 0, { role: "primary" }), rx("Barbell_Squat", 1, { role: "optional" })] }],
+      })])).rows[0].r;
+      const src = prog.day_index_map[0].planned_workout_id;
+      assertEq(await roles(src), ["primary", "optional"], "write_program_atomic");
+      const req = { planned_workout_id: src, scheduled_date: "2026-12-30", confirm_change: false };
+      const rep = (await db.query(`select repeat_planned_workout_atomic($1,$2,$3,$4,false,$5::jsonb,$6::jsonb) as r`,
+        [RO, await freshId(), src, prog.program_id, JSON.stringify({ scheduled_date: "2026-12-30", request: req, tool_details: {} }),
+         JSON.stringify([rx("Barbell_Squat", 0, { role: "primary" }), rx("Barbell_Squat", 1, { role: "optional" })])])).rows[0].r;
+      assertEq(await roles(rep.planned_workout_id), ["primary", "optional"], "repeat_planned_workout_atomic");
+    } finally {
+      await db.exec("reset role");
+    }
+  });
+}
+
+// --- ST-103 added scope: non-e1RM benchmarks (20261207040100) ------------
+console.log("\nST-103 benchmarks:");
+{
+  const BA = "00000000-0000-4000-8000-0000000b0101";
+  const BB = "00000000-0000-4000-8000-0000000b0102";
+  await db.exec(`
+    insert into auth.users (id, email) values ('${BA}', 'ba@example.test'), ('${BB}', 'bb@example.test');
+    insert into exercises (id, name, equipment, category, source) values
+      ('ST103B_PullUp', 'ST103B Pull-Up', 'body only', 'strength', 'curated'),
+      ('ST103B_Plank', 'ST103B Plank', 'body only', 'strength', 'curated'),
+      ('ST103B_CalfRaise', 'ST103B Single-Leg Calf Raise', 'body only', 'strength', 'curated'),
+      ('ST103B_DbPress', 'ST103B Dumbbell Bench Press', 'dumbbell', 'strength', 'curated'),
+      ('ST103B_Pogo', 'ST103B Pogo Hops', 'body only', 'plyometrics', 'curated');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const session = async (uid, at) =>
+    (await one(`insert into sessions (id, user_id, started_at) values (gen_random_uuid(), $1, $2::timestamptz - interval '5 minutes') returning id`, [uid, at])).id;
+  let idx = 0;
+  const set = async (uid, sess, ex, at, load, reps, o = {}) =>
+    (await one(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, duration_seconds, rpe, load_entry, performed_at)
+                values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz + make_interval(secs => $12::int)) returning id`,
+      [uid, sess, ex, idx, o.type ?? "working", load, reps, o.secs ?? null, o.rpe ?? null, o.entry ?? null, at, idx++])).id;
+
+  // B1 11-02: pull-ups 8 + 6 @0, plank 45 s, calf 15 @0 (one side per set),
+  // DB press 2x30 per_side x10, pogo 20 + 15 contacts, a warmup pull-up of 12,
+  // a done-tick (reps 0), and a voided 30-rep calf set.
+  const B1 = await session(BA, "2026-11-02T12:00:00Z");
+  await set(BA, B1, "ST103B_PullUp", "2026-11-02T12:00:00Z", 0, 8);
+  await set(BA, B1, "ST103B_PullUp", "2026-11-02T12:00:00Z", 0, 6);
+  await set(BA, B1, "ST103B_PullUp", "2026-11-02T12:00:00Z", 0, 12, { type: "warmup" });
+  await set(BA, B1, "ST103B_Plank", "2026-11-02T12:00:00Z", 0, 0, { secs: 45 });
+  await set(BA, B1, "ST103B_CalfRaise", "2026-11-02T12:00:00Z", 0, 15);
+  await set(BA, B1, "ST103B_CalfRaise", "2026-11-02T12:00:00Z", 0, 14);
+  const voided = await set(BA, B1, "ST103B_CalfRaise", "2026-11-02T12:00:00Z", 0, 30);
+  await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [voided, BA]);
+  await set(BA, B1, "ST103B_DbPress", "2026-11-02T12:00:00Z", 60, 10, { entry: "per_side" });
+  await set(BA, B1, "ST103B_Pogo", "2026-11-02T12:00:00Z", 0, 20);
+  await set(BA, B1, "ST103B_Pogo", "2026-11-02T12:00:00Z", 0, 15);
+  await set(BA, B1, "ST103B_PullUp", "2026-11-02T12:00:00Z", 0, 0);
+  // B2 11-09: pull-ups 9 (rated), plank 60 s, calf 18, pogo 25; plank 30 s at 10 kg (another load).
+  const B2 = await session(BA, "2026-11-09T12:00:00Z");
+  await set(BA, B2, "ST103B_PullUp", "2026-11-09T12:00:00Z", 0, 9, { rpe: 9 });
+  await set(BA, B2, "ST103B_Plank", "2026-11-09T12:00:00Z", 0, 0, { secs: 60 });
+  await set(BA, B2, "ST103B_Plank", "2026-11-09T12:00:00Z", 10, 0, { secs: 30 });
+  await set(BA, B2, "ST103B_CalfRaise", "2026-11-09T12:00:00Z", 0, 18);
+  await set(BA, B2, "ST103B_Pogo", "2026-11-09T12:00:00Z", 0, 25);
+  // B3 11-16: pull-ups 7 (a dip), plank 50 s.
+  const B3 = await session(BA, "2026-11-16T12:00:00Z");
+  await set(BA, B3, "ST103B_PullUp", "2026-11-16T12:00:00Z", 0, 7);
+  await set(BA, B3, "ST103B_Plank", "2026-11-16T12:00:00Z", 0, 0, { secs: 50 });
+  // BB: the same pull-ups, so a leak would show as rows.
+  const BB1 = await session(BB, "2026-11-02T12:00:00Z");
+  await set(BB, BB1, "ST103B_PullUp", "2026-11-02T12:00:00Z", 0, 20);
+
+  const rows = async (view, uid = BA) =>
+    (await db.query(
+      `select exercise_id, kind, unilateral, load_kg::float as load, measure, baseline_date::text as b,
+              baseline_value as v0, baseline_total as t0, baseline_sets as n0, latest_date::text as l,
+              latest_value as lv, sessions_after_baseline as after, best_after_value as best, improved
+         from ${view} where user_id = $1 order by exercise_id, load_kg, baseline_date`, [uid])).rows;
+
+  await check("ST-103 benchmarks: rep capacity is the most reps in one working set at a fixed load (bodyweight counts)", async () => {
+    const r = await rows("v_rep_capacity_at_load");
+    assertEq(r.map((x) => [x.exercise_id, x.load, x.b, x.v0, x.n0, x.lv, x.after, x.best, x.improved]), [
+      ["ST103B_DbPress", 60, "2026-11-02", 10, 1, 10, 0, null, null],
+      ["ST103B_PullUp", 0, "2026-11-02", 8, 2, 7, 2, 9, true],
+      ["ST103B_PullUp", 0, "2026-11-09", 9, 1, 7, 1, 7, false],
+      ["ST103B_PullUp", 0, "2026-11-16", 7, 1, 7, 0, null, null],
+    ], "warmup 12 and the reps-0 tick excluded; per_side DB press is bilateral; nothing after = null, never false");
+  });
+
+  await check("ST-103 benchmarks: hold time is the longest timed working set, like with like on load", async () => {
+    const r = await rows("v_hold_time_at_load");
+    assertEq(r.map((x) => [x.load, x.measure, x.b, x.v0, x.lv, x.best, x.improved]), [
+      [0, "seconds", "2026-11-02", 45, 50, 60, true],
+      [0, "seconds", "2026-11-09", 60, 50, 50, false],
+      [0, "seconds", "2026-11-16", 50, 50, null, null],
+      [10, "seconds", "2026-11-09", 30, 30, null, null],
+    ], "the 10 kg plank is its own series");
+  });
+
+  await check("ST-103 benchmarks: unilateral is named one-limb work, one set per side; the void is gone", async () => {
+    const r = await rows("v_unilateral_capacity_at_load");
+    assertEq(r.map((x) => [x.exercise_id, x.unilateral, x.b, x.v0, x.n0, x.best, x.improved]), [
+      ["ST103B_CalfRaise", true, "2026-11-02", 15, 2, 18, true],
+      ["ST103B_CalfRaise", true, "2026-11-09", 18, 1, null, null],
+    ], "voided 30 excluded");
+  });
+
+  await check("ST-103 benchmarks: hop tests count contacts of plyometric exercises", async () => {
+    const r = await rows("v_hop_test_capacity");
+    assertEq(r.map((x) => [x.exercise_id, x.b, x.v0, x.t0, x.best, x.improved]), [
+      ["ST103B_Pogo", "2026-11-02", 20, 35, 25, true],
+      ["ST103B_Pogo", "2026-11-09", 25, 25, null, null],
+    ], "best single set and session total");
+  });
+
+  await check("ST-103 benchmarks: security_invoker, no ratio, no rpe, no leak", async () => {
+    const views = ["v_strength_benchmark_points", "v_strength_benchmarks", "v_rep_capacity_at_load",
+      "v_hold_time_at_load", "v_unilateral_capacity_at_load", "v_hop_test_capacity"];
+    const opts = await db.query(`select c.relname, c.reloptions from pg_class c where c.relname = any($1::text[]) order by 1`, [views]);
+    assertEq(opts.rows.filter((x) => !(x.reloptions ?? []).includes("security_invoker=true")).map((x) => x.relname), [], "all security_invoker");
+    assertEq(opts.rows.length, views.length, "all present");
+    const cols = await db.query(
+      `select table_name, column_name from information_schema.columns where table_name = any($1::text[])`, [views]);
+    assertEq(cols.rows.filter((x) => /ratio|percent|pct|adherence|completion|rpe|score/.test(x.column_name)), [], "counts and measures only");
+    const defs = await db.query(`select viewname, definition from pg_views where viewname = any($1::text[])`, [views]);
+    assertEq(defs.rows.filter((x) => /\brpe\b/.test(x.definition) || /\bfrom sets\b|join sets\b/.test(x.definition)).map((x) => x.viewname), [], "never reads rpe or bare sets");
+    for (const v of views) {
+      const asB = await asUser(BB, `select distinct user_id from ${v}`);
+      assertEq(asB.rows.filter((x) => x.user_id !== BB), [], `${v}: BB sees only BB`);
+      const asOther = await asUser(OTHER, `select count(*)::int as n from ${v} where user_id in ('${BA}', '${BB}')`);
+      assertEq(asOther.rows[0].n, 0, `${v}: a third user sees neither`);
+    }
+    const b = await rows("v_rep_capacity_at_load", BB);
+    assertEq(b.map((x) => [x.v0, x.improved]), [[20, null]], "BB's own series");
+  });
+
+  await check("ST-103 benchmarks: a year of production-shaped sets reads inside a budget", async () => {
+    // decisions.md 2026-12-06 (ST-107): every view the app reads needs a
+    // budget on production-shaped data. ~150 sessions x 20 sets for one
+    // lifter, across the five benchmark exercises and loads; get_strength_status
+    // reads this view once per call.
+    const BC = "00000000-0000-4000-8000-0000000b0103";
+    await db.exec(`insert into auth.users (id, email) values ('${BC}', 'bc@example.test')`);
+    await db.exec(`
+      insert into sessions (id, user_id, started_at)
+      select ('00000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, '${BC}',
+             timestamptz '2025-12-01 12:00Z' + make_interval(days => g * 2)
+        from generate_series(1, 150) g;
+      insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, duration_seconds, performed_at)
+      select gen_random_uuid(), '${BC}', ('00000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid,
+             (array['ST103B_PullUp','ST103B_Plank','ST103B_CalfRaise','ST103B_Pogo','ST103_Press'])[1 + i % 5],
+             i, 'working',
+             case when i % 5 = 4 then 60 + (i % 3) * 5 else (i % 2) * 10 end,
+             case when i % 5 = 1 then 0 else 5 + (g + i) % 10 end,
+             case when i % 5 = 1 then 30 + (g + i) % 40 end,
+             timestamptz '2025-12-01 12:00Z' + make_interval(days => g * 2, secs => i * 60)
+        from generate_series(1, 150) g, generate_series(0, 19) i;
+    `);
+    const started = Date.now();
+    const r = await asUser(BC, `select count(*)::int n from v_strength_benchmarks where baseline_date >= '2026-09-01'`);
+    const ms = Date.now() - started;
+    assert(r.rows[0].n > 0, "rows came back");
+    assert(ms < 5000, `v_strength_benchmarks over 3,000 sets took ${ms} ms (budget 5000 ms in PGlite)`);
+  });
+}
+// ST-77: AGENTS.md rules that only prose enforced. Generic over EVERY view, so
+// a new view is covered the moment it lands rather than when someone adds it
+// to a list.
+console.log("\ninvariants (ST-77):");
+await db.exec("reset role;");
+
+const st77BaseReads = `
+  select distinct v.relname as view, t.relname as base
+    from pg_depend d
+    join pg_rewrite rw on rw.oid = d.objid
+    join pg_class v on v.oid = rw.ev_class and v.relkind = 'v'
+    join pg_namespace vn on vn.oid = v.relnamespace and vn.nspname = 'public'
+    join pg_class t on t.oid = d.refobjid and t.relkind = 'r'
+    join pg_namespace tn on tn.oid = t.relnamespace and tn.nspname = 'public'
+   where d.classid = 'pg_rewrite'::regclass
+     and t.relname in ('sets', 'activities')
+     and v.relname not in ('v_live_sets', 'v_live_activities')
+   order by 1, 2`;
+const st77NotInvoker = `
+  select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'v'
+     and not coalesce('security_invoker=true' = any(c.reloptions), false)
+     and not coalesce('security_invoker=on' = any(c.reloptions), false)
+   order by 1`;
+const st77Ratios = `
+  select c.table_name || '.' || c.column_name as col
+    from information_schema.columns c
+    join information_schema.views v on v.table_schema = c.table_schema and v.table_name = c.table_name
+   where c.table_schema = 'public'
+     and c.column_name ~ '(^|_)(ratio|adherence_(pct|percent|rate)|(pct|percent)_done|done_(pct|percent)|completion_(rate|pct|percent))(_|$)'
+   order by 1`;
+
+await check("ST-77: no view reads sets or activities directly (v_live_sets / v_live_activities only)", async () => {
+  // pg_depend records each table a view's rewrite rule references. Voids and
+  // discards are applied in v_live_sets and v_live_activities alone; any
+  // other view reading the base table counts a voided set as real.
+  await db.exec(`create view st77_probe with (security_invoker = true) as select id from sets`);
+  const probe = await db.query(st77BaseReads);
+  await db.exec(`drop view st77_probe`);
+  assertEq(probe.rows.map((x) => x.view), ["st77_probe"], "the check fires on a view over sets");
+  const r = await db.query(st77BaseReads);
+  assertEq(r.rows.map((x) => `${x.view} -> ${x.base}`), [], "views reading a base table instead of its live view");
+});
+
+await check("ST-77: every public view is security_invoker", async () => {
+  await db.exec(`create view st77_probe as select 1 as x`);
+  const probe = await db.query(st77NotInvoker);
+  await db.exec(`drop view st77_probe`);
+  assertEq(probe.rows.map((x) => x.relname), ["st77_probe"], "the check fires on a definer-rights view");
+  const r = await db.query(st77NotInvoker);
+  assertEq(r.rows.map((x) => x.relname), [], "views without security_invoker (RLS would not apply)");
+});
+
+await check("ST-77: no view exposes a planned/done ratio column", async () => {
+  // v_weekly_summary's two counts and every adherence read must stay counts:
+  // a ratio renders a week nobody planned as 0%, which reads as failure.
+  await db.exec(`create view st77_probe with (security_invoker = true) as
+    select 1 as adherence_pct, 2 as done_ratio, 3 as duration_seconds`);
+  const probe = await db.query(st77Ratios);
+  await db.exec(`drop view st77_probe`);
+  assertEq(probe.rows.map((x) => x.col), ["st77_probe.adherence_pct", "st77_probe.done_ratio"], "the check fires on ratio columns only");
+  const r = await db.query(st77Ratios);
+  assertEq(r.rows.map((x) => x.col), [], "ratio-shaped view columns");
+});
+
 // --- ST-98 seasons, phases, exit gates (20261207030000-0300) ---------------
 console.log("\nST-98 seasons, phases, exit gates:");
 {
