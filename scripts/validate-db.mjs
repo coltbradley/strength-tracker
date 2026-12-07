@@ -6147,10 +6147,11 @@ await db.exec("reset role;");
   await check("EB-18: every new view is security_invoker", async () => {
     const opts = await db.query(`select relname, reloptions from pg_class where relname in
       ('v_activity_model_eligibility','v_activity_running_dynamics','v_activity_descent','v_integration_health',
-       'v_bodyweight','v_live_activities','v_weekly_endurance') order by 1`);
+       'v_bodyweight','v_bodyweight_model','v_live_activities','v_weekly_endurance') order by 1`);
     assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]), [
       ["v_activity_descent", true], ["v_activity_model_eligibility", true], ["v_activity_running_dynamics", true],
-      ["v_bodyweight", true], ["v_integration_health", true], ["v_live_activities", true], ["v_weekly_endurance", true],
+      ["v_bodyweight", true], ["v_bodyweight_model", true], ["v_integration_health", true], ["v_live_activities", true],
+      ["v_weekly_endurance", true],
     ], "security_invoker");
   });
 
@@ -6244,10 +6245,64 @@ await db.exec("reset role;");
     assertEq(await read(), { kg: 70, bw_7d_n: 2 }, "cleared by override, it counts");
   });
 
-  await check("EB-25: concurrent imports for one athlete are serialized before the matcher runs", async () => {
+  // A source-order check, not a race test: PGlite is one connection, so two
+  // overlapping transactions cannot be staged here. It pins that the per-user
+  // lock is taken before the matcher reads.
+  await check("EB-25: source order: the per-athlete import lock is taken before the matcher runs", async () => {
     const src = (await db.query(`select prosrc from pg_proc where proname = 'mark_duplicate_activity'`)).rows[0].prosrc;
     const lock = src.indexOf("pg_advisory_xact_lock");
     assert(lock > 0 && lock < src.indexOf("find_activity_match"), "lock taken before matching");
+  });
+
+  // ---- PR #51 review, round 2
+  await check("EB-26: trail hiking and trail walking stay on foot, not trail runs", async () => {
+    const got = [];
+    for (const raw of ["trail_hiking", "TrailWalk", "trail_running", "hiking:trail", "training:treadmill"]) {
+      got.push((await db.query(`select canonical_sport($1) as s`, [raw])).rows[0].s);
+    }
+    assertEq(got, ["hike", "walk", "trail_run", "hike", "treadmill_run"], "trail kinds");
+  });
+
+  await check("EB-27: a same-source split is never pulled into a group that already holds that source", async () => {
+    // U (athlete FIT) canonical; an archive copy of it joins (equal fidelity).
+    const u = await svcAct({ source: "fit_upload", ext: "sha-split-u", at: "2026-10-05T07:00:00Z", fidelity: 40, secs: 1800, file: "777:5" });
+    const a1 = await svcAct({ source: "archive", ext: "sha-split-a1", at: "2026-10-05T07:00:00Z", fidelity: 40, secs: 1800, file: "777:5" });
+    assertEq(a1.duplicate_of, u.id, "the archive copy joins U");
+    // A second archive row one minute later (Part 2, no shared file) is its own effort.
+    const a2 = await svcAct({ source: "archive", ext: "sha-split-a2", at: "2026-10-05T07:01:00Z", fidelity: 40, secs: 1800 });
+    assertEq(a2.duplicate_of, null, "Part 2 stays live");
+    assertEq((await liveFor(`started_at::date = '2026-10-05'`, [])).sort(), [u.id, a2.id].sort(), "two live rows");
+  });
+
+  await check("EB-28: the re-rank backfill moves annotations to the new canonical row before repointing", async () => {
+    // The backfill runs once, at migration time, over rows this harness cannot
+    // seed first; pin the order in the migration text instead.
+    const sql = await readFile(join(root, "supabase/migrations/20261207020100_activities_canonical_fidelity.sql"), "utf8");
+    const copy = sql.indexOf("perceived_rpe      = coalesce(h.perceived_rpe, n.perceived_rpe)");
+    const repoint = sql.indexOf("set duplicate_of = nullif(b.best_id, a.id)");
+    assert(copy > 0 && repoint > 0 && copy < repoint, "annotations copied before the repoint");
+  });
+
+  await check("EB-29: running dynamics read only a cadence stream recorded in spm", async () => {
+    const ride = await svcAct({ source: "fit_upload", ext: "sha-rpm", at: "2026-10-06T07:00:00Z", fidelity: 40 });
+    await asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s)
+      values ($1, $2, 'cadence', 'rpm', '{88,90}', 2, 1), ($1, $2, 'gct', 'ms', '{240,250}', 2, 1)`, [ride.id, GA]);
+    const r = (await db.query(`select avg_cadence_spm, avg_gct_ms::float as gct from v_activity_running_dynamics where activity_id = $1`, [ride.id])).rows[0];
+    assertEq([r.avg_cadence_spm, r.gct], [null, 245], "rpm cadence ignored, the rest kept");
+  });
+
+  await check("EB-30: v_bodyweight_model shows a caller only their own readings", async () => {
+    const GC = "00000000-0000-4000-8000-0000000eb003";
+    const own = await asUser(GC, `select count(*)::int as n, count(distinct user_id)::int as u from v_bodyweight_model`);
+    assert(own.rows[0].n > 0 && own.rows[0].u === 1, `GC sees only GC (${JSON.stringify(own.rows[0])})`);
+    const other = await asUser(GA, `select count(*)::int as n from v_bodyweight_model where user_id = $1`, [GC]);
+    assertEq(other.rows[0].n, 0, "GA cannot read GC's model bodyweight");
+  });
+
+  await check("EB-31: a wellness backfill keeps its own checkpoint column", async () => {
+    const col = await db.query(`select data_type from information_schema.columns
+      where table_name = 'integration_status' and column_name = 'wellness_backfill_next'`);
+    assertEq(col.rows, [{ data_type: "date" }], "date, nullable");
   });
 }
 

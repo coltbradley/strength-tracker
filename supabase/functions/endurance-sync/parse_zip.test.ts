@@ -231,3 +231,68 @@ Deno.test("zip: one budget across nested archives", async () => {
   await unzip(top[0].bytes, { budget });
   await assertRejects(() => unzip(top[1].bytes, { budget }), /inflates past/, "second inner exceeds what is left");
 });
+
+// ------------------------------------------------ review round 2 (PR #51)
+
+import { canonicalSport } from "./parse.ts";
+
+Deno.test("canonicalSport: mirrors SQL canonical_sport, trail hiking is a hike", () => {
+  assertEquals(canonicalSport("trail_running"), "trail_run");
+  assertEquals(canonicalSport("trail_hiking"), "hike");
+  assertEquals(canonicalSport("training:treadmill"), "treadmill_run");
+  assertEquals(canonicalSport("Running"), "run");
+});
+
+Deno.test("streams: a sample spacing past the column's range is an unknown stride", () => {
+  const rows = buildStreams([0, 20_000], { heart_rate: [140, 141] }, null);
+  assertEquals(rows.map((r) => r.stride_s), [null, null]);
+});
+
+Deno.test("GPX: several tracks are refused; gaps between segments add no distance", () => {
+  const two = `<gpx><trk><trkseg><trkpt lat="1" lon="1"/></trkseg></trk><trk><trkseg><trkpt lat="2" lon="2"/></trkseg></trk></gpx>`;
+  let err: unknown = null;
+  try {
+    parseGpx(two);
+  } catch (e) {
+    err = e;
+  }
+  assert(err instanceof ParseError && /2 tracks|2 trk/.test(err.message), `refused: ${err}`);
+  // Two segments 1 km apart: only the in-segment edges (about 111 m each) count.
+  const segs = `<gpx><trk><type>running</type>
+    <trkseg><trkpt lat="45.0" lon="7.0"><time>2026-02-01T08:00:00Z</time></trkpt>
+            <trkpt lat="45.001" lon="7.0"><time>2026-02-01T08:00:30Z</time></trkpt></trkseg>
+    <trkseg><trkpt lat="45.010" lon="7.0"><time>2026-02-01T08:10:00Z</time></trkpt>
+            <trkpt lat="45.011" lon="7.0"><time>2026-02-01T08:10:30Z</time></trkpt></trkseg></trk></gpx>`;
+  const d = parseGpx(segs).activity.distance_m!;
+  assert(Math.abs(d - 222.4) < 1, `distance ${d}`);
+});
+
+Deno.test("GPX: a self-closing track point does not swallow the points after it", () => {
+  const gpx = `<gpx><trk><type>running</type><trkseg>
+    <trkpt lat="45.0" lon="7.0"><time>2026-02-01T08:00:00Z</time></trkpt>
+    <trkpt lat="45.0005" lon="7.0"/>
+    <trkpt lat="45.001" lon="7.0"><time>2026-02-01T08:00:30Z</time></trkpt></trkseg></trk></gpx>`;
+  const d = parseGpx(gpx).activity.distance_m!;
+  assert(Math.abs(d - 111.2) < 1, `distance ${d}`);
+});
+
+Deno.test("TCX: several activities are refused", () => {
+  const two = TCX.replace("</Activity></Activities>", `</Activity><Activity Sport="Biking"><Id>x</Id></Activity></Activities>`);
+  let err: unknown = null;
+  try {
+    parseActivityFile("a.tcx", new TextEncoder().encode(two));
+  } catch (e) {
+    err = e;
+  }
+  assert(err instanceof ParseError && /2 activit/i.test(err.message), `refused: ${err}`);
+});
+
+Deno.test("zip: a stored entry that lies about its size is capped before it is copied", async () => {
+  const z = await makeZip([{ name: "big.fit", bytes: new Uint8Array(200_000) }]);
+  const v = new DataView(z.buffer, z.byteOffset, z.byteLength);
+  v.setUint32(22, 1_000, true);
+  const cd = z.length - 22 - (46 + "big.fit".length);
+  v.setUint32(cd + 24, 1_000, true);
+  const err = await assertRejects(() => unzip(z, { maxEntryBytes: 100_000 }), /stored entry is larger/, "stored cap");
+  assert(err instanceof ZipError, "ZipError");
+});

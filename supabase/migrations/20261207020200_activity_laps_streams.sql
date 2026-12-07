@@ -107,7 +107,9 @@ select
   max(case when s.channel = 'vertical_oscillation' then x.v_avg end) as avg_vertical_oscillation_mm,
   max(case when s.channel = 'vertical_ratio' then x.v_avg end)       as avg_vertical_ratio_pct,
   max(case when s.channel = 'step_length' then x.v_avg end)          as avg_step_length_mm,
-  max(case when s.channel = 'cadence' then x.v_avg end)              as avg_cadence_spm
+  -- Only a cadence stream recorded in steps per minute is a running cadence
+  -- (a ride's rpm stream is not).
+  max(case when s.channel = 'cadence' and s.unit = 'spm' then x.v_avg end) as avg_cadence_spm
 from v_live_activities a
 join activity_streams s
   on s.activity_id = a.id
