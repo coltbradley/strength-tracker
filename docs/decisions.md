@@ -4507,3 +4507,30 @@ workout files copied over USB, per the 2026-12-06 Garmin decisions above.
   HR workout (3x15 min at 135 to 145 bpm) were copied to the watch and read
   back byte-identical. The libmtp gotcha that surfaced (`mtp-sendfile` takes a
   folder, and exits 0 when it skips) is in the module's README.
+
+## 2026-12-07: The Mac app shell reads through `AnalysisReads`; the read contract lives in StrengthUI's `StrengthReads` target (ST-91)
+
+The spec (`2026-12-06-native-local-first-design.md` section 3) lists four
+packages and puts the read side in `StrengthSync`. The iPhone v0 (draft PR #43)
+defines its `StrengthSync` protocol, `Cached` and `StaleReason` inside a
+package that also links supabase-swift and GRDB, and is not on main. The Mac
+shell needs the same contract without those dependencies and without copying
+the iPhone's protocol.
+
+Decision: `native/StrengthUI` holds a Foundation-only `StrengthReads` target
+with `Cached`, `StaleReason`, a `ReadCacheStore` protocol (the iPhone's GRDB
+`ReadCache` already has its `put`/`get`) and the Mac's own `AnalysisReads`
+protocol (history, lift trends, season, plan calendar), in the iPhone
+protocol's shape: async, `Cached<T>?`, nil only when nothing was ever fetched,
+offline kept apart from refused. `Cached` and `StaleReason` are the one overlap
+with #43; the proposal is that #43 imports them from `StrengthReads` (identical
+definitions, a mechanical change) and its `StrengthSync` protocol moves there
+too, so both apps share one contract and the Supabase implementations stay in
+`StrengthSync`. Until sign-in is shared, the Mac app runs on `FixtureReads` and
+says so in its window. Garmin delivery is a `WorkoutDelivery` seam whose only
+implementation says it is not built; `scripts/garmin-workouts/deliver.mjs`
+stays the way to send a workout.
+
+The Mac's calendar day uses the Mac's time zone until it reads the user's
+`app_tz`; every function that turns an instant into a day takes the zone as an
+argument, so that is a one-line change at the call site.
