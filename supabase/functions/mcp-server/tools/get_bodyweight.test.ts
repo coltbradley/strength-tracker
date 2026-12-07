@@ -3,8 +3,22 @@ import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
 import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
 import { registerGetBodyweight } from "./get_bodyweight.ts";
 
-const h = (fixtures = {}) =>
-  toolHarness(registerGetBodyweight, "get_bodyweight", fixtures);
+// Every origin eligible unless a test says otherwise (the policy is SQL's).
+const eligible = (yes: (origin: string) => boolean = () => true) => ({
+  rpc: {
+    origin_model_eligible: (a: unknown) => ({ data: yes((a as { p_origin: string }).p_origin) }),
+  },
+});
+
+const h = (fixtures: Record<string, unknown[]> = {}) =>
+  toolHarness(
+    registerGetBodyweight,
+    "get_bodyweight",
+    fixtures,
+    undefined,
+    undefined,
+    eligible(),
+  );
 
 const iso = (daysAgo: number) =>
   new Date(Date.now() - daysAgo * 86_400_000).toISOString();
@@ -59,13 +73,14 @@ Deno.test("from after to is a ToolError", async () => {
 Deno.test("computes 7d and 28d means, each with its own count", async () => {
   const t = h({
     v_bodyweight: [
-      { measured_at: iso(1), weight_kg: 82.0, source: "log", source_id: "a" },
-      { measured_at: iso(3), weight_kg: 82.5, source: "log", source_id: "b" },
+      { measured_at: iso(1), weight_kg: 82.0, source: "log", source_id: "a", origin: "manual" },
+      { measured_at: iso(3), weight_kg: 82.5, source: "log", source_id: "b", origin: "manual" },
       {
         measured_at: iso(20),
         weight_kg: 84.0,
         source: "session",
         source_id: "c",
+        origin: "manual",
       },
     ],
   });
@@ -124,10 +139,56 @@ Deno.test("MCP-12: rolling means are anchored at the END of a requested window, 
   const t = h({
     v_bodyweight: [
       // Inside the 7 days before 2026-09-10, long before today.
-      { measured_at: "2026-09-09T12:00:00Z", weight_kg: 80, source: "log", source_id: "a" },
-      { measured_at: "2026-09-05T12:00:00Z", weight_kg: 82, source: "log", source_id: "b" },
+      { measured_at: "2026-09-09T12:00:00Z", weight_kg: 80, source: "log", source_id: "a", origin: "manual" },
+      { measured_at: "2026-09-05T12:00:00Z", weight_kg: 82, source: "log", source_id: "b", origin: "manual" },
     ],
   });
   const body = payload(await t.run({ from: "2026-09-01", to: "2026-09-10" }));
   assertEquals(body.data.mean_7d, { mean_kg: 81, n: 2 });
+});
+
+Deno.test("E-B: a scale reading whose origin is not cleared is withheld and counted, and the means skip it", async () => {
+  const t = toolHarness(
+    registerGetBodyweight,
+    "get_bodyweight",
+    {
+      v_bodyweight: [
+        { measured_at: iso(1), weight_kg: 71.4, source: "log", source_id: "s", origin: "garmin_api", source_device: "INDEX_SCALE" },
+        { measured_at: iso(2), weight_kg: 72.0, source: "log", source_id: "m", origin: "manual", source_device: null },
+      ],
+    },
+    undefined,
+    undefined,
+    eligible((o) => o === "manual"),
+  );
+  const body = payload(await t.run({}));
+  assertEquals(body.data.points.map((p: { source_id: string }) => p.source_id), ["m"]);
+  assertEquals(body.data.mean_7d, { mean_kg: 72, n: 1 });
+  assertEquals(body.metadata.withheld, 1);
+  assertStringIncludes(body.metadata.note, "withheld");
+  // Asked about the caller, never anyone else.
+  assertEquals(t.rpcCalls.every((c) => (c.args as { p_user: string }).p_user === TEST_USER), true);
+});
+
+Deno.test("E-B: an unanswered policy question withholds rather than shows", async () => {
+  const t = toolHarness(
+    registerGetBodyweight,
+    "get_bodyweight",
+    { v_bodyweight: [{ measured_at: iso(1), weight_kg: 70, source: "log", source_id: "a", origin: "garmin_api" }] },
+  );
+  const body = payload(await t.run({}));
+  assertEquals(body.data.points, []);
+  assertEquals(body.metadata.withheld, 1);
+});
+
+Deno.test("each shown point carries its origin's attribution", async () => {
+  const t = h({
+    v_bodyweight: [
+      { measured_at: iso(1), weight_kg: 71.0, source: "log", source_id: "a", origin: "garmin_api", source_device: "INDEX_SCALE" },
+    ],
+    data_origin_policy: [{ origin: "garmin_api", attribution: "Garmin" }],
+  });
+  const body = payload(await t.run({}));
+  assertEquals(body.data.points[0].attribution, "Garmin");
+  assertEquals(body.data.points[0].origin, "garmin_api", "raw origin kept alongside");
 });

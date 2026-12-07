@@ -82,13 +82,16 @@ jobs:
         working-directory: supabase/functions/push-alerts
       - run: deno test --allow-env
         working-directory: supabase/functions/push-alerts
-      # The endurance sync. normalize.test.ts pins the rule the whole endurance
-      # schema rests on -- absent is null and ZERO IS ZERO -- and an impossible
-      # heart rate being dropped rather than clamped.
+      # The endurance sync. normalize.test.ts pins absent-is-null and ZERO IS
+      # ZERO; parse_zip.test.ts reads a real FIT fixture (invented values,
+      # encoded by Garmin's SDK); sync.test.ts drives the Garmin pull, uploads
+      # and every route against a mocked Garmin and an in-memory store, with no
+      # network and no credential.
       - run: deno check index.ts
         working-directory: supabase/functions/endurance-sync
-      # index.test.ts: the /health route; env only, no network.
-      - run: deno test --allow-env normalize.test.ts index.test.ts
+      # index.test.ts: the /health route. --allow-env for its config,
+      # --allow-read for the FIT fixture; no network.
+      - run: deno test --allow-env --allow-read
         working-directory: supabase/functions/endurance-sync
 
   pwa:
