@@ -58,6 +58,8 @@ import {
 } from "./memory-extract.ts";
 import { coachAdmission, parseAllowlist } from "./lib/allowlist.ts";
 import { lastClientUserTurn, threadForModel } from "./lib/thread.ts";
+import { buildCoachContext, wrapCoachContext } from "./context.ts";
+import { stripLegacyContext } from "./lib/legacyContext.ts";
 import { failedTurnAccounting } from "./usage.ts";
 import {
   readBoundedJson,
@@ -397,10 +399,11 @@ function checkAttachments(turns: Turn[]): string | null {
  * carried on. Paste a long email and your message vanished — the model
  * answered the PREVIOUS question again, and record() stored that older turn as
  * the prompt, so even the log agreed with the wrong story. The budget is also
- * not knowable from the client: the PWA prepends a <current_context> block to
- * the last user turn, so the ceiling is shared between what the person typed
- * and a summary they never see. Something the sender cannot measure must be
- * told to them, not silently applied.
+ * not knowable from an older client: the PWA used to prepend its context block
+ * to the last user turn (the server builds it now, context.ts), so the ceiling
+ * was shared between what the person typed and a summary they never see.
+ * Something the sender cannot measure must be told to them, not silently
+ * applied.
  *
  * A turn that is the wrong SHAPE is a different failure — a broken client, not
  * a long message — and gets a 400.
@@ -457,6 +460,18 @@ function checkTurns(raw: unknown): Turn[] | Refusal {
  */
 function readUnit(raw: unknown): "kg" | "lb" {
   return raw === "lb" ? "lb" : "kg";
+}
+
+/**
+ * The week's first day for the THIS WEEK lines: 0 (Sunday) to 6, Monday
+ * otherwise. A device display preference (settings are device-local), and a
+ * closed set of integers, so nothing a client sends here reaches the prompt as
+ * text.
+ */
+function readWeekStart(raw: unknown): number {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw <= 6
+    ? raw
+    : 1;
 }
 
 /**
@@ -957,7 +972,15 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
   // Nothing here is typed as what it claims to be. A body is whatever the
   // client sent; the shapes below are what we CHECK it into. The shared reader
   // enforces the cap against streamed bytes before JSON parsing.
-  let body: { turns?: unknown; unit?: unknown; turn_id?: unknown };
+  // `week_starts_on` is new (ST-88 step 9). Older PWAs instead prepend their
+  // own context envelope to the last turn; that is accepted and stripped
+  // below, never trusted, so both clients work while the old one drains.
+  let body: {
+    turns?: unknown;
+    unit?: unknown;
+    turn_id?: unknown;
+    week_starts_on?: unknown;
+  };
   try {
     body = await readBoundedJson(req, MAX_BODY_BYTES) as typeof body;
   } catch (error) {
@@ -986,8 +1009,14 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
   if (!Array.isArray(checked)) {
     return json({ error: checked.error }, checked.status);
   }
-  const turns = checked;
+  // Accept and ignore an old client's context envelope. The server builds the
+  // block itself now (context.ts); a client-built copy would be stale, could
+  // say anything, and record() would store it as if the lifter had typed it.
+  const turns = checked.map((t) =>
+    t.role === "user" ? { ...t, text: stripLegacyContext(t.text) } : t
+  );
   const unit = readUnit(body.unit);
+  const weekStartsOn = readWeekStart(body.week_starts_on);
 
   const tooBig = checkAttachments(turns);
   if (tooBig) return json({ error: tooBig }, 413);
@@ -1019,7 +1048,6 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
   if ("error" in modelThread) {
     return json({ error: modelThread.error }, modelThread.status);
   }
-  const thread = modelThread.turns;
   const historyMetadata = modelThread.history;
 
   try {
@@ -1065,6 +1093,12 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
       503,
     );
   }
+
+  // The context block, read from the database for this caller only. Started
+  // once the quota is reserved, so a refused turn costs no reads, and awaited
+  // after the generation marker so it overlaps the token mint. It never
+  // throws: a section that cannot be read says so inside the block.
+  const contextPromise = buildCoachContext({ db, userId, unit, weekStartsOn });
 
   let mcpToken: string;
   let mcpTokenDigest: string;
@@ -1125,6 +1159,33 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
         : "The coach could not confirm the provider-start marker. No provider request was sent, and the quota reservation is being held conservatively. Do not resend this turn; contact the coach operator.",
     }, 503);
   }
+
+  // Attached to the LATEST turn only, in the model's copy of the thread: it
+  // goes stale the moment another set is logged, so it is rebuilt per turn,
+  // and after the cache breakpoint so it never busts the cached prefix.
+  // `turns` (what record() stores) never carries it.
+  const context = await contextPromise;
+  if (context.failures.length > 0 || context.truncated) {
+    console.error(JSON.stringify({
+      event: "coach_context_degraded",
+      user_id: userId,
+      turn_id: turnId,
+      failures: context.failures,
+      truncated: context.truncated,
+    }));
+    if (context.failures.length > 0) {
+      await captureError(new Error(`coach context: ${context.failures.join("; ")}`), {
+        stage: "coach_context",
+        user_id: userId,
+        turn_id: turnId,
+      });
+    }
+  }
+  const thread = modelThread.turns.map((t, i, all) =>
+    i === all.length - 1 && t.role === "user"
+      ? { ...t, text: wrapCoachContext(context.text, t.text) }
+      : t
+  );
 
   const mcpUrl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/mcp-server`;
   const anthropic = new Anthropic({ apiKey });
@@ -1236,7 +1297,7 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
               // every user reads. Renaming a seeded row is a write nobody can
               // see happening, and that name then flows into every other
               // user's model context through search_exercises, get_program
-              // and the PWA's context block. There is no coaching reason to
+              // and the context block. There is no coaching reason to
               // rename a shared movement, and a screenshot the coach is asked
               // to parse is exactly the untrusted input that would ask for it.
               //
