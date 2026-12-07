@@ -34,7 +34,6 @@ const fixtures = (over: Record<string, unknown[]> = {}) => ({
     { week_start: day(-14), modality: "strength", sessions: 3, rated_sessions: 2, load_au: 900, duration_min: 180, over_4h_sessions: 1 },
     { week_start: day(-14), modality: "running", sessions: 2, rated_sessions: 0, load_au: null, duration_min: 95, over_4h_sessions: 0 },
   ],
-  v_weekly_endurance: [{ week_start: day(-14), activities: 2, runs: 2, moving_s: 5700, distance_m: 15000 }],
   v_strength_fatigue_flags: [{
     exercise_id: "Barbell_Squat",
     flag: "e1rm_down",
@@ -117,7 +116,6 @@ Deno.test("get_adaptation_evidence on an empty log says so rather than inventing
   const t = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures({
     v_training_gaps: [],
     v_weekly_session_load: [],
-    v_weekly_endurance: [],
     v_strength_fatigue_flags: [],
     v_wellbeing_signals: [],
     v_checkin_tag_counts: [],
@@ -172,7 +170,6 @@ Deno.test("propose_deload refuses when there is nothing on that side to cite", a
   const t = toolHarness(registerProposeDeload, "propose_deload", fixtures({
     v_training_gaps: [],
     v_weekly_session_load: [],
-    v_weekly_endurance: [],
     v_strength_fatigue_flags: [],
     v_wellbeing_signals: [],
     v_checkin_tag_counts: [],
@@ -413,25 +410,37 @@ Deno.test("freezeEvidence: the item cap and the byte cap add up in trimmed_items
 // ---------------------------------------------------------------------------
 // Review fixes (PR #62)
 
-Deno.test("buildEvidence: a failed endurance read leaves the strength evidence standing", async () => {
-  const t = toolHarness(
-    registerGetAdaptationEvidence,
-    "get_adaptation_evidence",
-    fixtures(),
-    TEST_USER,
-    { requestId: "t" },
-    { errors: { v_weekly_endurance: { code: "57014", message: "statement timeout" } } },
-  );
+Deno.test("buildEvidence: a withheld run is never read as a running gap", async () => {
+  const base = fixtures().v_training_gaps[0];
+  const f = fixtures({ v_training_gaps: [{
+    ...base,
+    last_run_on: null,
+    days_since_run: null,
+    running_band: null,
+    running_withheld: true,
+    logged_gap: null,
+  }] });
+  const t = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", f);
   const body = payload(await t.run({}));
   const items = body.data.items as Record<string, unknown>[];
-  assertEquals(items.some((i) => i.source === "v_strength_fatigue_flags"), true);
-  assertEquals(items.some((i) => i.source === "v_weekly_endurance"), false);
-  assertStringIncludes(body.data.not_evaluable.join(" "), "unavailable, not zero");
+  assertEquals(items.some((i) => i.source === "v_training_gaps" && i.side === "running"), false);
+  assertEquals(items.some((i) => i.source === "v_training_gaps" && i.side === "strength"), true);
+  assertStringIncludes(body.data.not_evaluable.join(" "), "Running gap: not evaluable");
+});
 
-  const ok = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures());
-  const vol = (payload(await ok.run({})).data.items as Record<string, unknown>[])
-    .find((i) => i.source === "v_weekly_endurance")!;
-  assertEquals(vol.scope, "on_foot");
+Deno.test("buildEvidence: withheld endurance sessions are counted and the totals called partial", async () => {
+  const f = fixtures({ v_weekly_session_load: [
+    ...fixtures().v_weekly_session_load.map((w) => ({ ...w, withheld_sessions: 0 })),
+    { week_start: day(-7), modality: "running", sessions: 0, rated_sessions: 0, load_au: null, duration_min: null, over_4h_sessions: 0, withheld_sessions: 3 },
+  ] });
+  const body = payload(await toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", f).run({}));
+  assertStringIncludes(body.data.not_evaluable.join(" "), "3 endurance session(s)");
+  assertStringIncludes(body.data.not_evaluable.join(" "), "partial, not low");
+  // The unfiltered endurance rollup is no longer read at all.
+  assertEquals(
+    (body.data.items as Record<string, unknown>[]).some((i) => i.source === "v_weekly_endurance"),
+    false,
+  );
 });
 
 Deno.test("freezeEvidence keeps at most 60 items and never trims what is pinned", () => {
@@ -506,7 +515,6 @@ Deno.test("the log's overall gap label is not evidence; a reported illness is", 
   const empty = fixtures({
     v_training_gaps: [],
     v_weekly_session_load: [],
-    v_weekly_endurance: [],
     v_strength_fatigue_flags: [],
     v_wellbeing_signals: [],
     v_checkin_tag_counts: [],
