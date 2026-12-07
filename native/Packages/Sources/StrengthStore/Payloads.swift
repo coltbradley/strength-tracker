@@ -184,6 +184,40 @@ public struct SessionInsert: Codable, Equatable, Sendable {
     }
 }
 
+/// `session_skips` insert (pwa SessionSkipInsert): one row per entry still
+/// skipped when Finish is tapped. Every column on every row, explicit nulls.
+public struct SessionSkipInsert: Codable, Equatable, Sendable {
+    public enum Scope: String, Codable, Sendable { case exercise, warmups }
+    public var id: String
+    public var sessionId: String
+    public var prescriptionId: String?
+    public var exerciseId: String
+    public var scope: Scope
+    public var reason: String?
+    public init(id: String = UUID().uuidString.lowercased(), sessionId: String, prescriptionId: String?,
+                exerciseId: String, scope: Scope, reason: String?) {
+        self.id = id
+        self.sessionId = sessionId
+        self.prescriptionId = prescriptionId
+        self.exerciseId = exerciseId
+        self.scope = scope
+        self.reason = reason
+    }
+    enum CodingKeys: String, CodingKey {
+        case id, scope, reason
+        case sessionId = "session_id", prescriptionId = "prescription_id", exerciseId = "exercise_id"
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(prescriptionId, forKey: .prescriptionId)
+        try c.encode(exerciseId, forKey: .exerciseId)
+        try c.encode(scope, forKey: .scope)
+        try c.encode(reason, forKey: .reason)
+    }
+}
+
 /// `set_voids` insert: hides one set from every view. Append-only.
 public struct SetVoidInsert: Codable, Equatable, Sendable {
     public var setId: String

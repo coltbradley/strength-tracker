@@ -26,6 +26,8 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case setNote = "set_note"
     /// `apply_session_patch` RPC.
     case patchSession = "patch_session"
+    /// `session_skips` upsert on id, ignore duplicates (queued at Finish).
+    case insertSessionSkip = "insert_session_skip"
 }
 
 public enum MutationState: String, Codable, Sendable {

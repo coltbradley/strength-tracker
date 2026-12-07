@@ -1,0 +1,186 @@
+{
+  "format" : 1,
+  "mutations" : [
+    {
+      "args" : {
+        "id" : "00000000-0000-4000-8000-0000000000b1",
+        "planned_workout_id" : "00000000-0000-4000-8000-0000000000c1",
+        "started_at" : "2026-12-06T10:00:00.000Z"
+      },
+      "name" : "insert_session"
+    },
+    {
+      "args" : {
+        "duration_seconds" : null,
+        "entered_load" : 60,
+        "entered_unit" : "kg",
+        "exercise_id" : "Barbell_Squat",
+        "id" : "00000000-0000-4000-8000-000000000101",
+        "load_entry" : "total",
+        "load_kg" : 60,
+        "performed_at" : "2026-12-06T10:00:00.000Z",
+        "prescription_id" : "00000000-0000-4000-8000-0000000000e1",
+        "reps" : 15,
+        "rest_seconds_actual" : null,
+        "rpe" : null,
+        "session_id" : "00000000-0000-4000-8000-0000000000b1",
+        "set_index" : 0,
+        "set_type" : "warmup"
+      },
+      "name" : "log_set"
+    },
+    {
+      "args" : {
+        "duration_seconds" : null,
+        "entered_load" : 225,
+        "entered_unit" : "lb",
+        "exercise_id" : "Barbell_Squat",
+        "id" : "00000000-0000-4000-8000-000000000102",
+        "load_entry" : "total",
+        "load_kg" : 102.06,
+        "performed_at" : "2026-12-06T10:00:00.000Z",
+        "prescription_id" : null,
+        "reps" : 5,
+        "rest_seconds_actual" : 180,
+        "rpe" : 8.5,
+        "session_id" : "00000000-0000-4000-8000-0000000000b1",
+        "set_index" : 1,
+        "set_type" : "working"
+      },
+      "name" : "log_set"
+    },
+    {
+      "args" : {
+        "duration_seconds" : null,
+        "entered_load" : 65,
+        "entered_unit" : "lb",
+        "exercise_id" : "Dumbbell_Row",
+        "id" : "00000000-0000-4000-8000-000000000103",
+        "load_entry" : "per_side",
+        "load_kg" : 58.969999999999999,
+        "performed_at" : "2026-12-06T10:00:00.000Z",
+        "prescription_id" : null,
+        "reps" : 12,
+        "rest_seconds_actual" : null,
+        "rpe" : null,
+        "session_id" : "00000000-0000-4000-8000-0000000000b1",
+        "set_index" : 0,
+        "set_type" : "working"
+      },
+      "name" : "log_set"
+    },
+    {
+      "args" : {
+        "duration_seconds" : null,
+        "entered_load" : null,
+        "entered_unit" : null,
+        "exercise_id" : "Pullups",
+        "id" : "00000000-0000-4000-8000-000000000104",
+        "load_entry" : "total",
+        "load_kg" : 0,
+        "performed_at" : "2026-12-06T10:00:00.000Z",
+        "prescription_id" : null,
+        "reps" : 8,
+        "rest_seconds_actual" : null,
+        "rpe" : null,
+        "session_id" : "00000000-0000-4000-8000-0000000000b1",
+        "set_index" : 0,
+        "set_type" : "working"
+      },
+      "name" : "log_set"
+    },
+    {
+      "args" : {
+        "duration_seconds" : 45,
+        "entered_load" : 24,
+        "entered_unit" : "kg",
+        "exercise_id" : "Dumbbell_Row",
+        "id" : "00000000-0000-4000-8000-000000000105",
+        "load_entry" : "total",
+        "load_kg" : 24,
+        "performed_at" : "2026-12-06T10:00:00.000Z",
+        "prescription_id" : null,
+        "reps" : 0,
+        "rest_seconds_actual" : null,
+        "rpe" : null,
+        "session_id" : "00000000-0000-4000-8000-0000000000b1",
+        "set_index" : 1,
+        "set_type" : "working"
+      },
+      "name" : "log_set"
+    },
+    {
+      "args" : {
+        "note" : "Felt fast",
+        "set_id" : "00000000-0000-4000-8000-000000000101",
+        "updated_at" : "2026-12-06T10:05:00.000Z"
+      },
+      "name" : "set_note"
+    },
+    {
+      "args" : {
+        "duration_seconds" : null,
+        "entered_load" : 62.5,
+        "entered_unit" : "kg",
+        "exercise_id" : "Barbell_Squat",
+        "id" : "00000000-0000-4000-9000-000000000001",
+        "load_entry" : "total",
+        "load_kg" : 62.5,
+        "performed_at" : "2026-12-06T10:00:00.000Z",
+        "prescription_id" : "00000000-0000-4000-8000-0000000000e1",
+        "reps" : 15,
+        "rest_seconds_actual" : null,
+        "rpe" : null,
+        "session_id" : "00000000-0000-4000-8000-0000000000b1",
+        "set_index" : 0,
+        "set_type" : "warmup"
+      },
+      "name" : "log_set"
+    },
+    {
+      "args" : {
+        "set_id" : "00000000-0000-4000-8000-000000000101"
+      },
+      "name" : "void_set"
+    },
+    {
+      "args" : {
+        "note" : "Fixed load",
+        "set_id" : "00000000-0000-4000-9000-000000000001",
+        "updated_at" : "2026-12-06T10:06:00.000Z"
+      },
+      "name" : "set_note"
+    },
+    {
+      "args" : {
+        "exercise_id" : "Face_Pull",
+        "id" : "00000000-0000-4000-9000-000000000002",
+        "prescription_id" : null,
+        "reason" : "Shoulder tight",
+        "scope" : "exercise",
+        "session_id" : "00000000-0000-4000-8000-0000000000b1"
+      },
+      "name" : "insert_session_skip"
+    },
+    {
+      "args" : {
+        "exercise_id" : "Barbell_Squat",
+        "id" : "00000000-0000-4000-9000-000000000003",
+        "prescription_id" : "00000000-0000-4000-8000-0000000000e1",
+        "reason" : null,
+        "scope" : "warmups",
+        "session_id" : "00000000-0000-4000-8000-0000000000b1"
+      },
+      "name" : "insert_session_skip"
+    },
+    {
+      "args" : {
+        "endedAt" : "2026-12-06T11:00:00.000Z",
+        "sessionId" : "00000000-0000-4000-8000-0000000000b1",
+        "sessionRpe" : 7
+      },
+      "created_at" : "2026-12-06T11:00:00.000Z",
+      "name" : "patch_session"
+    }
+  ]
+}

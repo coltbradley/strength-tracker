@@ -51,6 +51,8 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
             return await upsert("set_notes", onConflict: "set_id", merge: true, body: m.args)
         case .patchSession:
             return await patchSession(m)
+        case .insertSessionSkip:
+            return await upsert("session_skips", onConflict: "id", merge: false, body: m.args)
         }
     }
 

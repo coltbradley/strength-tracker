@@ -146,6 +146,8 @@ public protocol StrengthSync: Sendable {
     func sessionSets(sessionId: String) async -> Cached<[SetRow]>?
     func recentSessions() async -> Cached<[SessionSummary]>?
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>?
+    /// "Last time" for these exercises, from sessions other than `excludingSession`.
+    func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>?
 }
 
 public final class SupabaseReads: StrengthSync, @unchecked Sendable {
@@ -287,6 +289,19 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
                 ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
                 ("order", "started_at.desc"), ("limit", "60"),
             ]))
+        }
+    }
+
+    public func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>? {
+        guard !exerciseIds.isEmpty else { return Cached(value: [:], fetchedAt: Date(), stale: nil) }
+        return await cached("last:\(exerciseIds.sorted().joined(separator: ",")):\(excludingSession ?? "")") {
+            var query: [(String, String)] = [
+                ("select", "id,session_id,exercise_id,prescription_id,set_index,set_type,load_kg,reps,performed_at,rest_seconds_actual,load_entry,rpe,entered_load,entered_unit,duration_seconds"),
+                ("exercise_id", Self.inList(exerciseIds)), ("order", "performed_at.desc,id.desc"), ("limit", "1000"),
+            ]
+            if let excludingSession { query.append(("session_id", "neq.\(excludingSession)")) }
+            let rows = try decode([SetRow].self, try await get("v_live_sets", query))
+            return LastActuals.build(rows, excludingSession: excludingSession)
         }
     }
 

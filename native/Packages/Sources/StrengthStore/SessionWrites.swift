@@ -141,10 +141,28 @@ public enum SessionWrites {
                                     dependsOn: parents, sessionId: sessionId, entityId: setId)], now: now)
     }
 
-    public static func finish(_ log: MutationLog, sessionId: String, endedAt: Date, sessionRpe: Double?) throws {
+    /// Finish: the still-skipped entries' `session_skips` rows FIRST, then the
+    /// close, in one transaction (End.tsx queues skips before the patch).
+    public static func finish(_ log: MutationLog, sessionId: String, endedAt: Date, sessionRpe: Double?,
+                              skips: [SessionSkipInsert] = []) throws {
+        let parents = try sessionParent(log, sessionId)
+        var batch = try skips.map { s -> NewMutation in
+            if let r = s.reason, r.count > 200 { throw SetWriteRefused("A skip reason is at most 200 characters.") }
+            return try NewMutation(name: .insertSessionSkip, payload: s, dependsOn: parents, sessionId: sessionId, entityId: s.id)
+        }
         let patch = SessionPatch(sessionId: sessionId, endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe)
-        try log.append([NewMutation(name: .patchSession, payload: patch,
-                                    dependsOn: sessionParent(log, sessionId), sessionId: sessionId, entityId: sessionId)])
+        batch.append(try NewMutation(name: .patchSession, payload: patch, dependsOn: parents, sessionId: sessionId,
+                                     entityId: sessionId))
+        try log.append(batch, now: endedAt)
+    }
+
+    /// The newest note this log holds for each set (set_notes is last-write-wins).
+    public static func localNotes(_ log: MutationLog, sessionId: String) throws -> [String: String] {
+        var out: [String: String] = [:]
+        for m in try log.forSession(sessionId) where m.name == .setNote {
+            if let n = try? m.decodeArgs(SetNoteUpsert.self) { out[n.setId] = n.note }
+        }
+        return out
     }
 
     /// The session's live sets: the server's live rows ∪ this log's sets, minus
