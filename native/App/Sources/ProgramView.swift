@@ -1,0 +1,309 @@
+import CoreBridge
+import StrengthStore
+import StrengthSync
+import SwiftUI
+
+/// PROGRAM (pwa/src/screens/Plan.tsx, read side): any coach drafts waiting
+/// for a yes or no, then this week day by day with the selected day's work.
+/// The plan editor stays in the PWA for now.
+struct ProgramView: View {
+    @Environment(AppModel.self) private var model
+    @State private var drafts: [CoachDraft] = []
+    @State private var plan: Cached<TodayPlan>?
+    @State private var selected: String = AppModel.today()
+    @State private var rx: [String: [ResolvedPrescription]] = [:]
+
+    var week: [String] { TodayView.weekDates(model.localDate) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.s8) {
+                ForEach(drafts) { d in
+                    DraftCard(draft: d) { await load() }
+                }
+                VStack(alignment: .leading, spacing: Tokens.s3) {
+                    Text("Today · \(TodayView.longDate(model.localDate))").eyebrow(Theme.accent, weight: .bold)
+                    if let name = plan?.value.programNames.values.first {
+                        Text(name).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                    }
+                }
+                .padding(.top, drafts.isEmpty ? Tokens.s9 : 0)
+                if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
+                Text("This week").eyebrow(Theme.accent, weight: .bold)
+                Text(summary).eyebrow(size: 13)
+                dayChips
+                ForEach(workouts(on: selected)) { w in dayCard(w) }
+                if workouts(on: selected).isEmpty {
+                    Text("Nothing planned on \(Self.short(selected)).").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                }
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.bottom, Tokens.s9)
+        }
+        .refreshable { await load() }
+        .task(id: model.localDate) {
+            selected = model.localDate
+            await load()
+        }
+        .task(id: selected) { await loadRx() }
+    }
+
+    // MARK: data
+
+    func workouts(on date: String) -> [PlannedWorkout] {
+        (plan?.value.workouts ?? []).filter { $0.scheduledDate == date }
+    }
+
+    func isDone(_ w: PlannedWorkout) -> Bool { plan?.value.doneWorkoutIds.contains(w.id) ?? false }
+
+    var summary: String {
+        let days = (plan?.value.workouts ?? []).filter { ($0.exerciseCount ?? 1) > 0 }
+        let done = days.filter(isDone).count
+        let skipped = days.filter { !isDone($0) && $0.skippedAt != nil }.count
+        let missed = days.filter { !isDone($0) && $0.skippedAt == nil && ($0.scheduledDate ?? "") < model.localDate }.count
+        let toGo = days.count - done - skipped - missed
+        return "\(done) done · \(toGo) to go · \(missed) missed · \(skipped) skipped"
+    }
+
+    func load() async {
+        guard let account = model.account else { return }
+        plan = await account.reads.week(from: week.first!, to: week.last!)
+        drafts = (try? await account.drafts.drafts(ownerId: account.ownerId, today: model.localDate)) ?? []
+        await loadRx()
+    }
+
+    func loadRx() async {
+        guard let reads = model.account?.reads else { return }
+        for w in workouts(on: selected) where rx[w.id] == nil {
+            if let r = await reads.prescriptions(plannedWorkoutId: w.id) { rx[w.id] = r.value }
+        }
+    }
+
+    // MARK: pieces
+
+    var dayChips: some View {
+        HStack(spacing: Tokens.s3) {
+            ForEach(week, id: \.self) { d in
+                let ws = workouts(on: d)
+                let done = ws.contains(where: isDone)
+                let missed = !ws.isEmpty && !done && d < model.localDate && ws.allSatisfy { $0.skippedAt == nil }
+                let skipped = !ws.isEmpty && ws.allSatisfy { $0.skippedAt != nil }
+                Button { selected = d } label: {
+                    VStack(spacing: Tokens.s2) {
+                        Text(WeekStrip.letter(d)).font(Typeface.mono(13, .bold)).foregroundStyle(Theme.textDim)
+                        Text(Self.dayNumber(d)).font(Typeface.sans(20, .bold))
+                            .foregroundStyle(missed ? Theme.danger : ws.isEmpty ? Theme.textDim : Theme.text)
+                            .strikethrough(skipped)
+                        Circle().fill(done ? Theme.text : .clear).frame(width: 5, height: 5)
+                            .overlay(d == model.localDate ? Capsule().fill(Theme.accent).frame(width: 14, height: 2) : nil)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 64)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+                    .overlay(RoundedRectangle(cornerRadius: Tokens.rCard)
+                        .stroke(d == selected ? Theme.accent : Theme.ruleHair, lineWidth: d == selected ? 2 : 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("day-\(d)")
+            }
+        }
+    }
+
+    func dayCard(_ w: PlannedWorkout) -> some View {
+        let list = (rx[w.id] ?? []).sorted { $0.position < $1.position }
+        let entries = buildEntries(list, equipment: [:])
+        let unit = LoadUnit(rawValue: model.settings.unit) ?? .kg
+        let isToday = w.scheduledDate == model.localDate
+        return VStack(alignment: .leading, spacing: Tokens.s6) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: Tokens.s2) {
+                    Text(Self.short(w.scheduledDate ?? "")).eyebrow(Theme.accent, weight: .bold)
+                    Text(w.label ?? "Day").font(Typeface.sans(22, .bold)).foregroundStyle(Theme.text)
+                }
+                Spacer()
+                Text(isDone(w) ? "Done" : w.skippedAt != nil ? "Skipped" : isToday ? "Today" : "").eyebrow(size: 13)
+            }
+            if isToday && !isDone(w) && w.skippedAt == nil && model.activeSession == nil && (w.exerciseCount ?? 1) > 0 {
+                Button("Start session") { model.startSession(w) }
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
+                    .accessibilityIdentifier("program-start")
+            }
+            ForEach(entries) { e in
+                VStack(alignment: .leading, spacing: Tokens.s2) {
+                    Rectangle().fill(Theme.ruleHair).frame(height: 1)
+                    HStack(alignment: .firstTextBaseline) {
+                        if let g = e.supersetGroup {
+                            Text(String(UnicodeScalar(UInt8(64 + min(max(g, 1), 26)))))
+                                .font(Typeface.mono(14, .bold)).foregroundStyle(Theme.textDim)
+                        }
+                        Text(e.name).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+                        Spacer()
+                        if e.brackets.count == 1 {
+                            Text(schemeText(e.brackets[0], unit: unit)).font(Typeface.mono(14)).foregroundStyle(Theme.textDim)
+                        }
+                    }
+                    if e.brackets.count > 1 {
+                        Text(e.brackets.map { schemeText($0, unit: unit) }.joined(separator: " · "))
+                            .font(Typeface.mono(14)).foregroundStyle(Theme.textDim)
+                    }
+                    if let n = e.brackets.first?.notes, !n.isEmpty {
+                        (Text("Note · ").font(Typeface.sans(15, .bold)).foregroundStyle(Theme.info)
+                         + Text(n).font(Typeface.sans(15)).foregroundStyle(Theme.text))
+                    }
+                }
+            }
+            if list.isEmpty && (w.exerciseCount ?? 0) > 0 { ProgressView() }
+        }
+        .padding(Tokens.s8)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Tokens.radiusCard))
+        .overlay(RoundedRectangle(cornerRadius: Tokens.radiusCard).stroke(Theme.accent, lineWidth: 1.5))
+    }
+
+    static func short(_ date: String) -> String {
+        guard let d = TodayView.iso.date(from: date) else { return date }
+        let f = DateFormatter()
+        f.dateFormat = "EEE d MMM"
+        return f.string(from: d)
+    }
+
+    static func dayNumber(_ date: String) -> String {
+        guard let d = TodayView.iso.date(from: date) else { return "" }
+        return String(Calendar.current.component(.day, from: d))
+    }
+}
+
+/// "Draft from your coach": what it holds, what it doubles up on, and the
+/// lifter's Confirm or Discard. Online; nothing is queued.
+struct DraftCard: View {
+    @Environment(AppModel.self) private var model
+    let draft: CoachDraft
+    let reload: () async -> Void
+    @State private var busy = false
+    @State private var error: String?
+    @State private var askDiscard = false
+    @State private var attested = false
+
+    var claimsCoach: Bool { draft.review?.authoredBy == .humanCoach }
+    var notes: [GuardrailNote] { draft.review?.warnings ?? [] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Draft from your coach").eyebrow(weight: .bold)
+                Spacer()
+                Text("Not on your plan yet").eyebrow(size: 12)
+            }
+            Text("Check it matches what your coach sent. Nothing goes on your calendar until you confirm.")
+                .font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
+            Text(draft.name).font(Typeface.sans(22, .bold)).foregroundStyle(Theme.text)
+                .accessibilityIdentifier("draft-name")
+            if let same = draft.sameNameAs {
+                warning("You already have a program called \(same). Confirming adds a second one.")
+            }
+            ForEach(draft.overlaps, id: \.draftDayId) { o in
+                let when = o.scheduledDate.map(ProgramView.short) ?? "an undated day"
+                let what = o.dayLabel.map { "\($0) (\(when))" } ?? when
+                warning(o.reason == .sameDate ? "\(o.programName) already has \(what) on that date"
+                        : "\(o.programName) already has a similar day: \(what)")
+            }
+            if draft.days.isEmpty {
+                Text("This draft has no days yet.").font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
+            }
+            ForEach(draft.days) { d in
+                VStack(alignment: .leading, spacing: Tokens.s2) {
+                    Text(d.scheduledDate.map(ProgramView.short) ?? "Day \(d.dayIndex + 1)").eyebrow(Theme.accent, weight: .bold)
+                    if let l = d.label { Text(l).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text) }
+                    Text(d.exercises.map(\.name).joined(separator: " · ")).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
+                }
+            }
+            if draft.review != nil && (claimsCoach || !notes.isEmpty) { guardrails }
+            if let error { Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
+            HStack(spacing: Tokens.s4) {
+                Button(busy ? "Saving…" : "Confirm") { Task { await act(confirm: true) } }
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 18, enabled: !claimsCoach || attested)).fixedSize()
+                    .disabled(busy || (claimsCoach && !attested))
+                    .accessibilityIdentifier("draft-confirm")
+                Button("Discard") { askDiscard = true }
+                    .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18)).fixedSize()
+                    .disabled(busy)
+                    .accessibilityIdentifier("draft-discard")
+            }
+            Rectangle().fill(Theme.rule).frame(height: 1).padding(.top, Tokens.s4)
+        }
+        .padding(.top, Tokens.s9)
+        .confirmationDialog("Discard \(draft.name)?", isPresented: $askDiscard, titleVisibility: .visible) {
+            Button("Discard draft", role: .destructive) { Task { await act(confirm: false) } }
+        } message: {
+            Text("It leaves your drafts. It is kept on the server, not deleted.")
+        }
+    }
+
+    /// #65: what the safety rules say, and the lifter's own word when the
+    /// coach claims the program is their human coach's.
+    var guardrails: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            if claimsCoach {
+                Text("The coach says this is a program your own coach wrote. It cannot check that, so it kept the program as written and is showing you what the safety rules say. Confirm only if it is your coach’s.")
+                    .font(Typeface.sans(15)).foregroundStyle(Theme.text)
+            }
+            if !notes.isEmpty {
+                Text(claimsCoach ? "These rules flag it:" : "Heads up before you confirm:")
+                    .font(Typeface.sans(15, .bold)).foregroundStyle(Theme.text)
+                ForEach(Array(notes.enumerated()), id: \.offset) { _, n in
+                    Text("• " + (n.scheduledDate.map { ProgramView.short($0) + ": " } ?? "") + n.reason
+                         + (n.downgradedFrom != nil ? " (would have been refused as the coach’s own plan)" : ""))
+                        .font(Typeface.sans(15)).foregroundStyle(Theme.text)
+                }
+            }
+            if claimsCoach {
+                Toggle(isOn: $attested) {
+                    Text("This is the program my coach wrote").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
+                }
+                .toggleStyle(CheckboxStyle())
+                .disabled(busy)
+                .accessibilityIdentifier("draft-attest")
+            }
+        }
+        .padding(Tokens.s6)
+        .background(Theme.surfaceDanger, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Guardrail notes")
+    }
+
+    func warning(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(Typeface.sans(14)).foregroundStyle(Theme.danger)
+    }
+
+    func act(confirm: Bool) async {
+        guard let drafts = model.account?.drafts else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if confirm { try await drafts.confirm(draft, now: Date()) } else { try await drafts.discard(draft, now: Date()) }
+            error = nil
+            await reload()
+        } catch CoachDraftError.notAsReviewed(let m) {
+            error = "\(m). Showing the latest."
+            await reload()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A real checkbox (the PWA's), at least 44 pt.
+struct CheckboxStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: Tokens.s5) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 24)).foregroundStyle(configuration.isOn ? Theme.accent : Theme.controlOutline)
+                configuration.label
+            }
+            .frame(minHeight: Theme.minTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+    }
+}

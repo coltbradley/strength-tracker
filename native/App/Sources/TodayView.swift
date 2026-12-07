@@ -168,21 +168,7 @@ struct TodayView: View {
         rx = all
     }
 
-    /// The session insert is durable in the log BEFORE the pointer to it exists.
-    func start(_ w: PlannedWorkout?) {
-        guard let log = model.account?.log else { return }
-        let s = ActiveSession(id: UUID().uuidString.lowercased(), plannedWorkoutId: w?.id,
-                              startedAt: ISOTime.string(Date()), label: w?.label ?? "Workout")
-        do {
-            try SessionWrites.startSession(log, SessionInsert(id: s.id, plannedWorkoutId: s.plannedWorkoutId, startedAt: s.startedAt))
-        } catch {
-            return
-        }
-        model.setActive(s)
-        model.flush()
-        RestController.requestPermission()
-        model.presentedSession = s
-    }
+    func start(_ w: PlannedWorkout?) { model.startSession(w) }
 
     // MARK: dates
 

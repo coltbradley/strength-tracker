@@ -25,14 +25,17 @@ final class Account {
     let cache: ReadCache
     let worker: UploadWorker
     let reads: StrengthSync
+    let drafts: DraftSource
 
-    init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync) {
+    init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
+         drafts: DraftSource) {
         self.ownerId = ownerId
         self.email = email
         self.log = log
         self.cache = cache
         self.worker = worker
         self.reads = reads
+        self.drafts = drafts
     }
 }
 
@@ -54,6 +57,8 @@ final class AppModel {
 
     let client: SupabaseClient?
     let config: SupabaseConfig?
+    /// The coach edge function (or the demo's), nil when unconfigured.
+    private(set) var coach: CoachSource?
     private let pathMonitor = NWPathMonitor()
     private var authTask: Task<Void, Never>?
 
@@ -76,6 +81,7 @@ final class AppModel {
         if AppModel.isFixture {
             client = nil
             config = nil
+            coach = FixtureCoach()
             openUITestAccount()
             return
         }
@@ -87,9 +93,11 @@ final class AppModel {
         }
         let config = SupabaseConfig(url: url, anonKey: key)
         self.config = config
-        client = SupabaseClient(
+        let client = SupabaseClient(
             supabaseURL: url, supabaseKey: key,
             options: SupabaseClientOptions(auth: .init(emitLocalSessionAsInitialSession: true)))
+        self.client = client
+        coach = CoachClient(config: config, auth: client.auth)
         watchAuth()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
@@ -155,7 +163,8 @@ final class AppModel {
             let transport = PostgRESTTransport(config: config, auth: client.auth)
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { AppModel.liveUserId(client) })
             let reads = SupabaseReads(config: config, auth: client.auth, cache: cache)
-            install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads))
+            install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
+                            drafts: CoachDraftService(config: config, auth: client.auth)))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -219,6 +228,24 @@ final class AppModel {
         phase = .signedOut
     }
 
+    // MARK: starting a workout
+
+    /// The session insert is durable in the log BEFORE the pointer to it exists.
+    func startSession(_ w: PlannedWorkout?) {
+        guard let log = account?.log, activeSession == nil else { return }
+        let s = ActiveSession(id: UUID().uuidString.lowercased(), plannedWorkoutId: w?.id,
+                              startedAt: ISOTime.string(Date()), label: w?.label ?? "Workout")
+        do {
+            try SessionWrites.startSession(log, SessionInsert(id: s.id, plannedWorkoutId: s.plannedWorkoutId, startedAt: s.startedAt))
+        } catch {
+            return
+        }
+        setActive(s)
+        flush()
+        RestController.requestPermission()
+        presentedSession = s
+    }
+
     // MARK: session pointer
 
     func setActive(_ s: ActiveSession?) {
@@ -239,12 +266,21 @@ final class AppModel {
             let transport: MutationTransport = AppModel.isDemo ? DemoAckTransport() : OfflineTransport()
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { owner })
             install(Account(ownerId: owner, email: "demo@example.com", log: log, cache: cache, worker: worker,
-                            reads: FixtureReads()))
+                            reads: DemoReads(), drafts: FixtureDrafts()))
         } catch {
             phase = .misconfigured(error.localizedDescription)
         }
     }
 }
+
+/// Coach drafts: read and decided online (never queued).
+protocol DraftSource: Sendable {
+    func drafts(ownerId: String, today: String) async throws -> [CoachDraft]
+    func confirm(_ draft: CoachDraft, now: Date) async throws
+    func discard(_ draft: CoachDraft, now: Date) async throws
+}
+
+extension CoachDraftService: DraftSource {}
 
 /// Device-local settings (AGENTS: settings never sync).
 struct DeviceSettings: Codable, Equatable {

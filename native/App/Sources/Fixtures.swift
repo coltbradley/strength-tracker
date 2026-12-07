@@ -24,7 +24,7 @@ struct DemoAckTransport: MutationTransport {
     func refreshAuth() async throws -> Bool { true }
 }
 
-struct FixtureReads: StrengthSync {
+struct DemoReads: StrengthSync {
     static let workoutId = "pw-fixture-1"
 
     static func iso(_ offsetDays: Int) -> String {
@@ -130,4 +130,28 @@ struct FixtureReads: StrengthSync {
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>? {
         Cached(value: [Self.day("pw-a", -6, "Upper A")].filter { ids.contains($0.id) }, fetchedAt: Date(), stale: nil)
     }
+}
+
+/// Demo coach draft: a deload week the lifter can confirm or discard.
+final class FixtureDrafts: DraftSource, @unchecked Sendable {
+    private var pending = true
+
+    func drafts(ownerId: String, today: String) async throws -> [CoachDraft] {
+        guard pending else { return [] }
+        let day = DraftDay(id: "draft-day-1", dayIndex: 0, label: "Deload · Lower", scheduledDate: DemoReads.iso(8),
+                           exerciseCount: 3, rows: ["r1:ex-squat", "r2:ex-rdl", "r3:ex-row"],
+                           exercises: [DraftExercise(exerciseId: "ex-squat", name: "Barbell Squat"),
+                                       DraftExercise(exerciseId: "ex-rdl", name: "Romanian Deadlift"),
+                                       DraftExercise(exerciseId: "ex-row", name: "Dumbbell Row")])
+        let review = GuardrailReview.parse([
+            "authored_by": "human_coach",
+            "warnings": [["rule": "volume_jump", "reason": "Squat volume is 40% above the last two weeks",
+                          "scheduled_date": DemoReads.iso(8)]],
+        ])
+        return [CoachDraft(id: "draft-1", name: "Deload week", createdAt: ISOTime.string(Date()), days: [day],
+                           sameNameAs: nil, overlaps: [], review: review)]
+    }
+
+    func confirm(_ draft: CoachDraft, now: Date) async throws { pending = false }
+    func discard(_ draft: CoachDraft, now: Date) async throws { pending = false }
 }

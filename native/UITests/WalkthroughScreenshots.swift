@@ -49,6 +49,31 @@ final class WalkthroughScreenshots: XCTestCase {
         tapWhenReady(app.buttons["checkin-save"])
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 5))
 
+        // Program tab: the coach's draft, then this week.
+        tapWhenReady(app.buttons["tab-program"])
+        XCTAssertTrue(app.staticTexts["draft-name"].waitForExistence(timeout: 5))
+        shot(app, "02c-program-draft", mode)
+        app.swipeUp()
+        shot(app, "02d-program-week", mode)
+        app.swipeDown()
+        XCTAssertFalse(app.buttons["draft-confirm"].isEnabled, "a claimed coach's program waits for the lifter's word")
+        tapWhenReady(app.descendants(matching: .any)["draft-attest"].firstMatch)
+        tapWhenReady(app.buttons["draft-confirm"])
+        XCTAssertTrue(app.staticTexts["draft-name"].waitForNonExistence(timeout: 5))
+        tapWhenReady(app.buttons["tab-train"])
+        XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 5))
+
+        // Coach: one turn, streamed.
+        tapWhenReady(app.buttons["open-coach"])
+        let input = app.textFields["coach-input"].exists ? app.textFields["coach-input"] : app.textViews["coach-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("How should I go today?")
+        tapWhenReady(app.buttons["coach-send"])
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'bar speed drops'")).firstMatch.waitForExistence(timeout: 10))
+        shot(app, "02e-coach", mode)
+        tapWhenReady(app.buttons["Close"])
+
         tapWhenReady(app.buttons["start-pw-fixture-1"])
         XCTAssertTrue(app.buttons["log-set"].waitForExistence(timeout: 8))
         shot(app, "03-focus", mode)

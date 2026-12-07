@@ -139,6 +139,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(Typeface.sans(size, weight, relativeTo: .headline))
             .textCase(uppercase ? .uppercase : nil)
+            .padding(.horizontal, Tokens.s9)
             .frame(maxWidth: .infinity, minHeight: height)
             .foregroundStyle(Theme.onAccent)
             .background(enabled ? (configuration.isPressed ? Theme.accentPress : Theme.accent) : Theme.completed,

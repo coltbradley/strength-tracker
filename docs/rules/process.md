@@ -253,7 +253,7 @@ node scripts/work-inventory.mjs --topic "<feature>" --paths <files>
 
 # every column any code SELECTs must exist against that same schema
 node scripts/check-selects.mjs
-node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/vectors-trigger.test.mjs   # same list as ci.yml
+node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/vectors-trigger.test.mjs scripts/native-payload-replay.test.mjs   # same list as ci.yml
 node scripts/check-release-ledger.mjs
 
 # mcp server: serve locally

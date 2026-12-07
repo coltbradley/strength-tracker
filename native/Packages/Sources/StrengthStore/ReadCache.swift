@@ -6,25 +6,11 @@
 import Foundation
 import GRDB
 
-public struct Cached<T: Sendable>: Sendable {
-    public var value: T
-    public var fetchedAt: Date
-    /// nil: fresh from the server. Otherwise why the cache was served.
-    public var stale: StaleReason?
-    public init(value: T, fetchedAt: Date, stale: StaleReason?) {
-        self.value = value
-        self.fetchedAt = fetchedAt
-        self.stale = stale
-    }
-}
+// `Cached` and `StaleReason` are StrengthReads' (shared with the Mac app);
+// this GRDB file is the iPhone's `ReadCacheStore`.
+@_exported import StrengthReads
 
-/// "The server never answered" is not "the server said no" (AGENTS).
-public enum StaleReason: Equatable, Sendable {
-    case offline
-    case refused(String)
-}
-
-public final class ReadCache: @unchecked Sendable {
+public final class ReadCache: ReadCacheStore, @unchecked Sendable {
     let db: DatabaseQueue
 
     public convenience init(directory: URL, ownerId: String) throws {

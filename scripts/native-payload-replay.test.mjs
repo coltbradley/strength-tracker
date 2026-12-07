@@ -133,3 +133,35 @@ test("the result is what the lifter did", async () => {
     await db.exec("reset role; reset app.user_id;");
   }
 });
+
+// Coach draft decisions (CoachDraftService.decide): PATCH programs
+// ?id=eq.X&confirmed_at=is.null&discarded_at=is.null with Prefer
+// return=representation. Zero rows back means "no longer waiting".
+test("confirm and discard decide a pending draft once, as its owner", async () => {
+  const DRAFT_A = "00000000-0000-4000-8000-0000000000f1";
+  const DRAFT_B = "00000000-0000-4000-8000-0000000000f2";
+  const STRANGER = "00000000-0000-4000-8000-0000000000a9";
+  await db.exec(`
+    insert into auth.users (id, email) values ('${STRANGER}', 'other@example.test');
+    insert into programs (id, user_id, name) values ('${DRAFT_A}', '${OWNER}', 'Deload week'), ('${DRAFT_B}', '${OWNER}', 'Peak');
+  `);
+  const decide = async (user, id, column) => {
+    await db.exec(`set app.user_id = '${user}'; set role authenticated;`);
+    try {
+      const r = await db.query(
+        `update programs set ${column} = $2::timestamptz where id = $1 and confirmed_at is null and discarded_at is null returning id`,
+        [id, "2026-12-06T12:00:00.000Z"]);
+      return r.rows.length;
+    } finally {
+      await db.exec("reset role; reset app.user_id;");
+    }
+  };
+  assert.equal(await decide(STRANGER, DRAFT_A, "confirmed_at"), 0, "another account cannot confirm it");
+  assert.equal(await decide(OWNER, DRAFT_A, "confirmed_at"), 1);
+  assert.equal(await decide(OWNER, DRAFT_A, "confirmed_at"), 0, "never re-confirmed");
+  assert.equal(await decide(OWNER, DRAFT_A, "discarded_at"), 0, "a confirmed program is not discarded by the card");
+  assert.equal(await decide(OWNER, DRAFT_B, "discarded_at"), 1);
+  assert.equal(await decide(OWNER, DRAFT_B, "confirmed_at"), 0, "a discarded draft is never revived");
+  const rows = await db.query(`select id, confirmed_at is not null as c, discarded_at is not null as d from programs where id in ($1, $2) order by id`, [DRAFT_A, DRAFT_B]);
+  assert.deepEqual(rows.rows.map((r) => [r.c, r.d]), [[true, false], [false, true]]);
+});

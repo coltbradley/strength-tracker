@@ -67,7 +67,7 @@ struct RootView: View {
     }
 }
 
-enum MainTab: String, CaseIterable { case train, record }
+enum MainTab: String, CaseIterable { case train, program, record }
 
 /// The PWA's shell: a header with the wordmark and the sync mark, the screen,
 /// and a bottom bar of mono tabs (TRAIN · RECORD) with a dot over the current.
@@ -81,6 +81,7 @@ struct MainShell: View {
             Group {
                 switch tab {
                 case .train: TodayView()
+                case .program: ProgramView()
                 case .record: HistoryView()
                 }
             }
@@ -94,12 +95,20 @@ struct MainShell: View {
 
 struct AppHeader: View {
     @Binding var showSettings: Bool
+    @State private var showCoach = false
 
     var body: some View {
         HStack(spacing: Tokens.s6) {
             Text("SET").font(Typeface.mono(16, .bold)).tracking(16 * Tokens.track2).foregroundStyle(Theme.text)
             Spacer()
             SyncChip()
+            Button { showCoach = true } label: {
+                Label("Coach", systemImage: "bubble.left").labelStyle(.titleAndIcon)
+                    .font(Typeface.mono(14, .bold)).textCase(.uppercase).foregroundStyle(Theme.textDim)
+                    .frame(minHeight: Theme.minTarget)
+            }
+            .accessibilityIdentifier("open-coach")
+            .sheet(isPresented: $showCoach) { CoachView() }
             Button { showSettings = true } label: {
                 Image(systemName: "gearshape").font(.system(size: 20)).foregroundStyle(Theme.textDim)
                     .frame(width: Theme.minTarget, height: Theme.minTarget)

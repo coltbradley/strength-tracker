@@ -20,12 +20,16 @@ let package = Package(
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.0.0"),
         .package(url: "https://github.com/supabase/supabase-swift.git", from: "2.0.0"),
         .package(path: "../StrengthCore"),
+        .package(path: "../StrengthUI"),
     ],
     targets: [
         .target(name: "CoreBridge", dependencies: [.product(name: "StrengthCore", package: "StrengthCore")]),
         .target(
             name: "StrengthStore",
-            dependencies: ["CoreBridge", .product(name: "GRDB", package: "GRDB.swift")]
+            dependencies: [
+                "CoreBridge", .product(name: "GRDB", package: "GRDB.swift"),
+                .product(name: "StrengthReads", package: "StrengthUI"),
+            ]
         ),
         .target(
             name: "StrengthSync",
