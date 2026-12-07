@@ -1,0 +1,300 @@
+// Shared test doubles: assertions, a ZIP writer, an in-memory Store and a
+// mocked Garmin Personal API. No assertion library, as in normalize.test.ts.
+// No real credential appears anywhere here; FAKE_KEY is 133 characters of
+// nothing, the length of a real key so the truncation hint is exercised.
+import type { CachedToken, WeightSample } from "./garmin.ts";
+import type { StatusPatch, Store, WellnessRow } from "./ingest.ts";
+import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
+
+export function assertEquals(actual: unknown, expected: unknown, what?: string): void {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) throw new Error(`${what ? what + ": " : ""}got ${a}, expected ${e}`);
+}
+
+export function assert(cond: unknown, what: string): asserts cond {
+  if (!cond) throw new Error(`assertion failed: ${what}`);
+}
+
+export async function assertRejects(fn: () => Promise<unknown>, match: RegExp, what: string): Promise<Error> {
+  try {
+    await fn();
+  } catch (e) {
+    const err = e instanceof Error ? e : new Error(String(e));
+    if (!match.test(err.message)) throw new Error(`${what}: error "${err.message}" did not match ${match}`);
+    return err;
+  }
+  throw new Error(`${what}: expected a rejection`);
+}
+
+export const FAKE_KEY = "k".repeat(133);
+
+export const FIXTURE = Deno.readFileSync(new URL("./fixtures/synthetic-trail-run.fit", import.meta.url));
+
+// ------------------------------------------------------------------- zip
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(b: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const x of b) c = CRC_TABLE[(c ^ x) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+async function deflateRaw(b: Uint8Array): Promise<Uint8Array> {
+  const out = new Uint8Array(await new Response(new Blob([new Uint8Array(b)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  return out;
+}
+
+export interface ZipInput {
+  name: string;
+  bytes: Uint8Array;
+  deflate?: boolean;
+  /** Set the encryption flag (the data is not actually encrypted). */
+  encrypted?: boolean;
+}
+
+export async function makeZip(entries: ZipInput[]): Promise<Uint8Array> {
+  const enc = new TextEncoder();
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = enc.encode(e.name);
+    const data = e.deflate ? await deflateRaw(e.bytes) : e.bytes;
+    const crc = crc32(e.bytes);
+    const flags = e.encrypted ? 1 : 0;
+    const method = e.deflate ? 8 : 0;
+    const local = new Uint8Array(30 + name.length + data.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, flags, true);
+    lv.setUint16(8, method, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, e.bytes.length, true);
+    lv.setUint16(26, name.length, true);
+    local.set(name, 30);
+    local.set(data, 30 + name.length);
+    const central = new Uint8Array(46 + name.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, flags, true);
+    cv.setUint16(10, method, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, e.bytes.length, true);
+    cv.setUint16(28, name.length, true);
+    cv.setUint32(42, offset, true);
+    central.set(name, 46);
+    locals.push(local);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const cdSize = centrals.reduce((n, c) => n + c.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  const all = [...locals, ...centrals, eocd];
+  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+  let p = 0;
+  for (const part of all) {
+    out.set(part, p);
+    p += part.length;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------- jwt
+
+export function fakeJwt(exp: number): string {
+  const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return `${b64({ alg: "none" })}.${b64({ exp, sub: "test" })}.sig`;
+}
+
+// ----------------------------------------------------------------- store
+
+export interface FakeActivity extends NormalizedActivity {
+  id: string;
+  user_id: string;
+  duplicate_of: string | null;
+}
+
+/**
+ * In memory. Deduplication is emulated only as far as the fit_file_id rule
+ * (an equal-or-better copy already held makes the newcomer a duplicate); the
+ * full rule, promotion included, is SQL's and is tested in validate-db EB-*.
+ */
+export class FakeStore implements Store {
+  activities: FakeActivity[] = [];
+  laps = new Map<string, LapRow[]>();
+  streams = new Map<string, StreamRow[]>();
+  files = new Map<string, Uint8Array>();
+  wellness = new Map<string, WellnessRow>();
+  bodyweight: (WeightSample & { user_id: string })[] = [];
+  connections = new Map<string, { vaultSecret: string; enabled: boolean; keyExpiresAt: string | null }>();
+  vault = new Map<string, string>();
+  tokens = new Map<string, CachedToken>();
+  status = new Map<string, StatusPatch>();
+  statusWrites: StatusPatch[] = [];
+  private n = 0;
+
+  findActivity(userId: string, source: Source, externalId: string) {
+    const a = this.activities.find((x) => x.user_id === userId && x.source === source && x.external_id === externalId);
+    return Promise.resolve(a ? { id: a.id, duplicate_of: a.duplicate_of } : null);
+  }
+  insertActivity(userId: string, row: NormalizedActivity) {
+    if (this.activities.some((x) => x.user_id === userId && x.source === row.source && x.external_id === row.external_id)) {
+      return Promise.resolve(null);
+    }
+    const match = row.fit_file_id
+      ? this.activities.find((x) => x.user_id === userId && x.duplicate_of === null && x.fit_file_id === row.fit_file_id)
+      : undefined;
+    const id = `act-${++this.n}`;
+    const duplicate_of = match && match.fidelity >= row.fidelity ? match.id : null;
+    if (match && duplicate_of === null) match.duplicate_of = id;
+    this.activities.push({ ...row, id, user_id: userId, duplicate_of });
+    return Promise.resolve({ id, duplicate_of });
+  }
+  insertLaps(_u: string, id: string, laps: LapRow[]) {
+    this.laps.set(id, laps);
+    return Promise.resolve();
+  }
+  insertStreams(_u: string, id: string, streams: StreamRow[]) {
+    this.streams.set(id, streams);
+    return Promise.resolve();
+  }
+  putRawFile(path: string, bytes: Uint8Array) {
+    this.files.set(path, bytes);
+    return Promise.resolve();
+  }
+  upsertWellness(rows: WellnessRow[]) {
+    for (const r of rows) this.wellness.set(`${r.user_id}|${r.day}`, r);
+    return Promise.resolve();
+  }
+  insertBodyweight(userId: string, rows: WeightSample[]) {
+    let n = 0;
+    for (const r of rows) {
+      if (this.bodyweight.some((b) => b.user_id === userId && b.external_id === r.external_id)) continue;
+      this.bodyweight.push({ ...r, user_id: userId });
+      n++;
+    }
+    return Promise.resolve(n);
+  }
+  garminConnection(userId: string) {
+    return Promise.resolve(this.connections.get(userId) ?? null);
+  }
+  readVaultSecret(name: string) {
+    return Promise.resolve(this.vault.get(name) ?? null);
+  }
+  readToken(userId: string) {
+    return Promise.resolve(this.tokens.get(userId) ?? null);
+  }
+  saveToken(userId: string, t: CachedToken) {
+    this.tokens.set(userId, t);
+    return Promise.resolve();
+  }
+  dropToken(userId: string) {
+    this.tokens.delete(userId);
+    return Promise.resolve();
+  }
+  writeStatus(userId: string, _p: "garmin", patch: StatusPatch) {
+    this.statusWrites.push(patch);
+    this.status.set(userId, { ...(this.status.get(userId) ?? {}), ...patch });
+    return Promise.resolve();
+  }
+  newestStartedAt(userId: string, source: Source) {
+    const rows = this.activities.filter((a) => a.user_id === userId && a.source === source)
+      .map((a) => a.started_at).sort();
+    return Promise.resolve(rows.length ? rows[rows.length - 1] : null);
+  }
+  garminUsers() {
+    return Promise.resolve([...this.connections.entries()].filter(([, c]) => c.enabled).map(([u]) => u));
+  }
+}
+
+// ---------------------------------------------------------------- garmin
+
+export interface MockGarmin {
+  fetchFn: (input: string, init?: RequestInit) => Promise<Response>;
+  calls: { url: string; auth: string | null; method: string }[];
+  tokensMinted: number;
+}
+
+export interface MockGarminOptions {
+  activities?: Record<string, unknown>[];
+  /** activityId -> bytes to serve, or an HTTP status to fail with. */
+  downloads?: Record<string, Uint8Array | number>;
+  tokenStatus?: number;
+  tokenExp?: number;
+  /** Fail these path prefixes with this status. */
+  failPaths?: Record<string, number>;
+  /** The first N data calls answer 401 (an expired bearer). */
+  unauthorizedFirst?: number;
+  hrv?: unknown;
+  restingHr?: number | null;
+  sleepS?: number | null;
+  weights?: unknown;
+}
+
+export function mockGarmin(o: MockGarminOptions = {}): MockGarmin {
+  const m: MockGarmin = { calls: [], tokensMinted: 0, fetchFn: null as never };
+  let unauthorized = o.unauthorizedFirst ?? 0;
+  m.fetchFn = (input, init) => {
+    const url = new URL(input);
+    const headers = new Headers(init?.headers);
+    m.calls.push({ url: url.pathname + url.search, auth: headers.get("authorization"), method: init?.method ?? "GET" });
+    const reply = (body: BodyInit | null, status = 200) => Promise.resolve(new Response(body, { status }));
+    if (url.pathname.endsWith("/personal-api-key/token")) {
+      if (o.tokenStatus && o.tokenStatus !== 200) return reply("no", o.tokenStatus);
+      if (headers.get("authorization") !== `ApiKey ${FAKE_KEY}`) return reply("bad key", 401);
+      m.tokensMinted++;
+      return reply(fakeJwt(o.tokenExp ?? Math.floor(Date.now() / 1000) + 86_400));
+    }
+    if (!headers.get("authorization")?.startsWith("Bearer ")) return reply("no bearer", 401);
+    if (unauthorized > 0) {
+      unauthorized--;
+      return reply("expired", 401);
+    }
+    for (const [prefix, status] of Object.entries(o.failPaths ?? {})) {
+      if (url.pathname.startsWith(prefix)) return reply("fail", status);
+    }
+    if (url.pathname === "/activitylist-service/activities/search/activities") {
+      const start = Number(url.searchParams.get("start"));
+      const limit = Number(url.searchParams.get("limit"));
+      return reply(JSON.stringify((o.activities ?? []).slice(start, start + limit)));
+    }
+    const dl = /^\/download-service\/files\/activity\/(.+)$/.exec(url.pathname);
+    if (dl) {
+      const got = o.downloads?.[decodeURIComponent(dl[1])];
+      if (got === undefined) return reply("missing", 404);
+      if (typeof got === "number") return reply("fail", got);
+      return reply(new Uint8Array(got));
+    }
+    if (url.pathname.startsWith("/hrv-service/hrv/daily/")) return reply(JSON.stringify(o.hrv ?? { hrvSummaries: [] }));
+    if (url.pathname === "/wellness-service/wellness/dailyHeartRate") {
+      return reply(JSON.stringify({ restingHeartRate: o.restingHr ?? null }));
+    }
+    if (url.pathname === "/sleep-service/sleep/dailySleep") {
+      return reply(JSON.stringify({ dailySleepDTO: { sleepTimeSeconds: o.sleepS ?? null } }));
+    }
+    if (url.pathname.startsWith("/weight-service/weight/range/")) return reply(JSON.stringify(o.weights ?? {}));
+    return reply("not found", 404);
+  };
+  return m;
+}

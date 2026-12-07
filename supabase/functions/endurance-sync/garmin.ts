@@ -1,0 +1,275 @@
+// Garmin Connect Personal API: the owner's own account, pull only.
+//
+// Auth (verified 2026-12-06, matches github.com/garmin/connect-personal-api-python):
+//   POST {BASE}/personalapitoken-service/personal-api/personal-api-key/token
+//   with `Authorization: ApiKey <key>` and no body returns a plain-text JWT,
+//   valid 24 h, no refresh. Data calls send `Authorization: Bearer <jwt>`.
+// The reference client renews a cached token within an hour of expiry and ties
+// the cache to a fingerprint of the key; this does the same.
+//
+// The KEY never leaves this module except in the one header that needs it,
+// and is never logged or put in an error message. Errors carry HTTP status and
+// a short reason only, because they are stored in integration_status where the
+// owner reads them.
+//
+// Response shapes for wellness and weight are NOT documented by Garmin's README
+// (only paths are). The parsers below read the field names Garmin Connect has
+// used for years and treat anything else as UNKNOWN (null), never as zero. The
+// first real sync should be checked against them (PR notes).
+
+export const BASE_URL = "https://personal.connectapi.garmin.com";
+export const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
+const REFRESH_WINDOW_S = 60 * 60;
+/** One request; a hung Garmin must not hold the sweep past its own budget. */
+const TIMEOUT_MS = 30_000;
+
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export class GarminError extends Error {
+  constructor(message: string, readonly status: number | null, readonly retryable: boolean) {
+    super(message);
+  }
+}
+
+export interface CachedToken {
+  token: string;
+  /** epoch seconds */
+  expiresAt: number;
+  keyFingerprint: string;
+}
+
+export async function sha256Hex(data: Uint8Array | string): Promise<string> {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function keyFingerprint(key: string, base = BASE_URL): Promise<string> {
+  return sha256Hex(`${base}\0${key}`);
+}
+
+/** The `exp` claim of a JWT, unverified (we are its recipient, not its judge). */
+export function jwtExp(token: string): number | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
+    return typeof exp === "number" && Number.isFinite(exp) ? exp : null;
+  } catch {
+    return null;
+  }
+}
+
+function statusError(what: string, status: number): GarminError {
+  if (status === 401 || status === 403) {
+    return new GarminError(
+      what === "token"
+        ? `Garmin rejected the Personal API key (HTTP ${status}). Check the key in Vault: it is 133 characters, and a hidden password prompt can truncate it to 128.`
+        : `Garmin refused the bearer token for ${what} (HTTP ${status}).`,
+      status,
+      false,
+    );
+  }
+  if (status === 404) return new GarminError(`Garmin has no ${what} (HTTP 404).`, status, false);
+  const retryable = status === 429 || status >= 500;
+  return new GarminError(`Garmin ${what} failed (HTTP ${status}).`, status, retryable);
+}
+
+/** Exchange the key for a bearer token. */
+export async function mintToken(key: string, fetchFn: Fetch, base = BASE_URL): Promise<CachedToken> {
+  let res: Response;
+  try {
+    res = await fetchFn(`${base}${TOKEN_PATH}`, {
+      method: "POST",
+      headers: { Accept: "*/*", Authorization: `ApiKey ${key}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new GarminError("Could not reach Garmin to exchange the API key.", null, true);
+  }
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw statusError("token", res.status);
+  }
+  const token = (await res.text()).trim();
+  const exp = jwtExp(token);
+  if (!exp) throw new GarminError("Garmin's token endpoint did not return a JWT with an exp claim.", res.status, false);
+  return { token, expiresAt: exp, keyFingerprint: await keyFingerprint(key, base) };
+}
+
+/** A cached token is reused only for the same key and with an hour to spare. */
+export function tokenUsable(cached: CachedToken | null, fingerprint: string, nowS: number): boolean {
+  return cached !== null && cached.keyFingerprint === fingerprint &&
+    cached.expiresAt - nowS > REFRESH_WINDOW_S;
+}
+
+export class GarminClient {
+  constructor(
+    private token: string,
+    private readonly fetchFn: Fetch,
+    private readonly base = BASE_URL,
+    /** Called once on a 401 with the old token; returns a fresh one. */
+    private readonly renew: (() => Promise<string>) | null = null,
+  ) {}
+
+  private async get(path: string, what: string, accept = "application/json"): Promise<Response> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: Response;
+      try {
+        res = await this.fetchFn(`${this.base}${path}`, {
+          headers: { Accept: accept, Authorization: `Bearer ${this.token}` },
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch {
+        throw new GarminError(`Could not reach Garmin for ${what}.`, null, true);
+      }
+      if (res.status === 401 && attempt === 0 && this.renew) {
+        await res.body?.cancel();
+        this.token = await this.renew();
+        continue;
+      }
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw statusError(what, res.status);
+      }
+      return res;
+    }
+    throw new GarminError(`Garmin refused ${what} after renewing the token.`, 401, false);
+  }
+
+  async json(path: string, what: string): Promise<unknown> {
+    const res = await this.get(path, what);
+    const text = await res.text();
+    if (text.trim() === "") return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new GarminError(`Garmin ${what} was not JSON.`, res.status, true);
+    }
+  }
+
+  /** One page of the activity list, newest first. */
+  async listActivities(start: number, limit: number, startDate: string, endDate: string): Promise<GarminActivitySummary[]> {
+    const q = new URLSearchParams({ start: String(start), limit: String(limit), startDate, endDate });
+    const body = await this.json(`/activitylist-service/activities/search/activities?${q}`, "activity list");
+    return Array.isArray(body) ? (body as GarminActivitySummary[]) : [];
+  }
+
+  /** The original file: a ZIP holding `<id>_ACTIVITY.fit` (byte-identical to the watch's, ST-104). */
+  async downloadActivity(id: string): Promise<Uint8Array> {
+    const res = await this.get(
+      `/download-service/files/activity/${encodeURIComponent(id)}`,
+      `activity ${id} file`,
+      "application/zip, application/x-zip-compressed, application/octet-stream",
+    );
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  hrvRange(start: string, end: string): Promise<unknown> {
+    return this.json(`/hrv-service/hrv/daily/${start}/${end}`, "HRV");
+  }
+
+  dailyHeartRate(date: string): Promise<unknown> {
+    return this.json(`/wellness-service/wellness/dailyHeartRate?date=${date}`, "daily heart rate");
+  }
+
+  dailySleep(date: string): Promise<unknown> {
+    return this.json(`/sleep-service/sleep/dailySleep?date=${date}`, "sleep");
+  }
+
+  weightRange(start: string, end: string): Promise<unknown> {
+    return this.json(`/weight-service/weight/range/${start}/${end}?includeAll=true`, "weight");
+  }
+}
+
+// ------------------------------------------------------------ response shapes
+
+export interface GarminActivitySummary {
+  activityId?: number | string;
+  activityName?: string;
+  startTimeGMT?: string;
+  activityType?: { typeKey?: string };
+  duration?: number;
+  elapsedDuration?: number;
+  movingDuration?: number;
+  distance?: number;
+  elevationGain?: number;
+  elevationLoss?: number;
+  averageHR?: number;
+  maxHR?: number;
+  avgPower?: number;
+  averageRunningCadenceInStepsPerMinute?: number;
+  [k: string]: unknown;
+}
+
+const obj = (v: unknown): Record<string, unknown> | null =>
+  v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** HRV: { hrvSummaries: [{ calendarDate, lastNightAvg }] } -> date -> ms. */
+export function parseHrv(body: unknown): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const s of arr(obj(body)?.hrvSummaries)) {
+    const o = obj(s);
+    const d = typeof o?.calendarDate === "string" ? o.calendarDate : null;
+    const v = typeof o?.lastNightAvg === "number" && o.lastNightAvg > 0 ? o.lastNightAvg : null;
+    if (d && v !== null) out.set(d, v);
+  }
+  return out;
+}
+
+/** Daily heart rate: { restingHeartRate } (sometimes nested). */
+export function parseRestingHr(body: unknown): number | null {
+  const o = obj(body);
+  const v = o?.restingHeartRate ?? obj(o?.heartRateDTO)?.restingHeartRate;
+  return typeof v === "number" && v >= 20 && v <= 250 ? Math.round(v) : null;
+}
+
+/** Sleep: { dailySleepDTO: { sleepTimeSeconds } }. */
+export function parseSleepSeconds(body: unknown): number | null {
+  const dto = obj(obj(body)?.dailySleepDTO) ?? obj(body);
+  const v = dto?.sleepTimeSeconds;
+  return typeof v === "number" && v >= 0 && v <= 86400 ? Math.round(v) : null;
+}
+
+export interface WeightSample {
+  external_id: string;
+  measured_at: string;
+  weight_kg: number;
+  source_device: string | null;
+}
+
+/**
+ * Weight: { dailyWeightSummaries: [{ allWeightMetrics: [ { samplePk, date |
+ * timestampGMT (ms), weight (grams), sourceType } ] }] }, or a flat
+ * dateWeightList. Grams to kg at two decimals (bodyweight_log is numeric(5,2)).
+ */
+export function parseWeights(body: unknown): WeightSample[] {
+  const o = obj(body);
+  const metrics: unknown[] = [];
+  for (const day of arr(o?.dailyWeightSummaries)) metrics.push(...arr(obj(day)?.allWeightMetrics));
+  metrics.push(...arr(o?.dateWeightList));
+  const seen = new Set<string>();
+  const out: WeightSample[] = [];
+  for (const m of metrics) {
+    const x = obj(m);
+    if (!x) continue;
+    const id = x.samplePk ?? x.samplePK;
+    const ms = typeof x.timestampGMT === "number" ? x.timestampGMT : typeof x.date === "number" ? x.date : null;
+    const g = typeof x.weight === "number" ? x.weight : null;
+    if ((typeof id !== "number" && typeof id !== "string") || ms === null || g === null) continue;
+    const kg = Math.round(g / 10) / 100;
+    if (!(kg > 0 && kg < 1000)) continue;
+    const key = String(id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      external_id: key.slice(0, 80),
+      measured_at: new Date(ms).toISOString(),
+      weight_kg: kg,
+      source_device: typeof x.sourceType === "string" ? x.sourceType.slice(0, 120) : null,
+    });
+  }
+  return out;
+}

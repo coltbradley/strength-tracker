@@ -1,0 +1,436 @@
+// Activity files -> ParsedActivity. FIT through Garmin's own SDK; GPX and TCX
+// through a small tag reader (they are simple XML, and Deno has no DOMParser).
+//
+// MEASUREMENTS ONLY. Nothing here derives a metric: descent from altitude,
+// running-dynamics means and every other summary are SQL views. A parser's job
+// is to say what the file said, with NULL where it said nothing. GPS position
+// is read only to compute distance for GPX (which carries none) and is never
+// returned: the raw file keeps it, and no feature here needs it.
+import { Decoder, Stream } from "@garmin/fitsdk";
+import {
+  bpm,
+  type Channel,
+  type LapRow,
+  nonNeg,
+  num,
+  type ParsedActivity,
+  type StreamRow,
+} from "./normalize.ts";
+
+export class ParseError extends Error {}
+
+/** Upper bound on points per channel (matches the activity_streams check). */
+export const MAX_POINTS = 20_000;
+
+const UNITS: Record<Channel, string> = {
+  time: "s",
+  distance: "m",
+  heart_rate: "bpm",
+  speed: "m/s",
+  power: "W",
+  cadence: "spm",
+  altitude: "m",
+  gct: "ms",
+  gct_balance: "%",
+  vertical_oscillation: "mm",
+  vertical_ratio: "%",
+  step_length: "mm",
+  temperature: "C",
+};
+
+export function isFit(bytes: Uint8Array): boolean {
+  // ".FIT" at bytes 8..11 of the header.
+  return bytes.length >= 12 && bytes[8] === 0x2e && bytes[9] === 0x46 &&
+    bytes[10] === 0x49 && bytes[11] === 0x54;
+}
+
+export function detectFormat(name: string, bytes: Uint8Array): "fit" | "gpx" | "tcx" | null {
+  if (isFit(bytes)) return "fit";
+  const head = new TextDecoder().decode(bytes.subarray(0, 2048)).toLowerCase();
+  if (head.includes("<gpx")) return "gpx";
+  if (head.includes("<trainingcenterdatabase")) return "tcx";
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".gpx")) return "gpx";
+  if (lower.endsWith(".tcx")) return "tcx";
+  return null;
+}
+
+const round = (v: number | null, dp: number): number | null =>
+  v === null ? null : Math.round(v * 10 ** dp) / 10 ** dp;
+
+function median(xs: number[]): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
+/**
+ * Columns -> stream rows. A channel with no non-null sample is omitted (not
+ * recorded is not the same as a series of nulls). Over MAX_POINTS, every k-th
+ * sample is kept, and stride_s records the resulting spacing.
+ */
+export function buildStreams(
+  time: number[],
+  cols: Partial<Record<Exclude<Channel, "time">, (number | null)[]>>,
+  powerSource: "native" | "developer" | null,
+  cadenceUnit = "spm",
+): StreamRow[] {
+  const n = time.length;
+  if (n === 0) return [];
+  const k = Math.max(1, Math.ceil(n / MAX_POINTS));
+  const pick = <T>(xs: T[]): T[] => (k === 1 ? xs : xs.filter((_, i) => i % k === 0));
+  const gaps: number[] = [];
+  for (let i = 1; i < n; i++) gaps.push(time[i] - time[i - 1]);
+  const m = median(gaps);
+  const stride = m === null ? null : round(m * k, 2);
+  const rows: StreamRow[] = [];
+  const t = pick(time);
+  rows.push({ channel: "time", unit: "s", samples: t, sample_count: t.length, stride_s: stride, power_source: null });
+  for (const [ch, xs] of Object.entries(cols) as [Exclude<Channel, "time">, (number | null)[]][]) {
+    if (!xs || !xs.some((v) => v !== null)) continue;
+    if (ch === "power" && powerSource === null) continue;
+    const s = pick(xs);
+    rows.push({
+      channel: ch,
+      unit: ch === "cadence" ? cadenceUnit : UNITS[ch],
+      samples: s,
+      sample_count: s.length,
+      stride_s: stride,
+      power_source: ch === "power" ? powerSource : null,
+    });
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------------- FIT
+
+type Msg = Record<string, unknown>;
+
+const isDate = (v: unknown): v is Date => v instanceof Date && !Number.isNaN(v.getTime());
+const iso = (v: unknown): string | null => (isDate(v) ? v.toISOString() : null);
+
+function onFoot(sport: string): boolean {
+  return /run|walk|hik|mountain/i.test(sport) && !/cycl|bik/i.test(sport);
+}
+
+/** FIT running cadence is strides per minute; steps are twice that. */
+function stepsPerMin(whole: unknown, frac: unknown, foot: boolean): number | null {
+  const w = num(whole);
+  if (w === null) return null;
+  const v = w + (num(frac) ?? 0);
+  return round(foot ? v * 2 : v, 1);
+}
+
+/** Ground-contact balance in FIT is "percent left" with a scale; keep 0..100. */
+function pct(v: unknown): number | null {
+  const n = num(v);
+  return n === null || n <= 0 || n >= 100 ? null : round(n, 2);
+}
+
+function positive(v: unknown, dp = 1): number | null {
+  const n = num(v);
+  return n === null || n <= 0 ? null : round(n, dp);
+}
+
+export function parseFit(bytes: Uint8Array): ParsedActivity {
+  const stream = Stream.fromByteArray(Array.from(bytes));
+  if (!Decoder.isFIT(stream)) throw new ParseError("not a FIT file");
+  const decoder = new Decoder(stream);
+  if (!decoder.checkIntegrity()) throw new ParseError("FIT file failed its integrity check (CRC or size)");
+  const { messages, errors } = decoder.read({
+    applyScaleAndOffset: true,
+    expandSubFields: true,
+    expandComponents: true,
+    convertTypesToStrings: true,
+    convertDateTimesToDates: true,
+    mergeHeartRates: true,
+  });
+  if (errors.length > 0) {
+    throw new ParseError(`FIT decode: ${String((errors[0] as Error)?.message ?? errors[0])}`);
+  }
+  const m = messages as Record<string, Msg[] | undefined>;
+  const fileId = (m.fileIdMesgs ?? [])[0] ?? {};
+  const session = (m.sessionMesgs ?? [])[0];
+  const records = (m.recordMesgs ?? []).filter((r) => isDate(r.timestamp));
+  const lapsIn = m.lapMesgs ?? [];
+  if (!session && records.length === 0) throw new ParseError("FIT has no session and no records: not an activity file");
+
+  const sport = String(session?.sport ?? (m.sportMesgs ?? [])[0]?.sport ?? "generic");
+  const subSport = String(session?.subSport ?? (m.sportMesgs ?? [])[0]?.subSport ?? "generic");
+  const foot = onFoot(sport);
+
+  const start = iso(session?.startTime) ?? iso(records[0]?.timestamp) ?? iso(fileId.timeCreated);
+  if (!start) throw new ParseError("FIT has no start time");
+  const startMs = Date.parse(start);
+
+  // Developer power (e.g. Stryd through Connect IQ) is used only when the file
+  // has no native power. One series, one source.
+  const devPowerKey = (m.fieldDescriptionMesgs ?? [])
+    .find((d) => /^power$/i.test(String(d.fieldName ?? "")))?.key as number | undefined;
+  const nativePower = records.some((r) => num(r.power) !== null);
+  const devPower = devPowerKey !== undefined &&
+    records.some((r) => num((r.developerFields as Record<number, unknown> | undefined)?.[devPowerKey]) !== null);
+  const powerSource: "native" | "developer" | null = nativePower ? "native" : devPower ? "developer" : null;
+  const powerOf = (r: Msg): number | null =>
+    powerSource === "native"
+      ? nonNeg(r.power)
+      : powerSource === "developer"
+      ? nonNeg((r.developerFields as Record<number, unknown> | undefined)?.[devPowerKey!])
+      : null;
+
+  const time = records.map((r) => round(((r.timestamp as Date).getTime() - startMs) / 1000, 2)!);
+  const col = (f: (r: Msg) => number | null) => records.map(f);
+  const streams = buildStreams(time, {
+    distance: col((r) => round(nonNeg(r.distance), 1)),
+    heart_rate: col((r) => bpm(r.heartRate)),
+    speed: col((r) => round(nonNeg(r.enhancedSpeed ?? r.speed), 3)),
+    power: col(powerOf),
+    cadence: col((r) => stepsPerMin(r.cadence, r.fractionalCadence, foot)),
+    altitude: col((r) => round(num(r.enhancedAltitude ?? r.altitude), 1)),
+    gct: col((r) => positive(r.stanceTime)),
+    gct_balance: col((r) => pct(r.stanceTimeBalance)),
+    vertical_oscillation: col((r) => positive(r.verticalOscillation)),
+    vertical_ratio: col((r) => positive(r.verticalRatio, 2)),
+    step_length: col((r) => positive(r.stepLength)),
+    temperature: col((r) => round(num(r.temperature), 1)),
+  }, powerSource, foot ? "spm" : "rpm");
+
+  const laps: LapRow[] = lapsIn
+    .filter((l) => isDate(l.startTime))
+    .map((l, i) => ({
+      lap_index: i,
+      started_at: iso(l.startTime)!,
+      elapsed_s: round(nonNeg(l.totalElapsedTime), 2),
+      moving_s: round(nonNeg(l.totalMovingTime ?? l.totalTimerTime), 2),
+      distance_m: round(nonNeg(l.totalDistance), 1),
+      ascent_m: round(nonNeg(l.totalAscent), 1),
+      descent_m: round(nonNeg(l.totalDescent), 1),
+      avg_hr: bpm(l.avgHeartRate),
+      max_hr: bpm(l.maxHeartRate),
+      avg_speed_mps: round(nonNeg(l.enhancedAvgSpeed ?? l.avgSpeed), 3),
+      avg_power_w: powerSource === "native" ? round(nonNeg(l.avgPower), 1) : null,
+      avg_cadence_spm: stepsPerMin(l.avgRunningCadence ?? l.avgCadence, l.avgFractionalCadence, foot),
+      avg_gct_ms: positive(l.avgStanceTime),
+      avg_gct_balance_left_pct: pct(l.avgStanceTimeBalance),
+      avg_vertical_oscillation_mm: positive(l.avgVerticalOscillation),
+      avg_vertical_ratio_pct: positive(l.avgVerticalRatio, 2),
+      avg_step_length_mm: positive(l.avgStepLength),
+      avg_temperature_c: round(num(l.avgTemperature), 1),
+      intensity: l.intensity === undefined ? null : String(l.intensity).slice(0, 20),
+      lap_trigger: l.lapTrigger === undefined ? null : String(l.lapTrigger).slice(0, 30),
+    }));
+
+  const lastT = time.length > 0 ? time[time.length - 1] : 0;
+  const elapsed = nonNeg(session?.totalElapsedTime) ?? lastT;
+  const devicePart = [fileId.manufacturer, fileId.productName ?? fileId.garminProduct ?? fileId.product]
+    .filter((x) => x !== undefined && x !== null && String(x) !== "")
+    .map(String)
+    .join(" ");
+  const serial = num(fileId.serialNumber);
+  const created = isDate(fileId.timeCreated) ? Math.floor(fileId.timeCreated.getTime() / 1000) : null;
+
+  const powerMean = (() => {
+    if (powerSource === "native") return round(nonNeg(session?.avgPower), 1);
+    if (powerSource !== "developer") return null;
+    const xs = records.map(powerOf).filter((v): v is number => v !== null);
+    return xs.length === 0 ? null : round(xs.reduce((a, b) => a + b, 0) / xs.length, 1);
+  })();
+
+  return {
+    format: "fit",
+    activity: {
+      sport_raw: `${sport}:${subSport}`.slice(0, 80),
+      started_at: start,
+      elapsed_s: Math.round(elapsed),
+      moving_s: (() => {
+        const v = nonNeg(session?.totalMovingTime ?? session?.totalTimerTime);
+        return v === null ? null : Math.round(v);
+      })(),
+      distance_m: round(nonNeg(session?.totalDistance), 1),
+      ascent_m: round(nonNeg(session?.totalAscent), 1),
+      descent_m: round(nonNeg(session?.totalDescent), 1),
+      avg_hr: bpm(session?.avgHeartRate),
+      max_hr: bpm(session?.maxHeartRate),
+      avg_power_w: powerMean,
+      avg_cadence: stepsPerMin(session?.avgRunningCadence ?? session?.avgCadence, session?.avgFractionalCadence, foot),
+      source_device: devicePart === "" ? null : devicePart.slice(0, 120),
+      power_source: powerSource,
+      fit_file_id: serial !== null && created !== null ? `${serial}:${created}` : null,
+    },
+    laps,
+    streams,
+  };
+}
+
+// ---------------------------------------------------------- GPX / TCX
+
+function tag(block: string, name: string): string | null {
+  const re = new RegExp(`<(?:[A-Za-z0-9_]+:)?${name}\\b[^>]*>([\\s\\S]*?)</(?:[A-Za-z0-9_]+:)?${name}>`, "i");
+  const x = re.exec(block);
+  return x ? x[1].trim() : null;
+}
+
+function blocks(xml: string, name: string): { attrs: string; body: string }[] {
+  const re = new RegExp(`<(?:[A-Za-z0-9_]+:)?${name}\\b([^>]*)>([\\s\\S]*?)</(?:[A-Za-z0-9_]+:)?${name}>`, "gi");
+  const out: { attrs: string; body: string }[] = [];
+  for (const x of xml.matchAll(re)) out.push({ attrs: x[1], body: x[2] });
+  return out;
+}
+
+function attr(attrs: string, name: string): string | null {
+  const x = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, "i").exec(attrs);
+  return x ? x[1] : null;
+}
+
+function haversine(a: [number, number], b: [number, number]): number {
+  const R = 6371008.8;
+  const rad = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * rad;
+  const dLon = (b[1] - a[1]) * rad;
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+interface Point {
+  t: number;
+  ele: number | null;
+  hr: number | null;
+  cad: number | null;
+  dist: number | null;
+  pos: [number, number] | null;
+}
+
+function fromPoints(points: Point[], sportRaw: string, format: "gpx" | "tcx", summary: {
+  elapsed?: number | null;
+  distance?: number | null;
+  avgHr?: number | null;
+  maxHr?: number | null;
+}, laps: LapRow[]): ParsedActivity {
+  if (points.length === 0) throw new ParseError(`${format.toUpperCase()} has no timed points`);
+  points.sort((a, b) => a.t - b.t);
+  const t0 = points[0].t;
+  const time = points.map((p) => round((p.t - t0) / 1000, 2)!);
+  // Distance: the file's own when it has one (TCX), else summed from position
+  // (GPX). Position itself is not kept.
+  let cum = 0;
+  const dist = points.map((p, i) => {
+    if (p.dist !== null) return round(p.dist, 1);
+    if (i > 0 && p.pos && points[i - 1].pos) cum += haversine(points[i - 1].pos!, p.pos);
+    return p.pos ? round(cum, 1) : null;
+  });
+  const foot = onFoot(sportRaw);
+  const streams = buildStreams(time, {
+    distance: dist,
+    heart_rate: points.map((p) => bpm(p.hr)),
+    altitude: points.map((p) => round(p.ele, 1)),
+    cadence: points.map((p) => (p.cad === null ? null : round(foot ? p.cad * 2 : p.cad, 1))),
+  }, null, foot ? "spm" : "rpm");
+  const hrs = points.map((p) => bpm(p.hr)).filter((v): v is number => v !== null);
+  const lastDist = [...dist].reverse().find((v) => v !== null) ?? null;
+  return {
+    format,
+    activity: {
+      sport_raw: sportRaw.slice(0, 80),
+      started_at: new Date(t0).toISOString(),
+      elapsed_s: Math.round(summary.elapsed ?? time[time.length - 1]),
+      moving_s: null,
+      distance_m: round(summary.distance ?? lastDist, 1),
+      // A GPX/TCX elevation track is too noisy to call a measured ascent;
+      // v_activity_descent computes one from the altitude stream, labelled.
+      ascent_m: null,
+      descent_m: null,
+      avg_hr: summary.avgHr ?? (hrs.length ? bpm(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null),
+      max_hr: summary.maxHr ?? (hrs.length ? bpm(Math.max(...hrs)) : null),
+      avg_power_w: null,
+      avg_cadence: null,
+      source_device: null,
+      power_source: null,
+      fit_file_id: null,
+    },
+    laps,
+    streams,
+  };
+}
+
+export function parseGpx(text: string): ParsedActivity {
+  const trk = blocks(text, "trk")[0];
+  if (!trk) throw new ParseError("GPX has no track");
+  const sport = tag(trk.body, "type") ?? "unknown";
+  const name = tag(trk.body, "name");
+  const points: Point[] = [];
+  for (const p of blocks(trk.body, "trkpt")) {
+    const t = Date.parse(tag(p.body, "time") ?? "");
+    if (Number.isNaN(t)) continue;
+    const lat = num(attr(p.attrs, "lat"));
+    const lon = num(attr(p.attrs, "lon"));
+    points.push({
+      t,
+      ele: num(tag(p.body, "ele")),
+      hr: num(tag(p.body, "hr")),
+      cad: num(tag(p.body, "cad")),
+      dist: null,
+      pos: lat !== null && lon !== null ? [lat, lon] : null,
+    });
+  }
+  const parsed = fromPoints(points, sport, "gpx", {}, []);
+  parsed.activity.name = name;
+  return parsed;
+}
+
+export function parseTcx(text: string): ParsedActivity {
+  const act = blocks(text, "Activity")[0];
+  if (!act) throw new ParseError("TCX has no activity");
+  const sport = attr(act.attrs, "Sport") ?? "unknown";
+  const points: Point[] = [];
+  const laps: LapRow[] = [];
+  let elapsed = 0;
+  let distance = 0;
+  let maxHr: number | null = null;
+  blocks(act.body, "Lap").forEach((lap, i) => {
+    const started = attr(lap.attrs, "StartTime");
+    const secsV = nonNeg(tag(lap.body, "TotalTimeSeconds"));
+    const distV = nonNeg(tag(lap.body, "DistanceMeters"));
+    const avg = bpm(tag(tag(lap.body, "AverageHeartRateBpm") ?? "", "Value"));
+    const mx = bpm(tag(tag(lap.body, "MaximumHeartRateBpm") ?? "", "Value"));
+    elapsed += secsV ?? 0;
+    distance += distV ?? 0;
+    if (mx !== null) maxHr = Math.max(maxHr ?? 0, mx);
+    if (started && !Number.isNaN(Date.parse(started))) {
+      laps.push({
+        lap_index: i, started_at: new Date(started).toISOString(), elapsed_s: round(secsV, 2), moving_s: null,
+        distance_m: round(distV, 1), ascent_m: null, descent_m: null, avg_hr: avg, max_hr: mx,
+        avg_speed_mps: null, avg_power_w: null, avg_cadence_spm: null, avg_gct_ms: null,
+        avg_gct_balance_left_pct: null, avg_vertical_oscillation_mm: null, avg_vertical_ratio_pct: null,
+        avg_step_length_mm: null, avg_temperature_c: null,
+        intensity: tag(lap.body, "Intensity")?.toLowerCase().slice(0, 20) ?? null,
+        lap_trigger: tag(lap.body, "TriggerMethod")?.slice(0, 30) ?? null,
+      });
+    }
+    for (const tp of blocks(lap.body, "Trackpoint")) {
+      const t = Date.parse(tag(tp.body, "Time") ?? "");
+      if (Number.isNaN(t)) continue;
+      points.push({
+        t,
+        ele: num(tag(tp.body, "AltitudeMeters")),
+        hr: num(tag(tag(tp.body, "HeartRateBpm") ?? "", "Value")),
+        cad: num(tag(tp.body, "RunCadence") ?? tag(tp.body, "Cadence")),
+        dist: nonNeg(tag(tp.body, "DistanceMeters")),
+        pos: null,
+      });
+    }
+  });
+  return fromPoints(points, sport, "tcx", {
+    elapsed: elapsed > 0 ? elapsed : null,
+    distance: distance > 0 ? distance : null,
+    maxHr,
+  }, laps);
+}
+
+export function parseActivityFile(name: string, bytes: Uint8Array): ParsedActivity {
+  const fmt = detectFormat(name, bytes);
+  if (fmt === "fit") return parseFit(bytes);
+  if (fmt === "gpx") return parseGpx(new TextDecoder().decode(bytes));
+  if (fmt === "tcx") return parseTcx(new TextDecoder().decode(bytes));
+  throw new ParseError(`${name}: not a FIT, GPX or TCX file`);
+}

@@ -1,0 +1,348 @@
+// The Garmin client, the ingest pipeline and the request handler, against a
+// mocked Garmin and an in-memory store. No network, no Supabase, no real key.
+//
+//   deno test --allow-read supabase/functions/endurance-sync/sync.test.ts
+import {
+  GarminClient,
+  jwtExp,
+  keyFingerprint,
+  mintToken,
+  parseHrv,
+  parseRestingHr,
+  parseSleepSeconds,
+  parseWeights,
+  tokenUsable,
+} from "./garmin.ts";
+import { handle, type HandlerDeps, secretsEqual } from "./handler.ts";
+import { ingestUpload, MAX_DOWNLOADS_PER_RUN, syncGarmin } from "./ingest.ts";
+import {
+  assert,
+  assertEquals,
+  assertRejects,
+  FAKE_KEY,
+  FakeStore,
+  fakeJwt,
+  FIXTURE,
+  makeZip,
+  mockGarmin,
+  type MockGarminOptions,
+} from "./test_helpers.ts";
+
+const U = "user-a";
+const NOW = new Date("2026-01-16T12:00:00Z");
+
+function connected(store = new FakeStore()): FakeStore {
+  store.connections.set(U, { vaultSecret: "garmin_personal_api_key", enabled: true, keyExpiresAt: "2026-12-01T00:00:00Z" });
+  store.vault.set("garmin_personal_api_key", FAKE_KEY);
+  return store;
+}
+
+function summary(id: number, startGmt: string, extra: Record<string, unknown> = {}) {
+  return {
+    activityId: id, activityName: `Run ${id}`, startTimeGMT: startGmt,
+    activityType: { typeKey: "trail_running" }, duration: 1200, distance: 3570, elevationGain: 60, elevationLoss: 65,
+    ...extra,
+  };
+}
+
+async function garminZip(id: string) {
+  return await makeZip([{ name: `${id}_ACTIVITY.fit`, bytes: FIXTURE, deflate: true }]);
+}
+
+// ----------------------------------------------------------------- client
+
+Deno.test("mintToken: ApiKey header, no body, exp read from the JWT", async () => {
+  const g = mockGarmin({ tokenExp: 2_000_000_000 });
+  const t = await mintToken(FAKE_KEY, g.fetchFn);
+  assertEquals(t.expiresAt, 2_000_000_000);
+  assertEquals(g.calls[0].method, "POST");
+  assertEquals(g.calls[0].auth, `ApiKey ${FAKE_KEY}`);
+  assertEquals(t.keyFingerprint, await keyFingerprint(FAKE_KEY));
+});
+
+Deno.test("mintToken: a rejected key is non-retryable and the message never holds the key", async () => {
+  const g = mockGarmin({ tokenStatus: 401 });
+  const err = await assertRejects(() => mintToken(FAKE_KEY, g.fetchFn), /133 characters/, "rejected key");
+  assert(!err.message.includes(FAKE_KEY), "key not in message");
+  assertEquals((err as unknown as { retryable: boolean }).retryable, false);
+});
+
+Deno.test("mintToken: Garmin down is retryable", async () => {
+  const err = await assertRejects(() => mintToken(FAKE_KEY, mockGarmin({ tokenStatus: 503 }).fetchFn), /HTTP 503/, "503");
+  assertEquals((err as unknown as { retryable: boolean }).retryable, true);
+});
+
+Deno.test("jwtExp and tokenUsable: same key, more than an hour left", async () => {
+  assertEquals(jwtExp(fakeJwt(123)), 123);
+  assertEquals(jwtExp("not-a-jwt"), null);
+  const fp = await keyFingerprint(FAKE_KEY);
+  const t = { token: "x", expiresAt: 10_000, keyFingerprint: fp };
+  assert(tokenUsable(t, fp, 10_000 - 3_601), "usable with 1h+ left");
+  assert(!tokenUsable(t, fp, 10_000 - 3_599), "renewed inside the last hour");
+  assert(!tokenUsable(t, await keyFingerprint("other"), 0), "a rotated key never reuses the old token");
+  assert(!tokenUsable(null, fp, 0), "no cache");
+});
+
+Deno.test("GarminClient: one 401 renews the token once and retries", async () => {
+  const g = mockGarmin({ unauthorizedFirst: 1, activities: [summary(1, "2026-01-15 07:00:00")] });
+  let renewed = 0;
+  const c = new GarminClient("old", g.fetchFn, undefined, () => {
+    renewed++;
+    return Promise.resolve("new");
+  });
+  const rows = await c.listActivities(0, 10, "2026-01-01", "2026-01-17");
+  assertEquals(rows.length, 1);
+  assertEquals(renewed, 1);
+  assertEquals(g.calls.map((x) => x.auth), ["Bearer old", "Bearer new"]);
+});
+
+Deno.test("response parsers: unknown is null, never zero", () => {
+  assertEquals([...parseHrv({ hrvSummaries: [{ calendarDate: "2026-01-15", lastNightAvg: 48 }, { calendarDate: "2026-01-16" }] })],
+    [["2026-01-15", 48]]);
+  assertEquals(parseHrv(null).size, 0);
+  assertEquals(parseRestingHr({ restingHeartRate: 47 }), 47);
+  assertEquals(parseRestingHr({ restingHeartRate: 0 }), null);
+  assertEquals(parseRestingHr("garbage"), null);
+  assertEquals(parseSleepSeconds({ dailySleepDTO: { sleepTimeSeconds: 27000 } }), 27000);
+  assertEquals(parseSleepSeconds({ dailySleepDTO: {} }), null);
+  const w = parseWeights({
+    dailyWeightSummaries: [{ allWeightMetrics: [
+      { samplePk: 9, timestampGMT: Date.parse("2026-01-15T06:30:00Z"), weight: 72345.6, sourceType: "INDEX_SCALE" },
+      { samplePk: 9, timestampGMT: 0, weight: 1 },
+      { samplePk: 10, timestampGMT: 0 },
+    ] }],
+  });
+  assertEquals(w, [{ external_id: "9", measured_at: "2026-01-15T06:30:00.000Z", weight_kg: 72.35, source_device: "INDEX_SCALE" }]);
+});
+
+// ----------------------------------------------------------------- pull
+
+function deps(o: MockGarminOptions) {
+  const g = mockGarmin(o);
+  return { g, d: { fetchFn: g.fetchFn, now: () => NOW } };
+}
+
+Deno.test("syncGarmin: stores the original FIT, parses laps and streams, records success", async () => {
+  const store = connected();
+  const { g, d } = deps({
+    activities: [summary(111, "2026-01-15 07:00:00")],
+    downloads: { "111": await garminZip("111") },
+    hrv: { hrvSummaries: [{ calendarDate: "2026-01-16", lastNightAvg: 51 }] },
+    restingHr: 46,
+    sleepS: 26000,
+    weights: { dailyWeightSummaries: [{ allWeightMetrics: [{ samplePk: 77, timestampGMT: Date.parse("2026-01-16T06:00:00Z"), weight: 71000 }] }] },
+  });
+  const r = await syncGarmin(store, U, d);
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assertEquals(r.activities!.inserted, 1);
+  const a = store.activities[0];
+  assertEquals([a.source, a.external_id, a.origin, a.fidelity], ["garmin", "111", "garmin_api", 30]);
+  assertEquals(a.name, "Run 111", "Garmin's activity name, not the file's");
+  assert(a.raw_file_path?.startsWith(`${U}/`) && a.raw_file_path.endsWith(".fit"), "raw path under the owner's folder");
+  assert(store.files.get(a.raw_file_path!)!.length === FIXTURE.length, "the FIT itself, not the ZIP");
+  assertEquals(store.laps.get(a.id)!.length, 2);
+  assertEquals(store.streams.get(a.id)!.length, 13);
+  assertEquals(store.wellness.size >= 1, true);
+  assertEquals(r.weights_inserted, 1);
+  assertEquals(store.bodyweight[0].weight_kg, 71);
+  assertEquals(store.status.get(U)!.last_error, null);
+  assertEquals(store.status.get(U)!.key_expires_at, "2026-12-01T00:00:00Z");
+  assertEquals(g.tokensMinted, 1);
+});
+
+Deno.test("syncGarmin: a second run reuses the cached token and inserts nothing twice", async () => {
+  const store = connected();
+  const o = { activities: [summary(111, "2026-01-15 07:00:00")], downloads: { "111": await garminZip("111") } };
+  const { g, d } = deps(o);
+  await syncGarmin(store, U, d);
+  const r2 = await syncGarmin(store, U, d);
+  assertEquals(r2.activities!.already_held, 1);
+  assertEquals(r2.activities!.inserted, 0);
+  assertEquals(store.activities.length, 1);
+  assertEquals(g.tokensMinted, 1, "one token for two runs");
+  assertEquals(g.calls.filter((c) => c.url.startsWith("/download-service")).length, 1, "no second download");
+});
+
+Deno.test("syncGarmin: no usable file keeps the summary at the lowest fidelity, and says so", async () => {
+  const store = connected();
+  const { d } = deps({ activities: [summary(222, "2026-01-15 09:00:00")], downloads: {} });
+  const r = await syncGarmin(store, U, d);
+  assertEquals(r.status, "failed");
+  assertEquals(r.retryable, false);
+  assertEquals(r.activities!.summary_only, 1);
+  const a = store.activities[0];
+  assertEquals([a.fidelity, a.sport_raw, a.descent_m, a.raw_file_path], [10, "trail_running", 65, null]);
+  assert(/activity 222/.test(store.status.get(U)!.last_error ?? ""), "visible in status");
+});
+
+Deno.test("syncGarmin: a retryable download failure stops the activity part and holds nothing newer", async () => {
+  const store = connected();
+  const { d } = deps({
+    activities: [summary(2, "2026-01-15 10:00:00"), summary(1, "2026-01-15 08:00:00")],
+    downloads: { "1": 503, "2": await garminZip("2") },
+  });
+  const r = await syncGarmin(store, U, d);
+  assertEquals(r.status, "failed");
+  assertEquals(r.retryable, true);
+  assertEquals(store.activities.length, 0, "the newer activity waits for the older one");
+});
+
+Deno.test("syncGarmin: downloads are capped per run, oldest first", async () => {
+  const store = connected();
+  const n = MAX_DOWNLOADS_PER_RUN + 3;
+  const acts = Array.from({ length: n }, (_, i) => summary(1000 + i, `2026-01-${String(1 + (i % 15)).padStart(2, "0")} ${String(i % 24).padStart(2, "0")}:00:00`));
+  const zip = await garminZip("x");
+  const downloads: Record<string, Uint8Array> = {};
+  for (let i = 0; i < n; i++) downloads[String(1000 + i)] = zip;
+  const { d } = deps({ activities: acts, downloads });
+  const r = await syncGarmin(store, U, d);
+  // One FIT fixture for all of them: the first is canonical, the rest are its
+  // duplicates by fit_file_id. What matters here is the count and the cap.
+  assertEquals(r.activities!.inserted + r.activities!.duplicates, MAX_DOWNLOADS_PER_RUN);
+  assertEquals(r.activities!.deferred, 3);
+});
+
+Deno.test("syncGarmin: wellness failing does not stop activities or weight", async () => {
+  const store = connected();
+  const { d } = deps({
+    activities: [summary(111, "2026-01-15 07:00:00")],
+    downloads: { "111": await garminZip("111") },
+    failPaths: { "/hrv-service": 500 },
+    weights: { dateWeightList: [{ samplePk: 5, date: Date.parse("2026-01-16T06:00:00Z"), weight: 70500 }] },
+  });
+  const r = await syncGarmin(store, U, d);
+  assertEquals(r.status, "failed");
+  assertEquals(r.retryable, true);
+  assertEquals(r.activities!.inserted, 1);
+  assertEquals(r.weights_inserted, 1);
+  assert(/HRV/.test(store.status.get(U)!.last_error ?? ""), "the failing part is named");
+});
+
+Deno.test("syncGarmin: no key in Vault is a visible, non-retryable failure", async () => {
+  const store = connected();
+  store.vault.clear();
+  const { g, d } = deps({});
+  const r = await syncGarmin(store, U, d);
+  assertEquals([r.status, r.retryable], ["failed", false]);
+  assert(/Vault/.test(store.status.get(U)!.last_error ?? ""), "says where the key should be");
+  assertEquals(g.calls.length, 0, "nothing sent to Garmin");
+});
+
+Deno.test("syncGarmin: not connected and disabled are states, not failures", async () => {
+  const { d } = deps({});
+  assertEquals((await syncGarmin(new FakeStore(), U, d)).status, "not_connected");
+  const s = connected();
+  s.connections.get(U)!.enabled = false;
+  assertEquals((await syncGarmin(s, U, d)).status, "disabled");
+  assertEquals(s.statusWrites.length, 0);
+});
+
+Deno.test("the key never reaches a stored status, a data call or a log", async () => {
+  const store = connected();
+  const logs: string[] = [];
+  const { g, d } = deps({ tokenStatus: 401 });
+  const res = await handle(new Request("http://x/endurance-sync/sweep", { method: "POST", headers: { "x-sweep-secret": "s3cret" } }), {
+    store, garmin: d, resolveUser: () => Promise.resolve(null), sweepSecret: "s3cret", log: (f) => logs.push(JSON.stringify(f)),
+  });
+  const body = await res.text();
+  for (const text of [body, ...logs, JSON.stringify(store.statusWrites)]) {
+    assert(!text.includes(FAKE_KEY), "key absent");
+  }
+  assert(g.calls.slice(1).every((c) => !c.auth?.includes(FAKE_KEY)), "key only on the token call");
+});
+
+// ----------------------------------------------------------------- upload
+
+Deno.test("upload: an athlete FIT outranks the Garmin API copy of the same recording", async () => {
+  const store = connected();
+  const { d } = deps({ activities: [summary(111, "2026-01-15 07:00:00")], downloads: { "111": await garminZip("111") } });
+  await syncGarmin(store, U, d);
+  const [r] = await ingestUpload(store, U, "watch.fit", FIXTURE);
+  assertEquals(r.status, "inserted");
+  const up = store.activities.find((a) => a.source === "fit_upload")!;
+  assertEquals([up.origin, up.fidelity, up.duplicate_of], ["athlete_file", 40, null]);
+  assertEquals(store.activities.find((a) => a.source === "garmin")!.duplicate_of, up.id);
+  assertEquals(store.laps.get(up.id)!.length, 2, "the canonical row carries laps");
+});
+
+Deno.test("upload: the same file twice is already held; external id is the content hash", async () => {
+  const store = new FakeStore();
+  const [a] = await ingestUpload(store, U, "a.fit", FIXTURE);
+  const [b] = await ingestUpload(store, U, "renamed.fit", FIXTURE);
+  assertEquals([a.status, b.status], ["inserted", "already_held"]);
+  assert(/^[0-9a-f]{64}$/.test(store.activities[0].external_id), "sha256 external id");
+});
+
+Deno.test("upload: a ZIP of several files is an archive; junk inside is skipped, bad files rejected", async () => {
+  const store = new FakeStore();
+  const tcx = new TextEncoder().encode(`<TrainingCenterDatabase><Activities><Activity Sport="Running"><Lap StartTime="2026-02-02T06:00:00Z"><Track><Trackpoint><Time>2026-02-02T06:00:00Z</Time><DistanceMeters>0</DistanceMeters></Trackpoint><Trackpoint><Time>2026-02-02T06:01:00Z</Time><DistanceMeters>200</DistanceMeters></Trackpoint></Track></Lap></Activity></Activities></TrainingCenterDatabase>`);
+  const zip = await makeZip([
+    { name: "readme.txt", bytes: new TextEncoder().encode("hi") },
+    { name: "a.fit", bytes: FIXTURE, deflate: true },
+    { name: "b.tcx", bytes: tcx },
+    { name: "broken.fit", bytes: FIXTURE.slice(0, 100) },
+  ]);
+  const r = await ingestUpload(store, U, "export.zip", zip);
+  assertEquals(r.map((x) => x.status), ["inserted", "inserted", "rejected"]);
+  assertEquals(store.activities.map((a) => [a.source, a.fidelity]), [["archive", 40], ["archive", 20]]);
+});
+
+Deno.test("upload: nothing recognisable is rejected with a reason", async () => {
+  const r = await ingestUpload(new FakeStore(), U, "notes.txt", new TextEncoder().encode("hello"));
+  assertEquals(r[0].status, "rejected");
+});
+
+// ----------------------------------------------------------------- handler
+
+function handlerDeps(store: FakeStore, o: MockGarminOptions = {}, user: string | null = U): HandlerDeps {
+  const g = mockGarmin(o);
+  return { store, garmin: { fetchFn: g.fetchFn, now: () => NOW }, resolveUser: () => Promise.resolve(user), sweepSecret: "s3cret", log: () => {} };
+}
+
+Deno.test("handler: sweep needs the secret, and an unset secret is closed", async () => {
+  const store = connected();
+  const post = (h: Record<string, string>) => new Request("http://x/endurance-sync/sweep", { method: "POST", headers: h });
+  assertEquals((await handle(post({}), handlerDeps(store))).status, 403);
+  assertEquals((await handle(post({ "x-sweep-secret": "wrong" }), handlerDeps(store))).status, 403);
+  assertEquals((await handle(post({ "x-sweep-secret": "s3cret" }), { ...handlerDeps(store), sweepSecret: null })).status, 503);
+  const ok = await handle(post({ "x-sweep-secret": "s3cret" }), handlerDeps(store, { activities: [] }));
+  assertEquals(ok.status, 200);
+  assertEquals((await ok.json()).users, 1);
+  assert(secretsEqual("abc", "abc") && !secretsEqual("abc", "abcd") && !secretsEqual("", "x"), "secretsEqual");
+});
+
+Deno.test("handler: user routes need a signed-in user; nothing connected is 200", async () => {
+  const anon = await handle(new Request("http://x/endurance-sync/poll", { method: "POST" }), handlerDeps(new FakeStore(), {}, null));
+  assertEquals(anon.status, 401);
+  const none = await handle(new Request("http://x/endurance-sync/poll", { method: "POST" }), handlerDeps(new FakeStore()));
+  assertEquals(none.status, 200);
+  assertEquals((await none.json()).result.status, "not_connected");
+  assertEquals((await handle(new Request("http://x/endurance-sync/poll"), handlerDeps(new FakeStore()))).status, 405);
+});
+
+Deno.test("handler: upload as a raw body and as multipart", async () => {
+  const store = new FakeStore();
+  const raw = await handle(new Request("http://x/endurance-sync/upload?name=run.fit", { method: "POST", body: FIXTURE }), handlerDeps(store));
+  assertEquals(raw.status, 200);
+  assertEquals((await raw.json()).results[0].status, "inserted");
+  const form = new FormData();
+  form.set("file", new File([FIXTURE], "run.fit"));
+  const multi = await handle(new Request("http://x/endurance-sync/upload", { method: "POST", body: form }), handlerDeps(store));
+  assertEquals((await multi.json()).results[0].status, "already_held");
+  const junk = await handle(new Request("http://x/endurance-sync/upload?name=a.txt", { method: "POST", body: "hello" }), handlerDeps(store));
+  assertEquals(junk.status, 422);
+});
+
+Deno.test("handler: backfill is clamped to 400 days", async () => {
+  const store = connected();
+  const o = { activities: [] };
+  const g = mockGarmin(o);
+  const res = await handle(
+    new Request("http://x/endurance-sync/backfill", { method: "POST", body: JSON.stringify({ since: "2000-01-01" }) }),
+    { ...handlerDeps(store), garmin: { fetchFn: g.fetchFn, now: () => NOW } },
+  );
+  assertEquals(res.status, 200);
+  const list = g.calls.find((c) => c.url.startsWith("/activitylist-service"))!;
+  const start = new URL("http://x" + list.url).searchParams.get("startDate")!;
+  assert(Date.parse(start) > Date.parse("2024-01-01"), `clamped start ${start}`);
+});

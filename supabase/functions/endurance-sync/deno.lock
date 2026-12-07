@@ -1,9 +1,13 @@
 {
   "version": "5",
   "specifiers": {
+    "npm:@garmin/fitsdk@^21.223.0": "21.223.0",
     "npm:@supabase/supabase-js@^2.49.4": "2.115.0"
   },
   "npm": {
+    "@garmin/fitsdk@21.223.0": {
+      "integrity": "sha512-grEZUwmCiYcX1lveahM/krj8hdvg0/JSa5cqHDZuiEGt4sqFj0t+2Ffafk8ulP9fBqdwq8u471aNE07YNrOwtA=="
+    },
     "@supabase/auth-js@2.115.0": {
       "integrity": "sha512-YNQlQWm1H0gsXHSY8Jd/xepBhjO0Zhwx04iW17A83/joQ5kFiUin6iPj9s9kZZvupnwLjXVP/diTFiLz2jUbwQ==",
       "dependencies": [
@@ -58,6 +62,7 @@
   },
   "workspace": {
     "dependencies": [
+      "npm:@garmin/fitsdk@^21.223.0",
       "npm:@supabase/supabase-js@^2.49.4"
     ]
   }
