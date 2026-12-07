@@ -380,6 +380,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/adaptation.ts",
+      "kind": "insert",
+      "target": "adaptation_proposals",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/coach_observations.ts",
       "kind": "insert",
       "target": "coach_observations",

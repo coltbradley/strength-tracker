@@ -577,6 +577,98 @@ export function formatObservations(items: DueObservation[]): string[] {
   return lines;
 }
 
+/** A coach-proposed or confirmed adaptation (ST-100), as the block names it. */
+export interface AdaptationLine {
+  id: string;
+  kind: string;
+  modality: string;
+  exercise_id: string | null;
+  starts_on: string;
+  ends_on: string;
+  status: "in_effect" | "upcoming" | "pending" | "stale";
+}
+
+export const ADAPTATIONS_CAP = 6;
+
+// One literal per view, so scripts/check-selects.mjs checks the columns.
+const PENDING_ADAPTATION_COLUMNS =
+  "proposal_id, kind, modality, exercise_id, starts_on, ends_on, stale";
+const ACTIVE_ADAPTATION_COLUMNS =
+  "adaptation_id, kind, modality, exercise_id, starts_on, ends_on, in_effect";
+
+/**
+ * Adaptations confirmed or waiting for the lifter (ST-100). Empty on any
+ * failure: like observations, a nicety not worth losing the block over.
+ * Names, sides and dates only: the evidence and explanation stay behind
+ * get_adaptation_proposals, so this block cannot grow with them.
+ */
+async function adaptations(): Promise<AdaptationLine[]> {
+  try {
+    const [active, pending] = await Promise.all([
+      supabase
+        .from("v_active_adaptations")
+        .select(ACTIVE_ADAPTATION_COLUMNS)
+        .order("starts_on", { ascending: true }),
+      supabase
+        .from("v_adaptation_proposals")
+        .select(PENDING_ADAPTATION_COLUMNS)
+        .order("starts_on", { ascending: true }),
+    ]);
+    if (active.error) throw new Error(active.error.message);
+    if (pending.error) throw new Error(pending.error.message);
+    const out: AdaptationLine[] = [];
+    for (const a of (active.data ?? []) as Record<string, unknown>[]) {
+      out.push({
+        id: a.adaptation_id as string,
+        kind: a.kind as string,
+        modality: a.modality as string,
+        exercise_id: (a.exercise_id as string | null) ?? null,
+        starts_on: a.starts_on as string,
+        ends_on: a.ends_on as string,
+        status: a.in_effect ? "in_effect" : "upcoming",
+      });
+    }
+    for (const p of (pending.data ?? []) as Record<string, unknown>[]) {
+      out.push({
+        id: p.proposal_id as string,
+        kind: p.kind as string,
+        modality: p.modality as string,
+        exercise_id: (p.exercise_id as string | null) ?? null,
+        starts_on: p.starts_on as string,
+        ends_on: p.ends_on as string,
+        status: p.stale ? "stale" : "pending",
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * ADAPTATIONS: what the lifter decided and what is waiting for them, one
+ * line each. A pending proposal is NOT in effect, and says so.
+ */
+export function formatAdaptations(items: AdaptationLine[]): string[] {
+  if (items.length === 0) return [];
+  const label: Record<AdaptationLine["status"], string> = {
+    in_effect: "in effect (they confirmed)",
+    upcoming: "confirmed, starts",
+    pending: "proposed, waiting for their yes or no; NOT in effect",
+    stale: "proposed, window over; they can only dismiss it",
+  };
+  const lines = ["\nADAPTATIONS:"];
+  for (const a of items.slice(0, ADAPTATIONS_CAP)) {
+    const what = `${a.kind.replace(/_/g, " ")} (${a.modality}${a.exercise_id ? `, ${a.exercise_id}` : ""})`;
+    const when = `${a.starts_on} to ${a.ends_on}`;
+    lines.push(`  - ${what} ${when}: ${label[a.status]} [id ${a.id}]`);
+  }
+  if (items.length > ADAPTATIONS_CAP) {
+    lines.push(`  (${items.length - ADAPTATIONS_CAP} more: get_adaptation_proposals)`);
+  }
+  return lines;
+}
+
 /**
  * A compact, human-readable snapshot. Deliberately prose-ish rather than JSON:
  * it is read by a model, and the tool results it will fetch are already JSON,
@@ -604,6 +696,7 @@ export async function buildCoachContext(): Promise<string> {
   // person is waiting.
   const trends = trendsDigest();
   const observations = dueObservations(today);
+  const adapting = adaptations();
 
   // The plan comes from the device cache (instant, and correct offline); the
   // week's names and completions are reads, kicked off here for the same
@@ -686,6 +779,7 @@ export async function buildCoachContext(): Promise<string> {
 
   lines.push(formatTrendsLine(await trends, unit));
   for (const line of formatObservations(await observations)) lines.push(line);
+  for (const line of formatAdaptations(await adapting)) lines.push(line);
 
   // The plan, before today: it is the frame every day is written inside.
   // Cached, so a basement still knows which phase this is; a read that has

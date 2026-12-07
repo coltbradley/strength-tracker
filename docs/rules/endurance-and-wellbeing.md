@@ -107,3 +107,19 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   what a value may DO rather than whether it may exist: a custom item is
   context and a chart, and may NEVER gate a rule, because an unvalidated item
   cannot carry a decision. Same discipline as the research doc's tags.
+
+## Listening and adaptation (ST-100)
+
+- `adaptation_proposals` (20261207080000) follows the ST-108 proposal shape:
+  coach rows land unconfirmed, only the owner's session confirms or
+  dismisses, decided rows are fixed, nothing is deleted. Confirming records
+  the decision only; the plan changes through `update_planned_workout`.
+- Evidence is server-built from owner-scoped views and frozen into the row.
+  The model never writes evidence. Never recompute a frozen snapshot.
+- Guardrails come from ST-97 through `GuardrailEngine`
+  (`supabase/functions/mcp-server/lib/adaptation.ts`). Until then every
+  proposal is `not_evaluated`. Do not put CONVENTION bands into a CHECK.
+- Listening views (20261207080100) keep every input optional: session load is
+  NULL without an RPE, counts travel with means, energy compares only within
+  a bucket and only when `evaluable`, and `v_event_ask_today` caps event asks
+  at one a day. Strength and running gaps are reported side by side.

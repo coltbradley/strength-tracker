@@ -4507,3 +4507,39 @@ workout files copied over USB, per the 2026-12-06 Garmin decisions above.
   HR workout (3x15 min at 135 to 145 bpm) were copied to the watch and read
   back byte-identical. The libmtp gotcha that surfaced (`mtp-sendfile` takes a
   folder, and exits 0 when it skips) is in the module's README.
+
+## 2026-12-07: Listening and adaptation loop (ST-100)
+
+- **One proposal table, the ST-108 shape.** `adaptation_proposals` holds
+  deloads, load and volume adjustments, detraining replans and illness or
+  stress swaps. A coach row lands unconfirmed; a trigger refuses confirmation
+  from anything but the owner's own session; the row is fixed once decided;
+  there is no delete policy. An athlete can write one confirmed directly.
+  Phase changes stay with the existing `propose_phase_change`.
+- **Confirming records a decision, it does not edit the plan.** Applying a
+  confirmed adaptation goes through `update_planned_workout` with the
+  athlete's approval, as every other program change does. A proposal whose
+  window has passed can only be dismissed.
+- **Evidence is built by the server and frozen.** `get_adaptation_evidence`
+  and the propose tools read owner-scoped views; the model never supplies
+  evidence. The snapshot keeps items for the proposal's modality, is capped
+  at 32 KB, and lists what could not be evaluated (no rated sessions means
+  load is unknown, not low).
+- **Guardrails are a seam, not built here.** `GuardrailEngine` in
+  `mcp-server/lib/adaptation.ts` is the interface ST-97 implements;
+  `pendingEngine` stamps `not_evaluated`. A `refused` verdict can never be
+  stored (CHECK). The spec's deload band (volume -30 to -50%, intensity held,
+  5 to 7 days) and the detraining table are reported as notes, never
+  enforced, because they are CONVENTION and belong to ST-97.
+- **Listening never forces tracking.** Session load is RPE x minutes or NULL;
+  weekly counts carry `rated_sessions`. Check-in energy is compared only
+  within its time-of-day bucket and only after 42 days of history, 3 recent
+  and 14 baseline answers; otherwise `lower` is NULL. No composite score.
+  Cycle data is not read at all.
+- **One event ask a day, enforced where asks are chosen.** `v_event_ask_today`
+  returns at most one ask and none if an event-driven prompt already went out
+  today. `report_prompts` rows are never refused, since the PWA records skips.
+- **Deferred, named seams:** resting-HR/HRV flag over `wellness_daily` and
+  `canonical_sport` (PR #51); arming `red_flag` and `stage_check`; delivery
+  through push-alerts or native; extraction-driven proposals from coach
+  memory.

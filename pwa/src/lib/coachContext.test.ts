@@ -66,7 +66,7 @@ vi.mock("./supabase", () => {
   };
 });
 
-import { buildCoachContext, formatWeek, STANDING_FACTS_CONTEXT_LIMIT, weekDayState } from "./coachContext";
+import { buildCoachContext, formatAdaptations, formatWeek, STANDING_FACTS_CONTEXT_LIMIT, weekDayState } from "./coachContext";
 import { cacheKeys, cacheSet, resetDbForTests } from "./db";
 import type { PlannedWorkoutRow } from "./types";
 
@@ -436,5 +436,47 @@ describe("buildCoachContext", () => {
       "id obs-1 [bodyweight] Trending down for three weeks. " +
         "(check back 2026-09-09)",
     );
+  });
+
+  // ST-100: names, sides and dates only; a proposal never reads as in effect,
+  // and the evidence and explanation stay behind the tool.
+  it("carries ADAPTATIONS: confirmed apart from proposed, no evidence", async () => {
+    rows.sessions = [];
+    rows.v_resolved_prescriptions = [];
+    rows.v_active_adaptations = [
+      { adaptation_id: "a1", kind: "deload", modality: "strength", exercise_id: null,
+        starts_on: "2026-09-07", ends_on: "2026-09-13", in_effect: true },
+    ];
+    rows.v_adaptation_proposals = [
+      { proposal_id: "p1", kind: "detraining_replan", modality: "running", exercise_id: null,
+        starts_on: "2026-09-10", ends_on: "2026-09-16", stale: false,
+        explanation: "12 days since the last run", evidence: { items: [] } },
+    ];
+    await cacheSet(cacheKeys.plannedWorkouts, { programs: [], workouts: [] });
+
+    const ctx = await buildCoachContext();
+
+    expect(ctx).toContain("ADAPTATIONS:");
+    expect(ctx).toContain("deload (strength) 2026-09-07 to 2026-09-13: in effect (they confirmed) [id a1]");
+    expect(ctx).toContain(
+      "detraining replan (running) 2026-09-10 to 2026-09-16: proposed, waiting for their yes or no; NOT in effect [id p1]",
+    );
+    expect(ctx).not.toContain("12 days since the last run");
+    rows.v_active_adaptations = [];
+    rows.v_adaptation_proposals = [];
+  });
+});
+
+describe("formatAdaptations", () => {
+  it("is silent when there is nothing, and caps the list", () => {
+    expect(formatAdaptations([])).toEqual([]);
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      id: `p${i}`, kind: "volume_adjustment", modality: "running", exercise_id: null,
+      starts_on: "2026-09-10", ends_on: "2026-09-16", status: "stale" as const,
+    }));
+    const lines = formatAdaptations(many);
+    expect(lines.length).toBe(1 + 6 + 1);
+    expect(lines[1]).toContain("they can only dismiss it");
+    expect(lines[lines.length - 1]).toContain("2 more: get_adaptation_proposals");
   });
 });

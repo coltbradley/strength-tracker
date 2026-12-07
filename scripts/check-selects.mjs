@@ -52,6 +52,7 @@ const FILES = [
     .map((f) => join("supabase/functions/endurance-sync", f)),
   "pwa/src/lib/data.ts",
   "pwa/src/lib/coach.ts",
+  "pwa/src/lib/coachContext.ts",
   "pwa/src/lib/review.ts",
   // Subjective capture and the coach switch read too. This list is hand-kept,
   // which means it silently stops covering anything nobody remembers to add —
