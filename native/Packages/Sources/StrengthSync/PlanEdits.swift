@@ -67,6 +67,21 @@ public struct PlanEdit: Equatable, Sendable {
         self.deleteId = deleteId
     }
 
+    /// `apply_plan_edit` v1 args: the RPC's parameters unprefixed, absent
+    /// rather than null when unset (the server's STRICT key check).
+    public func mutationArgs(plannedWorkoutId: String) -> [String: AnyEncodable] {
+        var a: [String: AnyEncodable] = ["planned_workout_id": AnyEncodable(plannedWorkoutId), "ordered_ids": AnyEncodable(orderedIds)]
+        if let targetId { a["target_id"] = AnyEncodable(targetId) }
+        if !patch.isEmpty { a["patch"] = AnyEncodable(patch) }
+        if !sectionIds.isEmpty { a["section_ids"] = AnyEncodable(sectionIds) }
+        if applySection {
+            a["apply_section"] = AnyEncodable(true)
+            a["section"] = AnyEncodable(PlanValue(section))
+        }
+        if let deleteId { a["delete_id"] = AnyEncodable(deleteId) }
+        return a
+    }
+
     /// The RPC's argument object, every key present.
     public func body(plannedWorkoutId: String) -> [String: AnyEncodable] {
         [
@@ -352,17 +367,33 @@ public struct TemplateSummary: Equatable, Sendable, Identifiable {
 }
 
 /// The network half. Online only; each call is one atomic server write.
+///
+/// Since PR #66 the plan edits go through the mutation contract, as the PWA's
+/// queued writes do: one envelope to `apply_mutation` (`apply_plan_edit`,
+/// `swap_day_order`, `create_planned_workout`, all v1 and `online`), identity
+/// from `auth.uid()`. `accepted` is done; `rejected` is final and carries the
+/// SQLSTATE (a lock is 23001 or 55000, said in the PWA's words); `retry` is
+/// "try again" and never a no; `mutation_id_reused` is never sent twice.
+/// `unsupported`, or no `apply_mutation` at all (PGRST202), is the kill switch
+/// (docs/deploy.md, Rollback): the same write goes to the locking RPC directly,
+/// which works until M5 revokes the grants.
+///
+/// The bulk prescription insert and the template delete have no mutation yet
+/// (native-write-inventory.json, "Online, no mutation yet"); they stay direct,
+/// exactly as the PWA's are.
 public final class PlanEditService: @unchecked Sendable {
     let config: SupabaseConfig
     let http: HTTPClient
+    let client: [String: String]
 
-    public convenience init(config: SupabaseConfig, auth: AuthClient, session: URLSession = .shared) {
-        self.init(config: config, token: { try await auth.session.accessToken }, load: { try await session.data(for: $0) })
+    public convenience init(config: SupabaseConfig, auth: AuthClient, session: URLSession = .shared, build: String = "native") {
+        self.init(config: config, token: { try await auth.session.accessToken }, load: { try await session.data(for: $0) }, build: build)
     }
 
-    init(config: SupabaseConfig, token: @escaping HTTPClient.Token, load: @escaping HTTPClient.Load) {
+    init(config: SupabaseConfig, token: @escaping HTTPClient.Token, load: @escaping HTTPClient.Load, build: String = "native") {
         self.config = config
         http = HTTPClient(anonKey: config.anonKey, token: token, load: load)
+        client = ["platform": "ios", "build": build]
     }
 
     func request(_ path: String, _ query: [(String, String)] = [], method: String = "GET", body: Data? = nil,
@@ -384,16 +415,66 @@ public final class PlanEditService: @unchecked Sendable {
         case .response(let data, let status):
             guard (200..<300).contains(status) else {
                 let e = postgrestError(data, status: status)
+                if e.code == "PGRST202" || (status == 404 && e.code == nil && path.hasPrefix("rpc/apply_mutation")) {
+                    throw MutationFallback.noContract
+                }
                 throw PlanEditError.from(code: e.code, message: e.message)
             }
             return data
         }
     }
 
+    enum MutationFallback: Error { case noContract, unsupported(String) }
+
     static func json<T: Encodable>(_ v: T) throws -> Data {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys]
         return try e.encode(v)
+    }
+
+    /// The envelope apply_mutation reads (pwa/src/lib/mutations.ts).
+    public static func envelope(name: String, mutationId: String, issuedAt: String, client: [String: String],
+                                args: [String: AnyEncodable]) -> [String: AnyEncodable] {
+        ["mutation_id": AnyEncodable(mutationId), "name": AnyEncodable(name), "version": AnyEncodable(1),
+         "client": AnyEncodable(client), "issued_at": AnyEncodable(issuedAt), "args": AnyEncodable(args)]
+    }
+
+    static func now() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date())
+    }
+
+    /// One mutation, its answer turned into data, a PlanEditError, or a fallback.
+    func mutate(_ name: String, _ args: [String: AnyEncodable], mutationId: String) async throws -> [String: Any] {
+        let env = Self.envelope(name: name, mutationId: mutationId, issuedAt: Self.now(), client: client, args: args)
+        let data = try await request("rpc/apply_mutation", method: "POST", body: try Self.json(["p_envelope": AnyEncodable(env)]))
+        guard let r = try JSONSerialization.jsonObject(with: data) as? [String: Any], let status = r["status"] as? String else {
+            throw PlanEditError.failed("The server gave an answer this build can’t read.")
+        }
+        if let id = r["mutation_id"] as? String, id.lowercased() != mutationId.lowercased() {
+            throw PlanEditError.failed("The server answered about a different write.")
+        }
+        let code = r["code"] as? String
+        let message = r["message"] as? String
+        switch status {
+        case "accepted": return r["data"] as? [String: Any] ?? [:]
+        case "unsupported": throw MutationFallback.unsupported(code ?? "unsupported")
+        case "retry": throw PlanEditError.failed("The server couldn’t take that just now. Try again. (\(code ?? "retry"))")
+        default:
+            if code == "mutation_id_reused" { throw PlanEditError.failed("That change was already sent as something else. Try again.") }
+            throw PlanEditError.from(code: code, message: message ?? code ?? "Refused")
+        }
+    }
+
+    /// The mutation, or (kill switch, no contract) the same write direct.
+    func viaMutation<T>(_ name: String, _ args: [String: AnyEncodable], mutationId: String,
+                        decode: ([String: Any]) throws -> T, direct: () async throws -> T) async throws -> T {
+        do {
+            return try decode(try await mutate(name, args, mutationId: mutationId))
+        } catch is MutationFallback {
+            return try await direct()
+        }
     }
 
     /// isPlannedDayLocked: does any session point at this day? nil = couldn't tell.
@@ -405,41 +486,78 @@ public final class PlanEditService: @unchecked Sendable {
     }
 
     public func apply(_ edit: PlanEdit, to plannedWorkoutId: String) async throws {
-        _ = try await request("rpc/apply_plan_edit_with_delete", method: "POST",
-                              body: try Self.json(edit.body(plannedWorkoutId: plannedWorkoutId)))
+        try await apply(edit, to: plannedWorkoutId, mutationId: UUID().uuidString.lowercased())
+    }
+
+    func apply(_ edit: PlanEdit, to plannedWorkoutId: String, mutationId: String) async throws {
+        try await viaMutation("apply_plan_edit", edit.mutationArgs(plannedWorkoutId: plannedWorkoutId), mutationId: mutationId,
+                              decode: { _ in () }) {
+            _ = try await request("rpc/apply_plan_edit_with_delete", method: "POST",
+                                  body: try Self.json(edit.body(plannedWorkoutId: plannedWorkoutId)))
+        }
     }
 
     /// The bulk add: every row in one INSERT, so a superset is never half-stored.
+    /// No mutation exists for it yet; the PWA writes it this way too.
     public func insert(_ rows: [PrescriptionInsert]) async throws {
         guard !rows.isEmpty else { return }
         _ = try await request("prescriptions", method: "POST", body: try Self.json(rows), prefer: "return=minimal")
     }
 
     public func swapOrder(_ first: String, _ second: String) async throws {
-        _ = try await request("rpc/swap_planned_workout_order", method: "POST",
-                              body: try Self.json(["p_first_id": first, "p_second_id": second]))
+        try await viaMutation("swap_day_order", ["first_id": AnyEncodable(first), "second_id": AnyEncodable(second)],
+                              mutationId: UUID().uuidString.lowercased(), decode: { _ in () }) {
+            _ = try await request("rpc/swap_planned_workout_order", method: "POST",
+                                  body: try Self.json(["p_first_id": first, "p_second_id": second]))
+        }
     }
 
-    /// create_planned_workout_atomic. The caller keeps `operationId` until this
-    /// returns, so a retry of an ambiguous create replays rather than duplicates.
-    public func createDay(ownerId: String, operationId: String, programId: String?, label: String?,
-                          scheduledDate: String?, isTemplate: Bool, prescriptions: [PrescriptionInsert]) async throws -> CreatedDay {
-        let workout: [String: PlanValue] = ["label": PlanValue(label), "scheduled_date": PlanValue(scheduledDate)]
-        let body: [String: AnyEncodable] = [
-            "p_user_id": AnyEncodable(ownerId),
-            "p_operation_id": AnyEncodable(operationId),
-            "p_program_id": AnyEncodable(PlanValue(programId)),
-            "p_create_confirmed_program": AnyEncodable(programId == nil),
-            "p_workout": AnyEncodable(WorkoutJSON(fields: workout, isTemplate: isTemplate)),
-            "p_prescriptions": AnyEncodable(prescriptions),
+    /// `create_planned_workout` args: the RPC's, unprefixed; the owner is the caller.
+    public static func createArgs(operationId: String, programId: String?, label: String?, scheduledDate: String?,
+                                  isTemplate: Bool, prescriptions: [PrescriptionInsert]) -> [String: AnyEncodable] {
+        var a: [String: AnyEncodable] = [
+            "operation_id": AnyEncodable(operationId),
+            "create_confirmed_program": AnyEncodable(programId == nil),
+            "workout": AnyEncodable(WorkoutJSON(fields: ["label": PlanValue(label), "scheduled_date": PlanValue(scheduledDate)],
+                                                isTemplate: isTemplate)),
+            "prescriptions": AnyEncodable(prescriptions),
         ]
-        let data = try await request("rpc/create_planned_workout_atomic", method: "POST", body: try Self.json(body))
-        let obj = try JSONSerialization.jsonObject(with: data)
-        guard let r = (obj as? [String: Any]) ?? (obj as? [[String: Any]])?.first,
-              let id = r["planned_workout_id"] as? String, let pid = r["program_id"] as? String,
-              let idx = r["day_index"] as? Int
+        if let programId { a["program_id"] = AnyEncodable(programId) }
+        return a
+    }
+
+    static func created(_ r: [String: Any]) throws -> CreatedDay {
+        guard let id = r["planned_workout_id"] as? String, let pid = r["program_id"] as? String,
+              let idx = (r["day_index"] as? Int) ?? (r["day_index"] as? NSNumber)?.intValue
         else { throw PlanEditError.failed("The server did not confirm the new day.") }
         return CreatedDay(plannedWorkoutId: id, programId: pid, dayIndex: idx, replayed: r["replayed"] as? Bool ?? false)
+    }
+
+    /// A new day or template. The caller keeps `operationId` until this
+    /// returns; it is also the mutation id, so a retry of an ambiguous create
+    /// replays (the ledger, then the plan receipt) rather than duplicates.
+    public func createDay(ownerId: String, operationId: String, programId: String?, label: String?,
+                          scheduledDate: String?, isTemplate: Bool, prescriptions: [PrescriptionInsert]) async throws -> CreatedDay {
+        try await viaMutation("create_planned_workout",
+                              Self.createArgs(operationId: operationId, programId: programId, label: label,
+                                              scheduledDate: scheduledDate, isTemplate: isTemplate, prescriptions: prescriptions),
+                              mutationId: operationId, decode: Self.created) {
+            let body: [String: AnyEncodable] = [
+                "p_user_id": AnyEncodable(ownerId),
+                "p_operation_id": AnyEncodable(operationId),
+                "p_program_id": AnyEncodable(PlanValue(programId)),
+                "p_create_confirmed_program": AnyEncodable(programId == nil),
+                "p_workout": AnyEncodable(WorkoutJSON(fields: ["label": PlanValue(label), "scheduled_date": PlanValue(scheduledDate)],
+                                                      isTemplate: isTemplate)),
+                "p_prescriptions": AnyEncodable(prescriptions),
+            ]
+            let data = try await request("rpc/create_planned_workout_atomic", method: "POST", body: try Self.json(body))
+            let obj = try JSONSerialization.jsonObject(with: data)
+            guard let r = (obj as? [String: Any]) ?? (obj as? [[String: Any]])?.first else {
+                throw PlanEditError.failed("The server did not confirm the new day.")
+            }
+            return try Self.created(r)
+        }
     }
 
     struct WorkoutJSON: Encodable {

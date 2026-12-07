@@ -1,6 +1,7 @@
 // Also replays the plan editor's calls (native/fixtures/plan-edits.json, from
-// PlanEditFixtureTests.swift): create_planned_workout_atomic, the bulk
-// prescription insert, apply_plan_edit_with_delete, swap_planned_workout_order.
+// PlanEditFixtureTests.swift) through apply_mutation: create_planned_workout,
+// apply_plan_edit, swap_day_order; plus the bulk prescription insert, which
+// has no mutation yet.
 //
 // Replays the native app's exact write payloads (native/fixtures/write-payloads.json,
 // produced and drift-checked by WritePayloadFixtureTests.swift) through the
@@ -224,7 +225,7 @@ test("a coach proposal stays out of injury state until the athlete confirms it",
 // The plan editor (docs/rules/plans.md): every change to a day is one locking
 // atomic function call, the add is one bulk insert, and a day a session points
 // at refuses all of it.
-test("the plan editor's calls land through the atomic functions and respect the day lock", async () => {
+test("the plan editor's mutations land through apply_mutation and respect the day lock", async () => {
   const plan = JSON.parse(await readFile(join(root, "native/fixtures/plan-edits.json"), "utf8"));
   const as = async (fn) => {
     await db.exec(`set app.user_id = '${OWNER}'; set role authenticated;`);
@@ -236,10 +237,8 @@ test("the plan editor's calls land through the atomic functions and respect the 
   };
   const run = (step) => as(async () => {
     const b = step.body;
-    if (step.kind === "create_day") {
-      const r = await db.query(
-        "select create_planned_workout_atomic($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, $6::jsonb) as r",
-        [b.p_user_id, b.p_operation_id, b.p_program_id, b.p_create_confirmed_program, JSON.stringify(b.p_workout), JSON.stringify(b.p_prescriptions)]);
+    if (step.kind === "mutation") {
+      const r = await db.query("select apply_mutation($1::jsonb) as r", [JSON.stringify(b)]);
       return r.rows[0].r;
     }
     if (step.kind === "insert") {
@@ -248,25 +247,19 @@ test("the plan editor's calls land through the atomic functions and respect the 
         [JSON.stringify(b)]);
       return true;
     }
-    if (step.kind === "apply") {
-      await db.query(
-        "select apply_plan_edit_with_delete($1::uuid, $2::uuid, $3::jsonb, $4::uuid[], $5, $6, $7::uuid[], $8::uuid)",
-        [b.p_planned_workout_id, b.p_target_id, JSON.stringify(b.p_patch), b.p_section_ids, b.p_section, b.p_apply_section,
-          b.p_ordered_ids, b.p_delete_id]);
-      return true;
-    }
-    if (step.kind === "swap") {
-      await db.query("select swap_planned_workout_order($1::uuid, $2::uuid)", [b.p_first_id, b.p_second_id]);
-      return true;
-    }
     throw new Error(`unknown step ${step.kind}`);
   });
 
   const steps = plan.steps.filter((s) => s.kind !== "expect");
   const expected = plan.steps.find((s) => s.kind === "expect").body;
-  const day = steps[0].body.p_operation_id;
-  const template = steps.find((s) => s.kind === "create_day" && s.body.p_workout.is_template).body.p_operation_id;
-  for (const step of steps) assert.ok(await run(step), step.kind);
+  const named = (name) => steps.filter((s) => s.kind === "mutation" && s.body.name === name);
+  const day = named("create_planned_workout")[0].body.args.operation_id;
+  const template = named("create_planned_workout").find((s) => s.body.args.workout.is_template).body.args.operation_id;
+  for (const step of steps) {
+    const r = await run(step);
+    if (step.kind === "mutation") assert.equal(r.status, "accepted", `${step.body.name}: ${JSON.stringify(r)}`);
+    else assert.ok(r, step.kind);
+  }
 
   const rows = await as(async () => (await db.query(
     "select id, section, sets, position, load_kg::float8 as load_kg, entered_load::float8 as entered_load, entered_unit from prescriptions where planned_workout_id = $1 order by position",
@@ -277,7 +270,7 @@ test("the plan editor's calls land through the atomic functions and respect the 
 
   const swapped = await as(async () => (await db.query(
     "select id, scheduled_date::text as d from planned_workouts where id = any($1::uuid[]) order by id",
-    [[day, steps.find((s) => s.kind === "swap").body.p_second_id]])).rows);
+    [[day, named("swap_day_order")[0].body.args.second_id]])).rows);
   assert.deepEqual(swapped.map((r) => r.d), ["2026-12-12", "2026-12-10"], "the swap traded the two days' dates");
 
   const tpl = await as(async () => (await db.query(
@@ -286,15 +279,19 @@ test("the plan editor's calls land through the atomic functions and respect the 
   assert.deepEqual(tpl, { is_template: true, scheduled_date: null, n: expected.length });
 
   const replay = await run(steps[0]);
-  assert.equal(replay.replayed, true, "an ambiguous create retried with its operation id replays, never duplicates");
+  assert.equal(replay.status, "accepted");
+  assert.equal(replay.replayed, true, "an ambiguous create retried under its mutation id replays from the ledger");
+  const reused = await run({ kind: "mutation", body: { ...steps[0].body, name: "swap_day_order", args: { first_id: day, second_id: day } } });
+  assert.equal(reused.code, "mutation_id_reused", "one id is one write");
 
   // A session now points at the day: its structure is locked for good.
   await as(() => db.query("insert into sessions (id, user_id, planned_workout_id, started_at) values ($1, $2, $3, now())",
     ["00000000-0000-4000-8000-000000000499", OWNER, day]));
-  const edit = { kind: "apply", body: {
-    p_planned_workout_id: day, p_target_id: rows[2].id, p_patch: { sets: 5 }, p_section_ids: [], p_section: null,
-    p_apply_section: false, p_ordered_ids: rows.map((r) => r.id), p_delete_id: null } };
-  await assert.rejects(run(edit), (e) => e.code === "55000" || e.code === "23001", "a locked day refuses the edit");
+  const edit = { kind: "mutation", body: { ...named("apply_plan_edit")[0].body, mutation_id: "00000000-0000-4000-8000-000000000799",
+    args: { planned_workout_id: day, target_id: rows[2].id, patch: { sets: 5 }, ordered_ids: rows.map((r) => r.id) } } };
+  const refused = await run(edit);
+  assert.equal(refused.status, "rejected", "a locked day refuses the edit");
+  assert.ok(["55000", "23001"].includes(refused.code), refused.code);
   await assert.rejects(run({ kind: "insert", body: steps[1].body.map((r) => ({ ...r, id: r.id.replace("-0000000005", "-0000000008") })) }),
     "and refuses an added exercise");
 });

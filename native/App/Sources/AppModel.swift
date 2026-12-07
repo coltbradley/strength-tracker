@@ -170,7 +170,8 @@ final class AppModel {
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
                             drafts: CoachDraftService(config: config, auth: client.auth),
                             proposals: InjuryProposalService(config: config, auth: client.auth),
-                            plans: PlanEditService(config: config, auth: client.auth)))
+                            plans: PlanEditService(config: config, auth: client.auth,
+                                                   build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "native")))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }

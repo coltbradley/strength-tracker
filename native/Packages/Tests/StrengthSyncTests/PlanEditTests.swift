@@ -137,26 +137,62 @@ private func service(_ rec: Recorder) -> PlanEditService {
         #expect(PlanEditError.from(code: "55000", message: "other") == .failed("other"))
     }
 
-    @Test func serviceCallsTheAtomicFunctions() async throws {
+    @Test func serviceSendsMutationsAndFallsBackOnlyOnTheKillSwitch() async throws {
         let rec = Recorder()
         let s = service(rec)
-        try await s.apply(PlanEdit(orderedIds: ["b", "a"]), to: "day")
-        #expect(rec.requests.last?.url?.path == "/rest/v1/rpc/apply_plan_edit_with_delete")
-        #expect(rec.requests.last?.httpMethod == "POST")
+        func envelope() throws -> [String: Any] {
+            let body = try JSONSerialization.jsonObject(with: rec.requests.last!.httpBody!) as! [String: Any]
+            return body["p_envelope"] as! [String: Any]
+        }
 
-        try await s.swapOrder("d1", "d2")
-        #expect(rec.requests.last?.url?.path == "/rest/v1/rpc/swap_planned_workout_order")
+        rec.reply = (Data(#"{"status":"accepted","mutation_id":"m1","data":{"applied":true},"replayed":false}"#.utf8), 200)
+        try await s.apply(PlanEdit(orderedIds: ["b", "a"]), to: "day", mutationId: "m1")
+        #expect(rec.requests.last?.url?.path == "/rest/v1/rpc/apply_mutation")
+        let e = try envelope()
+        #expect(e["name"] as? String == "apply_plan_edit" && e["version"] as? Int == 1 && e["mutation_id"] as? String == "m1")
+        #expect((e["client"] as? [String: String])?["platform"] == "ios")
+        let args = e["args"] as! [String: Any]
+        #expect(Set(args.keys) == ["planned_workout_id", "ordered_ids"], "unset args are absent, never null")
 
-        rec.reply = (Data(#"{"planned_workout_id":"op1","program_id":"p","day_index":3,"replayed":false}"#.utf8), 200)
+        // A lock comes back ledgered as rejected with its SQLSTATE.
+        rec.reply = (Data(#"{"status":"rejected","code":"23001","message":"locked","mutation_id":"m2","replayed":false}"#.utf8), 200)
+        await #expect(throws: PlanEditError.refused(
+            "You've already logged sets for this workout, so its exercise plan is locked. Keep the training history intact and edit a future day instead.")) {
+            try await s.apply(PlanEditor.delete(rowId: "a"), to: "day", mutationId: "m2")
+        }
+        #expect(rec.requests.count == 2, "a refusal is final: no direct retry")
+
+        // retry is never a no, and never falls back.
+        rec.reply = (Data(#"{"status":"retry","code":"40001","mutation_id":"m3","replayed":false}"#.utf8), 200)
+        await #expect(throws: PlanEditError.self) { try await s.apply(PlanEdit(orderedIds: []), to: "day", mutationId: "m3") }
+        #expect(rec.requests.count == 3)
+
+        // The kill switch: unsupported goes to the locking RPC directly.
+        var answers = [(Data(#"{"status":"unsupported","code":"unknown_mutation","mutation_id":"m4","replayed":false}"#.utf8), 200),
+                       (Data("".utf8), 204)]
+        let rec2 = Recorder()
+        let s2 = PlanEditService(config: SupabaseConfig(url: URL(string: "https://example.supabase.co")!, anonKey: "anon"),
+                                 token: { "tok" }, load: { req in
+                                     rec2.requests.append(req)
+                                     let a = answers.removeFirst()
+                                     return (a.0, HTTPURLResponse(url: req.url!, statusCode: a.1, httpVersion: nil, headerFields: nil)!)
+                                 })
+        try await s2.apply(PlanEdit(orderedIds: ["a"]), to: "day", mutationId: "m4")
+        #expect(rec2.requests.map { $0.url!.path } == ["/rest/v1/rpc/apply_mutation", "/rest/v1/rpc/apply_plan_edit_with_delete"])
+
+        // create: the operation id is the mutation id; the owner is never sent.
+        rec.reply = (Data(#"{"status":"accepted","mutation_id":"op1","data":{"planned_workout_id":"op1","program_id":"p","day_index":3,"replayed":false},"replayed":false}"#.utf8), 200)
         let made = try await s.createDay(ownerId: "u", operationId: "op1", programId: nil, label: "Push", scheduledDate: "2026-12-10",
                                          isTemplate: false, prescriptions: [])
         #expect(made == CreatedDay(plannedWorkoutId: "op1", programId: "p", dayIndex: 3, replayed: false))
-        let body = try JSONSerialization.jsonObject(with: rec.requests.last!.httpBody!) as! [String: Any]
-        #expect(body["p_create_confirmed_program"] as? Bool == true, "no program: the user's own, confirmed")
-        #expect((body["p_workout"] as? [String: Any])?["is_template"] as? Bool == false)
+        let c = try envelope()
+        #expect(c["name"] as? String == "create_planned_workout" && c["mutation_id"] as? String == "op1")
+        let cargs = c["args"] as! [String: Any]
+        #expect(cargs["create_confirmed_program"] as? Bool == true && cargs["program_id"] == nil && cargs["p_user_id"] == nil)
 
-        rec.reply = (Data(#"{"code":"23001","message":"locked"}"#.utf8), 409)
-        await #expect(throws: PlanEditError.self) { try await s.apply(PlanEditor.delete(rowId: "a"), to: "day") }
+        rec.reply = (Data(#"{"status":"accepted","replayed":false}"#.utf8), 200)
+        try await s.swapOrder("d1", "d2")
+        #expect(try envelope()["name"] as? String == "swap_day_order")
 
         rec.reply = (Data(#"[{"id":"s1"}]"#.utf8), 200)
         #expect(await s.isDayLocked("day") == true)

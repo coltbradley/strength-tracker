@@ -1,4 +1,5 @@
-// The plan editor's exact server calls, in the order a person makes them,
+// The plan editor's exact server calls (apply_mutation envelopes, plus the
+// direct bulk insert that has no mutation yet), in the order a person makes them,
 // written to native/fixtures/plan-edits.json and replayed against the real
 // migration chain (locks, triggers, RLS) by scripts/native-payload-replay.test.mjs.
 // Fails when the committed fixture no longer matches what PlanEditor produces;
@@ -44,12 +45,18 @@ func planEditSteps() throws -> [[String: Any]] {
     var steps: [[String: Any]] = []
     func encoded(_ v: some Encodable) throws -> Any { try JSONSerialization.jsonObject(with: PlanEditService.json(v)) }
     func step(_ kind: String, _ body: Any) { steps.append(["kind": kind, "body": body]) }
+    var m = 0
+    /// One envelope for apply_mutation, as PlanEditService sends it.
+    func mutation(_ name: String, _ args: [String: AnyEncodable], id: String? = nil) throws {
+        m += 1
+        let mid = id ?? String(format: "00000000-0000-4000-8000-%012d", 700 + m)
+        step("mutation", try encoded(PlanEditService.envelope(name: name, mutationId: mid, issuedAt: "2026-12-06T12:00:00.000Z",
+                                                              client: ["platform": "ios", "build": "fixture"], args: args)))
+    }
 
     // 1. Plan a day in an existing program.
-    step("create_day", [
-        "p_user_id": owner, "p_operation_id": day, "p_program_id": program, "p_create_confirmed_program": false,
-        "p_workout": ["label": "Push", "scheduled_date": "2026-12-10", "is_template": false], "p_prescriptions": [Any](),
-    ])
+    try mutation("create_planned_workout", PlanEditService.createArgs(operationId: day, programId: program, label: "Push",
+                                                                     scheduledDate: "2026-12-10", isTemplate: false, prescriptions: []), id: day)
 
     // 2. Add exercises: a squat ramp (60 kg warmup, 225 lb top), a bench/row
     //    superset in one insert, a curl, and a plank under Abs.
@@ -77,19 +84,19 @@ func planEditSteps() throws -> [[String: Any]] {
     var patch = try PlanEditor.rowPatch(sets: 4, repsMin: 5, repsMax: 5, restSeconds: 180, load: top)
     patch.removeValue(forKey: "superset_group")
     let e1 = try PlanEditor.commitRow(rows, rowId: inserted[1].id, patch: patch, section: "Activations", supersetGroup: nil)
-    step("apply", try encoded(e1.body(plannedWorkoutId: day))); rows = applied(rows, e1)
+    try mutation("apply_plan_edit", e1.mutationArgs(plannedWorkoutId: day)); rows = applied(rows, e1)
 
     // 4. Move the face pull above the superset.
     guard let e2 = PlanEditor.move(rows, entryKey: inserted[4].id, by: -1) else { throw PlanEditError.failed("move") }
-    step("apply", try encoded(e2.body(plannedWorkoutId: day))); rows = applied(rows, e2)
+    try mutation("apply_plan_edit", e2.mutationArgs(plannedWorkoutId: day)); rows = applied(rows, e2)
 
     // 5. Rename Abs to Cooldown (it runs last now).
     guard let e3 = PlanEditor.renameSection(rows, blockKey: "sec:Abs", to: "Cooldown") else { throw PlanEditError.failed("rename") }
-    step("apply", try encoded(e3.body(plannedWorkoutId: day))); rows = applied(rows, e3)
+    try mutation("apply_plan_edit", e3.mutationArgs(plannedWorkoutId: day)); rows = applied(rows, e3)
 
     // 6. Remove the face pull.
     let e4 = PlanEditor.delete(rowId: inserted[4].id)
-    step("apply", try encoded(e4.body(plannedWorkoutId: day))); rows = applied(rows, e4)
+    try mutation("apply_plan_edit", e4.mutationArgs(plannedWorkoutId: day)); rows = applied(rows, e4)
 
     // 7. Save the day as a template: a dateless copy.
     var t = 0
@@ -97,19 +104,14 @@ func planEditSteps() throws -> [[String: Any]] {
         t += 1
         return PrescriptionInsert.copy(r, id: String(format: "00000000-0000-4000-8000-%012d", 600 + t), plannedWorkoutId: template, position: i)
     }
-    step("create_day", [
-        "p_user_id": owner, "p_operation_id": template, "p_program_id": program, "p_create_confirmed_program": false,
-        "p_workout": ["label": "Push template", "scheduled_date": NSNull(), "is_template": true],
-        "p_prescriptions": try encoded(copies),
-    ])
+    try mutation("create_planned_workout", PlanEditService.createArgs(operationId: template, programId: program, label: "Push template",
+                                                                     scheduledDate: nil, isTemplate: true, prescriptions: copies), id: template)
 
     // 8. Plan a second day and swap the two (a day a session points at
     //    refuses the swap, so this one is fresh).
-    step("create_day", [
-        "p_user_id": owner, "p_operation_id": otherDay, "p_program_id": program, "p_create_confirmed_program": false,
-        "p_workout": ["label": "Pull", "scheduled_date": "2026-12-12", "is_template": false], "p_prescriptions": [Any](),
-    ])
-    step("swap", ["p_first_id": day, "p_second_id": otherDay])
+    try mutation("create_planned_workout", PlanEditService.createArgs(operationId: otherDay, programId: program, label: "Pull",
+                                                                     scheduledDate: "2026-12-12", isTemplate: false, prescriptions: []), id: otherDay)
+    try mutation("swap_day_order", ["first_id": AnyEncodable(day), "second_id": AnyEncodable(otherDay)])
 
     steps.append(["kind": "expect", "body": rows.map { ["id": $0.id, "section": $0.section.map { $0 as Any } ?? NSNull(), "sets": $0.sets] }])
     return steps
