@@ -4,12 +4,13 @@ import type { PrescriptionInsert } from "./types";
  * The columns a prescription copy must read. Duplicate, save-as-template and
  * apply-template all copy a day, and a day's shape is more than its numbers:
  * warmups (`set_type`), headings (`section`), supersets (`superset_group`),
- * timed and tick rows (`tracking`), and how a load was typed. One list, so a
+ * timed and tick rows (`tracking`), how a load was typed, and each entry's
+ * `role` (what a trim may drop). One list, so a
  * column added to one path cannot be forgotten in the other two (PLAN-1,
  * PLAN-2).
  */
 export const PRESCRIPTION_COPY_COLUMNS =
-  "exercise_id,position,sets,reps_min,reps_max,load_kg,load_pct_tm,rest_seconds,notes,set_type,section,tracking,superset_group,load_entry,entered_load,entered_unit";
+  "exercise_id,position,sets,reps_min,reps_max,load_kg,load_pct_tm,rest_seconds,notes,set_type,section,tracking,superset_group,load_entry,entered_load,entered_unit,role";
 
 export type PrescriptionCopySource = Pick<
   PrescriptionInsert,
@@ -33,6 +34,7 @@ export type PrescriptionCopySource = Pick<
       | "load_entry"
       | "entered_load"
       | "entered_unit"
+      | "role"
     >
   >;
 
@@ -65,5 +67,6 @@ export function copyPrescriptionRow(
     load_entry: src.load_entry ?? null,
     entered_load: src.entered_load ?? null,
     entered_unit: src.entered_unit ?? null,
+    role: src.role ?? null,
   };
 }

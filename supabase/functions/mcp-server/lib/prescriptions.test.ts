@@ -68,6 +68,7 @@ Deno.test("absent optional fields become null, not undefined", () => {
       "notes",
       "superset_group",
       "section",
+      "role",
     ]
   ) {
     assertEquals(row[k], null, `${k} should be null`);
@@ -424,4 +425,26 @@ Deno.test("MCP-10: tracking 'time' is accepted and written as 'time', not collap
     { ...base, exercise_id: "Barbell_Squat" },
   ]);
   assertEquals(rows.map((r) => r.tracking), ["time", "reps"]);
+});
+
+Deno.test("role: on EVERY row of a bulk insert, null when the coach said nothing", () => {
+  // PostgREST fills a row's missing key with NULL, not the default
+  // (AGENTS.md). role defaults to null anyway, but the builder must not rely
+  // on that accident: every row names every key.
+  const rows = prescriptionRows(OWNER, DAY, [
+    { ...base, role: "primary" },
+    base,
+    { ...base, role: "optional" },
+  ]);
+  assertEquals(rows.map((r) => r.role), ["primary", null, "optional"]);
+  const keys = rows.map((r) => Object.keys(r).sort().join(","));
+  assertEquals(new Set(keys).size, 1, "identical key sets on every row");
+});
+
+Deno.test("role: the schema closes the vocabulary", () => {
+  for (const role of ["primary", "accessory", "prehab", "optional"]) {
+    assertEquals(prescriptionSchema.parse({ ...base, role }).role, role);
+  }
+  assertEquals(prescriptionSchema.safeParse({ ...base, role: "main" }).success, false);
+  assertEquals("role" in prescriptionSchema.parse(base), false, "absent stays absent");
 });

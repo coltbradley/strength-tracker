@@ -58,6 +58,7 @@ import {
 import { registerGetRecentSessions } from "../tools/get_recent_sessions.ts";
 import { registerGetSessionDiff } from "../tools/get_session_diff.ts";
 import { registerGetStrengthStatus } from "../tools/get_strength_status.ts";
+import { registerSuggestTrim } from "../tools/suggest_trim.ts";
 import { registerGetTrends } from "../tools/get_trends.ts";
 import { registerGetVolume } from "../tools/get_volume.ts";
 import { registerGetWeekSummary } from "../tools/get_week_summary.ts";
@@ -103,6 +104,7 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   // ST-103: fractional sets per muscle, fatigue flags and strength gate
   // inputs, all computed in SQL views; this only reads them for the caller.
   registerGetStrengthStatus(server, db, ctx);
+  registerSuggestTrim(server, db, ctx);
   registerMemory(server, db, ctx);
   registerListPrograms(server, db, ctx);
   // Trends without recomputation, and the session diff the coach reviews
