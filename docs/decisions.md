@@ -4641,3 +4641,95 @@ migration role may not hold on the hosted project, and would run unattended
 on merge. `run_alert_sweep()` already calls `net.http_post` by its own
 schema, and no client role can execute it. The advisor warning is accepted
 here, not fixed.
+
+## 2026-12-07: Courses, maps and PacePro to the Garmin over USB (ST-115)
+
+Extends ST-99's USB delivery in `scripts/garmin-workouts/` for race planning.
+
+**PacePro cannot be written over USB; the watch can make it from our course.**
+- **What is on the watch.** The owner's Fenix 7 Pro keeps PacePro plans as
+  `/GARMIN/PaceBands/<plan>_bandN.fit`. These are FIT file type 56 with
+  messages 310 and 311. Neither is in the public FIT SDK profile (fitdecode
+  reads them as unknown_310 and unknown_311), and Garmin publishes nothing
+  about them. Read back, not modified:
+  - message 310 holds the plan: name, goal time, distance, split length,
+    split count, two strategy factors, and a reference that looks like the
+    course;
+  - message 311 holds each split: cumulative and split distance and time, and
+    for course-based plans the split's start and end position and elevation.
+- **What Garmin documents.**
+  - Plans built in Garmin Connect reach the watch only through Connect sync.
+  - The Fenix 7 manual's "Creating a PacePro Plan on Your Watch" makes a plan
+    on the watch from any saved course, by goal pace or goal time, with
+    Garmin's own elevation adjustment.
+  - The Training API does not cover PacePro; the Courses API is a Connect
+    partner API we do not have.
+- **Decision.**
+  - We do not write type-56 files. The format is reverse-engineered and
+    unverified, and a malformed file in a folder we must never clean up is a
+    risk for the owner's race day. Revisit only with the owner's explicit OK
+    and a per-device test that the watch loads one and the plan matches.
+  - The supported path is our course over USB, then PacePro created on the
+    watch from it. That is four button presses, and Garmin's model does the
+    elevation adjustment.
+  - **The fallback carries our own plan, inside the course.**
+    `course.mjs --goal-time H:MM:SS --split-points` computes elevation-adjusted
+    splits. It puts a course point at each split start, named with the split's
+    target pace (`K5 6:12`), which the watch announces on approach. The record
+    times follow the same plan.
+  - We chose course points over a pace-target workout keyed to the splits.
+    They are tied to position, so they stay right however the athlete's
+    watch distance drifts. They show on the map and elevation plot next to
+    the aid stations. They need no second activity running alongside the
+    course; whether the Fenix runs a workout and a course at once is
+    unverified.
+  - The cost of this choice is no live pace alert inside a split.
+- **The split model** (`pace-plan.mjs`): even effort, using Minetti 2002's
+  energy cost of running on a gradient (J Appl Physiol 93:1039). Each stretch
+  is costed at no less than 0.8 of flat, because the curve alone would plan
+  descents about 40% faster than flat.
+  - Tag: WEAK for race pacing. It is treadmill data and ignores technical
+    terrain, fatigue, aid stops and heat.
+  - The 0.8 descent floor is a CONVENTION.
+  - The plan is a draft to edit, never a gate.
+
+**Courses.** GPX to FIT course (type 6), copied into `/GARMIN/Courses` with
+the same receipt rules as workouts.
+- The layout mirrors the course files Garmin Connect wrote to this watch:
+  - course points before records;
+  - `enhanced_altitude` (field 78), not `altitude`;
+  - capabilities 3.
+- Course points come from GPX waypoints (snapped to the route, refused beyond
+  250 m) or a JSON list by distance. Names are cut to 15 characters, and the
+  cut is reported.
+- `check_fit_course.py` decodes with fitdecode and checks every record and
+  course point against the encoder's manifest. It also checks the GPX itself,
+  independently: positions, elevations, length within 0.5%, and that every
+  waypoint is present.
+
+**Maps.** The Fenix 7 Pro keeps its map tiles directly in `/GARMIN` as `.img`
+files: 19 Garmin tiles, 12.7 GB, with 16.1 GB free of 28.9 GB on 2026-12-07.
+`maps.mjs`:
+- checks the IMG signature;
+- checks free space against the map plus a 512 MB reserve;
+- refuses a name that already exists (identical bytes report "already
+  there");
+- copies, then compares SHA-256 of a full read-back.
+
+It downloads nothing. Where a third-party map should go and whether the watch
+enables it are unverified until a real map is copied.
+
+**Verified 2026-12-07 on the owner's Fenix 7 Pro Solar:**
+- **Course.** "ST Double Dipsea" (23.45 km, +1257/-1256 m) was copied into
+  `/GARMIN/Courses` and read back byte-identical, with 3,011 records and 26
+  course points: the turnaround, two high points and 23 split points.
+  - The route came from the owner's own Garmin course, decoded locally. It is
+    not committed, being a personal route.
+  - The repo example is a synthetic loop.
+- **Maps, nothing written.**
+  - The space read, the IMG signature and the collision path were exercised
+    against the watch's own `gmaptz.img` (identical, so nothing was sent).
+  - A dry run with a new name passed.
+  - A space shortfall was refused before any device write.
+- **The ST-99 workouts.** The watch had imported both, renaming them after
+  the workout names with the bytes unchanged.
