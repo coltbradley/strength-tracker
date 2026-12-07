@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { acceptanceProblems, acceptanceSectionCurrent, writeAcceptanceSection } from "./acceptance/registerAcceptance.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const registerPath = path.join(root, "docs/roadmaps/issue-register.json");
@@ -95,12 +96,23 @@ if (refresh) summary = summary.replace(oldCountSentence, countSentence + " Count
 else assert(oldCountSentence.startsWith(countSentence), "Stale summary counts");
 let masterPlan = fs.readFileSync(masterPlanPath, "utf8");
 for (const [state, label] of Object.entries({ completed_code: "Completed in code", open: "Current open defects", needs_reproduction: "Need reproduction or operating proof", decision: "Need a product/policy decision", deferred: "Explicit later activation gate" })) {
-  const expected = `| ${label} | ${counts[state] ?? 0} |`;
-  const previous = masterPlan.split("\n").find((line) => line.startsWith(`| ${label} |`));
+  // The table may be column-padded by a formatter; match by cell, keep padding.
+  const cells = (line) => line.split("|").slice(1, -1).map((cell) => cell.trim());
+  const previous = masterPlan.split("\n").find((line) => line.startsWith("|") && cells(line)[0] === label);
   assert(previous, `Missing master count ${label}`);
-  if (refresh) masterPlan = masterPlan.replace(previous, expected);
-  else assert.equal(previous, expected, `Stale master count ${label}`);
+  const expected = String(counts[state] ?? 0);
+  if (refresh) {
+    const parts = previous.split("|");
+    const width = parts[2].length - 2;
+    parts[2] = ` ${expected.padStart(Math.max(width, expected.length))} `;
+    masterPlan = masterPlan.replace(previous, parts.join("|"));
+  } else assert.equal(cells(previous)[1], expected, `Stale master count ${label}`);
 }
+// Acceptance results recorded by scripts/acceptance/record.mjs.
+const acceptanceIssues = acceptanceProblems(register);
+assert(acceptanceIssues.length === 0, `Inconsistent acceptance state:\n${acceptanceIssues.join("\n")}`);
+if (refresh) summary = writeAcceptanceSection(summary, register);
+else assert(acceptanceSectionCurrent(summary, register), "Stale acceptance section in issue-register.md, run --refresh");
 if (refresh) {
   register.counts = counts;
   fs.writeFileSync(registerPath, JSON.stringify(register, null, 2) + "\n");
