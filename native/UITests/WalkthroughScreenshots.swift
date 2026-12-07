@@ -74,6 +74,7 @@ final class WalkthroughScreenshots: XCTestCase {
 
         // Coach: one turn, streamed.
         tapWhenReady(app.buttons["open-coach"])
+        XCTAssertTrue(app.buttons["coach-attach"].waitForExistence(timeout: 5), "photos and files can be attached")
         let input = app.textFields["coach-input"].exists ? app.textFields["coach-input"] : app.textViews["coach-input"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()

@@ -1,6 +1,8 @@
+import PhotosUI
 import StrengthStore
 import StrengthSync
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Where coach turns come from (the edge function, or the demo fixture).
 protocol CoachSource: Sendable {
@@ -20,6 +22,11 @@ struct FixtureCoach: CoachSource {
         onEvent(.tool("get_recent_sessions"))
         try? await Task.sleep(for: .milliseconds(300))
         onEvent(.toolResult(name: "get_recent_sessions", isError: false))
+        if let files = turns.last?.attachments, !files.isEmpty {
+            for word in "I can see \(files.count == 1 ? "the screenshot" : "\(files.count) files"). ".split(separator: " ") {
+                onEvent(.text(word + " "))
+            }
+        }
         for word in "Squat moved well last week: 110 × 5, 5, 4. Keep 112.5 for the top sets today and stop at a hard 3 if bar speed drops.".split(separator: " ") {
             onEvent(.text(word + " "))
             try? await Task.sleep(for: .milliseconds(25))
@@ -49,6 +56,9 @@ struct CoachView: View {
     @State private var activity: String?
     @State private var error: String?
     @State private var access: (enabled: Bool, reason: String?) = (true, nil)
+    @State private var files: [CoachAttachment] = []
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var importing = false
 
     static let maxTurns = 40
 
@@ -95,7 +105,36 @@ struct CoachView: View {
                 Text(access.reason ?? "The coach is switched off for your account.")
                     .font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
             } else {
+                if !files.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Tokens.s4) {
+                            ForEach(Array(files.enumerated()), id: \.offset) { i, f in
+                                HStack(spacing: Tokens.s2) {
+                                    Image(systemName: f.kind == .image ? "photo" : f.kind == .pdf ? "doc.richtext" : "doc.text")
+                                    Text(f.name).font(Typeface.sans(14)).lineLimit(1)
+                                    Button { files.remove(at: i) } label: { Image(systemName: "xmark.circle.fill") }
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .accessibilityLabel("Remove \(f.name)")
+                                }
+                                .padding(.leading, Tokens.s4)
+                                .foregroundStyle(Theme.text)
+                                .background(Theme.key, in: Capsule())
+                                .accessibilityIdentifier("coach-file")
+                            }
+                        }
+                    }
+                }
                 HStack(alignment: .bottom, spacing: Tokens.s4) {
+                    Menu {
+                        Button { importing = false; photoPickerShown = true } label: { Label("Photo or screenshot", systemImage: "photo") }
+                        Button { importing = true } label: { Label("File (PDF, CSV, text)", systemImage: "doc") }
+                    } label: {
+                        Image(systemName: "paperclip").font(.system(size: 20, weight: .semibold))
+                            .frame(width: 48, height: 48).foregroundStyle(Theme.text)
+                            .background(Theme.key, in: Circle())
+                    }
+                    .accessibilityLabel("Attach a photo or file")
+                    .accessibilityIdentifier("coach-attach")
                     TextField("Message your coach", text: $draft, axis: .vertical)
                         .font(Typeface.sans(17)).lineLimit(1...5)
                         .padding(Tokens.s6)
@@ -116,13 +155,64 @@ struct CoachView: View {
         }
         .padding(Tokens.s6)
         .background(Theme.dock.ignoresSafeArea(edges: .bottom))
+        .photosPicker(isPresented: $photoPickerShown, selection: $photoItems, maxSelectionCount: CoachAttachment.maxPerMessage,
+                      matching: .images)
+        .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .commaSeparatedText, .plainText, .json,
+                                                                     UTType(filenameExtension: "md") ?? .plainText],
+                      allowsMultipleSelection: true) { result in addFiles(result) }
     }
 
-    var canSend: Bool { !busy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    @State private var photoPickerShown = false
+
+    var canSend: Bool { !busy && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty) }
+
+    /// Photos become JPEG, the long edge at most 2048 px: a phone screenshot
+    /// reads the same, and a 12 MP photo stays well under the 8 MB ceiling.
+    func addPhotos(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        for (n, item) in items.enumerated() {
+            guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+                error = "Couldn’t read that photo."
+                continue
+            }
+            let scale = min(1, 2048 / max(image.size.width, image.size.height))
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let jpeg = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.85) { _ in
+                image.draw(in: CGRect(origin: .zero, size: size))
+            }
+            if let a = CoachAttachment.make(name: "photo-\(files.count + n + 1).jpg", type: "image/jpeg", bytes: jpeg) {
+                files.append(a)
+            }
+        }
+        photoItems = []
+        error = CoachAttachment.check(files)
+    }
+
+    func addFiles(_ result: Result<[URL], Error>) {
+        guard case let .success(urls) = result else { return }
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+            guard let data = try? Data(contentsOf: url),
+                  let a = CoachAttachment.make(name: url.lastPathComponent, type: type, bytes: data) else {
+                error = "Can’t read \(url.lastPathComponent) — try a photo, PDF, CSV or text file"
+                continue
+            }
+            files.append(a)
+        }
+        error = CoachAttachment.check(files)
+    }
 
     @ViewBuilder
     func bubble(_ m: CoachMessage) -> some View {
         if m.turn.role == .user {
+            if let files = m.turn.attachments, !files.isEmpty {
+                Text(files.map { "📎 \($0.name)" }.joined(separator: "  "))
+                    .font(Typeface.sans(13)).foregroundStyle(Theme.textDim)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             Text(verbatim: m.turn.text)
                 .font(Typeface.sans(16)).foregroundStyle(Theme.text)
                 .padding(Tokens.s6)
@@ -154,8 +244,14 @@ struct CoachView: View {
         }
     }
 
+    /// Files are not kept in the thread (coach.ts saveThread): names stay, data goes.
     func save() {
-        try? model.account?.log.setValue(messages, for: "coach_thread")
+        let light = messages.map { m -> CoachMessage in
+            var x = m
+            x.turn.attachments = m.turn.attachments?.map { var a = $0; a.data = ""; return a }
+            return x
+        }
+        try? model.account?.log.setValue(light, for: "coach_thread")
     }
 
     func send() async {
@@ -164,12 +260,19 @@ struct CoachView: View {
             return
         }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty || !files.isEmpty else { return }
+        if let refusal = CoachAttachment.check(files) {
+            error = refusal
+            return
+        }
+        let sending = files
         draft = ""
+        files = []
         error = nil
         busy = true
         let turnId = UUID().uuidString.lowercased()
-        messages.append(CoachMessage(turn: CoachTurn(role: .user, text: text)))
+        messages.append(CoachMessage(turn: CoachTurn(role: .user, text: text.isEmpty ? "(see attached)" : text,
+                                                     attachments: sending.isEmpty ? nil : sending)))
         let turns = Array(messages.map(\.turn).suffix(Self.maxTurns))
         messages.append(CoachMessage(turn: CoachTurn(role: .assistant, text: ""), turnId: turnId))
         let answerId = messages.last!.id

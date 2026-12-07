@@ -8,13 +8,92 @@
 import Foundation
 import Supabase
 
+/// One uploaded file, as coach.ts sends it: {kind, media_type, name, data}.
+/// Images and PDFs are base64; text is the text. The SERVER wraps it as
+/// JSON with its provenance (never a concatenated delimiter a file could
+/// close from the inside); the client only sends the shape.
+public struct CoachAttachment: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case image, pdf, text }
+    public var kind: Kind
+    public var mediaType: String
+    public var name: String
+    /// Empty once the turn is saved: files are not kept in the thread.
+    public var data: String
+
+    public init(kind: Kind, mediaType: String, name: String, data: String) {
+        self.kind = kind
+        self.mediaType = mediaType
+        self.name = name
+        self.data = data
+    }
+
+    enum CodingKeys: String, CodingKey { case kind, name, data, mediaType = "media_type" }
+
+    public static let imageTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"]
+    public static let textTypes = ["text/csv", "text/plain", "text/markdown", "application/json"]
+    /// The coach function's own ceilings (supabase/functions/coach/index.ts).
+    public static let maxPerMessage = 8
+    public static let maxBytes = 8 * 1024 * 1024
+    public static let maxTotalBytes = 20 * 1024 * 1024
+
+    /// The size the server will measure (base64 is 4/3 of the bytes).
+    public var measuredBytes: Int { kind == .text ? data.count : Int(Double(data.count) * 0.75) }
+
+    /// readAttachment: a file by type (or by extension), or nil when it is not
+    /// one the coach can read.
+    public static func make(name: String, type: String?, bytes: Data) -> CoachAttachment? {
+        let t = (type?.isEmpty == false ? type! : guessType(name)).lowercased()
+        if imageTypes.contains(t) { return CoachAttachment(kind: .image, mediaType: t, name: name, data: bytes.base64EncodedString()) }
+        if t == "application/pdf" { return CoachAttachment(kind: .pdf, mediaType: t, name: name, data: bytes.base64EncodedString()) }
+        if textTypes.contains(t), let text = String(data: bytes, encoding: .utf8) {
+            return CoachAttachment(kind: .text, mediaType: t, name: name, data: text)
+        }
+        return nil
+    }
+
+    static func guessType(_ name: String) -> String {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "csv": "text/csv"
+        case "md": "text/markdown"
+        case "json": "application/json"
+        case "txt": "text/plain"
+        case "pdf": "application/pdf"
+        case "jpg", "jpeg": "image/jpeg"
+        case "png": "image/png"
+        default: ""
+        }
+    }
+
+    /// The same refusals the server gives, before anything is sent.
+    public static func check(_ list: [CoachAttachment]) -> String? {
+        if list.count > maxPerMessage { return "Too many attachments (max \(maxPerMessage) per message)." }
+        var total = 0
+        for a in list {
+            if a.measuredBytes > maxBytes { return "\"\(a.name)\" is too large (max \(maxBytes / 1024 / 1024) MB each)." }
+            total += a.measuredBytes
+        }
+        return total > maxTotalBytes ? "Those files are too large together. Send fewer at a time." : nil
+    }
+}
+
 public struct CoachTurn: Codable, Equatable, Sendable {
     public enum Role: String, Codable, Sendable { case user, assistant }
     public var role: Role
     public var text: String
-    public init(role: Role, text: String) {
+    public var attachments: [CoachAttachment]?
+    public init(role: Role, text: String, attachments: [CoachAttachment]? = nil) {
         self.role = role
         self.text = text
+        self.attachments = attachments
+    }
+
+    /// The body the coach function reads: attachments only when present.
+    public var wire: [String: Any] {
+        var o: [String: Any] = ["role": role.rawValue, "text": text]
+        if let a = attachments, !a.isEmpty {
+            o["attachments"] = a.map { ["kind": $0.kind.rawValue, "media_type": $0.mediaType, "name": $0.name, "data": $0.data] }
+        }
+        return o
     }
 }
 
@@ -110,7 +189,7 @@ public final class CoachClient: @unchecked Sendable {
         req.setValue(config.anonKey, forHTTPHeaderField: "apikey")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = [
-            "turns": turns.map { ["role": $0.role.rawValue, "text": $0.text] },
+            "turns": turns.map(\.wire),
             "unit": unit == "lb" ? "lb" : "kg", "week_starts_on": weekStartsOn, "turn_id": turnId,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
