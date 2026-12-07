@@ -499,6 +499,27 @@ export interface InjuryProposal {
   proposed_at: string;
 }
 
+/** A coach-proposed adaptation waiting for the athlete (v_adaptation_proposals, ST-100). */
+export interface AdaptationProposal {
+  proposal_id: string;
+  kind:
+    | "deload"
+    | "load_adjustment"
+    | "volume_adjustment"
+    | "detraining_replan"
+    | "illness_swap"
+    | "stress_swap";
+  modality: "strength" | "running" | "both";
+  exercise_id: string | null;
+  starts_on: string;
+  ends_on: string;
+  change: Record<string, unknown>;
+  explanation: string;
+  proposed_at: string;
+  /** Its window has ended: it can only be dismissed. */
+  stale: boolean;
+}
+
 export interface PainCheckInsert {
   id: string;
   user_id: string;

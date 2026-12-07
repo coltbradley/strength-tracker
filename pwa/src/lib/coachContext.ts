@@ -25,6 +25,7 @@ import { cacheGet, cacheKeys } from "./db";
 import { getTrainingPlan, hasLiveSessionForReads, type TrainingPlanRead } from "./data";
 import { getCurrentUserId, onUserChange } from "./currentUser";
 import { supabase } from "./supabase";
+import { reportError } from "./errors";
 import { getUnit, getWeekStartsOn } from "./settings";
 import type { Unit } from "./units";
 import { formatLoad } from "./displayLoad";
@@ -640,7 +641,10 @@ async function adaptations(): Promise<AdaptationLine[]> {
       });
     }
     return out;
-  } catch {
+  } catch (err) {
+    // Optional context: the turn goes ahead without it, but a broken read is
+    // reported, not swallowed (no toast; the lifter did nothing).
+    reportError(err, "coach context: adaptations", { toast: false });
     return [];
   }
 }

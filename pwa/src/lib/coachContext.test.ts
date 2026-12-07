@@ -14,6 +14,11 @@ vi.mock("./settings", () => ({
   getWeekStartsOn: () => 1, // Monday
 }));
 
+vi.mock("./errors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./errors")>();
+  return { ...actual, reportError: vi.fn() };
+});
+
 /** Rows the fake Supabase hands back, keyed by table. */
 const rows: Record<string, unknown[]> = {};
 const readFailures: Record<string, "returned" | "thrown"> = {};
@@ -66,6 +71,7 @@ vi.mock("./supabase", () => {
   };
 });
 
+import { reportError } from "./errors";
 import { buildCoachContext, formatAdaptations, formatWeek, STANDING_FACTS_CONTEXT_LIMIT, weekDayState } from "./coachContext";
 import { cacheKeys, cacheSet, resetDbForTests } from "./db";
 import type { PlannedWorkoutRow } from "./types";
@@ -464,6 +470,27 @@ describe("buildCoachContext", () => {
     expect(ctx).not.toContain("12 days since the last run");
     rows.v_active_adaptations = [];
     rows.v_adaptation_proposals = [];
+  });
+
+  it("reports a failed ADAPTATIONS read and still builds the block", async () => {
+    rows.sessions = [];
+    rows.v_resolved_prescriptions = [];
+    rows.v_active_adaptations = [
+      { adaptation_id: "a1", kind: "deload", modality: "strength", exercise_id: null,
+        starts_on: "2026-09-07", ends_on: "2026-09-13", in_effect: true },
+    ];
+    readFailures.v_adaptation_proposals = "returned";
+    vi.mocked(reportError).mockClear();
+    await cacheSet(cacheKeys.plannedWorkouts, { programs: [], workouts: [] });
+
+    const ctx = await buildCoachContext();
+
+    expect(ctx).not.toContain("ADAPTATIONS:");
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error), "coach context: adaptations", { toast: false },
+    );
+    delete readFailures.v_adaptation_proposals;
+    rows.v_active_adaptations = [];
   });
 });
 

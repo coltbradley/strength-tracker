@@ -7502,6 +7502,17 @@ console.log("\nST-100 listening and adaptation:");
       "dismissed is gone from pending");
   });
 
+  await check("ST-100: one pending proposal per scope; a dismissed one frees it", async () => {
+    const scope = { kind: "volume_adjustment", modality: "running", change: { volume_pct: -15 }, starts_on: day(1), ends_on: day(7) };
+    const first = await coachRow(LA, scope);
+    assertEq(await codeOf(() => coachRow(LA, scope)), "23505", "a concurrent twin cannot insert");
+    assertEq(await codeOf(() => coachRow(LA, { ...scope, change: { volume_pct: -25 } })), "23505", "nor a rival change for the same scope");
+    await coachRow(LA, { ...scope, modality: "strength" }); // another side is another scope
+    await coachRow(LB, scope); // another athlete
+    await asUser(LA, `update adaptation_proposals set dismissed_at = now() where id = '${first}'`);
+    await coachRow(LA, scope); // the athlete said no; a new proposal may follow
+  });
+
   await check("ST-100: report_prompts records the new ask kinds and no others", async () => {
     for (const kind of ["session_rpe", "red_flag", "stage_check"]) {
       await asUser(LA, `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped)
@@ -7524,6 +7535,28 @@ console.log("\nST-100 listening and adaptation:");
                       values (gen_random_uuid(), '${LA}', 'next_morning_pain', now(), 'push', true)`);
     asks = (await asUser(LA, `select kind from v_event_ask_today`)).rows;
     assertEq(asks, [], "a skipped ask still counts as today's one ask");
+  });
+
+  await check("ST-100: the pain follow-up asks about the latest UNANSWERED check, answered by time", async () => {
+    const at = (d, hm) => `('${d}'::date + time '${hm}') at time zone app_tz('${LB}')`;
+    const ep = async (region) => (await asUser(LB, `insert into symptom_episodes (id, user_id, body_region, side, opened_on)
+                               values (gen_random_uuid(), '${LB}', '${region}', 'left', '${day(-20)}') returning id`)).rows[0].id;
+    const a = await ep("Achilles"), b = await ep("Knee");
+    const pain = async (e, phase, d, hm) => (await asUser(LB, `insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10, captured_at)
+                      values (gen_random_uuid(), '${LB}', '${e}', '${phase}', 3, ${d === null ? "now()" : at(d, hm)}) returning id`)).rows[0].id;
+    const pa = await pain(a, "post", day(-1), "10:00");
+    await pain(b, "post", day(-1), "18:00");
+    await pain(b, "next_morning", null); // this morning
+    let asks = (await asUser(LB, `select kind, episode_id, because_of_pain_check_id from v_event_ask_today`)).rows;
+    assertEq(asks, [{ kind: "next_morning_pain", episode_id: a, because_of_pain_check_id: pa }],
+      "B was answered; A still is not, and is not hidden behind B");
+    // A's only answer predates a newer pain check on A: the newer one is still open.
+    await pain(a, "next_morning", day(-1), "08:00");
+    asks = (await asUser(LB, `select episode_id from v_event_ask_today`)).rows;
+    assertEq(asks, [{ episode_id: a }], "an answer from before the pain does not cover it");
+    await pain(a, "next_morning", null);
+    assertEq((await asUser(LB, `select kind from v_event_ask_today`)).rows.filter((r) => r.kind === "next_morning_pain"), [],
+      "answered this morning");
   });
 
   await check("ST-100: check-in energy is compared within its bucket, needs six weeks, and a missing answer is not fine", async () => {
