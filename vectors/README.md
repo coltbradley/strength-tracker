@@ -92,8 +92,8 @@ different inputs. Swift models `undefined` as "absent" (an optional that is
 ## Regenerating
 
 ```bash
-cd pwa && npm run vectors      # writes ../vectors/*.json, then replays them
-cd pwa && npm test -- --run    # replays (src/lib/vectors.test.ts) with everything else
+npm --prefix pwa run vectors        # writes vectors/*.json, then replays them
+npm --prefix pwa test -- --run      # replays (src/lib/vectors.test.ts) with everything else
 node --test scripts/vectors-trigger.test.mjs   # setLoad vectors vs the real trigger
 ```
 
