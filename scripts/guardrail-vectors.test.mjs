@@ -1,4 +1,4 @@
-// The guardrail shared vectors (vectors/guardrails.json) against the REAL
+// The guardrail shared vectors (vectors/server/guardrails.json) against the REAL
 // rule functions: the whole supabase/migrations chain in PGlite, so every
 // verdict here is what Postgres says, not what a copy of the rules says.
 // One test per vector case, named for the rule it proves (ST-97: every rule
@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bootChain, root } from "./lib/pglite-chain.mjs";
 
-const file = JSON.parse(readFileSync(join(root, "vectors", "guardrails.json"), "utf8"));
+const file = JSON.parse(readFileSync(join(root, "vectors", "server", "guardrails.json"), "utf8"));
 let db;
 
 before(async () => {

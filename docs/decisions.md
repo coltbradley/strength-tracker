@@ -4649,7 +4649,7 @@ sections 5 to 7 and 17. Migrations 20261207060000 (catalogue and overrides),
 20261207060100 (pure rules) and 20261207060200 (evaluation over data).
 
 - **Where.** Every rule is a SQL function. The pure ones (`gr_*`) are
-  IMMUTABLE and replayed from `vectors/guardrails.json`; the ones that read
+  IMMUTABLE and replayed from `vectors/server/guardrails.json`; the ones that read
   data are STABLE and SECURITY INVOKER, take `p_user`, filter by it, and
   refuse a signed-in caller asking about someone else (42501). Nothing is
   stored: baselines, gate counts and zones are computed on each call from

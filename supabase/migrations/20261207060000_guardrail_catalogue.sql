@@ -22,7 +22,7 @@
 --
 -- The catalogue is data in one immutable function, like exit_gate_catalogue()
 -- (20261207030000): the override trigger, the rule functions, validate-db and
--- the shared vectors (vectors/guardrails.json) all read this one list.
+-- the shared vectors (vectors/server/guardrails.json) all read this one list.
 -- Changing a tag, a default or a bound is a migration and a decision entry.
 
 create or replace function public.guardrail_catalogue()
@@ -133,7 +133,7 @@ comment on function public.guardrail_catalogue() is
   'The guardrails (adaptive-training spec section 7): rule key -> evidence tag, precedence '
   '(1 highest), domain, summary, source and numeric params with defaults and, for '
   'CONVENTION rules, the bounds an athlete override may use. One list for the override '
-  'check, the rule functions, validate-db and vectors/guardrails.json.';
+  'check, the rule functions, validate-db and vectors/server/guardrails.json.';
 
 -- 1. OVERRIDES ARE CHECKED AGAINST THE CATALOGUE --------------------------------
 --

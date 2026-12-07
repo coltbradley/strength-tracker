@@ -15,6 +15,7 @@ import {
   AUTHORED_BY,
   AUTHORED_BY_DESCRIPTION,
   checkProgramDays,
+  guardrailReview,
   guardrailSummary,
 } from "../lib/guardrails.ts";
 import {
@@ -416,8 +417,13 @@ export function registerUpsertProgram(
         }
 
         const operationId = args.operation_id ?? crypto.randomUUID();
+        // Stored with the program (it lands unconfirmed): the claimed
+        // authorship and the warnings, which the confirm card shows the
+        // athlete before they say yes.
+        const review = guardrailReview(guardrails, args.authored_by);
         const writePayload = {
           ...program,
+          ...(review === null ? {} : { guardrail_review: review }),
           // Keep the validated caller request beside resolved row values.
           // On a retry, changed training-max data must not turn the same
           // request UUID into a different operation.
@@ -498,6 +504,12 @@ export function registerUpsertProgram(
         if (guardrails !== null && guardrailSummary(guardrails).warnings.length > 0) {
           lines.push("", "Guardrail warnings (tell the athlete):", ...guardrailSummary(guardrails).warnings.map((w) => `- ${w}`));
         }
+        if (args.authored_by === "human_coach") {
+          lines.push(
+            "",
+            "authored_by 'human_coach' is recorded with this program as your claim. The athlete sees it, and any warning, on the confirm card and attests that it is their coach's program.",
+          );
+        }
 
         return jsonResult(
           {
@@ -514,7 +526,13 @@ export function registerUpsertProgram(
             unresolved_pct: tmRes.unresolved_pct,
             ...(tmRes.note === null ? {} : { unresolved_pct_note: tmRes.note }),
             replayed: written.replayed,
-            ...(guardrails === null ? {} : { guardrails: guardrailSummary(guardrails) }),
+            ...(guardrails === null && review === null
+              ? {}
+              : {
+                guardrails: guardrails === null
+                  ? { warnings: [], authored_by: args.authored_by }
+                  : guardrailSummary(guardrails, args.authored_by),
+              }),
           },
           lines.join("\n"),
         );

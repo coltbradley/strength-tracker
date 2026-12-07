@@ -151,6 +151,7 @@ declare
   v_lift_nrs numeric;
   v_lift_worse boolean;
   v_reds text[] := '{}';
+  v_lifting jsonb;
 begin
   perform public.guardrail_assert_caller(p_user);
   v_on := coalesce(p_on, public.guardrail_today(p_user));
@@ -230,7 +231,10 @@ begin
      and nm.captured_at >= now() - interval '14 days';
   v_v := public.gr_pain_lifting(v_lift_nrs, null, v_lift_worse,
            public.guardrail_param(p_user, 'pain.lifting', 'max_nrs'));
-  if v_v ->> 'outcome' <> 'ok' then v_verdicts := v_verdicts || v_v; end if;
+  if v_v ->> 'outcome' <> 'ok' then
+    v_verdicts := v_verdicts || v_v;
+    v_lifting := v_v;
+  end if;
 
   -- REDs: screen items the data can show. Recurrent bone stress: focal bone
   -- tenderness on two or more distinct episodes (or unattached flags) in two
@@ -251,6 +255,9 @@ begin
     'blocks_training', exists (select 1 from jsonb_array_elements(v_verdicts) x
                                 where x.value ->> 'outcome' = 'block' and x.value ->> 'rule' = 'illness.fever'),
     'refer', exists (select 1 from jsonb_array_elements(v_verdicts) x where x.value ->> 'outcome' = 'refer'),
+    -- The pain.lifting verdict when it is not ok (null otherwise): a program
+    -- check applies it to the lifting days it is about to schedule.
+    'lifting', v_lifting,
     'verdicts', v_verdicts);
 end
 $$;
@@ -285,6 +292,7 @@ declare
   v_ratio numeric;
   v_floor numeric;
   v_max_reps int;
+  v_win int;
   v_load numeric;
   v_reps int;
   v_before numeric[];
@@ -314,10 +322,15 @@ begin
                   and (p.captured_at at time zone app_tz(p_user))::date between p_started_on and p_on) then
       return jsonb_build_object('gate', v_name, 'status', 'blocked', 'shown', 'pain reported during the stage');
     end if;
-    return jsonb_build_object('gate', v_name, 'status', 'waiting',
-      'shown', 'the stage''s planned runs are not recorded yet; the athlete confirms the stage');
+    -- Nothing links a planned stage to the runs that did it, so no data can
+    -- ever pass this gate. 'waiting' here would refuse every advance out of a
+    -- c25k_stage phase for ever; not_evaluable is never a failure, and the
+    -- athlete's confirmation of the advance is the stage confirmation.
+    return jsonb_build_object('gate', v_name, 'status', 'not_evaluable',
+      'shown', 'athlete confirms in app');
 
   when 'long_run_reached' then
+    v_win := public.guardrail_param(p_user, 'spike_cap', 'window_days', p_phase_id)::int;
     v_ratio := public.guardrail_param(p_user, case when p_gate ? 'distance_km' then 'spike_cap' else 'spike_cap.duration' end, 'ratio', p_phase_id);
     v_floor := public.guardrail_param(p_user, 'spike_cap.floor', case when p_gate ? 'distance_km' then 'km' else 'min' end, p_phase_id);
     v_m := coalesce((p_gate ->> 'distance_km')::numeric, (p_gate ->> 'duration_min')::numeric);
@@ -329,7 +342,7 @@ begin
       from public.guardrail_runs(p_user, p_started_on, p_on) r
       cross join lateral (
         select max(case when p_gate ? 'distance_km' then b.km else b.minutes end) as top
-          from public.guardrail_runs(p_user, r.run_on - 30, r.run_on - 1) b) base;
+          from public.guardrail_runs(p_user, r.run_on - v_win, r.run_on - 1) b) base;
     if coalesce(v_n, 0) >= v_m then
       return jsonb_build_object('gate', v_name, 'status', 'pass',
         'shown', format('longest %s %s of %s, within the spike cap', v_n, case when p_gate ? 'distance_km' then 'km' else 'min' end, v_m));
@@ -362,8 +375,10 @@ begin
                     else format('highest reported %s/10', v_n) end);
 
   when 'retest_not_regressed' then
-    return jsonb_build_object('gate', v_name, 'status', 'waiting',
-      'shown', 'no retest recorded yet; benchmark efforts arrive with the endurance data foundation');
+    -- No benchmark efforts are linked to a phase, so this can never pass on
+    -- data; not_evaluable rather than a gate that blocks every advance.
+    return jsonb_build_object('gate', v_name, 'status', 'not_evaluable',
+      'shown', 'athlete confirms in app');
 
   when 'e1rm_gain' then
     v_max_reps := coalesce((p_gate ->> 'max_reps')::int, 8);
@@ -378,11 +393,11 @@ begin
            array_agg(ps.best order by ps.at desc) filter (where ps.in_phase)
       into v_before, v_in_asc, v_in_desc
       from (
-        select min(s.performed_at) as at, max(round(s.load_kg * (1 + s.reps / 30.0), 1)) as best,
+        select min(s.performed_at) as at, max(s.e1rm_kg) as best,
                (min(s.performed_at) at time zone app_tz(p_user))::date >= p_started_on as in_phase
-          from v_live_sets s
-         where s.user_id = p_user and s.exercise_id = v_ex and s.set_type = 'working'
-           and s.reps between 1 and v_max_reps and s.load_kg > 0
+          from v_e1rm s
+         where s.user_id = p_user and s.exercise_id = v_ex
+           and s.reps <= v_max_reps
            and (s.performed_at at time zone app_tz(p_user))::date <= p_on
          group by s.session_id) ps;
     v_a := (select max(x) from unnest(v_before[1:3]) x);
@@ -460,9 +475,11 @@ begin
       'shown', format('%s of %s working sets', v_n, v_m), 'done', v_n, 'of', v_m);
 
   when 'key_session_done' then
+    -- No event to look for: nothing can show it was done, so the gate waits.
+    -- not_evaluable would let it pass without anything having happened.
     if not (p_gate ? 'event_id') then
-      return jsonb_build_object('gate', v_name, 'status', 'not_evaluable',
-        'shown', format('"%s": the athlete confirms it', p_gate ->> 'label'));
+      return jsonb_build_object('gate', v_name, 'status', 'waiting',
+        'shown', format('"%s": no event is linked, so nothing can show it was done', p_gate ->> 'label'));
     end if;
     -- Owner-scoped: another athlete's event id finds nothing.
     select e.* into v_event from events e
@@ -588,8 +605,17 @@ $$;
 -- Recognised phase.rules keys (all optional; the engine checks what a draft
 -- declares and warns about what an ultra leaves out):
 --   target_long_run_km, target_long_run_min   ramp feasibility by phase end
+--   first_long_run_km, first_long_run_min      the longest run planned in the
+--                                              phase's first week, held to the
+--                                              spike cap (gr_spike_cap)
 --   quality_sessions_per_week                  quality cap
 --   weekly_km_start, weekly_km_end             novice ramp (warning)
+--   lift_run_hours_apart                       planned gap between same-day
+--                                              lifting and running (separation)
+--   run_before_heavy_lower_hours, run_kind     hours from a hard/long/key run to
+--                                              heavy lower-body work (positive:
+--                                              run first; negative: lift first)
+--                                              and the run's kind (interference)
 --   taper_volume_cut_pct, taper_intensity_held, taper_frequency_held
 --   descent_every_days, descent_until (date)   ultra descent
 --   fuelling_g_per_h, fuelling_from (date)     ultra fuelling
@@ -614,12 +640,23 @@ declare
   v_fuel jsonb;
   v_weeks numeric;
   v_novice jsonb;
+  v_running boolean;
+  v_lead text;
+  v_plan_lead text;
 begin
   perform public.guardrail_assert_caller(p_user);
   v_today := public.guardrail_today(p_user);
-  v_base := public.guardrail_run_baseline(p_user, v_today);
+  -- A strength-only season reads no activity: the running baseline and the
+  -- novice comparison are computed only when some phase runs.
+  v_running := exists (select 1 from jsonb_array_elements(coalesce(p_draft -> 'phases', '[]')) x
+                        where x.value ->> 'modality' in ('running', 'both'));
+  if v_running then
+    v_base := public.guardrail_run_baseline(p_user, v_today);
+    v_novice := public.guardrail_novice_ramp(p_user, v_today);
+  end if;
   v_safety := public.guardrail_safety(p_user, v_today);
-  v_novice := public.guardrail_novice_ramp(p_user, v_today);
+  select tp.lead into v_plan_lead from training_plans tp
+   where tp.user_id = p_user and tp.superseded_at is null limit 1;
 
   -- Precedence 1: no new running block over an open bone-stress referral or
   -- running pain; no block starting this week through a fever.
@@ -645,7 +682,39 @@ begin
     end if;
 
     v_rules := coalesce(v_ph -> 'rules', '{}'::jsonb);
+    v_lead := coalesce(v_ph ->> 'block_lead', p_draft ->> 'lead', v_plan_lead, 'balanced');
+
+    -- Concurrent training, where the draft declares the planned gaps. A
+    -- planned phase carries no times of day, so these run only on what the
+    -- phase says (docs/decisions.md, ST-97 review).
+    if v_rules ? 'lift_run_hours_apart' then
+      v_out := v_out || (public.gr_concurrent_separation(
+        (v_rules ->> 'lift_run_hours_apart')::numeric,
+        public.guardrail_param(p_user, 'concurrent.separation', 'min_hours'),
+        public.guardrail_param(p_user, 'concurrent.separation_preferred', 'hours'))
+        || jsonb_build_object('phase', v_ph ->> 'name'));
+    end if;
+    if v_rules ? 'run_before_heavy_lower_hours' then
+      v_out := v_out || (public.gr_concurrent_interference(
+        v_lead, coalesce(v_rules ->> 'run_kind', 'hard'), true,
+        (v_rules ->> 'run_before_heavy_lower_hours')::numeric,
+        public.guardrail_param(p_user, 'concurrent.interference', 'hours'))
+        || jsonb_build_object('phase', v_ph ->> 'name'));
+    end if;
+
     if v_ph ->> 'modality' in ('running', 'both') then
+      if v_rules ? 'first_long_run_km' then
+        v_out := v_out || (public.gr_spike_cap('distance', (v_rules ->> 'first_long_run_km')::numeric,
+          (v_base ->> 'max_km')::numeric,
+          public.guardrail_param(p_user, 'spike_cap', 'ratio'),
+          public.guardrail_param(p_user, 'spike_cap.floor', 'km')) || jsonb_build_object('phase', v_ph ->> 'name'));
+      end if;
+      if v_rules ? 'first_long_run_min' then
+        v_out := v_out || (public.gr_spike_cap('duration', (v_rules ->> 'first_long_run_min')::numeric,
+          (v_base ->> 'max_min')::numeric,
+          public.guardrail_param(p_user, 'spike_cap.duration', 'ratio'),
+          public.guardrail_param(p_user, 'spike_cap.floor', 'min')) || jsonb_build_object('phase', v_ph ->> 'name'));
+      end if;
       if v_rules ? 'target_long_run_km' and v_e >= v_today then
         v_out := v_out || (public.gr_ramp_feasibility(
           (v_base ->> 'max_km')::numeric, (v_rules ->> 'target_long_run_km')::numeric,
@@ -829,10 +898,24 @@ begin
 end
 $$;
 
--- Program days (upsert_program, update_planned_workout): race-week lower-body
--- volume against the athlete's A races. p_days: [{scheduled_date,
--- prescriptions: [{exercise_id, sets}]}]. Exercises resolve only if this
--- athlete can see them. p_human_coach downgrades every block to a warning.
+-- Program days (upsert_program, update_planned_workout, repeat_planned_workout).
+-- p_days: [{scheduled_date, prescriptions: [{exercise_id, sets}]}]. Exercises
+-- resolve only if this athlete can see them. Three rules apply to a dated
+-- day that has not passed:
+--   concurrent.race_week   lower-body volume within N days of an A race
+--   pain.lifting           pain reported in lifting in the last 14 days, on
+--                          lifting days in the next 7 (pain checks record no
+--                          exercise, so the whole day is held, not one lift)
+--   concurrent.separation / .interference
+--                          heavy lower-body work (more than the maintenance
+--                          floor of sets) on a race day or the days next to
+--                          a race, by the athlete's block lead. A planned day
+--                          has no time of day: a race-day lift cannot be
+--                          shown to be 3 h apart, and a day next to a race is
+--                          taken as 12 h inside the window.
+-- p_human_coach downgrades every block to a warning and says so on the
+-- verdict (downgraded_from), so what the athlete is shown is what would have
+-- been refused for Claude's own program.
 create or replace function public.guardrail_check_program(p_user uuid, p_days jsonb, p_human_coach boolean default false)
 returns jsonb
 language plpgsql
@@ -844,36 +927,90 @@ declare
   v_day jsonb;
   v_date date;
   v_race record;
+  v_near record;
   v_sets numeric;
+  v_work numeric;
   v_out jsonb := '[]'::jsonb;
+  v_one jsonb[];
   v_v jsonb;
+  v_lead text;
+  v_safety jsonb;
+  v_lifting jsonb;
+  v_gap int;
+  v_max numeric;
 begin
   perform public.guardrail_assert_caller(p_user);
   v_today := public.guardrail_today(p_user);
+  select tp.lead into v_lead from training_plans tp
+   where tp.user_id = p_user and tp.superseded_at is null limit 1;
+  v_lead := coalesce(v_lead, 'balanced');
+  v_max := public.guardrail_param(p_user, 'concurrent.race_week', 'maintenance_max_sets');
   for v_day in select value from jsonb_array_elements(coalesce(p_days, '[]')) loop
     v_date := public.iso_date_or_null(v_day -> 'scheduled_date');
     continue when v_date is null or v_date < v_today;
-    select e.name, e.event_on into v_race from events e
-     where e.user_id = p_user and e.kind = 'race' and e.priority = 'A' and e.discarded_at is null
-       and e.event_on >= v_date
-     order by e.event_on limit 1;
-    continue when v_race.event_on is null;
-    select coalesce(sum(coalesce((rx.value ->> 'sets')::numeric, 1)), 0) into v_sets
+    v_one := '{}';
+
+    select coalesce(sum(coalesce((rx.value ->> 'sets')::numeric, 1)), 0),
+           coalesce(sum(coalesce((rx.value ->> 'sets')::numeric, 1)) filter (
+             where x.primary_muscles && array['quadriceps', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors']), 0)
+      into v_work, v_sets
       from jsonb_array_elements(coalesce(v_day -> 'prescriptions', '[]')) rx
       join exercises x on x.id = rx.value ->> 'exercise_id'
      where (x.source <> 'custom'
             or exists (select 1 from exercise_owners o where o.exercise_id = x.id and o.user_id = p_user))
-       and coalesce(rx.value ->> 'set_type', 'working') = 'working'
-       and x.primary_muscles && array['quadriceps', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors'];
-    v_v := public.gr_race_week_lower_body(v_race.event_on - v_date, v_sets,
-             public.guardrail_param(p_user, 'concurrent.race_week', 'lower_body_free_days'),
-             public.guardrail_param(p_user, 'concurrent.race_week', 'maintenance_max_sets'))
-           || jsonb_build_object('scheduled_date', v_date, 'event', v_race.name);
-    if p_human_coach and v_v ->> 'outcome' = 'block' then
-      v_v := v_v || jsonb_build_object('outcome', 'warn',
-        'reason', (v_v ->> 'reason') || ' (Your coach''s program: a warning, not a change.)');
+       and coalesce(rx.value ->> 'set_type', 'working') = 'working';
+
+    -- Race week.
+    select e.name, e.event_on into v_race from events e
+     where e.user_id = p_user and e.kind = 'race' and e.priority = 'A' and e.discarded_at is null
+       and e.event_on >= v_date
+     order by e.event_on limit 1;
+    if v_race.event_on is not null then
+      v_one := v_one || (public.gr_race_week_lower_body(v_race.event_on - v_date, v_sets,
+               public.guardrail_param(p_user, 'concurrent.race_week', 'lower_body_free_days'),
+               public.guardrail_param(p_user, 'concurrent.race_week', 'maintenance_max_sets'))
+             || jsonb_build_object('scheduled_date', v_date, 'event', v_race.name));
     end if;
-    v_out := v_out || v_v;
+
+    -- Pain in lifting, on a lifting day soon enough for the report to matter.
+    if v_work > 0 and v_date <= v_today + 7 then
+      if v_safety is null then v_safety := public.guardrail_safety(p_user, v_today); end if;
+      v_lifting := v_safety -> 'lifting';
+      if v_lifting is not null and v_lifting <> 'null'::jsonb and v_lifting ->> 'outcome' in ('block', 'warn') then
+        v_one := v_one || (v_lifting || jsonb_build_object('scheduled_date', v_date));
+      end if;
+    end if;
+
+    -- Concurrent training around races (a race is a key run).
+    if v_sets > v_max then
+      for v_near in
+        select e.name, e.event_on from events e
+         where e.user_id = p_user and e.kind = 'race' and e.discarded_at is null
+           and e.event_on between v_date - 2 and v_date + 2
+         order by e.event_on
+      loop
+        v_gap := v_date - v_near.event_on;
+        if v_gap = 0 then
+          v_one := v_one || public.gr_verdict('concurrent.separation', 'block',
+            format('%s lower-body sets planned on the day of %s: a planned day carries no time of day, so the 3 h separation from the race cannot be shown. Move the lower-body work.', v_sets, v_near.name),
+            jsonb_build_object('scheduled_date', v_date, 'event', v_near.name));
+        else
+          v_one := v_one || (public.gr_concurrent_interference(v_lead, 'key', true,
+            sign(v_gap) * (abs(v_gap) * 24 - 12),
+            public.guardrail_param(p_user, 'concurrent.interference', 'hours'))
+            || jsonb_build_object('scheduled_date', v_date, 'event', v_near.name));
+        end if;
+      end loop;
+    end if;
+
+    foreach v_v in array v_one loop
+      if v_v ->> 'outcome' = 'ok' then continue; end if;
+      if p_human_coach and v_v ->> 'outcome' = 'block' then
+        v_v := v_v || jsonb_build_object('outcome', 'warn', 'downgraded_from', 'block',
+          'reason', (v_v ->> 'reason') || ' (Your coach''s program: a warning, not a change.)');
+      end if;
+      v_out := v_out || v_v;
+    end loop;
   end loop;
   return public.guardrail_sorted(v_out);
 end

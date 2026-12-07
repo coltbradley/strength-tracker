@@ -38,6 +38,7 @@ const draft = (over: Partial<CoachDraft> = {}): CoachDraft => ({
   created_at: "2026-12-07T10:00:00Z",
   same_name_as: null,
   overlaps: [],
+  review: null,
   days: [
     {
       id: "w1",

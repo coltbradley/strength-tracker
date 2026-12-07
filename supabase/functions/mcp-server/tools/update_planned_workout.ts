@@ -27,6 +27,7 @@ import {
   AUTHORED_BY_DESCRIPTION,
   checkProgramDays,
   type GuardrailCheck,
+  guardrailReview,
   guardrailSummary,
 } from "../lib/guardrails.ts";
 import { assertIsoDate } from "../lib/dates.ts";
@@ -299,6 +300,22 @@ export function registerUpdatePlannedWorkout(
           );
         }
 
+        // What the guardrails said (and the authorship claimed) goes on the
+        // program, so the athlete sees it if it is still waiting for them.
+        // Recorded BEFORE the edit: a failure here leaves the day unchanged,
+        // never an edit the athlete cannot see the warnings for.
+        const review = guardrailReview(guardrails, args.authored_by);
+        if (review !== null) {
+          must(
+            await db.client.rpc("record_program_guardrail_review", {
+              p_user_id: db.ownerId,
+              p_program_id: program.id,
+              p_review: review,
+            }),
+            "record guardrail review",
+          );
+        }
+
         const dayPatch: Record<string, unknown> = {};
         if (args.label !== undefined) dayPatch.label = args.label;
         if (args.notes !== undefined) dayPatch.notes = args.notes;
@@ -342,7 +359,9 @@ export function registerUpdatePlannedWorkout(
             name: program.name,
             confirmed: program.confirmed_at !== null,
           },
-          ...(guardrails === null ? {} : { guardrails: guardrailSummary(guardrails) }),
+          ...(guardrails === null
+            ? {}
+            : { guardrails: guardrailSummary(guardrails, args.authored_by) }),
           exercises_replaced: args.prescriptions !== undefined,
           replaced,
           unresolved_pct: unresolvedPct,

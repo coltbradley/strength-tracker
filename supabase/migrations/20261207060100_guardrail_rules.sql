@@ -5,7 +5,7 @@
 -- Every function here is IMMUTABLE and reads no table: numbers in, a verdict
 -- out. Thresholds are ARGUMENTS, so the caller decides whether an athlete's
 -- CONVENTION override applies (guardrail_param, 20261207060000) and these stay
--- replayable from vectors/guardrails.json by scripts/guardrail-vectors.test.mjs
+-- replayable from vectors/server/guardrails.json by scripts/guardrail-vectors.test.mjs
 -- and, later, by the native port. Nothing here is stored: derived metrics are
 -- never stored (AGENTS.md), and a verdict is a derived metric.
 --

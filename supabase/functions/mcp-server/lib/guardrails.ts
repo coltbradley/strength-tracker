@@ -82,10 +82,43 @@ export function refuseIfBlocked(check: GuardrailCheck, what: string): void {
 }
 
 /** The compact form a tool result carries. */
-export function guardrailSummary(check: GuardrailCheck): {
+export function guardrailSummary(check: GuardrailCheck, authoredBy?: AuthoredBy): {
   warnings: string[];
+  authored_by?: AuthoredBy;
+  downgraded?: number;
+  note?: string;
 } {
-  return { warnings: warnings(check).map(describeVerdict) };
+  const w = warnings(check);
+  const downgraded = w.filter((v) => v.downgraded_from === "block").length;
+  return {
+    warnings: w.map(describeVerdict),
+    ...(authoredBy === undefined ? {} : { authored_by: authoredBy }),
+    ...(downgraded === 0 ? {} : { downgraded }),
+    ...(authoredBy === "human_coach"
+      ? {
+        note:
+          "authored_by 'human_coach' is your claim, not something the server " +
+          "can check. It is stored with the program with these warnings" +
+          (downgraded > 0 ? ` (${downgraded} would have been refused as your own program)` : "") +
+          ", and the athlete sees them on the confirm card and attests that " +
+          "it is their coach's program before it goes on their calendar.",
+      }
+      : {}),
+  };
+}
+
+/**
+ * What is stored with the program and shown to the athlete at confirm time
+ * (programs.guardrail_review). `authored_by` is the claim the model made.
+ * Null when there is nothing to show: Claude's own program with no warning.
+ */
+export function guardrailReview(
+  check: GuardrailCheck | null,
+  authoredBy: AuthoredBy,
+): { authored_by: AuthoredBy; checked_at: string; warnings: GuardrailVerdict[] } | null {
+  const w = check === null ? [] : warnings(check);
+  if (authoredBy === "claude" && w.length === 0) return null;
+  return { authored_by: authoredBy, checked_at: new Date().toISOString(), warnings: w };
 }
 
 /** Who wrote a program: a human coach's program is warned, never refused. */
@@ -100,7 +133,7 @@ export const AUTHORED_BY_DESCRIPTION =
 
 export interface ProgramDay {
   scheduled_date?: string | null;
-  prescriptions: { exercise_id: string; sets: number }[];
+  prescriptions: { exercise_id: string; sets: number; set_type?: string | null }[];
 }
 
 /**
@@ -117,7 +150,12 @@ export async function checkProgramDays(
     .filter((d) => typeof d.scheduled_date === "string" && d.scheduled_date.length > 0)
     .map((d) => ({
       scheduled_date: d.scheduled_date,
-      prescriptions: d.prescriptions.map((p) => ({ exercise_id: p.exercise_id, sets: p.sets })),
+      prescriptions: d.prescriptions.map((p) => ({
+        exercise_id: p.exercise_id,
+        sets: p.sets,
+        // Warm-up and other non-working sets are not volume to the rules.
+        ...(p.set_type == null ? {} : { set_type: p.set_type }),
+      })),
     }));
   if (dated.length === 0) return null;
   const check = await checkGuardrails(db, "guardrail_check_program", {

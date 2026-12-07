@@ -43,7 +43,6 @@ One file per module, `vectors/<module>.json`:
 | `rpe.json` | `constants` (the set and session scales) |
 | `e1rm.json` | `epleyE1rm`, `qualifiesForE1rm` |
 | `format.json` | `formatAuthoredLoad`, `formatPlate`, `formatStoredTwin` |
-| `guardrails.json` | The guardrail rules (`gr_*` in `supabase/migrations/20261207060100_guardrail_rules.sql`); a different format, below |
 
 ## Format
 
@@ -104,7 +103,14 @@ settings); `registry.ts` lists the functions; `record.ts` runs them;
 outputs differ from the TypeScript, and also when its inputs differ from what
 `cases.ts` generates, so a new case cannot be added without regenerating.
 
-## Guardrails (`guardrails.json`)
+## Server-only vectors (`vectors/server/`)
+
+Files under `vectors/server/` are for rules that live in the database or an
+Edge Function and are NOT ported to a client. The PWA and native vector
+registries scan only the top level of `vectors/`, so a file here needs no port
+module. Today: `server/guardrails.json`.
+
+### Guardrails (`server/guardrails.json`)
 
 The training guardrails (ST-97) are SQL functions, so their vectors are
 written by hand against the rule table in

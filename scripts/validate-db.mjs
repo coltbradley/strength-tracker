@@ -7414,7 +7414,7 @@ console.log("\nST-98 seasons, phases, exit gates:");
 }
 
 // --- ST-97 guardrails engine (20261207060000-0200) --------------------------
-// The pure rules are replayed from vectors/guardrails.json by
+// The pure rules are replayed from vectors/server/guardrails.json by
 // scripts/guardrail-vectors.test.mjs. These checks are the parts that read
 // data: owner scoping, the 30-day baseline, safety, gate evaluation, and the
 // draft checks the MCP tools refuse on.
