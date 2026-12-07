@@ -6197,7 +6197,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   const MUTATOR_TABLE_GRANTS = [
     "client_mutations:INSERT", "client_mutations:SELECT",
     "mutation_versions:SELECT",
-    "planned_workouts:SELECT",
+    "planned_workouts:SELECT", "planned_workouts:UPDATE",
     "sessions:INSERT", "sessions:SELECT", "sessions:UPDATE",
     "sets:SELECT",
   ];
@@ -6518,6 +6518,16 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await sessionRow(MS(10))).notes, "felt strong", "unchanged");
   });
 
+  await check("finish_session / discard_session: a null lifecycle stamp is invalid_args and cannot block the real one", async () => {
+    await run(SU, "start_session", { session_id: MS(18), planned_workout_id: null, started_at: iso(120_000) });
+    const nf = await run(SU, "finish_session", { session_id: MS(18), patch: { ended_at: null }, field_timestamps: { ended_at: iso(0) } });
+    assertEq([nf.status, nf.code], ["rejected", "invalid_args"], "null ended_at");
+    const nd = await run(SU, "discard_session", { session_id: MS(18), patch: { discarded_at: null }, field_timestamps: { discarded_at: iso(0) } });
+    assertEq([nd.status, nd.code], ["rejected", "invalid_args"], "null discarded_at");
+    const real = await run(SU, "finish_session", { session_id: MS(18), patch: { ended_at: iso(5000) }, field_timestamps: { ended_at: iso(5000) } });
+    assertEq(real.status, "accepted", JSON.stringify(real));
+  });
+
   await check("finish_session: Finish lands, replays, an older Finish loses, and the terminal guards hold", async () => {
     const endedAt = iso(600_000);
     const stamp = iso(2000);
@@ -6575,7 +6585,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 
   await check("M5 readiness: the lifecycle mutations still work with table writes revoked from authenticated", async () => {
-    await db.exec(`begin; revoke insert, update, delete on sessions, sets from authenticated;`);
+    await db.exec(`begin; revoke insert, update, delete on sessions, sets, planned_workouts from authenticated;`);
     try {
       const door = await db.query(`select has_table_privilege('authenticated', 'sessions', 'insert') as ins,
         has_table_privilege('authenticated', 'sessions', 'update') as upd`);

@@ -22,6 +22,13 @@ grant create on schema mutations to app_mutator;
 -- list). Read: sets (the discard guard), planned_workouts (the start check).
 grant select, insert, update on public.sessions to app_mutator;
 grant select on public.sets, public.planned_workouts to app_mutator;
+-- The sessions insert trigger lock_planned_workout_for_session takes
+-- SELECT ... FOR UPDATE on the planned day, which needs UPDATE privilege.
+-- Without it a planned start fails with 42501 once M5 revokes the
+-- authenticated write grants, and that rejection is final. Only these
+-- mutations run as app_mutator and none updates a planned day; RLS and the
+-- plan-lock triggers still apply.
+grant update on public.planned_workouts to app_mutator;
 grant execute on function public.apply_session_patch(uuid, jsonb, jsonb, text) to app_mutator;
 
 -- --- argument helpers ---------------------------------------------------------
@@ -133,8 +140,10 @@ begin
   if jsonb_typeof(v_patch) <> 'object' or jsonb_typeof(v_stamps) <> 'object' then
     perform mutations.invalid_args('patch and field_timestamps must be objects');
   end if;
-  if p_required_field is not null and not (v_patch ? p_required_field) then
-    perform mutations.invalid_args(format('patch.%s is required', p_required_field));
+  -- Present AND a string: a null Finish or Discard would be accepted and
+  -- stamped, then supersede the real one that arrives with an older stamp.
+  if p_required_field is not null and coalesce(jsonb_typeof(v_patch -> p_required_field), 'null') <> 'string' then
+    perform mutations.invalid_args(format('patch.%s is required and must be a timestamp', p_required_field));
   end if;
   for v_field in select jsonb_object_keys(v_patch) loop
     if not v_field = any (p_allowed_fields) then
