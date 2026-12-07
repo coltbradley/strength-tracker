@@ -1,0 +1,378 @@
+import {
+  assertEquals,
+  assertStringIncludes,
+  assertThrows,
+} from "jsr:@std/assert@^1";
+import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
+import { ToolError } from "../lib/errors.ts";
+import {
+  type PhaseLite,
+  registerGetSeason,
+  registerProposePhaseChange,
+  registerProposeSeason,
+  registerRecordDisruption,
+  resolveTransition,
+  type StateLite,
+  validateSeason,
+} from "./seasons.ts";
+
+const EPHEMERAL = { requestId: "t", ephemeral: true };
+const PLAN = "11111111-1111-4111-8111-111111111111";
+const P_ACC = "22222222-2222-4222-8222-000000000001";
+const P_INT = "22222222-2222-4222-8222-000000000002";
+const P_BASE = "22222222-2222-4222-8222-000000000003";
+const P_BUILD = "22222222-2222-4222-8222-000000000004";
+const OTHER = "00000000-0000-4000-8000-000000000999";
+
+const SQUAT = { id: "Barbell_Squat", source: "curated", exercise_owners: [] };
+const THEIRS = {
+  id: "Their_Custom",
+  source: "custom",
+  exercise_owners: [{ user_id: OTHER }],
+};
+
+const season = (over: Record<string, unknown> = {}) => ({
+  objective: "100 km trail in June with strength throughout",
+  lead: "endurance",
+  phases: [
+    {
+      name: "Accumulation",
+      kind: "accumulation",
+      modality: "strength",
+      starts_on: "2027-01-04",
+      ends_on: "2027-02-14",
+      exit_gates: {
+        all: [{ gate: "working_sets_done" }, { gate: "time_in_phase", min_weeks: 4, max_weeks: 7 }],
+        any: [{ gate: "e1rm_gain", exercise_id: "Barbell_Squat" }],
+      },
+      periodization_model: "undulating",
+    },
+    {
+      name: "Base",
+      kind: "base",
+      modality: "running",
+      starts_on: "2027-01-04",
+      ends_on: "2027-02-28",
+      exit_gates: { all: [{ gate: "long_run_reached", duration_min: 150 }, { gate: "no_reported_pain" }] },
+    },
+  ],
+  events: [
+    {
+      kind: "race",
+      name: "Mountain 100k",
+      event_on: "2027-06-12",
+      priority: "A",
+      distance_km: 100,
+      ascent_m: 5200,
+      descent_m: 5200,
+      terrain: "trail",
+    },
+  ],
+  goals: [{ kind: "race", priority: "A", label: "Finish the 100k", event_index: 0 }],
+  ...over,
+});
+
+// ---------------------------------------------------------------------------
+// propose_season
+
+Deno.test("propose_season writes an UNCONFIRMED draft and never touches the live plan", async () => {
+  const live = { id: PLAN, objective: "Old plan", confirmed_at: "2026-11-01T00:00:00Z" };
+  const t = toolHarness(
+    registerProposeSeason,
+    "propose_season",
+    { exercises: [SQUAT], training_plans: [live], season_proposals: [] },
+    TEST_USER,
+    EPHEMERAL, // the in-app coach may draft
+  );
+  const body = payload(await t.run(season()));
+  const insert = t.calls.find((c) => c.table === "season_proposals" && c.insert)!;
+  const row = insert.insert as Record<string, unknown>;
+  assertEquals(row.user_id, TEST_USER);
+  assertEquals(row.live_plan_id, PLAN);
+  assertEquals("confirmed_at" in row, false);
+  assertEquals(row.starts_on, "2027-01-04");
+  assertEquals(row.ends_on, "2027-02-28");
+  assertEquals((row.phases as unknown[]).length, 2);
+  // Nothing writes training_plans, plan_phases or transitions, and no RPC runs.
+  for (const c of t.calls) {
+    if (["training_plans", "plan_phases", "phase_transitions", "events"].includes(c.table)) {
+      assertEquals(c.insert, undefined, `${c.table} insert`);
+      assertEquals(c.update, undefined, `${c.table} update`);
+    }
+  }
+  assertEquals(t.rpcCalls.filter((r) => r.name !== "app_tz"), []);
+  // The live-plan read is owner-scoped.
+  const planRead = t.calls.find((c) => c.table === "training_plans")!;
+  assertEquals(planRead.filters, [`eq:user_id=${TEST_USER}`, "is:superseded_at=null"]);
+  assertEquals(body.data.proposal.status, "proposed_unconfirmed");
+  assertEquals(body.data.replaces_on_confirm.plan_id, PLAN);
+  assertStringIncludes(body.metadata.note, "NOT confirmed");
+});
+
+Deno.test("propose_season refuses another user's custom exercise as unknown", async () => {
+  const t = toolHarness(registerProposeSeason, "propose_season", {
+    exercises: [SQUAT, THEIRS],
+    training_plans: [],
+    season_proposals: [],
+  });
+  const s = season();
+  (s.phases[0] as Record<string, unknown>).primary_exercise_ids = ["Their_Custom"];
+  const res = await t.run(s);
+  assertEquals(res.isError, true);
+  assertStringIncludes(res.content[0].text, "Unknown exercise id(s): Their_Custom");
+  assertEquals(t.calls.some((c) => c.insert), false);
+});
+
+Deno.test("propose_season refuses a gate outside the closed vocabulary", async () => {
+  const t = toolHarness(registerProposeSeason, "propose_season", {
+    exercises: [SQUAT],
+    training_plans: [],
+    season_proposals: [],
+  });
+  const s = season();
+  (s.phases[1] as Record<string, unknown>).exit_gates = {
+    all: [{ gate: "adherence_pct", min: 0.8 }],
+  };
+  const res = await t.run(s);
+  assertEquals(res.isError, true);
+  assertStringIncludes(res.content[0].text, "unknown gate 'adherence_pct'");
+});
+
+Deno.test("propose_season: the same draft twice is one draft", async () => {
+  const first = toolHarness(registerProposeSeason, "propose_season", {
+    exercises: [SQUAT],
+    training_plans: [],
+    season_proposals: [],
+  });
+  await first.run(season());
+  const written = first.calls.find((c) => c.table === "season_proposals" && c.insert)!
+    .insert as Record<string, unknown>;
+  // Postgres hands jsonb back with its own key order; equality must not care.
+  const stored = JSON.parse(JSON.stringify({ ...written, id: "existing" }));
+  const again = toolHarness(registerProposeSeason, "propose_season", {
+    exercises: [SQUAT],
+    training_plans: [],
+    season_proposals: [stored],
+  });
+  const body = payload(await again.run(season()));
+  assertEquals(body.metadata.already_proposed, true);
+  assertEquals(body.data.proposal.proposal_id, "existing");
+  assertEquals(again.calls.some((c) => c.insert), false);
+});
+
+Deno.test("validateSeason: same-side overlap, kind/modality and goal references", () => {
+  const s = season();
+  assertThrows(
+    () =>
+      validateSeason({
+        ...s,
+        phases: [s.phases[1], { ...s.phases[1], name: "Build", kind: "build", starts_on: "2027-02-20", ends_on: "2027-03-31" }],
+      } as never),
+    ToolError,
+    "overlap",
+  );
+  assertThrows(
+    () => validateSeason({ ...s, phases: [{ ...s.phases[0], modality: "running" }] } as never),
+    ToolError,
+    "cannot be modality",
+  );
+  assertThrows(
+    () => validateSeason({ ...s, goals: [{ kind: "race", priority: "A", label: "x", event_index: 3 }] } as never),
+    ToolError,
+    "past this proposal",
+  );
+  assertThrows(
+    () => validateSeason({ ...s, goals: [{ kind: "race", priority: "A", label: "x" }] } as never),
+    ToolError,
+    "points at its event",
+  );
+  assertThrows(
+    () =>
+      validateSeason({
+        ...s,
+        events: [{ kind: "strength_test", name: "Squat 1RM", event_on: "2027-03-01", priority: "B", distance_km: 5 }],
+        goals: [],
+      } as never),
+    ToolError,
+    "strength_test",
+  );
+  const ok = validateSeason(s as never);
+  assertEquals([ok.starts_on, ok.ends_on], ["2027-01-04", "2027-02-28"]);
+});
+
+// ---------------------------------------------------------------------------
+// propose_phase_change
+
+const phases: PhaseLite[] = [
+  { id: P_ACC, name: "Accumulation", position: 0, modality: "strength", starts_on: "2027-01-04", ends_on: "2027-02-14" },
+  { id: P_BASE, name: "Base", position: 1, modality: "running", starts_on: "2027-01-04", ends_on: "2027-02-28" },
+  { id: P_INT, name: "Intensification", position: 2, modality: "strength", starts_on: "2027-02-15", ends_on: "2027-03-28" },
+  { id: P_BUILD, name: "Build", position: 3, modality: "running", starts_on: "2027-03-01", ends_on: "2027-04-25" },
+];
+const state: StateLite[] = [
+  { track: "strength", phase_id: P_ACC, phase_name: "Accumulation", days_in_phase: 30, current_ends_on: "2027-02-14" },
+  { track: "running", phase_id: P_BASE, phase_name: "Base", days_in_phase: 30, current_ends_on: "2027-02-28" },
+];
+
+Deno.test("resolveTransition picks the side from the target phase", () => {
+  const r = resolveTransition("advance", P_INT, undefined, phases, state);
+  assertEquals([r.from?.id, r.to.id, r.track], [P_ACC, P_INT, "strength"]);
+  const e = resolveTransition("extend", undefined, "running", phases, state);
+  assertEquals([e.from?.id, e.to.id], [P_BASE, P_BASE]);
+});
+
+Deno.test("resolveTransition refuses moves that are not what their kind says", () => {
+  assertThrows(() => resolveTransition("advance", P_ACC, undefined, phases, state), ToolError, "moves forward");
+  assertThrows(() => resolveTransition("drop_back", P_INT, undefined, phases, state), ToolError, "earlier phase");
+  assertThrows(() => resolveTransition("start", P_INT, undefined, phases, state), ToolError, "already in");
+  assertThrows(() => resolveTransition("extend", undefined, undefined, phases, state), ToolError, "which side");
+  assertThrows(() => resolveTransition("skip", P_INT, undefined, phases, state), ToolError, "not a skip");
+  assertThrows(
+    () => resolveTransition("advance", "99999999-9999-4999-8999-999999999999", undefined, phases, state),
+    ToolError,
+    "not a phase of the live season",
+  );
+  assertThrows(() => resolveTransition("advance", P_INT, undefined, phases, []), ToolError, "Propose 'start'");
+});
+
+Deno.test("propose_phase_change writes an unconfirmed coach row with a snapshot", async () => {
+  const t = toolHarness(
+    registerProposePhaseChange,
+    "propose_phase_change",
+    {
+      training_plans: [{ id: PLAN, objective: "Season", confirmed_at: "2026-12-01T00:00:00Z" }],
+      plan_phases: phases,
+      v_phase_state: state,
+      phase_transitions: [],
+    },
+    TEST_USER,
+    EPHEMERAL,
+  );
+  const body = payload(
+    await t.run({
+      kind: "extend",
+      track: "running",
+      effective_on: "2026-12-01",
+      revised_ends_on: "2027-03-14",
+      reason: "Long run stalled at 2h; two more weeks of base.",
+      evidence: { long_run_min: [120, 118, 121] },
+    }),
+  );
+  const ins = t.calls.find((c) => c.table === "phase_transitions" && c.insert)!
+    .insert as Record<string, unknown>;
+  assertEquals(ins.user_id, TEST_USER);
+  assertEquals(ins.plan_id, PLAN);
+  assertEquals(ins.proposed_by, "coach");
+  assertEquals(ins.confirmed_at, null);
+  assertEquals([ins.from_phase_id, ins.to_phase_id, ins.kind], [P_BASE, P_BASE, "extend"]);
+  const snap = ins.snapshot as Record<string, unknown>;
+  assertEquals(snap.source, "coach_proposal");
+  assertEquals((snap.evidence as Record<string, unknown>).long_run_min, [120, 118, 121]);
+  for (const c of t.calls.filter((c) => c.table !== "phase_transitions" || !c.insert)) {
+    assertEquals(c.filters.includes(`eq:user_id=${TEST_USER}`), true, `${c.table} owner-scoped`);
+  }
+  assertEquals(body.data.proposal.status, "proposed_unconfirmed");
+});
+
+Deno.test("propose_phase_change: extend needs revised_ends_on; no season refuses", async () => {
+  const t = toolHarness(registerProposePhaseChange, "propose_phase_change", { training_plans: [] });
+  const noEnd = await t.run({ kind: "extend", track: "running", reason: "x" });
+  assertStringIncludes(noEnd.content[0].text, "needs revised_ends_on");
+  const none = await t.run({ kind: "advance", to_phase_id: P_INT, reason: "x" });
+  assertStringIncludes(none.content[0].text, "no live season");
+});
+
+// ---------------------------------------------------------------------------
+// record_disruption
+
+Deno.test("record_disruption proposes, backdated, unconfirmed", async () => {
+  const t = toolHarness(
+    registerRecordDisruption,
+    "record_disruption",
+    { disruptions: [] },
+    TEST_USER,
+    EPHEMERAL,
+  );
+  const body = payload(
+    await t.run({ kind: "illness", starts_on: "2026-11-20", ends_on: "2026-11-27", fever_days: 2, note: "flu" }),
+  );
+  const ins = t.calls.find((c) => c.table === "disruptions" && c.insert)!.insert as Record<string, unknown>;
+  assertEquals([ins.user_id, ins.proposed_by, ins.confirmed_at], [TEST_USER, "coach", null]);
+  assertEquals([ins.kind, ins.starts_on, ins.fever_days], ["illness", "2026-11-20", 2]);
+  assertEquals(body.data.proposal.ongoing, false);
+});
+
+Deno.test("record_disruption keeps the kinds honest", async () => {
+  const t = toolHarness(registerRecordDisruption, "record_disruption", { disruptions: [] });
+  const fever = await t.run({ kind: "running_gap", starts_on: "2026-11-01", fever_days: 1 });
+  assertStringIncludes(fever.content[0].text, "only for an illness");
+  const future = await t.run({ kind: "illness", starts_on: "2099-01-01" });
+  assertStringIncludes(future.content[0].text, "in the future");
+  // Travel may be planned ahead, but not years ahead.
+  const travel = await t.run({ kind: "travel", starts_on: "2099-01-01", ends_on: "2099-01-10" });
+  assertStringIncludes(travel.content[0].text, "more than a year ahead");
+});
+
+// ---------------------------------------------------------------------------
+// get_season
+
+Deno.test("get_season returns gate definitions with their meaning, and pending apart from state", async () => {
+  const t = toolHarness(registerGetSeason, "get_season", {
+    training_plans: [{
+      id: PLAN,
+      objective: "Season",
+      starts_on: "2027-01-04",
+      ends_on: "2027-06-30",
+      confirmed_at: "2026-12-01T00:00:00Z",
+      goals: [{ kind: "general", priority: "B", label: "Stay healthy" }],
+      lead: "endurance",
+      proposal_id: null,
+    }],
+    plan_phases: [{
+      id: P_ACC,
+      position: 0,
+      name: "Accumulation",
+      kind: "accumulation",
+      modality: "strength",
+      starts_on: "2027-01-04",
+      ends_on: "2027-02-14",
+      exit_gates: { all: [{ gate: "working_sets_done" }], any: [{ gate: "e1rm_gain", exercise_id: "Barbell_Squat" }] },
+      rules: {},
+      block_lead: null,
+    }],
+    v_phase_state: [{ track: "strength", phase_id: P_ACC, phase_name: "Accumulation", days_in_phase: 3 }],
+    phase_transitions: [
+      { id: "t1", kind: "start", from_phase_id: null, to_phase_id: P_ACC, confirmed_at: "x", dismissed_at: null },
+      { id: "t2", kind: "advance", from_phase_id: P_ACC, to_phase_id: P_INT, confirmed_at: null, dismissed_at: null },
+    ],
+    events: [],
+    season_proposals: [],
+    v_disruption_proposals: [],
+    v_disruptions: [],
+  });
+  const body = payload(await t.run({}));
+  const gate = body.data.phases[0].exit_gates.any[0];
+  assertEquals(gate.gate, "e1rm_gain");
+  assertEquals(gate.params, { exercise_id: "Barbell_Squat" });
+  assertEquals(gate.missing_answer_means, "The gate waits.");
+  assertEquals(body.data.phases[0].block_lead, "endurance");
+  assertEquals(body.data.transitions.map((x: { transition_id: string }) => x.transition_id), ["t1"]);
+  assertEquals(body.data.pending.phase_changes.map((x: { transition_id: string }) => x.transition_id), ["t2"]);
+  assertEquals(body.metadata.gates_evaluated, false);
+  for (const c of t.calls) {
+    assertEquals(c.filters.includes(`eq:user_id=${TEST_USER}`), true, `${c.table} owner-scoped`);
+  }
+});
+
+Deno.test("get_season with no live season says so", async () => {
+  const t = toolHarness(registerGetSeason, "get_season", {
+    training_plans: [],
+    events: [],
+    season_proposals: [],
+    v_disruption_proposals: [],
+    v_disruptions: [],
+  });
+  const body = payload(await t.run({}));
+  assertEquals(body.data.season, null);
+  assertStringIncludes(body.metadata.note, "propose_season");
+});
