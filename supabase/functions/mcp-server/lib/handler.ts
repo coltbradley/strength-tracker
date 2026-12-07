@@ -74,6 +74,12 @@ import {
   registerGetTrainingPlan,
   registerSetTrainingPlan,
 } from "../tools/training_plan.ts";
+import {
+  registerGetSeason,
+  registerProposePhaseChange,
+  registerProposeSeason,
+  registerRecordDisruption,
+} from "../tools/seasons.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
 // C · the loop
@@ -143,6 +149,16 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   registerGetTrainingPlan(server, db, ctx);
   registerSetTrainingPlan(server, db, ctx);
   registerConfirmTrainingPlan(server, db, ctx);
+  // ST-98 seasons. get_season is a read. The three writes are PROPOSALS
+  // (season_proposals, unconfirmed phase_transitions and disruptions): the
+  // athlete confirms in the app, and triggers refuse any confirmation that is
+  // not their own session, so this service-role path cannot make one take
+  // effect. That is why they stay ON for the in-app coach, unlike
+  // set_training_plan, which supersedes the live plan on call.
+  registerGetSeason(server, db, ctx);
+  registerProposeSeason(server, db, ctx);
+  registerProposePhaseChange(server, db, ctx);
+  registerRecordDisruption(server, db, ctx);
   return server;
 }
 
