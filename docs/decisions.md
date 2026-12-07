@@ -4387,3 +4387,38 @@ whose keys are all extraction markers passes, and any other key in the same
 payload fails. The word budget (3,600) is above the ticket's 1,500 to 2,500
 target; the full invariant list did not fit that without dropping rules, and
 cutting further is Colt's call.
+
+## 2026-12-06: Garmin workouts over USB, first slice (ST-99)
+
+Structured run workouts now reach the owner's Fenix 7 Pro Solar as FIT
+workout files copied over USB, per the 2026-12-06 Garmin decisions above.
+
+- **Where it lives:** `scripts/garmin-workouts/`, as a Node module plus a
+  command-line tool. The native spec puts USB access in the Mac app (embedded
+  libmtp), but no Mac target exists yet. The encoder (`fit-workout.mjs`) is
+  pure and has no dependencies, so the Swift port is a translation. Delivery
+  calls libmtp's command-line tools behind a small device interface, so the
+  Mac app can swap in its embedded libmtp without changing the receipt logic.
+- **Encoding is checked twice:** once by unit tests, and once by
+  `check_fit_workout.py`, which decodes with fitdecode and computes the
+  expected raw values from the JSON on its own. The constants (HR +100, power
+  +1000, speed in mm/s, time in ms, distance in cm, repeat as duration_type 6)
+  were confirmed against workout files Garmin Connect had already written to
+  the same watch.
+- **Interval steps are written as intensity `active` (0),** as Garmin Connect
+  writes them, not the profile's `interval` (5).
+- **The file's manufacturer is `development` (255),** not Garmin Connect's
+  identity.
+- **Receipt:** "Copied to your watch" is printed only after the new file is
+  listed in `/GARMIN/Workouts`, its read-back is byte-identical, and the
+  read-back decodes with every target. It is not "On your watch": that still
+  needs the owner to look at Training > Workouts, or a completed run's
+  `workout_step` messages.
+- **Nothing on the watch is deleted, overwritten or renamed.** A name
+  collision with different bytes is refused.
+- **Power targets are refused** unless `--allow-power` is passed, until a
+  per-device read-back test exists.
+- **Verified 2026-12-06:** one pace workout (5x1 km at 4:10 to 4:20/km) and one
+  HR workout (3x15 min at 135 to 145 bpm) were copied to the watch and read
+  back byte-identical. The libmtp gotcha that surfaced (`mtp-sendfile` takes a
+  folder, and exits 0 when it skips) is in the module's README.
