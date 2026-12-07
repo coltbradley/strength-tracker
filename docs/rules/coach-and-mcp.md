@@ -1,0 +1,174 @@
+# MCP server identity and the in-app coach
+
+Rationale behind the one-line rules in `AGENTS.md`. Moved here verbatim from
+AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
+
+## MCP identity
+
+- Identity: the MCP server has NO auth.uid() (it authenticates with a bearer
+  token, not a session) and runs as the service role, which bypasses RLS. The
+  token IS the identity: `mcp_tokens` maps its SHA-256 to a user, and every
+  tool must filter and stamp `db.ownerId` itself. A client that signed in
+  instead sends a Supabase OAuth access token; `lib/oauth.ts` accepts it ONLY
+  when it carries `client_id` (a plain session JWT is refused, because this
+  server bypasses RLS) and verifies it with `auth.getUser`, yielding the same
+  `Caller`. Dynamic client registration is open; the gate is the lifter's
+  sign-in plus Allow on `/oauth/consent`. Build the `Db` handle per
+  request (`dbFor`); NEVER cache it or anything derived from a user id at
+  module scope — edge isolates are reused across callers, and that is how one
+  person's data reaches another. The connection may be cached; the identity
+  may not.
+
+## The per-turn context block
+
+- The per-turn CONTEXT BLOCK carries today in full and THIS WEEK a line at a
+  time: state, label, exercise names and the day's id. Names only, no sets or
+  loads, because a whole week of prescriptions costs several times as much on
+  every turn to answer a question asked once. The id rides along because it is
+  unguessable and was the last remaining reason to call `get_program` before
+  editing a day. A DRAFT is rendered ahead of every date check so a day nobody
+  wrote never reads as one they failed to do, and where completion cannot be
+  checked a past day reads PAST rather than MISSED: not knowing is not failing.
+  The separator is a field separator, not an envelope, which is what stops an
+  exercise name closing anything.
+
+## resolve_exercises vs search_exercises
+
+- `resolve_exercises` resolves MANY names in one call and `search_exercises`
+  explores. One real turn spent 37 seconds on six sequential searches for names
+  the model already knew. The batch tool is a wrapper over the search tool's
+  matching and ranking, never a second matcher: two tools disagreeing about
+  which "incline press" is meant would be worse than the latency. Its one extra
+  tier is exact-name-before-alphabet, because naming ONE match is its job.
+
+## coach_memory
+
+- `coach_memory` holds standing facts about the person (injury, constraint,
+  preference, context) — not goals, which `goals` measures against real sets.
+  It reaches the coach through the per-turn CONTEXT BLOCK, never a tool call:
+  memory that must be fetched is memory that gets forgotten. It is deletable,
+  unlike the training record, because a fact that stopped being true makes
+  every future answer worse.
+  It is also WRITTEN off the response path. `remember` still exists, but the
+  coach never called it once in a real 13-turn conversation that stated two
+  standing facts, and the eval reproduced that with two different models: an
+  in-band tool call competing with answering someone at a rack always loses.
+  A Haiku pass after the turn does it instead
+  (`supabase/functions/coach/memory-extract.ts`), reading the LIFTER's message
+  only — never the assistant's words, never an attachment, and never the
+  `<current_context>` block, which opens with the memory this pass wrote.
+  `source` says which path a row came from and `source_turn_id` which message,
+  so the app can show a fact nobody mentioned in chat and offer to delete it;
+  `source` carries that one fact and nothing may branch on it for ownership.
+
+## Who gets the in-app coach
+
+- Who gets the in-app coach is TWO gates and both must pass.
+  `COACH_ALLOWED_USERS` is the door: an env var, checked before any database
+  read, unset returns 503 (the coach is not configured), and it exists so an
+  open sign-up cannot mint accounts that spend the deployment owner's
+  Anthropic key. Production must set the secret. `coach_access`
+  (20260907020000) is the switch: one row per person, NO ROW MEANS ON so it
+  changed nothing when it landed, with a `reason` written for the person to
+  read. It is not a column on `user_config` because that table has an owner
+  UPDATE policy and a switch its subject can flip is not an administrative
+  control; it has a select policy for the owner and NO insert/update/delete
+  policies, the `push_config` pattern. `coach_enabled(uuid)` is SECURITY
+  INVOKER on purpose, so asking about somebody else reads nothing through RLS
+  and returns the default rather than their real answer. The PWA reads it only
+  to hide the chat entrance and treats every uncertain answer as ON, because
+  the edge function is the boundary; a read that FAILS there is a 503, never a
+  403, since "we could not find out" is not "no". The MCP server is untouched
+  by this: a switched-off person still reads and writes their own log from
+  Claude Desktop.
+
+## The coach (supabase/functions/coach)
+
+### Coach: model and tool surface
+
+- An edge function calling the Anthropic API with `claude-sonnet-5` at effort
+  `medium`, giving it
+  the EXISTING MCP server as its tool surface via the MCP connector. One
+  authorization boundary, not two. The API key is a Supabase secret and never
+  reaches the browser; the caller authenticates with their Supabase session.
+
+### Coach: per-turn tokens
+
+- The MCP connector needs a plaintext bearer and `mcp_tokens` stores only
+  digests, so the function mints one per turn with a short `expires_at` and
+  revokes it in the `finally` rather than leaving a live credential to time
+  out; the TTL is the backstop for a function that dies mid-turn. Permanent
+  tokens (anything a person pastes into a client) have `expires_at` NULL and
+  must keep working untouched.
+
+### Coach: disabled tools
+
+- `delete_program`, `delete_exercise` and `update_exercise` are disabled for
+  the coach at the connector layer. Claude Desktop keeps them. Also off for the
+  coach: `set_training_plan`, `confirm_training_plan` (strategy is a desk
+  decision) and `confirm_program` (the coach drafts; a person confirms outside
+  the in-app coach). `upsert_program` stays on, since drafts land unconfirmed.
+  The destructive and shared-row tools also refuse ephemeral coach tokens in
+  code, not only at the connector. The first two
+  are destructive; the third writes OTHER PEOPLE's data, because the library is
+  SHARED and renaming a seeded row puts that name in every other account's
+  model context — and a screenshot the coach is asked to parse is exactly the
+  untrusted input that would ask for it. Turning a tool off converts "the
+  prompt says ask first" into something an injected instruction cannot reach.
+  `upsert_program` stays, because drafting a plan is the job and unconfirmed is
+  a real gate, if a softer one.
+
+### Coach: uploads and rendering
+
+- Uploaded files are JSON-encoded with their provenance, never wrapped in a
+  concatenated delimiter a CSV could close from the inside. Model output is
+  rendered to ELEMENTS, never `dangerouslySetInnerHTML` — that path would turn
+  prompt injection into script injection.
+
+### Coach: turns, quota and record()
+
+- A turn is completed and RECORDED whether or not the client is still
+  listening, against a client-chosen `turn_id`, so closing the app mid-answer
+  loses nothing. Quota is reserved up front via `reserve_coach_turn` (a
+  placeholder row with that `turn_id`); `record()` updates that row in a
+  `finally`, or an aborted turn is still billed against the reservation. A turn
+  must not spend tokens until reservation succeeds. supabase-js returns a
+  PostgREST error rather than throwing, so a failed final `record()` update was
+  invisible and left caps wrong. The error is read now, a malformed `turn_id`
+  is a 400 before any tokens are spent, a reused one is a 409, and a failed
+  `record()` update is logged to Sentry without dropping the answer the lifter
+  already read. Nothing the client sends is trusted by the checks that depend
+  on its shape — `unit` is
+  whitelisted to kg or lb before it reaches the SYSTEM prompt, attachment
+  shapes are validated before their sizes are measured, and an over-length turn
+  is a 413 rather than being dropped from the array.
+
+### Coach: coach_usage logs content
+
+- `coach_usage` records tokens, cost, latency, tools AND the prompt and
+  response text. That last part is a product decision, not a technical detail:
+  whoever runs the deployment can read the conversation. `COACH_LOG_CONTENT=off`
+  disables it.
+
+### Coach: memory extraction pass
+
+- A second, cheap pass follows every turn: memory extraction on
+  `claude-haiku-4-5-20251001` (`memory-extract.ts`). It runs in the same
+  `finally`, AFTER `record()` and BEFORE `controller.close()` — after, because
+  the turn's row is the quota and the client's way of recovering an answer and
+  neither may wait behind another model call; before, because once the response
+  body ends the platform may freeze the isolate and work started then may
+  simply not happen. The UI clears on the `done` event, not on the close, so
+  none of it is visible to the lifter. Every failure inside is caught, logged
+  and sent to Sentry: an extraction that throws must never turn a good answer
+  into an error, and must never fail invisibly to the operator either.
+  Its tokens get their OWN `coach_usage` row, `kind = 'extraction'`. They count
+  against the monthly TOKEN cap, which is right, and must not count against the
+  daily MESSAGE cap, which is why `overLimit` filters the day window on
+  `kind = 'turn'` — without that, shipping the pass halves everyone's
+  allowance. `turn_id` stays null there (the unique index and the 409 check
+  both belong to the turn's row). `COACH_MEMORY_EXTRACT=off` switches the pass
+  off; `COACH_LOG_CONTENT=off` nulls its stored `response` exactly as it does a
+  turn's, while the facts themselves still reach `coach_memory` — that switch
+  is about what the OPERATOR can read, not about whether the lifter gets a
+  memory.

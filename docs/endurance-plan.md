@@ -1,5 +1,10 @@
 # Endurance layer: build plan
 
+> **Superseded** by the adaptive training spec
+> ([`superpowers/specs/2026-12-06-adaptive-training-design.md`](superpowers/specs/2026-12-06-adaptive-training-design.md)),
+> whose server-side steps run alongside native M2 (decisions.md, 2026-12-06).
+> Kept for reference.
+>
 > Deferred product reference. The active roadmap
 > ([2026-09-19-consolidated-roadmap.md](roadmaps/2026-09-19-consolidated-roadmap.md))
 > does not authorize endurance product work until Phase 5. E0/E1 schema and
@@ -9,7 +14,7 @@ The strength log grows an endurance half and a planning engine above both. The
 evidence base is [endurance-research.md](endurance-research.md); every rule
 referenced by a phase below is tagged and cited there. The build itself, with
 assigned migration numbers, exact table shapes and file ownership, is
-[superpowers/plans/2026-09-06-endurance-implementation-spec.md](superpowers/plans/2026-09-06-endurance-implementation-spec.md),
+[superpowers/archive/plans/2026-09-06-endurance-implementation-spec.md](superpowers/archive/plans/2026-09-06-endurance-implementation-spec.md),
 which also records the six assumptions in this document that turned out to be
 wrong or unexamined.
 

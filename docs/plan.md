@@ -1,10 +1,12 @@
 # Build plan
 
-> Historical build log. Do not follow this document's phase numbers or
-> "What's left" list as the current execution plan. The active roadmap is
-> [`docs/roadmaps/2026-09-19-consolidated-roadmap.md`](roadmaps/2026-09-19-consolidated-roadmap.md).
-> Stop-release status lives in
-> [`docs/roadmaps/release-ledger.md`](roadmaps/release-ledger.md).
+> **Historical** build log. Do not follow this document's phase numbers or
+> "What's left" list. What to work on next is
+> [`docs/roadmaps/2026-12-06-forward-plan.md`](roadmaps/2026-12-06-forward-plan.md);
+> the docs index is [`docs/README.md`](README.md). (This banner used to point at
+> [`2026-09-19-consolidated-roadmap.md`](roadmaps/2026-09-19-consolidated-roadmap.md),
+> itself now historical; stop-release status lives in
+> [`docs/roadmaps/release-ledger.md`](roadmaps/release-ledger.md).)
 
 Status legend: [x] done, [~] in progress, [ ] not started.
 
@@ -148,9 +150,9 @@ already existed.
 - [ ] Review adherence output with Claude.
 
 What that first real use exposed is audited in
-[superpowers/plans/2026-09-04-gaps-roadmap.md](superpowers/plans/2026-09-04-gaps-roadmap.md)
+[superpowers/archive/plans/2026-09-04-gaps-roadmap.md](superpowers/archive/plans/2026-09-04-gaps-roadmap.md)
 and sequenced in
-[superpowers/plans/2026-09-04-sequenced-plan.md](superpowers/plans/2026-09-04-sequenced-plan.md),
+[superpowers/archive/plans/2026-09-04-sequenced-plan.md](superpowers/archive/plans/2026-09-04-sequenced-plan.md),
 which is the plan of record. Highlights: dumbbell prescriptions prefill at half
 (the plan editor never wrote `load_entry`), the coach clones a confirmed program
 instead of editing it because `upsert_program` cannot touch one, and the rest
@@ -162,7 +164,7 @@ timer cannot get attention on a locked iPhone.
       real transcripts, end-state checks. Two drivers, one of which needs no
       API key.
 - [x] Run 1, seven cases, subagent driver
-      ([write-up](superpowers/plans/2026-09-04-coach-eval-run1.md)). Settled
+      ([write-up](superpowers/archive/plans/2026-09-04-coach-eval-run1.md)). Settled
       that the program clone and the lost empty day are structural, and that
       the memory misses are the prompt rather than the model.
 - [ ] Run 2, API driver, to verify the move to `opus-low` against `sonnet-low`.
@@ -214,16 +216,16 @@ dependency of the strength half.
 ## Phase 8: the 2026-09-12 round (shipped)
 
 - [x] Bug reports are durable: written to `feedback` first, Sentry as a mirror
-      ([observability plan](superpowers/plans/2026-09-12-observability-recovery-plan.md)).
+      ([observability plan](superpowers/archive/plans/2026-09-12-observability-recovery-plan.md)).
 - [x] Coach refusal telemetry can no longer fail invisibly.
 - [x] Coach plan writes tell Today to refresh; rest alerts gain a test route.
 - [x] Production readiness audit
-      ([record](superpowers/plans/2026-09-12-production-readiness-audit.md)).
+      ([record](superpowers/archive/plans/2026-09-12-production-readiness-audit.md)).
 - [x] CI deploys the Supabase half (see Phase 6).
 - [x] Session focus deck
-      ([spec](superpowers/specs/2026-09-12-session-focus-deck-design.md),
-      [plan](superpowers/plans/2026-09-12-session-focus-deck-implementation.md),
-      [redesign](superpowers/specs/2026-09-12-focus-mode-and-checkin-redesign.md)):
+      ([spec](superpowers/archive/specs/2026-09-12-session-focus-deck-design.md),
+      [plan](superpowers/archive/plans/2026-09-12-session-focus-deck-implementation.md),
+      [redesign](superpowers/archive/specs/2026-09-12-focus-mode-and-checkin-redesign.md)):
       the first version reused the accordion's editor and looked unchanged, so
       it was rebuilt as a minimal one-exercise screen (name, load, bar, reps,
       rest, LOG SET; everything else behind one ••• sheet) and made the

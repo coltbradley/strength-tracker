@@ -18,6 +18,7 @@
 //    is only the deployment-wide default.
 
 import type { Db } from "./db.ts";
+import { dbError } from "./errors.ts";
 import { ToolError } from "./errors.ts";
 
 /**
@@ -95,7 +96,7 @@ export async function appTz(db: Db): Promise<string> {
   const { data, error } = await db.client.rpc("app_tz", {
     p_user_id: db.ownerId,
   });
-  if (error) throw new Error(`resolve app_tz for user: ${error.message}`);
+  if (error) throw dbError("resolve app_tz for user", error);
   const tz = (data as string | null) ?? "UTC";
   isoDateInTz(new Date(), tz); // validate before caching
   tzCache.set(db.ownerId, tz);

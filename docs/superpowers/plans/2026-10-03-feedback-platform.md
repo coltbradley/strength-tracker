@@ -1,3 +1,7 @@
+---
+status: active
+---
+
 # Feedback platform implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkboxes for tracking.

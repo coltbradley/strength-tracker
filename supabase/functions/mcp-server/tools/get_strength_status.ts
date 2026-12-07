@@ -7,6 +7,8 @@ import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 
 // One literal so scripts/check-selects.mjs checks every column against the view.
+const BENCHMARK_COLUMNS =
+  "exercise_id, kind, unilateral, load_kg, measure, baseline_session_id, baseline_date, baseline_value, baseline_total, baseline_sets, latest_session_id, latest_date, latest_value, sessions_after_baseline, best_after_value, improved";
 const GATE_COLUMNS =
   "exercise_id, baseline_session_id, baseline_date, latest_session_id, latest_date, sessions_after_baseline, e1rm_best3_baseline_kg, e1rm_best3_baseline_n, e1rm_best3_latest_kg, e1rm_best3_latest_n, e1rm_change_pct, rep_pr_at_load, rep_pr_evidence, rpe_comparable_n, rpe_drop_at_load, rpe_evidence, working_sets_done, working_sets_done_vs_plan, planned_working_sets";
 
@@ -19,6 +21,9 @@ const GATE_COLUMNS =
  *   v_weekly_fractional_sets   weekly sets per muscle (direct 1, indirect 0.5)
  *   v_strength_fatigue_flags   current like-with-like fatigue flags
  *   v_strength_gate_inputs     block start vs latest, per lift
+ *   v_strength_benchmarks      the same comparison for what e1RM cannot
+ *                              see (20261207040100): rep capacity, hold
+ *                              time, unilateral reps, hop tests
  *
  * Every number is computed in SQL. This tool only windows, scopes to the
  * caller and, for the gate inputs, picks ONE row per lift: the earliest
@@ -51,8 +56,16 @@ export function registerGetStrengthStatus(
         "at a fixed load, RPE change at a fixed load and reps (null = not " +
         "evaluable because sets were not rated, NEVER a failure), and " +
         "working sets done and planned as two counts. Never divide those " +
-        "counts into a percentage. RPE is optional; absence is never " +
-        "evidence a set was easy.",
+        "counts into a percentage. (4) benchmarks: progress e1RM cannot see, " +
+        "per lift and FIXED load, block start vs later sessions: " +
+        "rep_capacity (most reps in one set, bodyweight included), hold_time " +
+        "(longest timed set, seconds), unilateral (one-limb movements; one " +
+        "set is one side), hop_test (contacts in one set of a plyometric " +
+        "exercise; baseline_total is the session's contacts). improved null " +
+        "means nothing came after the baseline yet (the gate waits), never a " +
+        "failure. These are measured values and counts: quote them, never " +
+        "turn them into a ratio. RPE is optional; absence is never evidence " +
+        "a set was easy.",
       inputSchema: {
         weeks: z
           .number()
@@ -149,8 +162,36 @@ export function registerGetStrengthStatus(
           return true;
         });
 
+        // Benchmarks: one row per lift, kind and load per candidate baseline,
+        // ordered so the first seen is the earliest baseline in the window.
+        const benchRows: Record<string, unknown>[] = [];
+        for (let offset = 0;; offset += PAGE) {
+          let bq = db.client
+            .from("v_strength_benchmarks")
+            .select(BENCHMARK_COLUMNS)
+            .eq("user_id", db.ownerId)
+            .gte("baseline_date", gateFrom)
+            .order("exercise_id", { ascending: true })
+            .order("kind", { ascending: true })
+            .order("load_kg", { ascending: true })
+            .order("baseline_date", { ascending: true })
+            .order("baseline_session_id", { ascending: true })
+            .range(offset, offset + PAGE - 1);
+          if (args.exercise_id) bq = bq.eq("exercise_id", args.exercise_id);
+          const page = must(await bq, "benchmarks");
+          benchRows.push(...page);
+          if (page.length < PAGE) break;
+        }
+        const seenBench = new Set<string>();
+        const benchmarks = benchRows.filter((row) => {
+          const key = `${row.exercise_id}|${row.kind}|${row.load_kg}`;
+          if (seenBench.has(key)) return false;
+          seenBench.add(key);
+          return true;
+        });
+
         return jsonResult({
-          data: { muscles, fatigue_flags: flags, gates },
+          data: { muscles, fatigue_flags: flags, gates, benchmarks },
           metadata: {
             since,
             block_start: gateFrom,
@@ -158,11 +199,14 @@ export function registerGetStrengthStatus(
               muscles: muscles.length,
               fatigue_flags: flags.length,
               gates: gates.length,
+              benchmarks: benchmarks.length,
             },
             note:
               "Strength exit rule: working sets done AND any one of e1RM gain " +
               ">= 5%, a rep PR at a fixed load, or RPE down >= 1 at a fixed " +
-              "load and reps. rpe_drop_at_load null means not evaluable (no " +
+              "load and reps; benchmarks (rep capacity, hold time, " +
+              "unilateral reps, hop contacts at a fixed load) are further " +
+              "evidence of the same kind. rpe_drop_at_load null means not evaluable (no " +
               "rated pair), never failed. working_sets_done and " +
               "planned_working_sets are counts: quote them as 'N of M', never " +
               "as a percentage. Flags and gates propose; the lifter decides.",

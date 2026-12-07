@@ -44,6 +44,8 @@ interface PrescriptionRow {
   rest_seconds: number | null;
   superset_group: number | null;
   notes: string | null;
+  /** primary | accessory | prehab | optional; null = unspecified */
+  role: string | null;
 }
 
 interface WorkoutRow {
@@ -108,7 +110,8 @@ export function registerGetProgram(
         "'Abs'); `tracking` is 'reps', 'done' or 'time': 'done' is a " +
         "completion tick for movements nobody counts, 'time' is a hold or " +
         "carry logged in seconds (restate it as 'time' when you rewrite the " +
-        "day). " +
+        "day). `role` is 'primary', 'accessory', 'prehab' or 'optional' " +
+        "(null = unspecified; restate it when you rewrite the day). " +
         "`notes` on a day is the COACH's words from a parse; `plan_note` is " +
         "the user's own and must never be overwritten by a parse.\n\n" +
         "With no program_id this returns the NEWEST program only, which is " +
@@ -215,7 +218,7 @@ export function registerGetProgram(
                 "id, planned_workout_id, position, exercise_id, exercise_name, " +
                   "set_type, section, tracking, sets, reps_min, reps_max, load_kg, load_pct_tm, " +
                   "resolved_load_kg, load_entry, rest_seconds, superset_group, notes, " +
-                  "entered_load, entered_unit",
+                  "entered_load, entered_unit, role",
               )
               .eq("user_id", db.ownerId)
               .in("planned_workout_id", ids)
