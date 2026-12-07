@@ -39,6 +39,10 @@ final class StubServer: @unchecked Sendable {
         requests.append(req)
         if offline { throw URLError(.notConnectedToInternet) }
         let table = req.url!.lastPathComponent
+        // A routed body is the whole result: any page past the first is empty.
+        let offset = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "offset" }?.value.flatMap(Int.init) ?? 0
+        if offset > 0 { return (Data("[]".utf8), 200) }
         guard let (status, body) = routes[table] else { return (Data("[]".utf8), 200) }
         return (Data(body.utf8), status)
     }
@@ -200,6 +204,8 @@ struct LiftTrendPagingTests {
     final class PagedServer: @unchecked Sendable {
         let total: Int
         let failAtOffset: Int?
+        /// The server's max-rows: never returns more than this per page.
+        var cap = Int.max
         private let lock = NSLock()
         private(set) var offsets: [Int] = []
         init(total: Int, failAtOffset: Int? = nil) { self.total = total; self.failAtOffset = failAtOffset }
@@ -212,7 +218,7 @@ struct LiftTrendPagingTests {
             let offset = Int(items.first { $0.name == "offset" }?.value ?? "") ?? 0
             offsets.append(offset)
             if offset == failAtOffset { throw URLError(.networkConnectionLost) }
-            let rows = (offset..<min(total, offset + limit)).map {
+            let rows = (min(total, offset)..<min(total, offset + min(limit, cap))).map {
                 #"{"exercise_id":"x","session_id":"s\#($0)","performed_at":"2026-11-01T10:00:00+00:00","best_e1rm_kg":\#($0)}"#
             }
             return (Data(("[" + rows.joined(separator: ",") + "]").utf8), 200)
@@ -229,7 +235,20 @@ struct LiftTrendPagingTests {
         let got = try #require(await reads.liftTrends(since: "2026-01-01"))
         #expect(got.stale == nil)
         #expect(got.value.points.count == 2_500)
-        #expect(server.offsets == [0, 1_000, 2_000])
+        #expect(server.offsets == [0, 1_000, 2_000, 2_500])
+    }
+
+    @Test("a server row cap below the page size does not end the window early")
+    func cappedServer() async throws {
+        let server = PagedServer(total: 700)
+        server.cap = 300
+        let reads = PostgRESTAnalysisReads(
+            config: PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "anon-placeholder"),
+            accessToken: { "t" }, cache: InMemoryReadCache(), send: { try server.answer($0) }
+        )
+        let got = try #require(await reads.liftTrends(since: "2026-01-01"))
+        #expect(got.value.points.count == 700)
+        #expect(server.offsets == [0, 300, 600, 700])
     }
 
     @Test("a failed page serves the previous cache, never a partial window")

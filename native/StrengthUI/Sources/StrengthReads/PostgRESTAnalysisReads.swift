@@ -89,8 +89,10 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
                     ("order", "performed_at.asc,session_id.asc,exercise_id.asc"),
                     ("limit", String(Self.pageSize)), ("offset", String(points.count)),
                 ])
+                // Stop only on an empty page: a server whose max-rows is
+                // below pageSize returns short pages before the end.
+                if page.isEmpty { break }
                 points += page
-                if page.count < Self.pageSize { break }
             }
             let ids = Array(Set(points.map(\.exerciseId))).sorted()
             let names = ids.isEmpty ? [] : try await get([ExerciseName].self, "exercises", [
@@ -143,7 +145,7 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     // MARK: Plumbing
 
-    /// At or below PostgREST's usual max-rows, so a short page means the end.
+    /// Rows asked for per page. The server may return fewer (its max-rows).
     static let pageSize = 1000
 
     static let dayColumns = "id,program_id,day_index,label,scheduled_date,skipped_at,exercise_count"
