@@ -1,7 +1,7 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
 import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
 import type { GuardrailEngine } from "../lib/adaptation.ts";
-import { freezeEvidence, specNotes } from "../lib/adaptation.ts";
+import { freezeEvidence, isSummaryItem, specNotes } from "../lib/adaptation.ts";
 import {
   registerGetAdaptationEvidence,
   registerGetAdaptationProposals,
@@ -442,6 +442,15 @@ Deno.test("buildEvidence: withheld endurance sessions are counted and the totals
     (body.data.items as Record<string, unknown>[]).some((i) => i.source === "v_weekly_endurance"),
     false,
   );
+});
+
+Deno.test("a load week of withheld sessions only is context, never a citation", () => {
+  const withheldOnly = { source: "v_weekly_session_load", modality: "running", sessions: 0, withheld_sessions: 3 };
+  const real = { source: "v_weekly_session_load", modality: "running", sessions: 2, withheld_sessions: 1 };
+  assertEquals(isSummaryItem(withheldOnly), true);
+  assertEquals(isSummaryItem(real), false);
+  assertEquals(isSummaryItem({ source: "v_training_gaps", logged_gap: "none" }), true);
+  assertEquals(isSummaryItem({ source: "v_training_gaps", side: "running", last_on: day(-3) }), false);
 });
 
 Deno.test("disruptionReaches: a disruption explains a gap only if it reaches the last session", () => {

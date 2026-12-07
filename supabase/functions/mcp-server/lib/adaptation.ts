@@ -373,9 +373,15 @@ export const EVIDENCE_MAX_BYTES = 28_000;
 /** Items in a stored snapshot (the column allows 1 to 60). */
 export const EVIDENCE_MAX_ITEMS = 60;
 
-/** A row-free summary (the log's overall gap label): context, not a citation. */
+/**
+ * Context, not a citation: the log's overall gap label, and a load week whose
+ * every session was withheld by the data-origin policy (it says data exists,
+ * not what it was, so nothing can rest on it).
+ */
 export function isSummaryItem(i: EvidenceItem): boolean {
-  return i.source === "v_training_gaps" && i.side === undefined;
+  if (i.source === "v_training_gaps") return i.side === undefined;
+  if (i.source === "v_weekly_session_load") return Number(i.sessions ?? 0) === 0;
+  return false;
 }
 
 /**
