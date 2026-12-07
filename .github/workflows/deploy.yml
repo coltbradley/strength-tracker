@@ -97,12 +97,15 @@ jobs:
       - if: steps.gate.outputs.on == 'true'
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Pinned: "latest" moved to CLI 3.x, where `db push` targets a local
+          # stack by default, and every deploy failed (2026-12-07). Bump on purpose.
+          version: 3.5.0
       - if: steps.gate.outputs.on == 'true'
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
       # Only migrations the remote has not seen. Never edits an applied one.
+      # --remote: CLI 3.x pushes to the local stack unless told otherwise.
       - if: steps.gate.outputs.on == 'true'
-        run: supabase db push
+        run: supabase db push --remote
       # --no-verify-jwt on mcp-server every deploy: it does its own bearer auth
       # and the gateway must not demand a Supabase JWT. The coach is the
       # opposite on purpose: its caller has a session, so the gateway SHOULD.
