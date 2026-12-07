@@ -1,0 +1,376 @@
+// The durable on-device mutation log (spec §4 "Local model"). Every write the
+// device makes lands here FIRST, in one SQLite transaction, before anything is
+// shown as logged. A set is safe the moment its `log_set` row commits: that is
+// the "On this phone" receipt.
+//
+//  - One database file per account (spec §7), so a write can only ever be
+//    uploaded under the account that made it.
+//  - WAL, synchronous=FULL on every connection: a committed row survives power
+//    loss, not just an app crash.
+//  - File protection completeUntilFirstUserAuthentication, so the log stays
+//    writable while the phone is locked (a Lock Screen "Log set" later).
+//  - Rows are never deleted. `acked` rows stay as the receipt and the export;
+//    `dead` rows stay visible, exportable and retryable when deadKind allows.
+
+import Foundation
+import GRDB
+
+public enum MutationName: String, Codable, Sendable, CaseIterable {
+    /// `sessions` upsert, ignore duplicates.
+    case insertSession = "insert_session"
+    /// `sets` upsert, ignore duplicates.
+    case logSet = "log_set"
+    /// `set_voids` upsert on set_id, ignore duplicates.
+    case voidSet = "void_set"
+    /// `set_notes` upsert on set_id, merge (last-write-wins).
+    case setNote = "set_note"
+    /// `apply_session_patch` RPC.
+    case patchSession = "patch_session"
+}
+
+public enum MutationState: String, Codable, Sendable {
+    case pending, sending, acked, dead
+}
+
+public struct MutationError: Codable, Equatable, Sendable {
+    public var message: String
+    public var code: String?
+    public var status: Int?
+    public init(message: String, code: String?, status: Int?) {
+        self.message = message
+        self.code = code
+        self.status = status
+    }
+}
+
+public struct Mutation: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "mutation_log"
+
+    /// Enqueue order, which is the replay order.
+    public var seq: Int64?
+    public var mutationId: String
+    public var name: MutationName
+    public var version: Int
+    public var args: Data
+    public var createdAt: String
+    public var state: MutationState
+    public var attempts: Int
+    public var lastErrorMessage: String?
+    public var lastErrorCode: String?
+    public var lastErrorStatus: Int?
+    /// JSON array of mutation ids this one must wait behind.
+    public var dependsOn: String
+    public var ownerId: String
+    public var ackedAt: String?
+    /// The session this write belongs to, for local views and receipts.
+    public var sessionId: String?
+    /// The row it creates or targets (set id, session id).
+    public var entityId: String?
+
+    enum CodingKeys: String, CodingKey, ColumnExpression {
+        case seq, mutationId = "mutation_id", name, version, args, createdAt = "created_at", state, attempts
+        case lastErrorMessage = "last_error_message", lastErrorCode = "last_error_code"
+        case lastErrorStatus = "last_error_status", dependsOn = "depends_on", ownerId = "owner_id"
+        case ackedAt = "acked_at", sessionId = "session_id", entityId = "entity_id"
+    }
+
+    public mutating func didInsert(_ inserted: InsertionSuccess) {
+        seq = inserted.rowID
+    }
+
+    public var dependencies: [String] {
+        (try? JSONDecoder().decode([String].self, from: Data(dependsOn.utf8))) ?? []
+    }
+
+    public var lastError: MutationError? {
+        guard let lastErrorMessage else { return nil }
+        return MutationError(message: lastErrorMessage, code: lastErrorCode, status: lastErrorStatus)
+    }
+
+    public func decodeArgs<T: Decodable>(_ type: T.Type) throws -> T {
+        try JSONDecoder().decode(type, from: args)
+    }
+}
+
+/// A write about to be appended. `id` is the mutation id (a client UUID).
+public struct NewMutation: Sendable {
+    public var id: String
+    public var name: MutationName
+    public var args: Data
+    public var dependsOn: [String]
+    public var sessionId: String?
+    public var entityId: String?
+
+    public init<T: Encodable>(id: String = UUID().uuidString.lowercased(), name: MutationName, payload: T,
+                              dependsOn: [String] = [], sessionId: String?, entityId: String?) throws {
+        self.id = id
+        self.name = name
+        self.args = try jsonEncoder.encode(payload)
+        self.dependsOn = dependsOn
+        self.sessionId = sessionId
+        self.entityId = entityId
+    }
+}
+
+public final class MutationLog: @unchecked Sendable {
+    public let ownerId: String
+    public let db: DatabaseQueue
+    private var listeners: [UUID: @Sendable () -> Void] = [:]
+    private let lock = NSLock()
+
+    /// Opens (or creates) the log for one account. `directory` holds one file per owner.
+    public convenience init(directory: URL, ownerId: String) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Self.protect(directory)
+        let url = directory.appendingPathComponent("log-\(ownerId).sqlite")
+        var config = Configuration()
+        config.prepareDatabase { db in
+            try db.execute(sql: "PRAGMA synchronous = FULL")
+        }
+        let queue = try DatabaseQueue(path: url.path, configuration: config)
+        try queue.writeWithoutTransaction { db in
+            _ = try String.fetchOne(db, sql: "PRAGMA journal_mode = WAL")
+        }
+        for suffix in ["", "-wal", "-shm"] {
+            Self.protect(URL(fileURLWithPath: url.path + suffix))
+        }
+        try self.init(queue: queue, ownerId: ownerId)
+    }
+
+    /// In-memory log for tests.
+    public static func inMemory(ownerId: String) throws -> MutationLog {
+        try MutationLog(queue: DatabaseQueue(), ownerId: ownerId)
+    }
+
+    init(queue: DatabaseQueue, ownerId: String) throws {
+        self.db = queue
+        self.ownerId = ownerId
+        try Self.migrator.migrate(queue)
+    }
+
+    static func protect(_ url: URL) {
+        #if os(iOS)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
+        #endif
+    }
+
+    /// Migrations are ADDITIVE only, like the PWA's IndexedDB versions.
+    static var migrator: DatabaseMigrator {
+        var m = DatabaseMigrator()
+        m.registerMigration("v1") { db in
+            try db.create(table: "mutation_log") { t in
+                t.autoIncrementedPrimaryKey("seq")
+                t.column("mutation_id", .text).notNull().unique()
+                t.column("name", .text).notNull()
+                t.column("version", .integer).notNull()
+                t.column("args", .blob).notNull()
+                t.column("created_at", .text).notNull()
+                t.column("state", .text).notNull()
+                t.column("attempts", .integer).notNull().defaults(to: 0)
+                t.column("last_error_message", .text)
+                t.column("last_error_code", .text)
+                t.column("last_error_status", .integer)
+                t.column("depends_on", .text).notNull().defaults(to: "[]")
+                t.column("owner_id", .text).notNull()
+                t.column("acked_at", .text)
+                t.column("session_id", .text).indexed()
+                t.column("entity_id", .text).indexed()
+            }
+            try db.create(table: "kv") { t in
+                t.primaryKey("key", .text)
+                t.column("value", .blob).notNull()
+            }
+        }
+        return m
+    }
+
+    // MARK: writing
+
+    /// Append writes in ONE transaction: all land or none do (a correction is
+    /// its replacement, its void and its note together).
+    @discardableResult
+    public func append(_ mutations: [NewMutation], now: Date = Date()) throws -> [Mutation] {
+        let created = ISOTime.string(now)
+        let rows = try db.write { db -> [Mutation] in
+            try mutations.map { new in
+                var m = Mutation(
+                    seq: nil, mutationId: new.id, name: new.name, version: 1, args: new.args, createdAt: created,
+                    state: .pending, attempts: 0, lastErrorMessage: nil, lastErrorCode: nil, lastErrorStatus: nil,
+                    dependsOn: String(data: try jsonEncoder.encode(new.dependsOn), encoding: .utf8)!,
+                    ownerId: ownerId, ackedAt: nil, sessionId: new.sessionId, entityId: new.entityId)
+                try m.insert(db)
+                return m
+            }
+        }
+        notify()
+        return rows
+    }
+
+    public func markSending(_ id: String) throws {
+        try update(id) { $0.state = .sending }
+    }
+
+    public func markAcked(_ id: String, now: Date = Date()) throws {
+        try update(id) {
+            $0.state = .acked
+            $0.ackedAt = ISOTime.string(now)
+            $0.attempts += 1
+        }
+    }
+
+    /// A retryable failure: back to pending, the error kept for the queue sheet.
+    public func markRetry(_ id: String, error: MutationError) throws {
+        try update(id) {
+            $0.state = .pending
+            $0.attempts += 1
+            $0.lastErrorMessage = error.message
+            $0.lastErrorCode = error.code
+            $0.lastErrorStatus = error.status
+        }
+    }
+
+    public func markDead(_ id: String, error: MutationError) throws {
+        try update(id) {
+            $0.state = .dead
+            $0.attempts += 1
+            $0.lastErrorMessage = error.message
+            $0.lastErrorCode = error.code
+            $0.lastErrorStatus = error.status
+        }
+    }
+
+    /// Rewrite a pending write's payload (the 23503-on-prescription repair:
+    /// the set must survive its deleted prescription).
+    public func replaceArgs(_ id: String, args: Data) throws {
+        try update(id) { $0.args = args }
+    }
+
+    /// Re-queue dead writes (only those the caller decided a retry can help).
+    public func requeue(_ ids: [String]) throws {
+        guard !ids.isEmpty else { return }
+        try db.write { db in
+            for id in ids {
+                if var m = try Mutation.filter(Mutation.CodingKeys.mutationId == id).fetchOne(db), m.state == .dead {
+                    m.state = .pending
+                    try m.update(db)
+                }
+            }
+        }
+        notify()
+    }
+
+    /// A crash mid-send leaves rows in `sending`; they were never confirmed.
+    public func resetSending() throws {
+        try db.write { db in
+            try db.execute(sql: "UPDATE mutation_log SET state = 'pending' WHERE state = 'sending'")
+        }
+        notify()
+    }
+
+    private func update(_ id: String, _ change: (inout Mutation) -> Void) throws {
+        try db.write { db in
+            guard var m = try Mutation.filter(Mutation.CodingKeys.mutationId == id).fetchOne(db) else { return }
+            change(&m)
+            try m.update(db)
+        }
+        notify()
+    }
+
+    // MARK: reading
+
+    public func all() throws -> [Mutation] {
+        try db.read { try Mutation.order(Mutation.CodingKeys.seq).fetchAll($0) }
+    }
+
+    public func mutation(_ id: String) throws -> Mutation? {
+        try db.read { try Mutation.filter(Mutation.CodingKeys.mutationId == id).fetchOne($0) }
+    }
+
+    /// Everything still to send, in replay order.
+    public func unsent() throws -> [Mutation] {
+        try db.read {
+            try Mutation.filter([MutationState.pending.rawValue, MutationState.sending.rawValue]
+                .contains(Mutation.CodingKeys.state))
+                .order(Mutation.CodingKeys.seq).fetchAll($0)
+        }
+    }
+
+    public func forSession(_ sessionId: String) throws -> [Mutation] {
+        try db.read {
+            try Mutation.filter(Mutation.CodingKeys.sessionId == sessionId).order(Mutation.CodingKeys.seq).fetchAll($0)
+        }
+    }
+
+    public struct Counts: Equatable, Sendable {
+        public var pending: Int
+        public var dead: Int
+        public var acked: Int
+    }
+
+    public func counts() throws -> Counts {
+        try db.read { db in
+            func n(_ s: MutationState) throws -> Int {
+                try Mutation.filter(Mutation.CodingKeys.state == s.rawValue).fetchCount(db)
+            }
+            return Counts(pending: try n(.pending) + n(.sending), dead: try n(.dead), acked: try n(.acked))
+        }
+    }
+
+    // MARK: device-local state (kv)
+
+    public func setValue<T: Encodable>(_ value: T?, for key: String) throws {
+        try db.write { db in
+            if let value {
+                try db.execute(sql: "INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)",
+                               arguments: [key, try jsonEncoder.encode(value)])
+            } else {
+                try db.execute(sql: "DELETE FROM kv WHERE key = ?", arguments: [key])
+            }
+        }
+        notify()
+    }
+
+    public func value<T: Decodable>(_ type: T.Type, for key: String) throws -> T? {
+        let data = try db.read { try Data.fetchOne($0, sql: "SELECT value FROM kv WHERE key = ?", arguments: [key]) }
+        guard let data else { return nil }
+        return try JSONDecoder().decode(type, from: data)
+    }
+
+    // MARK: change notification
+
+    @discardableResult
+    public func onChange(_ fn: @escaping @Sendable () -> Void) -> UUID {
+        let id = UUID()
+        lock.withLock { listeners[id] = fn }
+        return id
+    }
+
+    public func removeListener(_ id: UUID) {
+        lock.withLock { _ = listeners.removeValue(forKey: id) }
+    }
+
+    private func notify() {
+        let fns = lock.withLock { Array(listeners.values) }
+        fns.forEach { $0() }
+    }
+
+    // MARK: export
+
+    /// Every row, payload included, as JSON: the export the queue sheet offers.
+    public func exportJSON() throws -> Data {
+        let rows = try all().map { m -> [String: Any] in
+            var o: [String: Any] = [
+                "mutation_id": m.mutationId, "name": m.name.rawValue, "version": m.version,
+                "created_at": m.createdAt, "state": m.state.rawValue, "attempts": m.attempts,
+                "depends_on": m.dependencies, "owner_id": m.ownerId,
+            ]
+            o["args"] = (try? JSONSerialization.jsonObject(with: m.args)) ?? NSNull()
+            o["last_error"] = m.lastError.map { ["message": $0.message, "code": $0.code as Any, "status": $0.status as Any] } ?? NSNull()
+            o["acked_at"] = m.ackedAt ?? NSNull()
+            return o
+        }
+        return try JSONSerialization.data(withJSONObject: ["format": 1, "owner_id": ownerId, "mutations": rows],
+                                          options: [.prettyPrinted, .sortedKeys])
+    }
+}

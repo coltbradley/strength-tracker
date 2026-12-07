@@ -1,0 +1,191 @@
+// The upload worker (spec §4 "Upload worker"), performing TODAY the same
+// server writes the PWA performs, one per request, in log order.
+//
+//  - accepted or duplicate -> acked ("Saved": the server has that exact UUID)
+//  - retry (network, 5xx, a refresh that THREW) -> pending, flush stops,
+//    backoff. Never becomes dead by itself.
+//  - rejected -> dead, kept in the log, visible, exportable. The worker keeps
+//    going past it: independent writes behind a dead one still flow.
+//  - a write whose parent is dead becomes dead (parent_dead); a void is never
+//    sent before its replacement landed.
+//  - identity: the log belongs to ONE account. If the live identity is not
+//    that account, or not known yet, nothing is sent: HELD, never dropped,
+//    never stamped as someone else.
+
+import Foundation
+import StrengthStore
+
+/// Each write behind a protocol, so each flips to the server mutation
+/// functions (feat/mutation-contract) one at a time as they land.
+public protocol MutationTransport: Sendable {
+    /// nil on success (including "already there").
+    func send(_ m: Mutation) async -> TransportError?
+    /// true: a valid session exists after refreshing. false: the server said
+    /// there is none. THROWS when we never found out (network), which keeps
+    /// the write retryable.
+    func refreshAuth() async throws -> Bool
+}
+
+public struct UploadStatus: Equatable, Sendable {
+    public enum State: Equatable, Sendable { case idle, sending, waitingToRetry, held }
+    public var state: State
+    /// false until a flush has actually asked the server something this run:
+    /// the header shows a neutral mark, never a tick, until then.
+    public var known: Bool
+    public var lastError: String?
+    public var lastSyncedAt: Date?
+}
+
+public actor UploadWorker {
+    public let log: MutationLog
+    let transport: MutationTransport
+    let currentUserId: @Sendable () -> String?
+    let retryDelays: [Duration]
+    private var flushing = false
+    private var again = false
+    private var consecutiveFailures = 0
+    private var retryTask: Task<Void, Never>?
+    private var listeners: [UUID: @Sendable (UploadStatus) -> Void] = [:]
+    public private(set) var status = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil) {
+        didSet { if status != oldValue { listeners.values.forEach { $0(status) } } }
+    }
+
+    public init(log: MutationLog, transport: MutationTransport, currentUserId: @escaping @Sendable () -> String?,
+                retryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]) {
+        self.log = log
+        self.transport = transport
+        self.currentUserId = currentUserId
+        self.retryDelays = retryDelays
+        try? log.resetSending()
+    }
+
+    @discardableResult
+    public func onStatus(_ fn: @escaping @Sendable (UploadStatus) -> Void) -> UUID {
+        let id = UUID()
+        listeners[id] = fn
+        fn(status)
+        return id
+    }
+
+    /// Is the live identity the log's owner? Unknown is NOT permission.
+    public nonisolated func identityMatches() -> Bool { currentUserId() == log.ownerId }
+
+    /// Send what can be sent. Re-entrant calls coalesce into one more pass.
+    public func flush() async {
+        if flushing { again = true; return }
+        flushing = true
+        defer { flushing = false }
+        repeat {
+            again = false
+            await pass()
+        } while again
+    }
+
+    private func pass() async {
+        guard identityMatches() else {
+            if (try? log.unsent().isEmpty) == false { status.state = .held } else { status.state = .idle }
+            return
+        }
+        var refreshedThisFlush = false
+        var fkRepaired = Set<String>()
+        while true {
+            guard let queue = try? log.unsent(), !queue.isEmpty else {
+                status.state = .idle
+                return
+            }
+            let all = (try? log.all()) ?? []
+            let stateById = Dictionary(uniqueKeysWithValues: all.map { ($0.mutationId, $0.state) })
+            // The first item whose parents are all acked (or gone) is next; a
+            // dead parent makes the child dead.
+            var next: Mutation?
+            for m in queue {
+                let parents = m.dependencies.compactMap { stateById[$0] }
+                if parents.contains(.dead) {
+                    try? log.markDead(m.mutationId, error: MutationError(
+                        message: "A write this one depends on was rejected, so it was not sent.",
+                        code: "parent_dead", status: nil))
+                    continue
+                }
+                if parents.allSatisfy({ $0 == .acked }) { next = m; break }
+            }
+            guard let m = next else {
+                // Everything left waits behind something still pending; nothing to send now.
+                status.state = .idle
+                return
+            }
+            status.state = .sending
+            try? log.markSending(m.mutationId)
+            let err = await transport.send(m)
+            status.known = true
+            guard let err else {
+                try? log.markAcked(m.mutationId)
+                consecutiveFailures = 0
+                status.lastError = nil
+                status.lastSyncedAt = Date()
+                continue
+            }
+            switch classify(m, err) {
+            case .fkPrescription where !fkRepaired.contains(m.mutationId):
+                fkRepaired.insert(m.mutationId)
+                if var s = try? m.decodeArgs(SetRow.self) {
+                    s.prescriptionId = nil
+                    try? log.replaceArgs(m.mutationId, args: jsonEncoder.encode(s))
+                }
+                try? log.markRetry(m.mutationId, error: err.asMutationError)
+                continue
+            case .fkPrescription, .dead:
+                try? log.markDead(m.mutationId, error: err.asMutationError)
+                status.lastError = err.message
+                continue
+            case .auth:
+                if refreshedThisFlush {
+                    try? log.markDead(m.mutationId, error: err.asMutationError)
+                    status.lastError = err.message
+                    continue
+                }
+                refreshedThisFlush = true
+                do {
+                    if try await transport.refreshAuth() {
+                        try? log.markRetry(m.mutationId, error: err.asMutationError)
+                        continue
+                    }
+                    try? log.markDead(m.mutationId, error: err.asMutationError)
+                    status.lastError = err.message
+                    continue
+                } catch {
+                    // We never found out: retryable, not a verdict.
+                    try? log.markRetry(m.mutationId, error: err.asMutationError)
+                    scheduleRetry(err.message)
+                    return
+                }
+            case .retry:
+                try? log.markRetry(m.mutationId, error: err.asMutationError)
+                scheduleRetry(err.message)
+                return
+            }
+        }
+    }
+
+    private func scheduleRetry(_ message: String) {
+        status.state = .waitingToRetry
+        status.lastError = message
+        let delay = retryDelays[min(consecutiveFailures, retryDelays.count - 1)]
+        consecutiveFailures += 1
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.flush()
+        }
+    }
+
+    /// Re-queue the dead writes a retry could actually help (deadKind), and flush.
+    public func retryDead() async -> (requeued: Int, stuck: Int) {
+        let dead = ((try? log.all()) ?? []).filter { $0.state == .dead }
+        let retryable = dead.filter(isRetryable)
+        try? log.requeue(retryable.map(\.mutationId))
+        consecutiveFailures = 0
+        await flush()
+        return (retryable.count, dead.count - retryable.count)
+    }
+}

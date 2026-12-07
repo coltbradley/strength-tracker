@@ -1,0 +1,191 @@
+// The strength-session writes, as the PWA makes them, on top of the log:
+// start, log a set, correct a set (void held behind its replacement), set
+// notes, finish. And the local view of a session's sets with their receipts.
+
+import Foundation
+import StrengthCoreShim
+
+public struct SetWriteRefused: Error, LocalizedError, Equatable {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}
+
+/// What a set's own writes can PROVE (AGENTS "LAST SET claims only
+/// receipt-proven state"). Never "already saved" on a guess.
+public enum SetReceipt: Equatable, Sendable {
+    /// committed to this phone's log, not yet acknowledged
+    case onThisPhone
+    /// the worker is sending this set's write right now
+    case sending
+    /// the server acknowledged this exact set UUID
+    case saved
+    /// a correction whose replacement is saved but whose void is still queued:
+    /// the server has BOTH rows live until it lands
+    case correctionWaiting
+    /// rejected; kept, exportable, maybe retryable
+    case needsReview(String)
+    /// queued under an account that is not the live one (or identity unknown)
+    case held
+
+    public var label: String {
+        switch self {
+        case .onThisPhone: "On this phone"
+        case .sending: "Sending"
+        case .saved: "Saved"
+        case .correctionWaiting: "Correction waiting to send"
+        case .needsReview: "Needs review"
+        case .held: "Held"
+        }
+    }
+}
+
+public struct LoggedSet: Identifiable, Equatable, Sendable {
+    public var row: SetRow
+    public var receipt: SetReceipt
+    public var id: String { row.id }
+}
+
+public enum SessionWrites {
+    /// DB checks: reps 0...100, rest 0...3600, duration 1...7200, rpe 5...10 in halves.
+    public static func validate(_ s: SetRow) throws {
+        let verdict = isAcceptedAuthoredLoad(loadKg: s.loadKg, loadEntry: s.loadEntry, enteredLoad: s.enteredLoad,
+                                             enteredUnit: s.enteredUnit)
+        if case let .rejected(_, message) = verdict {
+            throw SetWriteRefused("This set's load is inconsistent (\(message)) and was not saved. Re-enter the weight.")
+        }
+        if !(0...100).contains(s.reps) { throw SetWriteRefused("Reps must be between 0 and 100.") }
+        if let r = s.restSecondsActual, !(0...3600).contains(r) {
+            throw SetWriteRefused("Rest must be between 0 and 3600 seconds.")
+        }
+        if let d = s.durationSeconds, !(1...7200).contains(d) {
+            throw SetWriteRefused("A timed set needs a duration of 1 to 7200 seconds, so it was not saved.")
+        }
+        if let rpe = s.rpe, !(rpe >= 5 && rpe <= 10 && (rpe * 2).rounded() == rpe * 2) {
+            throw SetWriteRefused("RPE must be 5 to 10 in half points.")
+        }
+    }
+
+    public static func startSession(_ log: MutationLog, _ s: SessionInsert) throws {
+        try log.append([NewMutation(name: .insertSession, payload: s, sessionId: s.id, entityId: s.id)])
+    }
+
+    /// The parent session's own insert, when this device queued it: a set waits behind it.
+    static func sessionParent(_ log: MutationLog, _ sessionId: String) throws -> [String] {
+        try log.forSession(sessionId).filter { $0.name == .insertSession }.map(\.mutationId)
+    }
+
+    @discardableResult
+    public static func logSet(_ log: MutationLog, _ s: SetRow) throws -> Mutation {
+        try validate(s)
+        return try log.append([NewMutation(name: .logSet, payload: s, dependsOn: sessionParent(log, s.sessionId),
+                                           sessionId: s.sessionId, entityId: s.id)])[0]
+    }
+
+    /// AGENTS: load, reps, type and rpe decide a no-op; load_entry does not.
+    public static func isNoopCorrection(old: SetRow, loadKg: Double, reps: Int, setType: SetType, rpe: Double?) -> Bool {
+        old.loadKg == loadKg && old.reps == reps && old.setType == setType && old.rpe == rpe
+    }
+
+    /// A correction: the replacement keeps the old row's place (set_index,
+    /// performed_at, rest, prescription), and the void of the original is
+    /// HELD behind it (insert before void, never the reverse). One transaction.
+    /// Returns nil when the correction changes nothing.
+    @discardableResult
+    public static func correct(_ log: MutationLog, original: SetRow, built: BuiltLoad, reps: Int, setType: SetType,
+                               rpe: Double?, note: String? = nil, now: Date = Date()) throws -> SetRow? {
+        if isNoopCorrection(old: original, loadKg: built.loadKg, reps: reps, setType: setType, rpe: rpe) {
+            return nil
+        }
+        var next = original
+        next.id = UUID().uuidString.lowercased()
+        next.loadKg = built.loadKg
+        next.reps = reps
+        next.setType = setType
+        next.rpe = rpe
+        if built.loadKg != original.loadKg {
+            next.loadEntry = built.loadEntry.rawValue
+            next.enteredLoad = built.enteredLoad
+            next.enteredUnit = built.enteredUnit?.rawValue
+        }
+        try validate(next)
+        let insert = try NewMutation(name: .logSet, payload: next, dependsOn: sessionParent(log, next.sessionId),
+                                     sessionId: next.sessionId, entityId: next.id)
+        let void = try NewMutation(name: .voidSet, payload: SetVoidInsert(setId: original.id), dependsOn: [insert.id],
+                                   sessionId: original.sessionId, entityId: original.id)
+        var batch = [insert, void]
+        if let note, !note.isEmpty {
+            batch.append(try NewMutation(name: .setNote,
+                                         payload: SetNoteUpsert(setId: next.id, note: note, updatedAt: ISOTime.string(now)),
+                                         dependsOn: [insert.id], sessionId: next.sessionId, entityId: next.id))
+        }
+        try log.append(batch, now: now)
+        return next
+    }
+
+    public static func setNote(_ log: MutationLog, sessionId: String, setId: String, note: String, now: Date = Date()) throws {
+        let parents = try log.forSession(sessionId).filter { $0.name == .logSet && $0.entityId == setId }.map(\.mutationId)
+        try log.append([NewMutation(name: .setNote,
+                                    payload: SetNoteUpsert(setId: setId, note: note, updatedAt: ISOTime.string(now)),
+                                    dependsOn: parents, sessionId: sessionId, entityId: setId)], now: now)
+    }
+
+    public static func finish(_ log: MutationLog, sessionId: String, endedAt: Date, sessionRpe: Double?) throws {
+        let patch = SessionPatch(sessionId: sessionId, endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe)
+        try log.append([NewMutation(name: .patchSession, payload: patch,
+                                    dependsOn: sessionParent(log, sessionId), sessionId: sessionId, entityId: sessionId)])
+    }
+
+    /// The session's live sets: the server's live rows ∪ this log's sets, minus
+    /// every void (server or local), each with its proven receipt.
+    public static func liveSets(_ log: MutationLog, sessionId: String, serverSets: [SetRow],
+                                identityMatches: Bool) throws -> [LoggedSet] {
+        let mutations = try log.forSession(sessionId)
+        var rows: [String: SetRow] = [:]
+        for s in serverSets { rows[s.id] = s }
+        var setWrite: [String: Mutation] = [:]
+        var voidWrite: [String: Mutation] = [:] // original set id -> its void
+        var replacementOf: [String: String] = [:] // replacement id -> original id
+        for m in mutations {
+            switch m.name {
+            case .logSet:
+                if let s = try? m.decodeArgs(SetRow.self) {
+                    rows[s.id] = rows[s.id] ?? s
+                    setWrite[s.id] = m
+                }
+            case .voidSet:
+                if let target = m.entityId { voidWrite[target] = m }
+            default: break
+            }
+        }
+        for (original, v) in voidWrite {
+            if let parent = v.dependencies.first,
+               let replacement = mutations.first(where: { $0.mutationId == parent })?.entityId {
+                replacementOf[replacement] = original
+            }
+        }
+        let serverIds = Set(serverSets.map(\.id))
+        var out: [LoggedSet] = []
+        for row in rows.values where voidWrite[row.id] == nil {
+            out.append(LoggedSet(row: row, receipt: receipt(
+                setWrite: setWrite[row.id], onServer: serverIds.contains(row.id),
+                pendingVoid: replacementOf[row.id].flatMap { voidWrite[$0] }, identityMatches: identityMatches)))
+        }
+        return out.sorted { SetRow.chronological($0.row, $1.row) }
+    }
+
+    static func receipt(setWrite: Mutation?, onServer: Bool, pendingVoid: Mutation?, identityMatches: Bool) -> SetReceipt {
+        if let w = setWrite, w.state == .dead { return .needsReview(w.lastErrorMessage ?? "The set was rejected.") }
+        if let v = pendingVoid, v.state == .dead {
+            return .needsReview("The corrected set is saved, but the void of the original was rejected. Both are live on the server until it is retried.")
+        }
+        let saved = onServer || setWrite?.state == .acked
+        if saved {
+            if let v = pendingVoid, v.state != .acked { return .correctionWaiting }
+            return .saved
+        }
+        guard let w = setWrite else { return .needsReview("No exact server or queued operation confirms this set.") }
+        if !identityMatches { return .held }
+        return w.state == .sending ? .sending : .onThisPhone
+    }
+}

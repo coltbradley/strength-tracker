@@ -1,0 +1,243 @@
+// The exact row shapes the PWA writes today (pwa/src/lib/types.ts SetInsert,
+// SessionInsert, SetVoidInsert, set_notes; the session patch goes through
+// apply_session_patch). Encoded with EXPLICIT nulls so the bytes match the
+// PWA's: an omitted key means "column default", a null means null, and only the
+// second is what the PWA sends.
+
+import Foundation
+
+/// ISO-8601 with milliseconds and Z, as JavaScript's toISOString prints it.
+public enum ISOTime {
+    nonisolated(unsafe) private static let formatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    nonisolated(unsafe) private static let plain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+    public static func string(_ date: Date) -> String { formatter.string(from: date) }
+    public static func date(_ s: String) -> Date? {
+        if let d = formatter.date(from: s) { return d }
+        if let d = plain.date(from: s) { return d }
+        // Postgres timestamptz text: "2026-12-06 10:00:00.123+00" or with T and microseconds.
+        let normalized = s.replacingOccurrences(of: " ", with: "T")
+        let pattern = #"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}(:?\d{2})?)$"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized))
+        else { return nil }
+        func g(_ i: Int) -> String {
+            guard let r = Range(m.range(at: i), in: normalized) else { return "" }
+            return String(normalized[r])
+        }
+        var frac = g(2)
+        if frac.count > 4 { frac = String(frac.prefix(4)) }
+        var tz = g(3)
+        if tz.count == 3 { tz += ":00" }
+        return formatter.date(from: g(1) + (frac.isEmpty ? ".000" : frac) + tz)
+    }
+}
+
+public enum SetType: String, Codable, Sendable, CaseIterable {
+    case warmup, working, backoff
+}
+
+/// One row of `sets` (pwa SetInsert). `load_kg` is ALWAYS the total system load.
+public struct SetRow: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var sessionId: String
+    public var exerciseId: String
+    public var prescriptionId: String?
+    public var setIndex: Int
+    public var setType: SetType
+    public var loadKg: Double
+    public var reps: Int
+    public var performedAt: String
+    public var restSecondsActual: Int?
+    public var loadEntry: String?
+    public var enteredLoad: Double?
+    public var enteredUnit: String?
+    public var rpe: Double?
+    public var durationSeconds: Int?
+
+    public init(
+        id: String, sessionId: String, exerciseId: String, prescriptionId: String?, setIndex: Int,
+        setType: SetType, loadKg: Double, reps: Int, performedAt: String, restSecondsActual: Int?,
+        loadEntry: String?, enteredLoad: Double?, enteredUnit: String?, rpe: Double?, durationSeconds: Int?
+    ) {
+        self.id = id
+        self.sessionId = sessionId
+        self.exerciseId = exerciseId
+        self.prescriptionId = prescriptionId
+        self.setIndex = setIndex
+        self.setType = setType
+        self.loadKg = loadKg
+        self.reps = reps
+        self.performedAt = performedAt
+        self.restSecondsActual = restSecondsActual
+        self.loadEntry = loadEntry
+        self.enteredLoad = enteredLoad
+        self.enteredUnit = enteredUnit
+        self.rpe = rpe
+        self.durationSeconds = durationSeconds
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sessionId = "session_id"
+        case exerciseId = "exercise_id"
+        case prescriptionId = "prescription_id"
+        case setIndex = "set_index"
+        case setType = "set_type"
+        case loadKg = "load_kg"
+        case reps
+        case performedAt = "performed_at"
+        case restSecondsActual = "rest_seconds_actual"
+        case loadEntry = "load_entry"
+        case enteredLoad = "entered_load"
+        case enteredUnit = "entered_unit"
+        case rpe
+        case durationSeconds = "duration_seconds"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(exerciseId, forKey: .exerciseId)
+        try c.encode(prescriptionId, forKey: .prescriptionId)
+        try c.encode(setIndex, forKey: .setIndex)
+        try c.encode(setType, forKey: .setType)
+        try c.encode(loadKg, forKey: .loadKg)
+        try c.encode(reps, forKey: .reps)
+        try c.encode(performedAt, forKey: .performedAt)
+        try c.encode(restSecondsActual, forKey: .restSecondsActual)
+        try c.encode(loadEntry, forKey: .loadEntry)
+        try c.encode(enteredLoad, forKey: .enteredLoad)
+        try c.encode(enteredUnit, forKey: .enteredUnit)
+        try c.encode(rpe, forKey: .rpe)
+        try c.encode(durationSeconds, forKey: .durationSeconds)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        sessionId = try c.decode(String.self, forKey: .sessionId)
+        exerciseId = try c.decode(String.self, forKey: .exerciseId)
+        prescriptionId = try c.decodeIfPresent(String.self, forKey: .prescriptionId)
+        setIndex = try c.decode(Int.self, forKey: .setIndex)
+        setType = (try? c.decode(SetType.self, forKey: .setType)) ?? .working
+        loadKg = try c.decodeLossyDouble(forKey: .loadKg) ?? 0
+        reps = try c.decode(Int.self, forKey: .reps)
+        performedAt = try c.decode(String.self, forKey: .performedAt)
+        restSecondsActual = try c.decodeIfPresent(Int.self, forKey: .restSecondsActual)
+        loadEntry = try c.decodeIfPresent(String.self, forKey: .loadEntry)
+        enteredLoad = try c.decodeLossyDouble(forKey: .enteredLoad)
+        enteredUnit = try c.decodeIfPresent(String.self, forKey: .enteredUnit)
+        rpe = try c.decodeLossyDouble(forKey: .rpe)
+        durationSeconds = try c.decodeIfPresent(Int.self, forKey: .durationSeconds)
+    }
+
+    /// Display order: performed_at, then set_index (AGENTS: newest by performed_at, then set_index).
+    public static func chronological(_ a: SetRow, _ b: SetRow) -> Bool {
+        let da = ISOTime.date(a.performedAt) ?? .distantPast
+        let db = ISOTime.date(b.performedAt) ?? .distantPast
+        if da != db { return da < db }
+        if a.setIndex != b.setIndex { return a.setIndex < b.setIndex }
+        return a.id < b.id
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// PostgREST serialises numeric as a JSON number, but a cached or
+    /// hand-written row may carry it as text.
+    func decodeLossyDouble(forKey key: Key) throws -> Double? {
+        if try decodeNil(forKey: key) { return nil }
+        if let d = try? decode(Double.self, forKey: key) { return d }
+        if let s = try? decode(String.self, forKey: key) { return Double(s) }
+        return nil
+    }
+}
+
+/// `sessions` insert (pwa SessionInsert). user_id is the DB default.
+public struct SessionInsert: Codable, Equatable, Sendable {
+    public var id: String
+    public var plannedWorkoutId: String?
+    public var startedAt: String
+    public init(id: String, plannedWorkoutId: String?, startedAt: String) {
+        self.id = id
+        self.plannedWorkoutId = plannedWorkoutId
+        self.startedAt = startedAt
+    }
+    enum CodingKeys: String, CodingKey {
+        case id
+        case plannedWorkoutId = "planned_workout_id"
+        case startedAt = "started_at"
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(plannedWorkoutId, forKey: .plannedWorkoutId)
+        try c.encode(startedAt, forKey: .startedAt)
+    }
+}
+
+/// `set_voids` insert: hides one set from every view. Append-only.
+public struct SetVoidInsert: Codable, Equatable, Sendable {
+    public var setId: String
+    public init(setId: String) { self.setId = setId }
+    enum CodingKeys: String, CodingKey { case setId = "set_id" }
+}
+
+/// `set_notes` upsert (merge on set_id, last-write-wins on updated_at).
+public struct SetNoteUpsert: Codable, Equatable, Sendable {
+    public var setId: String
+    public var note: String
+    public var updatedAt: String
+    public init(setId: String, note: String, updatedAt: String) {
+        self.setId = setId
+        self.note = note
+        self.updatedAt = updatedAt
+    }
+    enum CodingKeys: String, CodingKey {
+        case setId = "set_id"
+        case note
+        case updatedAt = "updated_at"
+    }
+}
+
+/// A session patch through `apply_session_patch` (per-field LWW stamps).
+/// Only the fields present are sent; an absent field is left alone.
+public struct SessionPatch: Codable, Equatable, Sendable {
+    public var sessionId: String
+    public var endedAt: String?
+    public var sessionRpe: Double?
+    public var notes: String?
+    public var discardedAt: String?
+    public init(sessionId: String, endedAt: String? = nil, sessionRpe: Double? = nil, notes: String? = nil,
+                discardedAt: String? = nil) {
+        self.sessionId = sessionId
+        self.endedAt = endedAt
+        self.sessionRpe = sessionRpe
+        self.notes = notes
+        self.discardedAt = discardedAt
+    }
+
+    /// The `p_patch` object: only the fields this patch changes.
+    public var patchFields: [String: Any] {
+        var out: [String: Any] = [:]
+        if let endedAt { out["ended_at"] = endedAt }
+        if let sessionRpe { out["session_rpe"] = sessionRpe }
+        if let notes { out["notes"] = notes }
+        if let discardedAt { out["discarded_at"] = discardedAt }
+        return out
+    }
+}
+
+public let jsonEncoder: JSONEncoder = {
+    let e = JSONEncoder()
+    e.outputFormatting = [.sortedKeys]
+    return e
+}()

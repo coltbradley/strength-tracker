@@ -1,0 +1,286 @@
+// Reads for the first build: simple fetch-and-cache behind `StrengthSync`, so
+// the real sync engine replaces it without touching a screen. A read that got
+// no response serves the cache as "offline"; a read the server ANSWERED with
+// an error serves the cache as "couldn't refresh" (never as offline).
+
+import Foundation
+import StrengthStore
+import Supabase
+
+public struct PlannedWorkout: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var programId: String
+    public var dayIndex: Int?
+    public var label: String?
+    public var notes: String?
+    public var scheduledDate: String?
+    public var planNote: String?
+    public var skippedAt: String?
+    public var exerciseCount: Int?
+    enum CodingKeys: String, CodingKey {
+        case id, label, notes
+        case programId = "program_id", dayIndex = "day_index", scheduledDate = "scheduled_date"
+        case planNote = "plan_note", skippedAt = "skipped_at", exerciseCount = "exercise_count"
+    }
+}
+
+public struct ResolvedPrescription: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var plannedWorkoutId: String
+    public var exerciseId: String
+    public var exerciseName: String
+    public var position: Int
+    public var sets: Int
+    public var repsMin: Int
+    public var repsMax: Int
+    public var restSeconds: Int?
+    public var notes: String?
+    public var loadKg: Double?
+    public var loadPctTm: Double?
+    public var resolvedLoadKg: Double?
+    public var supersetGroup: Int?
+    public var loadEntry: String?
+    public var enteredLoad: Double?
+    public var enteredUnit: String?
+    public var setType: SetType?
+    public var section: String?
+    public var tracking: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, position, sets, notes, section, tracking
+        case plannedWorkoutId = "planned_workout_id", exerciseId = "exercise_id", exerciseName = "exercise_name"
+        case repsMin = "reps_min", repsMax = "reps_max", restSeconds = "rest_seconds", loadKg = "load_kg"
+        case loadPctTm = "load_pct_tm", resolvedLoadKg = "resolved_load_kg", supersetGroup = "superset_group"
+        case loadEntry = "load_entry", enteredLoad = "entered_load", enteredUnit = "entered_unit", setType = "set_type"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        plannedWorkoutId = try c.decode(String.self, forKey: .plannedWorkoutId)
+        exerciseId = try c.decode(String.self, forKey: .exerciseId)
+        exerciseName = try c.decodeIfPresent(String.self, forKey: .exerciseName) ?? "Exercise"
+        position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
+        sets = try c.decodeIfPresent(Int.self, forKey: .sets) ?? 1
+        repsMin = try c.decodeIfPresent(Int.self, forKey: .repsMin) ?? 0
+        repsMax = try c.decodeIfPresent(Int.self, forKey: .repsMax) ?? repsMin
+        restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        loadKg = Self.lossy(c, .loadKg)
+        loadPctTm = Self.lossy(c, .loadPctTm)
+        resolvedLoadKg = Self.lossy(c, .resolvedLoadKg)
+        supersetGroup = try c.decodeIfPresent(Int.self, forKey: .supersetGroup)
+        loadEntry = try c.decodeIfPresent(String.self, forKey: .loadEntry)
+        enteredLoad = Self.lossy(c, .enteredLoad)
+        enteredUnit = try c.decodeIfPresent(String.self, forKey: .enteredUnit)
+        setType = try? c.decodeIfPresent(SetType.self, forKey: .setType)
+        section = try c.decodeIfPresent(String.self, forKey: .section)
+        tracking = try c.decodeIfPresent(String.self, forKey: .tracking)
+    }
+
+    static func lossy(_ c: KeyedDecodingContainer<CodingKeys>, _ k: CodingKeys) -> Double? {
+        if let d = try? c.decodeIfPresent(Double.self, forKey: k) { return d }
+        if let s = try? c.decodeIfPresent(String.self, forKey: k) { return Double(s) }
+        return nil
+    }
+}
+
+public struct ExerciseInfo: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var equipment: String?
+}
+
+public struct SessionSummary: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var plannedWorkoutId: String?
+    public var startedAt: String
+    public var endedAt: String?
+    public var sessionRpe: Double?
+    enum CodingKeys: String, CodingKey {
+        case id
+        case plannedWorkoutId = "planned_workout_id", startedAt = "started_at", endedAt = "ended_at"
+        case sessionRpe = "session_rpe"
+    }
+}
+
+public struct TodayPlan: Codable, Equatable, Sendable {
+    /// Days scheduled for the asked date, across live confirmed programs.
+    public var workouts: [PlannedWorkout]
+    /// Planned days that are DONE (their session has ended_at).
+    public var doneWorkoutIds: [String]
+}
+
+/// The read surface the screens use. Swapped for the sync engine later.
+public protocol StrengthSync: Sendable {
+    func today(_ localDate: String) async -> Cached<TodayPlan>?
+    func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>?
+    func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>?
+    func searchExercises(_ query: String) async -> [ExerciseInfo]
+    func sessionSets(sessionId: String) async -> Cached<[SetRow]>?
+    func recentSessions() async -> Cached<[SessionSummary]>?
+    func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>?
+}
+
+public final class SupabaseReads: StrengthSync, @unchecked Sendable {
+    let config: SupabaseConfig
+    let auth: AuthClient
+    let cache: ReadCache
+    let session: URLSession
+
+    public init(config: SupabaseConfig, auth: AuthClient, cache: ReadCache, session: URLSession = .shared) {
+        self.config = config
+        self.auth = auth
+        self.cache = cache
+        self.session = session
+    }
+
+    enum ReadError: Error {
+        case offline(String)
+        case refused(String)
+    }
+
+    func get(_ path: String, _ query: [(String, String)]) async throws -> Data {
+        var comps = URLComponents(url: config.url.appendingPathComponent("rest/v1/\(path)"), resolvingAgainstBaseURL: false)!
+        comps.percentEncodedQueryItems = query.map {
+            URLQueryItem(name: $0.0, value: $0.1.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed))
+        }
+        var req = URLRequest(url: comps.url!)
+        req.timeoutInterval = 12
+        req.setValue(config.anonKey, forHTTPHeaderField: "apikey")
+        do {
+            let token = try await auth.session.accessToken
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } catch let e as URLError {
+            throw ReadError.offline(e.localizedDescription)
+        }
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch {
+            throw ReadError.offline(error.localizedDescription)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            throw ReadError.refused(body?["message"] as? String ?? "HTTP \(status)")
+        }
+        return data
+    }
+
+    /// Fetch fresh; on failure serve the cache, saying why.
+    func cached<T: Codable & Sendable>(_ key: String, _ fetch: () async throws -> T) async -> Cached<T>? {
+        do {
+            let value = try await fetch()
+            let now = Date()
+            if let data = try? JSONEncoder().encode(value) { try? cache.put(key, data, at: now) }
+            return Cached(value: value, fetchedAt: now, stale: nil)
+        } catch {
+            let reason: StaleReason
+            switch error {
+            case ReadError.refused(let m): reason = .refused(m)
+            case DecodingError.dataCorrupted, DecodingError.keyNotFound, DecodingError.typeMismatch, DecodingError.valueNotFound:
+                reason = .refused("unreadable response")
+            default: reason = .offline
+            }
+            guard let (data, at) = try? cache.get(key), let value = try? JSONDecoder().decode(T.self, from: data) else {
+                return nil
+            }
+            return Cached(value: value, fetchedAt: at, stale: reason)
+        }
+    }
+
+    func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T { try JSONDecoder().decode(t, from: data) }
+
+    static func inList(_ ids: [String]) -> String { "in.(\(ids.joined(separator: ",")))" }
+
+    public func today(_ localDate: String) async -> Cached<TodayPlan>? {
+        await cached("today:\(localDate)") {
+            struct P: Codable { var id: String }
+            let programs = try decode([P].self, try await get("programs", [
+                ("select", "id"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
+            ]))
+            guard !programs.isEmpty else { return TodayPlan(workouts: [], doneWorkoutIds: []) }
+            let workouts = try decode([PlannedWorkout].self, try await get("v_plan_workouts", [
+                ("select", "id,program_id,day_index,label,notes,scheduled_date,plan_note,skipped_at,exercise_count"),
+                ("program_id", Self.inList(programs.map(\.id))), ("scheduled_date", "eq.\(localDate)"),
+                ("order", "day_index"),
+            ]))
+            var done: [String] = []
+            if !workouts.isEmpty {
+                struct S: Codable { var planned_workout_id: String? }
+                let ended = try decode([S].self, try await get("sessions", [
+                    ("select", "planned_workout_id"), ("planned_workout_id", Self.inList(workouts.map(\.id))),
+                    ("ended_at", "not.is.null"), ("discarded_at", "is.null"),
+                ]))
+                done = ended.compactMap(\.planned_workout_id)
+            }
+            return TodayPlan(workouts: workouts, doneWorkoutIds: done)
+        }
+    }
+
+    public func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>? {
+        await cached("rx:\(plannedWorkoutId)") {
+            try decode([ResolvedPrescription].self, try await get("v_resolved_prescriptions", [
+                ("select", "*"), ("planned_workout_id", "eq.\(plannedWorkoutId)"), ("order", "position"),
+            ]))
+        }
+    }
+
+    public func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>? {
+        guard !ids.isEmpty else { return Cached(value: [], fetchedAt: Date(), stale: nil) }
+        return await cached("ex:\(ids.sorted().joined(separator: ","))") {
+            try decode([ExerciseInfo].self, try await get("exercises", [
+                ("select", "id,name,equipment"), ("id", Self.inList(ids)),
+            ]))
+        }
+    }
+
+    public func searchExercises(_ query: String) async -> [ExerciseInfo] {
+        let q = query.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "*", with: "")
+            .replacingOccurrences(of: ",", with: " ").replacingOccurrences(of: "(", with: " ").replacingOccurrences(of: ")", with: " ")
+        guard q.count >= 2,
+              let data = try? await get("exercises", [
+                  ("select", "id,name,equipment"), ("name", "ilike.*\(q)*"), ("order", "name"), ("limit", "30"),
+              ])
+        else { return [] }
+        return (try? decode([ExerciseInfo].self, data)) ?? []
+    }
+
+    public func sessionSets(sessionId: String) async -> Cached<[SetRow]>? {
+        await cached("sets:\(sessionId)") {
+            try decode([SetRow].self, try await get("v_live_sets", [
+                ("select", "id,session_id,exercise_id,prescription_id,set_index,set_type,load_kg,reps,performed_at,rest_seconds_actual,load_entry,rpe,entered_load,entered_unit,duration_seconds"),
+                ("session_id", "eq.\(sessionId)"), ("order", "performed_at.asc,id.asc"), ("limit", "500"),
+            ]))
+        }
+    }
+
+    public func recentSessions() async -> Cached<[SessionSummary]>? {
+        await cached("recent-sessions") {
+            try decode([SessionSummary].self, try await get("sessions", [
+                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
+                ("order", "started_at.desc"), ("limit", "60"),
+            ]))
+        }
+    }
+
+    public func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>? {
+        guard !ids.isEmpty else { return Cached(value: [], fetchedAt: Date(), stale: nil) }
+        return await cached("pw:\(ids.sorted().joined(separator: ","))") {
+            try decode([PlannedWorkout].self, try await get("planned_workouts", [
+                ("select", "id,program_id,day_index,label,notes,scheduled_date,plan_note,skipped_at"),
+                ("id", Self.inList(ids)),
+            ]))
+        }
+    }
+}
+
+extension CharacterSet {
+    /// Unreserved characters plus the PostgREST operator punctuation.
+    static let urlQueryValueAllowed: CharacterSet = {
+        var s = CharacterSet.alphanumerics
+        s.insert(charactersIn: "-._~,()*:")
+        return s
+    }()
+}
