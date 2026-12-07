@@ -28,8 +28,13 @@ jobs:
       # actually called.
       - run: node scripts/check-selects.mjs
       # The ChatGPT tunnel relay holds a real bearer; its tests pin that it
-      # refuses browsers and never leaks the token.
-      - run: node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs
+      # refuses browsers and never leaks the token. view-perf is the
+      # performance budget for every view and read RPC on a production-shaped
+      # dataset (~30,000 sets per lifter): ST-107 shipped a per-row catalog
+      # scan that the tiny validate-db fixtures could not see. It needs the
+      # seed built above. advisor-lints runs the Supabase advisor's FK-index
+      # and RLS-initplan lints against the replayed chain.
+      - run: node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/advisor-lints.test.mjs scripts/view-perf.test.mjs
       - run: node scripts/check-release-ledger.mjs
 
   mcp-server:
