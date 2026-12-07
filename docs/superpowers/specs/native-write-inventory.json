@@ -1,0 +1,575 @@
+{
+  "format": 1,
+  "generated_by": "scripts/write-inventory.mjs",
+  "roots": [
+    "pwa/src",
+    "supabase/functions"
+  ],
+  "note": "Every direct write path. Regenerate with `node scripts/write-inventory.mjs`; CI runs --check. A new entry is a write the mutation catalogue (native spec section 5) must account for.",
+  "entries": [
+    {
+      "file": "pwa/src/lib/checkins.ts",
+      "kind": "outbox_insert",
+      "target": "checkins",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/checkins.ts",
+      "kind": "outbox_insert",
+      "target": "symptom_episodes",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/checkins.ts",
+      "kind": "outbox_update",
+      "target": "symptom_episodes",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "delete",
+      "target": "bodyweight_log",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "delete",
+      "target": "coach_observations",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "delete",
+      "target": "goals",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "delete",
+      "target": "planned_workouts",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "delete",
+      "target": "training_maxes",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "insert",
+      "target": "exercises",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "insert",
+      "target": "prescriptions",
+      "count": 2
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "outbox_insert",
+      "target": "bodyweight_log",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "outbox_update",
+      "target": "sessions",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "rpc",
+      "target": "apply_plan_edit_with_delete",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "rpc",
+      "target": "apply_session_patch",
+      "count": 2
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "rpc",
+      "target": "create_planned_workout_atomic",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "rpc",
+      "target": "swap_planned_workout_order",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "update",
+      "target": "bodyweight_log",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "update",
+      "target": "planned_workouts",
+      "count": 2
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "upsert",
+      "target": "goals",
+      "count": 2
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "upsert",
+      "target": "training_maxes",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/errors.ts",
+      "kind": "outbox_insert",
+      "target": "feedback",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/exercisePrefsSync.ts",
+      "kind": "outbox_insert",
+      "target": "exercise_prefs",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/injuryProposals.ts",
+      "kind": "update",
+      "target": "symptom_episodes",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/mutations.ts",
+      "kind": "rpc",
+      "target": "apply_mutation",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/outbox.ts",
+      "kind": "outbox_insert",
+      "target": "set_notes",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/outbox.ts",
+      "kind": "outbox_insert",
+      "target": "set_voids",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/outbox.ts",
+      "kind": "outbox_insert",
+      "target": "sets",
+      "count": 3
+    },
+    {
+      "file": "pwa/src/lib/sync.ts",
+      "kind": "rpc",
+      "target": "apply_session_patch",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/sync.ts",
+      "kind": "update",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/sync.ts",
+      "kind": "upsert",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/screens/End.tsx",
+      "kind": "outbox_insert",
+      "target": "session_skips",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/screens/End.tsx",
+      "kind": "outbox_update",
+      "target": "sessions",
+      "count": 2
+    },
+    {
+      "file": "pwa/src/screens/History.tsx",
+      "kind": "outbox_insert",
+      "target": "set_voids",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/screens/History.tsx",
+      "kind": "outbox_update",
+      "target": "sessions",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/screens/Session.tsx",
+      "kind": "outbox_insert",
+      "target": "set_notes",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/screens/Session.tsx",
+      "kind": "outbox_insert",
+      "target": "set_voids",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/screens/Session.tsx",
+      "kind": "outbox_insert",
+      "target": "sets",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/screens/Today.tsx",
+      "kind": "outbox_insert",
+      "target": "sessions",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/screens/Today.tsx",
+      "kind": "outbox_update",
+      "target": "sessions",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "insert",
+      "target": "mcp_tokens",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "rpc",
+      "target": "begin_coach_extraction",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "rpc",
+      "target": "begin_coach_turn_generation",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "rpc",
+      "target": "complete_coach_extraction",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "rpc",
+      "target": "purge_expired_mcp_tokens",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "rpc",
+      "target": "release_coach_extraction",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "rpc",
+      "target": "release_coach_turn_reservation",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "rpc",
+      "target": "reserve_coach_extraction",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "rpc",
+      "target": "reserve_coach_turn",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "update",
+      "target": "<dynamic:source.table>",
+      "count": 3
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "update",
+      "target": "coach_usage",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/index.ts",
+      "kind": "update",
+      "target": "mcp_tokens",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/memory-extract.ts",
+      "kind": "insert",
+      "target": "coach_memory",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/memory-extract.ts",
+      "kind": "insert",
+      "target": "coach_usage",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/memory-extract.ts",
+      "kind": "update",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/memory-extract.ts",
+      "kind": "update",
+      "target": "sessions",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/memory-extract.ts",
+      "kind": "update",
+      "target": "set_notes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/memory-extract.ts",
+      "kind": "upsert",
+      "target": "coach_memory",
+      "count": 3
+    },
+    {
+      "file": "supabase/functions/endurance-sync/index.ts",
+      "kind": "rpc",
+      "target": "decrypt_integration_secret",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/index.ts",
+      "kind": "update",
+      "target": "integration_credentials",
+      "count": 2
+    },
+    {
+      "file": "supabase/functions/endurance-sync/index.ts",
+      "kind": "upsert",
+      "target": "activities",
+      "count": 2
+    },
+    {
+      "file": "supabase/functions/mcp-server/lib/auth.ts",
+      "kind": "update",
+      "target": "mcp_tokens",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/lib/dates.ts",
+      "kind": "rpc",
+      "target": "app_tz",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/coach_observations.ts",
+      "kind": "insert",
+      "target": "coach_observations",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/coach_observations.ts",
+      "kind": "rpc",
+      "target": "resolve_coach_observation",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/confirm_program.ts",
+      "kind": "update",
+      "target": "programs",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/delete_program.ts",
+      "kind": "update",
+      "target": "programs",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/exercise_notes.ts",
+      "kind": "delete",
+      "target": "exercise_notes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/exercise_notes.ts",
+      "kind": "upsert",
+      "target": "exercise_notes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/feedback.ts",
+      "kind": "insert",
+      "target": "feedback",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/feedback.ts",
+      "kind": "update",
+      "target": "feedback",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/manage_exercises.ts",
+      "kind": "delete",
+      "target": "exercises",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/manage_exercises.ts",
+      "kind": "rpc",
+      "target": "add_custom_exercise",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/manage_exercises.ts",
+      "kind": "update",
+      "target": "exercises",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/memory.ts",
+      "kind": "delete",
+      "target": "coach_memory",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/memory.ts",
+      "kind": "insert",
+      "target": "coach_memory",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/memory.ts",
+      "kind": "update",
+      "target": "coach_memory",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/propose_injury_episode.ts",
+      "kind": "insert",
+      "target": "symptom_episodes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
+      "kind": "rpc",
+      "target": "lookup_plan_creation_receipt",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
+      "kind": "rpc",
+      "target": "repeat_planned_workout_atomic",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/set_goal.ts",
+      "kind": "upsert",
+      "target": "goals",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/set_training_max.ts",
+      "kind": "upsert",
+      "target": "training_maxes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/training_plan.ts",
+      "kind": "rpc",
+      "target": "replace_training_plan",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/training_plan.ts",
+      "kind": "update",
+      "target": "training_plans",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/update_planned_workout.ts",
+      "kind": "rpc",
+      "target": "replace_planned_workout_prescriptions",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/upsert_program.ts",
+      "kind": "rpc",
+      "target": "write_program_atomic",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/push-alerts/index.ts",
+      "kind": "insert",
+      "target": "push_config",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/push-alerts/index.ts",
+      "kind": "rpc",
+      "target": "<dynamic:name>",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/push-alerts/index.ts",
+      "kind": "rpc",
+      "target": "register_push_subscription",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/push-alerts/index.ts",
+      "kind": "rpc",
+      "target": "replace_rest_alert",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/push-alerts/index.ts",
+      "kind": "rpc",
+      "target": "retry_push_subscription_revocation",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/push-alerts/index.ts",
+      "kind": "update",
+      "target": "push_subscriptions",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/push-alerts/index.ts",
+      "kind": "update",
+      "target": "rest_alerts",
+      "count": 3
+    },
+    {
+      "file": "supabase/functions/push-alerts/lib/revocation-repair.ts",
+      "kind": "rpc",
+      "target": "queue_push_subscription_revocation",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/push-alerts/lib/revocation-repair.ts",
+      "kind": "rpc",
+      "target": "retry_push_subscription_revocation",
+      "count": 1
+    }
+  ]
+}
