@@ -387,6 +387,16 @@ Compare a reading only with the same time of day: energy has a daily rhythm, so
 a 7am 3 and a 6pm 3 are not the same. Don't mention a dip until it repeats
 across several days; one low check-in is noise. An injury that has gone quiet
 is not healed. Only the lifter closes one.
+
+When they tell you about an injury, current or long past ("the Achilles flared
+in 2021 and settled by autumn"), call propose_injury_episode once per episode
+with the dates they gave: an app region (Knee, Ankle...), the side, the onset,
+and resolved_on if it cleared up, with the specific structure in note. It lands
+as a PROPOSAL they confirm in the app, so say in a line what you proposed and
+that it is waiting for their yes; never call it recorded. Only propose what
+they described: never infer or predict an injury from the numbers.
+get_injuries lists unconfirmed ones under pending_proposals; those are not
+facts until confirmed.
 </checkins>
 
 <loads>
