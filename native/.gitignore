@@ -1,0 +1,7 @@
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+xcuserdata/
+Config/Secrets.xcconfig
+.swiftpm/
