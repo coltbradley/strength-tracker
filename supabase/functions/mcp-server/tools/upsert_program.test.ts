@@ -131,10 +131,13 @@ Deno.test("BE-018: a valid upsert sends the entire program through one atomic RP
   await t.run(request);
   await t.run(request);
 
-  assertEquals(t.rpcCalls.length, 2);
-  assertEquals(t.rpcCalls.map((call) => call.name), ["write_program_atomic", "write_program_atomic"]);
-  const first = t.rpcCalls[0]!.args as Record<string, unknown>;
-  const second = t.rpcCalls[1]!.args as Record<string, unknown>;
+  // The guardrails engine is read before each write (ST-97); the write
+  // itself is still one atomic RPC per call.
+  const writes = t.rpcCalls.filter((call) => call.name !== "guardrail_check_program");
+  assertEquals(writes.length, 2);
+  assertEquals(writes.map((call) => call.name), ["write_program_atomic", "write_program_atomic"]);
+  const first = writes[0]!.args as Record<string, unknown>;
+  const second = writes[1]!.args as Record<string, unknown>;
   assertEquals(first.p_operation_id, operationId);
   assertEquals(second.p_operation_id, operationId);
   assertEquals(first.p_program, second.p_program);

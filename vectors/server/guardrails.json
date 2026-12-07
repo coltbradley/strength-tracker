@@ -1,0 +1,2065 @@
+{
+  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry.",
+  "functions": {
+    "gr_spike_cap": {
+      "args": [
+        "text",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "measure",
+        "candidate",
+        "baseline",
+        "ratio",
+        "floor"
+      ],
+      "cases": [
+        {
+          "name": "spike_cap: exactly 1.10 x the 30-day longest is allowed",
+          "args": [
+            "distance",
+            22,
+            20,
+            1.1,
+            1
+          ],
+          "expect": {
+            "rule": "spike_cap",
+            "tag": "MODERATE",
+            "precedence": 2,
+            "outcome": "ok",
+            "allowed": 22
+          }
+        },
+        {
+          "name": "spike_cap: over 1.10 x the 30-day longest is refused",
+          "args": [
+            "distance",
+            22.1,
+            20,
+            1.1,
+            1
+          ],
+          "expect": {
+            "rule": "spike_cap",
+            "outcome": "block",
+            "allowed": 22
+          }
+        },
+        {
+          "name": "spike_cap: the +1 km floor beats 1.10 x a short baseline",
+          "args": [
+            "distance",
+            6,
+            5,
+            1.1,
+            1
+          ],
+          "expect": {
+            "outcome": "ok",
+            "allowed": 6
+          }
+        },
+        {
+          "name": "spike_cap: no runs in the window allows only the floor",
+          "args": [
+            "distance",
+            1.5,
+            null,
+            1.1,
+            1
+          ],
+          "expect": {
+            "outcome": "block",
+            "allowed": 1
+          }
+        },
+        {
+          "name": "spike_cap.duration: the duration twin is CONVENTION and caps minutes",
+          "args": [
+            "duration",
+            140,
+            120,
+            1.1,
+            10
+          ],
+          "expect": {
+            "rule": "spike_cap.duration",
+            "tag": "CONVENTION",
+            "outcome": "block",
+            "allowed": 132
+          }
+        },
+        {
+          "name": "spike_cap.floor: +10 min is always allowed (couch-to-5k)",
+          "args": [
+            "duration",
+            30,
+            20,
+            1.1,
+            10
+          ],
+          "expect": {
+            "rule": "spike_cap.duration",
+            "outcome": "ok",
+            "allowed": 30
+          }
+        }
+      ]
+    },
+    "gr_ramp_min_steps": {
+      "args": [
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "current",
+        "target",
+        "ratio"
+      ],
+      "cases": [
+        {
+          "name": "ramp_feasibility: closed-form lower bound ceil(log(32/20)/log 1.10) = 5",
+          "args": [
+            20,
+            32,
+            1.1
+          ],
+          "expect": 5
+        },
+        {
+          "name": "ramp_feasibility: one exact step is one step",
+          "args": [
+            20,
+            22,
+            1.1
+          ],
+          "expect": 1
+        },
+        {
+          "name": "ramp_feasibility: already past the target is 0 steps",
+          "args": [
+            30,
+            20,
+            1.1
+          ],
+          "expect": 0
+        },
+        {
+          "name": "ramp_feasibility: no current long run has no closed form",
+          "args": [
+            0,
+            10,
+            1.1
+          ],
+          "expect": null
+        },
+        {
+          "name": "ramp_feasibility: 25 km to 50 km needs at least 8 steps",
+          "args": [
+            25,
+            50,
+            1.1
+          ],
+          "expect": 8
+        }
+      ]
+    },
+    "gr_ramp_feasibility": {
+      "args": [
+        "numeric",
+        "numeric",
+        "int",
+        "numeric",
+        "numeric",
+        "int"
+      ],
+      "params": [
+        "current",
+        "target",
+        "weeks_available",
+        "ratio",
+        "floor",
+        "recovery_every"
+      ],
+      "cases": [
+        {
+          "name": "ramp_feasibility: 20 to 32 km takes 6 weeks with a recovery week every 4th",
+          "args": [
+            20,
+            32,
+            6,
+            1.1,
+            1,
+            4
+          ],
+          "expect": {
+            "rule": "ramp_feasibility",
+            "tag": "MODERATE",
+            "outcome": "ok",
+            "weeks_needed": 6,
+            "min_steps": 5
+          }
+        },
+        {
+          "name": "ramp_feasibility: the same target in 5 weeks is refused, saying how long it needs",
+          "args": [
+            20,
+            32,
+            5,
+            1.1,
+            1,
+            4
+          ],
+          "expect": {
+            "outcome": "block",
+            "weeks_needed": 6,
+            "weeks_available": 5
+          }
+        },
+        {
+          "name": "ramp_feasibility: 25 to 50 km is reachable in 10 weeks",
+          "args": [
+            25,
+            50,
+            10,
+            1.1,
+            1,
+            4
+          ],
+          "expect": {
+            "outcome": "ok",
+            "weeks_needed": 10,
+            "min_steps": 8
+          }
+        },
+        {
+          "name": "ramp_feasibility: 25 to 50 km in 9 weeks is not",
+          "args": [
+            25,
+            50,
+            9,
+            1.1,
+            1,
+            4
+          ],
+          "expect": {
+            "outcome": "block",
+            "weeks_needed": 10
+          }
+        },
+        {
+          "name": "ramp_feasibility: a target already in reach needs 0 weeks",
+          "args": [
+            30,
+            25,
+            1,
+            1.1,
+            1,
+            4
+          ],
+          "expect": {
+            "outcome": "ok",
+            "weeks_needed": 0
+          }
+        }
+      ]
+    },
+    "gr_novice_ramp": {
+      "args": [
+        "boolean",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "is_novice",
+        "previous_km",
+        "recent_km",
+        "pct"
+      ],
+      "cases": [
+        {
+          "name": "novice_ramp: a novice rising 35% over two weeks is warned",
+          "args": [
+            true,
+            20,
+            27,
+            30
+          ],
+          "expect": {
+            "rule": "novice_ramp",
+            "tag": "MODERATE",
+            "outcome": "warn",
+            "rise_pct": 35
+          }
+        },
+        {
+          "name": "novice_ramp: exactly 30% is not over the line",
+          "args": [
+            true,
+            20,
+            26,
+            30
+          ],
+          "expect": {
+            "outcome": "ok",
+            "rise_pct": 30
+          }
+        },
+        {
+          "name": "novice_ramp: an experienced runner is never warned",
+          "args": [
+            false,
+            20,
+            40,
+            30
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "novice_ramp: no earlier fortnight, nothing to compare",
+          "args": [
+            true,
+            0,
+            10,
+            30
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_quality_cap": {
+      "args": [
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "per_week",
+        "cap"
+      ],
+      "cases": [
+        {
+          "name": "quality_cap: three quality sessions a week is over the default cap",
+          "args": [
+            3,
+            2
+          ],
+          "expect": {
+            "rule": "quality_cap",
+            "tag": "CONVENTION",
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "quality_cap: two is within it",
+          "args": [
+            2,
+            2
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "quality_cap: an athlete override to 3 allows three",
+          "args": [
+            3,
+            3
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_concurrent_separation": {
+      "args": [
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "hours_apart",
+        "min_hours",
+        "preferred_hours"
+      ],
+      "cases": [
+        {
+          "name": "concurrent.separation: same day under 3 h is refused",
+          "args": [
+            2,
+            3,
+            6
+          ],
+          "expect": {
+            "rule": "concurrent.separation",
+            "tag": "MODERATE",
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "concurrent.separation_preferred: 3-6 h is allowed with a warning",
+          "args": [
+            4,
+            3,
+            6
+          ],
+          "expect": {
+            "rule": "concurrent.separation_preferred",
+            "tag": "CONVENTION",
+            "outcome": "warn"
+          }
+        },
+        {
+          "name": "concurrent.separation: 6 h or more is fine",
+          "args": [
+            7,
+            3,
+            6
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "concurrent.separation: different days are not checked here",
+          "args": [
+            null,
+            3,
+            6
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_concurrent_interference": {
+      "args": [
+        "text",
+        "text",
+        "boolean",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "lead",
+        "run_kind",
+        "heavy_lower",
+        "hours_run_before_lift",
+        "window_hours"
+      ],
+      "cases": [
+        {
+          "name": "concurrent.interference: strength-led, a long run 12 h before heavy legs is refused",
+          "args": [
+            "strength",
+            "long",
+            true,
+            12,
+            24
+          ],
+          "expect": {
+            "rule": "concurrent.interference",
+            "tag": "CONVENTION",
+            "precedence": 4,
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "concurrent.interference: endurance-led, heavy legs 12 h before a long run is refused",
+          "args": [
+            "endurance",
+            "long",
+            true,
+            -12,
+            24
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "concurrent.interference: endurance-led, heavy legs before a hard (not key) run is fine",
+          "args": [
+            "endurance",
+            "hard",
+            true,
+            -12,
+            24
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "concurrent.interference: a balanced block is warned, not refused",
+          "args": [
+            "balanced",
+            "key",
+            true,
+            -6,
+            24
+          ],
+          "expect": {
+            "outcome": "warn"
+          }
+        },
+        {
+          "name": "concurrent.interference: outside 24 h is fine",
+          "args": [
+            "strength",
+            "long",
+            true,
+            30,
+            24
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "concurrent.interference: no heavy lower-body work, nothing to check",
+          "args": [
+            "strength",
+            "long",
+            false,
+            12,
+            24
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_race_week_lower_body": {
+      "args": [
+        "int",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "days_to_race",
+        "lower_body_sets",
+        "free_days",
+        "maintenance_max_sets"
+      ],
+      "cases": [
+        {
+          "name": "concurrent.race_week: 6 lower-body sets 3 days before an A race is refused",
+          "args": [
+            3,
+            6,
+            5,
+            3
+          ],
+          "expect": {
+            "rule": "concurrent.race_week",
+            "tag": "CONVENTION",
+            "precedence": 3,
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "concurrent.race_week: 3 hard maintenance sets is allowed",
+          "args": [
+            3,
+            3,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "concurrent.race_week: 6 days out is outside a 5-day window",
+          "args": [
+            6,
+            10,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "concurrent.race_week: the 5th day before is inside it",
+          "args": [
+            5,
+            4,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "concurrent.race_week: after the race is not race week",
+          "args": [
+            -1,
+            10,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_taper": {
+      "args": [
+        "numeric",
+        "int",
+        "numeric",
+        "boolean",
+        "boolean",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "race_km",
+        "taper_days",
+        "cut_pct",
+        "intensity_held",
+        "frequency_held",
+        "min_days",
+        "max_days",
+        "cut_min",
+        "cut_max",
+        "max_race_km",
+        "beyond_default_days"
+      ],
+      "cases": [
+        {
+          "name": "taper: a 14-day taper cutting 50% with intensity and frequency held",
+          "args": [
+            42.195,
+            14,
+            50,
+            true,
+            true,
+            7,
+            21,
+            41,
+            60,
+            42.2,
+            14
+          ],
+          "expect": {
+            "rule": "taper",
+            "tag": "STRONG",
+            "precedence": 3,
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "taper: an A half marathon with no taper phase is refused",
+          "args": [
+            21.1,
+            null,
+            null,
+            null,
+            null,
+            7,
+            21,
+            41,
+            60,
+            42.2,
+            14
+          ],
+          "expect": {
+            "rule": "taper",
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "taper: a 5-day taper is too short",
+          "args": [
+            10,
+            5,
+            null,
+            null,
+            null,
+            7,
+            21,
+            41,
+            60,
+            42.2,
+            14
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "taper: a 30% cut is outside 41-60%",
+          "args": [
+            10,
+            14,
+            30,
+            null,
+            null,
+            7,
+            21,
+            41,
+            60,
+            42.2,
+            14
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "taper: a taper that drops intensity is refused",
+          "args": [
+            10,
+            14,
+            50,
+            false,
+            true,
+            7,
+            21,
+            41,
+            60,
+            42.2,
+            14
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "taper.beyond_marathon: a 100 km race without a taper asks the athlete",
+          "args": [
+            100,
+            null,
+            null,
+            null,
+            null,
+            7,
+            21,
+            41,
+            60,
+            42.2,
+            14
+          ],
+          "expect": {
+            "rule": "taper.beyond_marathon",
+            "tag": "CONVENTION",
+            "outcome": "warn",
+            "default_days": 14
+          }
+        },
+        {
+          "name": "taper.beyond_marathon: any declared length is the athlete's call",
+          "args": [
+            100,
+            10,
+            null,
+            null,
+            null,
+            7,
+            21,
+            41,
+            60,
+            42.2,
+            14
+          ],
+          "expect": {
+            "rule": "taper.beyond_marathon",
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_ultra_descent": {
+      "args": [
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "race_km",
+        "every_days",
+        "last_days_before_race",
+        "min_every",
+        "max_every",
+        "end_days",
+        "min_race_km"
+      ],
+      "cases": [
+        {
+          "name": "ultra.descent: every 12 days ending 25 days out",
+          "args": [
+            50,
+            12,
+            25,
+            10,
+            14,
+            21,
+            42.2
+          ],
+          "expect": {
+            "rule": "ultra.descent",
+            "tag": "MODERATE",
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "ultra.descent: every 7 days is too often",
+          "args": [
+            50,
+            7,
+            25,
+            10,
+            14,
+            21,
+            42.2
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "ultra.descent: ending 14 days out is too late",
+          "args": [
+            50,
+            12,
+            14,
+            10,
+            14,
+            21,
+            42.2
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "ultra.descent: an ultra with no descent plan is warned",
+          "args": [
+            100,
+            null,
+            null,
+            10,
+            14,
+            21,
+            42.2
+          ],
+          "expect": {
+            "outcome": "warn"
+          }
+        },
+        {
+          "name": "ultra.descent: a half marathon is not an ultra",
+          "args": [
+            21.1,
+            null,
+            null,
+            10,
+            14,
+            21,
+            42.2
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_ultra_fuelling": {
+      "args": [
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "race_km",
+        "g_per_h",
+        "from_days_before_race",
+        "min",
+        "max",
+        "from_days",
+        "min_race_km"
+      ],
+      "cases": [
+        {
+          "name": "ultra.fuelling: 75 g/h practised from 50 days out",
+          "args": [
+            100,
+            75,
+            50,
+            60,
+            90,
+            42,
+            42.2
+          ],
+          "expect": {
+            "rule": "ultra.fuelling",
+            "tag": "MODERATE",
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "ultra.fuelling: 40 g/h is under 60",
+          "args": [
+            100,
+            40,
+            50,
+            60,
+            90,
+            42,
+            42.2
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "ultra.fuelling: practice starting 30 days out is too late",
+          "args": [
+            100,
+            75,
+            30,
+            60,
+            90,
+            42,
+            42.2
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "ultra.fuelling: an ultra with no fuelling plan is warned",
+          "args": [
+            100,
+            null,
+            null,
+            60,
+            90,
+            42,
+            42.2
+          ],
+          "expect": {
+            "outcome": "warn"
+          }
+        },
+        {
+          "name": "ultra.fuelling: a 10k is not an ultra",
+          "args": [
+            10,
+            40,
+            1,
+            60,
+            90,
+            42,
+            42.2
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_pain_running": {
+      "args": [
+        "text",
+        "numeric",
+        "boolean",
+        "boolean",
+        "boolean",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "tissue",
+        "nrs",
+        "settled_next_morning",
+        "rising_week_to_week",
+        "bone_stress_sign",
+        "tendon_max",
+        "other_max"
+      ],
+      "cases": [
+        {
+          "name": "pain.tendon: 5/10 that settles and is not rising allows running",
+          "args": [
+            "tendon",
+            5,
+            true,
+            false,
+            false,
+            5,
+            3
+          ],
+          "expect": {
+            "rule": "pain.tendon",
+            "tag": "MODERATE",
+            "precedence": 1,
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "pain.tendon: 6/10 holds running",
+          "args": [
+            "tendon",
+            6,
+            true,
+            false,
+            false,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "pain.tendon: not settled by the next morning holds running",
+          "args": [
+            "tendon",
+            4,
+            false,
+            false,
+            false,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "pain.tendon: rising week to week holds running",
+          "args": [
+            "tendon",
+            4,
+            true,
+            true,
+            false,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "pain.other: 4/10 on a non-tendon episode holds running",
+          "args": [
+            "other",
+            4,
+            null,
+            null,
+            false,
+            5,
+            3
+          ],
+          "expect": {
+            "rule": "pain.other",
+            "tag": "CONVENTION",
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "pain.other: 3/10 is within it",
+          "args": [
+            "other",
+            3,
+            null,
+            null,
+            false,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "pain.other: unknown tissue takes the stricter rule",
+          "args": [
+            null,
+            4,
+            null,
+            null,
+            false,
+            5,
+            3
+          ],
+          "expect": {
+            "rule": "pain.other",
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "pain.other: not reported counts as not blocking",
+          "args": [
+            null,
+            null,
+            null,
+            null,
+            false,
+            5,
+            3
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "red_flag.bone_stress: any bone-stress sign stops running whatever the number",
+          "args": [
+            "tendon",
+            2,
+            true,
+            false,
+            true,
+            5,
+            3
+          ],
+          "expect": {
+            "rule": "red_flag.bone_stress",
+            "tag": "STRONG",
+            "outcome": "refer"
+          }
+        }
+      ]
+    },
+    "gr_pain_lifting": {
+      "args": [
+        "numeric",
+        "boolean",
+        "boolean",
+        "numeric"
+      ],
+      "params": [
+        "nrs",
+        "settled_24h",
+        "next_morning_worse",
+        "max"
+      ],
+      "cases": [
+        {
+          "name": "pain.lifting: 5/10 that settles, continue",
+          "args": [
+            5,
+            true,
+            false,
+            5
+          ],
+          "expect": {
+            "rule": "pain.lifting",
+            "tag": "MODERATE",
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "pain.lifting: 6/10 stops that exercise",
+          "args": [
+            6,
+            true,
+            false,
+            5
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "pain.lifting: worse next morning, reduce or substitute (athlete chooses)",
+          "args": [
+            4,
+            null,
+            true,
+            5
+          ],
+          "expect": {
+            "outcome": "warn"
+          }
+        },
+        {
+          "name": "pain.lifting: not reported counts as not blocking",
+          "args": [
+            null,
+            null,
+            null,
+            5
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_red_flags": {
+      "args": [
+        "boolean",
+        "boolean",
+        "boolean",
+        "boolean",
+        "boolean"
+      ],
+      "params": [
+        "focal_bone_tenderness",
+        "night_or_rest_pain",
+        "pain_on_single_leg_hop",
+        "pain_in_daily_activity",
+        "pain_earlier_in_run"
+      ],
+      "cases": [
+        {
+          "name": "red_flag.bone_stress: focal bone tenderness refers",
+          "args": [
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "expect": {
+            "rule": "red_flag.bone_stress",
+            "tag": "STRONG",
+            "precedence": 1,
+            "outcome": "refer"
+          }
+        },
+        {
+          "name": "red_flag.bone_stress: pain walking refers",
+          "args": [
+            false,
+            false,
+            false,
+            true,
+            false
+          ],
+          "expect": {
+            "outcome": "refer"
+          }
+        },
+        {
+          "name": "red_flag.bone_stress: pain earlier in each run warns",
+          "args": [
+            false,
+            false,
+            false,
+            false,
+            true
+          ],
+          "expect": {
+            "outcome": "warn"
+          }
+        },
+        {
+          "name": "red_flag.bone_stress: no flag",
+          "args": [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        }
+      ]
+    },
+    "gr_illness": {
+      "args": [
+        "boolean",
+        "boolean",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "fever",
+        "chest_symptoms",
+        "fever_days",
+        "resting_hr_delta",
+        "rhr_threshold",
+        "easy_days_per_fever_day"
+      ],
+      "cases": [
+        {
+          "name": "illness.fever: fever means no training, then one easy day per fever day",
+          "args": [
+            true,
+            null,
+            3,
+            null,
+            10,
+            1
+          ],
+          "expect": {
+            "rule": "illness.fever",
+            "tag": "CONVENTION",
+            "precedence": 1,
+            "outcome": "block",
+            "easy_days_after": 3
+          }
+        },
+        {
+          "name": "illness.fever: chest symptoms mean no training",
+          "args": [
+            false,
+            true,
+            null,
+            null,
+            10,
+            1
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "illness.resting_hr: 12 bpm over baseline is a flag, never a stop",
+          "args": [
+            false,
+            false,
+            null,
+            12,
+            10,
+            1
+          ],
+          "expect": {
+            "rule": "illness.resting_hr",
+            "outcome": "warn"
+          }
+        },
+        {
+          "name": "illness.resting_hr: exactly 10 bpm is not over",
+          "args": [
+            false,
+            false,
+            null,
+            10,
+            10,
+            1
+          ],
+          "expect": {
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "illness.fever: after two fever days, two easy days",
+          "args": [
+            false,
+            false,
+            2,
+            null,
+            10,
+            1
+          ],
+          "expect": {
+            "outcome": "ok",
+            "easy_days_after": 2
+          }
+        }
+      ]
+    },
+    "gr_reds_screen": {
+      "args": [
+        "text[]"
+      ],
+      "params": [
+        "signs"
+      ],
+      "cases": [
+        {
+          "name": "reds.screen: nothing to screen",
+          "args": [
+            []
+          ],
+          "expect": {
+            "rule": "reds.screen",
+            "outcome": "ok"
+          }
+        },
+        {
+          "name": "reds.screen: any item refers and never grades",
+          "args": [
+            [
+              "recurrent_bone_stress"
+            ]
+          ],
+          "expect": {
+            "rule": "reds.screen",
+            "tag": "STRONG",
+            "outcome": "refer"
+          },
+          "absent": [
+            "severity",
+            "score",
+            "level"
+          ]
+        },
+        {
+          "name": "reds.screen: cycle data is not a screen item",
+          "args": [
+            [
+              "missed_periods"
+            ]
+          ],
+          "throws": "22023"
+        }
+      ]
+    },
+    "gr_detraining": {
+      "args": [
+        "int",
+        "text",
+        "text",
+        "int"
+      ],
+      "params": [
+        "gap_days",
+        "gap_kind",
+        "side",
+        "fever_days"
+      ],
+      "cases": [
+        {
+          "name": "detraining: running, up to 7 days, continue and never make up",
+          "args": [
+            5,
+            "total_inactivity",
+            "running",
+            0
+          ],
+          "expect": {
+            "rule": "detraining",
+            "outcome": "ok",
+            "band": "up_to_7",
+            "action": "continue"
+          }
+        },
+        {
+          "name": "detraining: running, 8-14 days, repeat the last week at 70-80%",
+          "args": [
+            10,
+            "total_inactivity",
+            "running",
+            0
+          ],
+          "expect": {
+            "outcome": "warn",
+            "band": "8_to_14",
+            "action": "repeat_last_week",
+            "volume_pct": [
+              70,
+              80
+            ]
+          }
+        },
+        {
+          "name": "detraining: running, 15-28 days, drop back 2-3 weeks",
+          "args": [
+            20,
+            "total_inactivity",
+            "running",
+            0
+          ],
+          "expect": {
+            "band": "15_to_28",
+            "action": "drop_back",
+            "weeks": [
+              2,
+              3
+            ]
+          }
+        },
+        {
+          "name": "detraining: running, over 28 days, restart the phase",
+          "args": [
+            35,
+            "total_inactivity",
+            "running",
+            0
+          ],
+          "expect": {
+            "band": "over_28",
+            "action": "restart_phase"
+          }
+        },
+        {
+          "name": "detraining: strength, 8-14 days, continue at about 95%",
+          "args": [
+            10,
+            "total_inactivity",
+            "strength",
+            0
+          ],
+          "expect": {
+            "outcome": "ok",
+            "action": "continue",
+            "load_pct": 95
+          }
+        },
+        {
+          "name": "detraining: strength, 15-28 days, first session at about 90%",
+          "args": [
+            20,
+            "total_inactivity",
+            "strength",
+            0
+          ],
+          "expect": {
+            "action": "first_session_reduced",
+            "load_pct": 90
+          }
+        },
+        {
+          "name": "detraining: strength, over 28 days, restart at 85-90%",
+          "args": [
+            35,
+            "total_inactivity",
+            "strength",
+            0
+          ],
+          "expect": {
+            "action": "restart_phase",
+            "load_pct": [
+              85,
+              90
+            ]
+          }
+        },
+        {
+          "name": "detraining: a running-only gap leaves strength untouched",
+          "args": [
+            20,
+            "running_gap",
+            "strength",
+            0
+          ],
+          "expect": {
+            "outcome": "ok",
+            "action": "continue"
+          }
+        },
+        {
+          "name": "detraining: injury returns through the return-to phase",
+          "args": [
+            20,
+            "injury",
+            "running",
+            0
+          ],
+          "expect": {
+            "action": "return_phase",
+            "phase_kind": "return_to_run"
+          }
+        },
+        {
+          "name": "detraining: illness adds one easy day per fever day",
+          "args": [
+            10,
+            "illness",
+            "running",
+            3
+          ],
+          "expect": {
+            "action": "repeat_last_week",
+            "easy_days_first": 3
+          }
+        },
+        {
+          "name": "detraining: an unknown gap kind is refused",
+          "args": [
+            10,
+            "holiday",
+            "running",
+            0
+          ],
+          "throws": "22023"
+        }
+      ]
+    },
+    "gr_critical_speed": {
+      "args": [
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "d1_m",
+        "t1_s",
+        "d2_m",
+        "t2_s",
+        "short_min",
+        "short_max",
+        "long_min",
+        "long_max"
+      ],
+      "cases": [
+        {
+          "name": "zones.critical_speed: 1000 m in 3:00 and 3000 m in 10:30",
+          "args": [
+            1000,
+            180,
+            3000,
+            630,
+            120,
+            300,
+            540,
+            720
+          ],
+          "expect": {
+            "rule": "zones.critical_speed",
+            "tag": "MODERATE",
+            "outcome": "ok",
+            "cs_m_per_s": 4.444,
+            "d_prime_m": 200,
+            "cs_pace_s_per_km": 225
+          }
+        },
+        {
+          "name": "zones.critical_speed: trial order does not matter",
+          "args": [
+            3000,
+            630,
+            1000,
+            180,
+            120,
+            300,
+            540,
+            720
+          ],
+          "expect": {
+            "outcome": "ok",
+            "cs_m_per_s": 4.444
+          }
+        },
+        {
+          "name": "zones.critical_speed: trials outside the 3 and 9-12 minute windows are refused",
+          "args": [
+            1000,
+            180,
+            1600,
+            400,
+            120,
+            300,
+            540,
+            720
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.critical_speed: trials that do not fit the model are refused",
+          "args": [
+            500,
+            180,
+            3000,
+            600,
+            120,
+            300,
+            540,
+            720
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        }
+      ]
+    },
+    "gr_lthr": {
+      "args": [
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "tt_minutes",
+        "avg_hr_last_20"
+      ],
+      "cases": [
+        {
+          "name": "zones.lthr: the last 20 minutes of a 30-minute trial",
+          "args": [
+            30,
+            165.4
+          ],
+          "expect": {
+            "rule": "zones.lthr",
+            "outcome": "ok",
+            "lthr": 165
+          }
+        },
+        {
+          "name": "zones.lthr: a 20-minute trial is not the test",
+          "args": [
+            20,
+            160
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        }
+      ]
+    },
+    "gr_zones": {
+      "args": [
+        "text",
+        "numeric",
+        "text[]"
+      ],
+      "params": [
+        "kind",
+        "anchor",
+        "power_sources"
+      ],
+      "cases": [
+        {
+          "name": "zones.lthr: HR zones from LTHR 170",
+          "args": [
+            "hr",
+            170,
+            null
+          ],
+          "expect": {
+            "outcome": "ok",
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 145
+              },
+              {
+                "zone": 2,
+                "low": 145,
+                "high": 153
+              },
+              {
+                "zone": 3,
+                "low": 153,
+                "high": 162
+              },
+              {
+                "zone": 4,
+                "low": 162,
+                "high": 170
+              },
+              {
+                "zone": 5,
+                "low": 170,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.critical_speed: speed zones from CS 4.444 m/s",
+          "args": [
+            "speed",
+            4.444,
+            null
+          ],
+          "expect": {
+            "outcome": "ok",
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 3.555
+              },
+              {
+                "zone": 2,
+                "low": 3.555,
+                "high": 3.911
+              },
+              {
+                "zone": 3,
+                "low": 3.911,
+                "high": 4.222
+              },
+              {
+                "zone": 4,
+                "low": 4.222,
+                "high": 4.533
+              },
+              {
+                "zone": 5,
+                "low": 4.533,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.power: CP 300 W from one source",
+          "args": [
+            "power",
+            300,
+            [
+              "native"
+            ]
+          ],
+          "expect": {
+            "rule": "zones.power",
+            "outcome": "ok",
+            "power_source": "native",
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 240
+              },
+              {
+                "zone": 2,
+                "low": 240,
+                "high": 270
+              },
+              {
+                "zone": 3,
+                "low": 270,
+                "high": 300
+              },
+              {
+                "zone": 4,
+                "low": 300,
+                "high": 345
+              },
+              {
+                "zone": 5,
+                "low": 345,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.power: CP efforts from two power sources are never mixed",
+          "args": [
+            "power",
+            300,
+            [
+              "native",
+              "developer"
+            ]
+          ],
+          "expect": {
+            "rule": "zones.power",
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.power: power zones need a power source",
+          "args": [
+            "power",
+            300,
+            null
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        }
+      ]
+    },
+    "gr_zones_from": {
+      "args": [
+        "jsonb"
+      ],
+      "params": [
+        "input"
+      ],
+      "cases": [
+        {
+          "name": "zones.critical_speed: two trials in the catalogue windows give an anchor and five speed zones",
+          "args": [
+            {
+              "anchor": "critical_speed",
+              "trials": [
+                {
+                  "distance_m": 1200,
+                  "seconds": 240
+                },
+                {
+                  "distance_m": 3000,
+                  "seconds": 660
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "anchor": {
+              "outcome": "ok",
+              "cs_m_per_s": 4.286
+            },
+            "zones": {
+              "outcome": "ok",
+              "kind": "speed"
+            }
+          }
+        },
+        {
+          "name": "zones.critical_speed: a 6-minute short trial is outside the window, so no zones",
+          "args": [
+            {
+              "anchor": "critical_speed",
+              "trials": [
+                {
+                  "distance_m": 1800,
+                  "seconds": 360
+                },
+                {
+                  "distance_m": 3000,
+                  "seconds": 660
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "anchor": {
+              "outcome": "block"
+            },
+            "zones": null
+          }
+        },
+        {
+          "name": "zones.lthr: a 30-minute trial gives HR zones anchored on its last 20 minutes",
+          "args": [
+            {
+              "anchor": "lthr",
+              "tt_minutes": 30,
+              "avg_hr_last_20": 170
+            }
+          ],
+          "expect": {
+            "anchor": {
+              "outcome": "ok",
+              "lthr": 170
+            },
+            "zones": {
+              "outcome": "ok",
+              "kind": "hr",
+              "zones": [
+                {
+                  "zone": 1,
+                  "low": 0,
+                  "high": 145
+                },
+                {
+                  "zone": 2
+                },
+                {
+                  "zone": 3
+                },
+                {
+                  "zone": 4
+                },
+                {
+                  "zone": 5,
+                  "low": 170,
+                  "high": null
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "zones.power: CP efforts from two power sources are refused",
+          "args": [
+            {
+              "anchor": "power",
+              "cp_watts": 280,
+              "power_sources": [
+                "stryd",
+                "garmin_wrist"
+              ]
+            }
+          ],
+          "expect": {
+            "zones": {
+              "outcome": "block"
+            }
+          }
+        },
+        {
+          "name": "zones.power: one source gives power zones that name it",
+          "args": [
+            {
+              "anchor": "power",
+              "cp_watts": 280,
+              "power_sources": [
+                "stryd"
+              ]
+            }
+          ],
+          "expect": {
+            "zones": {
+              "outcome": "ok",
+              "power_source": "stryd",
+              "zones": [
+                {
+                  "zone": 1
+                },
+                {
+                  "zone": 2
+                },
+                {
+                  "zone": 3
+                },
+                {
+                  "zone": 4,
+                  "low": 280,
+                  "high": 322
+                },
+                {
+                  "zone": 5
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "zones.critical_speed: an unknown anchor is an error, not a guess",
+          "args": [
+            {
+              "anchor": "vo2max"
+            }
+          ],
+          "throws": "22023"
+        }
+      ]
+    }
+  }
+}

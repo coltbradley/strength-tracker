@@ -128,14 +128,17 @@ These are the constraints a block generator may enforce.
 
 | Rule | Tag | Source |
 |---|---|---|
-| Longest run may not exceed 110% of the longest run in the prior 30 days, measured in DURATION | `[MODERATE]` | <https://runnersconnect.net/injury-prevention/> |
+| Longest run may not exceed 110% of the longest run in the prior 30 days, by DISTANCE | `[MODERATE]` | Frandsen 2025, BJSM 59:1203 (explorative observational; HRs 1.64 / 1.52 / 2.28, not monotonic) |
+| The same cap by DURATION, for trail and ultra | `[CONVENTION]` | Extrapolated from Frandsen 2025 |
 | Weekly volume increase >30% over two weeks is a warning, not a block. Shown in novices only | `[MODERATE]` | <https://www.jospt.org/doi/10.2519/jospt.2014.5164> |
 | Weekly-mileage change predicts injury at near chance; do not gate on it | `[NEGATIVE]` | as above |
 
-Duration rather than distance is deliberate. Trail pace varies two to three
-times with grade, so distance is a poor dose proxy. The "time on feet" framing
-is mechanistically sound but is `[CONVENTION]`: no study compares
-duration-prescribed against distance-prescribed long runs.
+The cap's evidence is by distance (Frandsen 2025); an earlier version of this
+table cited a coaching blog for a duration cap, and the guardrails engine
+(ST-97) follows the study. The duration twin exists because trail pace varies
+two to three times with grade, so distance is a poor dose proxy there. The
+"time on feet" framing is mechanistically sound but is `[CONVENTION]`: no
+study compares duration-prescribed against distance-prescribed long runs.
 
 ### Descent and eccentric load
 
