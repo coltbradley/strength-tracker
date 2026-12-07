@@ -4576,3 +4576,66 @@ source; intervals.icu and Strava retired). Migrations `20261207020000` to
   Wellness and weight keep their own progress in `integration_status`
   (`wellness_through`, `weight_through`), so a failed stage retries its own
   range.
+
+## 2026-12-07: Every view has a performance budget on production-shaped data (ST-82, ST-107 follow-up)
+
+ST-107 showed that validate-db's tiny fixtures cannot see a per-row cost.
+`scripts/view-perf.mjs` seeds about three years of use in PGlite (two main
+lifters in different zones, ~28,000 sets each, plus eight smaller users, with
+plans, voids, notes, check-ins, symptoms, activities and coach usage). It then
+times every public view twice: through RLS as `authenticated`, and as
+`service_role` filtered on `user_id`, the MCP path. It also times the read
+RPCs, the coach quota RPCs, a set insert, a prescription insert and MCP
+`get_strength_status`'s own read. `node --test scripts/view-perf.test.mjs`
+runs it in CI. The default budget is 500 ms. `BUDGETS` lists each object
+allowed more, with its reason. The test also proves the harness catches
+ST-107: with the old `app_tz()` put back, the probe breaks its budget.
+
+The first run found two quadratic views, each now rewritten with the same
+columns, types and rows. The test compares old and new row for row and checks
+that the data reaches every branch.
+
+- `v_checkin_buckets` (20261207052000): a correlated tags subquery re-read
+  every check-in per bucket. One user's read went from 74 s to under 0.2 s.
+- `v_strength_gate_inputs` and `v_strength_fatigue_flags` (20261207053000):
+  correlated subqueries and self-joins over CTEs, per baseline. Gate inputs
+  went from 1,033 s through RLS to 1.1 s. The MCP read went from 6.4 s to
+  0.9 s.
+
+Every input is now a running window over one stream per lift. Each CTE is
+read once, so the service role's `user_id` filter reaches `v_live_sets`.
+
+The views still over 500 ms are linear. Their budgets are about twice the
+measured cost:
+
+- `v_trend_digest`
+- `v_weekly_summary`
+- `v_weekly_fractional_sets`
+- `v_weekly_volume`
+- `v_adherence`
+- the two strength views
+
+Most of their cost is `app_tz()` once per set row (~13 µs in PGlite). Bucketing
+once per user is the follow-up.
+
+The Supabase performance advisor items from ST-82 were also cleared.
+
+- 20261207050000 adds an index for each of the 34 unindexed foreign keys. Each
+  index covers the key's columns in order, which is the lint's rule. Where an
+  existing index already covers the key under another column order, both are
+  kept, because this change is additive. Dropping the redundant ones is a
+  separate decision.
+- 20261207051000 rewrites 100 policies with `alter policy`, wrapping
+  `auth.uid()` as `(select auth.uid())` so it runs once per statement.
+  `scripts/advisor-lints.test.mjs` runs both lints against the replayed chain.
+  It also rebuilds the chain without that migration and requires every policy
+  to be identical apart from the wrapper: name, command, roles, mode and both
+  expressions.
+
+`pg_net` stays in `public`. Moving it means dropping and recreating the
+extension (it does not support `alter extension ... set schema`). That
+discards its queued requests and response table, needs privileges the
+migration role may not hold on the hosted project, and would run unattended
+on merge. `run_alert_sweep()` already calls `net.http_post` by its own
+schema, and no client role can execute it. The advisor warning is accepted
+here, not fixed.
