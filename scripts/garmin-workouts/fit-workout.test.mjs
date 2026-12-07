@@ -120,7 +120,8 @@ test('HR offset bytes are in the file (field 5/6 of workout_step)', () => {
 });
 
 test('device filename is safe and prefixed', () => {
-  assert.equal(workoutFileName('ST 5x1k @ 4:10-4:20'), 'ST_ST_5x1k_410-420.fit');
+  assert.equal(workoutFileName('ST 5x1k @ 4:10-4:20'), 'ST_5x1k_410-420.fit'); // no doubled prefix
+  assert.equal(workoutFileName('5x1k'), 'ST_5x1k.fit');
   assert.equal(workoutFileName('../../etc'), 'ST_etc.fit');
   assert.equal(workoutFileName('***'), 'ST_workout.fit');
 });

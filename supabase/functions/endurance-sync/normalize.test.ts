@@ -7,7 +7,6 @@
 // an equality check does not need a dependency.
 import {
   bpm,
-  intervalsStartedAt,
   measurementsOnly,
   name,
   type NormalizedActivity,
@@ -74,38 +73,11 @@ Deno.test("when accepts ISO and epoch seconds, rejects the rest", () => {
   assertEquals(when(undefined), null);
 });
 
-Deno.test("EDGE-2: intervals start prefers UTC start_date and never reads local time as UTC", () => {
-  // Pacific athlete: 06:15 local is 13:15Z. The zone-less local string must
-  // not win over the UTC one, whatever zone the runtime happens to be in.
-  assertEquals(
-    intervalsStartedAt({
-      start_date_local: "2026-09-30T06:15:00",
-      start_date: "2026-09-30T13:15:00Z",
-    }),
-    "2026-09-30T13:15:00.000Z",
-  );
-  // intervals.icu sends start_date without a zone designator; it is UTC.
-  assertEquals(
-    intervalsStartedAt({
-      start_date_local: "2026-09-30T06:15:00",
-      start_date: "2026-09-30T13:15:00",
-    }),
-    "2026-09-30T13:15:00.000Z",
-  );
-  // Local time only: stored as wall clock (documented limitation), still
-  // deterministic and independent of the runtime zone.
-  assertEquals(
-    intervalsStartedAt({ start_date_local: "2026-09-30T06:15:00" }),
-    "2026-09-30T06:15:00.000Z",
-  );
-  assertEquals(intervalsStartedAt({}), null);
-});
-
 Deno.test("EDGE-4: a refresh write carries measurements but never the owner's name", () => {
   const row: NormalizedActivity = {
-    source: "strava",
+    source: "garmin",
     external_id: "1",
-    sport: "Run",
+    sport_raw: "running",
     started_at: "2026-09-30T13:15:00.000Z",
     elapsed_s: 100,
     moving_s: 90,
@@ -117,10 +89,17 @@ Deno.test("EDGE-4: a refresh write carries measurements but never the owner's na
     avg_power_w: null,
     avg_cadence: null,
     name: "Upstream name",
+    origin: "garmin_api",
+    fidelity: 30,
+    source_device: null,
+    power_source: null,
+    fit_file_id: null,
+    raw_sha256: null,
+    raw_file_path: null,
   };
   const r = measurementsOnly(row);
   assertEquals("name" in r, false);
-  assertEquals(r.sport, "Run");
+  assertEquals(r.sport_raw, "running");
   assertEquals(r.ascent_m, 0);
 });
 

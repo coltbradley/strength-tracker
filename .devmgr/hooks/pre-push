@@ -1,0 +1,38 @@
+#!/bin/sh
+# Run the gate before a push reaches anyone else.
+#
+# The quick steps only: a pre-push hook long enough to be worth skipping gets
+# skipped, and a guard that is routinely bypassed is worse than none because the
+# habit of passing --no-verify spreads to the pushes that needed it.
+#
+# Exit 3 from the gate means INCOMPLETE: it ran, nothing failed, and it did not
+# cover everything. That is not a pass, and the push is allowed with a warning
+# rather than blocked, because the full gate and CI still have to agree.
+
+set -eu
+
+if ! command -v devmgr >/dev/null 2>&1; then
+  printf 'pre-push: devmgr is not on PATH, so nothing was checked.\n' >&2
+  printf '          Add the kit bin/ directory to PATH, or remove this hook.\n' >&2
+  exit 0
+fi
+
+# `|| status=$?` rather than a bare call: under `set -e` a non-zero gate kills
+# the script here and the case below never runs, which turned the documented
+# "warn and allow" on exit 3 into a hard block on every push.
+status=0
+devmgr gate --quick --no-receipt || status=$?
+
+case "$status" in
+  0) exit 0 ;;
+  3)
+    printf 'pre-push: the gate ran and nothing failed, but it did not cover everything.\n' >&2
+    printf '          Pushing anyway. Run `devmgr gate` in full before you call it done.\n' >&2
+    exit 0
+    ;;
+  *)
+    printf 'pre-push: the gate failed. Fix it, or push with --no-verify and say in the PR\n' >&2
+    printf '          which check you bypassed and why.\n' >&2
+    exit "$status"
+    ;;
+esac

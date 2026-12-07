@@ -99,6 +99,18 @@ test("INFRA-1: push-alerts deploys with the gateway JWT check off, pinned in bot
   assert.equal(fn.slice(0, userAt).includes('case "POST subscribe"'), false);
 });
 
+test("E-B: endurance-sync deploys with the gateway JWT check off, and /sweep checks its own secret", async () => {
+  const text = await yaml();
+  assert.match(text, /supabase functions deploy endurance-sync --no-verify-jwt/);
+  const cfg = await readFile(join(root, "supabase/config.toml"), "utf8");
+  assert.match(cfg, /\[functions\.endurance-sync\]\s*\nverify_jwt = false/);
+  const fn = await readFile(join(root, "supabase/functions/endurance-sync/handler.ts"), "utf8");
+  const sweepAt = fn.indexOf('mode === "sweep"');
+  const secretAt = fn.indexOf("secretsEqual(req.headers.get(\"x-sweep-secret\")");
+  const userAt = fn.indexOf("await deps.resolveUser(req)");
+  assert.ok(sweepAt >= 0 && secretAt > sweepAt && userAt > secretAt, "sweep checks the secret; every other route resolves the user");
+});
+
 test("INFRA-2: a pwa-only push still runs db push before pages publishes", async () => {
   const text = await yaml();
   const filter = text.slice(text.indexOf("- id: filter"), text.indexOf("  supabase:\n"));

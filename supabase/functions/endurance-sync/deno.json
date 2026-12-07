@@ -1,5 +1,6 @@
 {
   "imports": {
+    "@garmin/fitsdk": "npm:@garmin/fitsdk@^21.223.0",
     "@sentry/deno": "npm:@sentry/deno@^10.73.0",
     "@supabase/supabase-js": "npm:@supabase/supabase-js@^2.119.2"
   }

@@ -14,9 +14,11 @@
 // read-back test exists.
 //
 // Pure: no I/O, no clock unless `timeCreated` is omitted. Zero dependencies so
-// the Mac app can port it line for line.
+// the Mac app can port it line for line. The binary writer is fit-writer.mjs.
 
-export const FIT_EPOCH_MS = Date.UTC(1989, 11, 31, 0, 0, 0);
+import { MANUFACTURER_DEVELOPMENT, Writer, serialFor, toFitTime } from './fit-writer.mjs';
+
+export { FIT_EPOCH_MS, fitCrc, toFitTime } from './fit-writer.mjs';
 
 export const INTENSITY = { active: 0, rest: 1, warmup: 2, cooldown: 3, recovery: 4 };
 // "interval" is written as active (0), which is what Garmin Connect writes for
@@ -29,20 +31,9 @@ export const POWER_OFFSET = 1000;
 
 const SPORT_RUNNING = 1;
 const SUB_SPORT_GENERIC = 0;
-const MANUFACTURER_DEVELOPMENT = 255;
 const FILE_TYPE_WORKOUT = 5;
-const PROTOCOL_VERSION = 0x10; // 1.0, as Garmin Connect's own workout files
-const PROFILE_VERSION = 2194; // 21.94
 const MAX_NAME_BYTES = 50;
 const MAX_STEPS = 100;
-
-const BASE = {
-  enum: { id: 0x00, size: 1 },
-  uint16: { id: 0x84, size: 2 },
-  uint32: { id: 0x86, size: 4 },
-  uint32z: { id: 0x8c, size: 4 },
-  string: { id: 0x07, size: null },
-};
 
 export class WorkoutError extends Error {}
 
@@ -202,25 +193,6 @@ export function flattenWorkout(workout, opts = {}) {
   return steps.map((s, i) => ({ message_index: i, ...s }));
 }
 
-// ---- FIT binary writer -----------------------------------------------------
-
-const CRC_TABLE = [
-  0x0000, 0xcc01, 0xd801, 0x1400, 0xf001, 0x3c00, 0x2800, 0xe401,
-  0xa001, 0x6c00, 0x7800, 0xb401, 0x5000, 0x9c01, 0x8801, 0x4400,
-];
-
-export function fitCrc(bytes, crc = 0) {
-  for (const byte of bytes) {
-    let tmp = CRC_TABLE[crc & 0xf];
-    crc = (crc >> 4) & 0x0fff;
-    crc = crc ^ tmp ^ CRC_TABLE[byte & 0xf];
-    tmp = CRC_TABLE[crc & 0xf];
-    crc = (crc >> 4) & 0x0fff;
-    crc = crc ^ tmp ^ CRC_TABLE[(byte >> 4) & 0xf];
-  }
-  return crc;
-}
-
 // [field number, name, base type]
 const FILE_ID = [0, [
   [0, 'type', 'enum'], [1, 'manufacturer', 'uint16'], [2, 'product', 'uint16'],
@@ -237,77 +209,6 @@ const WORKOUT_STEP = [27, [
   [5, 'custom_target_value_low', 'uint32'], [6, 'custom_target_value_high', 'uint32'],
   [7, 'intensity', 'enum'], [8, 'notes', 'string'],
 ]];
-
-class Writer {
-  constructor() {
-    this.chunks = [];
-    this.layout = null;
-  }
-
-  message([global, fields], values) {
-    const present = fields
-      .filter(([, name]) => values[name] != null)
-      .map(([num, name, type]) => {
-        const bytes = type === 'string' ? enc.encode(values[name]).length + 1 : BASE[type].size;
-        return { num, name, type, size: bytes };
-      });
-    const key = `${global}:${present.map((f) => `${f.num}/${f.size}`).join(',')}`;
-    if (key !== this.layout) {
-      const def = [0x40, 0, 0, global & 0xff, global >> 8, present.length];
-      for (const f of present) def.push(f.num, f.size, BASE[f.type].id);
-      this.chunks.push(Uint8Array.from(def));
-      this.layout = key;
-    }
-    const data = new Uint8Array(1 + present.reduce((n, f) => n + f.size, 0));
-    const view = new DataView(data.buffer);
-    let o = 1; // record header 0x00: data message, local type 0
-    for (const f of present) {
-      const v = values[f.name];
-      if (f.type === 'string') {
-        data.set(enc.encode(v), o); // trailing byte stays 0 (terminator)
-      } else if (f.size === 1) {
-        view.setUint8(o, v);
-      } else if (f.size === 2) {
-        view.setUint16(o, v, true);
-      } else {
-        view.setUint32(o, v, true);
-      }
-      o += f.size;
-    }
-    this.chunks.push(data);
-  }
-
-  bytes() {
-    const size = this.chunks.reduce((n, c) => n + c.length, 0);
-    const out = new Uint8Array(14 + size + 2);
-    const view = new DataView(out.buffer);
-    out[0] = 14;
-    out[1] = PROTOCOL_VERSION;
-    view.setUint16(2, PROFILE_VERSION, true);
-    view.setUint32(4, size, true);
-    out.set(enc.encode('.FIT'), 8);
-    view.setUint16(12, fitCrc(out.subarray(0, 12)), true);
-    let o = 14;
-    for (const c of this.chunks) {
-      out.set(c, o);
-      o += c.length;
-    }
-    view.setUint16(o, fitCrc(out.subarray(0, o)), true);
-    return out;
-  }
-}
-
-/** Seconds since the FIT epoch (1989-12-31T00:00:00Z) for a JS Date. */
-export function toFitTime(date) {
-  return Math.floor((date.getTime() - FIT_EPOCH_MS) / 1000);
-}
-
-function serialFor(name, fitTime) {
-  // Deterministic, non-zero uint32 (uint32z treats 0 as invalid).
-  let h = 0x811c9dc5;
-  for (const b of enc.encode(`${name}|${fitTime}`)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
-  return h === 0 ? 1 : h;
-}
 
 /**
  * Encode a workout to FIT bytes.
@@ -345,5 +246,6 @@ export function workoutFileName(name) {
     .trim()
     .replace(/\s+/g, '_')
     .slice(0, 40);
-  return `ST_${slug || 'workout'}.fit`;
+  const base = slug.replace(/^ST_/, '');
+  return `ST_${base || 'workout'}.fit`;
 }
