@@ -56,6 +56,7 @@ const day = (
   label,
   scheduled_date: date,
   exercise_count: ids.length,
+  rows: ids.map((x, i) => `r${i}:${x}`),
   exercises: ids.map((x) => ({ exercise_id: x, name: x.toUpperCase() })),
 });
 
@@ -65,11 +66,26 @@ beforeEach(() => {
 });
 
 describe("confirm and discard", () => {
-  const reviewedDays = [{ id: "w1", exercise_count: 3 }];
-  const reviewed = draftRevision(reviewedDays);
+  // What the card showed: one day, on the 9th, with a two-row ramp.
+  const dayRow = { id: "w1", scheduled_date: "2026-12-09", label: "Lower" };
+  const rxRows = [
+    { id: "r1", planned_workout_id: "w1", exercise_id: "sq", exercise_name: "Squat", position: 1 },
+    { id: "r2", planned_workout_id: "w1", exercise_id: "sq", exercise_name: "Squat", position: 2 },
+  ];
+  const reviewed = draftRevision([{ ...dayRow, rows: ["r1:sq", "r2:sq"] }]);
+  const asReviewed = () => {
+    results.v_plan_workouts = [{ data: [dayRow], error: null }];
+    results.v_resolved_prescriptions = [{ data: rxRows, error: null }];
+  };
+  const refusedWithoutWrite = async () => {
+    const err = await confirmCoachDraft("p1", reviewed).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DraftNotAsReviewed);
+    expect(String(err)).toMatch(/changed this draft/);
+    expect(log.some((l) => l[0] === "update")).toBe(false);
+  };
 
   it("confirms only a live, still-unconfirmed draft by setting confirmed_at", async () => {
-    results.v_plan_workouts = [{ data: reviewedDays, error: null }];
+    asReviewed();
     results.programs = [{ data: [{ id: "p1" }], error: null }];
     await confirmCoachDraft("p1", reviewed);
     expect(log[0]).toEqual(["from", "v_plan_workouts"]);
@@ -91,27 +107,42 @@ describe("confirm and discard", () => {
   });
 
   it("says so when the draft was already decided rather than claiming success", async () => {
-    results.v_plan_workouts = [{ data: reviewedDays, error: null }];
+    asReviewed();
     results.programs = [{ data: [], error: null }];
     const err = await confirmCoachDraft("gone", reviewed).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DraftNotAsReviewed);
     expect(String(err)).toMatch(/no longer waiting/);
   });
 
-  it("refuses to confirm days the lifter never saw, without writing", async () => {
-    // The coach appended a day under the same pending id after the card loaded.
+  it("refuses a day appended after the lifter looked", async () => {
     results.v_plan_workouts = [
-      { data: [...reviewedDays, { id: "w9", exercise_count: 4 }], error: null },
+      { data: [dayRow, { id: "w9", scheduled_date: null, label: null }], error: null },
     ];
-    const err = await confirmCoachDraft("p1", reviewed).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(DraftNotAsReviewed);
-    expect(String(err)).toMatch(/changed this draft/);
-    expect(log.some((l) => l[0] === "update")).toBe(false);
+    results.v_resolved_prescriptions = [{ data: rxRows, error: null }];
+    await refusedWithoutWrite();
   });
 
-  it("a rewritten day (same id, different rows) also counts as changed", async () => {
-    results.v_plan_workouts = [{ data: [{ id: "w1", exercise_count: 5 }], error: null }];
-    await expect(confirmCoachDraft("p1", reviewed)).rejects.toBeInstanceOf(DraftNotAsReviewed);
+  it("refuses a day moved to another date (no rows touched)", async () => {
+    results.v_plan_workouts = [{ data: [{ ...dayRow, scheduled_date: "2026-12-10" }], error: null }];
+    results.v_resolved_prescriptions = [{ data: rxRows, error: null }];
+    await refusedWithoutWrite();
+  });
+
+  it("refuses a day replaced wholesale with the same count and exercises", async () => {
+    // update_planned_workout deletes and re-inserts: new row ids, same shape.
+    results.v_plan_workouts = [{ data: [dayRow], error: null }];
+    results.v_resolved_prescriptions = [
+      { data: rxRows.map((r) => ({ ...r, id: `${r.id}-new` })), error: null },
+    ];
+    await refusedWithoutWrite();
+  });
+
+  it("refuses a row whose exercise was swapped in place", async () => {
+    results.v_plan_workouts = [{ data: [dayRow], error: null }];
+    results.v_resolved_prescriptions = [
+      { data: [rxRows[0], { ...rxRows[1], exercise_id: "fs" }], error: null },
+    ];
+    await refusedWithoutWrite();
   });
 
   it("surfaces an RLS refusal", async () => {

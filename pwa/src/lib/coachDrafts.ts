@@ -45,9 +45,11 @@ export interface DraftDay {
   day_index: number;
   label: string | null;
   scheduled_date: string | null;
-  /** Prescription rows on the day (v_plan_workouts.exercise_count). Part of
-   *  the revision the lifter reviewed; see `draftRevision`. */
+  /** Prescription rows on the day (v_plan_workouts.exercise_count). */
   exercise_count: number;
+  /** Every prescription row, in order, as `row_id:exercise_id`. Part of the
+   *  revision the lifter reviewed; see `draftRevision`. */
+  rows: string[];
   /** Distinct exercises in performed order (a ramp is one exercise). */
   exercises: DraftExercise[];
 }
@@ -89,6 +91,7 @@ interface DayRow {
 }
 
 interface RxRow {
+  id: string;
   planned_workout_id: string;
   exercise_id: string;
   exercise_name: string;
@@ -112,15 +115,23 @@ export class DraftNotAsReviewed extends Error {
   }
 }
 
-/** The shape the lifter reviewed: each day and how many rows it holds. An
- *  MCP phase append or day edit on the same pending program changes it. */
-export function draftRevision(
-  days: readonly { id: string; exercise_count: number }[],
-): string {
+type RevisionDay = Pick<DraftDay, "id" | "scheduled_date" | "label" | "rows">;
+
+/**
+ * The content the lifter reviewed, as one comparable string: every day's id,
+ * date and label, and every prescription row's id and exercise. A phase append
+ * adds a day; moving a day changes its date; `update_planned_workout` replaces
+ * a day's rows wholesale, which mints new row ids even when the count and the
+ * exercises are the same. Each of those changes the revision.
+ */
+export function draftRevision(days: readonly RevisionDay[]): string {
   return days
-    .map((d) => `${d.id}:${d.exercise_count}`)
+    .map(
+      (d) =>
+        `${d.id}|${d.scheduled_date ?? ""}|${d.label ?? ""}|${d.rows.join(";")}`,
+    )
     .sort()
-    .join(",");
+    .join("\n");
 }
 
 /** Read every row of a filtered, uniquely ordered query, page by page. Any
@@ -144,6 +155,36 @@ async function readAll<T>(
 function chunks<T>(xs: T[], n: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
+}
+
+/** Every prescription row of these days, paged and uniquely ordered. */
+async function readRows(dayIds: string[]): Promise<RxRow[]> {
+  const out: RxRow[] = [];
+  for (const part of chunks(dayIds, ID_CHUNK)) {
+    out.push(
+      ...(await readAll<RxRow>((from, to) =>
+        supabase
+          .from("v_resolved_prescriptions")
+          .select("id,planned_workout_id,exercise_id,exercise_name,position")
+          .in("planned_workout_id", part)
+          .order("planned_workout_id")
+          .order("position")
+          .order("id")
+          .range(from, to),
+      )),
+    );
+  }
+  return out;
+}
+
+function rowsByDay(rows: RxRow[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const r of rows) {
+    const list = out.get(r.planned_workout_id) ?? [];
+    list.push(`${r.id}:${r.exercise_id}`);
+    out.set(r.planned_workout_id, list);
+  }
   return out;
 }
 
@@ -245,26 +286,16 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
       draftDates.has(d.scheduled_date),
   );
 
+  const rxRows = await readRows(relevant.map((d) => d.id));
   const exercisesByDay = new Map<string, DraftExercise[]>();
-  for (const part of chunks(relevant.map((d) => d.id), ID_CHUNK)) {
-    const rows = await readAll<RxRow>((from, to) =>
-      supabase
-        .from("v_resolved_prescriptions")
-        .select("id,planned_workout_id,exercise_id,exercise_name,position")
-        .in("planned_workout_id", part)
-        .order("planned_workout_id")
-        .order("position")
-        .order("id")
-        .range(from, to),
-    );
-    for (const r of rows) {
-      const list = exercisesByDay.get(r.planned_workout_id) ?? [];
-      if (!list.some((e) => e.exercise_id === r.exercise_id)) {
-        list.push({ exercise_id: r.exercise_id, name: r.exercise_name });
-      }
-      exercisesByDay.set(r.planned_workout_id, list);
+  for (const r of rxRows) {
+    const list = exercisesByDay.get(r.planned_workout_id) ?? [];
+    if (!list.some((e) => e.exercise_id === r.exercise_id)) {
+      list.push({ exercise_id: r.exercise_id, name: r.exercise_name });
     }
+    exercisesByDay.set(r.planned_workout_id, list);
   }
+  const revisionRows = rowsByDay(rxRows);
 
   const toDay = (d: DayRow): DraftDay => ({
     id: d.id,
@@ -272,6 +303,7 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
     label: d.label,
     scheduled_date: d.scheduled_date,
     exercise_count: d.exercise_count,
+    rows: revisionRows.get(d.id) ?? [],
     exercises: exercisesByDay.get(d.id) ?? [],
   });
   const byOrder = (a: DraftDay, b: DraftDay) =>
@@ -330,23 +362,28 @@ async function decide(
  * The lifter says yes: the program goes onto their calendar.
  *
  * `reviewed` is `draftRevision` of the days the card showed. If the coach
- * added or rewrote days on this pending program since (an MCP phase append
- * writes under the same id), confirming would activate days nobody looked
- * at, so it is refused and the card reloads. This is a check before the
- * write, not a lock: a coach write landing in the milliseconds between the
- * two statements is not caught.
+ * added, moved or rewrote days on this pending program since (an MCP phase
+ * append writes under the same id), confirming would activate content nobody
+ * looked at, so it is refused and the card reloads. This is a check before
+ * the write, not a lock: a coach write landing between the re-read and the
+ * update is not caught (see the PR discussion on ST-65).
  */
 export async function confirmCoachDraft(
   programId: string,
   reviewed: string,
 ): Promise<void> {
-  const { data, error } = await supabase
-    .from("v_plan_workouts")
-    .select("id,exercise_count")
-    .eq("program_id", programId);
-  throwIf(error);
+  const days = await readAll<Pick<DayRow, "id" | "scheduled_date" | "label">>(
+    (from, to) =>
+      supabase
+        .from("v_plan_workouts")
+        .select("id,scheduled_date,label")
+        .eq("program_id", programId)
+        .order("id")
+        .range(from, to),
+  );
+  const rows = rowsByDay(await readRows(days.map((d) => d.id)));
   const now = draftRevision(
-    (data ?? []) as { id: string; exercise_count: number }[],
+    days.map((d) => ({ ...d, rows: rows.get(d.id) ?? [] })),
   );
   if (now !== reviewed) {
     throw new DraftNotAsReviewed("The coach changed this draft since you opened it");

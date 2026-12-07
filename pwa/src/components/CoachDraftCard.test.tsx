@@ -16,8 +16,8 @@ const toast = vi.fn();
 
 vi.mock("../lib/coachDrafts", () => ({
   DraftNotAsReviewed: class DraftNotAsReviewed extends Error {},
-  draftRevision: (days: { id: string; exercise_count: number }[]) =>
-    days.map((d) => `${d.id}:${d.exercise_count}`).sort().join(","),
+  draftRevision: (days: { id: string; rows: string[] }[]) =>
+    days.map((d) => `${d.id}:${d.rows.join(";")}`).join(","),
   getCoachDrafts: (...a: unknown[]) => getCoachDrafts(...a),
   confirmCoachDraft: (...a: unknown[]) => confirmCoachDraft(...a),
   discardCoachDraft: (...a: unknown[]) => discardCoachDraft(...a),
@@ -45,13 +45,14 @@ const draft = (over: Partial<CoachDraft> = {}): CoachDraft => ({
       label: "Lower",
       scheduled_date: "2026-12-09",
       exercise_count: 3,
+      rows: ["r1:sq", "r2:sq", "r3:rdl"],
       exercises: [
         { exercise_id: "sq", name: "Back Squat" },
         { exercise_id: "rdl", name: "Romanian Deadlift" },
       ],
     },
     // day_index is zero-based: index 0 reads DAY 1, as it does on Today.
-    { id: "w2", day_index: 0, label: null, scheduled_date: null, exercise_count: 0, exercises: [] },
+    { id: "w2", day_index: 0, label: null, scheduled_date: null, exercise_count: 0, rows: [], exercises: [] },
   ],
   ...over,
 });
@@ -92,7 +93,7 @@ describe("CoachDraftCard", () => {
     render(<CoachDraftCard ownerId="u1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
     // The revision the lifter reviewed travels with the confirm.
-    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1", "w1:3,w2:0"));
+    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1", "w1:r1:sq;r2:sq;r3:rdl,w2:"));
     await waitFor(() => expect(notifyCoachDataChanged).toHaveBeenCalledWith(["program"]));
     expect(toast).toHaveBeenCalledWith("Block B is on your plan");
     expect(discardCoachDraft).not.toHaveBeenCalled();
@@ -132,7 +133,7 @@ describe("CoachDraftCard", () => {
     expect(screen.getByText("Block A already has Push (WED 9 DEC) on that date")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Confirm anyway" }));
-    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1", "w1:3,w2:0"));
+    await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledWith("d1", "w1:r1:sq;r2:sq;r3:rdl,w2:"));
   });
 
   it("says a failed confirm failed and keeps the draft on screen", async () => {
@@ -162,6 +163,25 @@ describe("CoachDraftCard", () => {
     expect(reportError).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
     await waitFor(() => expect(screen.queryByText("Block B")).toBeNull());
+  });
+
+  it("after a reload with new days, Confirm sends the revision now on screen", async () => {
+    // Same program id and name, but the coach appended a day.
+    const appended = draft({
+      days: [
+        ...draft().days,
+        { id: "w3", day_index: 2, label: "Upper", scheduled_date: null, exercise_count: 1, rows: ["r9:bp"], exercises: [{ exercise_id: "bp", name: "Bench" }] },
+      ],
+    });
+    getCoachDrafts.mockResolvedValueOnce([draft()]).mockResolvedValue([appended]);
+    render(<CoachDraftCard ownerId="u1" />);
+    await screen.findByText("Block B");
+    window.dispatchEvent(new Event("plan:changed"));
+    await screen.findByText("Upper");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() =>
+      expect(confirmCoachDraft).toHaveBeenCalledWith("d1", "w1:r1:sq;r2:sq;r3:rdl,w2:,w3:r9:bp"),
+    );
   });
 
   it("refetches when the coach changes the plan", async () => {

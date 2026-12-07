@@ -91,7 +91,9 @@ function DraftItem({
         if (mounted.current) setBusy(false);
       }
     },
-    [draft.id, draft.name, onDone],
+    // The whole draft, not just its id: after a reload the same program can
+    // carry new days, and Confirm must send the revision now on screen.
+    [draft, onDone],
   );
 
   return (
