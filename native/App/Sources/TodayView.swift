@@ -32,7 +32,8 @@ struct TodayView: View {
                         Text("Nothing planned today.").foregroundStyle(Theme.textDim)
                     }
                     ForEach(plan.value.workouts) { w in
-                        dayCard(w, done: plan.value.doneWorkoutIds.contains(w.id))
+                        dayCard(w, done: plan.value.doneWorkoutIds.contains(w.id),
+                                finishedHere: finishedOnThisPhone.contains(w.id))
                     }
                 } else {
                     Text("Couldn’t load today’s plan, and none is saved on this phone yet.")
@@ -50,7 +51,7 @@ struct TodayView: View {
         .navigationTitle(Self.title(model.localDate))
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SyncChip() } }
         .refreshable { await load() }
-        .task(id: model.localDate) { await load() }
+        .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
         .navigationDestination(item: $openSession) { s in
             if let account = model.account {
                 SessionView(model: SessionModel(session: s, account: account, rest: rest,
@@ -67,11 +68,12 @@ struct TodayView: View {
     }
 
     @ViewBuilder
-    func dayCard(_ w: PlannedWorkout, done: Bool) -> some View {
+    func dayCard(_ w: PlannedWorkout, done serverDone: Bool, finishedHere: Bool) -> some View {
         let draft = (w.exerciseCount ?? 1) == 0
+        let done = serverDone || finishedHere
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(done ? "DONE" : w.skippedAt != nil ? "SKIPPED" : draft ? "DRAFT" : "TODAY")
+                Text(serverDone ? "DONE" : finishedHere ? "FINISHED · ON THIS PHONE" : w.skippedAt != nil ? "SKIPPED" : draft ? "DRAFT" : "TODAY")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(done ? Theme.completed : Theme.accent)
                 Spacer()
@@ -94,6 +96,20 @@ struct TodayView: View {
         }
         .padding(16)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// Planned days whose session this phone finished (its end not yet confirmed by the server).
+    var finishedOnThisPhone: Set<String> {
+        _ = model.logRevision
+        guard let all = try? model.account?.log.all() else { return [] }
+        let ended = Set(all.filter { $0.name == .patchSession }.compactMap { m -> String? in
+            guard let p = try? m.decodeArgs(SessionPatch.self), p.endedAt != nil else { return nil }
+            return p.sessionId
+        })
+        return Set(all.filter { $0.name == .insertSession }.compactMap { m -> String? in
+            guard let s = try? m.decodeArgs(SessionInsert.self), ended.contains(s.id) else { return nil }
+            return s.plannedWorkoutId
+        })
     }
 
     func load() async {
