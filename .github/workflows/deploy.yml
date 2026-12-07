@@ -42,7 +42,7 @@ jobs:
       pwa: ${{ steps.filter.outputs.pwa }}
       supabase: ${{ steps.filter.outputs.supabase }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: filter
@@ -81,7 +81,7 @@ jobs:
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # `secrets` cannot be read in an `if:`, so the gate is a shell step that
       # turns "are all three set" into an output the later steps can test.
       - id: gate
@@ -95,7 +95,7 @@ jobs:
             exit 1
           fi
       - if: steps.gate.outputs.on == 'true'
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v3
         with:
           # Pinned: "latest" moved to CLI 3.x, where `db push` targets a local
           # stack by default, and every deploy failed (2026-12-07). Bump on purpose.
@@ -144,8 +144,8 @@ jobs:
       && needs.supabase.result != 'cancelled'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
