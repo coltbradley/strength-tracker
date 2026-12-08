@@ -7,9 +7,14 @@
 // reason. Warnings ride along in the tool's result so the model can say them.
 // The model cannot change a threshold: only CONVENTION parameters are
 // overridable, by the athlete, in guardrail_overrides.
+//
+// Every verdict carries its rule's evidence, {tag, source, population, risk}
+// (TP-13, lib/evidence.ts), stamped by the engine. Summaries and refusals pass
+// it on, so the model cites the catalogue's label rather than its own.
 import type { Db } from "./db.ts";
 import { must } from "./db.ts";
 import { ToolError } from "./errors.ts";
+import { describeEvidence, evidenceByRule, type RuleEvidence } from "./evidence.ts";
 
 export type GuardrailOutcome = "ok" | "warn" | "block" | "refer";
 
@@ -19,6 +24,8 @@ export interface GuardrailVerdict {
   precedence: number;
   outcome: GuardrailOutcome;
   reason: string;
+  /** The rule's evidence as the engine stamped it (gr_verdict). */
+  evidence?: RuleEvidence;
   [k: string]: unknown;
 }
 
@@ -69,8 +76,13 @@ export function refuseIfBlocked(check: GuardrailCheck, what: string): void {
   if (!check.refused) return;
   const lines = refusals(check).map(describeVerdict);
   const refer = refusals(check).some((v) => v.outcome === "refer");
+  const evidence = Object.entries(evidenceByRule(refusals(check)))
+    .map(([rule, e]) => describeEvidence(rule, e));
   throw new ToolError(
     `${what} was refused by the guardrails:\n- ${lines.join("\n- ")}\n` +
+      (evidence.length === 0
+        ? ""
+        : `Evidence (tag; source; population; risk):\n- ${evidence.join("\n- ")}\n`) +
       "These thresholds are fixed evidence-based rules or the athlete's own " +
       "settings; you cannot change them. Revise the draft so it no longer " +
       "breaks them" +
@@ -84,14 +96,18 @@ export function refuseIfBlocked(check: GuardrailCheck, what: string): void {
 /** The compact form a tool result carries. */
 export function guardrailSummary(check: GuardrailCheck, authoredBy?: AuthoredBy): {
   warnings: string[];
+  /** {rule: {tag, source, population, risk}} for each rule warned about. */
+  evidence?: Record<string, RuleEvidence>;
   authored_by?: AuthoredBy;
   downgraded?: number;
   note?: string;
 } {
   const w = warnings(check);
   const downgraded = w.filter((v) => v.downgraded_from === "block").length;
+  const evidence = evidenceByRule(w);
   return {
     warnings: w.map(describeVerdict),
+    ...(Object.keys(evidence).length === 0 ? {} : { evidence }),
     ...(authoredBy === undefined ? {} : { authored_by: authoredBy }),
     ...(downgraded === 0 ? {} : { downgraded }),
     ...(authoredBy === "human_coach"

@@ -8592,6 +8592,113 @@ console.log("\nST-97 guardrails engine:");
   });
 }
 
+// --- TP-13 evidence policy (20261208130000) ------------------------------------
+// Spec section 7: every rule carries {tag, source, population, risk}; PERSONAL
+// is an override basis, never a tag. The pure labels are replayed by
+// scripts/guardrail-vectors.test.mjs; these are the parts that read data.
+console.log("\nTP-13 evidence policy:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const TA = "00000000-0000-4000-8000-0000000a1301"; // the athlete under test
+  const TB = "00000000-0000-4000-8000-0000000a1302"; // someone else
+  await db.exec(`insert into auth.users (id, email) values ('${TA}', 'ta@example.test'), ('${TB}', 'tb@example.test');`);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const RISKS = ["fitness", "tissue", "health", "race"];
+
+  await check("TP-13 guardrail_overrides.basis: defaults to athlete_choice, takes personal_evidence, refuses anything else", async () => {
+    const col = await one(`select is_nullable, column_default from information_schema.columns
+                            where table_schema = 'public' and table_name = 'guardrail_overrides' and column_name = 'basis'`);
+    assertEq([col.is_nullable, col.column_default], ["NO", "'athlete_choice'::text"], "NOT NULL with a default");
+    const chosen = (await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                      values ($1, 'quality_cap', '{"per_week": 3}', 'race build') returning basis`, [TA])).rows[0];
+    assertEq(chosen.basis, "athlete_choice", "an insert that omits basis is the athlete's choice");
+    const own = (await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
+                                   values ($1, 'quality_cap', '{"per_week": 1}', 'my last 4 blocks', 'personal_evidence') returning basis`, [TA])).rows[0];
+    assertEq(own.basis, "personal_evidence", "personal evidence is a basis");
+    const bad = (basis) => codeOf(() => asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
+                                                     values ($1, 'quality_cap', '{"per_week": 2}', 'x', $2)`, [TA, basis]));
+    assertEq(await bad("coach_said"), "23514", "the CHECK refuses another basis");
+    assertEq(await bad("PERSONAL"), "23514", "PERSONAL is the policy's word, not a stored value");
+    assertEq(await bad(null), "23502", "an explicit null is refused, never read as a choice");
+  });
+
+  await check("TP-13 guardrail_overrides.basis: personal evidence never overrides STRONG or MODERATE, and only the athlete writes it", async () => {
+    const ins = (rule, value, as = asUser) => codeOf(() => (as === asUser
+      ? asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
+                    values ($1, $2, $3, 'my own data', 'personal_evidence')`, [TA, rule, JSON.stringify(value)])
+      : asService(`insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
+                   values ($1, $2, $3, 'my own data', 'personal_evidence')`, [TA, rule, JSON.stringify(value)])));
+    assertEq(await ins("spike_cap", { ratio: 1.3 }), "23514", "MODERATE spike cap");
+    assertEq(await ins("taper", { min_days: 3 }), "23514", "STRONG taper");
+    assertEq(await ins("quality_cap", { per_week: 9 }), "23514", "a CONVENTION value outside its bounds, whatever the basis");
+    assertEq(await ins("quality_cap", { per_week: 2 }, asService), "42501", "the coach (service role) cannot write one");
+  });
+
+  await check("TP-13 guardrail_overrides: policies and append-only behaviour are unchanged by basis", async () => {
+    const pols = await db.query(`select policyname, cmd from pg_policies where tablename = 'guardrail_overrides' order by policyname`);
+    assertEq(pols.rows.map((p) => [p.policyname, p.cmd]),
+      [["guardrail_overrides_insert", "INSERT"], ["guardrail_overrides_select", "SELECT"]], "owner select and insert only");
+    const o = (await asUser(TA, `select id from guardrail_overrides where user_id = $1 limit 1`, [TA])).rows[0].id;
+    assertEq((await asUser(TA, `update guardrail_overrides set basis = 'personal_evidence' where id = $1 returning id`, [o])).rows.length, 0,
+      "no update policy: a basis is never rewritten");
+    assertEq(await codeOf(() => asService(`update guardrail_overrides set basis = 'personal_evidence' where id = $1`, [o])), "23514",
+      "not even by the service role");
+    assertEq((await asUser(TB, `select count(*)::int as n from guardrail_overrides where user_id = $1`, [TA])).rows[0].n, 0, "isolation");
+    const seen = (await asUser(TA, `select rule_key, basis from v_active_guardrail_overrides order by created_at`)).rows;
+    assertEq(seen.map((r) => r.basis), ["athlete_choice", "personal_evidence"], "the active-overrides view carries basis");
+  });
+
+  await check("TP-13 guardrail_effective: every rule says population and risk; an overridden value says its basis", async () => {
+    const eff = (await one(`select guardrail_effective($1) as e`, [TA])).e;
+    for (const [key, r] of Object.entries(eff)) {
+      assert(typeof r.population === "string" && r.population.length > 0 && r.population !== "unknown", `${key}: population`);
+      assert(RISKS.includes(r.risk), `${key}: risk ${r.risk}`);
+    }
+    // The latest override set the value, so its basis is the one reported.
+    assertEq([eff.quality_cap.params.per_week.effective, eff.quality_cap.params.per_week.basis].map(String), ["1", "personal_evidence"],
+      "the override that set the value");
+    assertEq(eff.spike_cap.params.ratio.basis, null, "a value nothing overrode has no basis");
+    const other = (await one(`select guardrail_effective($1) as e`, [TB])).e;
+    assertEq([Number(other.quality_cap.params.per_week.effective), other.quality_cap.params.per_week.basis], [2, null],
+      "another athlete's overrides are not this one's");
+  });
+
+  await check("TP-13 evidence: a verdict from a data-reading check carries its rule's evidence, as the catalogue says it", async () => {
+    const draft = { goals: [], events: [], phases: [{ name: "Build", kind: "build", modality: "running",
+      starts_on: "2027-01-04", ends_on: "2027-02-28", rules: { quality_sessions_per_week: 3 } }] };
+    const c = (await one(`select guardrail_check_season($1, $2) as c`, [TA, JSON.stringify(draft)])).c;
+    const q = c.verdicts.find((v) => v.rule === "quality_cap");
+    assert(q, `TA's personal-evidence override of 1 refuses 3 a week: ${JSON.stringify(c.verdicts)}`);
+    const expected = (await one(`select guardrail_evidence('quality_cap') as e`)).e;
+    assertEq(q.evidence, expected, "the verdict's evidence is the catalogue's");
+    assertEq(Object.keys(expected).sort(), ["population", "risk", "source", "tag"], "exactly the four");
+  });
+
+  await check("TP-13 evidence functions: unknown rules answer nothing, and nothing new is SECURITY DEFINER or stored", async () => {
+    assertEq((await one(`select guardrail_evidence('no.such.rule') as e`)).e, null, "unknown rule");
+    const many = (await one(`select guardrail_rules_evidence(array['taper', 'no.such.rule', 'spike_cap', 'taper']) as e`)).e;
+    assertEq(many.map((r) => r.rule), ["taper", "spike_cap"], "in the order asked, each once, unknown left out");
+    assertEq((await one(`select guardrail_rules_evidence(null) as e`)).e, [], "nothing asked, nothing answered");
+    const definer = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                     where n.nspname = 'public' and p.prosecdef
+                                       and p.proname in ('guardrail_catalogue_evidence', 'guardrail_evidence',
+                                                         'guardrail_rules_evidence', 'gr_verdict', 'guardrail_effective')`);
+    assertEq(definer.rows, [], "security invoker");
+    const vols = await db.query(`select p.proname, p.provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                  where n.nspname = 'public' and p.proname in ('guardrail_catalogue_evidence', 'guardrail_evidence',
+                                                                                'guardrail_rules_evidence') order by p.proname`);
+    assertEq(vols.rows.map((r) => r.provolatile), ["i", "i", "i"], "pure, like the catalogue");
+  });
+}
+
 // --- ST-110/111/112 weekly continuity, annotations, debriefs (20261207100*) --
 console.log("\nST-110/111/112 weekly continuity, activity annotations, race debriefs:");
 await db.exec("reset role; select set_config('app.user_id', '', false);");
