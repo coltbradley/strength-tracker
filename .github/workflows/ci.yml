@@ -39,6 +39,12 @@ jobs:
       # seed built above. advisor-lints runs the Supabase advisor's FK-index
       # and RLS-initplan lints against the replayed chain.
       - run: node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/shared-copies.test.mjs scripts/check-invariants.test.mjs scripts/write-inventory.test.mjs scripts/acceptance/generate.test.mjs scripts/acceptance/receipts.test.mjs scripts/acceptance/record.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/advisor-lints.test.mjs scripts/view-perf.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
+      # ST-191: a plan edit and a confirm interleaved on a throwaway Postgres
+      # cluster (initdb/pg_ctl from the runner image), because PGlite has one
+      # connection and the fix is a lock. Its own step so its server does not
+      # run beside view-perf's timed probes; under CI=true it fails rather
+      # than skips when it cannot start a server.
+      - run: node --test scripts/plan-confirm-race.test.mjs
       - run: node scripts/check-release-ledger.mjs
       # AGENTS.md rules that were prose only (ST-77): applied migrations are
       # never edited, Edge Functions never write the training record, no

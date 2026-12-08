@@ -5444,6 +5444,57 @@ legitimate paths, so the second layer costs nothing:
 delete one, the coach says when it relaxes an injury, and the `<untrusted_files>`
 rules still apply.
 
+## 2026-12-08: a plan edit on the user's behalf carries confirm_change into the locked write (ST-191, #56)
+
+**Decision:** `replace_planned_workout_prescriptions` takes the caller's
+`p_confirm_change` (default false) and re-checks `programs.confirmed_at` under
+a lock on the program row, taken before the day's (`20261208070000`). Parent
+first, as `create_planned_workout_atomic`, `repeat_planned_workout_atomic` and
+`write_program_atomic` already did. It returns the confirmed state it saw, so
+`update_planned_workout` reports where the edit actually landed.
+
+**Why:** `update_planned_workout` read `confirmed_at` at lookup and the
+replacement never looked at the program. An edit admitted against a draft
+could commit after a confirm (Claude Desktop's `confirm_program`, the ST-65
+card) and change a live calendar without approval. A confirm is an UPDATE of
+the program row, and an UPDATE's row lock conflicts with the edit's, so the
+two now serialise: whichever commits second sees the other.
+
+**Every path that changes a program's days, traced:**
+- *On the user's behalf (service role):* the replacement (fixed here),
+  repeat and phase append (already checked under `FOR UPDATE`). Also
+  `create_planned_workout_atomic`, whose service-role branch had no decision
+  to carry and no caller: it now refuses a confirmed target and the
+  confirmed default plan. `delete_program` discards a draft only while it is
+  still a draft, in the same UPDATE. Under-lock refusals reach the model as a
+  "confirmed since you checked, ask and retry" ToolError, not a server error.
+- *By the owner:* `apply_plan_edit[_with_delete]`, `swap_planned_workout_order`,
+  the owner path of create, bare owner-RLS writes, and their `mutations.*`
+  wrappers. They require `auth.uid()` to be the owner. The confirm-change rule
+  stops Claude changing a plan the lifter did not approve, so an owner's own
+  edit is its own approval. Unchanged.
+
+**Lock mode:** `FOR SHARE` on the program, not `FOR UPDATE`. It conflicts
+with a confirm, a discard and the `FOR UPDATE` that create/repeat/append take
+(they compute `max(day_index) + 1`). It does not conflict with another edit's
+`FOR SHARE` or with the `KEY SHARE` an insert's foreign key takes, so edits to
+two days of one program still run side by side. Nothing locks a day and then
+its program, so there is no deadlock order. `scripts/plan-confirm-race.test.mjs`
+proves each interleaving on a throwaway Postgres (PGlite has one connection).
+
+**Deploy window:** the signature changes (fifth argument, `void` to `jsonb`),
+so the 4-argument function is dropped rather than left as an overload
+PostgREST cannot choose between. The default is false, so until the
+mcp-server redeploy lands after the migration, the old tool's edits to
+CONFIRMED programs are refused. Draft edits keep working.
+
+**Residual (not this change):** the ST-65 card checks the draft's revision
+before its UPDATE, not under a lock. A Claude edit to the draft can still
+commit between that check and the confirm, and the card then activates days
+the lifter did not see. The edit landed on a draft, which needs no decision,
+so #56's rule holds. Closing that needs a revision the confirm compares in the
+same statement: GitHub #111.
+
 ## 2026-12-08: Evidence policy wiring (ST-132, TP-13)
 
 Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
