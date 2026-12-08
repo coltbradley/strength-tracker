@@ -5290,6 +5290,78 @@ subscription and no sale.
 **Why:** the owner builds this to train on, and review, listing and billing
 work would buy nothing for a handful of people. Revisit only if the audience changes.
 
+## 2026-12-08: sync pull built; stream placement and retention (ST-136)
+
+**What shipped (server half):** `supabase/migrations/20261208010000_sync_changelog.sql` and
+`20261208010100_sync_pull.sql`, from the (B) spike. Client contract:
+`docs/superpowers/specs/2026-12-08-sync-pull-contract.md`.
+
+**Deviations from the spike and from native spec §6, and why:**
+- **Capture is per statement with transition tables**, through a generated function per table, not
+  a generic per-row trigger. A bulk statement then writes the log once. The capture's cost on the
+  set and prescription insert paths has a budget in `scripts/view-perf.test.mjs`.
+- **Composite keys are a JSON array of text**, not `|`-joined. A key value that contains the
+  separator can no longer collide with another row's key.
+- **`events`, `athlete_constraints`, `disruptions` and `phase_transitions` sync in `my_plan`.**
+  Spec §6 put them in `my_endurance`. Both halves read them, and a strength-only client must be
+  coherent without the endurance stream: the endurance half never becomes a dependency of the
+  strength half.
+- **Retention, which the spike left open:** live rows keep their entries forever, so a pull from
+  `{}` is always complete. Tombstone entries are pruned after 90 days (`sync.prune`, `pg_cron`
+  `sync-prune`). A cursor at or below the highest pruned transaction gets `reset: true` and
+  re-syncs from scratch.
+- **Every public table is classified**, in `sync.tables` or in `sync.never_sync` (with a reason).
+  validate-db fails on a table that is in neither.
+- **The concurrency proof runs in CI**, against a pinned `postgres:16` service container
+  (`SYNC_PG_URL`), and fails under `CI=true` rather than skipping. Locally it starts a throwaway
+  cluster from the machine's server binaries. PGlite has one backend and cannot show out-of-order
+  commit.
+
+**Audit fixes before merge (ST-164; `docs/audits/2026-12-08-full-audit/B-mac-sync.md` B-10 to
+B-14):**
+- **A ledger row is not proof on arrival (B-10).** Compaction moves a row's entry to the last
+  transaction that touched it, so a `client_mutations` row can page before its data, and a separate
+  `my_mutations` group can see a mutation its data group has not. The server cannot keep them
+  together without giving up compaction. The contract states the client rule instead: pull
+  `my_mutations` first, and drop an overlay only at the end of a round (one group) or a pass (ledger
+  first, then every data group to `done`). The old "same page" sentence is gone. Writing that rule
+  exposed one server gap, now closed: compaction stamped an entry with the LAST recorder's txid, so
+  an older transaction rewriting a row moved its entry backward, possibly behind a running round's
+  scan; that round could deliver a mutation's ledger row and finish without its data, even though it
+  began after the mutation committed. Compaction now keeps `greatest(old, new)` txid, so entries
+  only move forward; the watermark proof is unchanged (a recorder during a round still has txid >=
+  the round's `nw`). A real-Postgres test reproduces the old failure.
+- **The cursor carries a server epoch and a schema version (B-11).** The epoch digests the cluster's
+  system identifier, its WAL timeline and a `sync.epoch` uuid; a mismatch answers `reset`. The
+  identifier and timeline catch a new cluster and point-in-time recovery by themselves. A restore
+  that keeps both (a disk snapshot, a dump into the same project) cannot be detected from inside the
+  database, because the epoch row is restored with the data, so the restore runbook runs
+  `sync.rebase`, which rebuilds the log in the current xids and starts a new epoch. The pull also
+  resets a cursor whose xids the server has not issued, which catches an unrebased rewind until
+  writes catch up; the test shows the silent stall after that, which is why the runbook step is
+  required. Considered and not done: restarting the epoch on every server start
+  (`pg_postmaster_start_time`), which would full-resync every device after routine restarts.
+- **Schema versions are per stream, and their shape is enforced (B-11).** A column added with a
+  default touches no row, so it writes no change entry. Each stream has a version in `sync.streams`
+  (the cursor carries the sum over its streams, so a bump resets only groups that cover it) and a
+  recorded shape digest. validate-db fails while a stream's shape differs from the recorded one, so a
+  migration that changes a synced table must call `sync.stream_changed(stream, repull, reason)` and
+  decide. This follows the classification rule: a decision the next migration cannot skip. The
+  guard's first catch was on `main`: `20261208130000_evidence_policy` added
+  `guardrail_overrides.basis` with a default. Deploy pushes with `--include-all`, so in production
+  that migration applies before sync and needs no re-pull. On a fresh database it runs after, so
+  `20261208135000_sync_shapes_after_main.sql`, dated after it, records `repull = false`. That date is
+  outside the 20261208010200–010999 range this PR was given for new migrations: a decision has to
+  run after the change it decides.
+- **A first round is checked against retention too (B-12).** It used to be exempt (`w = 0`), so a
+  first sync paused across the 90-day prune could keep a row whose tombstone was pruned. The cursor
+  now records the horizon the round began under, and the round resets only if a later prune removed
+  an entry at or above the round's start snapshot. This does not reset a first round over a routine
+  daily prune of older tombstones, and cannot loop: a fresh `{}` never resets for retention.
+- **An empty `p_streams` is refused (B-14)**, as is a null entry: it selected nothing, answered
+  `done`, and a group that committed that cursor skipped its changes.
+- **Capture cost is measured, not changed (B-13).** The PR records the local Postgres number; the
+  hosted number (with `realtime.send`) can only be measured after deploy.
 
 ## 2026-12-08: Training-picture catalogue rows land as unconfirmed placeholders (ST-120, TP-1)
 
@@ -5702,6 +5774,64 @@ the owner can dismiss rows directly. Other coach-proposal tables
 (`adaptation_proposals`, `phase_transitions`, annotation and debrief
 proposals) have the same shape and are not capped here; the trigger can be
 attached to them (#116).
+
+## 2026-12-08: The Strength panel's reads: movement patterns, primary lifts, e1RM band (TP-3, ST-122)
+
+**Decision:** the Strength panel (training-picture spec section 3.5) reads two
+new `security_invoker` views and one immutable function, all in
+`20261208120000_tp3_strength_panel_views.sql`. Nothing is stored.
+
+- **`exercise_pattern(name, primary_muscles, category)`** is an IMMUTABLE SQL
+  function of its arguments: name rules first (ordered, so "Leg Press" is a
+  squat, "Pallof Press" is core and "Single Leg Calf Raise" is a calf raise),
+  then the library category, then the first primary muscle. It is never a
+  column and never per viewer (spec section 10 Q6). 102 hand-reviewed cases
+  are in `vectors/server/exercise_pattern.json`, replayed by `validate-db`.
+  The views are read by RPC and cache on native, so it is not ported.
+- **`v_primary_lifts`**: one lift per pattern, at most four, filled squat,
+  hinge, single_leg, calf, then push and pull by exposures; carry, core and
+  other never take a slot. Pins (`goals`) are added without a slot. `chart`
+  says what to draw: `e1rm`, `fixed_load` (with the benchmark kind and load,
+  from `v_strength_benchmark_points`, so a set is classified once) or
+  `no_data`.
+- **`v_primary_lift_trend`**: per `e1rm` panel lift and local week, the best
+  e1RM from `v_e1rm` with its set and session counts, rep PRs, a 3-point
+  rolling median and a ±5% band. `status` compares the median with the median
+  as of 4 weeks earlier: inside ±5% is `steady`, outside is `up` or `down`.
+
+**Readings the spec left open, chosen here:**
+- **"No roles anywhere"** is read as "no `role = 'primary'` prescription dated
+  in the last 8 weeks". A lifter whose coach labelled an old block, or labels
+  only accessories, still gets the most-trained fallback instead of an empty
+  panel. "Dated in the last 8 weeks" is the lifter's own calendar, today
+  included, future days excluded; templates are dateless and never count;
+  discarded days and programs never count (`v_resolved_prescriptions`).
+- **An exposure** is a session with a working set of the lift (a done tick
+  is not one). For the fallback, candidates and their ranking use sessions
+  with a 1–8 rep working set, which is the spec's "most trained in 1–8 rep
+  working sets".
+- **Status needs two full 3-point medians.** With fewer points the median is
+  still drawn, with its count, and status is `not_enough_data`, spelled out.
+  "4 weeks earlier" is the newest week at least 28 days before. The band is
+  inclusive: exactly +5% is steady.
+- **A rep PR** is a set with more reps than every earlier e1RM set of the lift
+  at the same load. The first set at a load is never one.
+- **Visibility is per row owner, not only per caller.** A candidate or pin
+  counts only if its exercise is public or owned by the row's user
+  (`exercise_owners`), in addition to RLS. So the service role (MCP) cannot
+  show one lifter another lifter's private custom exercise, even through a
+  row that points at one. ST-137 (20261208020000) now refuses such a row on
+  new client writes, but it leaves existing rows alone and the service role
+  bypasses RLS, so this read-side filter stays.
+
+**Why:** the spec fixes the rules and the ±5% (1RM test-retest CV, STRONG);
+these choices keep the panel from going empty on partial labelling, keep a
+missing number spelled out, and keep the MCP path as strict as RLS.
+
+**Revisit:** if the name rules misplace lifts in real use, make the pattern a
+seed-generator column on `exercises` (spec Q6), never a per-user override.
+Changing a vector's expected output is a behaviour change and needs an entry
+here.
 
 ## 2026-12-08: a missing privilege inside a mutation is a server fault, never a ledgered refusal (ST-150)
 
