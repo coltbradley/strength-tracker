@@ -72,6 +72,14 @@ export function dbRefusal(
 }
 
 /**
+ * SQLSTATE 54000 from `cap_open_proposals()` (20261208080000, ST-183): the
+ * athlete already has the most coach proposals of that kind waiting. Its
+ * message and hint say how many and what to do, for the model, so the
+ * proposal tools pass it through `dbRefusal`.
+ */
+export const OPEN_PROPOSALS_FULL = "54000";
+
+/**
  * Refuse a call from an ephemeral token (the in-app coach's per-turn token).
  * The code half of the coach's disabled tools: the connector turns them off
  * too, but a connector config that drifts or misspells a name must not reopen

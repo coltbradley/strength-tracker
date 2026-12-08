@@ -5370,3 +5370,41 @@ legitimate paths, so the second layer costs nothing:
 **Residual:** an injected `remember` can add a contradicting fact. It cannot
 delete one, the coach says when it relaxes an injury, and the `<untrusted_files>`
 rules still apply.
+
+## 2026-12-08: open coach proposals are capped per athlete in the database (ST-183)
+
+Audit finding D-10 (`docs/audits/2026-12-08-full-audit/D-functions.md`).
+`propose_season`, `propose_injury_episode` and `record_disruption` dedupe only
+an exact repeat, so a coach steered by injected text could write proposals
+without end, each a card the athlete dismisses by hand, none ever deleted.
+
+**Decision:** a BEFORE INSERT trigger, `cap_open_proposals()`
+(20261208080000), refuses a new PENDING row once the athlete has 5 season
+drafts, 10 injury proposals or 10 disruption proposals waiting, with SQLSTATE
+54000 and a message and hint written for the model. The tools pass that through
+`dbRefusal`, so the coach is told how many are waiting and to ask the athlete
+to confirm or dismiss some in the app. In the database, not the tools, because
+the service role bypasses RLS and a tool-side count binds one writer only.
+
+- **What counts:** confirmed_at and dismissed_at both null, which only a coach
+  row can be (an athlete's own write is confirmed by writing it, so the app is
+  never refused). A season draft counts only while it was drafted against the
+  live plan: one made stale by a plan change can only be dismissed and must
+  not block the next season.
+- **The numbers:** drafts are immutable, so each revision in one conversation
+  is a new draft; 5 covers a draft, an alternative and some revisions. An
+  injury history told at once can name several episodes (ST-108 began with
+  three in one message); 10 covers a full history and is still one screen of
+  cards. Backdated disruptions follow the same reasoning.
+- **Concurrency:** a transaction advisory lock per table and athlete, so two
+  racing inserts cannot both pass at cap - 1.
+- **Unchanged:** a coach proposal is still invisible to the fact views until
+  confirmed, and an exact repeat is still answered with the existing row, at
+  the cap too.
+
+**Residual:** no client shows season or disruption proposals yet (native will),
+so until then the cap is reached and stays reached; the coach says why, and
+the owner can dismiss rows directly. Other coach-proposal tables
+(`adaptation_proposals`, `phase_transitions`, annotation and debrief
+proposals) have the same shape and are not capped here; the trigger can be
+attached to them, filed separately.
