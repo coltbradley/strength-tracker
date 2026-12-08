@@ -29,7 +29,7 @@ can use, so those stay clicks.
 If the script cannot run, these are the same steps by hand, in order, each with
 exact commands. Never paste a secret into a chat, an issue or a commit. Each
 step says what to tell the agent afterwards so it can verify. The ordered plan
-is `2026-12-06-forward-plan.md`.
+is `2026-12-08-forward-plan.md`.
 
 ## 1. Fix production deploys (ST-2): do first
 

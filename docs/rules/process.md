@@ -67,7 +67,7 @@ Keeping the landscape clean is part of finishing:
 - `pwa/`: React + Vite PWA. Offline-first, IndexedDB write queue.
 - `scripts/`: seed generation and dev utilities (Node).
 - `docs/`: plan, architecture, decisions, setup, deploy. **What to work on
-  next is `docs/roadmaps/2026-12-06-forward-plan.md`** (ordered, with Linear
+  next is `docs/roadmaps/2026-12-08-forward-plan.md`** (ordered, with Linear
   ids). The approved target design is
   `docs/superpowers/specs/2026-12-06-native-local-first-design.md` and
   `docs/superpowers/specs/2026-12-06-adaptive-training-design.md`.
