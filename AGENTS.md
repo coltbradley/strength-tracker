@@ -181,7 +181,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   `= 'custom'`. Ownership lives only in `exercise_owners`; `exercises` never gains a per-viewer
   column (sole carve-out: `updated_at`/`updated_by`, an audit trail nothing branches on). Every MCP
   read of `exercises` scopes by owner (`requireExercise`). `delete_exercise` removes only
-  unreferenced custom rows. (§ Library sources.)
+  unreferenced custom rows. Every insert/update policy on a table referencing `exercises` requires
+  the exercise visible to the writer; the FK alone is an oracle. (§ Library sources; validate-db.)
 - `exercises.name` is untrusted cross-user input: 80 characters, single-line, no control or
   invisible characters. `images` holds upstream paths, never URLs. (§ Library sources; § Images.)
 
