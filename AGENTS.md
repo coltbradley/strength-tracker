@@ -12,7 +12,7 @@ programming. The coach programs, Claude parses and proposes, the app captures.
 
 ## Current direction
 
-- **What to work on next:** `docs/roadmaps/2026-12-06-forward-plan.md`, in order, with Linear ids
+- **What to work on next:** `docs/roadmaps/2026-12-08-forward-plan.md`, in order, with Linear ids
   (team Strength Tracker, ST). Docs index: `docs/README.md`.
 - **Target design:** native iPhone and Mac apps, local-first
   (`docs/superpowers/specs/2026-12-06-native-local-first-design.md`), and an adaptive strength +

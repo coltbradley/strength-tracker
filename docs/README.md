@@ -5,7 +5,7 @@ that fits, it is not answered in `docs/`.
 
 | You want to know | Read |
 | --- | --- |
-| What to work on next | [`roadmaps/2026-12-06-forward-plan.md`](roadmaps/2026-12-06-forward-plan.md), then Linear (team Strength Tracker, ST) for the live state of each item |
+| What to work on next | [`roadmaps/2026-12-08-forward-plan.md`](roadmaps/2026-12-08-forward-plan.md), then Linear (team Strength Tracker, ST) for the live state of each item |
 | The binding rules for any change | [`../AGENTS.md`](../AGENTS.md); the reasoning behind each rule is in [`rules/`](rules/) |
 | Why something is the way it is | [`decisions.md`](decisions.md), the log of every deviation from the original [`spec.md`](spec.md) |
 | The target design | [Native local-first apps](superpowers/specs/2026-12-06-native-local-first-design.md), [adaptive training](superpowers/specs/2026-12-06-adaptive-training-design.md), and [the training picture and coach state](superpowers/specs/2026-12-07-training-picture-and-coach-state.md) (load chart, Today/Week/Trends, running intensity, the coach's state document, fuelling and screening) |
