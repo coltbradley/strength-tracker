@@ -156,7 +156,10 @@ struct QueueView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rows: [Mutation] = []
     @State private var message: String?
-    @State private var exportURL: URL?
+    /// The export being shared; written only when Export is tapped (A-9).
+    @State private var exportFile: ExportFile?
+    /// Kept past the sheet's close, which clears `exportFile` before `onDismiss`.
+    @State private var lastExport: URL?
 
     var body: some View {
         NavigationStack {
@@ -213,11 +216,18 @@ struct QueueView: View {
                             }
                         }
                     }
-                    if let exportURL { ShareLink("Export", item: exportURL) }
+                    Button("Export") { export() }
                 }
             }
-            .onAppear(perform: reload)
+            .onAppear {
+                // A share a crash interrupted, or the file older builds wrote here.
+                do { try MutationLogExport.sweep() } catch { message = "Couldn’t clear an old export: \(error.localizedDescription)" }
+                reload()
+            }
             .onChange(of: model.logRevision) { _, _ in reload() }
+            .sheet(item: $exportFile, onDismiss: removeExport) { file in
+                ShareSheet(items: [file.url]) { exportFile = nil }
+            }
         }
     }
 
@@ -238,11 +248,24 @@ struct QueueView: View {
     func reload() {
         guard let log = model.account?.log else { return }
         rows = ((try? log.all()) ?? []).filter { $0.state != .acked }
-        if let data = try? log.exportJSON() {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("strength-changes.json")
-            try? data.write(to: url)
-            exportURL = url
+    }
+
+    /// The whole log, written now, protected, removed when the sheet closes.
+    func export() {
+        guard let log = model.account?.log else { return }
+        do {
+            let url = try MutationLogExport.write(log)
+            lastExport = url
+            exportFile = ExportFile(url: url)
+        } catch {
+            message = "Couldn’t write the export: \(error.localizedDescription)"
         }
+    }
+
+    func removeExport() {
+        guard let url = lastExport else { return }
+        lastExport = nil
+        do { try MutationLogExport.remove(url) } catch { message = "Couldn’t remove the export: \(error.localizedDescription)" }
     }
 }
 
@@ -300,4 +323,24 @@ extension Bundle {
         let b = infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "\(v) (\(b))"
     }
+}
+
+/// One export on its way to the share sheet.
+struct ExportFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The system share sheet, telling us when it is done so the export can go.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    let onDone: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, _, _, _ in onDone() }
+        return vc
+    }
+
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

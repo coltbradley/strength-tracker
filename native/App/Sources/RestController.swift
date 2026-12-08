@@ -97,6 +97,7 @@ final class RestController {
         content.title = "Rest over"
         content.body = r.next.map { "Next: \($0)" } ?? r.exerciseName
         content.sound = .default
+        // Time Sensitive: breaks through Focus. Needs the entitlement in project.yml (A-11).
         content.interruptionLevel = .timeSensitive
         let interval = max(1, r.endsAt.timeIntervalSinceNow)
         let request = UNNotificationRequest(

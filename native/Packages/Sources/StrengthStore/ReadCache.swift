@@ -15,6 +15,7 @@ public final class ReadCache: ReadCacheStore, @unchecked Sendable {
 
     public convenience init(directory: URL, ownerId: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        MutationLog.excludeFromBackup(directory)
         let url = directory.appendingPathComponent("cache-\(ownerId).sqlite")
         try self.init(queue: DatabaseQueue(path: url.path))
         for suffix in ["", "-wal", "-shm"] { MutationLog.protect(URL(fileURLWithPath: url.path + suffix)) }

@@ -53,17 +53,32 @@ struct HTTPClient: Sendable {
         case response(Data, Int)
         case token(TokenFailure)
         case network(String)
+        /// The bearer token belongs to another account than the write's owner
+        /// (its `sub`): nothing was sent.
+        case otherAccount(String)
     }
 
     /// Sends once; a clock-skew 401 is retried ONCE after a short wait. A
     /// second skew answer is returned as-is (retryable to the worker, never auth).
-    func send(_ request: URLRequest) async -> Outcome {
+    ///
+    /// `owner`: the account a queued write belongs to. The worker checks the
+    /// live identity before each send, but the token is read here, later; if
+    /// the session flipped in between, one account's write would go out with
+    /// another's token and be stamped as them, on an append-only table (audit
+    /// A-7). So the token's own `sub` is compared at the moment it is used, and
+    /// a mismatch sends nothing. A token that is not a readable JWT is left to
+    /// the server, which cannot authenticate it as anyone.
+    func send(_ request: URLRequest, owner: String? = nil) async -> Outcome {
         var req = request
         req.setValue(anonKey, forHTTPHeaderField: "apikey")
         if req.httpBody != nil { req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         for attempt in 0..<2 {
             do {
-                req.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
+                let bearer = try await token()
+                if let owner, let sub = jwtSubject(bearer), sub.lowercased() != owner.lowercased() {
+                    return .otherAccount(sub)
+                }
+                req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
             } catch let e as URLError {
                 return .network(e.localizedDescription)
             } catch {
@@ -85,6 +100,23 @@ struct HTTPClient: Sendable {
         return .network("unreachable")
     }
 }
+
+/// The `sub` claim of a JWT (its account id), or nil when the token is not a
+/// readable JWT. Decoding only: the server verifies the signature.
+public func jwtSubject(_ token: String) -> String? {
+    let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 3 else { return nil }
+    var payload = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+    guard let data = Data(base64Encoded: payload),
+          let claims = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else { return nil }
+    return claims["sub"] as? String
+}
+
+/// A queued write refused before sending because the live token is another
+/// account's (A-7). Retryable: the worker's next pass holds it for its owner.
+public let otherAccountCode = "other_account"
 
 /// PostgREST's error body: {code, message, ...}.
 func postgrestError(_ data: Data, status: Int) -> (code: String?, message: String) {

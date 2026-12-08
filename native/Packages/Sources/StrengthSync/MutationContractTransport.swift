@@ -62,7 +62,7 @@ public final class MutationContractTransport: MutationTransport, @unchecked Send
         var req = URLRequest(url: direct.config.url.appendingPathComponent("rest/v1/rpc/apply_mutation"))
         req.httpMethod = "POST"
         req.httpBody = body
-        let (data, err) = await direct.perform(req)
+        let (data, err) = await direct.perform(req, owner: m.ownerId)
         if let err {
             if err.code == "PGRST202" || (err.status == 404 && err.code == nil) { return await fallBack(m, "no_contract") }
             return err

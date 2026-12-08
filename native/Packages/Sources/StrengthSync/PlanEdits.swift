@@ -411,7 +411,7 @@ public final class PlanEditService: @unchecked Sendable {
         if let prefer { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
         switch await http.send(req) {
         case .network(let m), .token(.noAnswer(let m)): throw PlanEditError.failed("Couldn’t reach the server: \(m)")
-        case .token(.signedOut): throw PlanEditError.failed("You’re signed out.")
+        case .token(.signedOut), .otherAccount: throw PlanEditError.failed("You’re signed out.")
         case .response(let data, let status):
             guard (200..<300).contains(status) else {
                 let e = postgrestError(data, status: status)

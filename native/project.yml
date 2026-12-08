@@ -42,6 +42,10 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.productions.graphite.strength
+        # The end-of-rest alert is .timeSensitive (RestController): without this
+        # iOS silently delivers it at the normal level and a Focus mode can
+        # swallow it (ST-160, audit A-11).
+        com.apple.developer.usernotifications.time-sensitive: true
     info:
       path: App/Info.plist
       properties:

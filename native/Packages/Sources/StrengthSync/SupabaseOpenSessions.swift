@@ -158,6 +158,7 @@ public final class SupabaseOpenSessions: OpenSessionPort, @unchecked Sendable {
         case .response(let data, let status): return (data, status)
         case .network(let m): throw OpenSessionError(m)
         case .token(.signedOut(let m)), .token(.noAnswer(let m)): throw OpenSessionError(m)
+        case .otherAccount(let m): throw OpenSessionError("token belongs to \(m)")
         }
     }
 }

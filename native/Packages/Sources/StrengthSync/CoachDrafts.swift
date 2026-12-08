@@ -200,7 +200,7 @@ public final class CoachDraftService: @unchecked Sendable {
         if let prefer { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
         switch await http.send(req) {
         case .network(let m), .token(.noAnswer(let m)): throw CoachDraftError.failed("Couldn’t reach the server: \(m)")
-        case .token(.signedOut): throw CoachDraftError.failed("You’re signed out.")
+        case .token(.signedOut), .otherAccount: throw CoachDraftError.failed("You’re signed out.")
         case .response(let data, let status):
             guard (200..<300).contains(status) else { throw CoachDraftError.failed(postgrestError(data, status: status).message) }
             return data

@@ -42,23 +42,23 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
     public func send(_ m: Mutation) async -> TransportError? {
         switch m.name {
         case .insertSession:
-            return await upsert("sessions", onConflict: "id", merge: false, body: m.args)
+            return await upsert("sessions", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .logSet:
-            return await upsert("sets", onConflict: "id", merge: false, body: m.args)
+            return await upsert("sets", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .voidSet:
-            return await upsert("set_voids", onConflict: "set_id", merge: false, body: m.args)
+            return await upsert("set_voids", onConflict: "set_id", merge: false, body: m.args, owner: m.ownerId)
         case .setNote:
-            return await upsert("set_notes", onConflict: "set_id", merge: true, body: m.args)
+            return await upsert("set_notes", onConflict: "set_id", merge: true, body: m.args, owner: m.ownerId)
         case .patchSession:
             return await patchSession(m)
         case .insertEpisode:
-            return await upsert("symptom_episodes", onConflict: "id", merge: false, body: m.args)
+            return await upsert("symptom_episodes", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .closeEpisode:
             return await closeEpisode(m)
         case .insertCheckin:
-            return await upsert("checkins", onConflict: "id", merge: false, body: m.args)
+            return await upsert("checkins", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .insertSessionSkip:
-            return await upsert("session_skips", onConflict: "id", merge: false, body: m.args)
+            return await upsert("session_skips", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         }
     }
 
@@ -74,7 +74,7 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
         }
     }
 
-    func upsert(_ table: String, onConflict: String, merge: Bool, body: Data) async -> TransportError? {
+    func upsert(_ table: String, onConflict: String, merge: Bool, body: Data, owner: String) async -> TransportError? {
         var comps = URLComponents(url: config.url.appendingPathComponent("rest/v1/\(table)"), resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "on_conflict", value: onConflict)]
         var req = URLRequest(url: comps.url!)
@@ -82,7 +82,7 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
         req.setValue(merge ? "resolution=merge-duplicates,return=minimal" : "resolution=ignore-duplicates,return=minimal",
                      forHTTPHeaderField: "Prefer")
         req.httpBody = body
-        return await perform(req).error
+        return await perform(req, owner: owner).error
     }
 
     /// PATCH symptom_episodes?id=eq.X {closed_on}, asking for the row back: a
@@ -98,7 +98,7 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
         req.httpMethod = "PATCH"
         req.setValue("return=representation", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["closed_on": c.closedOn])
-        let (data, err) = await perform(req)
+        let (data, err) = await perform(req, owner: m.ownerId)
         if let err { return err }
         let rows = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
         return rows.isEmpty ? TransportError(message: "Episode update matched no owned row", code: "PGRST116", status: 406) : nil
@@ -118,7 +118,7 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
         var req = URLRequest(url: config.url.appendingPathComponent("rest/v1/rpc/apply_session_patch"))
         req.httpMethod = "POST"
         req.httpBody = try? JSONSerialization.data(withJSONObject: params)
-        let (data, err) = await perform(req)
+        let (data, err) = await perform(req, owner: m.ownerId)
         if let err { return err }
         // The RPC answers true when it changed an owned row; false is "matched
         // nothing", which must not leave the queue as synced (A-91).
@@ -127,10 +127,15 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
         return TransportError(message: "Session patch matched no owned row or precondition", code: "PGRST116", status: 406)
     }
 
-    func perform(_ request: URLRequest) async -> (data: Data?, error: TransportError?) {
+    /// `owner`: the queued write's account; the token must be theirs (A-7).
+    func perform(_ request: URLRequest, owner: String) async -> (data: Data?, error: TransportError?) {
         var req = request
         req.timeoutInterval = 20
-        switch await http.send(req) {
+        switch await http.send(req, owner: owner) {
+        case .otherAccount(let sub):
+            return (nil, TransportError(
+                message: "The signed-in account (\(sub)) is not this write's owner, so it was not sent. It waits for its owner.",
+                code: otherAccountCode, status: nil))
         case .token(.signedOut(let m)):
             // No session at all: what the server would answer. classify tries one refresh.
             return (nil, TransportError(message: m, code: nil, status: 401))
