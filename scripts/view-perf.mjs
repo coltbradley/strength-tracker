@@ -58,8 +58,9 @@
 //     compared with the budget (the median is reported beside it);
 //   - a probe over budget is timed again after the sweep, up to RETRIES more
 //     rounds, and fails only if it is over in every round. A probe more than
-//     ABORT_FACTOR times its budget is not retried: no contention does that,
-//     and a quadratic view would hold the suite for minutes;
+//     ABORT_FACTOR times its budget on its warm-up and its first timed run is
+//     not timed further nor retried: that is a regression, not a busy
+//     runner, and a quadratic view would hold the suite for minutes;
 //   - budgets are in milliseconds on the reference runner (GitHub's
 //     ubuntu-latest), and scaled by this runner's speed: a calibration query
 //     that touches no migration (builtins only, so no schema change can move
@@ -100,6 +101,10 @@ export const BUDGETS = {
   "get_strength_status gate read": { ms: 2000, reason: "the baseline_date filter cannot reach below the windows (each baseline's inputs depend on the sessions after it), so this costs the same as the full service read" },
   ...both("v_adherence", 1200, "every logged set against its prescription and training max"),
   ...both("v_strength_fatigue_flags", 1200, "reads v_adherence in full"),
+  // ST-139, measured 2026-12-08 with the December data: 696 ms through RLS on
+  // GitHub's runner, 411-422 ms on an M-series Mac. Callers read one activity
+  // ("activity detail: descent", about 1 ms), held to the default.
+  ...both("v_activity_descent", 1500, "every altitude sample of the athlete's two years of Garmin runs, walks and hikes (~370,000 at a 5 s stride) through a 5-point moving average and a lag"),
 };
 
 function both(view, ms, reason) {
@@ -124,11 +129,13 @@ export const CALIBRATION_SQL = `
     from (select i, timestamptz '2026-01-01 00:00+00' - i * interval '17 minutes' t
             from generate_series(1, 100000) i) x`;
 /**
- * CALIBRATION_SQL's fastest run on the reference runner (GitHub's
- * ubuntu-latest, where the budgets hold). Re-measure it whenever the budgets
- * are re-measured on another machine: `node scripts/view-perf.mjs` prints it.
+ * CALIBRATION_SQL's fastest run on the reference runner: GitHub's
+ * ubuntu-latest, where CI holds the budgets (115.9 to 117 ms over three
+ * rounds, run 48140467970, 2026-12-08; an M-series Mac's performance cores
+ * run it in about 71). Re-measure it whenever the budgets are re-measured on
+ * another machine: `node scripts/view-perf.mjs` and the test both print it.
  */
-export const CALIBRATION_REFERENCE_MS = 80;
+export const CALIBRATION_REFERENCE_MS = 116;
 
 // `roles`: the user's coach labels each day's first two working lifts
 // primary and the accessory block accessory (prescriptions.role); the others
@@ -1036,10 +1043,16 @@ export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retr
   const roundScale = async () => scale ?? runnerScale(await calibrate(db));
   const timed = async (p, budget) => {
     const warm = await runOnce(db, p, userId);
-    // Far over budget on the warm-up already: that run is the evidence.
-    if (warm.ms > budget * ABORT_FACTOR) return { times: [warm.ms], budget, rows: warm.rows, aborted: true };
     const times = [];
-    for (let i = 0; i < runs; i++) times.push((await runOnce(db, p, userId)).ms);
+    for (let i = 0; i < runs; i++) {
+      times.push((await runOnce(db, p, userId)).ms);
+      // Far over budget on the warm-up AND on a timed run: that is the
+      // evidence, and more runs of a quadratic view would hold the suite.
+      // One slow warm-up alone is not (a busy runner can stall one run).
+      if (warm.ms > budget * ABORT_FACTOR && times[0] > budget * ABORT_FACTOR) {
+        return { times, budget, rows: warm.rows, aborted: true };
+      }
+    }
     return { times, budget, rows: warm.rows, aborted: false };
   };
   let s = await roundScale();

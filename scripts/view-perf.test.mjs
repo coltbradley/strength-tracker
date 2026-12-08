@@ -95,7 +95,8 @@ test("every view and read RPC is within its budget", async (t) => {
     `calibration ${calibration.toFixed(1)} ms (reference ${CALIBRATION_REFERENCE_MS} ms); runner scale per round: ` +
       rows.scales.map((s) => s.toFixed(2)).join(", "),
   );
-  t.diagnostic(`slowest 15 (fastest of runs, PGlite):\n${formatTable(rows, 15)}`);
+  const shown = rows.filter((r, i) => i < 15 || r.best_ms > r.budget_ms / 2);
+  t.diagnostic(`slowest 15, and any probe over half its budget (fastest of runs, PGlite):\n${formatTable(shown)}`);
   const retried = rows.filter((r) => r.rounds > 1);
   if (retried.length) t.diagnostic(`retried after the sweep: ${retried.map((r) => `${r.name} (${r.over ? "still over" : "within"})`).join(", ")}`);
   const over = rows.filter((r) => r.over);
@@ -307,4 +308,21 @@ test("20261208190000: v_activity_model_eligibility returns the same rows as befo
              where d.discarded_at is not null) discarded_copies`)).rows[0];
   for (const [k, v] of Object.entries(cover)) assert.ok(v > 0, `case ${k} not in the data: ${JSON.stringify(cover)}`);
   assert.ok(rows > 1000, `rows compared: ${rows}`);
+});
+
+test("20261208190100: v_activity_descent returns the same rows as before the rewrite", async () => {
+  // Its windows partition by (activity_id, user_id) now, so the service
+  // role's user_id filter reaches below them; an activity has one owner.
+  const old = await oldView(
+    "v_activity_descent",
+    "20261207020200_activity_laps_streams.sql",
+    /create or replace view v_activity_descent with \(security_invoker = true\) as([\s\S]*?);\n/,
+  );
+  let rows = 0;
+  for (const u of [MAIN_USERS[0], ...NOISE_USERS.slice(0, 3)]) {
+    const d = await diffAs(u.id, "public.v_activity_descent", old);
+    assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `${u.id}: ${JSON.stringify(d)}`);
+    rows += d.total;
+  }
+  assert.ok(rows > 400, `rows compared: ${rows}`);
 });
