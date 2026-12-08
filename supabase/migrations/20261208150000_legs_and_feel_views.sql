@@ -63,16 +63,17 @@
 --     reads it, origin-filtered, and evaluates the spec section 9 flag.
 -- Seams left (not ST-100's): guardrail_safety (20261207060200) still passes a
 -- NULL resting HR to gr_illness. latest_value and baseline_mean here are what
--- it needs; wiring it is a separate change (GitHub issue, see the PR).
+-- it needs; wiring it is a separate change (GitHub issue #132).
 
 -- 1. LEGS, PER WEEK -------------------------------------------------------------
 --
 -- A run is a counted activity of a running sport (is_running_sport: run,
--- trail_run, treadmill_run, track), as in v_endurance_session_load, so
--- run_moving_min agrees with v_weekly_session_load's running minutes. Walks
--- and hikes are not runs here (as in v_weekly_continuity); their descent is
--- not counted, and the label for raw descent says it stands in for a
--- weighted eccentric dose that does not exist yet (spec 3.3, 10.3).
+-- trail_run, treadmill_run, track), as in v_endurance_session_load, and
+-- run_moving_min counts the same minutes as that view's running rows. Walks
+-- and hikes are not runs here (as in v_weekly_continuity), so their descent is
+-- not counted. Raw running descent stands in for a weighted eccentric dose
+-- that does not exist yet, and the surface that shows it says so (spec 3.3,
+-- 10.3).
 --
 -- Columns, per (user_id, week_start = the local Monday):
 --   runs, event_runs        all counted runs; those linked to a race or goal

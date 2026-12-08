@@ -5697,5 +5697,5 @@ suggestion, never a gate or a score.
 
 **Left open:** `guardrail_safety` (ST-97) still passes a NULL resting HR to
 `gr_illness`, so `illness.resting_hr` never fires. `v_wellness_signals` now has
-`latest_value` and `baseline_mean` for it; wiring it is a separate change,
-because the verdict reaches the model and needs the same origin rule.
+`latest_value` and `baseline_mean` for it; wiring it is a separate change
+(#132), because the verdict reaches the model and needs the same origin rule.
