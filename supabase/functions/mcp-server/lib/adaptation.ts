@@ -25,9 +25,16 @@
 // rule has checked it. The detraining table below is the spec's text, served
 // as a labelled REFERENCE so the coach can cite it; it decides nothing and is
 // replaced by the engine's catalogue when that lands.
+//
+// EVIDENCE POLICY (TP-13). An item that applies a catalogue rule names it
+// (`rule`, e.g. a gap's detraining band), and the evidence lists each cited
+// rule's {tag, source, population, risk} from the catalogue under
+// `rule_evidence`. A proposal freezes the rules its kept items cite, so the
+// label it was proposed under is part of the snapshot.
 
 import type { Db } from "./db.ts";
 import { must } from "./db.ts";
+import { type CitedRule, readRuleEvidence } from "./evidence.ts";
 
 export const ADAPTATION_KINDS = [
   "deload",
@@ -209,6 +216,8 @@ export interface Evidence {
   items: EvidenceItem[];
   /** What could not be read or evaluated, and why. Never silently empty. */
   not_evaluable: string[];
+  /** Each catalogue rule an item cites (`item.rule`), with its evidence. */
+  rule_evidence?: CitedRule[];
   reference: {
     detraining: typeof DETRAINING_REFERENCE;
     source: typeof DETRAINING_SOURCE;
@@ -314,6 +323,7 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
         days_since: side === "strength" ? g.days_since_lift : g.days_since_run,
         band,
         reference: DETRAINING_REFERENCE[side][band],
+        rule: "detraining",
       });
     }
     items.push({ source: "v_training_gaps", logged_gap: g.logged_gap });
@@ -360,10 +370,12 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
       "signal and 6 weeks of data.",
   );
 
+  const cited = items.map((i) => i.rule).filter((r): r is string => typeof r === "string");
   return {
     as_of: today,
     items,
     not_evaluable: notEvaluable,
+    rule_evidence: await readRuleEvidence(db, cited),
     reference: { detraining: DETRAINING_REFERENCE, source: DETRAINING_SOURCE },
   };
 }
@@ -406,12 +418,17 @@ export function freezeEvidence(
     return s === undefined || s === modality || s === "other" || s === "both";
   };
   const ordered = [...pinned, ...ev.items.filter(side)];
+  // The rules the kept items cite, with the evidence they carried today.
+  const citedBy = (items: EvidenceItem[]) =>
+    (ev.rule_evidence ?? []).filter((r) => items.some((i) => i.rule === r.rule));
   const out: Record<string, unknown> = {
     as_of: ev.as_of,
     items: ordered,
     not_evaluable: ev.not_evaluable,
     frozen: true,
   };
+  const rules = citedBy(ordered);
+  if (rules.length > 0) out.rule_evidence = rules;
   const size = () => new TextEncoder().encode(JSON.stringify(out)).byteLength;
   let trimmed = 0;
   while (
@@ -421,6 +438,13 @@ export function freezeEvidence(
     ordered.pop();
     trimmed++;
   }
-  if (trimmed > 0) out.trimmed_items = trimmed;
+  if (trimmed > 0) {
+    out.trimmed_items = trimmed;
+    // A rule only its trimmed items cited is no longer cited (smaller, so the
+    // snapshot still fits).
+    const kept = citedBy(ordered);
+    if (kept.length > 0) out.rule_evidence = kept;
+    else delete out.rule_evidence;
+  }
   return out;
 }
