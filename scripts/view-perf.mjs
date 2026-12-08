@@ -66,12 +66,15 @@
 //     ubuntu-latest), and scaled by this runner's speed: a calibration query
 //     that touches no migration (builtins only, so no schema change can move
 //     it) is timed before each round, and a runner slower than the reference
-//     gets proportionally more time, between 1x and MAX_SCALE. A faster
-//     runner keeps the reference budgets; nothing is ever tightened. It
-//     tracks CPU speed (an M-series Mac's performance cores, two GitHub
-//     runner types), not a starved process: under macOS background QoS
-//     (taskpolicy -b) beside a busy app, views slowed 3 to 7 times while
-//     the calibration slowed 3, so time budgets at normal priority.
+//     gets proportionally more time, a faster one less (MIN_SCALE to
+//     MAX_SCALE), so a regression is as visible on a fast laptop as in CI.
+//     Measured 2026-12-08, it tracks CPU speed with views gaining a little
+//     more than it on faster CPUs: three GitHub CPUs (calibration 0.88x,
+//     1x, 1.30x; views 0.77x, 1x, 1.42-1.59x) and an M-series Mac's
+//     performance cores (0.61-0.66x; views 0.54-0.61x). Not a starved
+//     process: under macOS background QoS (taskpolicy -b) beside a busy app
+//     views slowed 3 to 7 times while it slowed 3, so time budgets at
+//     normal priority.
 // A deliberately slowed view still fails: the ST-107 test in view-perf.test.mjs
 // puts back the pre-fix app_tz and asserts it is caught.
 //
@@ -130,8 +133,9 @@ export const RUNS = Number(process.env.VIEW_PERF_RUNS ?? 3);
 export const RETRIES = Number(process.env.VIEW_PERF_RETRIES ?? 2);
 /** A probe this many times over its budget is a regression, not noise: no retry. */
 export const ABORT_FACTOR = 4;
-/** The most a slow runner's budgets are stretched. */
+/** The most a slow runner's budgets are stretched, and a fast one's shrunk. */
 export const MAX_SCALE = 3;
+export const MIN_SCALE = 0.5;
 
 /**
  * The runner-speed yardstick: PGlite's executor on builtins only (a series,
@@ -1037,9 +1041,9 @@ export async function calibrate(db, runs = 5) {
   return best;
 }
 
-/** How much slower this runner is than the reference, clamped to [1, MAX_SCALE]. */
+/** This runner's speed against the reference, clamped to [MIN_SCALE, MAX_SCALE]. */
 export function runnerScale(calibrationMs) {
-  return Math.min(MAX_SCALE, Math.max(1, calibrationMs / CALIBRATION_REFERENCE_MS));
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, calibrationMs / CALIBRATION_REFERENCE_MS));
 }
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];

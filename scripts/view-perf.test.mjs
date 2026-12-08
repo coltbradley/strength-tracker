@@ -21,6 +21,7 @@ import {
   decemberViews,
   CALIBRATION_REFERENCE_MS,
   MAX_SCALE,
+  MIN_SCALE,
   DECEMBER_TABLES,
   MAIN_USERS,
   NOISE_USERS,
@@ -73,9 +74,11 @@ test("ST-138: a probe fails only when every round is over, each against that rou
   assert.deepEqual([slow.over, slow.best_ms, slow.budget_ms], [true, 900, 500]);
   // The fastest run decides, not the median.
   assert.equal(judge([{ times: [499, 900, 950], budget: 500 }]).over, false);
-  // A runner never gets less than the reference budget, nor more than MAX_SCALE of it.
-  assert.equal(runnerScale(CALIBRATION_REFERENCE_MS / 2), 1);
+  // Budgets follow the runner's speed both ways, within [MIN_SCALE, MAX_SCALE].
+  assert.equal(runnerScale(CALIBRATION_REFERENCE_MS), 1);
+  assert.equal(runnerScale(CALIBRATION_REFERENCE_MS * 0.75), 0.75);
   assert.equal(runnerScale(CALIBRATION_REFERENCE_MS * 1.5), 1.5);
+  assert.equal(runnerScale(CALIBRATION_REFERENCE_MS / 100), MIN_SCALE);
   assert.equal(runnerScale(CALIBRATION_REFERENCE_MS * 100), MAX_SCALE);
 });
 
