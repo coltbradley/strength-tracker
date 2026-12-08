@@ -5407,4 +5407,4 @@ so until then the cap is reached and stays reached; the coach says why, and
 the owner can dismiss rows directly. Other coach-proposal tables
 (`adaptation_proposals`, `phase_transitions`, annotation and debrief
 proposals) have the same shape and are not capped here; the trigger can be
-attached to them, filed separately.
+attached to them (#116).
