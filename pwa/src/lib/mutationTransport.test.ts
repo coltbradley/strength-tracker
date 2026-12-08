@@ -116,6 +116,24 @@ describe("mutation transport", () => {
     }
   });
 
+  it("ST-150: reads a missing grant (retry/42501) as the direct write's 403: dead, blocked, retryable, never discarded", async () => {
+    // The dispatcher answers retry/42501 only for the engine refusing its own
+    // code a privilege (a verdict 42501 is `rejected`, above). It must not
+    // stall the queue the way a transient retry does.
+    for (const table of ["sets", "exercise_prefs"] as const) {
+      const message = `permission denied for table ${table}`;
+      const { t } = setup({ data: { status: "retry", code: "42501", message, mutation_id: MID }, error: null });
+      const payload = table === "sets" ? set : { exercise_id: "Squat", bar_kg: 15, updated_at: T };
+      const err = await t.insert(table, payload, ctx);
+      expect(err).toEqual({ message, code: "42501", status: 403 });
+      const op = { kind: "insert", table, payload } as Parameters<typeof classify>[0];
+      // dead, not "discard": only the policy's wording drops an exercise pref
+      expect(classify(op, err!)).toBe("dead");
+      expect(deadKind(err!.code, err!.status)).toBe("blocked");
+      expect(isRetryable({ status: "dead", last_code: err!.code, last_status: err!.status } as OutboxItem)).toBe(true);
+    }
+  });
+
   it("reads a failed ASSERT (P0004, uncatchable in plpgsql) from the RPC error as a server fault", async () => {
     const { t } = setup({ data: null, error: { message: "assertion failed", code: "P0004" }, status: 500 });
     const err = await t.insert("sets", set, ctx);

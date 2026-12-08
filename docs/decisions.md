@@ -5899,3 +5899,34 @@ suggestion, never a gate or a score.
 `gr_illness`, so `illness.resting_hr` never fires. `v_wellness_signals` now has
 `latest_value` and `baseline_mean` for it; wiring it is a separate change
 (#132), because the verdict reaches the model and needs the same origin rule.
+
+## 2026-12-08: a missing privilege inside a mutation is a server fault, never a ledgered refusal (ST-150)
+
+Audit finding C-2 (`docs/audits/2026-12-08-full-audit/C-database.md`).
+`mutations.is_server_fault` read the SQLSTATE alone and treated every 42501 as
+"the policy judging the caller", so once M5 revokes `authenticated`'s writes, a
+mutation path reaching a table `app_mutator` was never granted would be
+ledgered `rejected/42501` and replayed that way to the same id after the grant
+was fixed (probed: revoke, `void_set` rejected; re-grant; still rejected,
+`replayed: true`).
+
+**Decision:** `mutations.is_server_fault(sqlstate, message, context)`
+(20261208030000) amends the 2026-12-07 "A server fault is never a final
+refusal" entry. A 42501 is a verdict, ledgered as before, when its message says
+`violates row-level security policy` or the innermost PG_EXCEPTION_CONTEXT line
+is a PL/pgSQL `at RAISE` (our own refusals: "planned workout not found", "only
+the athlete ..."). Every other 42501 is the engine refusing the server's own
+code a privilege, answered `retry/42501` and never ledgered.
+
+- **Verdicts are recognised, not faults:** the verdict side is RLS plus our own
+  RAISEs, closed and owned here; the engine's privilege wording ("permission
+  denied for ...", "must be owner of ...", "must be able to SET ROLE ...") is
+  open and changes across majors. The audit's sketch (a `permission denied`
+  prefix means fault) would ledger any wording it missed, the data-loss
+  direction; this rule misreads only towards `retry`, where nothing is lost.
+- **The PWA** reads `retry/42501` as the direct write reads the same missing
+  grant (42501, 403): dead and 'blocked', Retry offered, the queue not stalled
+  (`mutationTransport.ts`). `rejected/42501` is unchanged.
+- **Unchanged:** ST-137's private-exercise refusal and the plan functions'
+  42501s stay `rejected/42501`, ledgered; validate-db pins all three kinds on
+  real mutation paths inside the M5-readiness simulation.

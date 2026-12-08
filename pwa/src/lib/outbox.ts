@@ -113,10 +113,12 @@ export const MUTATION_ID_REUSED_CODE = "mutation_id_reused";
  * SQLSTATEs that say the SERVER is wrong, not the write (the dispatcher's
  * `mutations.is_server_fault`, 20261207070000): class 42 except 42501 (an
  * undefined column, table or function is a migration bug; 42501 is the
- * policy judging the caller), 0A feature not supported, 38/39 external
- * routine, 2F SQL routine, and P0 except P0001/P0002 (raised on purpose as
- * refusals). A fixed server answers differently, so such an item is dead,
- * to keep the queue moving past it, and 'unknown', so Retry is offered.
+ * policy judging the caller; the code alone cannot tell it from a missing
+ * grant, which the dispatcher answers `retry` and mutationTransport reads,
+ * ST-150), 0A feature not supported, 38/39 external routine, 2F SQL routine,
+ * and P0 except P0001/P0002 (raised on purpose as refusals). A fixed server
+ * answers differently, so such an item is dead, to keep the queue moving past
+ * it, and 'unknown', so Retry is offered.
  */
 export function isServerFaultCode(code: string | null | undefined): boolean {
   if (typeof code !== "string" || !/^[0-9A-Z]{5}$/.test(code)) return false;
