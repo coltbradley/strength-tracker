@@ -97,6 +97,34 @@ test("catalogue: the spike cap cites Frandsen 2025, not runnersconnect", async (
   assert.doesNotMatch(JSON.stringify(cat), /runnersconnect/i);
 });
 
+// TP-1 (ST-120): the training-picture rows landed as placeholders, before the
+// owner confirmed their numbers (ST-181), so that the build would not wait for
+// that review. Each one says so in its source. A confirming migration drops
+// the marker from a row and that row's key from this list, with a decision
+// entry. A placeholder is only ever CONVENTION: a number nobody has confirmed
+// is never fixed out of the athlete's reach.
+const PLACEHOLDER = /^Unconfirmed placeholder \(ST-181\): /;
+const UNCONFIRMED = [
+  "load.coverage", "load.estimate", "load.usual",
+  "progression.add", "progression.double", "progression.hold", "progression.unrated", "progression.back_off",
+  "fuel.gut_training", "fuel.under_fuelling",
+  "zones.change_threshold", "zones.aet_bands",
+];
+
+test("catalogue: the training-picture rows are CONVENTION and marked unconfirmed until ST-181", async () => {
+  const cat = await catalogue();
+  for (const key of UNCONFIRMED) {
+    assert.ok(cat[key], `${key} is in the catalogue`);
+    assert.equal(cat[key].tag, "CONVENTION", `${key}: tag`);
+    assert.match(cat[key].source, PLACEHOLDER, `${key}: source marks it unconfirmed`);
+  }
+  for (const [key, r] of Object.entries(cat)) {
+    if (PLACEHOLDER.test(r.source)) {
+      assert.ok(UNCONFIRMED.includes(key), `${key} is marked unconfirmed, so it is listed here`);
+    }
+  }
+});
+
 test("catalogue: every rule in the catalogue has at least one vector or an evaluation test", async () => {
   const cat = await catalogue();
   const named = new Set(
