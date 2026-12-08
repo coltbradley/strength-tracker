@@ -737,6 +737,9 @@ export interface MockQuery extends PromiseLike<Result> {
   range(from: number, to: number): MockQuery;
   maybeSingle(): MockQuery;
   single(): MockQuery;
+  /** Per-request headers: the outbox pins its owner's token this way
+   *  (ownerToken.ts). The demo has no network to send them on. */
+  setHeader(name: string, value: string): MockQuery;
 }
 
 function ok(data: unknown, status = 200): Result {
@@ -1023,6 +1026,9 @@ function createQuery(engine: Engine, table: string): MockQuery {
       state.cardinality = "single";
       return q;
     },
+    setHeader() {
+      return q;
+    },
     then(onfulfilled, onrejected) {
       // Every query resolves on a macrotask, like a real network round trip,
       // so nothing in the app accidentally depends on synchronous data.
@@ -1187,9 +1193,12 @@ function runRpc(engine: Engine, name: string, args: Record<string, unknown>): Re
 
 // ---- factory ----------------------------------------------------------------
 
+/** An rpc call; `setHeader` as on the real builder (see MockQuery). */
+export type MockRpc = Promise<Result> & { setHeader(name: string, value: string): MockRpc };
+
 export interface MockSupabase {
   from(table: string): MockQuery;
-  rpc(name: string, args: Record<string, unknown>): Promise<Result>;
+  rpc(name: string, args: Record<string, unknown>): MockRpc;
   auth: Record<string, unknown>;
   /** escape hatch for poking at the demo store from the console */
   __demo: { scenario: DemoScenario; store: DemoStore };
@@ -1272,7 +1281,11 @@ export async function createMockSupabase(): Promise<MockSupabase> {
 
   const client: MockSupabase = {
     from: (table: string) => createQuery(engine, table),
-    rpc: (name, args) => Promise.resolve().then(() => runRpc(engine, name, args)),
+    rpc: (name, args) => {
+      const call = Promise.resolve().then(() => runRpc(engine, name, args)) as MockRpc;
+      call.setHeader = () => call;
+      return call;
+    },
     auth,
     __demo: { scenario, store },
   };

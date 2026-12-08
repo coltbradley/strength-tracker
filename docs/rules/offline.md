@@ -43,6 +43,17 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   network token refresh. Treating null as permission is how one person's set
   reaches another's log. Because holding is only safe if something un-holds
   it, `start()` also re-runs the queue when identity arrives.
+- The identity check and the token are one decision (audit A-7, #124). The
+  flusher checks the identity mirror, but supabase-js reads the token later,
+  inside the request, so a session that flipped in between would carry one
+  account's queued write under another's token. Both transports (the direct
+  write and `apply_mutation`) therefore read the session once, compare the
+  access token's own `sub` with the item's owner, and send with exactly that
+  token as an explicit Authorization header (`pwa/src/lib/ownerToken.ts`). A
+  mismatch sends nothing and answers `other_account`, retryable, so the next
+  pass HOLDS the item; it is never dead and never acknowledged. A token that
+  is not a readable JWT is left to the server. The iPhone does the same
+  (`HTTPClient.send(_:owner:)`, ST-160).
 
 ## A 401 whose refresh threw
 

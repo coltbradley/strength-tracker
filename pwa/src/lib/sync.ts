@@ -16,6 +16,7 @@ import {
   type TransportError,
 } from "./outbox";
 import { createMutationTransport } from "./mutationTransport";
+import { bearerForOwner, type OwnerBearer } from "./ownerToken";
 import { mutationsEnabled } from "./mutations";
 import { buildStamp } from "./build";
 import { reportError } from "./errors";
@@ -30,6 +31,25 @@ function toTransportError(
     code: error.code && error.code.length > 0 ? error.code : null,
     status,
   };
+}
+
+/**
+ * The token for this write's owner, read NOW, and checked against them
+ * (ownerToken.ts, audit A-7): the request is then sent with exactly this
+ * token, so a session that flips after the outbox's identity check can never
+ * carry one account's queued write as another's.
+ */
+function ownerBearer(ownerId: string | null | undefined): Promise<OwnerBearer> {
+  return bearerForOwner(ownerId, () => supabase.auth.getSession(), isAuthRetryableFetchError);
+}
+
+/** Sends with the checked token; supabase-js leaves an explicit Authorization
+ *  header alone. `null` (no owner given) leaves the client's own token. */
+function withBearer<Q extends { setHeader(name: string, value: string): Q }>(
+  query: Q,
+  authorization: string | null,
+): Q {
+  return authorization === null ? query : query.setHeader("Authorization", authorization);
 }
 
 export const transport: OutboxTransport = {
@@ -56,15 +76,20 @@ export const transport: OutboxTransport = {
     const stampedPayload = table === "set_notes"
       ? { ...row, updated_at: row.updated_at ?? context?.createdAt }
       : row;
-    const { error, status } = await supabase
-      .from(table)
-      .upsert(stampedPayload, {
+    const bearer = await ownerBearer(context?.ownerId);
+    if (!bearer.ok) return bearer.error;
+    const { error, status } = await withBearer(
+      supabase.from(table).upsert(stampedPayload, {
         onConflict,
         ignoreDuplicates: !merges,
-      });
+      }),
+      bearer.authorization,
+    );
     return toTransportError(error, status ?? null);
   },
   async update(table, id, patch, context) {
+    const bearer = await ownerBearer(context?.ownerId);
+    if (!bearer.ok) return bearer.error;
     if (table === "sessions") {
       const patchFields = patch as Record<string, unknown>;
       const fieldTimestamps = Object.fromEntries(Object.keys(patchFields).map((field) => [
@@ -72,26 +97,32 @@ export const transport: OutboxTransport = {
         context?.sessionPatchTimestamps?.[field as keyof NonNullable<OutboxTransportContext["sessionPatchTimestamps"]>] ??
           context?.createdAt,
       ]));
-      const { data, error } = await supabase.rpc("apply_session_patch", {
-        p_session_id: id,
-        p_patch: patchFields,
-        p_field_timestamps: fieldTimestamps,
-        p_precondition: "none",
-      });
+      const { data, error } = await withBearer(
+        supabase.rpc("apply_session_patch", {
+          p_session_id: id,
+          p_patch: patchFields,
+          p_field_timestamps: fieldTimestamps,
+          p_precondition: "none",
+        }),
+        bearer.authorization,
+      );
       if (error) return toTransportError(error, null);
       return data === true
         ? null
         : { message: "Session patch matched no owned row or precondition", code: "PGRST116", status: 406 };
     }
-    const { error, status } = await supabase
-      .from(table)
-      .update(patch as Record<string, unknown>)
-      .eq("id", id)
-      // Ask for the row back: without it a zero-row update reads as success
-      // and the close leaves the queue while the server session stays open
-      // (A-91). .single() makes PostgREST answer zero rows with PGRST116.
-      .select("id")
-      .single();
+    const { error, status } = await withBearer(
+      supabase
+        .from(table)
+        .update(patch as Record<string, unknown>)
+        .eq("id", id)
+        // Ask for the row back: without it a zero-row update reads as success
+        // and the close leaves the queue while the server session stays open
+        // (A-91). .single() makes PostgREST answer zero rows with PGRST116.
+        .select("id")
+        .single(),
+      bearer.authorization,
+    );
     return toTransportError(error, status ?? null);
   },
   async refreshAuth() {
@@ -124,6 +155,7 @@ export const mutationTransport: OutboxTransport = createMutationTransport({
   enabled: mutationsEnabled,
   clientInfo: () => ({ platform: "pwa", build: buildStamp() }),
   currentUserId: getCurrentUserId,
+  bearerFor: ownerBearer,
   onFallback: (op, reason) => {
     // The server lacks the contract or this version of a mutation: the write
     // still lands directly. Reported once per reason and table per page load.
