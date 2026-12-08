@@ -136,6 +136,39 @@ export async function visibleExerciseIds(
 }
 
 /**
+ * The display name of each exercise id this caller can see, for readers that
+ * label rows they already hold (a set, a skip) rather than validate input.
+ *
+ * A bare `.select("id, name").in("id", ids)` as the service role reads every
+ * row in the table, so a row of the caller's that names ANOTHER account's
+ * custom exercise would hand that account's private name to the caller's
+ * coach. Such a row should not exist: the insert policies refuse it since
+ * 20261208020000 (ST-137), and the MCP writers check with requireExercise.
+ * But rows written before that, or by any path that skipped the check, still
+ * name it, so the readers filter here too. An id left out reads as unnamed.
+ */
+export async function visibleExerciseNames(
+  db: Db,
+  exerciseIds: string[],
+): Promise<Map<string, string>> {
+  if (exerciseIds.length === 0) return new Map();
+  const rows = await inChunks<OwnedExerciseRow & { name: string }>(
+    exerciseIds,
+    "exercise names",
+    (ids) =>
+      db.client
+        .from("exercises")
+        .select("id, name, source, exercise_owners(user_id)")
+        .in("id", ids),
+  );
+  return new Map(
+    rows
+      .filter((r) => canSeeExercise(r, db.ownerId))
+      .map((r) => [r.id, r.name] as const),
+  );
+}
+
+/**
  * Assert an exercise id exists AND that this caller can see it, returning its
  * row. Throws a user-facing ToolError pointing at search_exercises otherwise.
  *
