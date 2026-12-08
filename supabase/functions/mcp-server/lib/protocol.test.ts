@@ -441,7 +441,8 @@ const EXPECTED_ANNOTATIONS: Record<
   repeat_planned_workout: { readOnly: false, destructive: true },
   confirm_training_plan: { readOnly: false, destructive: true },
   remember: { readOnly: false, destructive: false },
-  update_memory: { readOnly: false, destructive: false },
+  // Rewords an existing fact in place: an overwrite (#95).
+  update_memory: { readOnly: false, destructive: true },
   submit_feedback: { readOnly: false, destructive: false },
   resolve_feedback: { readOnly: false, destructive: false },
   // Additive: a new open observation, never overwriting or deleting one.
