@@ -447,8 +447,9 @@ export async function confirmCoachDraft(
     .select("guardrail_review")
     .eq("id", programId);
   throwIf(pErr);
-  // No row (not yours, or gone) reads as no review; the pending-only update
-  // below then refuses it as no longer waiting.
+  // No row (not yours, or gone) reads as no review. Either the revision then
+  // differs, or the pending-only update below changes nothing: refused both
+  // ways, never confirmed.
   const program = ((progData ?? []) as Pick<ProgramRow, "guardrail_review">[])[0];
   const now = draftRevision(
     days.map((d) => ({ ...d, rows: rows.get(d.id) ?? [] })),

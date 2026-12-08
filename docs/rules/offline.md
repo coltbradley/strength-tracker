@@ -178,8 +178,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   - Not a direct write: native has no table path to fall back to, and building
     one means a second write path whose grants M5 removes, which skips the
     checks a mutation function exists for (strict args, parent checks,
-    `not_a_correction`, owner match). A kill switch that reroutes is a control
-    the operator believes stops writes and does not.
+    `not_a_correction`, owner match). With no path around it, the kill switch
+    means "stop and wait" on native, and held is exactly that.
   - Not dead: nothing about the row is wrong. Dead is a judgement on the
     write, and its only recovery is a manual Retry that rotates the id. A
     version gap or a paused mutation is the SERVER's state and changes without
@@ -188,8 +188,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   - Held is what the native spec's versioning rule already says ("a client too
     old to upcast holds them and asks for an update") and what held already
     means here: safe, not sendable yet, waiting on a condition outside the
-    payload. The PWA's own move to held arrives with M5, when its fallback
-    goes away.
+    payload.
+- The PWA loses its fallback at M5. The M5 plan
+  (`docs/superpowers/plans/2026-12-07-m5-grant-revoke-and-legacy-drain.md`,
+  step 3 of the revoke) currently makes `unsupported` a dead "blocked" item
+  there; the reasoning above argues for held in the PWA too, and that plan is
+  where it is decided.
 
 ## Sign-out copy
 
