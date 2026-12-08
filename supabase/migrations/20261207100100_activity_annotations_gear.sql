@@ -262,6 +262,33 @@ create trigger activity_annotations_guard
   before insert or update on activity_annotations
   for each row execute function guard_activity_annotation();
 
+-- Lock order. A withdrawal or a proposal confirmation is an UPDATE, so its
+-- row is locked before the row trigger above runs; if it then waited for the
+-- athlete lock while a confirmation holding that lock waited for its row, the
+-- two would deadlock. Taking the athlete lock once per statement, before any
+-- row is touched, puts every athlete write in the same order: athlete lock,
+-- then rows. The row trigger's own calls take the same key again, which is a
+-- no-op within the transaction. The service role (no auth.uid()) only ever
+-- inserts proposals, which supersede nothing, so it takes no lock.
+create or replace function lock_activity_annotation_writer()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is not null then
+    perform pg_advisory_xact_lock(hashtextextended('activity_annotations:' || auth.uid()::text, 0));
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function lock_activity_annotation_writer() from public, anon, authenticated;
+
+create trigger activity_annotations_writer_lock
+  before insert or update on activity_annotations
+  for each statement execute function lock_activity_annotation_writer();
+
 alter table activity_annotations enable row level security;
 create policy activity_annotations_select on activity_annotations
   for select to authenticated using (user_id = (select auth.uid()));

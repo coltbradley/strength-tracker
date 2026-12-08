@@ -83,3 +83,20 @@ Deno.test("get_gear reports mileage, and withholds distance built on an uncleare
   const q = t.calls.find((c) => c.table === "v_gear_mileage")!;
   assertEquals(q.filters, [`eq:user_id=${TEST_USER}`, "is:retired_at=null"]);
 });
+
+Deno.test("get_gear withholds distance for an uncleared run found on the second page of links", async () => {
+  const links = Array.from({ length: 1001 }, (_, i) => ({ activity_id: `a${i}`, gear_id: SHOE }));
+  const t = toolHarness(registerGetGear, "get_gear", {
+    v_gear_mileage: [
+      { gear_id: SHOE, kind: "shoe", name: "Trail", initial_km: 0, retire_at_km: 600, retired_at: null,
+        activities: 1001, activities_without_distance: 0, distance_km: 900, retire_due: true, last_used_at: null },
+    ],
+    v_activity_annotations: links,
+    v_activity_model_eligibility: links.map((l, i) => ({ activity_id: l.activity_id, model_eligible: i < 1000 })),
+  });
+  const body = payload(await t.run({}));
+  const pages = t.calls.filter((c) => c.table === "v_activity_annotations").map((c) => c.range);
+  assertEquals(pages, [[0, 999], [1000, 1999]], "the second page is read");
+  assertEquals([body.data.gear[0].distance_km, body.data.gear[0].retire_due], [null, null]);
+  assertEquals(body.metadata.withheld_activities, 1);
+});

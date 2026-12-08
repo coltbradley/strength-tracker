@@ -178,6 +178,12 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
             .order("week_start", { ascending: true }),
           "weekly continuity",
         ) as unknown as ContinuityRow[];
+        // The view read app_tz on its own. Read it again after: if the athlete
+        // changed zone in between, the view used one of the two, so a restricted
+        // run is withheld in its week under EITHER zone. Same zone (the normal
+        // case): one week per run, exactly as before.
+        const tzAfter = await freshAppTz(db);
+        const zones = tzAfter === tz ? [tz] : [tz, tzAfter];
 
         // Which weeks hold a run the model may not see. One week earlier too,
         // because the first week's ramp is measured against it. EVERY run in
@@ -189,8 +195,10 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
             await db.client.from("v_live_activities").select("id, started_at")
               .eq("user_id", db.ownerId)
               .in("sport", RUN_SPORTS)
-              .gte("started_at", localDayStart(addDays(firstWeek, -7), tz).toISOString())
-              .lt("started_at", localDayStart(addDays(lastWeek, 7), tz).toISOString())
+              // A day of slack each side, so the window also covers the
+              // zone read after the view (below) if it moved.
+              .gte("started_at", localDayStart(addDays(firstWeek, -8), tz).toISOString())
+              .lt("started_at", localDayStart(addDays(lastWeek, 8), tz).toISOString())
               .order("started_at", { ascending: true })
               .order("id", { ascending: true })
               .range(from, from + PAGE - 1),
@@ -199,7 +207,7 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
           runs.push(...page);
           if (page.length < PAGE) break;
         }
-        const withheldByWeek = new Map<string, number>();
+        const withheldRuns = new Map<string, Set<string>>();
         if (runs.length > 0) {
           const eligible = new Set(
             (await inChunks<{ activity_id: string; model_eligible: boolean }>(
@@ -213,13 +221,20 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
           );
           for (const r of runs) {
             if (eligible.has(r.id)) continue;
-            const wk = mondayOf(isoDateInTz(new Date(r.started_at), tz));
-            withheldByWeek.set(wk, (withheldByWeek.get(wk) ?? 0) + 1);
+            for (const zone of zones) {
+              const wk = mondayOf(isoDateInTz(new Date(r.started_at), zone));
+              if (!withheldRuns.has(wk)) withheldRuns.set(wk, new Set());
+              withheldRuns.get(wk)!.add(r.id);
+            }
           }
         }
+        const withheldByWeek = new Map([...withheldRuns].map(([wk, ids]) => [wk, ids.size]));
 
         const weeks = applyWithheld(rows, withheldByWeek);
-        const withheld = weeks.reduce((n, w) => n + w.withheld_runs, 0);
+        const shownWeeks = new Set(weeks.map((w) => w.week_start));
+        const withheld = new Set(
+          [...withheldRuns].filter(([wk]) => shownWeeks.has(wk)).flatMap(([, ids]) => [...ids]),
+        ).size;
         return jsonResult({
           data: { weeks, summary: summarize(weeks) },
           metadata: {

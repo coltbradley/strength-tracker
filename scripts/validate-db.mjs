@@ -8738,6 +8738,26 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       0, "the older copy's annotation does not resurface");
   });
 
+  await check("ST-111: athlete annotation writes take the athlete lock per statement, before any row lock", async () => {
+    // A withdrawal locks its row before the row trigger runs; a statement-level
+    // lock taken first is what keeps it from deadlocking with a confirmation.
+    const t = await db.query(`select tgname, (tgtype & 1) = 0 as per_statement, (tgtype & 2) <> 0 as before
+                                from pg_trigger where tgrelid = 'activity_annotations'::regclass and not tgisinternal
+                               order by tgname`);
+    assertEq(t.rows.map((r) => [r.tgname, r.per_statement, r.before]),
+      [["activity_annotations_guard", false, true], ["activity_annotations_writer_lock", true, true]],
+      "a BEFORE STATEMENT lock trigger beside the row guard");
+    const src = (await db.query(`select prosrc from pg_proc where proname = 'lock_activity_annotation_writer'`)).rows[0].prosrc;
+    assert(src.includes("'activity_annotations:' || auth.uid()::text"), "same key as the row guard, from auth.uid()");
+    // Still works end to end for the athlete.
+    const a = await run(-2, 3, 5000, { secs: 1800 });
+    const id = (await asUser(WA, `insert into activity_annotations (user_id, activity_id, carbs_g)
+                                  values ('${WA}', '${a}', 20) returning id`)).rows[0].id;
+    await asUser(WA, `update activity_annotations set superseded_at = now() where id = '${id}'`);
+    assertEq((await asUser(WA, `select count(*)::int as n from v_activity_annotations where activity_id = '${a}'`)).rows[0].n, 0,
+      "withdrawn");
+  });
+
   // ---- ST-112 race debriefs
   const raceRun = await run(-1, 6, 21100, { secs: 7500, sport: "trail_running" });
   const race = (await asUser(WA, `insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)

@@ -62,6 +62,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   content is fixed once written; a revision is a new row, and confirming it
   supersedes the previous live one (one live row per activity or race; for an
   annotation, across every copy of the activity, via `activity_copies`). A
+  Every athlete write takes a per-athlete advisory lock in a BEFORE STATEMENT
+  trigger, before any row is locked, so a withdrawal and a confirmation cannot
+  deadlock. A
   debrief is confirmed only while its event is still a past race, and
   `v_race_debriefs` hides one whose race was later moved forward. No delete
   policies.
@@ -91,7 +94,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   distance, time and ramp (and the next week's ramp) when it holds a run from
   an origin not cleared for the model, placing that run in a week by `app_tz`
   read fresh, never the isolate's cached zone, so it lands in the week SQL
-  counted it in; `get_gear` withholds a distance built on
+  counted it in. The zone is read before and after the view; if it changed in
+  between, the run is withheld in its week under both. `get_gear` withholds a
+  distance built on
   one; `get_race_debriefs` withholds the file's lap splits, never the athlete's
   own debrief.
 

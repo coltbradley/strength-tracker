@@ -138,7 +138,45 @@ Deno.test("get_weekly_continuity keys withheld runs by the zone read fresh, not 
   const body = payload(await t.run({ from: "2026-11-23", to: "2026-12-06" }));
   assertEquals(body.data.weeks.map((w: { withheld_runs: number }) => w.withheld_runs), [1, 0]);
   assertEquals([body.data.weeks[0].run_distance_m, body.data.weeks[1].run_distance_m], [null, 20000]);
-  assertEquals(t.rpcCalls.filter((c) => c.name === "app_tz").length, 1, "read fresh, once");
+  assertEquals(t.rpcCalls.filter((c) => c.name === "app_tz").length, 2, "read fresh, before and after the view");
+});
+
+Deno.test("get_weekly_continuity withholds under both zones when the athlete's zone changes mid-read", async () => {
+  // The view may have used either zone: 03:00 UTC Monday 30 Nov is the week of
+  // 30 Nov in UTC and the week of 23 Nov in Los Angeles. Withhold in both.
+  const zones = ["UTC", "America/Los_Angeles"];
+  let n = 0;
+  const t = toolHarness(
+    registerGetWeeklyContinuity,
+    "get_weekly_continuity",
+    {
+      v_weekly_continuity: [week("2026-11-23"), week("2026-11-30"), week("2026-12-07")],
+      v_live_activities: [{ id: "g1", started_at: "2026-11-30T03:00:00Z" }],
+      v_activity_model_eligibility: [{ activity_id: "g1", model_eligible: false }],
+    },
+    TEST_USER,
+    { requestId: "test-request" },
+    { rpc: { app_tz: () => ({ data: zones[Math.min(n++, 1)] }) } },
+  );
+  const body = payload(await t.run({ from: "2026-11-23", to: "2026-12-13" }));
+  assertEquals(body.data.weeks.map((w: { withheld_runs: number }) => w.withheld_runs), [1, 1, 0]);
+  assertEquals(body.data.weeks.map((w: { run_distance_m: number | null }) => w.run_distance_m), [null, null, 20000]);
+  assertEquals(body.data.weeks[2].prev_run_distance_m, null, "the week after loses its ramp too");
+  assertEquals(body.metadata.withheld_runs, 1, "one run, counted once");
+});
+
+Deno.test("get_weekly_continuity finds a restricted run past the first page", async () => {
+  const runs = Array.from({ length: 1001 }, (_, i) => ({ id: `r${i}`, started_at: "2026-12-01T15:00:00Z" }));
+  const t = toolHarness(registerGetWeeklyContinuity, "get_weekly_continuity", {
+    v_weekly_continuity: [week("2026-11-30"), week("2026-12-07")],
+    v_live_activities: runs,
+    v_activity_model_eligibility: runs.map((r, i) => ({ activity_id: r.id, model_eligible: i < 1000 })),
+  });
+  const body = payload(await t.run({ from: "2026-11-30", to: "2026-12-13" }));
+  const scans = t.calls.filter((c) => c.table === "v_live_activities").map((c) => c.range);
+  assertEquals(scans, [[0, 999], [1000, 1999]], "the second page is read");
+  assertEquals([body.data.weeks[0].withheld_runs, body.data.weeks[0].run_distance_m], [1, null]);
+  assertEquals([body.data.weeks[1].run_distance_m, body.data.weeks[1].prev_run_distance_m], [20000, null]);
 });
 
 Deno.test("get_weekly_continuity refuses a backwards or oversized range", async () => {
