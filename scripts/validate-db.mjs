@@ -8047,6 +8047,102 @@ console.log("\nST-98 seasons, phases, exit gates:");
   });
 }
 
+// --- ST-183 open coach proposals are capped per athlete (20261208080000) ----
+console.log("\nST-183 open proposal cap:");
+{
+  const [SA, IA, DA] = [await freshId(), await freshId(), await freshId()];
+  await db.query(`insert into auth.users (id, email) values ($1, 'cap-s@example.test'), ($2, 'cap-i@example.test'),
+                  ($3, 'cap-d@example.test')`, [SA, IA, DA]);
+  /** The SQLSTATE and message a statement fails with, or null when it succeeds. */
+  const refusal = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return { code: e.code ?? "error", message: e.message, hint: e.hint ?? null };
+    }
+  };
+  const span = (await db.query(`select current_date::text as s, (current_date + 30)::text as e`)).rows[0];
+  const draft = (uid, livePlan, n) =>
+    asService(
+      `insert into season_proposals (user_id, objective, starts_on, ends_on, phases, live_plan_id)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
+      [uid, `Draft ${n}`, span.s, span.e,
+       JSON.stringify([{ name: "Base", kind: "base", modality: "running", starts_on: span.s, ends_on: span.e }]), livePlan],
+    ).then((r) => r.rows[0].id);
+  const episode = (uid, n) =>
+    asService(`insert into symptom_episodes (id, user_id, body_region, side, opened_on, proposed_by, confirmed_at)
+               values (gen_random_uuid(), $1, $2, 'n/a', current_date - $3::int, 'coach', null) returning id`, [uid, `Region ${n}`, n])
+      .then((r) => r.rows[0].id);
+  const disruption = (uid, n) =>
+    asService(`insert into disruptions (user_id, kind, starts_on, proposed_by, confirmed_at)
+               values ($1, 'stress', current_date - $2::int, 'coach', null) returning id`, [uid, n])
+      .then((r) => r.rows[0].id);
+
+  await check("ST-183: a sixth open season draft is refused with a message for the model; deciding one makes room", async () => {
+    const drafts = [];
+    for (let n = 0; n < 5; n++) drafts.push(await draft(SA, null, n));
+    const r = await refusal(() => draft(SA, null, 5));
+    assertEq(r?.code, "54000", "the sixth draft is refused");
+    assert(r.message.includes("already has 5 season drafts waiting"), `message: ${r.message}`);
+    assert((r.hint ?? "").includes("Nothing was written"), `hint: ${r.hint}`);
+    assertEq((await db.query(`select count(*)::int as n from season_proposals where user_id = $1`, [SA])).rows[0].n, 5,
+      "nothing was written");
+    await asUser(SA, `update season_proposals set dismissed_at = now() where id = '${drafts[0]}'`);
+    assertEq(await refusal(() => draft(SA, null, 6)), null, "a dismissed draft no longer counts");
+  });
+
+  await check("ST-183: a draft made stale by a plan change does not count against the next season", async () => {
+    // SA has 5 open drafts against "no plan". A plan written now makes them all
+    // unconfirmable (dismiss-only); a draft against the new plan still lands.
+    const plan = (await db.query(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+                                  values ($1, 'Now live', current_date - 10, current_date + 60, now()) returning id`, [SA])).rows[0].id;
+    for (let n = 0; n < 5; n++) assertEq(await refusal(() => draft(SA, plan, 10 + n)), null, `draft ${n} against the live plan`);
+    assertEq((await refusal(() => draft(SA, plan, 15)))?.code, "54000", "five against the live plan is the cap");
+  });
+
+  await check("ST-183: injury proposals cap at 10 open; the athlete's own episodes never count and are never refused", async () => {
+    const ids = [];
+    for (let n = 0; n < 10; n++) ids.push(await episode(IA, n));
+    const r = await refusal(() => episode(IA, 10));
+    assertEq(r?.code, "54000", "the eleventh proposal is refused");
+    assert(r.message.includes("already has 10 injury proposals waiting"), `message: ${r.message}`);
+    assertEq(await refusal(() => asUser(IA, `insert into symptom_episodes (id, user_id, body_region, side, opened_on)
+                                             values (gen_random_uuid(), '${IA}', 'Knee', 'left', current_date)`)), null,
+      "a pain check-in's episode lands at the cap");
+    await asUser(IA, `update symptom_episodes set confirmed_at = now() where id = '${ids[0]}'`);
+    await asUser(IA, `update symptom_episodes set dismissed_at = now() where id = '${ids[1]}'`);
+    assertEq(await refusal(() => episode(IA, 11)), null, "a confirmed and a dismissed proposal free two places");
+    assertEq(await refusal(() => episode(IA, 12)), null, "the second place");
+    assertEq((await refusal(() => episode(IA, 13)))?.code, "54000", "and then the cap again");
+    assertEq((await asUser(IA, `select count(*)::int as n from v_injury_state where body_region like 'Region %'`)).rows[0].n, 1,
+      "only the confirmed proposal is a fact; the cap changes nothing about visibility");
+  });
+
+  await check("ST-183: disruption proposals cap at 10 open, per athlete", async () => {
+    const ids = [];
+    for (let n = 0; n < 10; n++) ids.push(await disruption(DA, n));
+    const r = await refusal(() => disruption(DA, 10));
+    assertEq(r?.code, "54000", "the eleventh proposal is refused");
+    assert(r.message.includes("already has 10 disruption proposals waiting"), `message: ${r.message}`);
+    assertEq(await refusal(() => asUser(DA, `insert into disruptions (user_id, kind, starts_on) values ('${DA}', 'travel', current_date)`)),
+      null, "the athlete's own (confirmed) disruption lands at the cap");
+    assertEq(await refusal(() => disruption(IA, 0)), null, "another athlete's count is their own");
+    await asUser(DA, `update disruptions set confirmed_at = now() where id = '${ids[0]}'`);
+    assertEq(await refusal(() => disruption(DA, 11)), null, "a confirmed proposal frees its place");
+  });
+
+  await check("ST-183: the cap function is not callable by clients and is attached to exactly the three tables", async () => {
+    const priv = (await db.query(`select has_function_privilege('anon', 'public.cap_open_proposals()', 'execute') as a,
+                                         has_function_privilege('authenticated', 'public.cap_open_proposals()', 'execute') as u`)).rows[0];
+    assertEq(priv, { a: false, u: false }, "no client execute");
+    const on = await db.query(`select c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
+                                join pg_proc p on p.oid = t.tgfoid
+                               where p.proname = 'cap_open_proposals' and not t.tgisinternal order by c.relname`);
+    assertEq(on.rows.map((x) => x.relname), ["disruptions", "season_proposals", "symptom_episodes"], "attached");
+  });
+}
+
 // --- ST-100 listening and adaptation (20261207080000-0100) ----------------
 console.log("\nST-100 listening and adaptation:");
 {

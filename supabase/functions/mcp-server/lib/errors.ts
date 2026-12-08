@@ -72,6 +72,14 @@ export function dbRefusal(
 }
 
 /**
+ * SQLSTATE 54000 from `cap_open_proposals()` (20261208080000, ST-183): the
+ * athlete already has the most coach proposals of that kind waiting. Its
+ * message and hint say how many and what to do, for the model, so the
+ * proposal tools pass it through `dbRefusal`.
+ */
+export const OPEN_PROPOSALS_FULL = "54000";
+
+/**
  * The plan-writing functions refuse a CONFIRMED program when the caller's
  * confirm_change is false, re-checked under the program lock
  * (replace_planned_workout_prescriptions, repeat_planned_workout_atomic,
