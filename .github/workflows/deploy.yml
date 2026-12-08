@@ -143,9 +143,11 @@ jobs:
         if: steps.gate.outputs.on == 'true'
         run: node scripts/check-selects.mjs
       # The base is the main head this push replaced, so "applied migrations
-      # unchanged" compares against what earlier deploys already applied. A
-      # workflow_dispatch, a first push or a force-push has no usable `before`;
-      # the first parent stands in (the previous main head for a PR merge).
+      # unchanged" catches an edit in THIS push. It does not re-check pushes
+      # before it: an edit that failed an earlier run stays on main and is
+      # ci.yml's (and the reviewer's) to catch at merge. A workflow_dispatch,
+      # a first push or a force-push has no usable `before`; the first parent
+      # stands in (the previous main head for a PR merge).
       - name: "backend check: check-invariants"
         if: steps.gate.outputs.on == 'true'
         shell: bash
