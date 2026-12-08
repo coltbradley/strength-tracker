@@ -5877,3 +5877,248 @@ missing number spelled out, and keep the MCP path as strict as RLS.
 seed-generator column on `exercises` (spec Q6), never a per-user override.
 Changing a vector's expected output is a behaviour change and needs an entry
 here.
+
+## 2026-12-08: Legs and feel views (TP-4, ST-123)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 3.1-3.3, 3.6, 5.2 and 8. Migration
+`20261208150000_legs_and_feel_views.sql`. Branch `feat/tp4-legs-feel-views`.
+
+**What landed.** Two `security_invoker` views, both on the EB-19 allowlist,
+neither read by any strength view:
+- `v_legs_weekly` (cross-side rollup): per local week, run volume, the long run
+  against the spike cap in force on its day, ascent and descent against their
+  usual range, and lower-body fractional hard sets per muscle (quadriceps,
+  glutes, hamstrings, calves, adductors) from `v_weekly_fractional_sets`.
+- `v_wellness_signals` (endurance): resting HR, HRV and sleep, each its own
+  row: 7-day mean (n) against the athlete's 28-day band, mean +/- 0.5 SD (n).
+
+**Choices made while building them:**
+- **Unknown is counted, never summed.** Distance, ascent and descent are sums
+  of the known values with `runs_without_*` beside them, so a week with an
+  unknown is a floor. NULL when every run's value is unknown; 0 only when
+  there were no runs at all.
+- **The cap is the engine's.** The long run (non-event runs only, as
+  `spike_cap.exclude_events` says) is held against `gr_spike_cap_allowed` over
+  the longest non-event run in the window before its own day, in
+  `guardrail_runs`' units, with the athlete's effective `spike_cap`,
+  `spike_cap.duration` and `spike_cap.floor` parameters. validate-db shows it
+  equals `guardrail_run_baseline` for the same day. Races are in the volume.
+- **"Usual" is `load.usual`, reused.** Ascent and descent bands are min, median
+  and max over the `load.usual.weeks` before, with the count beside them and no
+  band under `min_weeks`. A week qualifies only when it had a run and every
+  run's value is known: the analogue of `load.coverage`, since a floor week
+  would drag the band down.
+- **Two numbers come from the catalogue directly**, because a window frame
+  offset must be a constant: `spike_cap.window_days` (MODERATE, so
+  `guardrail_param` returns the default for everyone; validate-db fails if it
+  ever becomes overridable) and `load.usual.weeks`' max bound (the widest
+  window an override may ask for, narrowed per athlete at the top). Every
+  other parameter goes through `guardrail_param`, asked only for rows the
+  caller can see.
+- **Runs only.** Walks and hikes are not counted, as in `v_weekly_continuity`.
+  Raw running descent stands in for the weighted eccentric dose (spec 10.3).
+- **Complete reads, with the origin carried.** Both views are the athlete's own
+  reads (spec 3.6: Garmin values are shown, with attribution), as
+  `v_weekly_continuity` and the annotation views are. A coach read withholds:
+  `v_legs_weekly` carries `withheld_runs` (per effort, through
+  `v_activity_model_eligibility`) and `basis_withheld_runs` (the earlier weeks
+  its caps and bands rest on); `v_wellness_signals` is one row per item and
+  origin, with `attribution` and `model_eligible`, so origins never share a
+  mean. `v_weekly_session_load` stays the exception it was (eligible-only sums,
+  because the listening loop read it directly); TP-2 and TP-5 decide whether the
+  athlete-facing load line follows it.
+- **Evaluable needs 6 weeks.** The 28-day band follows spec 3.6; a `position`
+  ('below', 'within', 'above') needs 6 weeks of history (adaptive spec section
+  9), 3 of the last 7 nights, 14 of the 28 before and a non-zero SD. The 0.5 SD
+  is the spec's number, not a catalogue row, as for check-in energy.
+
+**ST-100's seam is closed.** `get_adaptation_evidence` and the propose tools
+read `v_wellness_signals`: model-eligible rows become evidence items, withheld
+ones are counted in `not_evaluable`, and the section 9 flag (resting HR or HRV
+outside its band AND a check-in energy bucket `lower`) becomes an evidence
+item, `flag: 'wellness_and_energy'`, naming the signals that moved. It is a
+suggestion, never a gate or a score.
+
+**Left open:** `guardrail_safety` (ST-97) still passes a NULL resting HR to
+`gr_illness`, so `illness.resting_hr` never fires. `v_wellness_signals` now has
+`latest_value` and `baseline_mean` for it; wiring it is a separate change
+(#132), because the verdict reaches the model and needs the same origin rule.
+
+## 2026-12-08: a missing privilege inside a mutation is a server fault, never a ledgered refusal (ST-150)
+
+Audit finding C-2 (`docs/audits/2026-12-08-full-audit/C-database.md`).
+`mutations.is_server_fault` read the SQLSTATE alone and treated every 42501 as
+"the policy judging the caller", so once M5 revokes `authenticated`'s writes, a
+mutation path reaching a table `app_mutator` was never granted would be
+ledgered `rejected/42501` and replayed that way to the same id after the grant
+was fixed (probed: revoke, `void_set` rejected; re-grant; still rejected,
+`replayed: true`).
+
+**Decision:** `mutations.is_server_fault(sqlstate, message, context)`
+(20261208030000) amends the 2026-12-07 "A server fault is never a final
+refusal" entry. A 42501 is a verdict, ledgered as before, when its message says
+`violates row-level security policy` or the innermost PG_EXCEPTION_CONTEXT line
+is a PL/pgSQL `at RAISE` (our own refusals: "planned workout not found", "only
+the athlete ..."). Every other 42501 is the engine refusing the server's own
+code a privilege, answered `retry/42501` and never ledgered.
+
+- **Verdicts are recognised, not faults:** the verdict side is RLS plus our own
+  RAISEs, closed and owned here; the engine's privilege wording ("permission
+  denied for ...", "must be owner of ...", "must be able to SET ROLE ...") is
+  open and changes across majors. The audit's sketch (a `permission denied`
+  prefix means fault) would ledger any wording it missed, the data-loss
+  direction; this rule misreads only towards `retry`, where nothing is lost.
+- **The PWA** reads `retry/42501` as the direct write reads the same missing
+  grant (42501, 403): dead and 'blocked', Retry offered, the queue not stalled
+  (`mutationTransport.ts`). `rejected/42501` is unchanged.
+- **Unchanged:** ST-137's private-exercise refusal and the plan functions'
+  42501s stay `rejected/42501`, ledgered; validate-db pins all three kinds on
+  real mutation paths inside the M5-readiness simulation.
+
+## 2026-12-08: the deploy runs the backend checks itself, before `db push` (ST-66)
+
+Audit F-state (`docs/audits/2026-12-08-full-audit/F-state.md`): `deploy.yml`
+never waited on `ci.yml`, so 12 of 30 `main` pushes with red CI deployed, and
+the 2026-09 "Migrations apply from CI, in front of the client" entry rested on
+"CI already runs the entire chain in PGlite before a merge", which had stopped
+being true.
+
+**Decision:** the `supabase` job in `deploy.yml` runs the deterministic backend
+checks itself, after the secrets gate and before `supabase link`: the exercise
+seed, `validate-db`, `check-selects`, `check-invariants` (base: the `main` head
+the push replaced, else the first parent), `write-inventory --check`, and
+`deno check` + `deno test` for each deployed function with `ci.yml`'s flags.
+The first failure skips `db push`, every function deploy and Pages.
+`check-deploy-contract.test.mjs` pins the order, the flags matching `ci.yml`,
+and fail-closed (no `continue-on-error`, no `|| true`, no status function).
+
+- **Still no wait on `ci.yml`:** a dropped or billing-blocked CI run must not
+  hold a release, and view-perf's wall-clock budget, the Postgres-backed tests
+  and the PWA suite stay out of the deploy (the PWA's tests already run in the
+  Pages job before publish). One job, so ordering and `concurrency` are as
+  before; npm and Deno caches keep it to a few minutes.
+- **Found, not decided:** the Supabase GitHub integration also deploys on every
+  push to `main`, applying migrations and deploying the `config.toml` functions
+  (`mcp-server`, `push-alerts`, `endurance-sync`) with no checks, racing this
+  workflow (evidence in `docs/deploy.md`, "Which path applies a migration").
+  While it does, these checks gate `coach`, the PWA and `deploy.yml`'s own
+  pushes, not the migration. Turning the integration's production deploy off
+  so `deploy.yml` is the single gated path is the owner's call.
+
+## 2026-12-08: Low database findings C-5 to C-7 (ST-185)
+
+Audit findings C-5, C-6 and C-7 (`docs/audits/2026-12-08-full-audit/C-database.md`). Branch
+`fix/aud-low-db`; migrations `20261208220000`, `20261208220100`.
+
+**C-5, fixed: race debrief confirmations take the athlete lock.** One live confirmed debrief per
+race (`idx_race_debriefs_live`). Two confirmations written at once each missed the other's
+uncommitted row in their supersede, so the second failed the index with 23505, which the outbox
+treats as final: a queued debrief would die though nothing about it was wrong. The fix is the one
+`activity_annotations` already had: `guard_race_debrief` (its live definition, lock takes added)
+takes `pg_advisory_xact_lock('race_debriefs:' || user_id)` before each supersede, and a BEFORE
+STATEMENT trigger takes the same key for every athlete write, before any row lock, so every athlete
+write orders the same way. The second confirmation now waits, sees the first and supersedes it; the
+later write is live. The service role only proposes and takes no lock. Proof on a real server:
+`scripts/plan-confirm-race.test.mjs` (same harness), where without the migration the concurrent
+case fails with exactly that 23505; validate-db pins the trigger shape and the lock held to commit.
+
+**C-6, fixed: the `client_mutations` ledger keeps 400 days.** `public.purge_client_mutations()`
+(invoker, no client role or service role may call it, never shorter than 400 days) runs daily as the
+pg_cron job `client-mutations-purge`, guarded like the other jobs.
+- **No client bounds how long it may resend a write.** The PWA outbox holds an item until it is sent
+  and answered (indefinitely when held for another identity; a dead item is retried under a new id)
+  and the native mutation log never deletes a row and retries pending ones under the same id. So
+  the window cannot be "longer than any outbox"; safety past it rests on the mutations. Every
+  queued mutation is idempotent when run again: client UUIDs with `on conflict do nothing`, and
+  last-write-wins stamps for every update. A resend whose ledger row was purged runs again, changes
+  nothing, answers `accepted` with `replayed: false` and is ledgered afresh. It answers from
+  today's state, which is the true answer. Lost past the window: `mutation_id_reused` detection for
+  that id. The one table a resend can change is `bodyweight_log`, the only one with a delete: a
+  resent `log_bodyweight` puts back a weigh-in deleted since (as the direct outbox insert always
+  could), and `edit_bodyweight` is not stamped. No client queues the edit or the delete today.
+  A future queued update mutation carries a field stamp.
+- **Why 400 days:** more than a year of refusals to look back over (the ledger is the only
+  server-side record of one); thirteen times the 30 days a device keeps ledger rows; longer than the
+  90 days after which a device that has not synced resets anyway. It bounds the ledger, its live
+  sync change entries and a device's initial `my_mutations` pull at about 11,000 rows per active
+  lifter, instead of growing forever.
+- **On a device a purge is a tombstone, and a tombstone is not an arrival.** It deletes the local
+  ledger row only: it neither acks a mutation nor drops an overlay, and an overlay already dropped
+  stays dropped. A device that never saw the row before it was purged keeps the overlay until its
+  resend is ledgered afresh and that row arrives. The contract says so
+  (`docs/superpowers/specs/2026-12-08-sync-pull-contract.md`, "Ledger rows and overlays"); native
+  spec section 4's "last 30 days" stream is superseded by it. `scripts/sync-pull.test.mjs` runs
+  both cases.
+
+**C-7, kept as designed: a discarded duplicate copy still decides the effort's eligibility.**
+`v_activity_model_eligibility` takes the most restrictive origin over every copy, discarded copies
+included, and says so in its definition (20261207020100). That is right, so the view is unchanged:
+- `discarded_at` is the athlete's to set. Excluding discarded copies would let the athlete clear a
+  Garmin-withheld run by discarding its (already hidden) Garmin copy: a switch the subject can flip,
+  over a third party's terms, which is exactly what `data_origin_overrides` refuses to be. The
+  2026-12-07 E-B entry chose the most restrictive copy over spec section 3.3's "own upload is
+  eligible"; the operator's per-athlete override is the only way to clear it.
+- Discarding a hidden copy does not change where the effort's data came from, and withholding is
+  the safe failure (a withheld run is counted, never described).
+- A discarded row is not a matching candidate for new copies, and a copy the matcher never joined is
+  not in the view at all; the view only reads copies already marked `duplicate_of` the canonical
+  row. validate-db "ST-185 C-7" pins it; the view, its join and the view-perf budgets are untouched.
+
+## 2026-12-08: The load views: estimates, daily and weekly rollups, the two lines, vs usual (TP-2, ST-121)
+
+**Decision:** the load chart and the Today load line (training-picture spec
+3.1 and 3.4) read `security_invoker` views in
+`20261208140000_tp2_load_views.sql`. Nothing is stored.
+
+- **`load_au_est`** is appended to `v_strength_session_load` and
+  `v_endurance_session_load`, each on its own side, with `est_rpe` and
+  `est_rated_sessions` (the count the median rests on). It is set only for an
+  unrated session: minutes × the median session RPE of the athlete's rated
+  sessions of that modality in the `load.estimate` window of local days
+  before it, given `min_rated_sessions` of them. The window ends the day
+  before, so an estimate does not move with today. `load_au` stays NULL.
+  `v_weekly_session_load` gains `load_au_est` and `estimated_sessions`.
+- **Cross-side rollups** `v_daily_session_load`, `v_load_trend` and
+  `v_weekly_load_vs_usual`, all model-eligible efforts only (the basis of
+  `v_weekly_session_load` since 20261207080200), so bars, band and lines
+  agree. `withheld_sessions` counts the rest.
+- **The lines** are the spec's recursion, computed as its closed form (one
+  running window sum over a day grid), not a recursive CTE. Shown for 400
+  days; the sum starts 126 days (3 × 42) earlier, from zero, so the oldest
+  day shown is within about 5% of the full-history value and a 52-week chart
+  does not open on a fake ramp. The spec's 400-day bound is a cost bound on
+  the recursion: the grid and sums here are bounded to 526 days, and the
+  daily rollup under them is read once over the athlete's history (a bound
+  on `local_date` cannot use an index, and pushed into the session views it
+  measured slower than one read).
+  Per-modality parts (lift, run, other) sum to each line. The lines are never
+  differenced, divided or banded, and no column is named for fitness,
+  fatigue or form.
+- **Coverage** is `rated × 100 >= load.coverage × (sessions + withheld)`,
+  never output as a percentage. A withheld effort counts as a session whose
+  load the reader cannot use, like an unrated one, so the coach never sees a
+  band or a solid line over efforts it cannot see. A window with no session
+  is met: its zeros are real.
+- **Your usual** is min, median and max over the qualifying weeks among the
+  `load.usual` weeks before each week, a week's value being the bar's full
+  height (rated + estimated). A week with no session after the athlete's
+  first is a real zero week and qualifies. Under `min_weeks` the band is
+  NULL beside its count. The week is shown beside the band, never divided by
+  it, and nothing grades it.
+- **The estimate's median uses every rated effort of the modality**,
+  withheld ones included: the RPE is the athlete's own tap, not the source's
+  measurement. Which efforts' load reaches the coach is decided at the
+  rollups.
+- **EB-19 follows dependencies through views.** The direct check never saw a
+  view that reads `v_endurance_session_load`; the allowlist now names
+  `v_weekly_session_load` and `v_training_gaps` (the ST-100 meeting points)
+  and the three TP-2 rollups, so a strength view that reads any of them
+  fails.
+
+**Residual:** the athlete's own chart reads the same model-eligible basis, so
+for an athlete whose Garmin data is not cleared for the model (no
+`data_origin_overrides` row) the Garmin-only runs are counted as withheld,
+not drawn. That is the ST-100 basis, unchanged here; drawing them for the
+athlete while hiding them from the coach would need a second, unfiltered
+series.

@@ -14,7 +14,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
@@ -471,6 +471,13 @@ describe("Today + coach plan changes (onPlanChanged)", () => {
 
     // The DAY 1..N fallback auto-expands today's row on mount.
     await screen.findByText("Squat");
+    // The plan-change handler finds the open row through a ref that a passive
+    // effect mirrors from `expanded`. findByText can resolve between the
+    // commit that shows the row and that effect (under load the scheduler
+    // yields there), and a plan change fired in that gap sees no open row.
+    // Only a test fires into that sub-frame window right after mount (#122).
+    // Let the commit's effects run first.
+    await act(async () => {});
 
     // A coach turn rewrote the day while this screen was still open.
     getResolvedPrescriptions.mockResolvedValue({
@@ -738,8 +745,12 @@ describe("Today + coach plan changes (onPlanChanged)", () => {
     render(<Today presentation="train" userId="u1" />);
     expect(await screen.findByRole("heading", { name: "second-prog" })).toBeTruthy();
     expect(screen.getByText(/TODAY · Second block/)).toBeTruthy();
-    expect(getDoneWorkoutIds).toHaveBeenCalledWith(second.id, [other.id]);
-    expect(getDoneWorkoutIds).toHaveBeenCalledWith(PROGRAM.id, [mine.id]);
+    // The done-state reads run in a passive effect of the commit that drew
+    // the heading, so they can land just after it under load (#122).
+    await waitFor(() => {
+      expect(getDoneWorkoutIds).toHaveBeenCalledWith(second.id, [other.id]);
+      expect(getDoneWorkoutIds).toHaveBeenCalledWith(PROGRAM.id, [mine.id]);
+    });
   });
 
   it("names, rather than hides, a second program when plans are undated", async () => {

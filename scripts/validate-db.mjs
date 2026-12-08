@@ -6320,20 +6320,33 @@ await db.exec("reset role;");
   });
 
   await check("EB-19: strength views do not read any endurance table (endurance is never a dependency)", async () => {
+    // Followed through views (TP-2): a view that reads an endurance VIEW reads
+    // endurance too, so a strength view reading a cross-side rollup (one that
+    // itself reads v_endurance_session_load) is caught here, not only one
+    // naming an endurance table directly.
     const deps = await db.query(`
-      select distinct v.relname as view, t.relname as uses
-        from pg_depend d
-        join pg_rewrite r on r.oid = d.objid
-        join pg_class v on v.oid = r.ev_class
-        join pg_class t on t.oid = d.refobjid
-       where t.relname in ('activities','activity_laps','activity_streams','wellness_daily','v_live_activities')
-         and v.relname in (select viewname from pg_views where schemaname = 'public')
-         and v.relname <> t.relname
-       order by 1, 2`);
+      with recursive reads (view_oid, view, uses) as (
+        select distinct v.oid, v.relname::text, t.relname::text
+          from pg_depend d
+          join pg_rewrite r on r.oid = d.objid
+          join pg_class v on v.oid = r.ev_class
+          join pg_class t on t.oid = d.refobjid
+         where t.relname in ('activities','activity_laps','activity_streams','wellness_daily','v_live_activities')
+           and v.relname in (select viewname from pg_views where schemaname = 'public')
+           and v.relname <> t.relname
+        union
+        select distinct v.oid, v.relname::text, reads.view
+          from reads
+          join pg_depend d on d.refobjid = reads.view_oid
+          join pg_rewrite r on r.oid = d.objid
+          join pg_class v on v.oid = r.ev_class
+         where v.relname in (select viewname from pg_views where schemaname = 'public')
+           and v.oid <> reads.view_oid
+      )
+      select distinct view, uses from reads order by 1, 2`);
     // v_endurance_session_load (ST-100) is the endurance half of session
     // load; the strength half, v_strength_session_load, reads no endurance
-    // relation (checked in the ST-100 block). Only the weekly rollup and the
-    // gaps view read both.
+    // relation (checked in the ST-100 block).
     const allowed = new Set(["v_live_activities", "v_weekly_endurance", "v_activity_model_eligibility",
       "v_activity_running_dynamics", "v_activity_descent", "v_endurance_session_load",
       // ST-111/112: annotations, gear and race debriefs are endurance reads.
@@ -6342,7 +6355,17 @@ await db.exec("reset role;");
       // ST-110: the weekly read puts lifts and runs side by side. It is a
       // read surface over both halves; no strength view, trigger or write
       // path reads it, so strength still depends on nothing endurance.
-      "v_weekly_continuity"]);
+      "v_weekly_continuity",
+      // ST-100 (decisions 2026-12-07): the two places session load meets
+      // across sides. They read v_endurance_session_load, so the direct check
+      // never listed them.
+      "v_weekly_session_load", "v_training_gaps",
+      // TP-2: the cross-side load rollups (training-picture spec section 8).
+      "v_daily_session_load", "v_load_trend", "v_weekly_load_vs_usual"]);
+    // TP-4 (ST-123): v_legs_weekly is a cross-side rollup (runs and lower-body
+    // sets per week) and v_wellness_signals an endurance view over
+    // wellness_daily. No strength view reads either (validate-db TP-4).
+    for (const v of ["v_legs_weekly", "v_wellness_signals"]) allowed.add(v);
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
     assertEq(strange, [], "only endurance views read endurance tables");
   });
@@ -7121,6 +7144,42 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     }
   });
 
+  await check("ST-150: a 42501 is a verdict only when RLS or our own RAISE said no; any other is a missing privilege, a server fault", async () => {
+    // is_server_fault(sqlstate, message, PG_EXCEPTION_CONTEXT), 20261208030000.
+    // The messages and context shapes are the ones PGlite produced on the
+    // real mutation paths (the M5 readiness check below drives three of them).
+    const fault = async (state, message, context) =>
+      (await db.query(`select mutations.is_server_fault($1, $2, $3) as f`, [state, message, context])).rows[0].f;
+    const stmt = (sql, fn, at = "SQL statement") => `SQL statement "${sql}"\nPL/pgSQL function ${fn} line 20 at ${at}`;
+    const cases = [
+      // the engine refusing the server's own code a privilege: retry
+      ["42501", "permission denied for table set_voids", stmt("insert into public.set_voids (set_id, user_id) values (v_set, v_uid)", "mutations.void_set_v1(uuid,jsonb)"), true],
+      ["42501", "permission denied for table exercises", stmt("insert into public.sets (id) values (v_row.id)", "mutations.log_set_v1(uuid,jsonb)"), true],
+      ["42501", "permission denied for function apply_plan_edit_with_delete", stmt("SELECT public.apply_plan_edit_with_delete(v_day)", "mutations.apply_plan_edit_v1(uuid,jsonb)", "PERFORM"), true],
+      ["42501", "permission denied for schema public", "PL/pgSQL function mutations.void_set_v1(uuid,jsonb) line 17 at SQL statement", true],
+      ["42501", "must be owner of materialized view v_probe", stmt("refresh materialized view public.v_probe", "mutations.probe_v1(uuid,jsonb)"), true],
+      ["42501", "permission denied for table sets", null, true],
+      // only the INNERMOST frame counts: a privilege error while evaluating a
+      // RAISE's own message expression is still the engine's refusal
+      ["42501", "permission denied for table sets", 'SQL expression "(select count(*) from public.sets)"\nPL/pgSQL function public.probe() line 3 at RAISE', true],
+      // a row-level security policy refusing the row: a verdict, ledgered
+      ["42501", 'new row violates row-level security policy for table "sets"', stmt("insert into public.sets (id) values (v_row.id)", "mutations.log_set_v1(uuid,jsonb)"), false],
+      ["42501", 'new row violates row-level security policy (USING expression) for table "exercise_prefs"', stmt("insert into public.exercise_prefs (user_id) values (v_uid) on conflict do update set bar_kg = 1", "mutations.set_exercise_pref_v1(uuid,jsonb)"), false],
+      // our own code refusing it with RAISE: a verdict, whatever it says
+      ["42501", "planned workout not found", 'PL/pgSQL function apply_plan_edit_with_delete(uuid,uuid,jsonb,uuid[],text,boolean,uuid[],uuid) line 17 at RAISE\nSQL statement "SELECT public.apply_plan_edit_with_delete(v_day)"', false],
+      ["42501", "permission denied: worded like a privilege error on purpose", "PL/pgSQL function public.probe_trigger() line 4 at RAISE\nSQL statement \"insert into public.sets (id) values (v_row.id)\"", false],
+      // the SQLSTATE-only classes are unchanged
+      ["42703", 'column "nope" does not exist', null, true],
+      ["0A000", "not supported", null, true],
+      ["P0003", "query returned more than one row", null, true],
+      ["P0001", "refused", "PL/pgSQL function public.probe() line 3 at RAISE", false],
+      ["23514", "check failed", null, false],
+      ["MRREJ", "nope", "PL/pgSQL function public.probe() line 3 at RAISE", false],
+    ];
+    for (const [state, message, context, expected] of cases)
+      assertEq([state, message, await fault(state, message, context)], [state, message, expected], "is_server_fault");
+  });
+
   await check("replay: a REJECTED ledger row with different args under the same id is mutation_id_reused", async () => {
     const id = MID(9300);
     const first = await apply(MA, env(id, "probe", { action: "reject" }));
@@ -7695,8 +7754,46 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       assertEq(bad.map(([k, r]) => `${k}:${r.status}:${r.code}:${r.message ?? ""}`), [], "every mutation accepted");
       // And the visible-exercise clause still holds when app_mutator writes
       // through its own grants, its read of exercises included (ST-137).
-      const priv = await run(SU, "log_set", setArgs(RS(44), MS(40), { exercise_id: "Mut_Private_Lift", set_index: 9 }));
+      const privId = nextId();
+      const privArgs = setArgs(RS(44), MS(40), { exercise_id: "Mut_Private_Lift", set_index: 9 });
+      const priv = await run(SU, "log_set", privArgs, privId);
       assertEq([priv.status, priv.code], ["rejected", "42501"], "another user's private exercise, with authenticated writes revoked");
+      // ST-150: that 42501 is the POLICY's verdict on the row, so it stays a
+      // final, ledgered rejection and the same id replays it.
+      assert(/violates row-level security policy/.test(priv.message ?? ""), `the policy's wording: ${priv.message}`);
+      assertEq((await ledger(SU, privId)).map((x) => [x.status, x.code]), [["rejected", "42501"]], "a policy refusal is ledgered");
+      const privAgain = await run(SU, "log_set", privArgs, privId);
+      assertEq([privAgain.status, privAgain.code, privAgain.replayed], ["rejected", "42501", true], "and replays as rejected");
+      // So is our own code's 42501 (a plan function's RAISE).
+      const foreignId = nextId();
+      const foreignArgs = { planned_workout_id: RW(42), ordered_ids: [] };
+      const foreign = await run(SO, "apply_plan_edit", foreignArgs, foreignId);
+      assertEq([foreign.status, foreign.code], ["rejected", "42501"], `another user's day: ${JSON.stringify(foreign)}`);
+      assertEq((await ledger(SO, foreignId)).map((x) => [x.status, x.code]), [["rejected", "42501"]], "a RAISEd refusal is ledgered");
+      const foreignAgain = await run(SO, "apply_plan_edit", foreignArgs, foreignId);
+      assertEq([foreignAgain.status, foreignAgain.code, foreignAgain.replayed], ["rejected", "42501", true], "and replays as rejected");
+      // A missing PRIVILEGE is the server's fault, not the write's: with
+      // app_mutator's own set_voids insert grant gone too (the M5 failure
+      // mode: a mutation path reaching a table it was never granted), the
+      // void is answered retry, never ledgered, and the SAME mutation id lands
+      // once a migration puts the grant back.
+      const started = await run(SU, "start_session", { session_id: MS(42), planned_workout_id: null, started_at: iso(600_000) });
+      const logged = await run(SU, "log_set", setArgs(RS(45), MS(42)));
+      assertEq([started.status, logged.status], ["accepted", "accepted"], "a set to void");
+      await db.exec(`revoke insert on public.set_voids from app_mutator`);
+      assertEq((await db.query(`select has_table_privilege('app_mutator', 'public.set_voids', 'insert') as can`)).rows[0].can, false, "no grant left");
+      const voidId = nextId();
+      const denied = await run(SU, "void_set", { set_id: RS(45) }, voidId);
+      assertEq([denied.status, denied.code, denied.replayed], ["retry", "42501", false], `a missing grant is retry: ${JSON.stringify(denied)}`);
+      assertEq(denied.message, "permission denied for table set_voids", "the engine's own wording reaches the client");
+      assertEq(await ledger(SU, voidId), [], "a missing grant is never ledgered");
+      assertEq(await voided(RS(45)), false, "nothing voided");
+      await db.exec(`grant insert on public.set_voids to app_mutator`);
+      const fixed = await run(SU, "void_set", { set_id: RS(45) }, voidId);
+      assertEq([fixed.status, fixed.replayed], ["accepted", false], `the same id lands once the grant is back: ${JSON.stringify(fixed)}`);
+      assertEq(await voided(RS(45)), true, "voided");
+      const fixedAgain = await run(SU, "void_set", { set_id: RS(45) }, voidId);
+      assertEq([fixedAgain.status, fixedAgain.replayed], ["accepted", true], "and from then on replays as accepted");
     } finally {
       await db.exec(`rollback;`);
     }
@@ -8402,6 +8499,648 @@ console.log("\nST-100 listening and adaptation:");
       [...views].sort().map((v) => [v, true]), "security_invoker");
     const del = await db.query(`select policyname from pg_policies where tablename = 'adaptation_proposals' and cmd = 'DELETE'`);
     assertEq(del.rows, [], "no delete policy");
+  });
+}
+
+
+// --- TP-2 load views (20261208140000) --------------------------------------
+// The estimate (load.estimate), daily and weekly rollups, the EWMA lines
+// (v_load_trend) and the week beside its usual (v_weekly_load_vs_usual).
+// Training-picture spec 3.4 and 8. Expected values for the lines and the band
+// are recomputed here from the rollups' own inputs, by the spec's recursion
+// and windowing, so the views are checked against the definition rather than
+// against themselves.
+console.log("\nTP-2 load views:");
+{
+  const TA = "00000000-0000-4000-8000-0000002a0001"; // estimates, lines, coverage
+  const TB = "00000000-0000-4000-8000-0000002a0002"; // another athlete (isolation, RLS parity)
+  const TW = "00000000-0000-4000-8000-0000002a0003"; // weeks: the usual band
+  const TH = "00000000-0000-4000-8000-0000002a0004"; // a withheld effort
+  const TL = "00000000-0000-4000-8000-0000002a0005"; // the 400-day bound
+  await db.exec(`insert into auth.users (id, email) values ('${TA}', 'ta@example.test'), ('${TB}', 'tb@example.test'),
+                   ('${TW}', 'tw@example.test'), ('${TH}', 'th@example.test'), ('${TL}', 'tl@example.test');`);
+  const LOAD_VIEWS = ["v_strength_session_load", "v_endurance_session_load", "v_weekly_session_load",
+    "v_daily_session_load", "v_load_trend", "v_weekly_load_vs_usual"];
+  const todayOf = async (uid) => (await db.query(`select (now() at time zone app_tz($1::uuid))::date::text as d`, [uid])).rows[0].d;
+  const shift = (iso, n) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const today = await todayOf(TA);
+  for (const u of [TB, TW, TH, TL]) assertEq(await todayOf(u), today, "the fixtures share one local today");
+  const day = (n) => shift(today, n);
+  const num = (v) => (v === null || v === undefined ? null : Number(v));
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  // Times are the athlete's local wall clock (app_tz), so a fixture's local
+  // day is the day it names whatever the deployment's default zone.
+  const local = (on, hour) => `${on}T${String(hour).padStart(2, "0")}:00:00`;
+  // A finished lift: one working set (voided when asked), then ended_at and
+  // the session RPE, as the PWA's Finish leaves it.
+  const lift = async (uid, on, { rpe = null, minutes = 60, hour = 12, voided = false } = {}) => {
+    const sid = await freshId();
+    const setId = await freshId();
+    await db.query(`insert into sessions (id, user_id, started_at) values ($1, $2, $3::timestamp at time zone app_tz($2::uuid))`,
+      [sid, uid, local(on, hour)]);
+    await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                    select $1, $2, $3, 'Barbell_Squat', 0, 'working', 100, 5, s.started_at + interval '5 minutes'
+                      from sessions s where s.id = $3`,
+      [setId, uid, sid]);
+    if (voided) await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [setId, uid]);
+    await db.query(`update sessions set ended_at = started_at + make_interval(mins => $2::int), session_rpe = $3::smallint,
+                           session_rpe_updated_at = case when $3::smallint is null then null else now() end
+                     where id = $1`, [sid, minutes, rpe]);
+    return sid;
+  };
+  // An effort the athlete logged themselves (origin manual: the coach may see it).
+  let ext = 0;
+  const effort = async (uid, on, { sport = "Run", rpe = null, minutes = 50, hour = 7 } = {}) =>
+    (await asUser(uid, `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s,
+                                                perceived_rpe, rpe_recorded_at)
+                        values ($1, 'manual', $2, $3, $4::timestamp at time zone app_tz($1::uuid), $5, $5, $6::smallint,
+                                case when $6::smallint is null then null else now() end) returning id`,
+      [uid, `tp2-${++ext}`, sport, local(on, hour), minutes * 60, rpe])).rows[0].id;
+  const override = async (uid, rule, value) =>
+    (await asUser(uid, `insert into guardrail_overrides (user_id, rule_key, value, reason) values ($1, $2, $3::jsonb, 'tp2 test')
+                        returning id`, [uid, rule, JSON.stringify(value)])).rows[0].id;
+  const revoke = async (uid, rule, id) =>
+    asUser(uid, `insert into guardrail_overrides (user_id, rule_key, reason, revokes_id) values ($1, $2, 'tp2 test', $3)`, [uid, rule, id]);
+
+  // TA's lifts. The unrated lift on day -10 has the window [day -38, day -11].
+  await lift(TA, day(-40), { rpe: 10 });             // before the window
+  for (const [n, rpe] of [[-20, 6], [-18, 7], [-16, 8], [-14, 7]]) await lift(TA, day(n), { rpe });
+  await lift(TA, day(-13), { rpe: 10, voided: true }); // its only set voided: not a lift
+  const unratedLift = await lift(TA, day(-10), { minutes: 60 });
+  const ratedSameDay = await lift(TA, day(-10), { rpe: 9, minutes: 60, hour: 18 }); // the same day: not "before"
+  const liftRow = async (sid) => (await asUser(TA, `select rpe, load_au, load_au_est, est_rpe, est_rated_sessions
+                                                      from v_strength_session_load where source_id = $1`, [sid])).rows[0];
+
+  await check("TP-2: an unrated lift is estimated only from enough rated lifts in the window before it", async () => {
+    let r = await liftRow(unratedLift);
+    assertEq([r.rpe, r.load_au, r.load_au_est, r.est_rpe, r.est_rated_sessions], [null, null, null, null, 4],
+      "4 rated lifts before it (the voided, same-day and 40-days-ago lifts excluded): unrated, no estimate");
+    await lift(TA, day(-12), { rpe: 9 });
+    r = await liftRow(unratedLift);
+    assertEq([r.load_au, num(r.load_au_est), num(r.est_rpe), r.est_rated_sessions], [null, 420, 7, 5],
+      "5 rated (6, 7, 8, 7, 9): median 7 x 60 min; load_au stays NULL");
+    const rated = await liftRow(ratedSameDay);
+    assertEq([num(rated.load_au), rated.load_au_est, rated.est_rpe, rated.est_rated_sessions], [540, null, null, null],
+      "a rated lift has no estimate columns");
+  });
+
+  await check("TP-2: the estimate reads load.estimate through guardrail_param, so an override applies", async () => {
+    const o = await override(TA, "load.estimate", { min_rated_sessions: 6 });
+    assertEq((await liftRow(unratedLift)).load_au_est, null, "6 rated lifts needed now");
+    await revoke(TA, "load.estimate", o);
+    const w = await override(TA, "load.estimate", { window_days: 56 });
+    const r = await liftRow(unratedLift);
+    assertEq([num(r.load_au_est), num(r.est_rpe), r.est_rated_sessions], [450, 7.5, 6],
+      "a 56-day window reaches the day -40 lift: 6, 7, 7, 8, 9, 10, median 7.5");
+    await revoke(TA, "load.estimate", w);
+    assertEq(num((await liftRow(unratedLift)).load_au_est), 420, "revoked: the default again");
+  });
+
+  // TA's efforts: runs and hikes are separate modalities.
+  for (const [n, rpe] of [[-9, 3], [-8, 4], [-7, 5], [-6, 4]]) await effort(TA, day(n), { rpe });
+  for (const n of [-9, -8]) await effort(TA, day(n), { sport: "Hike", rpe: 9, minutes: 120, hour: 15 });
+  const discarded = await effort(TA, day(-5), { rpe: 10 });
+  await asUser(TA, `update activities set discarded_at = now() where id = $1`, [discarded]);
+  const unratedRun = await effort(TA, day(-3), { minutes: 50 });
+  const unratedHike = await effort(TA, day(-3), { sport: "Hike", minutes: 60, hour: 16 });
+  const effortRow = async (id) => (await asUser(TA, `select modality, load_au, load_au_est, est_rpe, est_rated_sessions
+                                                       from v_endurance_session_load where source_id = $1`, [id])).rows[0];
+
+  await check("TP-2: an effort is estimated from its own modality; a discarded activity is excluded", async () => {
+    let run = await effortRow(unratedRun);
+    assertEq([run.modality, run.load_au_est, run.est_rated_sessions], ["running", null, 4],
+      "4 rated runs (the discarded one and the hikes excluded): no estimate");
+    await effort(TA, day(-4), { rpe: 6 });
+    run = await effortRow(unratedRun);
+    assertEq([num(run.load_au_est), num(run.est_rpe), run.est_rated_sessions], [200, 4, 5], "runs 3, 4, 5, 4, 6: median 4 x 50 min");
+    const hike = await effortRow(unratedHike);
+    assertEq([hike.modality, hike.load_au, hike.load_au_est, hike.est_rated_sessions], ["other", null, null, 2],
+      "two rated hikes: unrated, no estimate");
+    assertEq(await effortRow(discarded), undefined, "the discarded activity is not a session");
+    const daily = (await asUser(TA, `select sessions, rated_sessions from v_daily_session_load
+                                      where local_date = $1 and modality = 'running'`, [day(-5)])).rows;
+    assertEq(daily, [], "nor a day's session");
+  });
+
+  await check("TP-2: daily and weekly rollups keep the estimate beside rated load, never in it", async () => {
+    const d = (await asUser(TA, `select local_date::text as d, modality, sessions, rated_sessions, estimated_sessions,
+                                        load_au::float8 as au, load_au_est::float8 as est, withheld_sessions
+                                   from v_daily_session_load where local_date in ($1, $2) order by 1, 2`, [day(-10), day(-3)])).rows;
+    assertEq(d, [
+      { d: day(-10), modality: "strength", sessions: 2, rated_sessions: 1, estimated_sessions: 1, au: 540, est: 420, withheld_sessions: 0 },
+      { d: day(-3), modality: "other", sessions: 1, rated_sessions: 0, estimated_sessions: 0, au: null, est: null, withheld_sessions: 0 },
+      { d: day(-3), modality: "running", sessions: 1, rated_sessions: 0, estimated_sessions: 1, au: null, est: 200, withheld_sessions: 0 },
+    ], "per day and modality; nothing rated is NULL, not 0");
+    // The weekly rollup is the daily one by week, column for column.
+    const mismatch = (await asUser(TA, `
+      select w.week_start, w.modality from v_weekly_session_load w
+        full join (select date_trunc('week', local_date::timestamptz)::date as week_start, modality,
+                          sum(sessions)::int s, sum(rated_sessions)::int r, sum(estimated_sessions)::int e,
+                          sum(load_au) au, sum(load_au_est) est, sum(withheld_sessions)::int h
+                     from v_daily_session_load group by 1, 2) d using (week_start, modality)
+       where (w.sessions, w.rated_sessions, w.estimated_sessions, w.load_au, w.load_au_est, w.withheld_sessions)
+             is distinct from (d.s, d.r, d.e, d.au, d.est, d.h)`)).rows;
+    assertEq(mismatch, [], "weekly = daily summed by week");
+  });
+
+  // The spec's recursion, from the sum's origin (today - 525, x = 0), over
+  // the daily rollup's rated + estimated AU.
+  const expectedLines = async (uid) => {
+    const rows = (await asUser(uid, `select local_date::text as d, modality, coalesce(load_au, 0)::float8 + coalesce(load_au_est, 0)::float8 as au,
+                                            sessions, rated_sessions, estimated_sessions, withheld_sessions
+                                       from v_daily_session_load`)).rows;
+    const byDay = new Map();
+    for (const r of rows) {
+      const e = byDay.get(r.d) ?? { lift: 0, run: 0, other: 0, s: 0, r: 0, e: 0, h: 0 };
+      e[{ strength: "lift", running: "run", other: "other" }[r.modality]] += r.au;
+      e.s += r.sessions; e.r += r.rated_sessions; e.e += r.estimated_sessions; e.h += r.withheld_sessions;
+      byDay.set(r.d, e);
+    }
+    const out = new Map();
+    const x = { 42: { lift: 0, run: 0, other: 0 }, 7: { lift: 0, run: 0, other: 0 } };
+    for (let n = -525; n <= 0; n++) {
+      const d = day(n);
+      const e = byDay.get(d) ?? { lift: 0, run: 0, other: 0 };
+      for (const tau of [42, 7]) for (const m of ["lift", "run", "other"]) x[tau][m] += (e[m] - x[tau][m]) / tau;
+      const win = (w) => {
+        const c = { s: 0, r: 0, e: 0, h: 0 };
+        for (let k = 0; k < w; k++) {
+          const p = byDay.get(day(n - k));
+          if (p) { c.s += p.s; c.r += p.r; c.e += p.e; c.h += p.h; }
+        }
+        return c;
+      };
+      out.set(d, { x42: { ...x[42] }, x7: { ...x[7] }, w42: win(42), w7: win(7) });
+    }
+    return out;
+  };
+  const near = (a, b) => Math.abs(a - b) <= 0.051;
+  const trendRows = async (uid) => (await asUser(uid, `select local_date::text as d, au42_per_day::float8 as a42, au7_per_day::float8 as a7,
+      lift_au42_per_day::float8 as l42, run_au42_per_day::float8 as r42, other_au42_per_day::float8 as o42,
+      lift_au7_per_day::float8 as l7, run_au7_per_day::float8 as r7, other_au7_per_day::float8 as o7,
+      sessions_42d, rated_sessions_42d, estimated_sessions_42d, withheld_sessions_42d,
+      sessions_7d, rated_sessions_7d, estimated_sessions_7d, withheld_sessions_7d, coverage_42d_met, coverage_7d_met
+    from v_load_trend order by local_date`)).rows;
+  const compareLines = (rows, exp) => {
+    const bad = [];
+    for (const r of rows) {
+      const e = exp.get(r.d);
+      const t42 = e.x42.lift + e.x42.run + e.x42.other;
+      const t7 = e.x7.lift + e.x7.run + e.x7.other;
+      const pairs = [[r.a42, t42], [r.a7, t7], [r.l42, e.x42.lift], [r.r42, e.x42.run], [r.o42, e.x42.other],
+        [r.l7, e.x7.lift], [r.r7, e.x7.run], [r.o7, e.x7.other]];
+      if (!pairs.every(([got, want]) => near(got, want))) bad.push({ d: r.d, got: pairs.map((p) => p[0]), want: pairs.map((p) => +p[1].toFixed(2)) });
+      const c = [r.sessions_42d, r.rated_sessions_42d, r.estimated_sessions_42d, r.withheld_sessions_42d,
+        r.sessions_7d, r.rated_sessions_7d, r.estimated_sessions_7d, r.withheld_sessions_7d];
+      const w = [e.w42.s, e.w42.r, e.w42.e, e.w42.h, e.w7.s, e.w7.r, e.w7.e, e.w7.h];
+      if (JSON.stringify(c) !== JSON.stringify(w)) bad.push({ d: r.d, counts: c, want: w });
+    }
+    return bad;
+  };
+
+  await check("TP-2: v_load_trend is the EWMA (42 and 7) of rated + estimated daily AU, every day to today", async () => {
+    const rows = await trendRows(TA);
+    assertEq([rows.length, rows[0].d, rows.at(-1).d], [41, day(-40), today], "one row a day from the first session to today");
+    assertEq(compareLines(rows, await expectedLines(TA)), [], "lines, per-modality parts and window counts match the recursion");
+    const t = rows.at(-1);
+    assertEq([t.sessions_7d, t.rated_sessions_7d, t.estimated_sessions_7d], [4, 2, 1],
+      "last 7 days: runs on -6 and -4 rated, -3 estimated, the hike on -3 neither; the discarded run is not counted");
+    assert(t.a42 > 0 && t.a7 > 0, "the lines carry the estimates (an unrated run is not zero)");
+  });
+
+  await check("TP-2: the solid line follows load.coverage (two counts), and an override applies", async () => {
+    let t = (await trendRows(TA)).at(-1);
+    // 7 days: 2 rated of 4. 42 days: every TA session but the day -40 lift.
+    assertEq([t.coverage_7d_met, t.sessions_7d, t.rated_sessions_7d], [false, 4, 2], "2 of 4 is under 70: dashed");
+    assertEq(t.coverage_42d_met, t.rated_sessions_42d * 100 >= 70 * (t.sessions_42d + t.withheld_sessions_42d), "42-day rule");
+    const o = await override(TA, "load.coverage", { min_rated_pct: 50 });
+    t = (await trendRows(TA)).at(-1);
+    assertEq(t.coverage_7d_met, true, "an athlete's 50 makes 2 of 4 solid");
+    await revoke(TA, "load.coverage", o);
+    assertEq((await trendRows(TA)).at(-1).coverage_7d_met, false, "revoked: dashed again");
+  });
+
+  await check("TP-2: the 400-day bound; history before it warms the line, history before the warm-up does not count", async () => {
+    await lift(TL, day(-600), { rpe: 10, minutes: 600 }); // before the sum's origin (today - 525)
+    await lift(TL, day(-450), { rpe: 8, minutes: 60 });   // in the warm-up
+    await lift(TL, day(-10), { rpe: 6, minutes: 45 });
+    const rows = await trendRows(TL);
+    assertEq([rows.length, rows[0].d, rows.at(-1).d], [400, day(-399), today], "400 rows, ending today");
+    assertEq(compareLines(rows, await expectedLines(TL)), [], "matches the recursion from today - 525");
+    assert(rows[0].a42 > 3 && rows[0].a42 < 4, `the day -450 lift still shows on day -399 (${rows[0].a42})`);
+  });
+
+  await check("TP-2: a withheld effort is counted, never summed, and is not rated load the reader can use", async () => {
+    await effort(TH, day(-3), { rpe: 5, minutes: 60 });
+    await asService(`insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                                             perceived_rpe, rpe_recorded_at, origin)
+                     values ($1, 'strava', 'tp2-strava', 'Run', 'Run', $2::timestamp at time zone app_tz($1::uuid), 3600, 3600, 9, now(),
+                             'strava')`, [TH, local(day(-2), 7)]);
+    const d = (await asUser(TH, `select local_date::text as d, sessions, rated_sessions, load_au::float8 as au, withheld_sessions
+                                   from v_daily_session_load order by 1`)).rows;
+    assertEq(d, [{ d: day(-3), sessions: 1, rated_sessions: 1, au: 300, withheld_sessions: 0 },
+                 { d: day(-2), sessions: 0, rated_sessions: 0, au: null, withheld_sessions: 1 }], "counted, not summed");
+    const t = (await trendRows(TH)).at(-1);
+    assertEq([t.sessions_7d, t.rated_sessions_7d, t.withheld_sessions_7d, t.coverage_7d_met], [1, 1, 1, false],
+      "1 usable of 2: the line is dashed");
+    assertEq(compareLines(await trendRows(TH), await expectedLines(TH)), [], "the line is the eligible run's alone");
+  });
+
+  // TW: weeks. Every rated lift is RPE 5 x 60 min = 300 AU, so any estimate is
+  // 300 too once five rated lifts precede it.
+  const monday = (await db.query(`select date_trunc('week', ((now() at time zone app_tz($1::uuid))::date)::timestamptz)::date::text as d`, [TW])).rows[0].d;
+  const wk = (n, dow = 1) => shift(monday, -7 * n + dow); // n weeks before this one; dow 0 = Monday
+  const plan = { 8: [5, 5, 5], 7: [5, 5], 6: [5, 5], 5: [5, null, null], 4: [], 3: [5, 5, 5, null], 2: [5, 5, 5, 5], 1: [5] };
+  for (const [n, rpes] of Object.entries(plan)) {
+    let i = 0;
+    for (const rpe of rpes) await lift(TW, wk(Number(n), i++), { rpe });
+  }
+  await lift(TW, monday, { rpe: 5, hour: 0 });
+  // The spec, recomputed: weeks from the first one to this one, a week with no
+  // session a real zero; a week qualifies when rated x 100 >= pct x (sessions
+  // + withheld); the band is over the qualifying weeks among the `weeks`
+  // before it, rated + estimated AU, shown from `minWeeks` qualifying weeks.
+  const expectedUsual = async (uid, { weeks = 6, minWeeks = 3, pct = 70 } = {}) => {
+    const w = (await asUser(uid, `select week_start::text as wk, sum(sessions)::int s, sum(rated_sessions)::int r,
+                                         sum(estimated_sessions)::int e, sum(withheld_sessions)::int h,
+                                         sum(load_au)::float8 au, sum(load_au_est)::float8 est
+                                    from v_weekly_session_load group by 1 order by 1`)).rows;
+    const byWeek = new Map(w.map((x) => [x.wk, x]));
+    const out = [];
+    const all = [];
+    for (let d = w[0].wk; d <= monday; d = shift(d, 7)) {
+      const x = byWeek.get(d) ?? { s: 0, r: 0, e: 0, h: 0, au: null, est: null };
+      const met = x.r * 100 >= pct * (x.s + x.h);
+      all.push({ wk: d, met, value: (x.au ?? 0) + (x.est ?? 0) });
+      const prior = all.slice(Math.max(0, all.length - 1 - weeks), all.length - 1).filter((p) => p.met).map((p) => p.value);
+      const sorted = [...prior].sort((a, b) => a - b);
+      const median = sorted.length === 0 ? null
+        : sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+      const shown = prior.length >= minWeeks;
+      out.push({ wk: d, in_progress: d === monday, s: x.s, r: x.r, e: x.e, h: x.h, au: x.au, est: x.est, met,
+        n: prior.length, min: shown ? sorted[0] : null, med: shown ? Math.round(median) : null, max: shown ? sorted.at(-1) : null });
+    }
+    return out;
+  };
+  const usualRows = async (uid) => (await asUser(uid, `select week_start::text as wk, in_progress, sessions s, rated_sessions r,
+      estimated_sessions e, withheld_sessions h, load_au::float8 au, load_au_est::float8 est, coverage_met met, usual_weeks n,
+      usual_min_au::float8 min, usual_median_au::float8 med, usual_max_au::float8 max
+    from v_weekly_load_vs_usual order by week_start`)).rows;
+
+  await check("TP-2: this week beside the usual band of the qualifying weeks before it", async () => {
+    const rows = await usualRows(TW);
+    assertEq(rows, await expectedUsual(TW), "every week matches the definition");
+    const now = rows.at(-1);
+    assertEq([now.wk, now.in_progress, now.au, now.est, now.met], [monday, true, 300, null, true], "this week, rated and estimate apart");
+    // Weeks -6..-1: -5 (1 rated of 3) does not qualify; -4, with no session,
+    // is a real zero week and does.
+    assertEq([now.n, now.min, now.max], [5, 0, 1200], "5 qualifying weeks; the empty week is the minimum");
+    const w5 = rows.find((r) => r.wk === wk(5, 0));
+    assertEq([w5.s, w5.r, w5.e, w5.met], [3, 1, 2, false], "1 rated of 3 (two estimated) is not enough rated");
+  });
+
+  await check("TP-2: under load.usual min_weeks there is no band, only the count; overrides apply", async () => {
+    let w6 = (await usualRows(TW)).find((r) => r.wk === wk(6, 0));
+    assertEq([w6.n, w6.min, w6.med, w6.max], [2, null, null, null], "two weeks of history before it: no band");
+    const o = await override(TW, "load.usual", { min_weeks: 2 });
+    w6 = (await usualRows(TW)).find((r) => r.wk === wk(6, 0));
+    assertEq([w6.n, w6.min, w6.max], [2, 600, 900], "an athlete's 2 shows it");
+    const w = await override(TW, "load.usual", { weeks: 4 });
+    assertEq(await usualRows(TW), await expectedUsual(TW, { weeks: 4, minWeeks: 2 }), "a 4-week usual");
+    await revoke(TW, "load.usual", w);
+    await revoke(TW, "load.usual", o);
+    const c = await override(TW, "load.coverage", { min_rated_pct: 100 });
+    const strict = await usualRows(TW);
+    assertEq(strict, await expectedUsual(TW, { pct: 100 }), "load.coverage moves which weeks qualify");
+    assertEq(strict.find((r) => r.wk === wk(3, 0)).met, false, "3 rated of 4 is not every session");
+    await revoke(TW, "load.coverage", c);
+  });
+
+  await check("TP-2: the views' frames cover the catalogue's largest windows (estimate 56 days, usual 12 weeks)", async () => {
+    const max = async (rule, param) => (await db.query(
+      `select (guardrail_catalogue() -> $1 -> 'params' -> $2 ->> 'max')::int as m`, [rule, param])).rows[0].m;
+    const days = await max("load.estimate", "window_days");
+    assert(days <= 56, `load.estimate window_days may reach ${days}; widen the session-load views' frame (56 days) with it`);
+    const weeks = await max("load.usual", "weeks");
+    assert(weeks <= 12, `load.usual weeks may reach ${weeks}; widen v_weekly_load_vs_usual's frame (12 preceding) with it`);
+  });
+
+  await check("TP-2: RLS parity: the owner and the service role see the same rows, another athlete none", async () => {
+    await lift(TB, day(-2), { rpe: 6 });
+    await effort(TB, day(-2), { rpe: 4 });
+    for (const v of LOAD_VIEWS) {
+      for (const owner of [TA, TW]) {
+        const mine = (await asUser(owner, `select * from ${v} t order by t::text`)).rows;
+        const svc = (await asService(`select * from ${v} t where user_id = $1 order by t::text`, [owner])).rows;
+        if (owner === TA) assert(mine.length > 0, `${v}: ${owner} has rows`);
+        assertEq(JSON.stringify(mine), JSON.stringify(svc), `${v}: owner and service role agree`);
+        assertEq((await asUser(TB, `select count(*)::int as n from ${v} where user_id = $1`, [owner])).rows[0].n, 0,
+          `${v}: another athlete sees none of ${owner}'s rows`);
+      }
+    }
+    assertEq(await codeOf(() => asUser(TB, `select guardrail_param($1, 'load.coverage', 'min_rated_pct')`, [TA])), "42501",
+      "nor another athlete's thresholds");
+  });
+
+  await check("TP-2: every load view is security_invoker; no output column is a ratio, ACWR, TSB/Form or score", async () => {
+    const opts = (await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [LOAD_VIEWS])).rows;
+    assertEq(opts.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
+      [...LOAD_VIEWS].sort().map((v) => [v, true]), "security_invoker");
+    const cols = (await db.query(`select table_name, column_name from information_schema.columns
+                                   where table_schema = 'public' and table_name = any($1)`, [LOAD_VIEWS])).rows;
+    const refused = new Set(["ratio", "acwr", "tsb", "form", "fitness", "fatigue", "freshness", "readiness", "score", "pct",
+      "percent", "percentage", "share", "ctl", "atl", "strain", "monotony", "index", "zone", "band"]);
+    assertEq(cols.filter((c) => c.column_name.split("_").some((t) => refused.has(t))).map((c) => `${c.table_name}.${c.column_name}`), [],
+      "refused names (decisions 2026-12-07; spec 3.4 'Not drawn')");
+  });
+
+  await check("TP-2: columns are appended to the session-load views, never reordered", async () => {
+    const order = async (v) => (await db.query(`select column_name from information_schema.columns
+                                                 where table_schema = 'public' and table_name = $1 order by ordinal_position`, [v]))
+      .rows.map((r) => r.column_name);
+    assertEq(await order("v_strength_session_load"), ["user_id", "modality", "source", "source_id", "local_date", "duration_min",
+      "rpe", "rpe_recorded_at", "load_au", "duration_over_4h", "load_au_est", "est_rpe", "est_rated_sessions"], "strength");
+    assertEq(await order("v_endurance_session_load"), ["user_id", "modality", "source", "source_id", "local_date", "duration_min",
+      "rpe", "rpe_recorded_at", "load_au", "duration_over_4h", "model_eligible", "load_au_est", "est_rpe", "est_rated_sessions"],
+      "endurance");
+    assertEq(await order("v_weekly_session_load"), ["user_id", "week_start", "modality", "sessions", "rated_sessions", "load_au",
+      "duration_min", "over_4h_sessions", "withheld_sessions", "load_au_est", "estimated_sessions"], "weekly");
+  });
+}
+
+// --- TP-4 legs and feel views (20261208150000) ------------------------------
+// v_legs_weekly (cross-side) and v_wellness_signals (endurance). Spec:
+// docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md 3.3,
+// 3.6, 5.2, 8. Unknown is never zero, counts sit beside every mean and sum,
+// nothing is a score, and the origin of every effort travels with it.
+console.log("\nTP-4 legs and feel views:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const TA = "00000000-0000-4000-8000-0000000f4001"; // the athlete under test
+  const TB = "00000000-0000-4000-8000-0000000f4002"; // someone else (isolation, short history)
+  const TC = "00000000-0000-4000-8000-0000000f4003"; // a run with a copy the model may not see
+  await db.exec(`
+    insert into auth.users (id, email) values ('${TA}', 'ta@example.test'), ('${TB}', 'tb@example.test'), ('${TC}', 'tc@example.test');
+    insert into user_config (user_id, tz) values ('${TA}', 'America/Denver'), ('${TC}', 'America/Denver');
+    insert into exercises (id, name, primary_muscles, secondary_muscles, source) values
+      ('TP4_Squat', 'TP4 Squat', array['quadriceps'], array['glutes', 'hamstrings'], 'curated'),
+      ('TP4_Calf', 'TP4 Calf Raise', array['calves'], '{}', 'curated'),
+      ('TP4_Press', 'TP4 Press', array['chest'], array['triceps'], 'curated');
+  `);
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const monday = (await db.query(
+    `select date_trunc('week', now() at time zone app_tz($1::uuid))::date::text as d`, [TA])).rows[0].d;
+  const wk = (n, plusDays = 0) => {
+    const d = new Date(`${monday}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 7 * n + plusDays);
+    return d.toISOString().slice(0, 10);
+  };
+  const noon = (n, plusDays = 0) => `${wk(n, plusDays)} 12:00:00 America/Denver`;
+  let seq = 0;
+  // A run as the sync writes it. fit_upload -> origin athlete_file (eligible).
+  const run = async (n, d, o = {}) => (await db.query(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                             distance_m, ascent_m, descent_m, fidelity)
+     values ($1, $2, $3, $4, $4, $5::timestamptz, $6, $6, $7, $8, $9, $10) returning id`,
+    [o.user ?? TA, o.source ?? "fit_upload", `tp4-${++seq}`, o.sport ?? "running", o.at ?? noon(n, d), o.secs ?? 3600,
+     o.km === null ? null : (o.km ?? 10) * 1000, o.ascent === undefined ? 100 : o.ascent,
+     o.descent === undefined ? 100 : o.descent, o.fidelity ?? 40])).rows[0].id;
+
+  // W-10: one run, vert unknown. W-9: lifting only (and a voided set).
+  // W-7..W-3: 10 km + 12 km, ascent 250 a week, descent 300..700.
+  // W-3 also holds a 21 km RACE. W-2: one descent unknown. W-1: 14 km, a
+  // treadmill run with no vert, and a discarded 30 km run. W0: one run.
+  await run(-10, 2, { km: 8, secs: 2700, ascent: null, descent: null });
+  for (const [n, first] of [[-7, 100], [-6, 200], [-5, 300], [-4, 400], [-3, 500], [-2, null]]) {
+    await run(n, 1, { km: 10, secs: 3600, ascent: 100, descent: first });
+    await run(n, 3, { km: 12, secs: 4200, ascent: 150, descent: 200 });
+  }
+  const race = await run(-3, 5, { km: 21, secs: 7200, ascent: 0, descent: 0 });
+  await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)
+                  values ($1, 'race', 'TP4 half', $2, 'B', 21, $3)`, [TA, wk(-3, 5), race]);
+  await run(-1, 1, { km: 14, secs: 5400, ascent: 300, descent: 800 });
+  await run(-1, 2, { km: 8, secs: 2400, ascent: null, descent: null, sport: "treadmill running" });
+  const gone = await run(-1, 4, { km: 30, secs: 10800, ascent: 900, descent: 900 });
+  await db.query(`update activities set discarded_at = now() where id = $1`, [gone]);
+  await run(0, 0, { km: 5, secs: 1800 });
+  // Lifting in W-9: squat 3 working + 1 voided + 1 warmup; calf raise 2; press 2.
+  const sess = (await db.query(`insert into sessions (id, user_id, started_at, ended_at)
+                                values (gen_random_uuid(), $1, $2::timestamptz, $2::timestamptz + interval '1 hour') returning id`,
+    [TA, noon(-9, 2)])).rows[0].id;
+  let idx = 0;
+  const set = async (ex, o = {}) => (await db.query(
+    `insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+     values (gen_random_uuid(), $1, $2, $3, $4, $5, 100, 5, $6::timestamptz + make_interval(secs => $4::int * 60)) returning id`,
+    [TA, sess, ex, idx++, o.type ?? "working", noon(-9, 2)])).rows[0].id;
+  for (let i = 0; i < 3; i++) await set("TP4_Squat");
+  const voided = await set("TP4_Squat");
+  await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [voided, TA]);
+  await set("TP4_Squat", { type: "warmup" });
+  await set("TP4_Calf");
+  await set("TP4_Calf");
+  await set("TP4_Press");
+  await set("TP4_Press");
+
+  const weeks = async (uid) => Object.fromEntries((await asUser(uid,
+    `select week_start::text as w, * from v_legs_weekly order by week_start`)).rows.map((r) => [r.w, r]));
+  const num = (v) => (v === null || v === undefined ? null : Number(v));
+
+  await check("TP-4: both views are security_invoker, on the EB-19 allowlist, and nothing reads them", async () => {
+    const opts = await db.query(`select relname, reloptions from pg_class where relname in ('v_legs_weekly', 'v_wellness_signals') order by 1`);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
+      [["v_legs_weekly", true], ["v_wellness_signals", true]], "security_invoker");
+    // Strength never reads endurance: no view (strength or otherwise) is built on these yet.
+    const users = await db.query(`
+      select distinct v.relname from pg_depend d
+        join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where t.relname in ('v_legs_weekly', 'v_wellness_signals') and v.relname <> t.relname`);
+    assertEq(users.rows, [], "no view depends on them");
+    // What each one reads, directly: live activities, never the base table.
+    const reads = (await db.query(`
+      select distinct v.relname as view, t.relname as uses from pg_depend d
+        join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where v.relname in ('v_legs_weekly', 'v_wellness_signals') and t.relkind in ('r', 'v') and v.relname <> t.relname
+       order by 1, 2`)).rows.map((x) => `${x.view} -> ${x.uses}`);
+    assertEq(reads, [
+      "v_legs_weekly -> events", "v_legs_weekly -> v_activity_model_eligibility", "v_legs_weekly -> v_live_activities",
+      "v_legs_weekly -> v_weekly_fractional_sets",
+      "v_wellness_signals -> data_origin_policy", "v_wellness_signals -> wellness_daily",
+    ], "reads");
+  });
+
+  await check("TP-4: no ratio, score or composite column; every mean and sum has its count beside it", async () => {
+    const cols = (await db.query(`select table_name, column_name from information_schema.columns
+                                   where table_schema = 'public' and table_name in ('v_legs_weekly', 'v_wellness_signals')
+                                   order by table_name, ordinal_position`)).rows;
+    const bad = cols.filter((c) => /(ratio|score|readiness|composite|pct|percent|index|form|fatigue)/.test(c.column_name));
+    assertEq(bad, [], "no ratio- or score-shaped column");
+    const names = (t) => cols.filter((c) => c.table_name === t).map((c) => c.column_name);
+    const w = names("v_wellness_signals");
+    for (const m of w.filter((c) => c.endsWith("_mean"))) {
+      assert(w.includes(m.replace(/_mean$/, "_n")), `${m} has its count`);
+    }
+    const l = names("v_legs_weekly");
+    for (const s of ["run_km:runs_without_distance", "ascent_m:runs_without_ascent", "descent_m:runs_without_descent",
+                     "ascent_usual_min:ascent_usual_weeks", "descent_usual_min:descent_usual_weeks", "run_moving_min:runs"]) {
+      const [sum, n] = s.split(":");
+      assert(l.includes(sum) && l.includes(n), `${sum} has ${n} beside it`);
+    }
+  });
+
+  await check("TP-4: unknown descent is counted, never zeroed; all unknown is NULL; no runs is a true 0", async () => {
+    const w = await weeks(TA);
+    const pick = (k, ...f) => f.map((x) => num(w[k][x]));
+    assertEq(pick(wk(-1), "runs", "run_km", "runs_without_distance", "ascent_m", "runs_without_ascent", "descent_m", "runs_without_descent"),
+      [2, 22, 0, 300, 1, 800, 1], "W-1: the treadmill run's vert is unknown, counted, and not in the sum");
+    assertEq(pick(wk(-2), "descent_m", "runs_without_descent"), [200, 1], "W-2: a floor with its unknown count");
+    assertEq(pick(wk(-10), "runs", "ascent_m", "runs_without_ascent", "descent_m", "runs_without_descent"), [1, null, 1, null, 1],
+      "W-10: every run unknown is NULL, not 0");
+    assertEq(pick(wk(-9), "runs", "run_km", "descent_m", "runs_without_descent", "run_moving_min"), [0, 0, 0, 0, 0],
+      "W-9: no runs at all is a real zero");
+  });
+
+  await check("TP-4: a discarded run, a duplicate copy and voided sets are not counted", async () => {
+    const w = await weeks(TA);
+    assertEq([w[wk(-1)].runs, num(w[wk(-1)].long_run_km), num(w[wk(-1)].run_moving_min)], [2, 14, 130],
+      "the discarded 30 km run is excluded");
+    const s = w[wk(-9)];
+    assertEq([num(s.quadriceps_sets), num(s.glutes_sets), num(s.hamstrings_sets), num(s.calves_sets), num(s.adductors_sets),
+              num(s.min_dose_sets)], [3, 1.5, 1.5, 2, 0, 4],
+      "fractional working sets: the voided set and the warmup credit nothing; untrained is 0");
+    assertEq(Object.keys(w).includes(wk(-8)), false, "a week with neither runs nor lower-body sets has no row");
+  });
+
+  await check("TP-4: the long run is held against the spike cap in force on its day; races are counted but not capped", async () => {
+    let w = await weeks(TA);
+    const lr = (k) => [num(w[k].long_run_km), num(w[k].long_run_km_cap), num(w[k].long_run_elapsed_min), num(w[k].long_run_elapsed_min_cap)];
+    // W-1: 14 km / 90 min against 1.10 x the 30-day non-race longest (12 km / 70 min), or +1 km / +10 min.
+    assertEq(lr(wk(-1)), [14, 13.2, 90, 80], "W-1 caps exclude the 21 km race");
+    assertEq([w[wk(-3)].runs, w[wk(-3)].event_runs, num(w[wk(-3)].run_km), num(w[wk(-3)].long_run_km)], [3, 1, 43, 12],
+      "the race is in the volume, not the long run");
+    // The engine computes the same cap for the same day.
+    const eng = (await asUser(TA, `select guardrail_run_baseline($1::uuid, $2::date) as b`, [TA, wk(-1, 1)])).rows[0].b;
+    assertEq([Number(eng.next_allowed_km), Number(eng.next_allowed_min)], [13.2, 80], "guardrail_run_baseline agrees");
+    // An athlete's override of a CONVENTION parameter reaches the cap (guardrail_param).
+    await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                      values ('${TA}', 'spike_cap.floor', '{"km": 2}', 'TP-4 check')`);
+    await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                      values ('${TA}', 'spike_cap.duration', '{"ratio": 1.2}', 'TP-4 check')`);
+    w = await weeks(TA);
+    assertEq(lr(wk(-1)), [14, 14, 90, 84], "overrides move the caps");
+    // The frame constant: spike_cap's window is MODERATE, so no override can
+    // move it, and the catalogue default is what guardrail_param returns.
+    const c = (await asUser(TA, `select guardrail_catalogue() -> 'spike_cap' ->> 'tag' as tag,
+                                        (guardrail_catalogue() #>> '{spike_cap,params,window_days,default}')::int as d,
+                                        guardrail_param($1::uuid, 'spike_cap', 'window_days')::int as eff,
+                                        (guardrail_catalogue() #>> '{load.usual,params,weeks,max}')::int as usual_max`, [TA])).rows[0];
+    assert(c.tag !== "CONVENTION", "spike_cap is not overridable; v_legs_weekly reads its window as a constant");
+    assertEq(c.eff, c.d, "the frame's window is the effective window");
+    assert(c.usual_max * 7 >= c.d, "the widest usual window also covers the spike-cap window (basis_withheld_runs)");
+  });
+
+  await check("TP-4: ascent and descent against the usual band (load.usual), counting only fully known weeks", async () => {
+    let w = await weeks(TA);
+    const band = (k, side) => [num(w[k][`${side}_usual_min`]), num(w[k][`${side}_usual_median`]), num(w[k][`${side}_usual_max`]),
+                               w[k][`${side}_usual_weeks`]];
+    assertEq(band(wk(-1), "descent"), [300, 500, 700, 5], "W-2 (one unknown) does not qualify; the race week does");
+    assertEq(band(wk(-1), "ascent"), [250, 250, 250, 6], "ascent: all six weeks known");
+    assertEq(band(wk(-4), "descent"), [300, 400, 500, 3], "three qualifying weeks is enough");
+    assertEq(band(wk(-5), "descent"), [null, null, null, 2], "two is not: no band, but the count is shown");
+    await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                      values ('${TA}', 'load.usual', '{"min_weeks": 2}', 'TP-4 check')`);
+    w = await weeks(TA);
+    assertEq(band(wk(-5), "descent"), [300, 350, 400, 2], "an override of min_weeks reaches the band");
+    assertEq([w[wk(0)].in_progress, w[wk(-1)].in_progress], [true, false], "the current week is marked in progress");
+  });
+
+  await check("TP-4: origin is judged per effort: a withheld copy is counted, and flagged for the weeks after", async () => {
+    const own = await run(-2, 1, { user: TC, km: 10, at: `${wk(-2, 1)} 07:00:00 America/Denver` });
+    // The same effort arriving from Strava (origin strava: never for the model).
+    await run(-2, 1, { user: TC, km: 10, source: "strava", fidelity: 10, at: `${wk(-2, 1)} 07:00:30 America/Denver` });
+    await run(-1, 1, { user: TC, km: 11 });
+    assertEq((await db.query(`select count(*)::int as n from v_live_activities where user_id = $1`, [TC])).rows[0].n, 2,
+      "the Strava copy is a duplicate");
+    let w = await weeks(TC);
+    assertEq([w[wk(-2)].runs, w[wk(-2)].withheld_runs, w[wk(-1)].withheld_runs, w[wk(-1)].basis_withheld_runs], [1, 1, 0, 1],
+      "the effort is withheld (most restrictive copy), counted once; the next week's caps rest on it");
+    assert(own, "own copy");
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason) values ($1, 'strava', true, 'TP-4 check')`, [TC]);
+    w = await weeks(TC);
+    assertEq([w[wk(-2)].withheld_runs, w[wk(-1)].basis_withheld_runs], [0, 0], "an override clears it");
+  });
+
+  // Wellness: TA has 61 days from Garmin and three older nights typed by hand;
+  // TB has 20 days. Days are the athlete's local calendar days.
+  const today = (await db.query(`select (now() at time zone app_tz($1::uuid))::date::text as d`, [TA])).rows[0].d;
+  await db.exec(`
+    insert into wellness_daily (user_id, day, source, origin, resting_hr, hrv_overnight_ms, sleep_s)
+    select '${TA}', '${today}'::date - g, 'garmin', 'garmin_api',
+           case when g = 2 then null when g <= 6 then 58 else 50 + (g % 2) * 2 end,
+           case when g in (0, 1) then 70 end,
+           25200 + (g % 3) * 1800
+      from generate_series(0, 60) g;
+    insert into wellness_daily (user_id, day, source, origin, resting_hr)
+    select '${TB}', current_date - g, 'garmin', 'garmin_api', 60 from generate_series(0, 19) g;
+  `);
+  await db.query(`insert into wellness_daily (user_id, day, source, origin, resting_hr)
+                  select $1, $2::date - g, 'garmin', 'manual', 49 from generate_series(70, 72) g`, [TA, today]);
+  const sig = async (uid) => Object.fromEntries((await asUser(uid,
+    `select item || ':' || origin as k, * from v_wellness_signals order by item, origin`)).rows.map((r) => [r.k, r]));
+
+  await check("TP-4: wellness is item by item, each 7-day mean with its count against its own 28-day band", async () => {
+    const s = await sig(TA);
+    assertEq(Object.keys(s), ["hrv_overnight_ms:garmin_api", "resting_hr_bpm:garmin_api", "resting_hr_bpm:manual", "sleep_h:garmin_api"],
+      "one row per item and origin; origins never share a mean");
+    const r = s["resting_hr_bpm:garmin_api"];
+    assertEq([num(r.recent_mean), r.recent_n, num(r.baseline_mean), r.baseline_n, r.history_days, r.evaluable, r.position],
+      [58, 6, 51, 28, 60, true, "above"], "a night the watch was off is missing, not zero; 58 is above 51 +/- 0.5 SD");
+    assertEq([num(r.band_low), num(r.band_high)], [num(r.baseline_mean) - num(r.baseline_sd) / 2, num(r.baseline_mean) + num(r.baseline_sd) / 2]
+      .map((x) => Math.round(x * 100) / 100), "the band is mean -/+ 0.5 SD");
+    assertEq([new Date(r.latest_day).toISOString().slice(0, 10), num(r.latest_value)], [today, 58], "the newest measurement");
+    const h = s["hrv_overnight_ms:garmin_api"];
+    assertEq([h.recent_n, h.baseline_n, h.evaluable, h.position], [2, 0, false, null], "two nights is not evaluable");
+    assertEq([r.attribution, r.model_eligible], ["Garmin", false], "Garmin attribution; not for the model by default");
+    const m = s["resting_hr_bpm:manual"];
+    assertEq([m.attribution, m.model_eligible, m.recent_n, m.evaluable], ["Entered by you", true, 0, false], "typed nights stand apart");
+    const b = Object.values(await sig(TB));
+    assertEq(b.map((x) => [x.item, x.history_days, x.evaluable, x.position]), [["resting_hr_bpm", 19, false, null]],
+      "under 6 weeks of history: not evaluable");
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason) values ($1, 'garmin_api', true, 'TP-4 check')`, [TA]);
+    assertEq((await sig(TA))["resting_hr_bpm:garmin_api"].model_eligible, true, "the owner's override clears Garmin for the model");
+  });
+
+  await check("TP-4: RLS parity: the athlete's read equals the service read filtered on them, and nobody else's leaks", async () => {
+    for (const v of ["v_legs_weekly", "v_wellness_signals"]) {
+      for (const uid of [TA, TB, TC]) {
+        const mine = (await asUser(uid, `select * from ${v} order by 2, 3, 4`)).rows;
+        const svc = (await asService(`select * from ${v} where user_id = $1 order by 2, 3, 4`, [uid])).rows;
+        assertEq(JSON.stringify(mine), JSON.stringify(svc), `${v} parity for ${uid.slice(-4)}`);
+        assert(mine.every((x) => x.user_id === uid), `${v}: only ${uid.slice(-4)}'s rows`);
+      }
+    }
+    assert((await asUser(TB, `select count(*)::int as n from v_legs_weekly`)).rows[0].n === 0, "TB ran nothing");
+    assertEq(await codeOf(() => asUser(TB, `select guardrail_param('${TA}'::uuid, 'spike_cap', 'ratio')`)), "42501",
+      "a parameter is never asked about another athlete");
   });
 }
 
@@ -9824,6 +10563,226 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       [PC, await op(), confirmedProgram, workout, rows]);
     assertEq((await db.query(`select count(*)::int as n from planned_workouts where program_id = $1`, [confirmedProgram])).rows[0].n,
       2, "owner added a day to their confirmed program");
+  });
+}
+
+// --- ST-185: low database findings C-5 to C-7 (20261208220000, 20261208220100)
+// docs/decisions.md 2026-12-08 "Low database findings C-5 to C-7 (ST-185)".
+// PGlite has one connection, so C-5 here is the lock's shape and the
+// sequential cases; two devices confirming at once, for real, run in
+// scripts/plan-confirm-race.test.mjs. C-6's tombstones on a device are in
+// scripts/sync-pull.test.mjs.
+console.log("\nST-185 race debrief lock, ledger retention, eligibility over discarded copies:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const LA = await freshId();
+  const LB = await freshId();
+  await db.query(`insert into auth.users (id, email) values ($1, 'st185a@example.test'), ($2, 'st185b@example.test')`, [LA, LB]);
+  const codeOf = async (fn) => {
+    try { await fn(); return null; } catch (e) { return e.code ?? e.message; }
+  };
+  // The athlete lock's key, as pg_locks shows a bigint advisory lock.
+  const athleteLockHeld = async (q, uid) => (await q(`
+    select count(*)::int as n from pg_locks l,
+      lateral (select hashtextextended('race_debriefs:' || $1, 0) as k) h
+     where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.granted
+       and l.classid = ((h.k >> 32) & 4294967295)::oid and l.objid = (h.k & 4294967295)::oid
+       and l.objsubid = 1`, [uid])).rows[0].n;
+  const pastRace = async (uid, name) => (await asUser(uid,
+    `insert into events (user_id, kind, name, event_on, priority)
+     values ($1, 'race', $2, (now() at time zone 'UTC')::date - 10, 'B') returning id`, [uid, name])).rows[0].id;
+  const live = async (uid, event) => (await asUser(uid,
+    `select lessons from race_debriefs where event_id = $1 and confirmed_at is not null and superseded_at is null`,
+    [event])).rows.map((r) => r.lessons);
+
+  await check("ST-185 C-5: race debrief writes take the athlete lock per statement, before any row lock", async () => {
+    const t = await db.query(`select tgname, (tgtype & 1) = 0 as per_statement, (tgtype & 2) <> 0 as before
+                                from pg_trigger where tgrelid = 'race_debriefs'::regclass and not tgisinternal
+                                 and tgname not like 'zz_sync_%' -- sync capture, AFTER STATEMENT (20261208010000)
+                               order by tgname`);
+    assertEq(t.rows.map((r) => [r.tgname, r.per_statement, r.before]),
+      [["race_debriefs_guard", false, true], ["race_debriefs_writer_lock", true, true]],
+      "a BEFORE STATEMENT lock trigger beside the row guard");
+    const writer = (await db.query(`select prosrc from pg_proc where proname = 'lock_race_debrief_writer'`)).rows[0].prosrc;
+    assert(writer.includes("'race_debriefs:' || auth.uid()::text"), "statement lock keyed on the writing athlete");
+    const guard = (await db.query(`select prosrc from pg_proc where proname = 'guard_race_debrief'`)).rows[0].prosrc;
+    const takes = guard.split("pg_advisory_xact_lock(hashtextextended('race_debriefs:' || new.user_id::text, 0))").length - 1;
+    assertEq(takes, 2, "the row guard takes the same key before each of its two supersedes");
+    const acl = (await db.query(`select p.proname,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed, has_function_privilege('anon', p.oid, 'execute') as anon
+      from pg_proc p where p.proname in ('guard_race_debrief', 'lock_race_debrief_writer') order by 1`)).rows;
+    assertEq(acl.map((r) => [r.proname, r.authed, r.anon]),
+      [["guard_race_debrief", false, false], ["lock_race_debrief_writer", false, false]], "trigger functions are not callable");
+  });
+
+  await check("ST-185 C-5: an athlete's confirmation holds the lock to commit; a coach proposal takes none", async () => {
+    const race = await pastRace(LA, "Lock holder 10k");
+    const held = await db.transaction(async (tx) => {
+      await tx.exec("set local role authenticated");
+      await tx.query(`select set_config('app.user_id', $1, true)`, [LA]);
+      const q = (sql, p) => tx.query(sql, p);
+      const before = await athleteLockHeld(q, LA);
+      await tx.query(`insert into race_debriefs (user_id, event_id, lessons) values ($1, $2, 'held')`, [LA, race]);
+      const after = await athleteLockHeld(q, LA);
+      return [before, after];
+    });
+    assertEq(held, [0, 1], "taken by the confirmed insert and still held after the statement");
+    const svc = await db.transaction(async (tx) => {
+      await tx.exec("set local role service_role");
+      await tx.query(`insert into race_debriefs (user_id, event_id, lessons, proposed_by, confirmed_at)
+                      values ($1, $2, 'coach says', 'coach', null)`, [LA, race]);
+      return athleteLockHeld((sql, p) => tx.query(sql, p), LA);
+    });
+    assertEq(svc, 0, "the service role only proposes, which supersedes nothing: no lock");
+  });
+
+  await check("ST-185 C-5: confirmations in one transaction (the lock is re-entrant) leave exactly one live debrief, the last", async () => {
+    const race = await pastRace(LA, "Two devices half");
+    const p = (await asService(`insert into race_debriefs (user_id, event_id, lessons, proposed_by, confirmed_at)
+                                values ($1, $2, 'proposal', 'coach', null) returning id`, [LA, race])).rows[0].id;
+    await db.transaction(async (tx) => {
+      await tx.exec("set local role authenticated");
+      await tx.query(`select set_config('app.user_id', $1, true)`, [LA]);
+      await tx.query(`insert into race_debriefs (user_id, event_id, lessons) values ($1, $2, 'phone')`, [LA, race]);
+      await tx.query(`update race_debriefs set confirmed_at = now() where id = $1`, [p]);
+      await tx.query(`insert into race_debriefs (user_id, event_id, lessons) values ($1, $2, 'mac')`, [LA, race]);
+    });
+    assertEq(await live(LA, race), ["mac"], "the last confirmation is the live one");
+    const all = (await asUser(LA, `select lessons, superseded_at is not null as superseded from race_debriefs
+                                    where event_id = $1 order by lessons`, [race])).rows;
+    assertEq(all.map((r) => [r.lessons, r.superseded]), [["mac", false], ["phone", true], ["proposal", true]],
+      "the earlier ones are kept, superseded");
+    // A withdrawal (an athlete UPDATE, so it takes the statement lock) leaves nothing live.
+    await asUser(LA, `update race_debriefs set superseded_at = now() where event_id = $1 and lessons = 'mac'`, [race]);
+    assertEq(await live(LA, race), [], "withdrawn");
+    assertEq((await asUser(LB, `select count(*)::int as n from race_debriefs`)).rows[0].n, 0, "isolation unchanged");
+  });
+
+  // ---- C-6: the client_mutations ledger keeps 400 days.
+  const LS = await freshId();
+  await db.query(`insert into sessions (id, user_id, started_at) values ($1, $2, now() - interval '1 hour')`, [LS, LA]);
+  const env = (id, name, args) => ({ mutation_id: id, name, version: 1, client: { platform: "test", build: "0" },
+    issued_at: new Date().toISOString(), args });
+  const apply = async (uid, envelope) =>
+    (await asUser(uid, `select public.apply_mutation($1::jsonb) as r`, [JSON.stringify(envelope)])).rows[0].r;
+  const ageLedger = (uid, id, days) => db.query(
+    `update client_mutations set created_at = now() - make_interval(days => $3) where user_id = $1 and mutation_id = $2`,
+    [uid, id, days]);
+  const ledgerRows = async (uid) => (await db.query(
+    `select mutation_id, status from client_mutations where user_id = $1 order by created_at`, [uid])).rows;
+  const setArgs = (id, index) => ({ id, session_id: LS, exercise_id: "Barbell_Squat", set_index: index,
+    set_type: "working", load_kg: 100, reps: 5, load_entry: "total", entered_load: 100, entered_unit: "kg",
+    performed_at: new Date(Date.now() - 600_000 + index * 1000).toISOString() });
+
+  await check("ST-185 C-6: the purge is invoker, pins search_path, defaults to 400 days, and no client role may call it", async () => {
+    const f = (await db.query(`select p.prosecdef, p.proconfig, pg_get_function_arguments(p.oid) as args,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        has_function_privilege('service_role', p.oid, 'execute') as svc
+      from pg_proc p where p.oid = 'public.purge_client_mutations(interval)'::regprocedure`)).rows[0];
+    assertEq([f.prosecdef, f.proconfig, f.args, f.anon, f.authed, f.svc],
+      [false, ["search_path=pg_catalog, pg_temp"], "p_keep interval DEFAULT '400 days'::interval", false, false, false],
+      "shape and grants");
+    assertEq(await codeOf(() => asUser(LA, `select public.purge_client_mutations()`)), "42501", "a lifter cannot purge");
+    const pol = await db.query(`select polname from pg_policy where polrelid = 'client_mutations'::regclass order by 1`);
+    assertEq(pol.rows.map((r) => r.polname), ["client_mutations_insert", "client_mutations_select"], "still no update/delete policy");
+  });
+
+  await check("ST-185 C-6: the purge removes ledger rows older than the window and keeps the rest", async () => {
+    const ids = [];
+    for (let i = 0; i < 4; i++) {
+      const m = await freshId();
+      const r = await apply(LA, env(m, "log_set", setArgs(await freshId(), 10 + i)));
+      assertEq(r.status, "accepted", `set ${i}`);
+      ids.push(m);
+    }
+    // A refusal is ledgered too, and ages out the same way.
+    const refused = await freshId();
+    assertEq((await apply(LA, env(refused, "log_set", { ...setArgs(await freshId(), 20), set_index: "x" }))).status,
+      "rejected", "a final refusal");
+    await ageLedger(LA, ids[0], 401);
+    await ageLedger(LA, refused, 500);
+    await ageLedger(LA, ids[1], 399);
+    // Another lifter's old row goes too: retention is per row, not per caller.
+    const mB = await freshId();
+    assertEq((await apply(LB, env(mB, "start_session", { session_id: await freshId(), started_at: new Date().toISOString() }))).status,
+      "accepted", "B's start");
+    await ageLedger(LB, mB, 450);
+    const n = (await db.query(`select public.purge_client_mutations() as n`)).rows[0].n;
+    assertEq(Number(n), 3, "three rows past 400 days");
+    const left = (await ledgerRows(LA)).map((r) => r.mutation_id);
+    assertEq([ids[0], refused].filter((m) => left.includes(m)), [], "the old ones are gone");
+    assertEq([ids[1], ids[2], ids[3]].every((m) => left.includes(m)), true, "399 days and younger are kept");
+    assertEq((await ledgerRows(LB)).length, 0, "B's old row is gone too");
+    assertEq(Number((await db.query(`select public.purge_client_mutations() as n`)).rows[0].n), 0, "idempotent");
+    assertEq(Number((await db.query(`select public.purge_client_mutations(interval '800 days') as n`)).rows[0].n), 0,
+      "a longer window is allowed");
+    assertEq(await codeOf(() => db.query(`select public.purge_client_mutations(interval '30 days')`)), "22023",
+      "never shorter than 400 days");
+    assertEq(await codeOf(() => db.query(`select public.purge_client_mutations(null)`)), "22023", "null is not a window");
+  });
+
+  await check("ST-185 C-6: a resend of a purged mutation id runs again, changes nothing and is ledgered afresh", async () => {
+    const m = await freshId(), set = await freshId();
+    const envelope = env(m, "log_set", setArgs(set, 30));
+    const first = await apply(LA, envelope);
+    assertEq([first.status, first.replayed, first.data.created], ["accepted", false, true], "first delivery");
+    assertEq((await apply(LA, envelope)).replayed, true, "inside the window the ledger answers");
+    await ageLedger(LA, m, 401);
+    await db.query(`select public.purge_client_mutations()`);
+    assertEq((await db.query(`select count(*)::int as n from client_mutations where mutation_id = $1`, [m])).rows[0].n, 0, "purged");
+    // The lost-response case past the window: the same envelope again.
+    const again = await apply(LA, envelope);
+    assertEq([again.status, again.replayed, again.data.created], ["accepted", false, false],
+      "runs again: accepted, not a replay, nothing created");
+    assertEq((await db.query(`select count(*)::int as n from sets where id = $1`, [set])).rows[0].n, 1, "one set, not two");
+    const fresh = (await db.query(`select status, now() - created_at < interval '1 minute' as recent
+                                     from client_mutations where user_id = $1 and mutation_id = $2`, [LA, m])).rows;
+    assertEq(fresh.map((r) => [r.status, r.recent]), [["accepted", true]], "a fresh ledger row, which syncs down as usual");
+    assertEq((await apply(LA, envelope)).replayed, true, "and the ledger answers again from then on");
+    // A last-write-wins update resent past the window: stamped, so an older
+    // stamp than the stored one changes nothing.
+    const now = new Date();
+    const later = new Date(now.getTime() + 1000).toISOString();
+    const pOld = await freshId();
+    const older = env(pOld, "patch_session", { session_id: LS, patch: { notes: "first" }, field_timestamps: { notes: now.toISOString() } });
+    assertEq((await apply(LA, older)).data.fields, { notes: "current" }, "first patch");
+    assertEq((await apply(LA, env(await freshId(), "patch_session",
+      { session_id: LS, patch: { notes: "second" }, field_timestamps: { notes: later } }))).data.fields,
+      { notes: "current" }, "a later patch");
+    await ageLedger(LA, pOld, 401);
+    await db.query(`select public.purge_client_mutations()`);
+    const resent = await apply(LA, older);
+    assertEq([resent.status, resent.replayed, resent.data.fields], ["accepted", false, { notes: "superseded" }],
+      "the old patch runs again and loses to the newer stamp");
+    assertEq((await db.query(`select notes from sessions where id = $1`, [LS])).rows[0].notes, "second", "the newer note stays");
+  });
+
+  // ---- C-7: eligibility counts a discarded duplicate copy (intended).
+  await check("ST-185 C-7: a discarded duplicate copy still decides the effort's model eligibility", async () => {
+    const act = async (source, ext, fidelity, file) => (await asService(`
+      insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                              distance_m, fidelity, fit_file_id)
+      values ($1, $2, $3, 'running', 'running', now() - interval '3 days', 3600, 3600, 10000, $4, $5)
+      returning id, origin, duplicate_of`, [LA, source, ext, fidelity, file])).rows[0];
+    const api = await act("garmin", "st185-api", 30, "3999:1185000000");
+    const own = await act("fit_upload", "st185-own", 40, "3999:1185000000");
+    const dup = (await db.query(`select duplicate_of from activities where id = $1`, [api.id])).rows[0].duplicate_of;
+    assertEq([own.origin, api.origin, dup], ["athlete_file", "garmin_api", own.id], "the athlete's file is canonical");
+    const elig = async () => (await asUser(LA, `select model_eligible, origins from v_activity_model_eligibility
+                                                 where activity_id = $1`, [own.id])).rows[0];
+    assertEq(await elig(), { model_eligible: false, origins: ["athlete_file", "garmin_api"] }, "withheld while the copy is live");
+    // The athlete may discard the hidden Garmin copy (discarded_at is theirs)...
+    await asUser(LA, `update activities set discarded_at = now() where id = $1`, [api.id]);
+    // ...and that is not a switch over Garmin's terms: the effort stays withheld.
+    assertEq(await elig(), { model_eligible: false, origins: ["athlete_file", "garmin_api"] },
+      "a discarded copy is still a copy of the same run");
+    const load = (await asUser(LA, `select model_eligible from v_endurance_session_load where source_id = $1`, [own.id])).rows;
+    assertEq(load.map((r) => r.model_eligible), [false], "the load views read the same answer");
+    // The operator's per-athlete decision is still what clears it.
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason)
+                    values ($1, 'garmin_api', true, 'test: ST-185 operator decision')`, [LA]);
+    assertEq((await elig()).model_eligible, true, "only data_origin_overrides changes the answer");
   });
 }
 

@@ -104,7 +104,8 @@ Deno.test("get_adaptation_evidence reads both sides, owner-scoped, with counts a
   assertEquals([energy.recent_n, energy.evaluable, energy.lower], [2, false, null]);
   const ne = (body.data.not_evaluable as string[]).join(" | ");
   assertStringIncludes(ne, "not evaluable against a baseline");
-  assertStringIncludes(ne, "Resting-HR / HRV flag: not evaluated yet");
+  // No wellness synced: the flag says why it cannot be judged, not that all is well.
+  assertStringIncludes(ne, "Resting-HR / HRV flag: not evaluable. No resting HR or HRV");
   assertEquals(body.data.reference.source.tag, "CONVENTION");
   // No composite score anywhere in the payload.
   const text = JSON.stringify(body);
@@ -124,6 +125,111 @@ Deno.test("get_adaptation_evidence on an empty log says so rather than inventing
   const body = payload(await t.run({}));
   assertEquals(body.data.items, []);
   assertStringIncludes(body.data.not_evaluable.join(" "), "Nothing logged on either side yet");
+});
+
+// ---------------------------------------------------------------------------
+// The resting-HR / HRV seam (ST-100), closed by v_wellness_signals (TP-4).
+
+/** One v_wellness_signals row; evaluable and in its band unless said otherwise. */
+const wellnessRow = (over: Record<string, unknown> = {}) => ({
+  item: "resting_hr_bpm",
+  source: "garmin",
+  origin: "athlete_file",
+  attribution: "Your own file",
+  model_eligible: true,
+  recent_mean: 51.2,
+  recent_n: 6,
+  baseline_mean: 51,
+  baseline_sd: 1.1,
+  baseline_n: 27,
+  band_low: 50.45,
+  band_high: 51.55,
+  history_days: 90,
+  evaluable: true,
+  position: "within",
+  latest_day: today,
+  latest_value: 51,
+  ...over,
+});
+const energyRow = (over: Record<string, unknown> = {}) => ({
+  item: "energy_morning",
+  recent_mean: 2.4,
+  recent_n: 5,
+  baseline_mean: 3.5,
+  baseline_sd: 0.6,
+  baseline_n: 30,
+  history_days: 80,
+  evaluable: true,
+  lower: true,
+  ...over,
+});
+
+Deno.test("get_adaptation_evidence reads wellness owner-scoped, each signal with its count, Garmin withheld unless cleared", async () => {
+  const t = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures({
+    v_wellness_signals: [
+      wellnessRow({ item: "hrv_overnight_ms", recent_mean: 61, recent_n: 2, evaluable: false, position: null }),
+      wellnessRow(),
+      // The same signal from Garmin, whose origin this athlete has not cleared.
+      wellnessRow({ origin: "garmin_api", attribution: "Garmin", model_eligible: false, recent_mean: 58 }),
+    ],
+    v_wellbeing_signals: [energyRow({ lower: false })],
+  }));
+  const body = payload(await t.run({}));
+  assertOwnerScoped(t.calls);
+  const read = t.calls.find((c) => c.table === "v_wellness_signals")!;
+  assertEquals(read.filters.includes(`eq:user_id=${TEST_USER}`), true);
+  const items = (body.data.items as Record<string, unknown>[]).filter((i) => i.source === "v_wellness_signals");
+  assertEquals(items.map((i) => [i.item, i.origin, i.recent_n]), [
+    ["hrv_overnight_ms", "athlete_file", 2],
+    ["resting_hr_bpm", "athlete_file", 6],
+  ], "eligible rows only, each with its count");
+  assertEquals(items.some((i) => "model_eligible" in i), false, "the policy column is not evidence");
+  assertEquals(items.map((i) => [i.recorded_by, i.attribution]), [["garmin", "Your own file"], ["garmin", "Your own file"]],
+    "the device and the attribution travel with each value");
+  assertEquals((body.data.items as Record<string, unknown>[]).some((i) => i.origin === "garmin_api" || i.recent_mean === 58),
+    false, "a withheld value is never described");
+  const ne = (body.data.not_evaluable as string[]).join(" | ");
+  assertStringIncludes(ne, "1 wellness signal(s)");
+  assertStringIncludes(ne, "withheld, not normal");
+  // Resting HR is evaluable and within its band: nothing to flag, nothing said.
+  assertEquals(ne.includes("Resting-HR / HRV flag"), false);
+  assertEquals(items.some((i) => i.flag === "wellness_and_energy"), false);
+});
+
+Deno.test("get_adaptation_evidence: resting HR above its band AND lower energy raise the section 9 flag", async () => {
+  const t = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures({
+    v_wellness_signals: [wellnessRow({ recent_mean: 56.4, position: "above" }), wellnessRow({ item: "sleep_h", position: "below" })],
+    v_wellbeing_signals: [energyRow(), energyRow({ item: "energy_evening", lower: false })],
+  }));
+  const body = payload(await t.run({}));
+  const flag = (body.data.items as Record<string, unknown>[]).find((i) => i.flag === "wellness_and_energy")!;
+  assertEquals(flag.objective, [{
+    item: "resting_hr_bpm", position: "above", recent_mean: 56.4, recent_n: 6, band_low: 50.45, band_high: 51.55, baseline_n: 27,
+  }], "sleep is not part of the flag; the item carries its count and band");
+  assertEquals(flag.subjective, ["energy_morning"]);
+  assertStringIncludes(flag.note as string, "never a gate");
+  const text = JSON.stringify(body);
+  for (const word of ["readiness_score", "composite", "score\":"]) assertEquals(text.includes(word), false, `no ${word}`);
+});
+
+Deno.test("get_adaptation_evidence: no flag without a worse subjective signal, and says so when energy cannot be judged", async () => {
+  const moved = wellnessRow({ item: "hrv_overnight_ms", recent_mean: 41, position: "below" });
+  const quiet = payload(await toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures({
+    v_wellness_signals: [moved],
+    v_wellbeing_signals: [energyRow({ lower: false })],
+  })).run({}));
+  assertEquals((quiet.data.items as Record<string, unknown>[]).some((i) => i.flag === "wellness_and_energy"), false, "energy fine: no flag");
+  assertEquals((quiet.data.not_evaluable as string[]).some((s) => s.includes("Resting-HR / HRV flag")), false);
+  const unjudged = payload(await toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures({
+    v_wellness_signals: [moved],
+  })).run({}));
+  assertEquals((unjudged.data.items as Record<string, unknown>[]).some((i) => i.flag === "wellness_and_energy"), false);
+  assertStringIncludes((unjudged.data.not_evaluable as string[]).join(" "),
+    "hrv_overnight_ms is below its band, but check-in energy is not evaluable");
+  const young = payload(await toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures({
+    v_wellness_signals: [wellnessRow({ history_days: 20, evaluable: false, position: null })],
+  })).run({}));
+  assertStringIncludes((young.data.not_evaluable as string[]).join(" "), "Resting-HR / HRV flag: not evaluable yet");
 });
 
 // ---------------------------------------------------------------------------
