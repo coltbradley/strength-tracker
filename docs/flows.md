@@ -27,6 +27,13 @@ link the email had stopped containing.
 Custom templates need custom SMTP (`scripts/push-auth-config.sh`). Without it
 Supabase sends the stock link email and the paste path is the working one.
 
+The screen never creates an account (`shouldCreateUser: false`, ST-173). An
+email with no account is told, on the screen, to check the address or ask for
+an invite (`otp_disabled`). An invited account whose invite link was never
+tapped is told to tap it first (`signup_disabled`, once sign-up is off).
+Neither is reported as an error. How to add a person: `docs/setup.md`, "Add a
+person".
+
 ## Train
 
 - **Train tab** (default). Top to bottom, with no empty gap under the strip:
