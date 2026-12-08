@@ -130,7 +130,12 @@ all eight, so a missing or invisible exercise is 42501 before the FK.
 - **Prompt injection via coach screenshot**: a malicious image could try to
   steer the model into writing a bad program. The confirm step plus
   render-back-as-table is the mitigation; writes to the training record are
-  impossible regardless.
+  impossible regardless. It could also try to delete or reword a standing
+  injury or constraint fact that every later answer reads: `forget` and
+  `update_memory` are off for the in-app coach at the connector and refuse its
+  ephemeral token in code (ST-140). It can still ADD a fact with `remember`,
+  which cannot remove the one beside it, and the coach says which fact it
+  goes by when that relaxes an injury.
 - **Compromised PWA host / XSS**: the anon key + a phished session gets RLS
   scope only: read own data, append sets. No deletes, no history rewrites.
 - **Compromised local user account**: a process running as that macOS user can

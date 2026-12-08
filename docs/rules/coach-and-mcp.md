@@ -74,7 +74,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   It reaches the coach through the per-turn CONTEXT BLOCK, never a tool call:
   memory that must be fetched is memory that gets forgotten. It is deletable,
   unlike the training record, because a fact that stopped being true makes
-  every future answer worse.
+  every future answer worse — but not by the in-app coach, which reads
+  untrusted files (§ Coach: disabled tools).
   It is also WRITTEN off the response path. `remember` still exists, but the
   coach never called it once in a real 13-turn conversation that stated two
   standing facts, and the eval reproduced that with two different models: an
@@ -143,6 +144,18 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   prompt says ask first" into something an injected instruction cannot reach.
   `upsert_program` stays, because drafting a plan is the job and unconfirmed is
   a real gate, if a softer one.
+- `forget` and `update_memory` are off too, and refuse ephemeral tokens in
+  code (ST-140). Every later answer reads standing memory, so deleting or
+  rewording an injury is the same harm as deleting a program, and injected
+  text could ask for either. `remember` stays on: it only adds a line, which
+  cannot remove the fact beside it. The lifter's in-chat correction lands
+  additively (`remember`, and the extraction pass); deleting a stale fact needs
+  a long-lived token until an app memory screen exists.
+- The list lives in `supabase/functions/coach/lib/disabledTools.ts`.
+  `mcp-server/lib/coachSurface.test.ts` fails when a disabled name is not a
+  registered tool (the connector ignores a misspelled name, leaving the real
+  tool on) and when a destructive tool is neither disabled nor listed in
+  `COACH_REVIEWED_DESTRUCTIVE_TOOLS`, so a new one is never on by default.
 
 ### Coach: uploads and rendering
 
