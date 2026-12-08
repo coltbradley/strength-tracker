@@ -1,5 +1,5 @@
 {
-  "originHash" : "dbc8485fba49c78135afe294b2ba8710956c7dcb32fa93462916ceae7b814dae",
+  "originHash" : "bd97efc3b473af6619868e34d2615a328c37735e12aeda8ce92382ad1b5a9749",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
         "version" : "7.12.1"
+      }
+    },
+    {
+      "identity" : "sentry-cocoa",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/getsentry/sentry-cocoa",
+      "state" : {
+        "revision" : "485e0622e00d60d71eb6b519822188e2eb7c29e3",
+        "version" : "9.35.0"
       }
     },
     {
