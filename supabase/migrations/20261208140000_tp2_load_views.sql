@@ -48,12 +48,15 @@
 --       unrolls to x_T = (1/tau) sum_(t<=T) f^(T-t) AU_t with f = (tau-1)/tau,
 --       which is one running window sum over a day grid:
 --         x_T = (1/tau) f^(k_T) sum_(t<=T) AU_t f^(-k_t),  k = days since the
---       grid's origin. That is linear in the athlete's days and has no
---       per-day query. The sum starts 126 days (3 x 42) before the first row
---       shown, from zero, so the oldest row shown carries its history to
---       within e^-3 (about 5%) instead of starting from zero; a 52-week chart
---       never opens on a fake ramp. 526 days of f^(-k) is at most about 1e35
---       for tau 7, well inside float8.
+--       sum's origin, today - 525. That is linear in the athlete's days and
+--       has no per-day query. The sum starts 126 days (3 x 42) before the
+--       first row shown, from zero, so the oldest row shown carries its
+--       history to within e^-3 (about 5%) instead of starting from zero; a
+--       52-week chart never opens on a fake ramp. 526 days of f^(-k) is at
+--       most about 1e35 for tau 7, well inside float8. The day grid and the
+--       sums are bounded to those 526 days; the daily rollup under them is
+--       read once over the athlete's history, like every other rollup here
+--       (a bound on local_date cannot use an index; see the view).
 --
 --   v_weekly_load_vs_usual (cross-side rollup)
 --       One row per athlete per week for the last 400 days, empty weeks
@@ -318,8 +321,11 @@ comment on view v_daily_session_load is
 
 create view v_load_trend with (security_invoker = true) as
 with days as (
-  -- Each day with a session in the last 526 days (400 shown + 126 warm-up):
-  -- the day's input per modality, rated AU plus estimates, and its counts.
+  -- Each day with a session: the day's input per modality, rated AU plus
+  -- estimates, and its counts. The 526-day domain (400 shown + 126 warm-up)
+  -- is cut in grid, not here: pushed down into the session views, a bound
+  -- on local_date calls app_tz again on every base row and still reads them
+  -- all (local_date is not indexable), which measured slower than one read.
   select d.user_id,
          d.local_date,
          coalesce(sum(d.load_au) filter (where d.modality = 'strength'), 0)
@@ -333,8 +339,6 @@ with days as (
          sum(d.estimated_sessions)::int as estimated_sessions,
          sum(d.withheld_sessions)::int  as withheld_sessions
     from v_daily_session_load d
-   where d.local_date >= (now() at time zone app_tz(d.user_id))::date - 525
-     and d.local_date <= (now() at time zone app_tz(d.user_id))::date
    group by d.user_id, d.local_date
 ), spans as (
   -- Each session day owns the days up to the next one (or today).
@@ -368,8 +372,12 @@ with days as (
     from spans_p s
     cross join lateral (
       select gs::date as day
-        from generate_series(s.local_date::timestamp, coalesce(s.next_day - 1, s.today)::timestamp,
+        from generate_series(s.local_date::timestamp, least(coalesce(s.next_day - 1, s.today), s.today)::timestamp,
                              interval '1 day') gs) g
+   -- The sum's domain, today - 525 to today (a session dated after today is
+   -- not drawn).
+   where s.local_date >= s.today - 525
+     and s.local_date <= s.today
 ), acc as (
   select g.user_id, g.today, g.min_rated_pct, g.local_date, g.k,
          -- Running sums of AU_t * f^(-k_t), per modality and tau.
@@ -434,8 +442,10 @@ comment on view v_load_trend is
 
 create view v_weekly_load_vs_usual with (security_invoker = true) as
 with wk as (
-  -- Each week with a session in the read window: the last 400 days plus the
-  -- 12 weeks before (the most load.usual weeks can look back).
+  -- Each week with a session, all modalities. Every week is read (the
+  -- frames below need the weeks before the first one shown), and the
+  -- 400-day cut is made at the end; see v_load_trend for why it is not
+  -- pushed into the session views.
   select w.user_id,
          w.week_start,
          sum(w.sessions)::int           as sessions,
@@ -445,8 +455,6 @@ with wk as (
          sum(w.load_au)                 as load_au,
          sum(w.load_au_est)             as load_au_est
     from v_weekly_session_load w
-   where w.week_start >= date_trunc('week', ((now() at time zone app_tz(w.user_id))::date - 399)::timestamp with time zone)::date - 84
-     and w.week_start <= date_trunc('week', ((now() at time zone app_tz(w.user_id))::date)::timestamp with time zone)::date
    group by w.user_id, w.week_start
 ), spans as (
   select w.*,
@@ -465,15 +473,15 @@ with wk as (
          max(case when s.nth = 1 then public.guardrail_param(s.user_id, 'load.coverage', 'min_rated_pct') end)
            over by_user as min_rated_pct,
          max(case when s.nth = 1 then public.guardrail_param(s.user_id, 'load.usual', 'weeks')::int end)
-           over by_user as usual_weeks,
+           over by_user as usual_window,
          max(case when s.nth = 1 then public.guardrail_param(s.user_id, 'load.usual', 'min_weeks')::int end)
            over by_user as usual_min_weeks
     from spans s
   window by_user as (partition by s.user_id)
 ), grid as (
-  -- Every week from the athlete's first week in the window to this week; a
-  -- week with no session is a real zero week.
-  select s.user_id, s.this_week, s.first_shown, s.min_rated_pct, s.usual_weeks, s.usual_min_weeks,
+  -- Every week from the athlete's first week to this week; a week with no
+  -- session is a real zero week.
+  select s.user_id, s.this_week, s.first_shown, s.min_rated_pct, s.usual_window, s.usual_min_weeks,
          g.week_start,
          case when g.week_start = s.week_start then s.sessions           else 0 end as sessions,
          case when g.week_start = s.week_start then s.rated_sessions     else 0 end as rated_sessions,
@@ -484,8 +492,9 @@ with wk as (
     from spans_p s
     cross join lateral (
       select gs::date as week_start
-        from generate_series(s.week_start::timestamp, coalesce(s.next_week - 7, s.this_week)::timestamp,
+        from generate_series(s.week_start::timestamp, least(coalesce(s.next_week - 7, s.this_week), s.this_week)::timestamp,
                              interval '7 days') gs) g
+   where s.week_start <= s.this_week
 ), cov as (
   select g.*,
          (g.rated_sessions * 100 >= g.min_rated_pct * (g.sessions + g.withheld_sessions)) as coverage_met
@@ -519,7 +528,7 @@ select f.user_id,
            min(v) as usual_min,
            round((percentile_cont(0.5) within group (order by v))::numeric, 0) as usual_median,
            max(v) as usual_max
-      from unnest(coalesce(f.prior[greatest(1, cardinality(f.prior) - f.usual_weeks + 1):], '{}'::numeric[])) v
+      from unnest(coalesce(f.prior[greatest(1, cardinality(f.prior) - f.usual_window + 1):], '{}'::numeric[])) v
   ) u
  where f.week_start >= f.first_shown;
 

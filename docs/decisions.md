@@ -5655,8 +5655,11 @@ attached to them (#116).
   running window sum over a day grid), not a recursive CTE. Shown for 400
   days; the sum starts 126 days (3 × 42) earlier, from zero, so the oldest
   day shown is within about 5% of the full-history value and a 52-week chart
-  does not open on a fake ramp. That reads 526 days of sessions, not 400; the
-  400-day bound in the spec is a cost bound, and the closed form is linear.
+  does not open on a fake ramp. The spec's 400-day bound is a cost bound on
+  the recursion: the grid and sums here are bounded to 526 days, and the
+  daily rollup under them is read once over the athlete's history (a bound
+  on `local_date` cannot use an index, and pushed into the session views it
+  measured slower than one read).
   Per-modality parts (lift, run, other) sum to each line. The lines are never
   differenced, divided or banded, and no column is named for fitness,
   fatigue or form.
