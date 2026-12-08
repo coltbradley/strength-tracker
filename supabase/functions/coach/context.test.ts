@@ -9,6 +9,7 @@ import {
   buildCoachContextWithin,
   CONTEXT_CHAR_LIMIT,
   formatLoad,
+  formatStandingFacts,
   formatSummary,
   HIDDEN_EXERCISE,
   weekDates,
@@ -464,4 +465,25 @@ Deno.test("context: ADAPTATIONS is bounded, and sits after the safety sections a
   assertStringIncludes(text, "(25 more: get_adaptation_proposals)");
   const at = text.indexOf("ADAPTATIONS:");
   assert(text.indexOf("CURRENTLY BOTHERING THEM") < at && at < text.indexOf("THIS WEEK"));
+});
+
+// ST-140: the context block's memory footer no longer points at `forget`.
+Deno.test("ST-140: standing facts footer offers remember, not forget", () => {
+  const out = formatStandingFacts(
+    [{
+      id: "m1",
+      kind: "injury",
+      fact: "Left shoulder impingement",
+      updated_at: "2026-12-01T00:00:00Z",
+    }],
+    {
+      injury: { fetched: 1, hasMore: false },
+      constraint: { fetched: 0, hasMore: false },
+      preference: { fetched: 0, hasMore: false },
+      context: { fetched: 0, hasMore: false },
+    },
+  );
+  assertStringIncludes(out, "Use `remember`");
+  assertStringIncludes(out, "You cannot delete or reword these.");
+  assertEquals(out.includes("`forget`"), false);
 });

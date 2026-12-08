@@ -100,3 +100,17 @@ Deno.test(
     assertStringIncludes(PROMPT, "never infer or predict an injury");
   },
 );
+
+// ST-140 (audit D-2): forget and update_memory are off at the connector and
+// refuse the coach's token in code, so the prompt must not send the coach to
+// them, and must make an injury being relaxed visible rather than silent.
+Deno.test("ST-140: coach is told it cannot delete or reword standing memory", () => {
+  assertStringIncludes(PROMPT, "You cannot delete or reword a standing fact.");
+  assertStringIncludes(
+    PROMPT,
+    "'forget' and 'update_memory' are\nswitched off for you",
+  );
+  assertStringIncludes(PROMPT, "save the change with 'remember'");
+  assertStringIncludes(PROMPT, "say in a few words which one you are going by");
+  assertEquals(/'forget' it/.test(PROMPT), false);
+});

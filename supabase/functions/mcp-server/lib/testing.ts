@@ -17,6 +17,8 @@ export interface Recorded {
   insert?: unknown;
   /** The patch passed to .update(), if this call chain used it. */
   update?: unknown;
+  /** True if this call chain used .delete(). */
+  deleted?: boolean;
   /** The [from, to] passed to .range(), if the chain paged. */
   range?: [number, number];
 }
@@ -78,6 +80,12 @@ class FakeQuery {
   /** Same shape as insert(): records the patch, resolves with fixture rows. */
   update(patch: unknown) {
     this.rec.update = patch;
+    return this;
+  }
+  /** Records the delete; resolves with fixture rows, as `.delete().select()`
+   *  returns the deleted row(s). */
+  delete() {
+    this.rec.deleted = true;
     return this;
   }
   private f(op: string, column: string, value: unknown) {

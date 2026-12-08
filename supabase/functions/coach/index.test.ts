@@ -420,3 +420,71 @@ Deno.test("BE-051 holds an ambiguous generation marker and never refunds or call
     globalThis.fetch = originalFetch;
   }
 });
+
+// ST-140 (audit D-2): the tools the coach cannot call are named in the request
+// the provider actually receives, not only in a constant. forget and
+// update_memory are among them, and remember is not (it only adds a line).
+Deno.test("ST-140: the provider request turns every disabled tool off at the connector", async () => {
+  configureCoachEnv();
+  const { COACH_DISABLED_TOOLS } = await import("./lib/disabledTools.ts");
+  // deno-lint-ignore no-explicit-any
+  let providerBody: any = null;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = requestUrl(input);
+    const method = init?.method ??
+      (input instanceof Request ? input.method : "GET");
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json({ id: TEST_USER, aud: "authenticated" });
+    }
+    if (url.includes("/rest/v1/coach_access?")) {
+      return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
+      return Response.json({ ok: true });
+    }
+    if (url.includes("/rest/v1/mcp_tokens") && method === "POST") {
+      return Response.json([], { status: 201 });
+    }
+    if (url.includes("/rest/v1/rpc/begin_coach_turn_generation")) {
+      return Response.json(true);
+    }
+    if (url.includes("api.anthropic.com")) {
+      const text = typeof init?.body === "string"
+        ? init.body
+        : input instanceof Request
+        ? await input.clone().text()
+        : "";
+      providerBody = JSON.parse(text);
+      return Response.json({
+        type: "error",
+        error: { type: "invalid_request_error", message: "stop here" },
+      }, { status: 400 });
+    }
+    return Response.json([]);
+  };
+  try {
+    const { handleCoachRequest } = await import("./index.ts");
+    const response = await handleCoachRequest(
+      coachRequest("00000000-0000-4000-8000-000000000140"),
+    );
+    await response.text();
+    assertEquals(providerBody !== null, true, "the turn reached the provider");
+    const toolset = providerBody.tools.find(
+      (t: { type: string }) => t.type === "mcp_toolset",
+    );
+    assertEquals(toolset.mcp_server_name, "strength-log");
+    assertEquals(
+      Object.keys(toolset.configs).sort(),
+      [...COACH_DISABLED_TOOLS].sort(),
+    );
+    for (const name of COACH_DISABLED_TOOLS) {
+      assertEquals(toolset.configs[name], { enabled: false }, name);
+    }
+    assertEquals(toolset.configs.forget, { enabled: false });
+    assertEquals(toolset.configs.update_memory, { enabled: false });
+    assertEquals(toolset.configs.remember, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
