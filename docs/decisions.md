@@ -5832,3 +5832,70 @@ missing number spelled out, and keep the MCP path as strict as RLS.
 seed-generator column on `exercises` (spec Q6), never a per-user override.
 Changing a vector's expected output is a behaviour change and needs an entry
 here.
+
+## 2026-12-08: Legs and feel views (TP-4, ST-123)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 3.1-3.3, 3.6, 5.2 and 8. Migration
+`20261208150000_legs_and_feel_views.sql`. Branch `feat/tp4-legs-feel-views`.
+
+**What landed.** Two `security_invoker` views, both on the EB-19 allowlist,
+neither read by any strength view:
+- `v_legs_weekly` (cross-side rollup): per local week, run volume, the long run
+  against the spike cap in force on its day, ascent and descent against their
+  usual range, and lower-body fractional hard sets per muscle (quadriceps,
+  glutes, hamstrings, calves, adductors) from `v_weekly_fractional_sets`.
+- `v_wellness_signals` (endurance): resting HR, HRV and sleep, each its own
+  row: 7-day mean (n) against the athlete's 28-day band, mean +/- 0.5 SD (n).
+
+**Choices made while building them:**
+- **Unknown is counted, never summed.** Distance, ascent and descent are sums
+  of the known values with `runs_without_*` beside them, so a week with an
+  unknown is a floor. NULL when every run's value is unknown; 0 only when
+  there were no runs at all.
+- **The cap is the engine's.** The long run (non-event runs only, as
+  `spike_cap.exclude_events` says) is held against `gr_spike_cap_allowed` over
+  the longest non-event run in the window before its own day, in
+  `guardrail_runs`' units, with the athlete's effective `spike_cap`,
+  `spike_cap.duration` and `spike_cap.floor` parameters. validate-db shows it
+  equals `guardrail_run_baseline` for the same day. Races are in the volume.
+- **"Usual" is `load.usual`, reused.** Ascent and descent bands are min, median
+  and max over the `load.usual.weeks` before, with the count beside them and no
+  band under `min_weeks`. A week qualifies only when it had a run and every
+  run's value is known: the analogue of `load.coverage`, since a floor week
+  would drag the band down.
+- **Two numbers come from the catalogue directly**, because a window frame
+  offset must be a constant: `spike_cap.window_days` (MODERATE, so
+  `guardrail_param` returns the default for everyone; validate-db fails if it
+  ever becomes overridable) and `load.usual.weeks`' max bound (the widest
+  window an override may ask for, narrowed per athlete at the top). Every
+  other parameter goes through `guardrail_param`, asked only for rows the
+  caller can see.
+- **Runs only.** Walks and hikes are not counted, as in `v_weekly_continuity`.
+  Raw running descent stands in for the weighted eccentric dose (spec 10.3).
+- **Complete reads, with the origin carried.** Both views are the athlete's own
+  reads (spec 3.6: Garmin values are shown, with attribution), as
+  `v_weekly_continuity` and the annotation views are. A coach read withholds:
+  `v_legs_weekly` carries `withheld_runs` (per effort, through
+  `v_activity_model_eligibility`) and `basis_withheld_runs` (the earlier weeks
+  its caps and bands rest on); `v_wellness_signals` is one row per item and
+  origin, with `attribution` and `model_eligible`, so origins never share a
+  mean. `v_weekly_session_load` stays the exception it was (eligible-only sums,
+  because the listening loop read it directly); TP-2 and TP-5 decide whether the
+  athlete-facing load line follows it.
+- **Evaluable needs 6 weeks.** The 28-day band follows spec 3.6; a `position`
+  ('below', 'within', 'above') needs 6 weeks of history (adaptive spec section
+  9), 3 of the last 7 nights, 14 of the 28 before and a non-zero SD. The 0.5 SD
+  is the spec's number, not a catalogue row, as for check-in energy.
+
+**ST-100's seam is closed.** `get_adaptation_evidence` and the propose tools
+read `v_wellness_signals`: model-eligible rows become evidence items, withheld
+ones are counted in `not_evaluable`, and the section 9 flag (resting HR or HRV
+outside its band AND a check-in energy bucket `lower`) becomes an evidence
+item, `flag: 'wellness_and_energy'`, naming the signals that moved. It is a
+suggestion, never a gate or a score.
+
+**Left open:** `guardrail_safety` (ST-97) still passes a NULL resting HR to
+`gr_illness`, so `illness.resting_hr` never fires. `v_wellness_signals` now has
+`latest_value` and `baseline_mean` for it; wiring it is a separate change
+(#132), because the verdict reaches the model and needs the same origin rule.
