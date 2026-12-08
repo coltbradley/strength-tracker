@@ -33,6 +33,14 @@
 //                                write behind it; Retry re-runs it after the
 //                                server is fixed (the dispatcher never
 //                                ledgered it, and retryDead rotates the id).
+//   retry(42501)              -> a missing GRANT (ST-150): the dispatcher
+//                                answers retry/42501 only when the engine
+//                                refused its own code a privilege; a policy's
+//                                or a function's 42501 is `rejected`. 42501,
+//                                403, the direct write's answer to the same
+//                                missing grant: dead, so it does not stall the
+//                                writes behind it, 'blocked', so Retry runs it
+//                                once a migration restores the grant.
 //   retry(anything else)      -> retryable: stays pending, flush stops
 //   unsupported               -> the direct write, as before this change,
 //                                but only while the signed-in account is still
@@ -176,11 +184,11 @@ export function createMutationTransport(deps: MutationTransportDeps): OutboxTran
             status: null,
           };
         }
-        if (isServerFaultCode(result.code)) {
+        if (isServerFaultCode(result.code) || result.code === "42501") {
           return {
             message: result.message ?? `The server could not apply this write (${result.code})`,
             code: result.code!,
-            status: 500,
+            status: statusForRejection(result.code!),
           };
         }
         return { message: result.message ?? `Try again later (${result.code ?? "retry"})`, code: null, status: null };
