@@ -308,7 +308,8 @@ node scripts/issue-mcp-token.mjs --user <uuid> --label "Who · which client"
 
 ### Tests, by area
 
-`.github/workflows/ci.yml` is the source of truth; these are its commands.
+`.github/workflows/ci.yml` is the source of truth; these are its commands. Native packages:
+`.github/workflows/swift.yml` (macOS, only when `native/`, `vectors/` or a vectored module changes).
 
 ```bash
 # database, migrations, RLS, views (PGlite, no Docker)
@@ -329,6 +330,10 @@ cd supabase/functions/endurance-sync && deno check index.ts && deno test normali
 
 # pwa (Node 22)
 cd pwa && npm ci && npm run build && npm test -- --run
+
+# native packages (macOS, Xcode; retries only the TestingMacros flake)
+native/scripts/swift-test.sh native/StrengthCore
+native/scripts/swift-test.sh native/StrengthUI
 ```
 
 `LOAD_PROPERTY_CASES=20000 node --test scripts/load-integrity.test.mjs` runs a longer load-integrity
