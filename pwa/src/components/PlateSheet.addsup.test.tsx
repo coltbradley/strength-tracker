@@ -4,13 +4,18 @@
 // total the screen names). Parses the rendered text of PlateSheet and
 // the drawn plates rather than trusting split() — the screen is what gets loaded.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { PlateSheet } from "./PlateSheet";
 import { plateVisuals } from "../lib/loadPicture";
 import { resetAllSettings, setExerciseBarKg } from "../lib/settings";
 import { split } from "../lib/plates";
 import { lbToKg, type Unit } from "../lib/units";
+
+// #148: each sweep renders the sheet ~100 times, ~150 ms here, and timed out
+// at the 5 s default on a throttled CPU. The verdict is the list of loads
+// that do not add up, not the time it took; the bound only catches a hang.
+vi.setConfig({ testTimeout: 60_000 });
 
 afterEach(() => {
   cleanup();

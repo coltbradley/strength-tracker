@@ -191,28 +191,52 @@ describe("Session log lock", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
     });
-    fireEvent.click(log);
-    // while the write is in flight the key reads Saving… and is disabled, so
-    // a second tap cannot even reach the handler
-    fireEvent.click(screen.getByRole("button", { name: /log set|saving/i }));
-    expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1);
-    // once the write settles, the 200 ms lock still refuses a second tap and
-    // flashes the key
-    await act(async () => {
-      await Promise.resolve();
-    });
-    fireEvent.click(screen.getByRole("button", { name: /log set/i }));
-    expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1);
-    expect(
-      screen.getByRole("button", { name: /log set/i }).className,
-    ).toContain("is-held");
+    // #148: the lock (200 ms) and the flash (120 ms) are timers. On real time
+    // a throttled CPU can spend 200 ms re-rendering between the first tap and
+    // the third, so the lock had expired and the third tap logged a second
+    // set. From here time moves only when the test advances it.
+    // (IndexedDB and React's act() run on setImmediate, which stays real.)
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(log);
+      // while the write is in flight the key reads Saving… and is disabled, so
+      // a second tap cannot even reach the handler
+      fireEvent.click(screen.getByRole("button", { name: /log set|saving/i }));
+      expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1);
+      // once the write settles, the 200 ms lock still refuses a second tap and
+      // flashes the key
+      await act(async () => {
+        await Promise.resolve();
+      });
+      fireEvent.click(screen.getByRole("button", { name: /log set/i }));
+      expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByRole("button", { name: /log set/i }).className,
+      ).toContain("is-held");
 
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 130));
-    });
-    expect(
-      screen.getByRole("button", { name: /log set/i }).className,
-    ).not.toContain("is-held");
+      // the flash is one 120 ms pulse...
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120);
+      });
+      expect(
+        screen.getByRole("button", { name: /log set/i }).className,
+      ).not.toContain("is-held");
+      // ...and the lock is still on until 200 ms after the write settled
+      fireEvent.click(screen.getByRole("button", { name: /log set/i }));
+      expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1);
+
+      // once it clears, the next tap logs the second set
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(80);
+      });
+      fireEvent.click(screen.getByRole("button", { name: /log set/i }));
+      expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await Promise.resolve();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("applies a correction started right after a log, before the 200 ms lock clears", async () => {
