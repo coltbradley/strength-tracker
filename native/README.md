@@ -37,6 +37,11 @@ StrengthCore/
     SessionFocus.swift          sessionFocus.ts (round and rest maths)
     E1rm.swift                  e1rm.ts
     Rpe.swift                   rpe.ts
+    Sections.swift              sections.ts (a planned day's ramp/superset/section structure)
+    Entries.swift               entries.ts (a session's exercises and which sets are theirs)
+    SessionOrder.swift          sessionOrder.ts (today's order: blocks move, runs never join)
+    LoadStyle.swift             loadStyle.ts (plates or pin stack)
+    SetReceiptRules.swift       setReceipt.ts (what LAST SET may claim; renamed, see below)
   Tests/StrengthCoreTests/
     SharedVectorTests.swift     replays every file in /vectors
     VectorCodec.swift           the vector encoding (JSON + undefined/NaN/Infinity/-0 tags)
@@ -45,7 +50,9 @@ StrengthCore/
 ```
 
 Each Swift module is a caseless `enum` used as a namespace, named after the
-TypeScript module (`SetLoad.buildSetLoad`, `DisplayLoad.formatLoad`,
+TypeScript module (two exceptions, because the iPhone app imports both
+StrengthCore and its own types: `setReceipt.ts` is `SetReceiptRules`, and
+entries' `ExtraExercise` is `SessionExtra`) (`SetLoad.buildSetLoad`, `DisplayLoad.formatLoad`,
 `Plates.split`). Functions keep their TypeScript names so the registry in
 `pwa/src/lib/vectors/registry.ts` reads across.
 
