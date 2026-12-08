@@ -12,6 +12,7 @@
 //    that account, or not known yet, nothing is sent: HELD, never dropped,
 //    never stamped as someone else.
 
+import ErrorReports
 import Foundation
 import StrengthStore
 
@@ -47,6 +48,9 @@ public actor UploadWorker {
     let transport: MutationTransport
     let currentUserId: @Sendable () -> String?
     let retryDelays: [Duration]
+    /// Where a write the server refused for good is reported (ST-159): its
+    /// name, code and status, never its payload or message.
+    let reporter: ErrorReporter
     private var flushing = false
     private var stopped = false
     private var again = false
@@ -58,7 +62,9 @@ public actor UploadWorker {
     }
 
     public init(log: MutationLog, transport: MutationTransport, currentUserId: @escaping @Sendable () -> String?,
-                retryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]) {
+                retryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)],
+                reporter: ErrorReporter = NoErrorReporter()) {
+        self.reporter = reporter
         self.log = log
         self.transport = transport
         self.currentUserId = currentUserId
@@ -108,7 +114,7 @@ public actor UploadWorker {
             for m in queue {
                 let parents = m.dependencies.compactMap { stateById[$0] }
                 if parents.contains(.dead) {
-                    try? log.markDead(m.mutationId, error: MutationError(
+                    markDead(m, MutationError(
                         message: "A write this one depends on was rejected, so it was not sent.",
                         code: "parent_dead", status: nil))
                     continue
@@ -147,12 +153,12 @@ public actor UploadWorker {
                 try? log.markRetry(m.mutationId, error: err.asMutationError)
                 continue
             case .fkPrescription, .dead:
-                try? log.markDead(m.mutationId, error: err.asMutationError)
+                markDead(m, err.asMutationError)
                 status.lastError = err.message
                 continue
             case .auth:
                 if refreshedThisFlush {
-                    try? log.markDead(m.mutationId, error: err.asMutationError)
+                    markDead(m, err.asMutationError)
                     status.lastError = err.message
                     continue
                 }
@@ -162,7 +168,7 @@ public actor UploadWorker {
                         try? log.markRetry(m.mutationId, error: err.asMutationError)
                         continue
                     }
-                    try? log.markDead(m.mutationId, error: err.asMutationError)
+                    markDead(m, err.asMutationError)
                     status.lastError = err.message
                     continue
                 } catch {
@@ -177,6 +183,19 @@ public actor UploadWorker {
                 return
             }
         }
+    }
+
+    /// Dead in the log, kept and visible as always, and reported (ST-159).
+    private func markDead(_ m: Mutation, _ error: MutationError) {
+        try? log.markDead(m.mutationId, error: error)
+        let kind: String = switch deadKind(code: error.code, status: error.status) {
+        case .auth: "auth"
+        case .blocked: "blocked"
+        case .rejected: "rejected"
+        case .unknown: "unknown"
+        }
+        reporter.report(ErrorEvents.deadMutation(name: m.name.rawValue, code: error.code, status: error.status,
+                                                 deadKind: kind))
     }
 
     private func scheduleRetry(_ message: String) {

@@ -21,8 +21,13 @@ if [[ "$key" == eyJ* ]]; then
 fi
 # xcconfig treats // as a comment; split the scheme.
 host="${url#https://}"
+# Crash reporting (ST-159): SENTRY_DSN from the environment, empty = off.
+# xcconfig reads // as a comment, so the scheme's slashes are split with $().
+dsn="${SENTRY_DSN:-}"
+dsn="${dsn/:\/\//:/\$()/}"
 cat > Config/Secrets.xcconfig <<CFG
 SUPABASE_HOST = $host
 SUPABASE_ANON_KEY = $key
+SENTRY_DSN = $dsn
 CFG
 echo "wrote Config/Secrets.xcconfig for $host"

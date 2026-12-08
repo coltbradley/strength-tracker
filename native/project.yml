@@ -21,6 +21,13 @@ settings:
 packages:
   StrengthPackages:
     path: Packages
+  StrengthUI:
+    path: StrengthUI
+  # Crash and error reporting (ST-159). Pinned exactly; its binary framework
+  # ships its own PrivacyInfo.xcprivacy.
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: 9.35.0
 # Privacy manifests (ST-170): App/Resources/PrivacyInfo.xcprivacy and
 # Widgets/PrivacyInfo.xcprivacy are picked up from those source folders into each
 # target's own Copy Bundle Resources phase (XcodeGen maps .xcprivacy to resources).
@@ -32,6 +39,8 @@ targets:
       - App/Sources
       - App/Resources
       - Shared
+      # The Sentry binding, shared with the Mac app (ST-159).
+      - CrashReporting
     dependencies:
       - package: StrengthPackages
         product: CoreBridge
@@ -39,6 +48,10 @@ targets:
         product: StrengthStore
       - package: StrengthPackages
         product: StrengthSync
+      - package: StrengthUI
+        product: ErrorReports
+      - package: Sentry
+        product: Sentry
       - target: RestActivity
     entitlements:
       path: App/StrengthApp.entitlements
@@ -63,6 +76,8 @@ targets:
         UIAppFonts: [chivo-latin.ttf, chivo-mono-latin.ttf]
         SupabaseHost: $(SUPABASE_HOST)
         SupabaseAnonKey: $(SUPABASE_ANON_KEY)
+        # Empty unless Secrets.xcconfig sets it: reporting is then a no-op.
+        SentryDSN: $(SENTRY_DSN)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: productions.graphite.strength

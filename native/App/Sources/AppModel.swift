@@ -1,6 +1,7 @@
 // The app's composition root: auth, the per-account log and cache, the upload
 // worker, and the triggers that run it (append, foreground, network, backoff).
 
+import ErrorReports
 import Foundation
 import Network
 import Observation
@@ -96,6 +97,9 @@ final class AppModel {
     var settings = DeviceSettings.load()
 
     let client: SupabaseClient?
+    /// Crash and error reporting (ST-159): Sentry when the build carries a DSN
+    /// (Info.plist SentryDSN, from Secrets.xcconfig), nothing otherwise.
+    let reporter: ErrorReporter
     let config: SupabaseConfig?
     /// The coach edge function (or the demo's), nil when unconfigured.
     private(set) var coach: CoachSource?
@@ -109,6 +113,7 @@ final class AppModel {
 
     init() {
         let info = Bundle.main.infoDictionary ?? [:]
+        reporter = AppModel.isFixture ? NoErrorReporter() : CrashReporting.start(dsn: info["SentryDSN"] as? String)
         let host = (info["SupabaseHost"] as? String) ?? ""
         let key = (info["SupabaseAnonKey"] as? String) ?? ""
         if ProcessInfo.processInfo.arguments.contains("-login") {
@@ -208,8 +213,9 @@ final class AppModel {
                 direct: PostgRESTTransport(config: config, auth: client.auth), log: log, build: build,
                 enabled: { DeviceSettings.load().mutationsOn }, currentUserId: { AppModel.liveUserId(client) },
                 onFallback: { m, reason in print("mutation fell back to a direct write: \(m.name.rawValue) (\(reason))") })
-            let worker = UploadWorker(log: log, transport: transport, currentUserId: { AppModel.liveUserId(client) })
-            let reads = SupabaseReads(config: config, auth: client.auth, cache: cache)
+            let worker = UploadWorker(log: log, transport: transport, currentUserId: { AppModel.liveUserId(client) },
+                                      reporter: reporter)
+            let reads = SupabaseReads(config: config, auth: client.auth, cache: cache, reporter: reporter)
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
                             drafts: CoachDraftService(config: config, auth: client.auth),
                             proposals: InjuryProposalService(config: config, auth: client.auth),

@@ -37,6 +37,7 @@ let package = Package(
             dependencies: [
                 "StrengthStore", "CoreBridge",
                 .product(name: "Supabase", package: "supabase-swift"),
+                .product(name: "ErrorReports", package: "StrengthUI"),
             ]
         ),
         .testTarget(name: "CoreBridgeTests", dependencies: ["CoreBridge"]),
