@@ -555,7 +555,11 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
   let admin, pullerClient, puller;
   const asPg = process.getuid?.() === 0 ? ["runuser", "-u", "postgres", "--"] : [];
   const sh = (cmd, args) => {
-    const r = spawnSync(asPg[0] ?? cmd, asPg.length ? [...asPg.slice(1), cmd, ...args] : args, { encoding: "utf8" });
+    // LC_ALL: on macOS a postmaster started without a valid locale exits with
+    // "postmaster became multithreaded during startup" (as in
+    // plan-confirm-race.test.mjs).
+    const r = spawnSync(asPg[0] ?? cmd, asPg.length ? [...asPg.slice(1), cmd, ...args] : args,
+      { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
     if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${r.stderr || r.stdout}`);
     return r.stdout;
   };
