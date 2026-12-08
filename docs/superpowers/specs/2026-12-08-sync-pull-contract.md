@@ -138,6 +138,26 @@ committed before the data rounds began, and read-your-writes per round does the 
 The upload receipt from `apply_mutation` is the same evidence, so a client may use it instead of
 the ledger row, on the same condition: it arrived before the data rounds began.
 
+**Ledger retention (ST-185).** The server deletes ledger rows older than 400 days
+(`public.purge_client_mutations`, daily). Each deletion reaches the device as a tombstone for that
+`client_mutations` key, like any delete.
+
+- A tombstone is not an arrival. It deletes the local ledger row and nothing else: it does not ack a
+  mutation, does not drop an overlay, and never brings back an overlay already dropped. Overlay drop
+  and `acked` are one-way; deleting a ledger row locally (this tombstone, or the device's own 30-day
+  trim) changes neither.
+- A mutation still unacknowledged whose ledger row was purged before the device saw it (a lost
+  response, then more than 400 days without a successful send) keeps its overlay. Send it again
+  under the same id: the server finds no ledger row, runs it again, and answers `accepted` with
+  `replayed: false` and nothing created or changed (every queued mutation is idempotent by its
+  client ids and field stamps), and ledgers it afresh. That receipt, or the fresh row's arrival,
+  drops the overlay by the rule above.
+- Past the window the server can no longer refuse the same id with other args
+  (`mutation_id_reused`); a client never reuses an id for other bytes.
+
+`scripts/sync-pull.test.mjs` ("ST-185 (C-6)") runs both cases. Reasoning:
+`docs/decisions.md` 2026-12-08, "Low database findings C-5 to C-7 (ST-185)".
+
 **Interrupted rounds.** Persist each page's cursor with that page. After a crash, resume from the
 last persisted cursor (mid-round or not). The paging test kills the device after each page,
 writes, resumes, and reaches parity.
@@ -156,7 +176,7 @@ the cursor's schema version covers exactly the streams it was issued for.
 | `my_training` | `sessions`, `sets`, `set_voids`, `set_notes`, `session_skips` | full history |
 | `my_body` | `bodyweight_log`, `checkins`, `symptom_episodes`, `symptom_reports`, `pain_checks`, `red_flags`, `cycle_context`, `cycle_events`, `wellness_daily` | |
 | `my_prefs` | `exercise_prefs`, `exercise_notes`, `coach_memory`, `coach_observations` (no `evidence`) | |
-| `my_mutations` | `client_mutations` | full ledger; the device may drop rows older than 30 days locally |
+| `my_mutations` | `client_mutations` | the server keeps 400 days of ledger and purges older rows, which arrive as tombstones (section 3, "Ledger retention"); the device may drop rows older than 30 days locally |
 | `my_endurance` | `activities` (only `discarded_at is null and duplicate_of is null`, as `v_live_activities`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs` | a discard or duplicate mark arrives as a tombstone |
 | `library` | `exercises` | seeded/curated/edited rows for everyone; a custom row only for its owner |
 
