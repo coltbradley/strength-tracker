@@ -955,27 +955,29 @@ Then run `backup.mjs` with the local stack's URL and key from
 
 ### Recorded drill, 2026-12-08 (local, seeded)
 
+Run on the schema as of `main` 9d569a9 plus this change: 125 migrations.
+
 | Item | Detail |
 | --- | --- |
-| Source | the repo's local stack, seeded by `seed-drill-source.mjs` (13.5 s): 12 users, 91,564 sets, 1,944 sessions, 1,460 activities, 42 raw files; 85 tables, 164,624 rows |
-| Backup | 8.6 s: 38.5 MB of SQL, 6.8 MB once compressed and encrypted, plus 1.8 MB of files |
-| Restore and check | 52.4 s, half of it starting the stack |
+| Source | the repo's local stack, seeded by `seed-drill-source.mjs` (17.8 s): 12 users, 91,564 sets, 1,944 sessions, 1,460 activities, 42 raw files; 85 tables, 164,624 rows |
+| Backup | 6.4 s: 38.6 MB of SQL, 6.8 MB once compressed and encrypted, plus 1.8 MB of files |
+| Restore and check | 48.7 s, over half of it starting the stack |
 | Tools | Postgres 17.11 tools from `public.ecr.aws/supabase/postgres:17.11.0.006`, Supabase CLI 2.122.1, age 1.1.1 |
 
-The restore itself (one transaction, then ANALYZE) took 4.4 s.
+The restore itself (one transaction, then ANALYZE) took 4.1 s.
 `restore.mjs`, which runs the same code against a project, did it in 5.1 s.
 A hosted restore adds network time; expect minutes, not hours, at this size.
 
 ```
-restore drill: strength-backup-2026-12-08T17-15-09Z
+restore drill: strength-backup-2026-12-08T18-08-05Z
   ok    encrypted files match COMPLETE (6)
   ok    the drill stack starts empty (no public tables, users or objects)
   ok    decrypted files match the manifest (5)
   ok    row counts match the dump (85 tables, 164,624 rows)
-  ok    schema matches the source (2 schemas, 64 tables, 61 views, 171 functions, 147 policies, 39 triggers, 230 indexes, 531 constraints, 1 roles, 301 acls)
+  ok    schema matches the source (2 schemas, 64 tables, 61 views, 175 functions, 147 policies, 42 triggers, 230 indexes, 532 constraints, 1 roles, 305 acls)
   ok    every source extension is installed
   ok    cron jobs restored (2: alert-sweep, endurance-sweep)
-  ok    migration history restored (120, last 20261208060000)
+  ok    migration history restored (125, last 20261208130000)
   ok    every migration in the backup exists in this checkout
   ok    RLS is on for every public table
   ok    every public view is security_invoker
@@ -983,25 +985,25 @@ restore drill: strength-backup-2026-12-08T17-15-09Z
   ok    every public function pins search_path
   ok    append-only: no update/delete policy on sets, set_voids, session_skips; no delete on sessions
   ok    only v_live_sets reads sets directly
-  ok    every view answers as a restored lifter (61 views; slowest v_strength_gate_inputs 877 ms)
+  ok    every view answers as a restored lifter (61 views; slowest v_strength_gate_inputs 676 ms)
   ok    RLS: the lifter sees their own 28,778 sets and nobody else's sets or sessions
-  ok    storage objects back byte for byte (42, 1,798,976 bytes)
+  ok    storage objects back byte for byte (42, 1,810,464 bytes)
   ok    export as 00000000-0000-4000-8000-00000000b001: 47 tables, 51,286 rows, 20 files, all theirs
   ok    export as 00000000-0000-4000-8000-00000000a001: 47 tables, 50,265 rows, 20 files, all theirs
 
   phase                                   seconds
-  start a fresh stack                        26.7
-  restore database                            3.8
+  start a fresh stack                        26.1
+  restore database                            3.5
   analyze (planner statistics)                0.6
-  restore 42 storage objects                  1.3
-  compare with the manifest                   3.8
-  invariants                                  1.5
-  every view as a restored lifter             6.1
+  restore 42 storage objects                  0.9
+  compare with the manifest                   3.3
+  invariants                                  1.3
+  every view as a restored lifter             4.9
   RLS as a restored lifter                    0.3
-  storage objects read back                   0.3
-  personal export through PostgREST           4.7
-  stop the drill stack                        2.2
-  total                                      52.4
+  storage objects read back                   0.2
+  personal export through PostgREST           4.2
+  stop the drill stack                        2.0
+  total                                      48.7
 
   20 of 20 checks passed: OK
 ```
@@ -1080,7 +1082,7 @@ project.
 
 | Date | Copy | Where | Result |
 | --- | --- | --- | --- |
-| 2026-12-08 | local seeded stack | cloud session (ST-189) | 20 of 20, 52.4 s (above) |
+| 2026-12-08 | local seeded stack, 125 migrations | cloud session (ST-189) | 20 of 20, 48.7 s (above) |
 
 ### A lifter's own export
 
