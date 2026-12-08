@@ -17,7 +17,7 @@
 // CI=true, so CI cannot go green without having run them.
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir, mkdtemp, rm, chmod } from "node:fs/promises";
+import { readFile, readdir, mkdtemp, rm, chmod, chown } from "node:fs/promises";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -140,6 +140,21 @@ describe("sync.pull on PGlite", () => {
     await db.exec(`update bodyweight_log set weight_kg = 81 where id = '${ids(A).bw}'`);
     const got = await pullAll(a, A, { state: synced[A].state, cursor: synced[A].cursor });
     assert.deepEqual(got.rows, 1);
+    synced[A] = got;
+  });
+
+  test("a date key is the same whatever DateStyle the writer used", async () => {
+    // A writer on 'SQL, MDY' would have recorded 12/07/2026 under ::text; the
+    // pull (ISO) then misses the row and ships a tombstone for a live one.
+    await db.exec(`set datestyle = 'SQL, MDY';
+      insert into wellness_daily (user_id, day, source, origin, resting_hr) values ('${A}', date '2026-01-05', 'garmin', 'garmin_api', 47);
+      reset datestyle;`);
+    const [{ pk }] = await a.query(`select pk from sync.changes where tbl = 'wellness_daily' and pk like '%2026-01-05%'`);
+    assert.equal(pk, JSON.stringify([A, "2026-01-05", "garmin"]).replaceAll(",", ", "), "ISO in the change log");
+    const got = await pullAll(a, A, { state: synced[A].state, cursor: synced[A].cursor });
+    const row = get(got.state, "wellness_daily", pk);
+    assert.ok(row, "delivered as a row, not a tombstone");
+    assert.equal(row.resting_hr, 47);
     synced[A] = got;
   });
 
@@ -550,12 +565,20 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
     if (!url) {
       const bin = findPgBin();
       if (!bin) { why = "no Postgres server binaries (initdb, pg_ctl) and no SYNC_PG_URL"; return; }
+      // The cluster trusts every local connection, so its socket directory
+      // stays private to the runner: mode 0700, owned by the server's user
+      // (postgres when we run as root; root reaches it anyway).
       const dir = await mkdtemp(join(tmpdir(), "sync-pg-"));
-      await chmod(dir, 0o777);
+      if (asPg.length) {
+        const uid = Number(spawnSync("id", ["-u", "postgres"], { encoding: "utf8" }).stdout);
+        const gid = Number(spawnSync("id", ["-g", "postgres"], { encoding: "utf8" }).stdout);
+        await chown(dir, uid, gid);
+      }
+      await chmod(dir, 0o700);
       const port = 20000 + Math.floor(Math.random() * 20000);
       sh(join(bin, "initdb"), ["-D", join(dir, "data"), "-U", "postgres", "-A", "trust", "--no-sync"]);
       sh(join(bin, "pg_ctl"), ["-D", join(dir, "data"), "-l", join(dir, "log"), "-w", "-o",
-        `-p ${port} -k ${dir} -c listen_addresses='' -c fsync=off -c max_connections=50`, "start"]);
+        `-p ${port} -k ${dir} -c listen_addresses='' -c unix_socket_permissions=0700 -c fsync=off -c max_connections=50`, "start"]);
       cluster = { bin, dir };
       url = `postgres://postgres@localhost:${port}/postgres?host=${encodeURIComponent(dir)}`;
     }
@@ -738,9 +761,12 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
         await sleep(3);
       }
     })();
+    // Any failure (a writer's or the pull loop's) stops the rest, and every
+    // worker settles before its client closes, so nothing runs on after the test.
+    const halt = (e) => { stop = true; throw e; };
     let idx = 1000;
-    await Promise.all(writers.map(async (w, wi) => {
-      for (let i = 0; i < 40; i++) {
+    const writing = writers.map(async (w, wi) => {
+      for (let i = 0; i < 40 && !stop; i++) {
         await w.query("begin");
         await w.query(setSql(randomUUID(), idx++, wi + 2));
         if (i % 5 === 0) await w.query(`insert into bodyweight_log (id, user_id, measured_at, weight_kg) values ('${randomUUID()}', '${A}', now(), 75)`);
@@ -748,18 +774,26 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
         await sleep(Math.random() * 25); // hold the transaction open
         await w.query(Math.random() < 0.1 ? "rollback" : "commit");
       }
-    }));
-    stop = true;
-    await pulling;
-    dev = await pullAll(puller, A, { state: dev.state, cursor: dev.cursor, pageSize: 25 });
-    assert.deepEqual(diff(await rlsReference(puller, A), dev.state), [], `after ${rounds} concurrent pull rounds`);
-    assert.ok(rounds > 10, `pulled concurrently (${rounds} rounds)`);
-    const sets = (await admin.query(`select id from sets where user_id = $1 and set_index >= 1000`, [A])).rows;
-    const missedByWatermark = sets.filter((r) => !has(dev.state, "sets", r.id)).length;
-    const naiveMissed = sets.filter((r) => !naiveSeen.has(`sets:${r.id}`)).length;
-    t.diagnostic(`xid8 watermark: ${missedByWatermark} missed of ${sets.length} committed sets; naive seq cursor missed ${naiveMissed}`);
-    assert.equal(missedByWatermark, 0);
-    await naiveClient.end();
-    await Promise.all(writers.map((w) => w.end()));
+    }).map((p) => p.catch(halt));
+    const pullingOrHalt = pulling.catch(halt);
+    try {
+      const settled = await Promise.allSettled(writing);
+      stop = true;
+      const pulled = await Promise.allSettled([pullingOrHalt]);
+      const failed = [...settled, ...pulled].find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
+      dev = await pullAll(puller, A, { state: dev.state, cursor: dev.cursor, pageSize: 25 });
+      assert.deepEqual(diff(await rlsReference(puller, A), dev.state), [], `after ${rounds} concurrent pull rounds`);
+      assert.ok(rounds > 10, `pulled concurrently (${rounds} rounds)`);
+      const sets = (await admin.query(`select id from sets where user_id = $1 and set_index >= 1000`, [A])).rows;
+      const missedByWatermark = sets.filter((r) => !has(dev.state, "sets", r.id)).length;
+      const naiveMissed = sets.filter((r) => !naiveSeen.has(`sets:${r.id}`)).length;
+      t.diagnostic(`xid8 watermark: ${missedByWatermark} missed of ${sets.length} committed sets; naive seq cursor missed ${naiveMissed}`);
+      assert.equal(missedByWatermark, 0);
+    } finally {
+      stop = true;
+      await Promise.allSettled([pullingOrHalt, ...writing]);
+      await Promise.allSettled([naiveClient.end(), ...writers.map((w) => w.end())]);
+    }
   });
 });

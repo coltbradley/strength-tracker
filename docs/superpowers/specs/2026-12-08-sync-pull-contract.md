@@ -284,6 +284,12 @@ What keeps the guarantees above true as the server changes. validate-db enforces
   already delivers the change (a newly registered table is backfilled; a nullable column with no
   default reads as absent; a backfill done with `UPDATE` writes entries). validate-db fails while a
   stream's live shape differs from the recorded one.
+- **A key column retyped, or a key changed** (columns added, removed or reordered): call
+  `sync.register` for that table again before `sync.stream_changed(..., true, ...)`. The pull's
+  fetch and visibility SQL are generated at registration with the key's types baked in, and a
+  version bump does not regenerate them: a `uuid` key retyped to `text` would still be compared
+  as `uuid[]`. If the key's text encoding changes too, rewrite that table's `sync.changes` keys in
+  the same migration (`delete` its entries, then `sync.backfill`) so no entry keeps the old form.
 - **After any restore** of the database (a backup, point-in-time recovery, a dump into a new or the
   same project), run `select sync.rebase('<what was restored, and when>')` before devices reconnect
   (`docs/deploy.md`, Rollback). It rebuilds the change log from the tables in the current timeline's

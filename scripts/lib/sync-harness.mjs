@@ -67,8 +67,10 @@ export const SYNCED = {
 /** The pull's key encoding (sync.key_expr), restated independently. */
 export const keyExpr = (t, alias = "t") => {
   const cols = SYNCED[t].pk;
-  if (cols.length === 1) return `${alias}.${cols[0]}::text`;
-  return `jsonb_build_array(${cols.map((c) => `${alias}.${c}::text`).join(", ")})::text`;
+  // As sync.key_expr: to_jsonb, so a date key is ISO whatever the session's DateStyle.
+  const part = (c) => `(to_jsonb(${alias}.${c}) #>> '{}')`;
+  if (cols.length === 1) return part(cols[0]);
+  return `jsonb_build_array(${cols.map(part).join(", ")})::text`;
 };
 
 export const NEVER_SYNC = [

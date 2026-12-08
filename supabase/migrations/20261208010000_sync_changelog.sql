@@ -143,15 +143,20 @@ insert into sync.never_sync (tbl, reason) values
 -- ---------------------------------------------------------------------------
 -- Key encoding. One column: the value as text (uuid lower-case, date
 -- YYYY-MM-DD, integer as digits). Several: a JSON array of the values as
--- text, so "a|b" in one column can never equal another row's key.
+-- text, so "a|b" in one column can never equal another row's key. The text
+-- comes from to_jsonb, not ::text: a date's ::text follows the session's
+-- DateStyle, so a writer on 'SQL, MDY' would record a key the pull (on ISO)
+-- never matches. JSON output is ISO whatever the session says. A timestamptz
+-- key would still follow TimeZone; none is registered, and one needs this
+-- revisited first.
 create function sync.key_expr(p_cols text[], p_alias text) returns text
 language sql immutable
 set search_path = pg_catalog
 as $$
   select case when cardinality(p_cols) = 1
-    then format('%I.%I::text', p_alias, p_cols[1])
+    then format('(to_jsonb(%I.%I) #>> ''{}'')', p_alias, p_cols[1])
     else format('jsonb_build_array(%s)::text',
-                (select string_agg(format('%I.%I::text', p_alias, c), ', ' order by i)
+                (select string_agg(format('(to_jsonb(%I.%I) #>> ''{}'')', p_alias, c), ', ' order by i)
                    from unnest(p_cols) with ordinality u(c, i)))
   end
 $$;
@@ -229,7 +234,11 @@ begin
   select x.u, p_tbl, x.k, pg_current_xact_id(), nextval('sync.change_seq'), now()
     from (select distinct u, k from unnest(p_users, p_keys) as y(u, k) where u is not null and k is not null) x
   on conflict (user_id, tbl, pk) do update
-    set txid = greatest(c.txid, excluded.txid), seq = excluded.seq, changed_at = excluded.changed_at;
+    set txid = greatest(c.txid, excluded.txid),
+        -- nextval ran before the conflict wait, so excluded.seq can be lower
+        -- than the stored one: only a later txid may take a lower seq.
+        seq = case when excluded.txid > c.txid then excluded.seq else greatest(c.seq, excluded.seq) end,
+        changed_at = excluded.changed_at;
   for v_user in select distinct u from unnest(p_users) u where u is not null loop
     perform sync.ping(v_user);
   end loop;

@@ -863,8 +863,12 @@ count. Treat the phone data as repaired-by-report until that readback is run.
   migrations are append-only; a database undo is not a release lever this
   project has.
 - **After any database restore** (a Supabase backup, point-in-time recovery,
-  or a dump loaded into a new or the same project), run this before the
-  native apps reconnect:
+  or a dump loaded into a new or the same project), first bring the restored
+  database up to the deployed schema: a backup taken before a migration
+  shipped lacks it, and one taken before native sync (`20261208010000`) has
+  neither `sync.rebase` nor `public.sync_pull`. `supabase migration list
+  --linked` shows the gap; `supabase db push --remote --yes` from the deployed
+  SHA closes it. Then, before the native apps reconnect, run:
 
   ```sql
   select sync.rebase('restored <which backup> to <when>, <why>');
