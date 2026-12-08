@@ -5473,4 +5473,3 @@ checks as the table owner. `20261208020000` closes it. Choices made:
 - A validate-db structural check fails on any `authenticated` insert or
   update policy, on a table with a foreign key to `exercises`, that lacks the
   clause.
-
