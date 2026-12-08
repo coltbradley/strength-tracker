@@ -7,7 +7,7 @@
 // sessions are already gone at the view, and a repeat built on a set the
 // lifter corrected would carry the typo forward.
 
-import type { Db } from "./db.ts";
+import { type Db, visibleExerciseNames } from "./db.ts";
 import { chunk, inChunks, PAGE } from "./chunk.ts";
 import { type LoggedSet, performedOrder, readsAsInstruction } from "./loop.ts";
 
@@ -264,11 +264,9 @@ export async function lastTimeFor(
   const setIds = setRows.map((r) => r.id);
   // Three small reads, in sequence: PostgREST calls from an edge function are
   // milliseconds apart and the code that reads them stays flat.
-  const nameRows = await inChunks<{ id: string; name: string }>(
-    exIds,
-    "exercise names",
-    (ids) => db.client.from("exercises").select("id, name").in("id", ids),
-  );
+  // Only names this caller can see (the service role reads every exercise;
+  // ST-137): a set naming another account's custom lift reads as unnamed.
+  const nameById = await visibleExerciseNames(db, exIds);
   const noteRows = await inChunks<{ set_id: string; note: string }>(
     setIds,
     "set notes",
@@ -293,7 +291,6 @@ export async function lastTimeFor(
         .eq("user_id", db.ownerId)
         .in("session_id", ids),
   );
-  const nameById = new Map(nameRows.map((e) => [e.id, e.name] as const));
   const noteById = new Map(noteRows.map((n) => [n.set_id, n.note] as const));
   const adherenceById = new Map(
     adherenceRows.map((a) => [a.set_id, a] as const),

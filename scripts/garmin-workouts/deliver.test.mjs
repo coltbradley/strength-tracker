@@ -1,11 +1,12 @@
 // Tests for the USB delivery receipts (ST-99), against a fake MTP device.
 //   node --test scripts/garmin-workouts/deliver.test.mjs
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { DeliveryError, copyToWatch, findWorkoutsFolder, parseFiles } from './deliver.mjs';
+import { fileURLToPath } from 'node:url';
+import { DeliveryError, copyToWatch, findWorkoutsFolder, parseFiles, uvCommand } from './deliver.mjs';
 
 const FOLDER = 16777239;
 
@@ -106,4 +107,35 @@ test('parses mtp-folders and mtp-files output', () => {
     '   Storage ID: 0x00020001',
   ].join('\n'));
   assert.deepEqual(files, [{ id: 16777729, name: '20m Threshold _workout.fit', size: 255, parent: 16777239 }]);
+});
+
+// ST-183 (audit D-12): the checkers' only dependency is pinned by version and
+// sha256, and run so that uv enforces both.
+test('the checkers run from their lockfiles, isolated as -I would be', () => {
+  const c = uvCommand(['/x/check_fit_workout.py', 'w.json', 'f.fit']);
+  assert.equal(c.cmd, 'uv');
+  assert.deepEqual(c.args, ['run', '-q', '--locked', '--script', '/x/check_fit_workout.py', 'w.json', 'f.fit']);
+  assert.ok(!c.args.includes('--with') && !c.args.includes('--with-requirements'), 'uv ignores hashes there');
+  assert.deepEqual(Object.keys(c.env).filter((k) => k.startsWith('PYTHON')).sort(), ['PYTHONNOUSERSITE', 'PYTHONSAFEPATH']);
+  assert.equal(c.env.LC_ALL, 'en_US.UTF-8', 'the rest of the environment is kept');
+});
+
+test('each checker pins fitdecode, and its lockfile pins the same version with both sha256s', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const versions = new Set();
+  for (const name of ['check_fit_workout.py', 'check_fit_course.py']) {
+    const script = readFileSync(join(here, name), 'utf8');
+    const block = /^# \/\/\/ script\n([\s\S]*?)^# \/\/\/$/m.exec(script);
+    assert.ok(block, `${name} has a PEP 723 block`);
+    const pin = /dependencies = \["fitdecode==([0-9.]+)"\]/.exec(block[1]);
+    assert.ok(pin, `${name} pins fitdecode to one version`);
+    const lock = readFileSync(join(here, `${name}.lock`), 'utf8');
+    assert.match(lock, new RegExp(`specifier = "==${pin[1].replaceAll('.', '\\.')}"`), `${name}.lock matches the pin`);
+    assert.match(lock, new RegExp(`name = "fitdecode"\\nversion = "${pin[1].replaceAll('.', '\\.')}"`));
+    assert.match(lock, /fitdecode-[0-9.]+\.tar\.gz", hash = "sha256:[0-9a-f]{64}"/, 'sdist sha256');
+    assert.match(lock, /fitdecode-[0-9.]+-py3-none-any\.whl", hash = "sha256:[0-9a-f]{64}"/, 'wheel sha256');
+    assert.equal((lock.match(/^name = /gm) ?? []).length, 1, 'fitdecode is the only package');
+    versions.add(pin[1]);
+  }
+  assert.equal(versions.size, 1, 'both checkers run the same fitdecode');
 });

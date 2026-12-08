@@ -47,7 +47,10 @@ import {
   SWAPS,
 } from "../lib/adaptation.ts";
 
-const UUID = z.string().uuid();
+// .guid(), as in every other tool: any 8-4-4-4-12 hex id Postgres accepts.
+// zod's .uuid() also checks the RFC version and variant bits, so it refused
+// ids the database stores and other tools return (audit D-8).
+const UUID = z.string().guid();
 
 const PROPOSAL_COLUMNS =
   "proposal_id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on, change, explanation, guardrail, proposed_at, stale";

@@ -16,16 +16,23 @@ USB from the Mac, with receipts that claim only what was proven.
 | `course.mjs` | GPX -> course -> check -> copy into `/GARMIN/Courses` -> read-back. |
 | `maps.mjs` | Copy a Garmin `.img` map into `/GARMIN` with space check and SHA-256 read-back; `--survey`. |
 | `examples/` | One pace and one HR workout, and a synthetic 12 km hill loop GPX (not a real trail). |
+| `check_fit_*.py.lock` | uv script lockfiles: fitdecode pinned to a version and its sha256 (ST-183). |
 
 ## Use
 
 Needs libmtp (`brew install libmtp`) and uv (`brew install uv`). Quit Garmin
 Express and Android File Transfer first; they hold the MTP session.
 
+The checkers run as `uv run --locked --script`: fitdecode's version is pinned
+in each checker's `# /// script` block and its artifacts' sha256 in the
+`.lock` beside it, and uv refuses a missing or stale lock. To bump fitdecode,
+change the pin in both checkers, run `uv lock --script` on each, and check the
+new sha256 against PyPI.
+
 ```bash
 node scripts/garmin-workouts/deliver.mjs scripts/garmin-workouts/examples/pace-intervals.json
 node scripts/garmin-workouts/deliver.mjs WORKOUT.json --dry-run     # encode + check only
-uv run --with fitdecode python3 -I scripts/garmin-workouts/check_fit_workout.py WORKOUT.json FILE.fit
+uv run --locked --script scripts/garmin-workouts/check_fit_workout.py WORKOUT.json FILE.fit
 node --test scripts/garmin-workouts/*.test.mjs
 ```
 

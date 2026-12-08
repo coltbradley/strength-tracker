@@ -8,8 +8,10 @@ import {
   trimmedText,
 } from "../lib/writeValidation.ts";
 import {
+  dbRefusal,
   guard,
   jsonResult,
+  OPEN_PROPOSALS_FULL,
   ToolError,
   type RequestContext,
 } from "../lib/errors.ts";
@@ -236,10 +238,11 @@ export function registerProposeInjuryEpisode(
           proposed_by: "coach",
           confirmed_at: null,
         };
-        must(
-          await db.client.from("symptom_episodes").insert(row).select("id"),
-          "propose injury episode",
-        );
+        const inserted = await db.client.from("symptom_episodes").insert(row).select("id");
+        // At the open-proposal cap (ST-183) the database's own words go back.
+        if (inserted.error) {
+          throw dbRefusal(inserted.error, "This injury proposal", [OPEN_PROPOSALS_FULL]);
+        }
 
         return jsonResult({
           data: {

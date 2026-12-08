@@ -43,6 +43,11 @@ One file per module, `vectors/<module>.json`:
 | `rpe.json` | `constants` (the set and session scales) |
 | `e1rm.json` | `epleyE1rm`, `qualifiesForE1rm` |
 | `format.json` | `formatAuthoredLoad`, `formatPlate`, `formatStoredTwin` |
+| `sections.json` | `normalizeSection`, `supersetRunIssues`, `sectionRank`, `planEntries`, `planBlocks`, `canonicalRowIds`, `sectionUnit`, `entryBand`, `blockBand`, `moveBlock`, `moveEntry` (a planned day's ramp, superset and section structure; rows carry only `id`, `exercise_id`, `section`, `superset_group`) |
+| `entries.json` | `plannedExerciseId`, `isLocalBracket`, `groupRamps`, `bracketKind`, `workingSets`, `warmupSets`, `targetSets`, `progressSets`, `entryMet`, `bracketFor`, `isOrphanSet`, `buildEntries`, `setsForEntry`, `supersetLetter`, `supersetPartner`, `supersetInfo` (a session's exercises and their sets; prescription rows and sets carry only the keys the rules read plus `position`/`id`, which must ride through untouched. `isOrphanSet` and `setsForEntry` take the known prescription ids as an array, `supersetPartner` the done entries' keys, and `supersetInfo` returns its Map as `[key, tag]` pairs in insertion order) |
+| `sessionOrder.json` | `reconcileEntryOrder`, `sessionEntryMoveIndex`, `moveSessionEntry`, `orderedEntryBlocks`, `blockMoveIndex` (today's order: whole blocks move, separate runs never join) |
+| `loadStyle.json` | `offersLoadStyle`, `defaultLoadStyle`, `resolveLoadStyle`, `offersLoadStyleSwitch` (plates or pin stack, from equipment and name) |
+| `setReceipt.json` | `projectSetReceipt`, `setQueueHeld`, `correctionWaiting` (what a set's receipt may claim; the server id sets arrive as arrays) |
 
 ## Format
 
@@ -138,6 +143,17 @@ catalogue, never from a copy.
 What reads data (the 30-day baseline, gate evaluation, safety, the draft
 checks) is not vectored: it is proven against a database by the `ST-97`
 checks in `scripts/validate-db.mjs`.
+
+The `guardrail_catalogue` and `guardrail_override_valid` cases pin catalogue
+rows that no rule function reads yet: the training-picture rows (TP-1,
+ST-120). They fix each row's tag, precedence, defaults and bounds, and show
+that an override stays inside those bounds. Every number in those rows is a
+placeholder awaiting the owner's confirmation (ST-181). Each row's `source`
+starts `Unconfirmed placeholder (ST-181):`, and
+`scripts/guardrail-vectors.test.mjs` lists the rows. Confirming or changing
+one takes a new migration, a `docs/decisions.md` entry and the matching case
+here. When the rule functions that read a row land (TP-2, TP-6, TP-7,
+TP-11), they add cases of their own.
 
 ## Not vectored, and why
 
