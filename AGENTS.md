@@ -133,8 +133,9 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   programs.)
 - Every plan mutation goes through a locking, atomic database function. Once any session points at a
   day, its structure and prescriptions are locked for good; `sessions.planned_workout_id` is
-  immutable. Never bypass with bare PostgREST updates or relax the triggers. (§ Plan locks;
-  validate-db.)
+  immutable. Never bypass with bare PostgREST updates or relax the triggers. An edit on the user's
+  behalf passes `confirm_change` into that function, which checks it under the program lock (program,
+  then day). (§ Plan locks; validate-db, `scripts/plan-confirm-race.test.mjs`.)
 - Structure is adjacency: a ramp (same exercise consecutively), `superset_group`, `section`. The
   unit of grouping and reordering is the ENTRY, never one row. Main work is the null section,
   rendered as a label in both the plan editor and the session screen. A fourth grouping mechanism
@@ -321,6 +322,7 @@ npm --prefix scripts ci
 node scripts/validate-db.mjs
 node scripts/check-selects.mjs
 node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/check-invariants.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
+node --test scripts/plan-confirm-race.test.mjs   # throwaway Postgres (initdb, pg_ctl); skips locally without them
 node scripts/check-release-ledger.mjs
 node scripts/check-invariants.mjs --base origin/main
 

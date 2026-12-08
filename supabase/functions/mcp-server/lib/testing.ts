@@ -46,6 +46,11 @@ export interface HarnessOptions {
     string,
     (args: unknown) => { data?: unknown; error?: FakeError | null }
   >;
+  /**
+   * Rows an `.update()` chain on this table resolves with, instead of its
+   * fixture rows: `[]` is a conditional update that matched nothing.
+   */
+  updates?: Record<string, unknown[]>;
 }
 
 class FakeQuery {
@@ -53,6 +58,7 @@ class FakeQuery {
     private readonly rec: Recorded,
     private readonly rows: unknown[],
     private readonly error: FakeError | null = null,
+    private readonly updateRows: unknown[] | null = null,
   ) {}
   upsert(row: unknown, _opts?: unknown) {
     this.rec.insert = row;
@@ -153,7 +159,9 @@ class FakeQuery {
     if (this.error) {
       return Promise.resolve({ data: null, error: this.error }).then(resolve);
     }
-    let rows = this.rows;
+    let rows = this.rec.update !== undefined && this.updateRows !== null
+      ? this.updateRows
+      : this.rows;
     for (const [c, v] of this.inFilters) {
       rows = rows.filter((r) => {
         const val = (r as Record<string, unknown>)[c];
@@ -205,6 +213,7 @@ export function toolHarness(
         rec,
         fixtures[table] ?? [],
         opts.errors?.[table] ?? null,
+        opts.updates?.[table] ?? null,
       );
     },
   };
