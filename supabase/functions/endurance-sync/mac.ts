@@ -98,6 +98,7 @@ export function validateStatusPatch(raw: unknown): StatusPatch {
       case "wellness_through":
       case "weight_through":
       case "wellness_backfill_next":
+      case "wellness_backfill_from":
       case "weight_pending_from":
         out[k] = nullable(v, (x) => day(x, k));
         break;

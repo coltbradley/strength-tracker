@@ -181,8 +181,9 @@ export function supabaseStore(db: SupabaseClient): Store {
       if (decErr) {
         // An unreadable cache is a miss, not a failure: the caller mints a new
         // token. Still reported, so a broken encryption key is not invisible.
-        // Never the ciphertext or the token.
-        console.warn(JSON.stringify({ event: "endurance_token_cache_unreadable", user_id: userId, error: decErr.message.slice(0, 200) }));
+        // Only an allowlisted error code is logged, never the message: a
+        // database error can quote its input, and the input is the ciphertext.
+        console.warn(JSON.stringify({ event: "endurance_token_cache_unreadable", user_id: userId, code: safeErrorCode(decErr) }));
         return null;
       }
       const token = (plain as { token?: unknown } | null)?.token;
@@ -222,13 +223,14 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async readProgress(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, activities_pending_from, weight_pending_from")
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, wellness_backfill_from, activities_pending_from, weight_pending_from")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
       if (error) fail("progress", error);
       return {
         wellness_through: (data?.wellness_through as string | null | undefined) ?? null,
         weight_through: (data?.weight_through as string | null | undefined) ?? null,
         wellness_backfill_next: (data?.wellness_backfill_next as string | null | undefined) ?? null,
+        wellness_backfill_from: (data?.wellness_backfill_from as string | null | undefined) ?? null,
         activities_pending_from: (data?.activities_pending_from as string | null | undefined) ?? null,
         weight_pending_from: (data?.weight_pending_from as string | null | undefined) ?? null,
       };
@@ -277,4 +279,14 @@ export function supabaseStore(db: SupabaseClient): Store {
       return { deviceId: data.id as string, userId: data.user_id as string };
     },
   };
+}
+
+/**
+ * A loggable code for a database or PostgREST error: a SQLSTATE (5 chars) or a
+ * PostgREST code (PGRST + digits). Anything else is "unknown", so text that an
+ * error message might quote (a token, a ciphertext) never reaches a log.
+ */
+export function safeErrorCode(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^(?:[0-9A-Z]{5}|PGRST\d{3})$/.test(code) ? code : "unknown";
 }
