@@ -641,13 +641,27 @@ function decemberSql({ id, tz, scale }) {
     from activities d
    where d.user_id = ${U} and d.source = 'intervals_icu' and d.duplicate_of is not null
      and perf_seed.r('${K}dup' || d.id) < 0.05;
-  insert into activity_annotations (id, user_id, activity_id, carbs_g, fluid_ml, note, proposed_by, confirmed_at)
-  select perf_seed.u('${K}anp' || a.id), ${U}, a.id, 60, 750, 'You mentioned two gels and a bottle', 'coach', null
-    from (select id from activities
-           where user_id = ${U} and duplicate_of is null and discarded_at is null and sport = 'run'
-           order by started_at desc limit ${n(20)}) a;
-  update activity_annotations set dismissed_at = now()
-   where user_id = ${U} and proposed_by = 'coach' and perf_seed.r('${K}dsm' || id) < 0.4;
+  -- The coach's proposals on the latest runs, oldest first, each answered
+  -- before the next is written the way the open cap (10 waiting, #116)
+  -- requires: all but the latest ten dismissed, and some of those too.
+  do $anp$
+  declare
+    v record;
+  begin
+    for v in select a.id, row_number() over (order by a.started_at) as k, count(*) over () as total
+               from (select id, started_at from activities
+                      where user_id = ${U} and duplicate_of is null and discarded_at is null and sport = 'run'
+                      order by started_at desc limit ${n(20)}) a
+              order by a.started_at
+    loop
+      insert into activity_annotations (id, user_id, activity_id, carbs_g, fluid_ml, note, proposed_by, confirmed_at)
+      values (perf_seed.u('${K}anp' || v.id), ${U}, v.id, 60, 750, 'You mentioned two gels and a bottle', 'coach', null);
+      if v.k <= v.total - 10 or perf_seed.r('${K}dsm' || perf_seed.u('${K}anp' || v.id)) < 0.4 then
+        update activity_annotations set dismissed_at = now() where id = perf_seed.u('${K}anp' || v.id);
+      end if;
+    end loop;
+  end
+  $anp$;
   update gear set retired_at = now() - interval '10 days'
    where user_id = ${U} and kind = 'shoe' and created_at < now() - interval '500 days';
 
@@ -729,29 +743,43 @@ function decemberSql({ id, tz, scale }) {
 
   -- Adaptations: the coach's proposals every six weeks, the old ones
   -- dismissed or left to go stale (a window that has ended can no longer be
-  -- confirmed), and three in force now, confirmed by the athlete.
-  insert into adaptation_proposals (id, user_id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on,
-                                    change, explanation, evidence, proposed_by, confirmed_at, created_at)
-  select perf_seed.u('${K}ad' || k), ${U}, x.kind, x.modality,
-         case when x.kind = 'load_adjustment' then (select id from perf_seed.ex where n = k % 4) end,
-         perf_seed.u('${K}ph' || least(3, (k * 42) / 289)),
-         case when x.kind = 'illness_swap' then (select id from disruptions where user_id = ${U} and kind = 'illness' order by starts_on limit 1) end,
-         current_date - 1050 + k * 42, current_date - 1044 + k * 42, x.change, 'Proposal ' || k, ${evidence}, 'coach', null,
-         now() - (1051 - k * 42) * interval '1 day'
-    from generate_series(0, ${n(24)}) k
-   cross join lateral (select (array['deload', 'load_adjustment', 'volume_adjustment', 'stress_swap', 'detraining_replan',
-                                     'illness_swap'])[1 + k % 6] as kind) y
-   cross join lateral (select y.kind,
-                              case when y.kind in ('deload', 'load_adjustment') then 'strength'
-                                   when y.kind in ('volume_adjustment', 'illness_swap') then 'running' else 'both' end as modality,
-                              case y.kind when 'deload' then '{"volume_pct": -40}'
-                                          when 'load_adjustment' then '{"load_pct": -5}'
-                                          when 'volume_adjustment' then '{"volume_pct": 10}'
-                                          when 'stress_swap' then '{"swap": "easy_for_quality"}'
-                                          when 'detraining_replan' then '{"repeat_last_week": true}'
-                                          else '{"swap": "rest_for_session", "easy_days": 2}' end::jsonb as change) x;
-  update adaptation_proposals set dismissed_at = now()
-   where user_id = ${U} and proposed_by = 'coach' and perf_seed.r('${K}add' || id) < 0.85;
+  -- confirmed), and three in force now, confirmed by the athlete. Each old one
+  -- is answered before the next is written, newest first, and at most four
+  -- are left stale: with the four current ones that stays inside the open
+  -- cap (8 waiting, #116), which counts a stale proposal until it is dismissed.
+  do $ad$
+  declare
+    waiting int := 0;
+  begin
+    for i in reverse ${n(24)}..0 loop
+      insert into adaptation_proposals (id, user_id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on,
+                                        change, explanation, evidence, proposed_by, confirmed_at, created_at)
+      select perf_seed.u('${K}ad' || k), ${U}, x.kind, x.modality,
+             case when x.kind = 'load_adjustment' then (select id from perf_seed.ex where n = k % 4) end,
+             perf_seed.u('${K}ph' || least(3, (k * 42) / 289)),
+             case when x.kind = 'illness_swap' then (select id from disruptions where user_id = ${U} and kind = 'illness' order by starts_on limit 1) end,
+             current_date - 1050 + k * 42, current_date - 1044 + k * 42, x.change, 'Proposal ' || k, ${evidence}, 'coach', null,
+             now() - (1051 - k * 42) * interval '1 day'
+        from generate_series(i, i) k
+       cross join lateral (select (array['deload', 'load_adjustment', 'volume_adjustment', 'stress_swap', 'detraining_replan',
+                                         'illness_swap'])[1 + k % 6] as kind) y
+       cross join lateral (select y.kind,
+                                  case when y.kind in ('deload', 'load_adjustment') then 'strength'
+                                       when y.kind in ('volume_adjustment', 'illness_swap') then 'running' else 'both' end as modality,
+                                  case y.kind when 'deload' then '{"volume_pct": -40}'
+                                              when 'load_adjustment' then '{"load_pct": -5}'
+                                              when 'volume_adjustment' then '{"volume_pct": 10}'
+                                              when 'stress_swap' then '{"swap": "easy_for_quality"}'
+                                              when 'detraining_replan' then '{"repeat_last_week": true}'
+                                              else '{"swap": "rest_for_session", "easy_days": 2}' end::jsonb as change) x;
+      if waiting >= 4 or perf_seed.r('${K}add' || perf_seed.u('${K}ad' || i)) < 0.85 then
+        update adaptation_proposals set dismissed_at = now() where id = perf_seed.u('${K}ad' || i);
+      else
+        waiting := waiting + 1;
+      end if;
+    end loop;
+  end
+  $ad$;
   insert into adaptation_proposals (id, user_id, kind, modality, exercise_id, starts_on, ends_on, change, explanation, evidence,
                                     proposed_by, confirmed_at)
   values (perf_seed.u('${K}adc1'), ${U}, 'deload', 'strength', null, current_date - 3, current_date + 4,

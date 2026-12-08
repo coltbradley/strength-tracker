@@ -5930,3 +5930,52 @@ code a privilege, answered `retry/42501` and never ledgered.
 - **Unchanged:** ST-137's private-exercise refusal and the plan functions'
   42501s stay `rejected/42501`, ledgered; validate-db pins all three kinds on
   real mutation paths inside the M5-readiness simulation.
+
+## 2026-12-08: the open-proposal cap covers adaptations, phase changes, annotations and debriefs (#116)
+
+The residual of the ST-183 entry above. `adaptation_proposals`,
+`phase_transitions`, `activity_annotations` and `race_debriefs` take coach
+proposals in the same shape and were uncapped: `uq_adaptation_proposals_pending`
+dedupes only an identical scope, `propose_phase_change` and
+`propose_activity_annotation` only an identical row, `propose_race_debrief`
+nothing.
+
+**Decision:** the same trigger, `cap_open_proposals()`, rebuilt from its live
+definition with four more branches (20261208230000). Same refusal (54000, the
+same message and hint); `propose_deload`, `propose_adjustment`,
+`propose_phase_change`, `propose_activity_annotation` and
+`propose_race_debrief` pass it through `dbRefusal` like the ST-183 tools.
+
+- **The numbers, per athlete:** 8 adaptation proposals (one card per scope by
+  the pending index; a deload, a load change per main lift and a running
+  change); 6 phase changes (the tool dates up to 90 days ahead: two or three
+  planned moves on each side of one season); 10 annotations (a week of
+  activities, doubles included, told after a trip: the injury and disruption
+  bound); 5 race debriefs (a few races told at once, or one revised twice
+  before it was confirmed).
+- **What counts is what the athlete sees waiting**, each table's proposals
+  view. An adaptation whose window has ended still counts until dismissed
+  (`v_adaptation_proposals` lists it as stale): time, not the athlete, makes
+  one stale, so excluding them would make the cap a daily rate. A phase change
+  counts only against the live plan and a debrief only on a race not discarded,
+  because the views hide the rest and nothing could clear them; the guards
+  refuse a new row against a superseded plan or a discarded race, so a writer
+  cannot step around the count.
+- **Exact repeats:** each tool still answers one with the stored row before
+  inserting. For adaptations the trigger also lets an insert of a waiting
+  scope through uncounted, so `uq_adaptation_proposals_pending` refuses it
+  with 23505 and the concurrent-retry path reads the same at the cap.
+- **One function, many writers:** parallel branches replace
+  `cap_open_proposals()` (TP-6 adds `zone_sets` in its own migration), and
+  deploy applies migrations in merge order, not file order. A validate-db
+  check fails when any table the trigger is attached to has no branch in the
+  live body, so whichever lands second rebuilds the function, after the other
+  in file order, from `pg_get_functiondef`.
+- **Unchanged:** coach rows stay invisible to every fact view until confirmed;
+  the athlete's own writes (confirmed by writing them) are never counted or
+  refused; no update path is touched; no column changes, so no synced
+  stream's shape changes.
+
+**Residual:** the ST-183 one. The hint says to confirm or dismiss in the app;
+the PWA has no screen for these proposals (native renders them), so until
+native ships one the owner dismisses rows directly.

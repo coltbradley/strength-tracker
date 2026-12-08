@@ -67,7 +67,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   deadlock. A
   debrief is confirmed only while its event is still a past race, and
   `v_race_debriefs` hides one whose race was later moved forward. No delete
-  policies.
+  policies. Waiting coach proposals are capped per athlete
+  (`cap_open_proposals()`, #116): 10 annotations, 5 debriefs on races not
+  discarded.
 - An annotation attaches to the row it was written against and follows
   `duplicate_of` to the canonical copy; nothing is moved. That is the one reason
   `v_activity_annotations` and `v_activity_annotation_proposals`
@@ -152,9 +154,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   and a trigger refuses confirmation from anything but the owner's session.
   Never read `symptom_episodes` as facts without that filter. Pending coach
   proposals are capped per athlete in the database (`cap_open_proposals()`,
-  ST-183: 10 injury, 10 disruption, 5 season drafts against the live plan),
-  so injected text cannot flood the athlete with cards; raise a cap there,
-  never by counting in a tool.
+  ST-183: 10 injury, 10 disruption, 5 season drafts against the live plan;
+  #116: 8 adaptation, stale ones included, 6 phase changes against the live
+  plan, 10 annotation, 5 race debriefs on races not discarded), so injected
+  text cannot flood the athlete with cards; raise a cap there, never by
+  counting in a tool, and rebuild the function from its live definition, since
+  every table's branch lives in that one body.
   `cycle_context` / `cycle_events` are OPT-IN and nothing anywhere infers a
   cycle from anything else. Phase is never computed and may not gate a rule (its
   performance effects are small and contested); absent menstruation screens and
@@ -173,7 +178,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - `adaptation_proposals` (20261207080000) follows the ST-108 proposal shape:
   coach rows land unconfirmed, only the owner's session confirms or
   dismisses, decided rows are fixed, nothing is deleted. Confirming records
-  the decision only; the plan changes through `update_planned_workout`.
+  the decision only; the plan changes through `update_planned_workout`. At
+  most 8 wait per athlete (`cap_open_proposals()`, #116), a stale one
+  counting until it is dismissed.
 - Evidence is server-built from owner-scoped views and frozen into the row.
   The model never writes evidence. Never recompute a frozen snapshot.
 - Guardrails come from ST-97 through `GuardrailEngine`
