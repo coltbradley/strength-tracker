@@ -25,9 +25,16 @@
 // rule has checked it. The detraining table below is the spec's text, served
 // as a labelled REFERENCE so the coach can cite it; it decides nothing and is
 // replaced by the engine's catalogue when that lands.
+//
+// EVIDENCE POLICY (TP-13). An item that applies a catalogue rule names it
+// (`rule`, e.g. a gap's detraining band), and the evidence lists each cited
+// rule's {tag, source, population, risk} from the catalogue under
+// `rule_evidence`. A proposal freezes the rules its kept items cite, so the
+// label it was proposed under is part of the snapshot.
 
 import type { Db } from "./db.ts";
 import { must } from "./db.ts";
+import { type CitedRule, readRuleEvidence } from "./evidence.ts";
 
 export const ADAPTATION_KINDS = [
   "deload",
@@ -182,11 +189,9 @@ export function specNotes(d: AdaptationDraft): string[] {
 
 // One literal per relation, so scripts/check-selects.mjs checks the columns.
 const GAP_COLUMNS =
-  "today, last_lift_on, days_since_lift, strength_band, last_run_on, days_since_run, running_band, logged_gap";
+  "today, last_lift_on, days_since_lift, strength_band, last_run_on, days_since_run, running_band, running_withheld, logged_gap";
 const LOAD_COLUMNS =
-  "week_start, modality, sessions, rated_sessions, load_au, duration_min, over_4h_sessions";
-const ENDURANCE_COLUMNS =
-  "week_start, activities, runs, moving_s, distance_m, ascent_m, descent_m, longest_moving_s, longest_distance_m";
+  "week_start, modality, sessions, rated_sessions, load_au, duration_min, over_4h_sessions, withheld_sessions";
 const FLAG_COLUMNS =
   "exercise_id, flag, latest_session_id, latest_performed_at, load_kg, reps, evidence";
 const DOSE_COLUMNS =
@@ -211,6 +216,8 @@ export interface Evidence {
   items: EvidenceItem[];
   /** What could not be read or evaluated, and why. Never silently empty. */
   not_evaluable: string[];
+  /** Each catalogue rule an item cites (`item.rule`), with its evidence. */
+  rule_evidence?: CitedRule[];
   reference: {
     detraining: typeof DETRAINING_REFERENCE;
     source: typeof DETRAINING_SOURCE;
@@ -224,17 +231,6 @@ async function rows(
   what: string,
 ): Promise<Row[]> {
   return must(await q as { data: Row[] | null; error: { message: string } | null }, what);
-}
-
-/** A read that may fail without failing the rest (endurance only). */
-async function settled(
-  p: Promise<Row[]>,
-): Promise<{ ok: true; rows: Row[] } | { ok: false; error: string }> {
-  try {
-    return { ok: true, rows: await p };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
 }
 
 /**
@@ -251,7 +247,6 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
   const [
     gaps,
     load,
-    endurance,
     flags,
     dose,
     disruptions,
@@ -268,14 +263,6 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
         .gte("week_start", since28).order("week_start", { ascending: true }),
       "session load",
     ),
-    // The endurance half may never become a dependency of the strength half:
-    // a failed endurance read is reported as unavailable, never as an empty
-    // log, and the strength evidence still stands.
-    settled(rows(
-      c.from("v_weekly_endurance").select(ENDURANCE_COLUMNS).eq("user_id", me)
-        .gte("week_start", since28).order("week_start", { ascending: true }),
-      "endurance volume",
-    )),
     rows(
       c.from("v_strength_fatigue_flags").select(FLAG_COLUMNS).eq("user_id", me)
         .order("latest_performed_at", { ascending: false }).limit(20),
@@ -317,6 +304,13 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
   if (g) {
     for (const side of ["strength", "running"] as const) {
       const last = side === "strength" ? g.last_lift_on : g.last_run_on;
+      if (side === "running" && g.running_withheld === true) {
+        notEvaluable.push(
+          "Running gap: not evaluable. A run newer than any you may read comes from a data " +
+            "source the athlete's data-origin policy keeps from the model; it is not a gap.",
+        );
+        continue;
+      }
       if (last === null || last === undefined) {
         notEvaluable.push(`No ${side === "strength" ? "finished lift" : "run"} on record: no ${side} gap to read.`);
         continue;
@@ -329,6 +323,7 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
         days_since: side === "strength" ? g.days_since_lift : g.days_since_run,
         band,
         reference: DETRAINING_REFERENCE[side][band],
+        rule: "detraining",
       });
     }
     items.push({ source: "v_training_gaps", logged_gap: g.logged_gap });
@@ -342,16 +337,15 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
       "No session in the last four weeks was rated: session load is unknown (not low).",
     );
   }
-  if (endurance.ok) {
-    // On-foot volume (run, trail, treadmill, track, walk, hike), not runs alone;
-    // `runs` counts the runs. Cycling and other cross-training are not in it.
-    for (const w of endurance.rows) {
-      items.push({ source: "v_weekly_endurance", side: "running", scope: "on_foot", ...w });
-    }
-  } else {
+  // Endurance load is model-eligible activities only (data_origin_policy).
+  // What was withheld is counted, never summed: the totals above are partial.
+  const withheld = load.reduce((n, w) => n + (Number(w.withheld_sessions) || 0), 0);
+  if (withheld > 0) {
     notEvaluable.push(
-      `Weekly endurance volume could not be read (${endurance.error}): unavailable, not zero. ` +
-        "Strength evidence is unaffected.",
+      `${withheld} endurance session(s) in these weeks come from a data source the ` +
+        "athlete's data-origin policy keeps from the model: they are counted in " +
+        "withheld_sessions and left out of the load and duration totals, which are " +
+        "therefore partial, not low.",
     );
   }
   for (const f of flags) items.push({ source: "v_strength_fatigue_flags", side: "strength", ...f });
@@ -376,10 +370,12 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
       "signal and 6 weeks of data.",
   );
 
+  const cited = items.map((i) => i.rule).filter((r): r is string => typeof r === "string");
   return {
     as_of: today,
     items,
     not_evaluable: notEvaluable,
+    rule_evidence: await readRuleEvidence(db, cited),
     reference: { detraining: DETRAINING_REFERENCE, source: DETRAINING_SOURCE },
   };
 }
@@ -389,9 +385,15 @@ export const EVIDENCE_MAX_BYTES = 28_000;
 /** Items in a stored snapshot (the column allows 1 to 60). */
 export const EVIDENCE_MAX_ITEMS = 60;
 
-/** A row-free summary (the log's overall gap label): context, not a citation. */
+/**
+ * Context, not a citation: the log's overall gap label, and a load week whose
+ * every session was withheld by the data-origin policy (it says data exists,
+ * not what it was, so nothing can rest on it).
+ */
 export function isSummaryItem(i: EvidenceItem): boolean {
-  return i.source === "v_training_gaps" && i.side === undefined;
+  if (i.source === "v_training_gaps") return i.side === undefined;
+  if (i.source === "v_weekly_session_load") return Number(i.sessions ?? 0) === 0;
+  return false;
 }
 
 /**
@@ -408,17 +410,25 @@ export function freezeEvidence(
 ): Record<string, unknown> {
   const side = (i: EvidenceItem): boolean => {
     if (modality === "both") return true;
+    // An episode's `side` is body laterality (left, right, bilateral), not a
+    // training side: an open injury is evidence for either modality.
+    if (i.source === "v_symptom_episode_state") return true;
     const s = i.side ?? i.modality ?? i.track;
     // Cross-training ('other') is load on both sides; a 'both' row is too.
     return s === undefined || s === modality || s === "other" || s === "both";
   };
   const ordered = [...pinned, ...ev.items.filter(side)];
+  // The rules the kept items cite, with the evidence they carried today.
+  const citedBy = (items: EvidenceItem[]) =>
+    (ev.rule_evidence ?? []).filter((r) => items.some((i) => i.rule === r.rule));
   const out: Record<string, unknown> = {
     as_of: ev.as_of,
     items: ordered,
     not_evaluable: ev.not_evaluable,
     frozen: true,
   };
+  const rules = citedBy(ordered);
+  if (rules.length > 0) out.rule_evidence = rules;
   const size = () => new TextEncoder().encode(JSON.stringify(out)).byteLength;
   let trimmed = 0;
   while (
@@ -428,6 +438,13 @@ export function freezeEvidence(
     ordered.pop();
     trimmed++;
   }
-  if (trimmed > 0) out.trimmed_items = trimmed;
+  if (trimmed > 0) {
+    out.trimmed_items = trimmed;
+    // A rule only its trimmed items cited is no longer cited (smaller, so the
+    // snapshot still fits).
+    const kept = citedBy(ordered);
+    if (kept.length > 0) out.rule_evidence = kept;
+    else delete out.rule_evidence;
+  }
   return out;
 }

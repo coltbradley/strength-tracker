@@ -49,11 +49,15 @@ function defined(o: Record<string, unknown>): Record<string, unknown> {
 export function opToMutation(op: OutboxOp, ctx: OpMutationContext): OpMutation | null {
   if (op.kind === "update") {
     if (op.table !== "sessions") return null;
-    const patch = op.patch as unknown as Record<string, unknown>;
+    // The patch and its stamps are built from the SAME keys. A key whose
+    // value is undefined (IndexedDB's structured clone keeps one) is not
+    // sent, so it must not get a stamp either: the server refuses a stamp
+    // with no patched field as `invalid_args`, a final refusal (ST-184, E-3).
+    const patch = defined(op.patch as unknown as Record<string, unknown>);
     const fields = Object.keys(patch);
     if (fields.length === 0) return null;
     const field_timestamps = Object.fromEntries(fields.map((f) => [f, ctx.sessionPatchTimestamps?.[f] ?? ctx.createdAt]));
-    const args = { session_id: op.id, patch: defined(patch), field_timestamps };
+    const args = { session_id: op.id, patch, field_timestamps };
     // The queue's End and Discard are unconditional, as the direct path was
     // (`p_precondition: "none"`); reconciliation's conditional ones are online.
     if ("discarded_at" in patch) {

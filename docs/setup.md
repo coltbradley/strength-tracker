@@ -57,8 +57,9 @@ The cache-lifetime consequence remains tracked as `BE-037` in the issue register
 
 ## 2. Your user
 
-1. Create an account using the app's email-code sign-in, or pre-create it in
-   Authentication → Users → Add user with your email.
+1. Invite yourself: Authentication → Users → Add user → Send invitation, then
+   tap the link in the invite email once. The apps' sign-in never creates an
+   account (ST-173), so this is the way in for everyone, you included.
 2. Copy the user's UUID for per-user MCP tokens and timezone configuration.
    The MCP server does not accept the legacy `OWNER_USER_ID` environment setting.
 3. Authentication → URL Configuration: set the Site URL to your deployed PWA
@@ -359,15 +360,10 @@ it also accepts a pasted legacy sign-in URL to recover an older email.
 Everything below is per-person. Nothing is shared except the exercise library,
 which is the point of a library.
 
-**1. Create the account.** Nothing to do, usually: sign-up is open by default,
-so they enter their email on the login screen and the account is created on the
-spot. To pre-create instead, Authentication → Users → Add user (their email).
-Either way, copy the new UUID — the MCP token and timezone steps below need it.
-
-Open sign-up is a convenience for exactly this step and a liability every other
-day of the year, because the coach spends the deployment owner's money. Close
-it once the people you meant to add are added: "Who can sign up, and who gets
-the coach" below.
+**1. Invite them.** Sign-up is invite-only: the login screen never creates an
+account. Follow "Add a person" under "Who can sign up, and who gets the coach"
+below, and copy the new UUID, which the MCP token and timezone steps below
+need.
 
 **2. Give them the PWA.** Nothing to configure — the app is one deployment and
 RLS scopes every read and write to whoever is signed in. They install it and
@@ -521,18 +517,30 @@ previous Gmail config used.
 
 ## Who can sign up, and who gets the coach
 
-Two settings, and they only make sense together. Sign-up is open by default,
-which is what makes step 1 above a no-op. The coach's spend limit is PER USER
-(150 turns a day), so it caps what one account can cost and says nothing at all
-about how many accounts there are. Open sign-up plus a per-user quota means a
-stranger who finds the function URL can make an account and run 150 turns a day
-on the Anthropic key belonging to whoever deployed this.
+Two settings, and they only make sense together. Sign-up is invite-only
+(ST-169, ST-173): the PWA asks for a code with `shouldCreateUser: false`, so an
+email with no account is told to ask for an invite rather than given one. But
+the anon key ships in the PWA bundle, and anyone holding it can call the auth
+API directly, so the server-side switch below is the actual door. The coach's
+spend limit is PER USER (150 turns a day), so it caps what one account can cost
+and says nothing at all about how many accounts there are. Open sign-up plus a
+per-user quota means a stranger who finds the function URL can make an account
+and run 150 turns a day on the Anthropic key belonging to whoever deployed this.
 
-**Close sign-up once everyone is in.** Dashboard → Authentication → Sign In /
-Providers → Email (older dashboards: Authentication → Providers → Email), turn
-off "Allow new users to sign up". Existing users keep signing in with magic
-links exactly as before; new accounts now have to be created by you, which is
-the Authentication → Users → Add user path step 1 already describes.
+**Close sign-up.** Dashboard → Authentication → Sign In / Providers, turn off
+"Allow new users to sign up". That is the project-wide switch; do not turn off
+the Email provider itself, which stops everyone signing in. Existing users keep
+signing in with emailed codes exactly as before. Check it took:
+
+```bash
+curl -s https://<project-ref>.supabase.co/auth/v1/settings -H "apikey: <anon key>" | grep -o '"disable_signup":[a-z]*'
+# "disable_signup":true
+```
+
+Run that check again after every `scripts/push-auth-config.sh`. That script
+runs `supabase config push`, and `supabase/config.toml` does not set
+`[auth] enable_signup`, whose CLI default is `true`. A push can therefore turn
+sign-up back on.
 
 **Allowlist the coach**, separately, so that an account you create for the PWA
 is not automatically a coach account:
@@ -582,6 +590,54 @@ still applies on top; the allowlist decides who has one.
 Both, not either. Closing sign-up stops the account existing. The allowlist
 stops an account that does exist — one you created for the PWA, or one made
 before you closed the door — from reaching the API key.
+
+### Add a person
+
+1. **Invite them.** Dashboard → Authentication → Users → Add user → Send
+   invitation, with their email. They tap the link in the invite email once,
+   on any device. On an iPhone it opens Safari, which is fine: the tap is what
+   confirms the account. Then they sign in on the app with an emailed code.
+   Until they tap it, the login screen says the invite hasn't been accepted.
+   The link expires (the Email OTP expiry, an hour by default); inviting the
+   same address again sends a fresh one until they accept. Copy their UUID
+   from the Users list for the steps below.
+2. **Coach, only if they get it.** Add the UUID to `COACH_ALLOWED_USERS`. There
+   is no append: set the whole list again, then redeploy (the commands are
+   under "Allowlist the coach" above). Without it they get "the coach isn't
+   enabled for this account" and spend nothing.
+3. **TestFlight, for the iPhone app.** Add them as a tester in App Store
+   Connect. An internal tester must be a user on your App Store Connect team
+   (that grants a team role) and gets builds without review. An external
+   tester is invited by email, gets no team access, and the first build of
+   each version waits for Beta App Review. Which one each person gets is the
+   owner's call under ST-190. Builds expire 90 days after upload. Until the
+   ST-149 follow-up lands, the iPhone app still asks the server to create an
+   account. With the switch above off, an unknown email gets a raw "Signups
+   not allowed" error instead of an account, and an invited person signs in
+   normally once they have accepted. The Mac app runs on fixtures with no
+   sign-in yet (ST-165), so there is nothing to do for it.
+4. **Time zone, only if it differs from `app_config.tz`.** Insert their
+   `user_config` row (the SQL is in step 4 of "Adding another user" above)
+   before their first training max: `app_tz(user_id)` buckets their days, and
+   the MCP server keeps a zone for the life of an isolate.
+
+An MCP token for Claude outside the app is step 3 of "Adding another user".
+
+## Backups (once the project holds real data)
+
+The database is the only copy of each lifter's record, so set up the
+independent copy and drill it before relying on the app.
+
+- The steps are in `scripts/backup/README.md`: age keys, Keychain items,
+  `backup.env`, then `install.sh` on the Mac mini.
+- The schedule, the drill and a real restore are in `docs/deploy.md`,
+  "Backups and the restore drill".
+- **OWNER TODO (ST-189):** record the Supabase plan's backup retention and
+  whether PITR is on, and choose where the copy lives. The slots for both
+  are in that `docs/deploy.md` section.
+
+A lifter who wants their own data gets it with
+`scripts/export/personal-export.mjs` (same section).
 
 ## Error tracking (optional)
 

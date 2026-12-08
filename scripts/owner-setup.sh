@@ -13,16 +13,20 @@
 # Secrets: a secret only ever moves clipboard -> pipe -> destination. It is never
 # put in a shell variable, echoed, logged, written to disk or typed at a prompt
 # (so it never reaches shell history), and the clipboard is cleared afterwards,
-# including when the script is interrupted. Checks on a secret's shape read the
-# clipboard through a pipe and print only pass or fail.
+# including when the script is interrupted. A secret this script puts on the
+# clipboard is marked concealed and kept off other devices (copy_secret).
+# Checks on a secret's shape read the clipboard through a pipe and print only
+# pass or fail.
 #
 # The one exception is step 6, which MAKES a secret rather than moving one: the
-# Garmin sweep secret is generated inside Postgres (so it never appears in SQL
-# text), read back once into a local variable, and piped to `supabase secrets
-# set` (printf is a builtin, so it is never in an argument list). It is never
-# printed, exported, logged or written to a file.
+# Garmin sweep secret is generated INSIDE Postgres by the statement that stores
+# it in Vault, so it is never in SQL text (pg_stat_statements, a logged
+# statement). That statement's result hands it back once; it is held in a
+# local variable only and piped to `supabase secrets set` (printf is a
+# builtin, so it is never in an argument list). It is never printed, exported
+# or written to a file.
 #
-# macOS only (open, pbcopy, pbpaste, security). Written for the bash 3.2 that
+# macOS only (open, pbcopy, pbpaste, osascript, security). Written for the bash 3.2 that
 # ships with macOS as well as a newer Homebrew bash.
 #
 # shellcheck disable=SC2329 # step_N is called by name from run_step
@@ -143,6 +147,32 @@ on_exit() {
 }
 trap on_exit EXIT
 trap 'exit 130' INT TERM
+
+# What copy_secret runs (JavaScript for Automation, stock macOS: no Xcode, no
+# Swift). It reads the value from stdin, so the value is never in argv.
+# shellcheck disable=SC2016 # $ is the JXA ObjC bridge, not a shell expansion
+COPY_SECRET_JXA='ObjC.import("AppKit");
+const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+const text = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding);
+const pb = $.NSPasteboard.generalPasteboard;
+pb.prepareForNewContentsWithOptions($.NSPasteboardContentsCurrentHostOnly);
+if (text.isNil() ||
+    !pb.setStringForType(text, "public.utf8-plain-text") ||
+    !pb.setStringForType($(""), "org.nspasteboard.ConcealedType") ||
+    !pb.setStringForType($(""), "org.nspasteboard.TransientType")) {
+  throw new Error("could not write the clipboard");
+}
+"";'
+
+# copy_secret < value: put a SECRET on the clipboard (pbcopy is for anything
+# else). The entry is marked org.nspasteboard.ConcealedType and TransientType,
+# the nspasteboard.org markers password managers set, so clipboard managers
+# and history tools that honour them neither show nor keep it; and it is
+# current-host-only, so Universal Clipboard does not carry it to the owner's
+# other devices. Paste (Cmd-V) and pbpaste read it as usual.
+copy_secret() {
+  /usr/bin/osascript -l JavaScript -e "$COPY_SECRET_JXA" >/dev/null
+}
 
 clipboard_matches() { # clipboard_matches ERE -> 0 if the whole clipboard matches
   pbpaste | tr -d '\r\n' | grep -Eq "$1"
@@ -381,9 +411,9 @@ step_2() {
 }
 
 step_3() {
-  need security pbcopy pbpaste open || return 1
+  need security osascript pbcopy pbpaste open || return 1
   if ((DRY_RUN)); then
-    dry "security find-generic-password -a \"\$USER\" -s $GARMIN_KEYCHAIN_SERVICE -w | tr -d '\\n' | pbcopy"
+    dry "security find-generic-password -a \"\$USER\" -s $GARMIN_KEYCHAIN_SERVICE -w | tr -d '\\n' | copy_secret   (concealed)"
     dry "check the clipboard is $GARMIN_KEY_LENGTH characters"
   else
     if ! security find-generic-password -a "$USER" -s "$GARMIN_KEYCHAIN_SERVICE" >/dev/null 2>&1; then
@@ -391,7 +421,7 @@ step_3() {
       return 1
     fi
     CLIPBOARD_HOLDS_SECRET=1
-    if ! security find-generic-password -a "$USER" -s "$GARMIN_KEYCHAIN_SERVICE" -w | tr -d '\n' | pbcopy; then
+    if ! security find-generic-password -a "$USER" -s "$GARMIN_KEYCHAIN_SERVICE" -w | tr -d '\n' | copy_secret; then
       clear_clipboard
       err "Could not read the key from the Keychain."
       return 1
@@ -456,7 +486,7 @@ find_p8() {
 }
 
 step_5() {
-  need open pbcopy || return 1
+  need open osascript pbcopy || return 1
   info "Team $APPLE_TEAM. Its signing certificates are already on the Mac mini."
 
   open_url "https://developer.apple.com/account/resources/identifiers/list"
@@ -476,7 +506,7 @@ step_5() {
   local p8 guess key_id
   if ((DRY_RUN)); then
     dry "ask for the .p8 path (default: the one ~/Downloads/AuthKey_*.p8)"
-    dry "check it holds a PRIVATE KEY block, then pbcopy < file"
+    dry "check it holds a PRIVATE KEY block, then copy_secret < file   (concealed)"
     p8="$HOME/Downloads/AuthKey_XXXXXXXXXX.p8"
   else
     guess=$(find_p8)
@@ -492,7 +522,11 @@ step_5() {
       return 1
     fi
     CLIPBOARD_HOLDS_SECRET=1
-    pbcopy <"$p8"
+    if ! copy_secret <"$p8"; then
+      clear_clipboard
+      err "Could not put the key on the clipboard."
+      return 1
+    fi
     ok "Key file contents are on the clipboard."
   fi
   key_id=$(basename "$p8" .p8)
@@ -562,36 +596,42 @@ fn_secret_present() { # 0 present, 1 absent, 2 could not list (names only, never
   printf '%s' "$out" | grep -q "$SWEEP_FN_SECRET"
 }
 
-# Generate once, write to the function secret and to Vault, print nothing. The
-# value is hex, so it needs no SQL quoting; its shape is checked first.
+# The one statement that makes the sweep secret (no secret in it, by design).
+# Postgres generates the value (two random UUIDs, 244 random bits, the
+# integration_encryption_key recipe below), stores it in Vault (update if the
+# name exists, else create) and returns it once as "V:<64 hex>:<updated>:<created>".
+sweep_secret_sql() {
+  printf '%s\n' \
+    "with s as (select replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '') as v)," \
+    "upd as (select vault.update_secret(x.id, s.v) from vault.secrets x, s where x.name = '$SWEEP_VAULT_NAME')," \
+    "ins as (select vault.create_secret(s.v, '$SWEEP_VAULT_NAME', 'Shared secret for the hourly endurance-sync /sweep call (owner-setup step 6)') from s" \
+    "         where not exists (select 1 from vault.secrets where name = '$SWEEP_VAULT_NAME'))" \
+    "select 'V:' || s.v || ':' || (select count(*) from upd) || ':' || (select count(*) from ins) as r from s;"
+}
+
+# Generate once, inside Postgres, and print nothing (audit D-11). The value is
+# made by the statement that stores it in Vault and comes back only in that
+# statement's result, so it is never in SQL text: not in pg_stat_statements,
+# not in a server log line that quotes a statement, not in argv. (Production's
+# Vault will not decrypt for the CLI's query role, so it cannot be read back
+# later; this result is the one chance.) Then it is piped to `supabase secrets
+# set` (printf is a builtin). Never printed, exported or written to a file.
 set_sweep_secret() {
-  # The value is generated INSIDE Postgres (gen_random_uuid is a CSPRNG; two
-  # of them are 244 random bits as 64 hex characters), so it never appears in
-  # SQL text that statement logs could keep. It is then read back once into a
-  # local variable and piped to `supabase secrets set`; never printed or
-  # written to a file.
-  if ! printf '%s\n' \
-    "do \$\$ declare v_id uuid; v_val text := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''); begin" \
-    "  select id into v_id from vault.secrets where name = '$SWEEP_VAULT_NAME';" \
-    "  if v_id is null then" \
-    "    perform vault.create_secret(v_val, '$SWEEP_VAULT_NAME', 'Shared secret for the hourly endurance-sync /sweep call (owner-setup step 6)');" \
-    "  else perform vault.update_secret(v_id, v_val); end if;" \
-    "end \$\$;" | db_write "Vault $SWEEP_VAULT_NAME"; then
-    return 1
-  fi
-  ok "Generated Vault $SWEEP_VAULT_NAME inside the database."
-  local out value
-  out=$(db_read "select 'V:' || decrypted_secret from vault.decrypted_secrets where name = '$SWEEP_VAULT_NAME'" 2>/dev/null) || {
-    err "Could not read $SWEEP_VAULT_NAME back to set the function secret."
-    return 1
-  }
-  value=$(printf '%s' "$out" | grep -oE 'V:[0-9a-f]{64}' | head -1 | cut -c3-)
-  out=""
-  if [[ ! $value =~ ^[0-9a-f]{64}$ ]]; then
+  local out rc=0 value
+  # --yes: CLI 3.x refuses hosted changes without it (or blocks on a prompt).
+  out=$(sweep_secret_sql | supabase db query --remote="$PROJECT_REF" --yes --file /dev/stdin 2>&1) || rc=$?
+  value=$(printf '%s' "$out" | grep -oE 'V:[0-9a-f]{64}:(1:0|0:1)' | head -n 1 | cut -c3-66) || true
+  if ((rc != 0)) || [[ ! $value =~ ^[0-9a-f]{64}$ ]]; then
     value=""
-    err "$SWEEP_VAULT_NAME did not read back as a 64-character hex value."
+    # The SQL holds no secret, so the error is shown, with any long hex run
+    # (the value, should a result have come back after all) masked.
+    err "Could not make Vault $SWEEP_VAULT_NAME: $(printf '%s' "$out" | sed -E 's/[0-9a-f]{32,}/<withheld>/g' | head -c 300)"
+    out=""
+    err "Re-run this step: it regenerates both."
     return 1
   fi
+  out=""
+  ok "Made Vault $SWEEP_VAULT_NAME inside the database."
   if ! printf '%s=%s\n' "$SWEEP_FN_SECRET" "$value" |
     supabase secrets set --remote="$PROJECT_REF" --yes --env-file /dev/stdin >/dev/null 2>&1; then
     value=""
@@ -611,8 +651,8 @@ step_6_dry() {
   dry "read-only SQL: which of $GARMIN_VAULT_SECRET, $SWEEP_VAULT_NAME, project_url exist in vault.secrets"
   dry "supabase secrets list --remote=$PROJECT_REF   (names only: is $SWEEP_FN_SECRET set)"
   dry "if both sweep secrets exist: leave alone (unless --rotate); otherwise:"
-  dry "  SQL on stdin: generate the value inside Postgres, vault.create_secret / update_secret $SWEEP_VAULT_NAME"
-  dry "  read it back once into a local variable, never printed"
+  dry "  SQL on stdin (no secret in it): Postgres generates the value, create_secret / update_secret"
+  dry "    $SWEEP_VAULT_NAME, and returns it once; value=<that result>   local variable, never printed"
   dry "  printf '$SWEEP_FN_SECRET=%s\\n' \"\$value\" | supabase secrets set --remote=$PROJECT_REF --yes --env-file /dev/stdin"
   dry "if project_url is missing: vault.create_secret('https://$PROJECT_REF.supabase.co', 'project_url')"
   dry "ask: sign-in email [$(git config user.email 2>/dev/null || echo you@example.com)]; key expiry [$(garmin_default_expiry)]"
@@ -680,7 +720,7 @@ garmin_verify() {
 }
 
 step_6() {
-  need git openssl || return 1
+  need git || return 1
   if ((DRY_RUN)); then
     step_6_dry
     return 0
@@ -747,6 +787,17 @@ step_6() {
     return 1
   fi
   ok "Found the account for $email."
+  # integration_credentials rows are encrypted with Vault
+  # integration_encryption_key (20260921030000). It is only ever read inside
+  # Postgres, so it is generated there and never leaves the database. Created
+  # once; never rotated here (rotating would orphan every encrypted row).
+  printf '%s\n' \
+    "do \$\$ begin" \
+    "  if not exists (select 1 from vault.secrets where name = 'integration_encryption_key') then" \
+    "    perform vault.create_secret(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''), 'integration_encryption_key', 'Key for integration_credentials.secret_enc (owner-setup step 6)');" \
+    "  end if;" \
+    "end \$\$;" | db_write "Vault integration_encryption_key" || return 1
+  ok "Vault integration_encryption_key is present (generated inside the database if it was missing)."
   existing=$(db_read "select 'C:' || enabled::text || ':' || coalesce(key_expires_at::date::text, '') from integration_credentials where user_id = '$user_id' and provider = 'garmin'") || return 1
   existing=$(printf '%s' "$existing" | grep -Eo 'C:(true|false):[0-9-]*' | head -1 || true)
   if [[ $existing == "C:true:$expiry" ]]; then
@@ -919,7 +970,7 @@ if [[ $MODE == status ]]; then
 fi
 
 if [[ $(uname -s) != Darwin ]]; then
-  err "This script is for macOS (open, pbcopy, security)."
+  err "This script is for macOS (open, pbcopy, osascript, security)."
   exit 1
 fi
 

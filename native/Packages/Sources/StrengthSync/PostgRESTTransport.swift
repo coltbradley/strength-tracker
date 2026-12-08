@@ -59,6 +59,10 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
             return await upsert("checkins", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .insertSessionSkip:
             return await upsert("session_skips", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
+        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
+            // A plan edit has no direct write: it goes through apply_mutation
+            // or it waits (docs/rules/offline.md, "native holds").
+            return .held(HeldAnswer(code: "no_contract"))
         }
     }
 

@@ -50,6 +50,9 @@ public struct ReadView<T: Sendable, Content: View>: View {
         }
         .task(id: reload) {
             let result = await load()
+            // A refresh that replaced this one may finish first; never let
+            // the older answer overwrite it.
+            guard !Task.isCancelled else { return }
             phase = result.map(Phase.loaded) ?? .nothing
         }
     }

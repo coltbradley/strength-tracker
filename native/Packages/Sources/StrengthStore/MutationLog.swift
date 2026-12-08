@@ -10,7 +10,10 @@
 //  - File protection completeUntilFirstUserAuthentication, so the log stays
 //    writable while the phone is locked (a Lock Screen "Log set" later).
 //  - Rows are never deleted. `acked` rows stay as the receipt and the export;
-//    `dead` rows stay visible, exportable and retryable when deadKind allows.
+//    `dead` rows stay visible, exportable and retryable when deadKind allows;
+//    `held` rows (the server answered `unsupported`) stay visible and
+//    exportable and are asked again under the SAME id (docs/rules/offline.md,
+//    "unsupported: the PWA falls back, native holds").
 
 import Foundation
 import GRDB
@@ -34,10 +37,31 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case insertEpisode = "insert_symptom_episode"
     /// `symptom_episodes` update closed_on (the athlete's "cleared up").
     case closeEpisode = "close_symptom_episode"
+    /// The online plan edits (PlanEditService). They are sent straight to
+    /// `apply_mutation` and reach this log ONLY when the server answered
+    /// `unsupported`: then they are held here and asked again, never written
+    /// to a table directly. The raw value is the server mutation's name.
+    case applyPlanEdit = "apply_plan_edit"
+    case swapDayOrder = "swap_day_order"
+    case createPlannedWorkout = "create_planned_workout"
+
+    /// An online plan edit, which has no direct-write path at all.
+    public var isPlanEdit: Bool {
+        switch self {
+        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout: true
+        default: false
+        }
+    }
 }
 
 public enum MutationState: String, Codable, Sendable {
-    case pending, sending, acked, dead
+    /// `held`: the server will not run this mutation's name or version now
+    /// (`unsupported`: too old, too new, unknown, switched off; or no
+    /// `apply_mutation` at all). Nothing about the row is wrong and nothing
+    /// was ledgered, so it is never dead: it waits, visible and exported, and
+    /// is asked again under the same id (on launch, which is how an app update
+    /// arrives, on foreground, and on a capped backoff).
+    case pending, sending, acked, dead, held
 }
 
 public struct MutationError: Codable, Equatable, Sendable {
@@ -80,6 +104,10 @@ public struct Mutation: Codable, Equatable, Sendable, FetchableRecord, Persistab
     /// prescription repair), as the PWA rotates `mutation_id`. `mutationId`
     /// itself never changes: other rows' `depends_on` name it.
     public var wireId: String?
+    /// A held row's `min_version` / `max_version`, when the server sent them
+    /// (`version_too_old` / `version_too_new`): what an update must reach.
+    public var minVersion: Int? = nil
+    public var maxVersion: Int? = nil
 
     /// The envelope's mutation id.
     public var envelopeId: String { wireId ?? mutationId }
@@ -89,6 +117,7 @@ public struct Mutation: Codable, Equatable, Sendable, FetchableRecord, Persistab
         case lastErrorMessage = "last_error_message", lastErrorCode = "last_error_code"
         case lastErrorStatus = "last_error_status", dependsOn = "depends_on", ownerId = "owner_id"
         case ackedAt = "acked_at", sessionId = "session_id", entityId = "entity_id", wireId = "wire_id"
+        case minVersion = "min_version", maxVersion = "max_version"
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {
@@ -216,6 +245,13 @@ public final class MutationLog: @unchecked Sendable {
         m.registerMigration("v2-wire-id") { db in
             try db.alter(table: "mutation_log") { t in t.add(column: "wire_id", .text) }
         }
+        // `held` (unsupported): the versions the server will run, when it says.
+        m.registerMigration("v3-held-versions") { db in
+            try db.alter(table: "mutation_log") { t in
+                t.add(column: "min_version", .integer)
+                t.add(column: "max_version", .integer)
+            }
+        }
         return m
     }
 
@@ -272,6 +308,49 @@ public final class MutationLog: @unchecked Sendable {
             $0.lastErrorCode = error.code
             $0.lastErrorStatus = error.status
         }
+    }
+
+    /// The server answered `unsupported`: held, under the SAME wire id (it
+    /// ledgered nothing), with what it said. Never dead, never rotated.
+    public func markHeld(_ id: String, error: MutationError, minVersion: Int?, maxVersion: Int?) throws {
+        try update(id) {
+            $0.state = .held
+            $0.attempts += 1
+            $0.lastErrorMessage = error.message
+            $0.lastErrorCode = error.code
+            $0.lastErrorStatus = error.status
+            $0.minVersion = minVersion
+            $0.maxVersion = maxVersion
+        }
+    }
+
+    /// An online write the server answered `unsupported` (a plan edit): kept
+    /// here as held under its own mutation id, so it is visible, exported and
+    /// asked again. Asking again with an id already here re-holds that row.
+    @discardableResult
+    public func appendHeld(_ new: NewMutation, error: MutationError, minVersion: Int?, maxVersion: Int?,
+                           now: Date = Date()) throws -> Mutation {
+        if try mutation(new.id) == nil {
+            var m = Mutation(
+                seq: nil, mutationId: new.id, name: new.name, version: 1, args: new.args, createdAt: ISOTime.string(now),
+                state: .held, attempts: 0, lastErrorMessage: nil, lastErrorCode: nil, lastErrorStatus: nil,
+                dependsOn: String(data: try jsonEncoder.encode(new.dependsOn), encoding: .utf8)!,
+                ownerId: ownerId, ackedAt: nil, sessionId: new.sessionId, entityId: new.entityId, wireId: nil)
+            try db.write { try m.insert($0) }
+        }
+        try markHeld(new.id, error: error, minVersion: minVersion, maxVersion: maxVersion)
+        return try mutation(new.id)!
+    }
+
+    /// Ask the server again: every held row back to pending, wire id kept.
+    @discardableResult
+    public func releaseHeld() throws -> Int {
+        let n = try db.write { db -> Int in
+            try db.execute(sql: "UPDATE mutation_log SET state = 'pending' WHERE state = 'held'")
+            return db.changesCount
+        }
+        if n > 0 { notify() }
+        return n
     }
 
     /// Rewrite a pending write's payload (the 23503-on-prescription repair:
@@ -363,10 +442,13 @@ public final class MutationLog: @unchecked Sendable {
         public var pending: Int
         public var dead: Int
         public var acked: Int
-        public init(pending: Int, dead: Int, acked: Int) {
+        /// Waiting on the server or an app update (`unsupported`): not sent, not refused.
+        public var held: Int
+        public init(pending: Int, dead: Int, acked: Int, held: Int = 0) {
             self.pending = pending
             self.dead = dead
             self.acked = acked
+            self.held = held
         }
     }
 
@@ -375,7 +457,8 @@ public final class MutationLog: @unchecked Sendable {
             func n(_ s: MutationState) throws -> Int {
                 try Mutation.filter(Mutation.CodingKeys.state == s.rawValue).fetchCount(db)
             }
-            return Counts(pending: try n(.pending) + n(.sending), dead: try n(.dead), acked: try n(.acked))
+            return Counts(pending: try n(.pending) + n(.sending), dead: try n(.dead), acked: try n(.acked),
+                          held: try n(.held))
         }
     }
 
@@ -430,6 +513,10 @@ public final class MutationLog: @unchecked Sendable {
             o["args"] = (try? JSONSerialization.jsonObject(with: m.args)) ?? NSNull()
             o["last_error"] = m.lastError.map { ["message": $0.message, "code": $0.code as Any, "status": $0.status as Any] } ?? NSNull()
             o["acked_at"] = m.ackedAt ?? NSNull()
+            if m.state == .held || m.minVersion != nil || m.maxVersion != nil {
+                o["min_version"] = m.minVersion ?? NSNull()
+                o["max_version"] = m.maxVersion ?? NSNull()
+            }
             return o
         }
         return try JSONSerialization.data(withJSONObject: ["format": 1, "owner_id": ownerId, "mutations": rows],

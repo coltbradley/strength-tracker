@@ -37,7 +37,9 @@ final class LogASetSmokeTests: XCTestCase {
         XCTAssertEqual(fixLoad.value as? String, "62.5")
         app.buttons["fix-save"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '62.5 kg × 15'")).firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["session-menu"].label.contains("1/"), true)
+        // A warmup is not one of the plan's sets: the count stays at 0 of the
+        // 12 working sets (Session.tsx header; entries.ts targetSets).
+        XCTAssertEqual(app.buttons["session-menu"].label.contains("0/12"), true)
 
         app.buttons["session-menu"].tap()
         app.buttons["Finish workout"].tap()

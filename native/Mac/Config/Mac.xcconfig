@@ -1,0 +1,4 @@
+// Build settings that differ per machine come from Secrets.xcconfig
+// (gitignored, optional): SENTRY_DSN for crash and error reporting (ST-159).
+// Without it the DSN is empty and reporting is a no-op.
+#include? "Secrets.xcconfig"

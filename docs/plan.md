@@ -2,7 +2,7 @@
 
 > **Historical** build log. Do not follow this document's phase numbers or
 > "What's left" list. What to work on next is
-> [`docs/roadmaps/2026-12-06-forward-plan.md`](roadmaps/2026-12-06-forward-plan.md);
+> [`docs/roadmaps/2026-12-08-forward-plan.md`](roadmaps/2026-12-08-forward-plan.md);
 > the docs index is [`docs/README.md`](README.md). (This banner used to point at
 > [`2026-09-19-consolidated-roadmap.md`](roadmaps/2026-09-19-consolidated-roadmap.md),
 > itself now historical; stop-release status lives in

@@ -280,8 +280,10 @@ Write:
   the response path instead (see the coach section below)
 - `update_memory(id, fact, kind?)`: replaces one caller-owned standing fact
   in place when reality changes. Use `get_memory` first to identify it;
-  training records remain append-only.
-- `forget(id)`: removes a standing fact that has stopped being true
+  training records remain append-only. Off for the in-app coach (ST-140).
+- `forget(id)`: removes a standing fact that has stopped being true. Off for
+  the in-app coach (ST-140): it reads untrusted files, so a correction it
+  hears lands beside the old fact via `remember` instead.
 - `submit_feedback(kind, title, detail?, context?)`: files a gap in the
   tools or schema against the app itself — a screenshot shape that could not
   be parsed, a metric asked for and not computable — instead of letting it

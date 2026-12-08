@@ -28,9 +28,40 @@ import {
   type CoachTurn,
 } from "../lib/coach";
 import { reportError, toast } from "../lib/errors";
-import { COACH_THREAD_KEY } from "../lib/db";
+import { COACH_THREAD_KEY, cacheGet, cacheKeys } from "../lib/db";
 import { coachWriteDomainsForTool, notifyCoachDataChanged } from "../lib/coachChanges";
+import { outbox } from "../lib/sync";
+import { useOutboxStatus } from "../hooks/useOutboxStatus";
+import type { ActiveSession } from "../lib/types";
 import { useNavigate } from "react-router-dom";
+
+/**
+ * Sets logged in this device's open session that are still in the outbox
+ * (waiting or failed). The coach builds its picture of today from the
+ * database, on the server, so these are not in it until they land, and the
+ * sheet says so rather than letting "I can see your log" overclaim (ST-184,
+ * audit E-6). Re-counted whenever the queue moves. Best effort: a failed read
+ * shows no line, which is the state before this existed.
+ */
+function useUnsentSessionSets(): number {
+  const status = useOutboxStatus();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const active = await cacheGet<ActiveSession>(cacheKeys.activeSession);
+      const sets = active?.id ? await outbox.pendingSets(active.id) : [];
+      if (!cancelled) setCount(sets.length);
+    })().catch((e: unknown) => {
+      if (!cancelled) setCount(0);
+      reportError(e, "count unsent sets for the coach", { toast: false });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [status.pending, status.dead, status.held]);
+  return count;
+}
 
 /** The thread key lives in lib/db.ts, beside the cache-clearing path that has
  *  to drop it. It used to be declared here and cleared nowhere: signing out
@@ -118,6 +149,7 @@ export function CoachSheet({ onClose, prefill, compose, onComposeChange }: Coach
   const [busy, setBusy] = useState(false);
   const [liveStatus, setLiveStatus] = useState("");
   const [spend, setSpend] = useState<CoachSpend | null>(null);
+  const unsentSets = useUnsentSessionSets();
   const abort = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const recoveryGeneration = useRef(0);
@@ -617,6 +649,14 @@ export function CoachSheet({ onClose, prefill, compose, onComposeChange }: Coach
             </button>
           ))}
         </div>
+      )}
+
+      {unsentSets > 0 && (
+        <p className="coach-status">
+          {unsentSets === 1
+            ? "1 set from this session hasn’t reached the server yet, so the coach can’t see it."
+            : `${unsentSets} sets from this session haven’t reached the server yet, so the coach can’t see them.`}
+        </p>
       )}
 
       {/* The textarea gets the full width on its own row; the controls sit

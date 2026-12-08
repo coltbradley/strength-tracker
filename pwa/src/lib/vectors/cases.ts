@@ -16,6 +16,8 @@
 
 import { KG_PER_LB, buildSetLoad, type BuiltLoad } from "../setLoad";
 import { planBlocks } from "../sections";
+import { buildEntries, setsForEntry } from "../entries";
+import { orderedEntryBlocks } from "../sessionOrder";
 
 export type VectorTag = "test" | "decimals-sweep" | "property";
 
@@ -79,6 +81,10 @@ export function vectorCases(): VectorCase[] {
   e1rmCases(add);
   formatCases(add);
   sectionsCases(add);
+  loadStyleCases(add);
+  entriesCases(add);
+  sessionOrderCases(add);
+  setReceiptCases(add);
   return out;
 }
 
@@ -933,4 +939,329 @@ function sectionsCases(add: Add) {
     add(M, "blockBand", tag, blocks, "nope");
     add(M, "moveEntry", tag, blocks, "nope", 1);
   });
+}
+
+// ---- loadStyle ------------------------------------------------------------------
+// Plates or pin stack (loadStyle.test.ts): equipment x name, the override.
+
+function loadStyleCases(add: Add) {
+  const M = "loadStyle";
+  const T = (fn: string, ...a: unknown[]) => add(M, fn, "test", ...a);
+  const named: [string | null, string][] = [
+    ["barbell", "Back Squat"], ["barbell", "Barbell Hack Squat"], ["machine", "Leg Press"],
+    ["machine", "Narrow Stance Leg Press"], ["machine", "Hack Squat"], ["machine", "Narrow Stance Hack Squats"],
+    ["machine", "Smith Machine Bench Press"], ["machine", "Smith Machine Squat"], ["machine", "Leg Extensions"],
+    ["machine", "Single-Leg Leg Extension"], ["cable", "Seated Cable Rows"], ["cable", "Wide-Grip Lat Pulldown"],
+    ["dumbbell", "Dumbbell Bench Press"], ["kettlebells", "Kettlebell Swing"], ["body only", "Push-Up"],
+    [null, "Something Custom"], ["cable", "Seated Cable Row"], ["dumbbell", "Dumbbell Row"],
+    ["machine", "Chest Press Machine"], ["machine", "Seated Calf Raise"], ["machine", "Shoulder Press Machine"],
+    ["machine", "Plate-Loaded Row"], ["machine", "Plate Loaded Chest Press"], ["cable", "Face Pull"],
+    ["machine", "Lat Pulldown"], ["cables", "Cable Crossover"], ["Machine", "LEG PRESS"], ["MACHINE", "legpress"],
+    ["machine", "Sissy-Hack Squat"], ["machine", "Leg_Press"], ["machine", "Leg Pressing"], ["machine", "Ä Leg Press"],
+    ["machinery", "Leg Press"], ["  machine", "Leg Press"], ["", "Leg Press"], [undefined as never, "Leg Press"],
+  ];
+  for (const [eq, name] of named) {
+    T("offersLoadStyle", eq, name);
+    T("defaultLoadStyle", eq, name);
+    for (const o of [undefined, "plates", "stack"]) {
+      T("resolveLoadStyle", o, eq, name);
+      T("offersLoadStyleSwitch", eq, name, o);
+    }
+  }
+  const g = gen(20261208);
+  const EQ = ["machine", "cable", "barbell", "dumbbell", "Machine", "cables", "body only", null, "machine-plate"];
+  const WORDS = ["leg", "press", "hack", "squat", "smith", "machine", "chest", "shoulder", "calf", "raise",
+    "plate", "loaded", "plate-loaded", "row", "pulldown", "Leg", "PRESS", "x", "1", "_"];
+  for (let i = 0; i < 200; i++) {
+    const n = g.int(1, 4);
+    const sep = g.pick([" ", "-", "", "_"]);
+    const name = Array.from({ length: n }, () => g.pick(WORDS)).join(sep);
+    const eq = g.pick(EQ);
+    const o = g.pick([undefined, "plates", "stack"]);
+    add(M, "offersLoadStyle", "property", eq, name);
+    add(M, "defaultLoadStyle", "property", eq, name);
+    add(M, "resolveLoadStyle", "property", o, eq, name);
+    add(M, "offersLoadStyleSwitch", "property", eq, name, o);
+  }
+}
+
+// ---- entries --------------------------------------------------------------------
+// A session's exercises and their sets (entries.test.ts). Prescription rows
+// carry only what the rules read plus a marker field they never read, so a
+// round-trip that drops or invents a key is caught; sets likewise.
+
+function entriesCases(add: Add) {
+  const M = "entries";
+  type Row = {
+    id: string; exercise_id: string; exercise_name: string; sets: number;
+    superset_group: number | null; set_type?: string; section?: string | null; position: number;
+  };
+  type SetRow = { id: string; exercise_id: string; prescription_id: string | null; set_type: string };
+  let rxSeq = 0;
+  const rx = (over: Partial<Row>): Row => {
+    rxSeq += 1;
+    return { id: `rx${rxSeq}`, exercise_id: "squat", exercise_name: "Back Squat", sets: 3, superset_group: null,
+      position: rxSeq, ...over };
+  };
+  let setSeq = 0;
+  const set = (over: Partial<SetRow>): SetRow => {
+    setSeq += 1;
+    return { id: `s${setSeq}`, exercise_id: "squat", prescription_id: null, set_type: "working", ...over };
+  };
+  type Entry = { key: string; exercise_id: string; name: string; brackets: Row[]; substitutedFor?: { exercise_id: string; name: string } };
+  const T = (fn: string, ...a: unknown[]) => add(M, fn, "test", ...a);
+
+  for (const id of [null, undefined, "", "local:", "local:curl:0", "rx1", "LOCAL:x", " local:x"]) T("isLocalBracket", id);
+  for (const g of [1, 2, 3, 4, 26]) T("supersetLetter", g);
+
+  // the days entries.test.ts names
+  const days: { rx: Row[]; extras: unknown[]; sets: SetRow[]; exercises: { id: string; name: string }[]; subs: Record<string, unknown> }[] = [];
+  const ramp = [rx({ sets: 1 }), rx({ sets: 1 }), rx({ sets: 3 })];
+  days.push({ rx: ramp, extras: [], sets: [set({ prescription_id: ramp[0].id }), set({})], exercises: [], subs: {} });
+  const ss = [rx({ exercise_id: "bench", exercise_name: "Bench", superset_group: 1 }), rx({ exercise_id: "row", exercise_name: "Row", superset_group: 1 }),
+    rx({ exercise_id: "bench", exercise_name: "Bench", superset_group: 1 }), rx({ exercise_id: "bench", exercise_name: "Bench" })];
+  days.push({ rx: ss, extras: [], sets: [set({ exercise_id: "bench", prescription_id: ss[0].id }), set({ exercise_id: "row", prescription_id: "gone" })], exercises: [{ id: "row", name: "Row" }], subs: {} });
+  const mixed = [rx({ sets: 1, set_type: "warmup" }), rx({ sets: 3, set_type: "working" })];
+  days.push({ rx: mixed, extras: [], sets: [set({ prescription_id: mixed[0].id, set_type: "warmup" }), set({ prescription_id: mixed[1].id })], exercises: [], subs: {} });
+  const onlyWarm = [rx({ sets: 2, set_type: "warmup" })];
+  days.push({ rx: onlyWarm, extras: [], sets: [set({ prescription_id: onlyWarm[0].id, set_type: "warmup" })], exercises: [], subs: {} });
+  const repeat = [rx({}), rx({ exercise_id: "bench", exercise_name: "Bench" }), rx({})];
+  days.push({ rx: repeat, extras: [], sets: [set({}), set({ prescription_id: repeat[2].id }), set({ exercise_id: "lost_exercise" })], exercises: [], subs: {} });
+  days.push({ rx: [], extras: [{ exercise_id: "curl", name: "Hammer Curl" }], sets: [set({ exercise_id: "curl" })], exercises: [{ id: "curl", name: "Hammer Curl" }], subs: {} });
+  days.push({
+    rx: [],
+    extras: [{ exercise_id: "curl", name: "Hammer Curl", scheme: [
+      { sets: 1, reps_min: 12, reps_max: 12, load_kg: 10, set_type: "warmup", rest_seconds: 60 },
+      { sets: 3, reps_min: 8, reps_max: 8, load_kg: 20, set_type: "working", rest_seconds: 90 },
+    ] }, { exercise_id: "mob", name: "Hip Flow", scheme: [
+      { sets: 2, reps_min: 10, reps_max: 10, load_kg: null, set_type: "working", rest_seconds: 30, superset_group: 2, section: "Activations", tracking: "done" },
+      { sets: 1, reps_min: 1, reps_max: 1, load_kg: null, set_type: "working", rest_seconds: 0, superset_group: 0, section: null },
+    ] }],
+    sets: [set({ exercise_id: "curl", set_type: "warmup" }), set({ exercise_id: "curl" }), set({ exercise_id: "mob" })],
+    exercises: [], subs: {},
+  });
+  const cable = rx({ exercise_id: "cable_tricep", exercise_name: "Cable Tricep Extension" });
+  const swap = { exercise_id: "db_overhead", name: "DB Overhead Extension", planned_exercise_id: "cable_tricep", planned_name: "Cable Tricep Extension" };
+  days.push({ rx: [cable], extras: [{ exercise_id: "db_overhead", name: "DB Overhead Extension" }],
+    sets: [set({ exercise_id: "db_overhead", prescription_id: cable.id }), set({ exercise_id: "cable_tricep" }), set({ exercise_id: "db_overhead" })],
+    exercises: [], subs: { [cable.id]: swap } });
+  const stale = rx({ exercise_id: "bench", exercise_name: "Bench" });
+  days.push({ rx: [stale], extras: [], sets: [], exercises: [], subs: { [stale.id]: swap, nope: swap } });
+  const same = rx({ exercise_id: "cable_tricep", exercise_name: "Cable Tricep Extension" });
+  days.push({ rx: [same], extras: [], sets: [], exercises: [], subs: { [same.id]: { ...swap, exercise_id: "cable_tricep" } } });
+  days.push({ rx: [], extras: [], sets: [set({ exercise_id: "farmer_walk" }), set({ exercise_id: "farmer_walk" }), set({ exercise_id: "sled" })], exercises: [{ id: "sled", name: "Sled Push" }], subs: {} });
+  days.push({ rx: [], extras: [], sets: [], exercises: [], subs: {} });
+
+  const TESTS = days.length;
+  const g = gen(20261209);
+  const EX = ["squat", "bench", "row", "curl", "plank"];
+  for (let i = 0; i < 40; i++) {
+    const rows: Row[] = [];
+    for (let j = 0, n = g.int(0, 6); j < n; j++) {
+      const prev = rows[j - 1];
+      const again = prev !== undefined && g.rand() < 0.35;
+      rows.push(rx({
+        exercise_id: again ? prev.exercise_id : g.pick(EX),
+        exercise_name: "Name",
+        sets: g.int(0, 4),
+        superset_group: again && g.rand() < 0.8 ? prev.superset_group : g.rand() < 0.3 ? g.int(1, 2) : null,
+        set_type: g.pick([undefined, "working", "warmup", "backoff"]) as string,
+      }));
+    }
+    const extras = g.rand() < 0.4 ? [{ exercise_id: g.pick(EX), name: "Extra", scheme: g.rand() < 0.5 ? undefined
+      : [{ sets: g.int(1, 3), reps_min: 5, reps_max: 8, load_kg: g.rand() < 0.5 ? null : 20, set_type: g.pick(["warmup", "working"]), rest_seconds: 60, superset_group: g.pick([undefined, 0, 1]) }] }] : [];
+    const sets: SetRow[] = [];
+    for (let j = 0, n = g.int(0, 6); j < n; j++) {
+      const r = rows.length > 0 && g.rand() < 0.6 ? g.pick(rows) : null;
+      sets.push(set({
+        exercise_id: r ? (g.rand() < 0.9 ? r.exercise_id : g.pick(EX)) : g.pick(EX),
+        prescription_id: r ? r.id : g.pick([null, "gone"]),
+        set_type: g.pick(["working", "warmup"]),
+      }));
+    }
+    const subs: Record<string, unknown> = {};
+    if (rows.length > 0 && g.rand() < 0.3) {
+      const r = g.pick(rows);
+      subs[r.id] = { exercise_id: g.pick(EX), name: "Swapped", planned_exercise_id: g.rand() < 0.8 ? r.exercise_id : "other", planned_name: "Planned" };
+    }
+    days.push({ rx: rows, extras, sets, exercises: [{ id: "curl", name: "Curl" }], subs });
+  }
+
+  days.forEach((d, i) => {
+    const tag = i < TESTS ? "test" : "property";
+    add(M, "groupRamps", tag, d.rx);
+    for (const r of d.rx) add(M, "bracketKind", tag, r);
+    add(M, "buildEntries", tag, d.rx, d.extras, d.sets, d.exercises, d.subs);
+    const entries = buildEntries(d.rx as never, d.extras as never, d.sets as never, d.exercises, d.subs as never) as unknown as Entry[];
+    const known = d.rx.map((r) => r.id);
+    for (const s of d.sets) add(M, "isOrphanSet", tag, s, known);
+    const done: string[] = [];
+    entries.forEach((e, k) => {
+      add(M, "plannedExerciseId", tag, e);
+      add(M, "workingSets", tag, e);
+      add(M, "warmupSets", tag, e);
+      add(M, "targetSets", tag, e);
+      add(M, "setsForEntry", tag, e, d.sets, d.rx, known);
+      const own = setsForEntry(e as never, d.sets as never, d.rx as never, new Set(known));
+      add(M, "progressSets", tag, e, own);
+      add(M, "entryMet", tag, e, own);
+      add(M, "entryMet", tag, e, []);
+      for (const n of [0, 1, 2, 3, 5]) {
+        add(M, "bracketFor", tag, e, n);
+        add(M, "bracketFor", tag, e, n, "warmup");
+      }
+      if (k % 2 === 1) done.push(e.key);
+    });
+    add(M, "supersetInfo", tag, entries);
+    for (const e of entries) {
+      add(M, "supersetPartner", tag, entries, e.key, []);
+      add(M, "supersetPartner", tag, entries, e.key, done);
+    }
+    add(M, "supersetPartner", tag, entries, null, []);
+    add(M, "supersetPartner", tag, entries, "nope", []);
+  });
+}
+
+// ---- sessionOrder ---------------------------------------------------------------
+// Today's order: whole blocks move, separate runs never join (sessionOrder.test.ts).
+
+function sessionOrderCases(add: Add) {
+  const M = "sessionOrder";
+  type Entry = { key: string; exercise_id: string; name: string; brackets: Record<string, unknown>[] };
+  const entry = (key: string, o: { section?: string | null; superset?: number; exercise?: string; ramp?: (string | null)[] } = {}): Entry => ({
+    key,
+    exercise_id: o.exercise ?? key,
+    name: key,
+    brackets: o.ramp ? o.ramp.map((section, i) => ({ id: `${key}-${i}`, section, superset_group: o.superset ?? null }))
+      : o.section !== undefined || o.superset !== undefined ? [{ section: o.section ?? null, superset_group: o.superset ?? null }] : [],
+  });
+  const days: Entry[][] = [
+    [entry("a"), entry("b"), entry("c")],
+    [entry("ramp", { ramp: [null, null] }), entry("a1", { superset: 1 }), entry("a2", { superset: 1 }), entry("a3", { superset: 1 }), entry("solo")],
+    [entry("warm-1", { section: "Warmup" }), entry("warm-2", { section: "Warmup", superset: 1 }), entry("warm-3", { section: "Warmup", superset: 1 }),
+      entry("main"), entry("late-a1", { superset: 1 }), entry("late-a2", { superset: 1 }), entry("finish", { section: "Finisher" })],
+    [entry("abs-1", { section: "Abs" }), entry("squat"), entry("abs-2", { section: "Abs" })],
+    [entry("a1", { superset: 1 }), entry("a2", { superset: 1 }), entry("middle"), entry("a3", { superset: 1 }), entry("a4", { superset: 1 })],
+    [entry("lead"), entry("pair-1", { superset: 1 }), entry("pair-2", { superset: 1 }), entry("section-1", { section: "Cooldown" }),
+      entry("section-2", { section: "Cooldown" }), entry("tail")],
+    [entry("warm-a", { section: "Warmup", superset: 1 }), entry("warm-b", { section: "Warmup", superset: 1 }), entry("warm-tail", { section: "Warmup" }),
+      entry("main-a", { section: "Main", superset: 1 }), entry("main-b", { section: "Main", superset: 1 }), entry("main-tail", { section: "Main" }), entry("end")],
+    [entry("x", { ramp: ["Abs", null] }), entry("y")],
+    [entry("p", { section: "" }), entry("q", { section: "Grip" }), entry("r", { section: "Grip" }), entry("s")],
+    [entry("only")],
+    [],
+  ];
+  const TESTS = days.length;
+  const g = gen(20261210);
+  const SEC = [null, null, null, "Abs", "Warmup", "Grip", ""];
+  for (let i = 0; i < 40; i++) {
+    const out: Entry[] = [];
+    for (let j = 0, n = g.int(1, 7); j < n; j++) {
+      const prev = out[j - 1];
+      const keep = prev !== undefined && g.rand() < 0.5;
+      const prevB = prev?.brackets[0];
+      out.push(entry(`e${j}`, {
+        section: keep && prevB ? (prevB.section as string | null) : g.pick(SEC),
+        superset: keep && prevB && typeof prevB.superset_group === "number" && g.rand() < 0.7 ? (prevB.superset_group as number)
+          : g.rand() < 0.3 ? g.int(1, 2) : undefined,
+      }));
+    }
+    days.push(out);
+  }
+  days.forEach((entries, i) => {
+    const tag = i < TESTS ? "test" : "property";
+    const keys = entries.map((e) => e.key);
+    const rev = [...keys].reverse();
+    const savedSets = [keys, rev, ["missing", ...rev.slice(0, 2), rev[0] ?? "x"], []];
+    for (const saved of savedSets) add(M, "reconcileEntryOrder", tag, entries, saved);
+    for (const current of [undefined, rev]) {
+      add(M, "orderedEntryBlocks", tag, entries, current);
+      for (const k of [...keys, "nope"]) {
+        add(M, "sessionEntryMoveIndex", tag, entries, k, "up", current);
+        add(M, "sessionEntryMoveIndex", tag, entries, k, "down", current);
+        for (const to of [-1, 0, 1, 2, 3.7, keys.length, keys.length + 2]) add(M, "moveSessionEntry", tag, entries, k, to, current);
+      }
+    }
+    const blocks = orderedEntryBlocks(entries as never);
+    for (let from = -1; from <= blocks.length; from++)
+      for (let to = -1; to <= blocks.length + 1; to++) add(M, "blockMoveIndex", tag, blocks, from, to);
+  });
+}
+
+// ---- setReceipt -----------------------------------------------------------------
+// What a set's receipt may claim (setReceipt.test.ts), over a pool of queued
+// writes: set and void inserts, held, dead, other owners, correction links.
+
+function setReceiptCases(add: Add) {
+  const M = "setReceipt";
+  const owner = "alice";
+  const orig = "set-original";
+  const repl = "set-replacement";
+  type E = Record<string, unknown>;
+  const entry = (table: "sets" | "set_voids", id: string, state = "waiting", user_id: string | null | undefined = owner,
+    link?: { original_id: string; replacement_id: string }): E => {
+    const e: E = {
+      op: table === "sets" ? { kind: "insert", table, payload: { id } } : { kind: "insert", table, payload: { set_id: id } },
+      state,
+      last_error: state === "dead" ? "permission denied" : null,
+    };
+    if (user_id !== undefined) e.user_id = user_id;
+    if (link) e.correction_link = link;
+    return e;
+  };
+  const held = (link?: { original_id: string; replacement_id: string }): E =>
+    link ? { op: null, state: "held", user_id: "bob", last_error: null, correction_link: link } : { op: null, state: "held", user_id: "bob", last_error: null };
+  const link = { original_id: orig, replacement_id: repl };
+  const pool: E[] = [
+    entry("sets", repl), entry("sets", repl, "dead"), entry("sets", repl, "held"), entry("sets", repl, "waiting", null),
+    entry("sets", repl, "waiting", undefined), entry("sets", repl, "waiting", "bob"),
+    entry("set_voids", orig), entry("set_voids", orig, "dead"), entry("set_voids", orig, "waiting", "bob"),
+    entry("set_voids", repl), entry("set_voids", repl, "dead"),
+    entry("set_voids", orig, "waiting", owner, link), entry("set_voids", orig, "waiting", "bob", link),
+    entry("set_voids", orig, "dead", owner, link), held(), held(link),
+    { op: { kind: "update", table: "sessions", id: "x", patch: {} }, state: "waiting", user_id: owner, last_error: null },
+    { ...entry("set_voids", orig, "dead"), last_error: "" },
+    { ...entry("set_voids", orig, "dead"), last_error: null },
+  ];
+  const T = (fn: string, ...a: unknown[]) => add(M, fn, "test", ...a);
+  const base = { setId: repl, ownerId: owner, serverSetIds: [] as string[], serverVoidIds: [] as string[], entries: [] as E[] };
+  T("projectSetReceipt", { ...base, entries: [entry("sets", repl)] });
+  T("projectSetReceipt", { ...base, serverSetIds: [repl] });
+  T("projectSetReceipt", { ...base, serverSetIds: [orig] });
+  T("projectSetReceipt", { ...base, entries: [entry("sets", repl, "waiting", null)] });
+  T("projectSetReceipt", { ...base, correctionOf: orig, serverSetIds: [repl], serverVoidIds: [orig] });
+  T("projectSetReceipt", { ...base, correctionOf: orig, serverSetIds: [repl], entries: [entry("set_voids", orig, "dead")] });
+  T("projectSetReceipt", { ...base, correctionOf: orig, entries: [entry("sets", repl), entry("set_voids", orig)] });
+  T("projectSetReceipt", { ...base, correctionOf: orig });
+  T("projectSetReceipt", { ...base, entries: [entry("set_voids", orig, "waiting", owner, link)], serverSetIds: [repl] });
+  T("projectSetReceipt", { ...base, entries: [entry("set_voids", orig, "waiting", "bob", link)] });
+  T("projectSetReceipt", { ...base, setId: orig, serverVoidIds: [orig], serverSetIds: [orig] });
+  T("projectSetReceipt", { ...base, setId: orig, serverVoidIds: [orig] });
+
+  const g = gen(20261211);
+  const IDS = [repl, orig, "other"];
+  for (let i = 0; i < 400; i++) {
+    const entries = Array.from({ length: g.int(0, 4) }, () => g.pick(pool));
+    const input: Record<string, unknown> = {
+      setId: g.rand() < 0.8 ? repl : orig,
+      ownerId: g.rand() < 0.9 ? owner : "bob",
+      serverSetIds: IDS.filter(() => g.rand() < 0.4),
+      serverVoidIds: IDS.filter(() => g.rand() < 0.4),
+      entries,
+    };
+    const c = g.rand();
+    if (c < 0.4) input.correctionOf = orig;
+    else if (c < 0.45) input.correctionOf = null;
+    add(M, "projectSetReceipt", "property", input);
+    add(M, "setQueueHeld", "property", entries, input.setId, input.correctionOf ?? undefined);
+  }
+  for (const entries of [[held(link)], [held()], [entry("sets", repl, "held")], [entry("set_voids", orig, "held")], []]) {
+    for (const c of [undefined, orig]) T("setQueueHeld", entries, repl, c);
+  }
+  for (const state of ["local", "synced", "review"]) {
+    const receipt = state === "review" ? { state, reason: "x" } : { state };
+    T("correctionWaiting", receipt, { [repl]: orig }, repl);
+    T("correctionWaiting", receipt, { [repl]: orig }, orig);
+    T("correctionWaiting", receipt, {}, repl);
+  }
 }

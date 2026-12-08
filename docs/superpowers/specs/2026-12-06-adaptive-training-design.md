@@ -95,8 +95,8 @@ marathon or 5k, with strength trained throughout and sometimes leading.
 
 | Decision | Source |
 | --- | --- |
-| **Evidence tags decide authority.** STRONG/MODERATE may gate; CONVENTION is a visible default that **the athlete may override, with the override logged**; WEAK is only reported. | research.md:13-23 |
-| **The refusals list stands:** no ACWR, TSB/CTL/ATL, composite readiness, injury prediction from passive signals, 10% rule, vendor recovery percentages, sleep staging, injury-prevention claims for strength, or predicted finish time (**REVISED 2026-12-06:** now allowed as a labelled estimate, see section 17). | research.md:25-93 |
+| **Evidence tags decide authority.** STRONG/MODERATE may gate; CONVENTION is a visible default that **the athlete may override, with the override logged**; WEAK is only reported. **REVISED 2026-12-07:** CONVENTION is called PRACTICE-ONLY in docs and "Common coaching practice" to the athlete; `PERSONAL` evidence (≥3 comparable exposures) may tune a CONVENTION default; a four-test admission rule and a conflict order are added (training picture spec section 7). | research.md:13-23 |
+| **The refusals list stands:** no ACWR, TSB/CTL/ATL, composite readiness, injury prediction from passive signals, 10% rule, vendor recovery percentages, sleep staging, injury-prevention claims for strength, or predicted finish time (**REVISED 2026-12-06:** now allowed as a labelled estimate, see section 17). **REVISED 2026-12-07:** CTL/ATL-equivalent EWMA lines are shown as "6-week load" and "7-day load", never Fitness or Fatigue; TSB/Form, every ratio and Banister fitting stay refused (training picture spec section 3.4; research.md "Revisions to this list"). | research.md:25-93 |
 | **Two state variables.** Fitness returns fast; tissue tolerance is slow. Return from a gap is gated on the slow one. | research.md:95-121 |
 | **Session RPE × duration** is the cross-modality load unit, stored with the time it was collected. | research.md:214 |
 | **Injury is self-reported, never predicted.** Escalation is on persistence; red flags refer. | decisions.md:2579-2600 |
@@ -663,6 +663,15 @@ runs from M2; app surfaces in M6".
   serves other athletes unchanged.
 - **Streams:** raw FIT files in object storage plus per-channel arrays
   (default accepted).
+
+**Decided 2026-12-07** (`docs/decisions.md`, "The training picture"): the
+load chart, unrated-session estimates, the fuel prompt and screening. The
+design is [the training picture spec](2026-12-07-training-picture-and-coach-state.md).
+It **REVISES** section 2 (tags, refusals), section 10 (the Z2/Z3 boundary
+moves to a measured AeT; anchors are auto-proposed with confidence; one power
+source per athlete), section 14 (the context block gains a versioned state
+document; proposals carry provenance and an outcome check-back) and
+section 15 (Today, Week and Trends are specified there).
 
 - **Strava is dropped** (decided 2026-12-06).
   - No Strava integration; the Strava API adapter is retired.

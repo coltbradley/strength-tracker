@@ -244,7 +244,9 @@ public enum SessionWrites {
             return .saved
         }
         guard let w = setWrite else { return .needsReview("No exact server or queued operation confirms this set.") }
-        if !identityMatches { return .held }
+        // Held for its owner, or held because the server will not take this
+        // write yet (unsupported): safe here, not sent.
+        if !identityMatches || w.state == .held { return .held }
         return w.state == .sending ? .sending : .onThisPhone
     }
 }

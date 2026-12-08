@@ -60,8 +60,7 @@ private func ownedSet(owner: String) throws -> Mutation {
         let m = try log.append([NewMutation(name: .voidSet, payload: SetVoidInsert(setId: "x"), sessionId: "s", entityId: "x")])[0]
         let direct = PostgRESTTransport(config: hardeningConfig, token: { jwt(sub: "owner-b") }, refresh: {},
                                         load: { try await s.load($0) })
-        let contract = MutationContractTransport(direct: direct, log: log, build: "test", enabled: { true },
-                                                 currentUserId: { "owner-a" })
+        let contract = MutationContractTransport(direct: direct, log: log, build: "test", enabled: { true })
         let err = try #require(await contract.send(m))
         #expect(err.code == otherAccountCode)
         #expect(s.requests.isEmpty)

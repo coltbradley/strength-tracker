@@ -8,8 +8,11 @@ import CoreBridge
 import StrengthStore
 import StrengthSync
 
-/// One exercise as the lifter works it: consecutive prescriptions naming the
-/// same exercise are a RAMP and become one entry with several brackets.
+/// One exercise as the lifter works it. What an entry IS (a ramp, which
+/// sets are its, how far along it is, which prescription its next set
+/// stamps) is StrengthCore's `Entries`, the port of entries.ts held to
+/// vectors/entries.json (ST-149, ST-161): this struct carries the plan rows
+/// the screens show, and every rule goes through `core`.
 struct Entry: Identifiable, Equatable {
     var id: String
     var exerciseId: String
@@ -19,37 +22,83 @@ struct Entry: Identifiable, Equatable {
     var section: String?
     var equipment: String?
 
-    var plannedSets: Int { brackets.reduce(0) { $0 + max(0, $1.sets) } }
     var tracking: String { brackets.first?.tracking ?? "reps" }
     var isTick: Bool { tracking == "done" }
     var isTimed: Bool { tracking == "time" }
 
-    /// The bracket the NEXT set falls in, given how many are already logged.
-    func bracket(after logged: Int) -> ResolvedPrescription? {
-        var cumulative = 0
-        for b in brackets {
-            cumulative += max(0, b.sets)
-            if logged < cumulative { return b }
-        }
-        return brackets.last
+    /// StrengthCore's view of this entry.
+    var core: ExerciseEntry<RxRow> {
+        ExerciseEntry(key: id, exerciseId: exerciseId, name: name, brackets: brackets.map(RxRow.init))
+    }
+    /// The "of N": working sets, or the warmups when the plan asks only for warmups.
+    var targetSets: Int { Int(Entries.targetSets(core)) }
+    /// Prescribed warmups: their own count, never part of the target.
+    var warmupSets: Int { Int(Entries.warmupSets(core)) }
+
+    /// The prescription the (n+1)th set of `kind` stamps. Warmups and working
+    /// sets walk their OWN brackets (Entries.bracketFor): one cursor for both
+    /// is how a warmup took the first working bracket's link, for good, on an
+    /// append-only table.
+    func bracket(_ kind: BracketKind, after n: Int) -> ResolvedPrescription? {
+        Entries.bracketFor(core, Double(n), kind).flatMap { row in brackets.first { $0.id == row.id } }
+    }
+
+}
+
+/// A prescription row as StrengthCore's entry rules read it. A wrapper, not a
+/// conformance: `ResolvedPrescription.setType`/`sets` are typed differently.
+struct RxRow: EntryRow {
+    var id: String
+    var exerciseId: String
+    var exerciseName: String
+    var sets: Double
+    var supersetGroup: Int?
+    var setType: String?
+    var section: String?
+
+    init(_ rx: ResolvedPrescription) {
+        id = rx.id
+        exerciseId = rx.exerciseId
+        exerciseName = rx.exerciseName
+        sets = Double(rx.sets)
+        supersetGroup = rx.supersetGroup
+        setType = rx.setType?.rawValue
+        section = rx.section
+    }
+
+    /// The iPhone declares no mid-session set-groups (an added exercise has no
+    /// scheme), but StrengthCore's buildEntries can build one.
+    init(declared d: DeclaredBracket) {
+        id = d.id
+        exerciseId = d.exerciseId
+        exerciseName = d.exerciseName
+        sets = d.sets
+        supersetGroup = d.supersetGroup
+        setType = d.setType
+        section = d.section
     }
 }
 
-/// Builds entries from resolved prescriptions, in position order.
+/// A logged set as StrengthCore's entry rules read it.
+extension LoggedSet: @retroactive EntrySet {
+    public var exerciseId: String { row.exerciseId }
+    public var prescriptionId: String? { row.prescriptionId }
+    public var setType: String? { row.setType.rawValue }
+}
+
+/// Entries from resolved prescriptions, in position order: consecutive rows
+/// for the same exercise in the same superset group are one ramp
+/// (Entries.groupRamps, as the PWA's session and Today preview group them).
 func buildEntries(_ rx: [ResolvedPrescription], equipment: [String: String?]) -> [Entry] {
-    var out: [Entry] = []
-    for p in rx.sorted(by: { $0.position < $1.position }) {
-        if var last = out.last, last.exerciseId == p.exerciseId, last.supersetGroup == p.supersetGroup,
-           last.section == p.section {
-            last.brackets.append(p)
-            out[out.count - 1] = last
-        } else {
-            out.append(Entry(id: p.id, exerciseId: p.exerciseId, name: p.exerciseName, brackets: [p],
-                             supersetGroup: p.supersetGroup, section: p.section,
-                             equipment: equipment[p.exerciseId] ?? nil))
-        }
+    let sorted = rx.sorted { $0.position < $1.position }
+    var byId: [String: ResolvedPrescription] = [:]
+    for r in sorted where byId[r.id] == nil { byId[r.id] = r }
+    return Entries.groupRamps(sorted.map(RxRow.init)).map { group in
+        let brackets = group.compactMap { byId[$0.id] }
+        return Entry(id: group[0].id, exerciseId: group[0].exerciseId, name: group[0].exerciseName, brackets: brackets,
+                     supersetGroup: group[0].supersetGroup, section: group[0].section,
+                     equipment: equipment[group[0].exerciseId] ?? nil)
     }
-    return out
 }
 
 /// What the lifter has staged for the next set of one entry.
@@ -136,6 +185,16 @@ final class SessionModel {
 
     var identityMatches: Bool { account.worker.identityMatches() }
 
+    /// The plan's rows in position order, as StrengthCore's entry rules read them.
+    private var rxRows: [RxRow] = []
+    private var rxById: [String: ResolvedPrescription] = [:]
+    private var knownRxIds: Set<String> = []
+    /// Names and equipment per exercise: the plan's, the extras', the sets'.
+    private var exerciseInfo: [String: ExerciseInfo] = [:]
+    /// Exercises added mid-session (session-local until they have sets).
+    private var extras: [ExtraExercise] = []
+    private var planLoaded = false
+
     func load() async {
         loading = true
         defer { loading = false }
@@ -145,28 +204,30 @@ final class SessionModel {
             asOf = r.fetchedAt
             stale = r.stale
         }
-        let exerciseIds = Array(Set(rx.map(\.exerciseId)))
-        var equipment: [String: String?] = [:]
-        if let ex = await account.reads.exercises(ids: exerciseIds) {
-            for e in ex.value { equipment[e.id] = e.equipment }
-        }
-        entries = buildEntries(rx, equipment: equipment)
-        let extras = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? []
-        for x in extras where !entries.contains(where: { $0.id == "extra:\(x.id)" }) {
-            entries.append(Entry(id: "extra:\(x.id)", exerciseId: x.id, name: x.name, brackets: [], supersetGroup: nil,
-                                 section: nil, equipment: x.equipment))
-        }
+        let sorted = rx.sorted { $0.position < $1.position }
+        rxRows = sorted.map(RxRow.init)
+        rxById = Dictionary(sorted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        knownRxIds = Set(rxRows.map(\.id))
+        extras = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? []
+        for x in extras { exerciseInfo[x.id] = ExerciseInfo(id: x.id, name: x.name, equipment: x.equipment) }
         skips = (try? account.log.value([String: SkipRecord].self, for: "session_skips:\(session.id)")) ?? [:]
-        let exerciseIdsForLast = Array(Set(entries.map(\.exerciseId)))
-        if let last = await account.reads.lastActuals(exerciseIds: exerciseIdsForLast, excludingSession: session.id) {
-            lastActuals = last.value
-        }
         let read = await account.reads.sessionSets(sessionId: session.id)
         if let read { serverSets = read.value }
         blockedReason = try? SessionWrites.logBlockedReason(
             account.log, sessionId: session.id, serverReadFresh: read != nil && read?.stale == nil)
         refreshSets()
-        claimOrphans()
+        // Names and equipment for the plan's exercises AND any set's, so an
+        // entry built for orphan sets is named (Entries.buildEntries).
+        let exerciseIds = Array(Set(rx.map(\.exerciseId) + sets.map(\.row.exerciseId)))
+        if let ex = await account.reads.exercises(ids: exerciseIds) {
+            for e in ex.value { exerciseInfo[e.id] = e }
+        }
+        planLoaded = true
+        rebuildEntries()
+        let exerciseIdsForLast = Array(Set(entries.map(\.exerciseId)))
+        if let last = await account.reads.lastActuals(exerciseIds: exerciseIdsForLast, excludingSession: session.id) {
+            lastActuals = last.value
+        }
         if openEntryId == nil { openEntryId = firstUnfinished()?.id ?? entries.first?.id }
     }
 
@@ -174,50 +235,115 @@ final class SessionModel {
         sets = (try? SessionWrites.liveSets(account.log, sessionId: session.id, serverSets: serverSets,
                                             identityMatches: identityMatches)) ?? sets
         notes = (try? SessionWrites.localNotes(account.log, sessionId: session.id)) ?? notes
+        rebuildEntries()
     }
 
-    /// Every logged set must be visible somewhere: one whose exercise has no
-    /// entry gets a fallback entry.
-    private func claimOrphans() {
-        let known = Set(entries.map(\.exerciseId))
-        for s in sets where !known.contains(s.row.exerciseId) && !entries.contains(where: { $0.id == "extra:\(s.row.exerciseId)" }) {
-            entries.append(Entry(id: "extra:\(s.row.exerciseId)", exerciseId: s.row.exerciseId, name: "Exercise",
-                                 brackets: [], supersetGroup: nil, section: nil, equipment: nil))
+    /// The list, as StrengthCore builds it (entries.ts buildEntries): the
+    /// plan's ramps, then the extras, then an entry for any exercise whose
+    /// sets have no home, so every logged set is visible somewhere.
+    private func rebuildEntries() {
+        guard planLoaded else { return }
+        let core = Entries.buildEntries(rxRows, extras.map { SessionExtra(exerciseId: $0.id, name: $0.name) }, sets,
+                                        exerciseInfo.values.map { (id: $0.id, name: $0.name) })
+        entries = core.map { c in
+            Entry(id: c.key, exerciseId: c.exerciseId, name: c.name, brackets: c.brackets.compactMap { rxById[$0.id] },
+                  supersetGroup: c.brackets.first?.supersetGroup, section: c.brackets.first?.section,
+                  equipment: exerciseInfo[c.exerciseId]?.equipment)
         }
     }
 
     // MARK: per-entry reads
 
+    /// The sets that are `e`'s (Entries.setsForEntry): its brackets' sets,
+    /// plus, for the first entry of an exercise, sets whose link is dangling.
     func setsFor(_ e: Entry) -> [LoggedSet] {
-        let ids = Set(e.brackets.map(\.id))
-        let firstForExercise = entries.first { $0.exerciseId == e.exerciseId }?.id == e.id
-        let rxIds = Set(entries.flatMap { $0.brackets.map(\.id) })
-        return sets.filter { s in
-            if let p = s.row.prescriptionId, ids.contains(p) { return true }
-            // Unlinked or dangling sets are claimed by the first entry for their exercise.
-            let unclaimed = s.row.prescriptionId == nil || !rxIds.contains(s.row.prescriptionId!)
-            return firstForExercise && unclaimed && s.row.exerciseId == e.exerciseId
+        Entries.setsForEntry(e.core, sets, rxRows, knownRxIds)
+    }
+
+    /// Done (Entries.entryMet: the target met, one set for an unprescribed
+    /// entry), or skipped for today.
+    func isFinished(_ e: Entry) -> Bool {
+        skips[e.id]?.scope == .exercise || Entries.entryMet(e.core, setsFor(e))
+    }
+
+    static func kind(of s: LoggedSet) -> BracketKind { s.row.setType == .warmup ? .warmup : .working }
+
+    /// Sets of one kind logged against `e`. Warmups and working sets are
+    /// counted apart, each against its own brackets (Session.tsx countFor).
+    func count(_ e: Entry, _ kind: BracketKind) -> Int {
+        setsFor(e).filter { Self.kind(of: $0) == kind }.count
+    }
+
+    func warmupsSkipped(_ e: Entry) -> Bool { skips[e.id]?.scope == .warmups }
+
+    /// The kind of `e`'s next set (Session.tsx suggestedKind): its prescribed
+    /// warmups first, unless skipped, then working sets.
+    func nextKind(_ e: Entry) -> BracketKind {
+        !warmupsSkipped(e) && count(e, .warmup) < e.warmupSets ? .warmup : .working
+    }
+
+    /// How far along `e` is, counted as its target is (Entries.progressSets).
+    func progress(_ e: Entry) -> Int { Entries.progressSets(e.core, setsFor(e)) }
+
+    /// The prescription `e`'s next set stamps.
+    func nextBracket(_ e: Entry) -> ResolvedPrescription? {
+        let kind = nextKind(e)
+        return e.bracket(kind, after: count(e, kind))
+    }
+
+    /// The plan's sets still to come for `e`, in order: its owed warmups,
+    /// then its working sets. Display only; a set stamps `nextBracket`.
+    func upcoming(_ e: Entry) -> [ResolvedPrescription] {
+        let warmups = count(e, .warmup)
+        let working = count(e, .working)
+        let owedWarmups = warmupsSkipped(e) ? 0 : max(0, e.warmupSets - warmups)
+        let owedWorking = max(0, Int(Entries.workingSets(e.core)) - working)
+        return (0..<owedWarmups).compactMap { e.bracket(.warmup, after: warmups + $0) }
+            + (0..<owedWorking).compactMap { e.bracket(.working, after: working + $0) }
+    }
+
+    /// The ☰ n/m count, as Session.tsx counts it: sets done over sets the plan
+    /// asks for. Progress is capped at each entry's target, extras are in
+    /// neither number, warmups count only where the plan is all warmups, and a
+    /// skipped exercise leaves both.
+    var totals: (done: Int, target: Int) {
+        entries.filter { skips[$0.id]?.scope != .exercise }.reduce((0, 0)) { acc, e in
+            (acc.0 + min(progress(e), e.targetSets), acc.1 + e.targetSets)
         }
     }
 
-    /// Done, or skipped: a skipped member counts as finished (AGENTS superset
-    /// rule). The rule is SessionFocus.memberFinished, through RoundMember.
-    func isFinished(_ e: Entry) -> Bool { roundMember(e).finished }
-
-    /// How far `e` has got, as the round maths counts it: sets logged against
-    /// the plan's sets, and whether it is skipped for today.
-    func roundMember(_ e: Entry) -> RoundMember {
-        RoundMember(id: e.id, progress: setsFor(e).count, target: e.plannedSets,
-                    skipped: skips[e.id]?.scope == .exercise)
+    /// "warmup 2" / "set 3": what `e`'s next set is, for the rest banner.
+    func nextSetLabel(_ e: Entry) -> String {
+        nextKind(e) == .warmup ? "warmup \(count(e, .warmup) + 1)" : "set \(progress(e) + 1)"
     }
 
-    /// The superset run `e` belongs to, as SupersetRounds counts it, and `e`'s
-    /// place in it. A straight set is a run of one.
-    func round(of e: Entry) -> (members: [RoundMember], mine: Int) {
+    /// How far `e` has got in one kind's round, as the round maths counts it
+    /// (#101: the PWA counts a log's round in the kind being logged, so a
+    /// warmup never advances the working round).
+    func roundMember(_ e: Entry, _ kind: BracketKind) -> RoundMember {
+        let skipped = skips[e.id]?.scope == .exercise
+        switch kind {
+        case .warmup:
+            let owed = e.warmupSets
+            return RoundMember(id: e.id, progress: count(e, .warmup), target: owed,
+                               skipped: skipped || warmupsSkipped(e), rule: owed == 0 ? .noneOwed : .byTarget)
+        case .working:
+            if e.brackets.isEmpty {
+                return RoundMember(id: e.id, progress: setsFor(e).count, target: 0, skipped: skipped, rule: .oneSet)
+            }
+            let work = Int(Entries.workingSets(e.core))
+            return RoundMember(id: e.id, progress: count(e, .working), target: work, skipped: skipped,
+                               rule: work == 0 ? .noneOwed : .byTarget)
+        }
+    }
+
+    /// The superset run `e` belongs to, counted in one kind, and `e`'s place
+    /// in it. A straight set is a run of one.
+    func round(of e: Entry, _ kind: BracketKind) -> (members: [RoundMember], mine: Int) {
         guard let i = entries.firstIndex(where: { $0.id == e.id }),
               let run = SupersetRounds.run(groups: entries.map(\.supersetGroup), at: i)
-        else { return ([roundMember(e)], 0) }
-        return (run.map { roundMember(entries[$0]) }, i - run.lowerBound)
+        else { return ([roundMember(e, kind)], 0) }
+        return (run.map { roundMember(entries[$0], kind) }, i - run.lowerBound)
     }
 
     func firstUnfinished() -> Entry? { entries.first { !isFinished($0) } }
@@ -234,22 +360,22 @@ final class SessionModel {
             || eq == "dumbbell" || eq == "kettlebells" || eq == "kettlebell"
     }
 
-    /// Superset label (A1, A2…), or nil for a straight set. A label only:
-    /// which member closes a round depends on what is skipped and logged, and
-    /// is decided by SupersetRounds.logDecision, never by position.
+    /// Superset label (A1, A2…), or nil for a straight set (Entries.supersetInfo).
+    /// A label only: which member closes a round depends on what is skipped
+    /// and logged, and is decided by SupersetRounds.logDecision, never by position.
     func supersetLabel(_ e: Entry) -> String? {
-        guard let g = e.supersetGroup, let i = entries.firstIndex(where: { $0.id == e.id }),
-              let run = SupersetRounds.run(groups: entries.map(\.supersetGroup), at: i)
-        else { return nil }
-        return SupersetRounds.label(group: g, position: i - run.lowerBound + 1)
+        Entries.supersetInfo(entries.map(\.core)).first { $0.key == e.id }?.tag.tag
     }
 
     // MARK: drafts
 
     func draft(for e: Entry) -> Draft {
         if let d = drafts[e.id] { return d }
-        let logged = setsFor(e)
-        let bracket = e.bracket(after: logged.count)
+        // Warmups and working sets walk their own brackets and carry their
+        // own numbers: the warmup's 60 is not the top set.
+        let kind = nextKind(e)
+        let logged = setsFor(e).filter { Self.kind(of: $0) == kind }
+        let bracket = e.bracket(kind, after: logged.count)
         let mode = loadEntryMode(e)
         var load = ""
         var source: String?
@@ -279,8 +405,9 @@ final class SessionModel {
         }
         let reps = carryFrom?.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? 5
         return Draft(load: load, reps: e.isTimed ? 0 : max(reps, 0), rpe: nil,
-                     durationSeconds: logged.last?.row.durationSeconds ?? 60,
-                     setType: bracket?.setType ?? .working, loadEntry: mode, source: source,
+                     durationSeconds: logged.last?.row.durationSeconds ?? setsFor(e).last?.row.durationSeconds ?? 60,
+                     setType: kind == .warmup ? .warmup : (bracket?.setType == .backoff ? .backoff : .working),
+                     loadEntry: mode, source: source,
                      carried: carried, carriedText: carried == nil ? nil : load)
     }
 
@@ -312,8 +439,8 @@ final class SessionModel {
             error = blockedReason
             return false
         }
-        let logged = setsFor(e)
-        let bracket = e.bracket(after: logged.count)
+        let kind: BracketKind = d.setType == .warmup ? .warmup : .working
+        let bracket = e.bracket(kind, after: count(e, kind))
         let built: BuiltLoad
         do {
             if e.isTick {
@@ -331,9 +458,13 @@ final class SessionModel {
         }
         // Every round decision (who records a rest, whether rest starts, who is
         // next) is SessionFocus's, through SupersetRounds, from the counts
-        // BEFORE this set (ST-147). A skipped member counts as finished.
-        let run = round(of: e)
-        let decision = SupersetRounds.logDecision(members: run.members, mine: run.mine)
+        // BEFORE this set (ST-147), in the KIND being logged (#101): a warmup
+        // is its own round and never advances the working one. A skipped
+        // member counts as finished.
+        let run = round(of: e, kind)
+        let decision = kind == .warmup
+            ? SupersetRounds.logDecision(members: run.members, mine: run.mine, working: round(of: e, .working).members)
+            : SupersetRounds.logDecision(members: run.members, mine: run.mine)
         // The in-round gap is not a rest: a set logged while another member is
         // already ahead this round records null (AGENTS superset rule).
         let restBefore: Int? = decision.recordsRest ? rest.elapsed(sessionId: session.id) : nil
@@ -355,12 +486,14 @@ final class SessionModel {
         var next = d
         next.rpe = nil
         next.source = nil
-        // Carry the staged numbers forward within a bracket; a new bracket stages its own plan.
-        drafts[e.id] = e.bracket(after: logged.count + 1)?.id == bracket?.id ? next : nil
         // A set logged on a skipped exercise means it happened after all
         // (Session.tsx); the decision above already counted it as unskipped.
         if skips[e.id]?.scope == .exercise { unskip(e) }
         refreshSets()
+        // Carry the staged numbers forward within a kind and bracket; a new
+        // bracket, or the first working set after the warmups, stages its own.
+        let nk = nextKind(e)
+        drafts[e.id] = nk == kind && e.bracket(nk, after: count(e, nk))?.id == bracket?.id ? next : nil
         account.flushSoon()
 
         if isFinished(e) { drafts[e.id] = nil }
@@ -369,7 +502,7 @@ final class SessionModel {
         let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
         if decision.startsRest {
             rest.start(sessionId: session.id, seconds: bracket?.restSeconds ?? defaultRest, exerciseName: e.name,
-                       next: upNext.map { "\($0.name), set \(setsFor($0).count + 1)" })
+                       next: upNext.map { "\($0.name), \(nextSetLabel($0))" })
         } else {
             // Mid-round: no rest, straight to the member who still owes it.
             rest.stop(cancelNotification: true)
@@ -436,15 +569,14 @@ final class SessionModel {
     }
 
     func addExtra(_ x: ExerciseInfo) {
-        var extras = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? []
-        if !extras.contains(where: { $0.id == x.id }) {
-            extras.append(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment))
-            try? account.log.setValue(extras, for: "session_extras:\(session.id)")
+        var stored = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? extras
+        if !stored.contains(where: { $0.id == x.id }) {
+            stored.append(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment))
+            try? account.log.setValue(stored, for: "session_extras:\(session.id)")
         }
-        if !entries.contains(where: { $0.exerciseId == x.id }) {
-            entries.append(Entry(id: "extra:\(x.id)", exerciseId: x.id, name: x.name, brackets: [], supersetGroup: nil,
-                                 section: nil, equipment: x.equipment))
-        }
+        extras = stored
+        if exerciseInfo[x.id] == nil { exerciseInfo[x.id] = x }
+        rebuildEntries()
         openEntryId = entries.first { $0.exerciseId == x.id }?.id
     }
 
@@ -543,7 +675,8 @@ extension SessionModel {
         // Skipping the open member moves to whoever is NOW in its superset
         // (SessionFocus, through SupersetRounds), else the first unfinished entry.
         if scope == .exercise, openEntryId == e.id {
-            openEntryId = SupersetRounds.now(round(of: e).members) ?? firstUnfinished()?.id ?? e.id
+            openEntryId = SupersetRounds.now(round(of: e, .warmup).members)
+                ?? SupersetRounds.now(round(of: e, .working).members) ?? firstUnfinished()?.id ?? e.id
         }
     }
 

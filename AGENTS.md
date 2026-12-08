@@ -12,7 +12,7 @@ programming. The coach programs, Claude parses and proposes, the app captures.
 
 ## Current direction
 
-- **What to work on next:** `docs/roadmaps/2026-12-06-forward-plan.md`, in order, with Linear ids
+- **What to work on next:** `docs/roadmaps/2026-12-08-forward-plan.md`, in order, with Linear ids
   (team Strength Tracker, ST). Docs index: `docs/README.md`.
 - **Target design:** native iPhone and Mac apps, local-first
   (`docs/superpowers/specs/2026-12-06-native-local-first-design.md`), and an adaptive strength +
@@ -133,8 +133,9 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   programs.)
 - Every plan mutation goes through a locking, atomic database function. Once any session points at a
   day, its structure and prescriptions are locked for good; `sessions.planned_workout_id` is
-  immutable. Never bypass with bare PostgREST updates or relax the triggers. (§ Plan locks;
-  validate-db.)
+  immutable. Never bypass with bare PostgREST updates or relax the triggers. An edit on the user's
+  behalf passes `confirm_change` into that function, which checks it under the program lock (program,
+  then day). (§ Plan locks; validate-db, `scripts/plan-confirm-race.test.mjs`.)
 - Structure is adjacency: a ramp (same exercise consecutively), `superset_group`, `section`. The
   unit of grouping and reordering is the ENTRY, never one row. Main work is the null section,
   rendered as a label in both the plan editor and the session screen. A fourth grouping mechanism
@@ -169,6 +170,13 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   DEFINER; validate-db DB-13.)
 - A PostgREST bulk insert fills missing keys with NULL, not the default: row builders emit every
   defaulted column on every row. (§ Bulk inserts.)
+- Native sync reads: every public table is in `sync.tables` (through `sync.register`) or
+  `sync.never_sync`, decided in the migration that adds it. `sync.changes` holds keys, never row
+  data, and the pull is SECURITY INVOKER: RLS is its only read boundary. A migration that changes a
+  synced table's columns or registration ends with `sync.stream_changed(stream, repull, reason)`;
+  after any database restore, run `sync.rebase`. (→
+  `docs/superpowers/specs/2026-12-08-sync-pull-contract.md` §6, §9; validate-db,
+  `scripts/sync-pull.test.mjs`.)
 - A migration needing an extension PGlite lacks is guarded via `pg_available_extensions`, not
   forked. Secrets come from Vault at run time, never a migration literal. Prompt delivery is
   `pg_cron` -> `push-alerts` (`verify_jwt = false`, `/sweep` checks `x-sweep-secret`); alert kinds
@@ -180,7 +188,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   `= 'custom'`. Ownership lives only in `exercise_owners`; `exercises` never gains a per-viewer
   column (sole carve-out: `updated_at`/`updated_by`, an audit trail nothing branches on). Every MCP
   read of `exercises` scopes by owner (`requireExercise`). `delete_exercise` removes only
-  unreferenced custom rows. (§ Library sources.)
+  unreferenced custom rows. Every insert/update policy on a table referencing `exercises` requires
+  the exercise visible to the writer; the FK alone is an oracle. (§ Library sources; validate-db.)
 - `exercises.name` is untrusted cross-user input: 80 characters, single-line, no control or
   invisible characters. `images` holds upstream paths, never URLs. (§ Library sources; § Images.)
 
@@ -211,9 +220,11 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   tool filters and stamps `db.ownerId`, and the `Db` handle is built per request, never cached at
   module scope. OAuth tokens must carry `client_id`. (§ MCP identity.)
 - The in-app coach uses the existing MCP server as its tool surface. `delete_program`,
-  `delete_exercise`, `update_exercise`, `set_training_plan`, `confirm_training_plan` and
-  `confirm_program` are OFF for it at the connector, and destructive/shared-row tools also refuse
-  ephemeral tokens in code. (§ Coach: disabled tools.)
+  `delete_exercise`, `update_exercise`, `set_training_plan`, `confirm_training_plan`,
+  `confirm_program`, `forget` and `update_memory` are OFF for it at the connector
+  (`supabase/functions/coach/lib/disabledTools.ts`, where a new destructive tool is disabled or
+  reviewed), and destructive/shared-row tools also refuse ephemeral tokens in code. (§ Coach:
+  disabled tools.)
 - The coach mints a short-lived token per turn and revokes it in `finally`. Quota is reserved before
   any tokens are spent; `record()` errors are read and reported; a turn is recorded against its
   client `turn_id` whether or not the client still listens (malformed 400, reused 409, oversized
@@ -242,6 +253,10 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   invisible until the athlete confirms. Custom readiness items may never gate a rule. OSTRC is
   scored per instrument version and escalates on persistence; red flags are separate booleans. Cycle
   data is opt-in, never inferred, never gates a rule. (§ Subjective capture.)
+- Activity annotations, gear and race debriefs are the athlete's own tables, never columns on
+  `activities`; a coach row is a proposal hidden from fact views until the athlete confirms it, and a
+  revision supersedes. `v_weekly_continuity` is counts per week, never a ratio. (§ Annotations, gear,
+  continuity and debriefs; validate-db.)
 
 ## Security boundaries
 
@@ -304,7 +319,8 @@ node scripts/issue-mcp-token.mjs --user <uuid> --label "Who · which client"
 
 ### Tests, by area
 
-`.github/workflows/ci.yml` is the source of truth; these are its commands.
+`.github/workflows/ci.yml` is the source of truth; these are its commands. Native packages:
+`.github/workflows/swift.yml` (macOS, only when `native/`, `vectors/` or a vectored module changes).
 
 ```bash
 # database, migrations, RLS, views (PGlite, no Docker)
@@ -313,18 +329,27 @@ node scripts/build-exercise-seed.mjs
 npm --prefix scripts ci
 node scripts/validate-db.mjs
 node scripts/check-selects.mjs
+node --test scripts/view-perf.test.mjs scripts/advisor-lints.test.mjs
+node --test scripts/sync-pull.test.mjs   # on its own: beside view-perf it skews the timed budgets
 node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/check-invariants.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs scripts/native-payload-replay.test.mjs
+node --test scripts/plan-confirm-race.test.mjs   # throwaway Postgres (initdb, pg_ctl); skips locally without them
 node scripts/check-release-ledger.mjs
+node --test scripts/export/personal-export.test.mjs scripts/backup/backup.test.mjs
 node scripts/check-invariants.mjs --base origin/main
 
-# edge functions (Deno)
+# edge functions and the Mac Garmin pull (Deno)
 cd supabase/functions/mcp-server && deno check index.ts && deno test --allow-env --allow-net
 cd supabase/functions/coach && deno check index.ts && deno test --allow-env
 cd supabase/functions/push-alerts && deno check index.ts && deno test --allow-env
 cd supabase/functions/endurance-sync && deno check index.ts && deno test normalize.test.ts
+cd scripts/garmin-mac && deno check --config ../../supabase/functions/endurance-sync/deno.json pull.ts && deno test --allow-read --allow-write --allow-run --allow-sys=hostname lock.test.ts
 
 # pwa (Node 22)
 cd pwa && npm ci && npm run build && npm test -- --run
+
+# native packages (macOS, Xcode; retries only the TestingMacros flake)
+native/scripts/swift-test.sh native/StrengthCore
+native/scripts/swift-test.sh native/StrengthUI
 ```
 
 `LOAD_PROPERTY_CASES=20000 node --test scripts/load-integrity.test.mjs` runs a longer load-integrity

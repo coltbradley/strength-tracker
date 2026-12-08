@@ -19,18 +19,36 @@ public struct RoundMember: Equatable, Sendable {
     public var target: Int
     /// skipped for today: counts as finished, is never NOW, is never "ahead"
     public var skipped: Bool
+    /// How "finished" is read for this member. `.byTarget` is
+    /// `SessionFocus.memberFinished` (target met, or skipped; 0 = by feel,
+    /// never met). The other two are entries.ts answers the target cannot give:
+    /// a member owing nothing of this kind (no warmups, or a prescription of
+    /// zero sets) is finished; an unprescribed entry is finished after one set
+    /// (`entryMet`). Session.tsx passes the same `finished` in its RoundCount.
+    public enum Rule: Equatable, Sendable {
+        case byTarget, noneOwed, oneSet
+    }
+    public var rule: Rule
 
-    public init(id: String, progress: Int, target: Int, skipped: Bool) {
+    public init(id: String, progress: Int, target: Int, skipped: Bool, rule: Rule = .byTarget) {
         self.id = id
         self.progress = progress
         self.target = target
         self.skipped = skipped
+        self.rule = rule
     }
 
     var roundProgress: RoundMemberProgress { RoundMemberProgress(progress: progress, target: target, skipped: skipped) }
-    /// Nothing left to do today: the plan's sets met, or skipped
-    /// (`SessionFocus.memberFinished`; by feel is never met).
-    public var finished: Bool { SessionFocus.memberFinished(roundProgress) }
+    /// Nothing left to do today, read by `rule`. Recomputed from `progress`,
+    /// so a log's own increment counts.
+    public var finished: Bool {
+        switch rule {
+        case .byTarget: SessionFocus.memberFinished(roundProgress)
+        case .noneOwed: true
+        case .oneSet: skipped || progress >= 1
+        }
+    }
+    var finishedFromTarget: Bool { rule == .byTarget }
     var roundCount: RoundCount { RoundCount(progress: progress, finished: finished, skipped: skipped) }
 }
 
@@ -104,13 +122,27 @@ public enum SupersetRounds {
         )
     }
 
+    /// A warmup and a working set are two separate runs (entries.ts
+    /// `bracketFor`; Session.tsx counts a log's RoundCount in the KIND being
+    /// logged). `members` are counted in the logged set's kind; `working` are
+    /// the same members' working counts, which a warmup log does not change.
+    /// Once no member owes a round of that kind, the screen goes back to the
+    /// working round (#101).
+    public static func logDecision(members: [RoundMember], mine: Int, working: [RoundMember]) -> LogDecision {
+        var decision = logDecision(members: members, mine: mine)
+        if decision.next == nil { decision.next = now(working) }
+        return decision
+    }
+
     /// The member the screen should hold open (NOW), or nil when every member
     /// is finished. A pair asks `SessionFocus.supersetRoundView`: the member
     /// with fewer sets, the first when level, never a finished one. A circuit
     /// of three or more has no paired view in the PWA (overview only), so the
-    /// same rule is applied across all its members.
+    /// same rule is applied across all its members; so is a pair whose
+    /// caller-given "finished" differs from what its target says, since the
+    /// round view can only read targets. For a pair the two rules agree.
     public static func now(_ members: [RoundMember]) -> String? {
-        if members.count == 2 {
+        if members.count == 2, members.allSatisfy(\.finishedFromTarget) {
             guard let view = SessionFocus.supersetRoundView(members[0].roundProgress, members[1].roundProgress)
             else { return nil }
             return members[view.nowIndex.rawValue].id

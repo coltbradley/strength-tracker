@@ -134,6 +134,23 @@ func makeSet(_ id: String = UUID().uuidString.lowercased(), session: String = "s
         #expect(text.contains("\"load_kg\":102.06"))
     }
 
+    @Test func heldKeepsItsWireIdAndIsNeitherSentNorDead() throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        let m = try SessionWrites.logSet(log, try makeSet())
+        try log.markHeld(m.mutationId, error: MutationError(message: "waiting", code: "version_too_new", status: nil),
+                         minVersion: 1, maxVersion: 1)
+        let held = try #require(try log.mutation(m.mutationId))
+        #expect(held.state == .held && held.envelopeId == m.envelopeId && held.minVersion == 1 && held.maxVersion == 1)
+        #expect(try log.unsent().isEmpty, "not sent while held")
+        #expect(try log.counts() == MutationLog.Counts(pending: 0, dead: 0, acked: 0, held: 1))
+        try log.requeue([m.mutationId])
+        #expect(try log.mutation(m.mutationId)?.state == .held, "requeue is for dead rows only")
+        #expect(try log.releaseHeld() == 1)
+        let back = try #require(try log.mutation(m.mutationId))
+        #expect(back.state == .pending && back.envelopeId == m.envelopeId, "asked again under the same id")
+        #expect(try log.releaseHeld() == 0)
+    }
+
     @Test func exportIncludesDeadWritesWithTheirPayload() throws {
         let log = try MutationLog.inMemory(ownerId: owner)
         let m = try SessionWrites.logSet(log, try makeSet())

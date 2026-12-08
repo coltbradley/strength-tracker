@@ -14,6 +14,7 @@ public enum MutationEnvelopes {
     public static let versions: [String: Int] = [
         "start_session": 1, "patch_session": 1, "finish_session": 1, "discard_session": 1,
         "log_set": 1, "void_set": 1, "set_set_note": 1, "skip_entries": 1,
+        "apply_plan_edit": 1, "swap_day_order": 1, "create_planned_workout": 1,
     ]
 
     static let patchOnly: Set<String> = ["session_rpe", "bodyweight_kg", "notes"]
@@ -62,6 +63,9 @@ public enum MutationEnvelopes {
             return ("skip_entries", ["session_id": session as Any, "skips": [skip]])
         case .insertCheckin, .insertEpisode, .closeEpisode:
             return nil
+        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
+            // Held plan edits keep the args they were first sent with.
+            return (m.name.rawValue, a)
         }
     }
 

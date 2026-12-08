@@ -167,6 +167,9 @@ struct QueueView: View {
                 Section {
                     LabeledContent("Waiting to send", value: "\(model.counts.pending)")
                     LabeledContent("Need review", value: "\(model.counts.dead)")
+                    if model.counts.held > 0 {
+                        LabeledContent("Waiting on an update or the server", value: "\(model.counts.held)")
+                    }
                     LabeledContent("Saved", value: "\(model.counts.acked)")
                     if model.uploadStatus.state == .held {
                         Text("Held: these changes belong to the account this log was made with. They send when that account is signed in.")
@@ -181,7 +184,9 @@ struct QueueView: View {
                             HStack {
                                 Text(Self.title(m.name)).foregroundStyle(Theme.text)
                                 Spacer()
-                                Text(m.state == .dead ? "Needs review" : model.uploadStatus.state == .held ? "Held" : "On this phone")
+                                Text(m.state == .dead ? "Needs review"
+                                     : m.state == .held ? (m.lastErrorCode == "version_too_old" ? "Needs app update" : "Waiting")
+                                     : model.uploadStatus.state == .held ? "Held" : "On this phone")
                                     .font(.caption).foregroundStyle(m.state == .dead ? Theme.danger : Theme.textDim)
                             }
                             Text(ISOTime.date(m.createdAt)?.formatted(.relative(presentation: .named)) ?? m.createdAt)
@@ -242,6 +247,9 @@ struct QueueView: View {
         case .insertCheckin: "Check-in"
         case .insertEpisode: "New injury episode"
         case .closeEpisode: "Injury cleared up"
+        case .applyPlanEdit: "Plan edit"
+        case .swapDayOrder: "Day order"
+        case .createPlannedWorkout: "New day"
         }
     }
 
@@ -308,8 +316,8 @@ struct SettingsView: View {
         .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
         } message: {
-            if model.counts.pending + model.counts.dead > 0 {
-                Text("\(model.counts.pending + model.counts.dead) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.")
+            if model.counts.pending + model.counts.dead + model.counts.held > 0 {
+                Text("\(model.counts.pending + model.counts.dead + model.counts.held) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.")
             } else {
                 Text("Everything on this phone has reached the server.")
             }

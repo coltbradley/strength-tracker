@@ -34,6 +34,7 @@ import { assertIsoDate } from "../lib/dates.ts";
 import {
   dbRefusal,
   guard,
+  isConfirmChangeRefusal,
   jsonResult,
   refuseIfEphemeral,
   type RequestContext,
@@ -199,6 +200,10 @@ export function registerUpdatePlannedWorkout(
           }
         }
 
+        // An early, friendly refusal. It is not the gate: the program can be
+        // confirmed between this read and the write, so the decision also
+        // travels into replace_planned_workout_prescriptions, which re-checks
+        // it under the program lock (ST-191).
         if (program.confirmed_at !== null && !args.confirm_change) {
           throw new ToolError(
             `'${program.name}' is CONFIRMED — the plan the user is following, ` +
@@ -322,24 +327,45 @@ export function registerUpdatePlannedWorkout(
         if (args.scheduled_date !== undefined) {
           dayPatch.scheduled_date = args.scheduled_date;
         }
+        // Whether the program was confirmed when the edit landed, as the
+        // database saw it under the lock. Starts as what the lookup saw.
+        let confirmedNow = program.confirmed_at !== null;
         if (replacementRows !== null || Object.keys(dayPatch).length > 0) {
-          const { error } = await db.client.rpc(
+          const { data, error } = await db.client.rpc(
             "replace_planned_workout_prescriptions",
             {
               p_user_id: db.ownerId,
               p_planned_workout_id: day.id,
               p_rows: replacementRows,
               p_workout_patch: dayPatch,
+              p_confirm_change: args.confirm_change,
             },
           );
+          if (error && isConfirmChangeRefusal(error)) {
+            // The lookup saw a draft; a confirm committed before this edit
+            // did. The DB refused rather than change a live plan unapproved.
+            throw new ToolError(
+              `'${program.name}' was confirmed after this edit was checked, ` +
+                "so it is now the plan the user is following and the edit " +
+                "would be live the moment it lands. Nothing changed. Show " +
+                "them what you intend to change, get their approval in chat, " +
+                "then retry with confirm_change=true.",
+            );
+          }
           // 55000 (open session) and 23001 (a session references the day) are
-          // the plan-lock triggers refusing correctly. The DB stays the
-          // authority; the model gets its message and hint, not a 500.
+          // the plan-lock triggers refusing correctly, and 42501 is the day or
+          // its program deleted since the lookup. The DB stays the authority;
+          // the model gets its message and hint, not a 500.
           if (error) {
             throw dbRefusal(error, "Editing this planned day", [
               "55000",
               "23001",
+              "42501",
             ]);
+          }
+          const landed = data as { confirmed?: unknown } | null;
+          if (typeof landed?.confirmed === "boolean") {
+            confirmedNow = landed.confirmed;
           }
         }
 
@@ -357,7 +383,7 @@ export function registerUpdatePlannedWorkout(
           program: {
             id: program.id,
             name: program.name,
-            confirmed: program.confirmed_at !== null,
+            confirmed: confirmedNow,
           },
           ...(guardrails === null
             ? {}
@@ -384,7 +410,7 @@ export function registerUpdatePlannedWorkout(
             role: p.role ?? null,
           })),
           note:
-            program.confirmed_at !== null
+            confirmedNow
               ? "Live on the user's calendar now. No confirm step: the day was " +
                 "edited in place, not written as a new program."
               : "This program is not confirmed yet, so nothing changed on the " +

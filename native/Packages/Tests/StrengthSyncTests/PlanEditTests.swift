@@ -25,12 +25,12 @@ private final class Recorder: @unchecked Sendable {
     var reply: (Data, Int) = (Data("[]".utf8), 200)
 }
 
-private func service(_ rec: Recorder) -> PlanEditService {
+private func service(_ rec: Recorder, log: MutationLog? = nil) -> PlanEditService {
     PlanEditService(config: SupabaseConfig(url: URL(string: "https://example.supabase.co")!, anonKey: "anon"),
                     token: { "tok" }, load: { req in
                         rec.requests.append(req)
                         return (rec.reply.0, HTTPURLResponse(url: req.url!, statusCode: rec.reply.1, httpVersion: nil, headerFields: nil)!)
-                    })
+                    }, log: log)
 }
 
 @Suite struct PlanEditTests {
@@ -167,18 +167,37 @@ private func service(_ rec: Recorder) -> PlanEditService {
         await #expect(throws: PlanEditError.self) { try await s.apply(PlanEdit(orderedIds: []), to: "day", mutationId: "m3") }
         #expect(rec.requests.count == 3)
 
-        // The kill switch: unsupported goes to the locking RPC directly.
-        var answers = [(Data(#"{"status":"unsupported","code":"unknown_mutation","mutation_id":"m4","replayed":false}"#.utf8), 200),
-                       (Data("".utf8), 204)]
+        // unsupported is HELD, never sent to the locking RPC directly
+        // (docs/rules/offline.md, "native holds"): it waits in the log under
+        // its own mutation id, with the args it was first sent with.
         let rec2 = Recorder()
-        let s2 = PlanEditService(config: SupabaseConfig(url: URL(string: "https://example.supabase.co")!, anonKey: "anon"),
-                                 token: { "tok" }, load: { req in
-                                     rec2.requests.append(req)
-                                     let a = answers.removeFirst()
-                                     return (a.0, HTTPURLResponse(url: req.url!, statusCode: a.1, httpVersion: nil, headerFields: nil)!)
-                                 })
-        try await s2.apply(PlanEdit(orderedIds: ["a"]), to: "day", mutationId: "m4")
-        #expect(rec2.requests.map { $0.url!.path } == ["/rest/v1/rpc/apply_mutation", "/rest/v1/rpc/apply_plan_edit_with_delete"])
+        rec2.reply = (Data(#"{"status":"unsupported","code":"version_too_old","min_version":2,"max_version":2,"mutation_id":"m4","replayed":false}"#.utf8), 200)
+        let log = try MutationLog.inMemory(ownerId: "u")
+        let s2 = service(rec2, log: log)
+        await #expect(throws: PlanEditError.held(heldCopy(code: "version_too_old"))) {
+            try await s2.apply(PlanEdit(orderedIds: ["a"]), to: "day", mutationId: "m4")
+        }
+        #expect(rec2.requests.map { $0.url!.path } == ["/rest/v1/rpc/apply_mutation"], "no direct write")
+        let held = try #require(try log.mutation("m4"))
+        #expect(held.state == .held && held.name == .applyPlanEdit && held.envelopeId == "m4")
+        #expect(held.lastErrorCode == "version_too_old" && held.minVersion == 2 && held.maxVersion == 2)
+        let firstArgs = (try JSONSerialization.jsonObject(with: rec2.requests[0].httpBody!) as! [String: Any])["p_envelope"]
+            .flatMap { ($0 as? [String: Any])?["args"] } as! [String: Any]
+        let again = try #require(MutationEnvelopes.envelope(for: held, replacementSetId: nil, client: [:]))
+        #expect(NSDictionary(dictionary: again["args"] as! [String: Any]) == NSDictionary(dictionary: firstArgs))
+        #expect(again["name"] as? String == "apply_plan_edit" && again["mutation_id"] as? String == "m4")
+
+        // Asked again by hand with the same id: the same row, held again.
+        await #expect(throws: PlanEditError.self) {
+            try await s2.apply(PlanEdit(orderedIds: ["a"]), to: "day", mutationId: "m4")
+        }
+        #expect(try log.all().count == 1)
+
+        // No apply_mutation at all: held too.
+        rec2.reply = (Data(#"{"code":"PGRST202","message":"no function"}"#.utf8), 404)
+        await #expect(throws: PlanEditError.held(heldCopy(code: "no_contract"))) { try await s2.swapOrder("d1", "d2") }
+        #expect(rec2.requests.allSatisfy { $0.url!.path == "/rest/v1/rpc/apply_mutation" })
+        #expect(try log.counts().held == 2)
 
         // create: the operation id is the mutation id; the owner is never sent.
         rec.reply = (Data(#"{"status":"accepted","mutation_id":"op1","data":{"planned_workout_id":"op1","program_id":"p","day_index":3,"replayed":false},"replayed":false}"#.utf8), 200)

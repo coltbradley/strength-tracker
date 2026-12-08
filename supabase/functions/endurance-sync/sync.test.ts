@@ -16,7 +16,7 @@ import {
 import { handle, type HandlerDeps, secretsEqual } from "./handler.ts";
 import { ingestParsed, ingestUpload, MAX_DOWNLOADS_PER_RUN, syncGarmin, UPLOAD_MAX_ENTRY_BYTES } from "./ingest.ts";
 import { buildStreams, fitLap, MAX_LAPS, parseActivityFile, parseFit } from "./parse.ts";
-import { supabaseStore, vaultSecretName } from "./store.ts";
+import { safeErrorCode, supabaseStore, vaultSecretName } from "./store.ts";
 import {
   assert,
   assertEquals,
@@ -714,4 +714,77 @@ Deno.test("syncGarmin: a failed weight backfill keeps its start for the next run
   const w = two.g.calls.find((c) => c.url.startsWith("/weight-service"))!.url;
   assert(w.includes("/2025-06-01/"), `retried from the backfill start: ${w}`);
   assertEquals(store.status.get(U)!.weight_pending_from, null);
+});
+
+// ------------------------------------------------ review round 4 (PR #51)
+
+Deno.test("syncGarmin: repeating a wellness backfill while it is in flight keeps its checkpoint", async () => {
+  const store = connected();
+  store.status.set(U, { wellness_through: "2026-01-15" });
+  const since = new Date("2025-11-01T00:00:00Z");
+  await syncGarmin(store, U, deps({ restingHr: 50 }).d, { since });
+  assertEquals(store.status.get(U)!.wellness_backfill_next, "2025-11-27");
+  assertEquals(store.status.get(U)!.wellness_backfill_from, "2025-11-01");
+  // The same request again: it resumes at 2025-11-27, it does not refetch November.
+  const again = deps({ restingHr: 50 });
+  await syncGarmin(store, U, again.d, { since });
+  const days = again.g.calls.filter((c) => c.url.startsWith("/wellness-service")).map((c) => c.url.match(/\d{4}-\d{2}-\d{2}/)![0]);
+  assert(!days.some((d) => d < "2025-11-27"), `no refetch: ${days.slice(0, 5)}`);
+  assert(days.includes("2025-11-27"), "resumed where it stopped");
+  // A later start inside the range changes nothing; an earlier one widens it.
+  await syncGarmin(store, U, deps({ restingHr: 50 }).d, { since: new Date("2025-11-10T00:00:00Z") });
+  const mid = store.status.get(U)!.wellness_backfill_next;
+  assert(mid == null || mid > "2025-11-27", `kept advancing (${mid})`);
+  await syncGarmin(store, U, deps({ restingHr: 50 }).d, { since: new Date("2025-10-20T00:00:00Z") });
+  assertEquals(store.status.get(U)!.wellness_backfill_from, "2025-10-20", "an earlier start widens the range");
+});
+
+Deno.test("syncGarmin: a slow Garmin stops the wellness stage within one request of its budget, and saves what it did", async () => {
+  const store = connected();
+  store.status.set(U, { wellness_through: "2026-01-02", weight_through: "2026-01-16" });
+  const { g, d } = deps({ restingHr: 50 });
+  // Every wellness request "takes" 6 s on the injected clock.
+  let t = 0;
+  const slowPaths = ["/wellness-service", "/hrv-service", "/sleep-service"];
+  const slow = (input: string, init?: RequestInit) => {
+    if (slowPaths.some((p) => new URL(input).pathname.startsWith(p))) t += 6_000;
+    return g.fetchFn(input, init);
+  };
+  const r = await syncGarmin(store, U, { ...d, fetchFn: slow, elapsedMs: () => t });
+  // Budget 60 s, forward start 2025-12-31 (two days' overlap). HRV ends at
+  // 6 s, days 1-4 at 54 s; day 5's first call ends at 60 s, the budget, so
+  // day 5 is not counted and nothing more is asked. A check only between
+  // chunks would have run all 7 days (90 s).
+  assertEquals(t, 60_000, "stopped within one request of the budget");
+  assertEquals(store.status.get(U)!.wellness_through, "2026-01-03", "the four finished days are saved");
+  assertEquals(r.status, "ok", "a budget stop is not a failure");
+  assertEquals(r.wellness_days, 4);
+  // The weight stage still ran after it.
+  assert(g.calls.some((c) => c.url.startsWith("/weight-service")), "later stages still run");
+});
+
+Deno.test("store: an unreadable token cache logs a code, never the error's text", async () => {
+  const SENTINEL = "SECRET-SENTINEL-c1pher";
+  assertEquals(safeErrorCode({ code: "22023", message: SENTINEL }), "22023");
+  assertEquals(safeErrorCode({ code: "PGRST116" }), "PGRST116");
+  assertEquals(safeErrorCode({ code: SENTINEL }), "unknown");
+  assertEquals(safeErrorCode(new Error(SENTINEL)), "unknown");
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    maybeSingle: () => Promise.resolve({ data: { token_enc: SENTINEL, expires_at: "2026-01-17T00:00:00Z", key_fingerprint: "fp" }, error: null }),
+  };
+  const db = { from: () => chain, rpc: () => Promise.resolve({ data: null, error: { code: "39000", message: `decrypt failed for ${SENTINEL}` } }) };
+  const logged: string[] = [];
+  const warn = console.warn;
+  console.warn = (...a: unknown[]) => logged.push(a.map(String).join(" "));
+  try {
+    const tok = await supabaseStore(db as unknown as Parameters<typeof supabaseStore>[0]).readToken(U);
+    assertEquals(tok, null, "a miss: the caller mints");
+  } finally {
+    console.warn = warn;
+  }
+  assertEquals(logged.length, 1);
+  assert(!logged[0].includes(SENTINEL), "no ciphertext or message in the log");
+  assert(logged[0].includes('"code":"39000"'), "the code is logged");
 });

@@ -44,6 +44,62 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   connected: both, either or neither is supported and the app works in all four
   cases.
 
+## Annotations, gear, continuity and debriefs
+
+- `activity_annotations`, `gear` and `race_debriefs` (20261207100100,
+  20261207100200, ST-111/112) are the athlete's word about an effort, so they
+  are their own tables: `activities` stays the sync's, and nothing the athlete
+  says can be overwritten by a re-sync. Fuelling is stored as TOTALS actually
+  taken (g, mg, ml); per-hour rates are derived in the views from the
+  activity's moving time, or its elapsed time when moving time is unknown (60 g
+  over 3,600 elapsed seconds reads 60 g/h), or, for a race, its finish time.
+  `hr_source` NULL means not said, never "wrist".
+- A coach row is a PROPOSAL (the disruptions pattern): `proposed_by = 'coach'`,
+  unconfirmed, invisible to every fact view (`v_activity_annotations`,
+  `v_gear_mileage`, `v_race_debriefs`) until the athlete confirms it. Triggers
+  refuse a confirmed row, a confirmation or a dismissal from anything but the
+  owner's own session, so the service-role MCP server can only propose. A row's
+  content is fixed once written; a revision is a new row, and confirming it
+  supersedes the previous live one (one live row per activity or race; for an
+  annotation, across every copy of the activity, via `activity_copies`). A
+  Every athlete write takes a per-athlete advisory lock in a BEFORE STATEMENT
+  trigger, before any row is locked, so a withdrawal and a confirmation cannot
+  deadlock. A
+  debrief is confirmed only while its event is still a past race, and
+  `v_race_debriefs` hides one whose race was later moved forward. No delete
+  policies.
+- An annotation attaches to the row it was written against and follows
+  `duplicate_of` to the canonical copy; nothing is moved. That is the one reason
+  `v_activity_annotations` and `v_activity_annotation_proposals`
+  (`canonical_activity_id`) read `activities` (id and `duplicate_of` only); the
+  race views follow `events.activity_id` the same way, so a race's laps come
+  from the counted copy.
+- Gear mileage is `initial_km` plus counted activities whose live annotation
+  names it. `activities_without_distance` makes the total a floor. `retire_due`
+  compares with the athlete's own `retire_at_km` only: there is no default
+  shoe lifespan, because the figures are convention, not evidence.
+- `v_weekly_continuity` (20261207100000, ST-110) is per local ISO week, empty
+  weeks included: finished strength sessions and runs side by side, each with
+  the athlete's optional minimum (`weekly_minimums`, append-only, athlete-only;
+  the earliest row also covers earlier weeks). Status is `met`,
+  `below_minimum`, `excused` (short, with a CONFIRMED disruption overlapping the
+  week, the one-tap reason), `in_progress` or `no_minimum`. An excused or
+  in-progress week pauses the streak; an unexplained short week breaks it. The
+  ramp warning is week-over-week run distance and time above +30% (the novice
+  rule). A week's `run_distance_m` is NULL (unknown) when any run in it has no
+  distance, and so are the change and the warning measured against it.
+  Counts only: no column or tool output divides one count by another.
+- Origin policy: counts of runs reach the model whatever the source; the
+  measurements do not. `get_weekly_continuity` withholds a week's run
+  distance, time and ramp (and the next week's ramp) when it holds a run from
+  an origin not cleared for the model, placing that run in a week by `app_tz`
+  read fresh, never the isolate's cached zone, so it lands in the week SQL
+  counted it in. The zone is read before and after the view; if it changed in
+  between, the run is withheld in its week under both. `get_gear` withholds a
+  distance built on
+  one; `get_race_debriefs` withholds the file's lap splits, never the athlete's
+  own debrief.
+
 ## Subjective capture
 
 - Subjective capture (20260907040000) is THREE CADENCES IN THREE TABLES, and
@@ -94,7 +150,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   PROPOSAL: `proposed_by = 'coach'`, `confirmed_at` null, invisible to
   `v_injury_state` / `v_symptom_episode_state` until the athlete confirms it,
   and a trigger refuses confirmation from anything but the owner's session.
-  Never read `symptom_episodes` as facts without that filter.
+  Never read `symptom_episodes` as facts without that filter. Pending coach
+  proposals are capped per athlete in the database (`cap_open_proposals()`,
+  ST-183: 10 injury, 10 disruption, 5 season drafts against the live plan),
+  so injected text cannot flood the athlete with cards; raise a cap there,
+  never by counting in a tool.
   `cycle_context` / `cycle_events` are OPT-IN and nothing anywhere infers a
   cycle from anything else. Phase is never computed and may not gate a rule (its
   performance effects are small and contested); absent menstruation screens and

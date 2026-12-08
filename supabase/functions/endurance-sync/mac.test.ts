@@ -1,0 +1,236 @@
+// The owner's Mac pull end to end: runGarmin on "the Mac" with remoteTarget,
+// whose requests go straight into handle() over an in-memory store, and a
+// mocked Garmin. No network, no Supabase, no real key or token.
+import { sha256Hex } from "./garmin.ts";
+import { handle, type HandlerDeps } from "./handler.ts";
+import { runGarmin } from "./ingest.ts";
+import { INGEST_TOKEN_HEADER, validateStatusPatch, validateWeightSamples, validateWellnessRows } from "./mac.ts";
+import { MAC_KEY_SOURCE, type MacSecrets, remoteTarget } from "./remote_target.ts";
+import type { CachedToken } from "./garmin.ts";
+import { assert, assertEquals, assertRejects, FAKE_KEY, FakeStore, FIXTURE, makeZip, mockGarmin, type MockGarminOptions } from "./test_helpers.ts";
+
+const U = "owner";
+const NOW = new Date("2026-01-16T12:00:00Z");
+const TOKEN = `stgd_${"a".repeat(64)}`;
+const URL_BASE = "https://example.test/functions/v1/endurance-sync";
+
+async function setup(pullMode: "mac" | "server" = "mac") {
+  const store = new FakeStore();
+  store.connections.set(U, { vaultSecret: "garmin_personal_api_key", enabled: true, keyExpiresAt: "2026-12-01T00:00:00Z", pullMode });
+  store.devices.set(await sha256Hex(TOKEN), { deviceId: "dev-1", userId: U });
+  const logs: Record<string, unknown>[] = [];
+  const deps: HandlerDeps = {
+    store,
+    garmin: { fetchFn: () => Promise.reject(new Error("the server must not call Garmin")), now: () => NOW },
+    resolveUser: () => Promise.resolve(null),
+    sweepSecret: "sweep",
+    log: (f) => logs.push(f),
+  };
+  const server = { calls: [] as string[], fail: null as null | ((path: string) => Response | null) };
+  const serverFetch = (input: string, init?: RequestInit) => {
+    const path = new URL(input).pathname;
+    server.calls.push(path);
+    const failed = server.fail?.(path);
+    if (failed) return Promise.resolve(failed);
+    return handle(new Request(input, init), deps);
+  };
+  let bearer: CachedToken | null = null;
+  const secrets: MacSecrets = {
+    garminKey: () => Promise.resolve(FAKE_KEY),
+    readBearer: () => Promise.resolve(bearer),
+    saveBearer: (t) => {
+      bearer = t;
+      return Promise.resolve();
+    },
+    dropBearer: () => {
+      bearer = null;
+      return Promise.resolve();
+    },
+  };
+  const target = remoteTarget({ functionUrl: URL_BASE, ingestToken: TOKEN, fetchFn: serverFetch, secrets });
+  return { store, deps, logs, server, target, secrets, bearer: () => bearer };
+}
+
+function summary(id: number, startGmt: string) {
+  return {
+    activityId: id, activityName: `Run ${id}`, startTimeGMT: startGmt,
+    activityType: { typeKey: "trail_running" }, duration: 1200, distance: 3570, elevationGain: 60, elevationLoss: 65,
+  };
+}
+
+const garminOpts = async (): Promise<MockGarminOptions> => ({
+  activities: [summary(101, "2026-01-15 07:00:00")],
+  downloads: { "101": await makeZip([{ name: "101_ACTIVITY.fit", bytes: FIXTURE, deflate: true }]) },
+  hrv: { hrvSummaries: [{ calendarDate: "2026-01-15", lastNightAvg: 52.34 }] },
+  restingHr: 48,
+  sleepS: 27000,
+  weights: { dailyWeightSummaries: [{ allWeightMetrics: [{ samplePk: 9, timestampGMT: Date.parse("2026-01-15T06:30:00Z"), weight: 72345, sourceType: "INDEX_SCALE" }] }] },
+});
+
+Deno.test("mac pull: one run lands the FIT, wellness and weight as a server pull would, parsed server-side", async () => {
+  const s = await setup();
+  const g = mockGarmin(await garminOpts());
+  const r = await runGarmin(s.target, { fetchFn: g.fetchFn, now: () => NOW });
+  assertEquals(r.status, "ok", JSON.stringify(r.errors));
+  assertEquals(r.activities?.inserted, 1);
+  const a = s.store.activities[0];
+  assertEquals([a.source, a.external_id, a.origin, a.fidelity], ["garmin", "101", "garmin_api", 30]);
+  assertEquals(a.name, "Run 101");
+  assert((s.store.laps.get(a.id) ?? []).length > 0, "laps written by the server's parse");
+  assert(a.details_written_at, "details stamped");
+  assert(s.store.files.size === 1, "original stored");
+  const w = s.store.wellness.get(`${U}|2026-01-15`);
+  assertEquals([w?.resting_hr, w?.hrv_overnight_ms, w?.sleep_s, w?.origin], [48, 52.3, 27000, "garmin_api"]);
+  assertEquals(s.store.bodyweight.map((b) => [b.external_id, b.weight_kg]), [["9", 72.35]]);
+  const st = s.store.status.get(U)!;
+  assertEquals(st.pulled_by, "mac");
+  assertEquals(st.last_success_at, NOW.toISOString());
+  assertEquals(st.last_error, null);
+  // The key went to Garmin only; the cached bearer stays on the Mac.
+  assertEquals(g.tokensMinted, 1);
+  assert(s.bearer() !== null, "bearer cached in the Mac's secrets");
+  assertEquals(s.store.tokens.size, 0);
+  assert(!JSON.stringify(s.logs).includes(TOKEN), "token never logged");
+  // A second run holds everything already and mints no new token.
+  const again = await runGarmin(s.target, { fetchFn: g.fetchFn, now: () => NOW });
+  assertEquals([again.status, again.activities?.already_held, again.activities?.inserted], ["ok", 1, 0]);
+  assertEquals(g.tokensMinted, 1);
+});
+
+Deno.test("mac pull: a file the server cannot parse comes back as a parse error and the summary is held", async () => {
+  const s = await setup();
+  const o = await garminOpts();
+  o.downloads = { "101": new TextEncoder().encode("not a fit file at all") };
+  const g = mockGarmin(o);
+  const r = await runGarmin(s.target, { fetchFn: g.fetchFn, now: () => NOW });
+  assertEquals(r.activities?.summary_only, 1);
+  const a = s.store.activities[0];
+  assertEquals([a.fidelity, a.raw_file_path, a.ascent_m], [10, null, 60]);
+});
+
+Deno.test("mac pull: the function down during a file stops the stage and keeps the start pending", async () => {
+  const s = await setup();
+  const o = await garminOpts();
+  o.activities = [summary(101, "2026-01-15 07:00:00"), summary(102, "2026-01-15 18:00:00")];
+  o.downloads = { ...o.downloads, "102": o.downloads!["101"] };
+  s.server.fail = (p) => (p.endsWith("/mac/file") ? new Response("bad gateway", { status: 502 }) : null);
+  const g = mockGarmin(o);
+  const r = await runGarmin(s.target, { fetchFn: g.fetchFn, now: () => NOW });
+  assertEquals([r.status, r.retryable], ["failed", true]);
+  assertEquals(s.store.activities.length, 0);
+  assertEquals(s.store.status.get(U)!.activities_pending_from, "2026-01-15T07:00:00.000Z");
+  // Wellness and weight still ran.
+  assert(s.store.wellness.size > 0 && s.store.bodyweight.length === 1, "other stages unaffected");
+  // Next run, with the function back, finishes both.
+  s.server.fail = null;
+  const r2 = await runGarmin(s.target, { fetchFn: g.fetchFn, now: () => NOW });
+  assertEquals([r2.status, r2.activities?.inserted], ["ok", 1]);
+  assertEquals(r2.activities?.duplicates, 1); // same fixture twice: the second copy dedupes in SQL's place
+});
+
+Deno.test("mac routes: unknown and revoked tokens are refused before anything is read", async () => {
+  const s = await setup();
+  const call = (token: string | null) =>
+    handle(
+      new Request(`${URL_BASE}/mac`, {
+        method: "POST",
+        headers: token ? { [INGEST_TOKEN_HEADER]: token } : {},
+        body: JSON.stringify({ op: "progress" }),
+      }),
+      s.deps,
+    );
+  assertEquals((await call(null)).status, 401);
+  assertEquals((await call("Bearer something")).status, 401);
+  assertEquals((await call(`stgd_${"b".repeat(64)}`)).status, 401);
+  assertEquals((await call(TOKEN)).status, 200);
+  s.store.devices.get(await sha256Hex(TOKEN))!.expiresAt = "2020-01-01T00:00:00Z";
+  assertEquals((await call(TOKEN)).status, 401, "expired");
+  s.store.devices.get(await sha256Hex(TOKEN))!.expiresAt = undefined;
+  s.store.devices.get(await sha256Hex(TOKEN))!.revoked = true;
+  assertEquals((await call(TOKEN)).status, 401, "revoked");
+});
+
+Deno.test("mac routes: a connection the server pulls refuses every write from a device", async () => {
+  const s = await setup("server");
+  const c = await s.target.connection();
+  assertEquals(c?.pullMode, "server");
+  assertEquals(c?.vaultSecret, MAC_KEY_SOURCE);
+  await assertRejects(() => s.target.writeStatus({ last_attempt_at: NOW.toISOString() }), /HTTP 409/, "status refused");
+  await assertRejects(() => s.target.upsertWellness([]), /HTTP 409/, "wellness refused");
+  assertEquals(s.store.status.get(U), undefined);
+});
+
+Deno.test("mac routes: a device cannot claim to be the server, and writes only known status fields", async () => {
+  assertEquals(validateStatusPatch({ last_error: null }).pulled_by, "mac");
+  let threw = false;
+  try {
+    validateStatusPatch({ pulled_by: "server" });
+  } catch {
+    threw = true;
+  }
+  assert(threw, "pulled_by is not a writable field");
+  for (const bad of [{ user_id: "x" }, { wellness_through: "2026-02-30" }, { last_success_at: "yesterday" }, { last_result: "x" }]) {
+    let t = false;
+    try {
+      validateStatusPatch(bad);
+    } catch {
+      t = true;
+    }
+    assert(t, `refused ${JSON.stringify(bad)}`);
+  }
+});
+
+Deno.test("mac routes: wellness and weight are bounded like the parsers bound them", () => {
+  const ok = validateWellnessRows([{ day: "2026-01-01", resting_hr: 50, hrv_overnight_ms: 41.26, sleep_s: null, user_id: "someone-else", source: "x" }], NOW);
+  assertEquals(ok, [{ day: "2026-01-01", source: "garmin", origin: "garmin_api", resting_hr: 50, hrv_overnight_ms: 41.3, sleep_s: null }]);
+  for (const bad of [
+    [{ day: "2026-01-01", resting_hr: 0 }],
+    [{ day: "2026-01-01", hrv_overnight_ms: 1000 }],
+    [{ day: "2026-01-01", sleep_s: 90000 }],
+    [{ day: "2026-01-01" }],
+    [{ day: "01/01/2026", resting_hr: 50 }],
+    [{ day: "1999-12-31", resting_hr: 50 }],
+    [{ day: "2026-01-18", resting_hr: 50 }],
+  ]) {
+    let t = false;
+    try {
+      validateWellnessRows(bad, NOW);
+    } catch {
+      t = true;
+    }
+    assert(t, `refused ${JSON.stringify(bad)}`);
+  }
+  assertEquals(
+    validateWeightSamples([{ external_id: "1", measured_at: "2026-01-01T06:00:00Z", weight_kg: 70.456, source_device: null }], NOW),
+    [{ external_id: "1", measured_at: "2026-01-01T06:00:00.000Z", weight_kg: 70.46, source_device: null }],
+  );
+  for (const bad of [
+    [{ external_id: "", measured_at: "2026-01-01T06:00:00Z", weight_kg: 70 }],
+    [{ external_id: "1", measured_at: "2027-01-01T06:00:00Z", weight_kg: 70 }],
+    [{ external_id: "1", measured_at: "2026-01-01T06:00:00Z", weight_kg: 0 }],
+    [{ external_id: "1", measured_at: "1999-12-31T23:00:00Z", weight_kg: 70 }],
+  ]) {
+    let t = false;
+    try {
+      validateWeightSamples(bad, NOW);
+    } catch {
+      t = true;
+    }
+    assert(t, `refused ${JSON.stringify(bad)}`);
+  }
+});
+
+Deno.test("server: the sweep skips a Mac-pulled connection and /poll answers without calling Garmin", async () => {
+  const s = await setup("mac");
+  s.store.connections.set("other", { vaultSecret: "garmin_personal_api_key", enabled: true, keyExpiresAt: null });
+  const sweep = await handle(new Request(`${URL_BASE}/sweep`, { method: "POST", headers: { "x-sweep-secret": "sweep" } }), {
+    ...s.deps,
+    garmin: { fetchFn: () => Promise.reject(new Error("offline")), now: () => NOW },
+  });
+  const body = await sweep.json();
+  assertEquals(Object.keys(body.results), ["other"]);
+  const poll = await handle(new Request(`${URL_BASE}/poll`, { method: "POST" }), { ...s.deps, resolveUser: () => Promise.resolve(U) });
+  const pb = await poll.json();
+  assertEquals([poll.status, pb.result.status], [200, "mac_pull"]);
+  assertEquals(s.store.status.get(U), undefined);
+});

@@ -41,8 +41,19 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `auth.uid()`; the service-role (MCP) path has no auth.uid() and writes the
   owner row itself.
   The service role bypasses RLS, so every MCP read of `exercises` must scope
-  by owner in code — `requireExercise` is the gate. Another user's custom
-  exercise reports as UNKNOWN, never as forbidden. Movement hints (unilateral,
+  by owner in code — `requireExercise` is the gate (`visibleExerciseIds` for a
+  list, `visibleExerciseNames` to label rows already read). Another user's
+  custom exercise reports as UNKNOWN, never as forbidden.
+  The other direction is a write: every table that references `exercises`
+  requires, in its `authenticated` insert and update policies, that the
+  exercise is visible to the writer (`exists (select 1 from exercises e where
+  e.id = exercise_id)`, which runs under the caller's `exercises_read`). The
+  foreign key alone checks as the table owner, so without the clause another
+  user's private exercise was accepted where a missing id said 23503: an
+  existence oracle by slug, a row that blocked the owner's delete, and a
+  private name for the service-role readers to print (ST-137,
+  20261208020000; goals and prefs got it in 20261001010000). validate-db fails
+  on any such policy without the clause. Movement hints (unilateral,
   bar type) are derived client-side from `equipment` and the name; a person's
   overrides live in their per-exercise prefs (`exercise_prefs`, below), never
   on `exercises`.

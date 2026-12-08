@@ -151,3 +151,28 @@ Deno.test("MCP-4: include_sets chunks the set_notes id list", async () => {
   const last = body.sessions[0].sets.find((s: { id: string }) => s.id === "set-249");
   assertEquals(last.note, "tweaky");
 });
+
+Deno.test("ST-137: include_sets names only exercises this caller can see, never another account's custom lift", async () => {
+  const f = baseFixtures();
+  f.v_live_sets = [
+    { id: "s3", session_id: SESSION_ID, exercise_id: "Their_Lift", set_index: 2, performed_at: "2026-09-16T09:30:00Z" },
+    { id: "s2", session_id: SESSION_ID, exercise_id: "My_Lift", set_index: 1, performed_at: "2026-09-16T09:20:00Z" },
+    { id: "s1", session_id: SESSION_ID, exercise_id: "Barbell_Squat", set_index: 0, performed_at: "2026-09-16T09:10:00Z" },
+  ];
+  f.exercises = [
+    { id: "Barbell_Squat", name: "Barbell Squat", source: "curated", exercise_owners: [] },
+    { id: "My_Lift", name: "My Lift", source: "custom", exercise_owners: [{ user_id: TEST_USER }] },
+    { id: "Their_Lift", name: "Their Secret Lift", source: "custom", exercise_owners: [{ user_id: "someone-else" }] },
+  ];
+  const t = h(f);
+  const result = await t.run({ include_sets: true });
+  const body = payload(result);
+  assertEquals(
+    body.sessions[0].sets.map((s: { exercise_id: string; exercise_name: string | null }) => [s.exercise_id, s.exercise_name]),
+    [["Barbell_Squat", "Barbell Squat"], ["My_Lift", "My Lift"], ["Their_Lift", null]],
+  );
+  assertEquals(JSON.stringify(result).includes("Their Secret Lift"), false, "the private name is nowhere in the answer");
+  const exCall = t.calls.find((c) => c.table === "exercises")!;
+  assertStringIncludes(exCall.columns, "exercise_owners(user_id)");
+  assertStringIncludes(exCall.columns, "source");
+});

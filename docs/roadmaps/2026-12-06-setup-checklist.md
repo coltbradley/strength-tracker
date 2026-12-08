@@ -29,7 +29,7 @@ can use, so those stay clicks.
 If the script cannot run, these are the same steps by hand, in order, each with
 exact commands. Never paste a secret into a chat, an issue or a commit. Each
 step says what to tell the agent afterwards so it can verify. The ordered plan
-is `2026-12-06-forward-plan.md`.
+is `2026-12-08-forward-plan.md`.
 
 ## 1. Fix production deploys (ST-2): do first
 
@@ -150,6 +150,19 @@ it, sets Vault `project_url` if missing, upserts your `integration_credentials`
 row, then triggers the sweep and reports `last_success_at` / `last_error`.
 Re-running is safe: secrets that exist in both places are left alone. By hand,
 see "Endurance sync changed" in `docs/deploy.md`.
+
+### 6b. Pull Garmin from the Mac mini (ST-96)
+
+Garmin refuses the key from Supabase's servers (HTTP 500) and accepts it from the
+Mac, so the owner's pull runs there (`scripts/garmin-mac/README.md`, decisions.md
+2026-12-07). Once the `/mac` endpoint and its migration are deployed:
+
+```bash
+scripts/garmin-mac/register.sh        # once: device token -> Keychain, its hash -> Supabase, pull_mode = mac
+scripts/garmin-mac/run.sh             # one pull now
+scripts/garmin-mac/run.sh backfill    # all the history Garmin lists (hours)
+scripts/garmin-mac/install.sh         # hourly + at wake, from the main checkout
+```
 
 ## 7. Later
 
