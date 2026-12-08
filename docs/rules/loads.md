@@ -25,9 +25,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   ("plan 100 kg") and logged through `buildSetLoad` like any typed value; (4)
   totals and derived numbers, plate totals and every coach-visible string
   follow (2); (5) a typed bodyweight round-trips, a converted one follows (2).
-  Never change a stored value to make the display nice. A new surface that
-  prints a load needs a case in the decimals sweeps (`Session.focus.test.tsx`
-  "decimals sweep", `History.decimals.test.tsx`).
+  Never change a stored value to make the display nice. Weekly tonnage, a
+  headline sum, is rule (2) at whole-number precision through
+  `formatTonnage` in the same file (ST-184); it was a raw
+  `Math.round(...).toLocaleString()` in two places until then. A new surface
+  that prints a load needs a case in the decimals sweeps
+  (`Session.focus.test.tsx` "decimals sweep", `History.decimals.test.tsx`).
 
 ## Units
 

@@ -12,6 +12,19 @@ jobs:
   database:
     name: migrations + views + RLS (PGlite)
     runs-on: ubuntu-latest
+    # A throwaway Postgres for sync-pull's concurrency proof (ST-136): PGlite
+    # has one connection, so concurrent writers need a real server. Pinned,
+    # rather than relying on binaries in the runner image. Trust auth: it is
+    # reachable only from this job and holds only test fixtures.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,6 +52,15 @@ jobs:
       # seed built above. advisor-lints runs the Supabase advisor's FK-index
       # and RLS-initplan lints against the replayed chain.
       - run: node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/shared-copies.test.mjs scripts/check-invariants.test.mjs scripts/write-inventory.test.mjs scripts/acceptance/generate.test.mjs scripts/acceptance/receipts.test.mjs scripts/acceptance/record.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/advisor-lints.test.mjs scripts/view-perf.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
+      # sync-pull is the native sync read path (ST-136): RLS parity,
+      # tombstones, paging, and the xid8 watermark under real concurrent
+      # writers on the service above (under CI=true it fails rather than
+      # skips without a server). Its own step, after the list above: run
+      # beside view-perf it slowed every timed probe by about 1.6x and broke
+      # their budgets.
+      - run: node --test scripts/sync-pull.test.mjs
+        env:
+          SYNC_PG_URL: postgres://postgres@localhost:5432/postgres
       # ST-191: a plan edit and a confirm interleaved on a throwaway Postgres
       # cluster (initdb/pg_ctl from the runner image), because PGlite has one
       # connection and the fix is a lock. Its own step so its server does not

@@ -525,6 +525,34 @@ describe("OutboxSheet", () => {
     expect(screen.getByText(/sets_reps_check/)).toBeTruthy();
   });
 
+  it("does not claim the cause went unrecorded for a server fault whose code it has (ST-184, E-4)", async () => {
+    // deadKind reads a server-fault SQLSTATE as 'unknown' (retryable), but
+    // the code is right there in the record.
+    await show([
+      entry({
+        key: 1,
+        state: "dead",
+        cause: "unknown",
+        retryable: true,
+        last_code: "42703",
+        last_status: 500,
+        last_error: 'column "rpe_x" does not exist',
+      }),
+    ]);
+    expect(screen.getByText(/failed on its own side, not on the row/)).toBeTruthy();
+    expect(screen.queryByText(/cause was not recorded/)).toBeNull();
+    expect(screen.getByText(/rpe_x/)).toBeTruthy();
+    cleanup();
+
+    // An old item with no code at all still says so; the two sit side by side.
+    await show([
+      entry({ key: 1, state: "dead", cause: "unknown", retryable: true, last_code: "42703", last_status: 500 }),
+      entry({ key: 2, state: "dead", cause: "unknown", retryable: true, last_code: null, last_status: null }),
+    ]);
+    expect(screen.getByText(/failed on its own side, not on the row/)).toBeTruthy();
+    expect(screen.getByText(/cause was not recorded/)).toBeTruthy();
+  });
+
   it("counts another account's held writes without showing what they are (A-148)", async () => {
     await show([entry({ key: 2, state: "held", user_id: "someone-else" })]);
 

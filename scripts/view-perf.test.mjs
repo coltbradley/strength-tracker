@@ -85,6 +85,71 @@ test("the harness catches ST-107: the pre-fix app_tz breaks the budget", async (
   assert.ok(!again.over, `restored app_tz x1000: ${again.median_ms} ms`);
 });
 
+// ST-136: the sync capture triggers must not slow writes noticeably. Each
+// hot write path is timed with the three statement triggers enabled and with
+// them disabled (in the same rolled-back transaction shape), interleaved so
+// drift hits both equally; the difference of medians is the capture's cost.
+// PGlite budget, a tripwire like the rest: measured ~0.3-0.6 ms here, so a
+// regression to a per-row scan of the log or a full-row compare on every
+// insert would show.
+const SYNC_CAPTURE_BUDGET_MS = 3;
+
+test("ST-136: sync capture adds under its budget to the hot write paths", async (t) => {
+  const probes = (await listProbes(db)).filter((p) => p.name === "insert set (rls)" || p.name === "insert prescription (rls)");
+  assert.equal(probes.length, 2);
+  const U = MAIN_USERS[0].id;
+  const time = async (p, enabled) => {
+    const table = p.object;
+    await db.exec(`begin; ${enabled ? "" : `alter table public.${table} disable trigger zz_sync_ins;`}
+                   set local role ${p.role}; select set_config('app.user_id', '${U}', true);`);
+    const t0 = performance.now();
+    try {
+      await db.query(p.sql);
+      return performance.now() - t0;
+    } finally {
+      await db.exec(`rollback;`);
+    }
+  };
+  const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  for (const p of probes) {
+    const on = [], off = [];
+    await time(p, true); await time(p, false);
+    for (let i = 0; i < 15; i++) { on.push(await time(p, true)); off.push(await time(p, false)); }
+    const overhead = median(on) - median(off);
+    t.diagnostic(`${p.name}: ${median(on).toFixed(2)} ms with capture, ${median(off).toFixed(2)} ms without (+${overhead.toFixed(2)} ms)`);
+    assert.ok(overhead <= SYNC_CAPTURE_BUDGET_MS, `${p.name}: capture adds ${overhead.toFixed(2)} ms > ${SYNC_CAPTURE_BUDGET_MS} ms`);
+  }
+});
+
+test("ST-136: an initial sync of a main user (~30k sets) completes, and the change log is bounded by rows", async (t) => {
+  const U = MAIN_USERS[0].id;
+  const t0 = performance.now();
+  let cursor = {}, pages = 0, rows = 0, bytes = 0;
+  const setKeys = new Set();
+  for (;;) {
+    await db.exec(`begin; set local role authenticated; select set_config('app.user_id', '${U}', true);`);
+    let res;
+    try {
+      res = (await db.query(`select public.sync_pull($1::jsonb, 1000) p`, [JSON.stringify(cursor)])).rows[0].p;
+    } finally {
+      await db.exec(`rollback;`);
+    }
+    pages++; rows += res.changes.length; bytes += JSON.stringify(res).length;
+    for (const ch of res.changes) if (ch.t === "sets" && ch.r !== null) setKeys.add(ch.k);
+    cursor = res.cursor;
+    if (res.done) break;
+  }
+  const ms = performance.now() - t0;
+  const [{ entries, mine }] = (await db.query(`select count(*)::int entries, count(*) filter (where user_id = '${U}')::int mine from sync.changes`)).rows;
+  t.diagnostic(`initial sync: ${rows} rows in ${pages} pages, ${(bytes / 1e6).toFixed(1)} MB JSON, ${(ms / 1000).toFixed(1)} s (PGlite); log ${entries} entries`);
+  const want = (await db.query(`select id::text from sets where user_id = '${U}'`)).rows.map((r) => r.id);
+  assert.equal(setKeys.size, want.length, `every set arrived (${setKeys.size} of ${want.length})`);
+  assert.ok(want.every((k) => setKeys.has(k)), "the pulled set keys are this user's sets");
+  assert.ok(ms < 60_000, `initial sync took ${ms.toFixed(0)} ms (PGlite tripwire 60 s)`);
+  // Compacted: one entry per row per recipient, never one per write.
+  assert.ok(mine <= rows, `${mine} entries for ${rows} rows`);
+});
+
 /** Recreate a view as it was before a rewrite, from the migration that wrote it. */
 async function oldView(name, migration, pattern) {
   const sql = await readFile(join(root, "supabase", "migrations", migration), "utf8");
