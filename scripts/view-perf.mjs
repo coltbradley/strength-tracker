@@ -418,6 +418,19 @@ function userSql({ id, tz, scale, roles = false }) {
   select ${U}, 'strava', 's' || i, 'run', now() - (i * interval '56 hours') + interval '30 seconds', 3600 + i % 900, 3400 + i % 800,
          10000 + (i % 50) * 100, 100 + i % 300
   from generate_series(0, ${Math.round((DAYS / 7) * 3 * scale)}) i where i % 10 = 0;
+  -- TP-2: efforts the coach may see (the athlete's own files: origin
+  -- athlete_file), runs and every third a hike, about two in three with an
+  -- RPE tap, so the load views' estimate path (an unrated effort's median RPE
+  -- over the window before it) is timed on both modalities. Offset by 3 h 17 m
+  -- from the intervals.icu runs so the dedup matcher never pairs them.
+  insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, ascent_m,
+                          descent_m, perceived_rpe, rpe_recorded_at)
+  select ${U}, 'fit_upload', 'tp2-' || i, case when i % 3 = 2 then 'hike' else 'run' end,
+         now() - (i * interval '61 hours') - interval '3 hours 17 minutes', 2400 + i % 1200, 2300 + i % 1100,
+         8000 + (i % 40) * 100, 50 + i % 200, 50 + i % 190,
+         case when perf_seed.r('${K}arpe' || i) < 0.65 then 3 + i % 5 end,
+         case when perf_seed.r('${K}arpe' || i) < 0.65 then now() - (i * interval '61 hours') end
+  from generate_series(0, ${Math.round((DAYS / 7) * 3 * scale)}) i;
 
   -- TP-4 (v_legs_weekly, v_wellness_signals): a weekly trail run, a third of
   -- them with vert unknown, one in twenty a race linked to an event; and a
@@ -1020,6 +1033,20 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
             select ${U}, w.id, (select id from perf_seed.ex where n = 0), 99, 3, 5, 5, 100
             from public.planned_workouts w where w.user_id = ${U} and w.scheduled_date > current_date
             order by w.scheduled_date limit 1` },
+  );
+  probes.push(
+    // TP-2: the load chart and the Today line, as they read. The Trends card
+    // reads 26 weeks of the lines (the Mac 52); the Today line and the coach
+    // state read this week beside its usual.
+    { name: "load trend 26 weeks (rls)", object: "v_load_trend", role: "authenticated",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_load_trend t
+             where t.local_date >= current_date - 182` },
+    { name: "load trend 26 weeks (service)", object: "v_load_trend", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_load_trend t
+             where t.user_id = ${U} and t.local_date >= current_date - 182` },
+    { name: "this week vs usual (service)", object: "v_weekly_load_vs_usual", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_weekly_load_vs_usual t
+             where t.user_id = ${U} and t.in_progress` },
   );
   return probes;
 }

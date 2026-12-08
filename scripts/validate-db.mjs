@@ -6320,20 +6320,33 @@ await db.exec("reset role;");
   });
 
   await check("EB-19: strength views do not read any endurance table (endurance is never a dependency)", async () => {
+    // Followed through views (TP-2): a view that reads an endurance VIEW reads
+    // endurance too, so a strength view reading a cross-side rollup (one that
+    // itself reads v_endurance_session_load) is caught here, not only one
+    // naming an endurance table directly.
     const deps = await db.query(`
-      select distinct v.relname as view, t.relname as uses
-        from pg_depend d
-        join pg_rewrite r on r.oid = d.objid
-        join pg_class v on v.oid = r.ev_class
-        join pg_class t on t.oid = d.refobjid
-       where t.relname in ('activities','activity_laps','activity_streams','wellness_daily','v_live_activities')
-         and v.relname in (select viewname from pg_views where schemaname = 'public')
-         and v.relname <> t.relname
-       order by 1, 2`);
+      with recursive reads (view_oid, view, uses) as (
+        select distinct v.oid, v.relname::text, t.relname::text
+          from pg_depend d
+          join pg_rewrite r on r.oid = d.objid
+          join pg_class v on v.oid = r.ev_class
+          join pg_class t on t.oid = d.refobjid
+         where t.relname in ('activities','activity_laps','activity_streams','wellness_daily','v_live_activities')
+           and v.relname in (select viewname from pg_views where schemaname = 'public')
+           and v.relname <> t.relname
+        union
+        select distinct v.oid, v.relname::text, reads.view
+          from reads
+          join pg_depend d on d.refobjid = reads.view_oid
+          join pg_rewrite r on r.oid = d.objid
+          join pg_class v on v.oid = r.ev_class
+         where v.relname in (select viewname from pg_views where schemaname = 'public')
+           and v.oid <> reads.view_oid
+      )
+      select distinct view, uses from reads order by 1, 2`);
     // v_endurance_session_load (ST-100) is the endurance half of session
     // load; the strength half, v_strength_session_load, reads no endurance
-    // relation (checked in the ST-100 block). Only the weekly rollup and the
-    // gaps view read both.
+    // relation (checked in the ST-100 block).
     const allowed = new Set(["v_live_activities", "v_weekly_endurance", "v_activity_model_eligibility",
       "v_activity_running_dynamics", "v_activity_descent", "v_endurance_session_load",
       // ST-111/112: annotations, gear and race debriefs are endurance reads.
@@ -6342,7 +6355,13 @@ await db.exec("reset role;");
       // ST-110: the weekly read puts lifts and runs side by side. It is a
       // read surface over both halves; no strength view, trigger or write
       // path reads it, so strength still depends on nothing endurance.
-      "v_weekly_continuity"]);
+      "v_weekly_continuity",
+      // ST-100 (decisions 2026-12-07): the two places session load meets
+      // across sides. They read v_endurance_session_load, so the direct check
+      // never listed them.
+      "v_weekly_session_load", "v_training_gaps",
+      // TP-2: the cross-side load rollups (training-picture spec section 8).
+      "v_daily_session_load", "v_load_trend", "v_weekly_load_vs_usual"]);
     // TP-4 (ST-123): v_legs_weekly is a cross-side rollup (runs and lower-body
     // sets per week) and v_wellness_signals an endurance view over
     // wellness_daily. No strength view reads either (validate-db TP-4).
@@ -8483,6 +8502,382 @@ console.log("\nST-100 listening and adaptation:");
   });
 }
 
+
+// --- TP-2 load views (20261208140000) --------------------------------------
+// The estimate (load.estimate), daily and weekly rollups, the EWMA lines
+// (v_load_trend) and the week beside its usual (v_weekly_load_vs_usual).
+// Training-picture spec 3.4 and 8. Expected values for the lines and the band
+// are recomputed here from the rollups' own inputs, by the spec's recursion
+// and windowing, so the views are checked against the definition rather than
+// against themselves.
+console.log("\nTP-2 load views:");
+{
+  const TA = "00000000-0000-4000-8000-0000002a0001"; // estimates, lines, coverage
+  const TB = "00000000-0000-4000-8000-0000002a0002"; // another athlete (isolation, RLS parity)
+  const TW = "00000000-0000-4000-8000-0000002a0003"; // weeks: the usual band
+  const TH = "00000000-0000-4000-8000-0000002a0004"; // a withheld effort
+  const TL = "00000000-0000-4000-8000-0000002a0005"; // the 400-day bound
+  await db.exec(`insert into auth.users (id, email) values ('${TA}', 'ta@example.test'), ('${TB}', 'tb@example.test'),
+                   ('${TW}', 'tw@example.test'), ('${TH}', 'th@example.test'), ('${TL}', 'tl@example.test');`);
+  const LOAD_VIEWS = ["v_strength_session_load", "v_endurance_session_load", "v_weekly_session_load",
+    "v_daily_session_load", "v_load_trend", "v_weekly_load_vs_usual"];
+  const todayOf = async (uid) => (await db.query(`select (now() at time zone app_tz($1::uuid))::date::text as d`, [uid])).rows[0].d;
+  const shift = (iso, n) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const today = await todayOf(TA);
+  for (const u of [TB, TW, TH, TL]) assertEq(await todayOf(u), today, "the fixtures share one local today");
+  const day = (n) => shift(today, n);
+  const num = (v) => (v === null || v === undefined ? null : Number(v));
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  // Times are the athlete's local wall clock (app_tz), so a fixture's local
+  // day is the day it names whatever the deployment's default zone.
+  const local = (on, hour) => `${on}T${String(hour).padStart(2, "0")}:00:00`;
+  // A finished lift: one working set (voided when asked), then ended_at and
+  // the session RPE, as the PWA's Finish leaves it.
+  const lift = async (uid, on, { rpe = null, minutes = 60, hour = 12, voided = false } = {}) => {
+    const sid = await freshId();
+    const setId = await freshId();
+    await db.query(`insert into sessions (id, user_id, started_at) values ($1, $2, $3::timestamp at time zone app_tz($2::uuid))`,
+      [sid, uid, local(on, hour)]);
+    await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                    select $1, $2, $3, 'Barbell_Squat', 0, 'working', 100, 5, s.started_at + interval '5 minutes'
+                      from sessions s where s.id = $3`,
+      [setId, uid, sid]);
+    if (voided) await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [setId, uid]);
+    await db.query(`update sessions set ended_at = started_at + make_interval(mins => $2::int), session_rpe = $3::smallint,
+                           session_rpe_updated_at = case when $3::smallint is null then null else now() end
+                     where id = $1`, [sid, minutes, rpe]);
+    return sid;
+  };
+  // An effort the athlete logged themselves (origin manual: the coach may see it).
+  let ext = 0;
+  const effort = async (uid, on, { sport = "Run", rpe = null, minutes = 50, hour = 7 } = {}) =>
+    (await asUser(uid, `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s,
+                                                perceived_rpe, rpe_recorded_at)
+                        values ($1, 'manual', $2, $3, $4::timestamp at time zone app_tz($1::uuid), $5, $5, $6::smallint,
+                                case when $6::smallint is null then null else now() end) returning id`,
+      [uid, `tp2-${++ext}`, sport, local(on, hour), minutes * 60, rpe])).rows[0].id;
+  const override = async (uid, rule, value) =>
+    (await asUser(uid, `insert into guardrail_overrides (user_id, rule_key, value, reason) values ($1, $2, $3::jsonb, 'tp2 test')
+                        returning id`, [uid, rule, JSON.stringify(value)])).rows[0].id;
+  const revoke = async (uid, rule, id) =>
+    asUser(uid, `insert into guardrail_overrides (user_id, rule_key, reason, revokes_id) values ($1, $2, 'tp2 test', $3)`, [uid, rule, id]);
+
+  // TA's lifts. The unrated lift on day -10 has the window [day -38, day -11].
+  await lift(TA, day(-40), { rpe: 10 });             // before the window
+  for (const [n, rpe] of [[-20, 6], [-18, 7], [-16, 8], [-14, 7]]) await lift(TA, day(n), { rpe });
+  await lift(TA, day(-13), { rpe: 10, voided: true }); // its only set voided: not a lift
+  const unratedLift = await lift(TA, day(-10), { minutes: 60 });
+  const ratedSameDay = await lift(TA, day(-10), { rpe: 9, minutes: 60, hour: 18 }); // the same day: not "before"
+  const liftRow = async (sid) => (await asUser(TA, `select rpe, load_au, load_au_est, est_rpe, est_rated_sessions
+                                                      from v_strength_session_load where source_id = $1`, [sid])).rows[0];
+
+  await check("TP-2: an unrated lift is estimated only from enough rated lifts in the window before it", async () => {
+    let r = await liftRow(unratedLift);
+    assertEq([r.rpe, r.load_au, r.load_au_est, r.est_rpe, r.est_rated_sessions], [null, null, null, null, 4],
+      "4 rated lifts before it (the voided, same-day and 40-days-ago lifts excluded): unrated, no estimate");
+    await lift(TA, day(-12), { rpe: 9 });
+    r = await liftRow(unratedLift);
+    assertEq([r.load_au, num(r.load_au_est), num(r.est_rpe), r.est_rated_sessions], [null, 420, 7, 5],
+      "5 rated (6, 7, 8, 7, 9): median 7 x 60 min; load_au stays NULL");
+    const rated = await liftRow(ratedSameDay);
+    assertEq([num(rated.load_au), rated.load_au_est, rated.est_rpe, rated.est_rated_sessions], [540, null, null, null],
+      "a rated lift has no estimate columns");
+  });
+
+  await check("TP-2: the estimate reads load.estimate through guardrail_param, so an override applies", async () => {
+    const o = await override(TA, "load.estimate", { min_rated_sessions: 6 });
+    assertEq((await liftRow(unratedLift)).load_au_est, null, "6 rated lifts needed now");
+    await revoke(TA, "load.estimate", o);
+    const w = await override(TA, "load.estimate", { window_days: 56 });
+    const r = await liftRow(unratedLift);
+    assertEq([num(r.load_au_est), num(r.est_rpe), r.est_rated_sessions], [450, 7.5, 6],
+      "a 56-day window reaches the day -40 lift: 6, 7, 7, 8, 9, 10, median 7.5");
+    await revoke(TA, "load.estimate", w);
+    assertEq(num((await liftRow(unratedLift)).load_au_est), 420, "revoked: the default again");
+  });
+
+  // TA's efforts: runs and hikes are separate modalities.
+  for (const [n, rpe] of [[-9, 3], [-8, 4], [-7, 5], [-6, 4]]) await effort(TA, day(n), { rpe });
+  for (const n of [-9, -8]) await effort(TA, day(n), { sport: "Hike", rpe: 9, minutes: 120, hour: 15 });
+  const discarded = await effort(TA, day(-5), { rpe: 10 });
+  await asUser(TA, `update activities set discarded_at = now() where id = $1`, [discarded]);
+  const unratedRun = await effort(TA, day(-3), { minutes: 50 });
+  const unratedHike = await effort(TA, day(-3), { sport: "Hike", minutes: 60, hour: 16 });
+  const effortRow = async (id) => (await asUser(TA, `select modality, load_au, load_au_est, est_rpe, est_rated_sessions
+                                                       from v_endurance_session_load where source_id = $1`, [id])).rows[0];
+
+  await check("TP-2: an effort is estimated from its own modality; a discarded activity is excluded", async () => {
+    let run = await effortRow(unratedRun);
+    assertEq([run.modality, run.load_au_est, run.est_rated_sessions], ["running", null, 4],
+      "4 rated runs (the discarded one and the hikes excluded): no estimate");
+    await effort(TA, day(-4), { rpe: 6 });
+    run = await effortRow(unratedRun);
+    assertEq([num(run.load_au_est), num(run.est_rpe), run.est_rated_sessions], [200, 4, 5], "runs 3, 4, 5, 4, 6: median 4 x 50 min");
+    const hike = await effortRow(unratedHike);
+    assertEq([hike.modality, hike.load_au, hike.load_au_est, hike.est_rated_sessions], ["other", null, null, 2],
+      "two rated hikes: unrated, no estimate");
+    assertEq(await effortRow(discarded), undefined, "the discarded activity is not a session");
+    const daily = (await asUser(TA, `select sessions, rated_sessions from v_daily_session_load
+                                      where local_date = $1 and modality = 'running'`, [day(-5)])).rows;
+    assertEq(daily, [], "nor a day's session");
+  });
+
+  await check("TP-2: daily and weekly rollups keep the estimate beside rated load, never in it", async () => {
+    const d = (await asUser(TA, `select local_date::text as d, modality, sessions, rated_sessions, estimated_sessions,
+                                        load_au::float8 as au, load_au_est::float8 as est, withheld_sessions
+                                   from v_daily_session_load where local_date in ($1, $2) order by 1, 2`, [day(-10), day(-3)])).rows;
+    assertEq(d, [
+      { d: day(-10), modality: "strength", sessions: 2, rated_sessions: 1, estimated_sessions: 1, au: 540, est: 420, withheld_sessions: 0 },
+      { d: day(-3), modality: "other", sessions: 1, rated_sessions: 0, estimated_sessions: 0, au: null, est: null, withheld_sessions: 0 },
+      { d: day(-3), modality: "running", sessions: 1, rated_sessions: 0, estimated_sessions: 1, au: null, est: 200, withheld_sessions: 0 },
+    ], "per day and modality; nothing rated is NULL, not 0");
+    // The weekly rollup is the daily one by week, column for column.
+    const mismatch = (await asUser(TA, `
+      select w.week_start, w.modality from v_weekly_session_load w
+        full join (select date_trunc('week', local_date::timestamptz)::date as week_start, modality,
+                          sum(sessions)::int s, sum(rated_sessions)::int r, sum(estimated_sessions)::int e,
+                          sum(load_au) au, sum(load_au_est) est, sum(withheld_sessions)::int h
+                     from v_daily_session_load group by 1, 2) d using (week_start, modality)
+       where (w.sessions, w.rated_sessions, w.estimated_sessions, w.load_au, w.load_au_est, w.withheld_sessions)
+             is distinct from (d.s, d.r, d.e, d.au, d.est, d.h)`)).rows;
+    assertEq(mismatch, [], "weekly = daily summed by week");
+  });
+
+  // The spec's recursion, from the sum's origin (today - 525, x = 0), over
+  // the daily rollup's rated + estimated AU.
+  const expectedLines = async (uid) => {
+    const rows = (await asUser(uid, `select local_date::text as d, modality, coalesce(load_au, 0)::float8 + coalesce(load_au_est, 0)::float8 as au,
+                                            sessions, rated_sessions, estimated_sessions, withheld_sessions
+                                       from v_daily_session_load`)).rows;
+    const byDay = new Map();
+    for (const r of rows) {
+      const e = byDay.get(r.d) ?? { lift: 0, run: 0, other: 0, s: 0, r: 0, e: 0, h: 0 };
+      e[{ strength: "lift", running: "run", other: "other" }[r.modality]] += r.au;
+      e.s += r.sessions; e.r += r.rated_sessions; e.e += r.estimated_sessions; e.h += r.withheld_sessions;
+      byDay.set(r.d, e);
+    }
+    const out = new Map();
+    const x = { 42: { lift: 0, run: 0, other: 0 }, 7: { lift: 0, run: 0, other: 0 } };
+    for (let n = -525; n <= 0; n++) {
+      const d = day(n);
+      const e = byDay.get(d) ?? { lift: 0, run: 0, other: 0 };
+      for (const tau of [42, 7]) for (const m of ["lift", "run", "other"]) x[tau][m] += (e[m] - x[tau][m]) / tau;
+      const win = (w) => {
+        const c = { s: 0, r: 0, e: 0, h: 0 };
+        for (let k = 0; k < w; k++) {
+          const p = byDay.get(day(n - k));
+          if (p) { c.s += p.s; c.r += p.r; c.e += p.e; c.h += p.h; }
+        }
+        return c;
+      };
+      out.set(d, { x42: { ...x[42] }, x7: { ...x[7] }, w42: win(42), w7: win(7) });
+    }
+    return out;
+  };
+  const near = (a, b) => Math.abs(a - b) <= 0.051;
+  const trendRows = async (uid) => (await asUser(uid, `select local_date::text as d, au42_per_day::float8 as a42, au7_per_day::float8 as a7,
+      lift_au42_per_day::float8 as l42, run_au42_per_day::float8 as r42, other_au42_per_day::float8 as o42,
+      lift_au7_per_day::float8 as l7, run_au7_per_day::float8 as r7, other_au7_per_day::float8 as o7,
+      sessions_42d, rated_sessions_42d, estimated_sessions_42d, withheld_sessions_42d,
+      sessions_7d, rated_sessions_7d, estimated_sessions_7d, withheld_sessions_7d, coverage_42d_met, coverage_7d_met
+    from v_load_trend order by local_date`)).rows;
+  const compareLines = (rows, exp) => {
+    const bad = [];
+    for (const r of rows) {
+      const e = exp.get(r.d);
+      const t42 = e.x42.lift + e.x42.run + e.x42.other;
+      const t7 = e.x7.lift + e.x7.run + e.x7.other;
+      const pairs = [[r.a42, t42], [r.a7, t7], [r.l42, e.x42.lift], [r.r42, e.x42.run], [r.o42, e.x42.other],
+        [r.l7, e.x7.lift], [r.r7, e.x7.run], [r.o7, e.x7.other]];
+      if (!pairs.every(([got, want]) => near(got, want))) bad.push({ d: r.d, got: pairs.map((p) => p[0]), want: pairs.map((p) => +p[1].toFixed(2)) });
+      const c = [r.sessions_42d, r.rated_sessions_42d, r.estimated_sessions_42d, r.withheld_sessions_42d,
+        r.sessions_7d, r.rated_sessions_7d, r.estimated_sessions_7d, r.withheld_sessions_7d];
+      const w = [e.w42.s, e.w42.r, e.w42.e, e.w42.h, e.w7.s, e.w7.r, e.w7.e, e.w7.h];
+      if (JSON.stringify(c) !== JSON.stringify(w)) bad.push({ d: r.d, counts: c, want: w });
+    }
+    return bad;
+  };
+
+  await check("TP-2: v_load_trend is the EWMA (42 and 7) of rated + estimated daily AU, every day to today", async () => {
+    const rows = await trendRows(TA);
+    assertEq([rows.length, rows[0].d, rows.at(-1).d], [41, day(-40), today], "one row a day from the first session to today");
+    assertEq(compareLines(rows, await expectedLines(TA)), [], "lines, per-modality parts and window counts match the recursion");
+    const t = rows.at(-1);
+    assertEq([t.sessions_7d, t.rated_sessions_7d, t.estimated_sessions_7d], [4, 2, 1],
+      "last 7 days: runs on -6 and -4 rated, -3 estimated, the hike on -3 neither; the discarded run is not counted");
+    assert(t.a42 > 0 && t.a7 > 0, "the lines carry the estimates (an unrated run is not zero)");
+  });
+
+  await check("TP-2: the solid line follows load.coverage (two counts), and an override applies", async () => {
+    let t = (await trendRows(TA)).at(-1);
+    // 7 days: 2 rated of 4. 42 days: every TA session but the day -40 lift.
+    assertEq([t.coverage_7d_met, t.sessions_7d, t.rated_sessions_7d], [false, 4, 2], "2 of 4 is under 70: dashed");
+    assertEq(t.coverage_42d_met, t.rated_sessions_42d * 100 >= 70 * (t.sessions_42d + t.withheld_sessions_42d), "42-day rule");
+    const o = await override(TA, "load.coverage", { min_rated_pct: 50 });
+    t = (await trendRows(TA)).at(-1);
+    assertEq(t.coverage_7d_met, true, "an athlete's 50 makes 2 of 4 solid");
+    await revoke(TA, "load.coverage", o);
+    assertEq((await trendRows(TA)).at(-1).coverage_7d_met, false, "revoked: dashed again");
+  });
+
+  await check("TP-2: the 400-day bound; history before it warms the line, history before the warm-up does not count", async () => {
+    await lift(TL, day(-600), { rpe: 10, minutes: 600 }); // before the sum's origin (today - 525)
+    await lift(TL, day(-450), { rpe: 8, minutes: 60 });   // in the warm-up
+    await lift(TL, day(-10), { rpe: 6, minutes: 45 });
+    const rows = await trendRows(TL);
+    assertEq([rows.length, rows[0].d, rows.at(-1).d], [400, day(-399), today], "400 rows, ending today");
+    assertEq(compareLines(rows, await expectedLines(TL)), [], "matches the recursion from today - 525");
+    assert(rows[0].a42 > 3 && rows[0].a42 < 4, `the day -450 lift still shows on day -399 (${rows[0].a42})`);
+  });
+
+  await check("TP-2: a withheld effort is counted, never summed, and is not rated load the reader can use", async () => {
+    await effort(TH, day(-3), { rpe: 5, minutes: 60 });
+    await asService(`insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                                             perceived_rpe, rpe_recorded_at, origin)
+                     values ($1, 'strava', 'tp2-strava', 'Run', 'Run', $2::timestamp at time zone app_tz($1::uuid), 3600, 3600, 9, now(),
+                             'strava')`, [TH, local(day(-2), 7)]);
+    const d = (await asUser(TH, `select local_date::text as d, sessions, rated_sessions, load_au::float8 as au, withheld_sessions
+                                   from v_daily_session_load order by 1`)).rows;
+    assertEq(d, [{ d: day(-3), sessions: 1, rated_sessions: 1, au: 300, withheld_sessions: 0 },
+                 { d: day(-2), sessions: 0, rated_sessions: 0, au: null, withheld_sessions: 1 }], "counted, not summed");
+    const t = (await trendRows(TH)).at(-1);
+    assertEq([t.sessions_7d, t.rated_sessions_7d, t.withheld_sessions_7d, t.coverage_7d_met], [1, 1, 1, false],
+      "1 usable of 2: the line is dashed");
+    assertEq(compareLines(await trendRows(TH), await expectedLines(TH)), [], "the line is the eligible run's alone");
+  });
+
+  // TW: weeks. Every rated lift is RPE 5 x 60 min = 300 AU, so any estimate is
+  // 300 too once five rated lifts precede it.
+  const monday = (await db.query(`select date_trunc('week', ((now() at time zone app_tz($1::uuid))::date)::timestamptz)::date::text as d`, [TW])).rows[0].d;
+  const wk = (n, dow = 1) => shift(monday, -7 * n + dow); // n weeks before this one; dow 0 = Monday
+  const plan = { 8: [5, 5, 5], 7: [5, 5], 6: [5, 5], 5: [5, null, null], 4: [], 3: [5, 5, 5, null], 2: [5, 5, 5, 5], 1: [5] };
+  for (const [n, rpes] of Object.entries(plan)) {
+    let i = 0;
+    for (const rpe of rpes) await lift(TW, wk(Number(n), i++), { rpe });
+  }
+  await lift(TW, monday, { rpe: 5, hour: 0 });
+  // The spec, recomputed: weeks from the first one to this one, a week with no
+  // session a real zero; a week qualifies when rated x 100 >= pct x (sessions
+  // + withheld); the band is over the qualifying weeks among the `weeks`
+  // before it, rated + estimated AU, shown from `minWeeks` qualifying weeks.
+  const expectedUsual = async (uid, { weeks = 6, minWeeks = 3, pct = 70 } = {}) => {
+    const w = (await asUser(uid, `select week_start::text as wk, sum(sessions)::int s, sum(rated_sessions)::int r,
+                                         sum(estimated_sessions)::int e, sum(withheld_sessions)::int h,
+                                         sum(load_au)::float8 au, sum(load_au_est)::float8 est
+                                    from v_weekly_session_load group by 1 order by 1`)).rows;
+    const byWeek = new Map(w.map((x) => [x.wk, x]));
+    const out = [];
+    const all = [];
+    for (let d = w[0].wk; d <= monday; d = shift(d, 7)) {
+      const x = byWeek.get(d) ?? { s: 0, r: 0, e: 0, h: 0, au: null, est: null };
+      const met = x.r * 100 >= pct * (x.s + x.h);
+      all.push({ wk: d, met, value: (x.au ?? 0) + (x.est ?? 0) });
+      const prior = all.slice(Math.max(0, all.length - 1 - weeks), all.length - 1).filter((p) => p.met).map((p) => p.value);
+      const sorted = [...prior].sort((a, b) => a - b);
+      const median = sorted.length === 0 ? null
+        : sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+      const shown = prior.length >= minWeeks;
+      out.push({ wk: d, in_progress: d === monday, s: x.s, r: x.r, e: x.e, h: x.h, au: x.au, est: x.est, met,
+        n: prior.length, min: shown ? sorted[0] : null, med: shown ? Math.round(median) : null, max: shown ? sorted.at(-1) : null });
+    }
+    return out;
+  };
+  const usualRows = async (uid) => (await asUser(uid, `select week_start::text as wk, in_progress, sessions s, rated_sessions r,
+      estimated_sessions e, withheld_sessions h, load_au::float8 au, load_au_est::float8 est, coverage_met met, usual_weeks n,
+      usual_min_au::float8 min, usual_median_au::float8 med, usual_max_au::float8 max
+    from v_weekly_load_vs_usual order by week_start`)).rows;
+
+  await check("TP-2: this week beside the usual band of the qualifying weeks before it", async () => {
+    const rows = await usualRows(TW);
+    assertEq(rows, await expectedUsual(TW), "every week matches the definition");
+    const now = rows.at(-1);
+    assertEq([now.wk, now.in_progress, now.au, now.est, now.met], [monday, true, 300, null, true], "this week, rated and estimate apart");
+    // Weeks -6..-1: -5 (1 rated of 3) does not qualify; -4, with no session,
+    // is a real zero week and does.
+    assertEq([now.n, now.min, now.max], [5, 0, 1200], "5 qualifying weeks; the empty week is the minimum");
+    const w5 = rows.find((r) => r.wk === wk(5, 0));
+    assertEq([w5.s, w5.r, w5.e, w5.met], [3, 1, 2, false], "1 rated of 3 (two estimated) is not enough rated");
+  });
+
+  await check("TP-2: under load.usual min_weeks there is no band, only the count; overrides apply", async () => {
+    let w6 = (await usualRows(TW)).find((r) => r.wk === wk(6, 0));
+    assertEq([w6.n, w6.min, w6.med, w6.max], [2, null, null, null], "two weeks of history before it: no band");
+    const o = await override(TW, "load.usual", { min_weeks: 2 });
+    w6 = (await usualRows(TW)).find((r) => r.wk === wk(6, 0));
+    assertEq([w6.n, w6.min, w6.max], [2, 600, 900], "an athlete's 2 shows it");
+    const w = await override(TW, "load.usual", { weeks: 4 });
+    assertEq(await usualRows(TW), await expectedUsual(TW, { weeks: 4, minWeeks: 2 }), "a 4-week usual");
+    await revoke(TW, "load.usual", w);
+    await revoke(TW, "load.usual", o);
+    const c = await override(TW, "load.coverage", { min_rated_pct: 100 });
+    const strict = await usualRows(TW);
+    assertEq(strict, await expectedUsual(TW, { pct: 100 }), "load.coverage moves which weeks qualify");
+    assertEq(strict.find((r) => r.wk === wk(3, 0)).met, false, "3 rated of 4 is not every session");
+    await revoke(TW, "load.coverage", c);
+  });
+
+  await check("TP-2: the views' frames cover the catalogue's largest windows (estimate 56 days, usual 12 weeks)", async () => {
+    const max = async (rule, param) => (await db.query(
+      `select (guardrail_catalogue() -> $1 -> 'params' -> $2 ->> 'max')::int as m`, [rule, param])).rows[0].m;
+    const days = await max("load.estimate", "window_days");
+    assert(days <= 56, `load.estimate window_days may reach ${days}; widen the session-load views' frame (56 days) with it`);
+    const weeks = await max("load.usual", "weeks");
+    assert(weeks <= 12, `load.usual weeks may reach ${weeks}; widen v_weekly_load_vs_usual's frame (12 preceding) with it`);
+  });
+
+  await check("TP-2: RLS parity: the owner and the service role see the same rows, another athlete none", async () => {
+    await lift(TB, day(-2), { rpe: 6 });
+    await effort(TB, day(-2), { rpe: 4 });
+    for (const v of LOAD_VIEWS) {
+      for (const owner of [TA, TW]) {
+        const mine = (await asUser(owner, `select * from ${v} t order by t::text`)).rows;
+        const svc = (await asService(`select * from ${v} t where user_id = $1 order by t::text`, [owner])).rows;
+        if (owner === TA) assert(mine.length > 0, `${v}: ${owner} has rows`);
+        assertEq(JSON.stringify(mine), JSON.stringify(svc), `${v}: owner and service role agree`);
+        assertEq((await asUser(TB, `select count(*)::int as n from ${v} where user_id = $1`, [owner])).rows[0].n, 0,
+          `${v}: another athlete sees none of ${owner}'s rows`);
+      }
+    }
+    assertEq(await codeOf(() => asUser(TB, `select guardrail_param($1, 'load.coverage', 'min_rated_pct')`, [TA])), "42501",
+      "nor another athlete's thresholds");
+  });
+
+  await check("TP-2: every load view is security_invoker; no output column is a ratio, ACWR, TSB/Form or score", async () => {
+    const opts = (await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [LOAD_VIEWS])).rows;
+    assertEq(opts.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
+      [...LOAD_VIEWS].sort().map((v) => [v, true]), "security_invoker");
+    const cols = (await db.query(`select table_name, column_name from information_schema.columns
+                                   where table_schema = 'public' and table_name = any($1)`, [LOAD_VIEWS])).rows;
+    const refused = new Set(["ratio", "acwr", "tsb", "form", "fitness", "fatigue", "freshness", "readiness", "score", "pct",
+      "percent", "percentage", "share", "ctl", "atl", "strain", "monotony", "index", "zone", "band"]);
+    assertEq(cols.filter((c) => c.column_name.split("_").some((t) => refused.has(t))).map((c) => `${c.table_name}.${c.column_name}`), [],
+      "refused names (decisions 2026-12-07; spec 3.4 'Not drawn')");
+  });
+
+  await check("TP-2: columns are appended to the session-load views, never reordered", async () => {
+    const order = async (v) => (await db.query(`select column_name from information_schema.columns
+                                                 where table_schema = 'public' and table_name = $1 order by ordinal_position`, [v]))
+      .rows.map((r) => r.column_name);
+    assertEq(await order("v_strength_session_load"), ["user_id", "modality", "source", "source_id", "local_date", "duration_min",
+      "rpe", "rpe_recorded_at", "load_au", "duration_over_4h", "load_au_est", "est_rpe", "est_rated_sessions"], "strength");
+    assertEq(await order("v_endurance_session_load"), ["user_id", "modality", "source", "source_id", "local_date", "duration_min",
+      "rpe", "rpe_recorded_at", "load_au", "duration_over_4h", "model_eligible", "load_au_est", "est_rpe", "est_rated_sessions"],
+      "endurance");
+    assertEq(await order("v_weekly_session_load"), ["user_id", "week_start", "modality", "sessions", "rated_sessions", "load_au",
+      "duration_min", "over_4h_sessions", "withheld_sessions", "load_au_est", "estimated_sessions"], "weekly");
+  });
+}
 
 // --- TP-4 legs and feel views (20261208150000) ------------------------------
 // v_legs_weekly (cross-side) and v_wellness_signals (endurance). Spec:
