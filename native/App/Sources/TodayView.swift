@@ -11,6 +11,8 @@ struct TodayView: View {
     @State private var rx: [ResolvedPrescription] = []
     @State private var loading = true
     @State private var checkingIn = false
+    /// The orphan card's Discard is two taps: the first arms it.
+    @State private var orphanArmed: String?
 
     var week: [String] { Self.weekDates(model.localDate) }
 
@@ -29,6 +31,8 @@ struct TodayView: View {
                           finishedHere: finishedOnThisPhone)
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
                 InjuryProposalCard()
+                if let notice = model.notice { noticeLine(notice) }
+                if let orphan = model.orphan { orphanCard(orphan) }
 
                 if let active = model.activeSession {
                     resumeCard(active)
@@ -46,7 +50,14 @@ struct TodayView: View {
         .refreshable { await load() }
         .sheet(isPresented: $checkingIn) { CheckInSheet() }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
+        // The overnight sweep: on open, and again when the day changes (it
+        // stands down then while a live session is held; AppModel.reconcile).
+        // Not on every start or finish: that is not what it is for.
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await model.reconcileOpenSessions() }
     }
+
+    /// While an orphan is unresolved, it owns the next step: no new start.
+    var canStart: Bool { model.activeSession == nil && model.orphan == nil }
 
     var todays: [PlannedWorkout] {
         (plan?.value.workouts ?? []).filter { $0.scheduledDate == model.localDate }
@@ -66,11 +77,56 @@ struct TodayView: View {
         .padding(.top, Tokens.s4)
     }
 
+    func noticeLine(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.s5) {
+            Text(text).font(Typeface.sans(15)).foregroundStyle(Theme.text)
+                .accessibilityIdentifier("today-notice")
+            Spacer()
+            Button("Dismiss") { model.notice = nil }
+                .font(Typeface.sans(15, .bold)).foregroundStyle(Theme.text)
+                .frame(minHeight: Theme.minTarget)
+        }
+    }
+
+    /// A same-day open session this phone lost track of (another phone, or a
+    /// reinstall): resume it, finish it, or discard it (Today.tsx).
+    func orphanCard(_ o: OpenSessionRow) -> some View {
+        let time = ISOTime.date(o.startedAt).map { $0.formatted(date: .omitted, time: .shortened) } ?? ""
+        return VStack(alignment: .leading, spacing: Tokens.s6) {
+            Text("Open session · started \(time)").eyebrow(Theme.current, weight: .bold)
+            Text("Started earlier today but this phone lost track of it. Pick it back up, finish it, or discard it.")
+                .font(Typeface.sans(16)).foregroundStyle(Theme.text)
+            Button("Resume") { Task { await model.adoptOrphan(o, finish: false) } }
+                .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
+                .accessibilityIdentifier("orphan-resume")
+            HStack(spacing: Tokens.s5) {
+                Button("Finish") { Task { await model.adoptOrphan(o, finish: true) } }
+                    .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
+                    .accessibilityIdentifier("orphan-finish")
+                Button(orphanArmed == o.id ? "Discard?" : "Discard") {
+                    if orphanArmed == o.id {
+                        orphanArmed = nil
+                        Task { await model.discardOrphan(o) }
+                    } else {
+                        orphanArmed = o.id
+                    }
+                }
+                .buttonStyle(KeyButtonStyle(selected: orphanArmed == o.id, height: Tokens.tap, size: 18))
+                .accessibilityIdentifier("orphan-discard")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(padding: Tokens.s8, radius: Tokens.radiusCard)
+        .padding(.top, Tokens.s4)
+    }
+
     var restDay: some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             Text("Nothing planned today").font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
             Text("Rest, or log a session by feel.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-            Button("Start without a plan") { start(nil) }.buttonStyle(KeyButtonStyle())
+            if canStart {
+                Button("Start without a plan") { start(nil) }.buttonStyle(KeyButtonStyle())
+            }
         }
         .padding(.top, Tokens.s4)
     }
@@ -112,7 +168,7 @@ struct TodayView: View {
             if let note = w.planNote, !note.isEmpty {
                 Text(note).font(Typeface.sans(16)).foregroundStyle(Theme.text)
             }
-            if !serverDone && !finished && !draft && w.skippedAt == nil {
+            if canStart && !serverDone && !finished && !draft && w.skippedAt == nil {
                 Button("Go") { start(w) }
                     .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                     .accessibilityIdentifier("start-\(w.id)")

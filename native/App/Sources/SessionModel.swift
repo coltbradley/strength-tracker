@@ -117,6 +117,13 @@ final class SessionModel {
     var skips: [String: SkipRecord] = [:]
     /// The newest note on each set this phone wrote.
     var notes: [String: String] = [:]
+    /// The End screen's set count, and whether the server confirmed it
+    /// (nil until asked). Only a server-confirmed zero offers Discard.
+    var endCount: SessionSetCount?
+    /// The queued discard this screen is waiting on (its mutation id).
+    var discardAttempt: String?
+    /// What became of a discard that is not done yet (waiting, refused).
+    var discardNotice: String?
 
     init(session: ActiveSession, account: Account, rest: RestController, deviceUnit: LoadUnit) {
         self.session = session
@@ -439,6 +446,66 @@ final class SessionModel {
                                  section: nil, equipment: x.equipment))
         }
         openEntryId = entries.first { $0.exerciseId == x.id }?.id
+    }
+
+    // MARK: discard (ST-148)
+
+    /// AGENTS "Empty session": a local zero is not proof (an adopted orphan
+    /// whose server read failed looks exactly like one), so with nothing
+    /// visible here the server is asked fresh; a cached or failed answer
+    /// leaves the count unconfirmed and Discard is not offered.
+    func confirmEmptiness() async {
+        let local = sets.count
+        var server: Int?
+        if local == 0, let read = await account.reads.sessionSets(sessionId: session.id), read.stale == nil {
+            server = read.value.count
+        }
+        endCount = SessionWrites.resolveSessionSetCount(local: local, server: server)
+    }
+
+    /// Discard this session: queued, then flushed, then read back from the
+    /// log. Nothing claims "discarded" until the server took it; Postgres
+    /// refuses a session with sets (23514) and the session then stays open.
+    func discard() async -> DiscardOutcome? {
+        error = nil
+        discardNotice = nil
+        guard identityMatches else {
+            error = "This workout belongs to a different account than the one signed in, so it was not discarded."
+            return nil
+        }
+        guard endCount?.confirmedEmpty == true, discardAttempt == nil else { return nil }
+        do {
+            discardAttempt = try SessionWrites.discard(account.log, sessionId: session.id).mutationId
+        } catch {
+            self.error = error.localizedDescription
+            return nil
+        }
+        await account.worker.flush()
+        return resolveDiscard()
+    }
+
+    /// What the queued discard has come to; the End screen asks again on every
+    /// log change while it waits.
+    @discardableResult
+    func resolveDiscard() -> DiscardOutcome? {
+        guard let id = discardAttempt, let outcome = try? SessionWrites.discardOutcome(account.log, mutationId: id)
+        else { return nil }
+        switch outcome {
+        case .discarded:
+            discardAttempt = nil
+            discardNotice = nil
+            rest.stop(cancelNotification: true)
+        case .queued:
+            discardNotice = "Discard is waiting to sync. The session stays open until the server confirms it."
+        case .refused(let hasSets, _):
+            discardAttempt = nil
+            // No longer an empty session (or not one we can discard): End only.
+            endCount = nil
+            discardNotice = hasSets
+                ? "A set from another device reached this session first. The workout is staying in your history, so end the session instead."
+                : "The server refused this discard. The session is still open; check Sync status for details."
+        }
+        return outcome
     }
 
     func finish(sessionRpe: Double?) -> Bool {

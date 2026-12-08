@@ -28,9 +28,12 @@ final class Account {
     let drafts: DraftSource
     let proposals: ProposalSource
     let plans: PlanSource
+    /// The overnight sweep's server (nil in fixture mode: no server to sweep).
+    let openSessions: OpenSessionPort?
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
-         drafts: DraftSource, proposals: ProposalSource, plans: PlanSource) {
+         drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil) {
+        self.openSessions = openSessions
         self.proposals = proposals
         self.plans = plans
         self.ownerId = ownerId
@@ -52,6 +55,14 @@ final class AppModel {
     var activeSession: ActiveSession?
     /// The session screen, shown over everything while open.
     var presentedSession: ActiveSession?
+    /// Open the presented session straight on its End screen (the orphan card's Finish).
+    var presentedSessionOpensAtEnd = false
+    /// A same-day open session this phone does not hold (Today's orphan card).
+    var orphan: OpenSessionRow?
+    /// A one-line outcome for Today ("Session discarded", the sweep's result).
+    var notice: String?
+    /// When the overnight sweep may run (Today.tsx's re-run rule).
+    private var sweepGate = SweepGate()
     var uploadStatus = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil)
     var counts = MutationLog.Counts(pending: 0, dead: 0, acked: 0)
     /// Bumped whenever the log changes, so views re-read their local state.
@@ -177,7 +188,9 @@ final class AppModel {
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
                             drafts: CoachDraftService(config: config, auth: client.auth),
                             proposals: InjuryProposalService(config: config, auth: client.auth),
-                            plans: PlanEditService(config: config, auth: client.auth, build: build)))
+                            plans: PlanEditService(config: config, auth: client.auth, build: build),
+                            openSessions: SupabaseOpenSessions(config: config, auth: client.auth, log: log, build: build,
+                                                               useContract: { DeviceSettings.load().mutationsOn })))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -185,6 +198,9 @@ final class AppModel {
 
     private func install(_ account: Account) {
         self.account = account
+        sweepGate = SweepGate()
+        orphan = nil
+        notice = nil
         activeSession = try? account.log.value(ActiveSession.self, for: "active_session")
         account.log.onChange { [weak self] in
             Task { @MainActor in self?.refreshLocal() }
@@ -203,6 +219,8 @@ final class AppModel {
         if let worker = account?.worker { Task { await worker.stop() } }
         account = nil
         activeSession = nil
+        orphan = nil
+        notice = nil
     }
 
     func refreshLocal() {
@@ -257,6 +275,85 @@ final class AppModel {
         flush()
         RestController.requestPermission()
         presentedSession = s
+    }
+
+    // MARK: open sessions (ST-148: the overnight sweep and the orphan card)
+
+    /// Reconcile open sessions with the calendar (OpenSessions.sync): a past
+    /// day's open session auto-completes at its last set, or is discarded if
+    /// it is empty by the server AND this phone holds it; a stale pointer is
+    /// cleared; a same-day session this phone does not hold becomes the
+    /// orphan card. The first run after an account opens always goes; a later
+    /// one (the day changed) stands down while a live session is held here,
+    /// so a 23:50 start is never auto-completed at midnight. Online only: a
+    /// failure waits for the next run.
+    func reconcileOpenSessions() async {
+        guard let account, let port = account.openSessions else { return }
+        let held = activeSession
+        guard sweepGate.shouldRun(holdingLiveSession: held != nil) else { return }
+        // Flush first, so a finish or discard queued offline is not mistaken
+        // for an abandoned session; whatever is still queued is excluded.
+        await account.worker.flush()
+        do {
+            let pending = try SessionWrites.pendingUpdateSessionIds(account.log)
+            let r = try await OpenSessions.sync(activeId: held?.id, today: localDate, pendingUpdateIds: pending, port: port)
+            // A different account, or a pointer that moved meanwhile, is not ours to touch.
+            guard self.account === account else { return }
+            if r.clearedActive, let held, activeSession?.id == held.id {
+                if presentedSession?.id == held.id { presentedSession = nil }
+                setActive(nil)
+            }
+            if r.autoDiscarded > 0 {
+                notice = "An empty unfinished session was cleaned up"
+            } else if r.autoCompleted > 0 {
+                notice = r.autoCompleted == 1 ? "An unfinished session from a past day was auto-completed"
+                    : "\(r.autoCompleted) unfinished sessions were auto-completed"
+            }
+            orphan = r.orphan
+            refreshLocal()
+        } catch {
+            // Offline or refused: the next run reconciles.
+        }
+    }
+
+    /// The orphan card's Resume and Finish: take the open session over on this
+    /// phone. The session screen reads its sets from the server; if that read
+    /// fails, LOG stays off (this phone did not start it).
+    func adoptOrphan(_ o: OpenSessionRow, finish: Bool) async {
+        guard let account else { return }
+        var label: String?
+        if let pw = o.plannedWorkoutId, let days = await account.reads.plannedWorkouts(ids: [pw]) {
+            label = days.value.first?.label
+        }
+        let s = ActiveSession(id: o.id, plannedWorkoutId: o.plannedWorkoutId, startedAt: o.startedAt,
+                              label: label ?? "Workout")
+        setActive(s)
+        orphan = nil
+        presentedSessionOpensAtEnd = finish
+        presentedSession = s
+    }
+
+    /// The orphan card's Discard (armed in the view). Queued like every
+    /// session write; Postgres refuses it if the session has sets (23514), and
+    /// the card stays when it does.
+    func discardOrphan(_ o: OpenSessionRow) async {
+        guard let account else { return }
+        do {
+            let m = try SessionWrites.discard(account.log, sessionId: o.id)
+            await account.worker.flush()
+            switch try SessionWrites.discardOutcome(account.log, mutationId: m.mutationId) {
+            case .refused:
+                notice = "The server won’t discard a session that has sets. Open it to finish it instead."
+                return
+            case .queued:
+                notice = "Discard saved on this phone. It applies when you’re back online."
+            case .discarded:
+                notice = "Session discarded"
+            }
+            orphan = nil
+        } catch {
+            notice = "Couldn’t discard this session: \(error.localizedDescription)"
+        }
     }
 
     // MARK: session pointer
