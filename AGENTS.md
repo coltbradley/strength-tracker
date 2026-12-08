@@ -211,9 +211,11 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   tool filters and stamps `db.ownerId`, and the `Db` handle is built per request, never cached at
   module scope. OAuth tokens must carry `client_id`. (§ MCP identity.)
 - The in-app coach uses the existing MCP server as its tool surface. `delete_program`,
-  `delete_exercise`, `update_exercise`, `set_training_plan`, `confirm_training_plan` and
-  `confirm_program` are OFF for it at the connector, and destructive/shared-row tools also refuse
-  ephemeral tokens in code. (§ Coach: disabled tools.)
+  `delete_exercise`, `update_exercise`, `set_training_plan`, `confirm_training_plan`,
+  `confirm_program`, `forget` and `update_memory` are OFF for it at the connector
+  (`supabase/functions/coach/lib/disabledTools.ts`, where a new destructive tool is disabled or
+  reviewed), and destructive/shared-row tools also refuse ephemeral tokens in code. (§ Coach:
+  disabled tools.)
 - The coach mints a short-lived token per turn and revokes it in `finally`. Quota is reserved before
   any tokens are spent; `record()` errors are read and reported; a turn is recorded against its
   client `turn_id` whether or not the client still listens (malformed 400, reused 409, oversized
@@ -308,7 +310,8 @@ node scripts/issue-mcp-token.mjs --user <uuid> --label "Who · which client"
 
 ### Tests, by area
 
-`.github/workflows/ci.yml` is the source of truth; these are its commands.
+`.github/workflows/ci.yml` is the source of truth; these are its commands. Native packages:
+`.github/workflows/swift.yml` (macOS, only when `native/`, `vectors/` or a vectored module changes).
 
 ```bash
 # database, migrations, RLS, views (PGlite, no Docker)
@@ -330,6 +333,10 @@ cd scripts/garmin-mac && deno check --config ../../supabase/functions/endurance-
 
 # pwa (Node 22)
 cd pwa && npm ci && npm run build && npm test -- --run
+
+# native packages (macOS, Xcode; retries only the TestingMacros flake)
+native/scripts/swift-test.sh native/StrengthCore
+native/scripts/swift-test.sh native/StrengthUI
 ```
 
 `LOAD_PROPERTY_CASES=20000 node --test scripts/load-integrity.test.mjs` runs a longer load-integrity
