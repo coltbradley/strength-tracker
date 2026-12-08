@@ -6320,7 +6320,7 @@ await db.exec("reset role;");
       await db.exec(block);
       // The re-rank has already run in production, so the sport carry is its
       // own migration; it runs over the shape the re-rank leaves.
-      const carry = await readFile(join(root, "supabase/migrations/20261207100000_garmin_backfill_from_and_sport_carry.sql"), "utf8");
+      const carry = await readFile(join(root, "supabase/migrations/20261207095000_garmin_backfill_from_and_sport_carry.sql"), "utf8");
       const carryBlock = carry.slice(carry.indexOf("-- sport-carry:begin"), carry.indexOf("-- sport-carry:end"));
       assert(carryBlock.length > 100, "carry block found");
       await db.exec(carryBlock);
