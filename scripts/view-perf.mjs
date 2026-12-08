@@ -83,14 +83,19 @@ function both(view, ms, reason) {
 
 export const RUNS = Number(process.env.VIEW_PERF_RUNS ?? 3);
 
+// `roles`: the user's coach labels each day's first two working lifts
+// primary and the accessory block accessory (prescriptions.role); the others
+// leave role NULL, so both v_primary_lifts paths (role candidates, and the
+// most-trained fallback) are timed, the second through MAIN_USERS[1].
 export const MAIN_USERS = [
-  { id: "00000000-0000-4000-8000-00000000a001", tz: "America/Denver", scale: 1 },
-  { id: "00000000-0000-4000-8000-00000000b001", tz: "Europe/London", scale: 1 },
+  { id: "00000000-0000-4000-8000-00000000a001", tz: "America/Denver", scale: 1, roles: true },
+  { id: "00000000-0000-4000-8000-00000000b001", tz: "Europe/London", scale: 1, roles: false },
 ];
 export const NOISE_USERS = Array.from({ length: 8 }, (_, i) => ({
   id: `00000000-0000-4000-8000-00000000c${String(i).padStart(3, "0")}`,
   tz: ["Australia/Sydney", "America/New_York", "UTC", "Asia/Tokyo"][i % 4],
   scale: 0.1,
+  roles: i % 2 === 0,
 }));
 const DAYS = 1095; // three years
 
@@ -138,7 +143,7 @@ const HELPERS = `
 `;
 
 /** One user's three years, all set-based SQL. `scale` thins the schedule. */
-function userSql({ id, tz, scale }) {
+function userSql({ id, tz, scale, roles = false }) {
   const U = `'${id}'::uuid`;
   const T = `perf_seed.t${id.slice(-4)}`; // this user's scratch tables
   const K = id; // key prefix for hashes
@@ -195,7 +200,7 @@ function userSql({ id, tz, scale }) {
            ((dd.ord % 4) * 5 + slot) % 24 as exn
     from ${T}_days dd, generate_series(0, 6) slot, (values (0), (1)) k(kind);
   insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max,
-                             load_kg, load_pct_tm, rest_seconds, notes, superset_group, set_type, section, tracking)
+                             load_kg, load_pct_tm, rest_seconds, notes, superset_group, set_type, section, tracking, role)
   select perf_seed.u('${K}rx' || d || '.' || slot || '.' || kind), ${U}, perf_seed.u('${K}pw' || d), exercise_id,
          slot * 2 + kind,
          case when kind = 0 then 2 else 5 end,
@@ -208,7 +213,8 @@ function userSql({ id, tz, scale }) {
          case when slot in (4, 5) and kind = 1 then 1 end,
          case when kind = 0 then 'warmup' else 'working' end::set_type,
          case when slot = 6 then 'Accessories' end,
-         'reps'::tracking_mode
+         'reps'::tracking_mode,
+         case when not ${roles} or kind = 0 then null when slot < 2 then 'primary' when slot = 6 then 'accessory' end
   from ${T}_rx;
   insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg)
   select perf_seed.u('${K}trx' || i || '.' || p), ${U}, perf_seed.u('${K}tw' || i), (select id from perf_seed.ex where n = p),
@@ -218,8 +224,10 @@ function userSql({ id, tz, scale }) {
   insert into training_maxes (user_id, exercise_id, value_kg, effective_date)
   select ${U}, e.id, 80 + e.n * 10 + p * 2.5, current_date - ${DAYS} + p * 42
   from perf_seed.ex e, generate_series(0, ${Math.floor(DAYS / 42)}) p where e.n < 4;
+  -- Pins: five main lifts, and one high-rep accessory (n = 20, always 15+
+  -- reps), which v_primary_lifts charts as a fixed-load lift.
   insert into goals (user_id, exercise_id, target_e1rm_kg, target_date)
-  select ${U}, id, 150 + n * 10, current_date + 90 from perf_seed.ex where n < 5;
+  select ${U}, id, 150 + n * 10, current_date + 90 from perf_seed.ex where n < 5 or n = 20;
   insert into exercise_prefs (user_id, exercise_id, bar_kg, rest_seconds, load_step_kg, load_style, updated_at)
   select ${U}, id, 20, 120, 2.5, 'plates', now() from perf_seed.ex where n < 10;
   insert into exercise_notes (user_id, exercise_id, note) select ${U}, id, 'cue ' || n from perf_seed.ex where n < 8;
@@ -406,6 +414,14 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
               select * from public.v_strength_gate_inputs
                where user_id = ${U} and baseline_date >= current_date - 28
                order by exercise_id, baseline_date, baseline_session_id) t` },
+  );
+  probes.push(
+    // The Strength panel's newest week per lift, as the Today line and the
+    // coach state read it (TP-3): one user, is_latest. is_latest is a window
+    // result, so this costs the full service read; it is here to say so.
+    { name: "strength panel latest", object: "v_primary_lift_trend", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_primary_lift_trend t
+             where t.user_id = ${U} and t.is_latest` },
   );
   probes.push(
     { name: "app_tz(uuid) x1000", object: "app_tz", role: "service_role",
