@@ -1,5 +1,5 @@
 {
-  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here.",
+  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. gr_progression and gr_load_range (TP-7, ST-126: 20261208200000) are the progression table of the training-picture spec section 5.3 with the steps as arguments; the tie at exactly target RPE holds (docs/decisions.md 2026-12-08, Allowed actions and the progression table). The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here.",
   "functions": {
     "gr_spike_cap": {
       "args": [
@@ -2544,6 +2544,1290 @@
             }
           ],
           "expect": false
+        }
+      ]
+    },
+    "gr_progression": {
+      "args": [
+        "text",
+        "jsonb",
+        "numeric",
+        "numeric",
+        "numeric",
+        "numeric",
+        "int",
+        "numeric"
+      ],
+      "params": [
+        "body",
+        "exposures",
+        "step_kg",
+        "lower_pct",
+        "upper_pct",
+        "cut_pct",
+        "bad_exposures",
+        "rpe_margin"
+      ],
+      "cases": [
+        {
+          "name": "progression.double: every set at reps_max with no rating: +2.5% for the lower body, on the step",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.double",
+            "outcome": "ok",
+            "move": "add",
+            "from_load_kg": 100,
+            "load_kg": [
+              102.5,
+              102.5
+            ],
+            "load_pct": [
+              2.5,
+              2.5
+            ],
+            "body": "lower",
+            "bad_in_a_row": 0,
+            "fatigue_flag": false,
+            "exposure": {
+              "complete": true,
+              "reps_hit": true,
+              "at_reps_max": true,
+              "rated_sets": 0,
+              "comparable": false
+            }
+          }
+        },
+        {
+          "name": "progression.double: upper body +1.25% (81 kg) is offered as the two loads either side on a 2.5 kg step",
+          "args": [
+            "upper",
+            [
+              {
+                "load_kg": 80,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.double",
+            "move": "add",
+            "load_kg": [
+              80,
+              82.5
+            ],
+            "load_pct": [
+              0,
+              3.13
+            ],
+            "body": "upper"
+          }
+        },
+        {
+          "name": "progression.double: on a 1.25 kg step the upper-body step lands exactly",
+          "args": [
+            "upper",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            1.25,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.double",
+            "load_kg": [
+              101.25,
+              101.25
+            ],
+            "load_pct": [
+              1.25,
+              1.25
+            ]
+          }
+        },
+        {
+          "name": "progression.double: a last load off the step is never offered less than itself",
+          "args": [
+            "upper",
+            [
+              {
+                "load_kg": 81,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.double",
+            "move": "add",
+            "load_kg": [
+              81,
+              82.5
+            ]
+          }
+        },
+        {
+          "name": "progression.double: ratings with no target RPE to compare are not read either way; reps_max reached still steps",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  8,
+                  8,
+                  8
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.double",
+            "move": "add",
+            "load_kg": [
+              102.5,
+              102.5
+            ],
+            "exposure": {
+              "rated_sets": 3,
+              "hardest_rpe": 8,
+              "target_rpe": null,
+              "comparable": false
+            }
+          }
+        },
+        {
+          "name": "progression.add: every rated set below target RPE adds; an unrated set between them changes nothing",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 8,
+                "reps": [
+                  6,
+                  6,
+                  6
+                ],
+                "rpe": [
+                  7,
+                  null,
+                  7.5
+                ],
+                "target_rpe": 8
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.add",
+            "outcome": "ok",
+            "move": "add",
+            "load_kg": [
+              102.5,
+              102.5
+            ],
+            "exposure": {
+              "rated_sets": 2,
+              "hardest_rpe": 7.5,
+              "target_rpe": 8,
+              "comparable": true,
+              "below_target": true,
+              "at_target": false,
+              "over_target": false,
+              "bad": false
+            }
+          }
+        },
+        {
+          "name": "progression.add: the upper-body step for a rated, below-target bench",
+          "args": [
+            "upper",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 8,
+                "reps": [
+                  6,
+                  6,
+                  6
+                ],
+                "rpe": [
+                  7,
+                  7,
+                  7
+                ],
+                "target_rpe": 8
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.add",
+            "load_kg": [
+              100,
+              102.5
+            ],
+            "load_pct": [
+              0,
+              2.5
+            ]
+          }
+        },
+        {
+          "name": "progression.hold: a rated set at exactly target RPE holds (the tie goes to hold, never to add)",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 8,
+                "reps": [
+                  6,
+                  6,
+                  6
+                ],
+                "rpe": [
+                  7,
+                  8,
+                  7
+                ],
+                "target_rpe": 8
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.hold",
+            "move": "hold",
+            "load_kg": [
+              100,
+              100
+            ],
+            "load_pct": [
+              0,
+              0
+            ],
+            "exposure": {
+              "at_target": true,
+              "below_target": false,
+              "bad": false
+            }
+          }
+        },
+        {
+          "name": "progression.hold: at target RPE with every set at reps_max still holds: double progression is for unrated sets",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  8,
+                  8,
+                  8
+                ],
+                "target_rpe": 8
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.hold",
+            "move": "hold",
+            "load_kg": [
+              100,
+              100
+            ]
+          }
+        },
+        {
+          "name": "progression.hold: half an RPE over target is above target but not yet a bad exposure",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 8,
+                "reps": [
+                  6,
+                  6,
+                  6
+                ],
+                "rpe": [
+                  7,
+                  8.5,
+                  7
+                ],
+                "target_rpe": 8
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.hold",
+            "move": "hold",
+            "bad_in_a_row": 0,
+            "exposure": {
+              "over_target": false,
+              "bad": false
+            }
+          }
+        },
+        {
+          "name": "progression.hold: fewer sets logged than prescribed holds; a step needs every set",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.hold",
+            "move": "hold",
+            "load_kg": [
+              100,
+              100
+            ],
+            "exposure": {
+              "sets_done": 2,
+              "sets_prescribed": 3,
+              "complete": false,
+              "missed_floor": false,
+              "bad": false
+            }
+          }
+        },
+        {
+          "name": "progression.unrated: reps hit, RPE not given, reps_max not reached: hold, never read as easy",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 8,
+                "reps": [
+                  6,
+                  7,
+                  6
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.unrated",
+            "outcome": "ok",
+            "move": "hold",
+            "load_kg": [
+              100,
+              100
+            ],
+            "exposure": {
+              "reps_hit": true,
+              "at_reps_max": false,
+              "rated_sets": 0
+            }
+          }
+        },
+        {
+          "name": "progression.unrated: rated sets with no target RPE are not compared: hold below reps_max",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 8,
+                "reps": [
+                  6,
+                  7,
+                  6
+                ],
+                "rpe": [
+                  6,
+                  6,
+                  6
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.unrated",
+            "move": "hold",
+            "exposure": {
+              "rated_sets": 3,
+              "comparable": false
+            }
+          }
+        },
+        {
+          "name": "progression.back_off: one bad exposure (the rep floor missed) holds and counts 1 of 2",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  4
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              },
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.back_off",
+            "outcome": "ok",
+            "move": "hold",
+            "load_kg": [
+              100,
+              100
+            ],
+            "bad_in_a_row": 1,
+            "fatigue_flag": false,
+            "exposure": {
+              "missed_floor": true,
+              "bad": true
+            }
+          }
+        },
+        {
+          "name": "progression.back_off: the rep floor missed twice in a row: -5% on the step, a warning and the fatigue flag",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  4
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              },
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  4,
+                  4
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.back_off",
+            "outcome": "warn",
+            "move": "reduce",
+            "load_kg": [
+              95,
+              95
+            ],
+            "load_pct": [
+              -5,
+              -5
+            ],
+            "bad_in_a_row": 2,
+            "fatigue_flag": true
+          }
+        },
+        {
+          "name": "progression.back_off: 1 RPE or more over target twice in a row backs off, each exposure against its own target",
+          "args": [
+            "upper",
+            [
+              {
+                "load_kg": 60,
+                "sets": 3,
+                "reps_min": 8,
+                "reps_max": 8,
+                "reps": [
+                  8,
+                  8,
+                  8
+                ],
+                "rpe": [
+                  9,
+                  9,
+                  9
+                ],
+                "target_rpe": 8
+              },
+              {
+                "load_kg": 60,
+                "sets": 3,
+                "reps_min": 8,
+                "reps_max": 8,
+                "reps": [
+                  8,
+                  8,
+                  8
+                ],
+                "rpe": [
+                  8,
+                  9.5,
+                  8
+                ],
+                "target_rpe": 8.5
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.back_off",
+            "outcome": "warn",
+            "move": "reduce",
+            "load_kg": [
+              55,
+              55
+            ],
+            "load_pct": [
+              -8.34,
+              -8.33
+            ],
+            "bad_in_a_row": 2,
+            "exposure": {
+              "over_target": true,
+              "missed_floor": false
+            }
+          }
+        },
+        {
+          "name": "progression.back_off: a good exposure between two bad ones resets the count",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  4
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              },
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              },
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  4,
+                  4,
+                  4
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.back_off",
+            "move": "hold",
+            "bad_in_a_row": 1
+          }
+        },
+        {
+          "name": "progression.back_off: a reduction is strictly below the last load (40 kg: 37.5, not 40)",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 40,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  4,
+                  4,
+                  4
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              },
+              {
+                "load_kg": 40,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  4,
+                  4,
+                  4
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.back_off",
+            "move": "reduce",
+            "load_kg": [
+              37.5,
+              37.5
+            ],
+            "load_pct": [
+              -6.25,
+              -6.25
+            ]
+          }
+        },
+        {
+          "name": "progression.back_off: an override of 1 exposure and 10% backs off at once",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  4
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            10,
+            1,
+            1
+          ],
+          "expect": {
+            "rule": "progression.back_off",
+            "outcome": "warn",
+            "move": "reduce",
+            "load_kg": [
+              90,
+              90
+            ],
+            "bad_in_a_row": 1
+          }
+        },
+        {
+          "name": "progression.add: an override of +5% lower body moves the step",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "expect": {
+            "rule": "progression.double",
+            "load_kg": [
+              105,
+              105
+            ],
+            "load_pct": [
+              5,
+              5
+            ]
+          }
+        },
+        {
+          "name": "progression.add: body is lower or upper",
+          "args": [
+            "middle",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "progression.add: the table needs at least one exposure",
+          "args": [
+            "lower",
+            [],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "progression.double: bodyweight work (load 0) progresses by reps, not by this table",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 0,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  null,
+                  null,
+                  null
+                ],
+                "target_rpe": null
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "progression.unrated: one rating per set or none",
+          "args": [
+            "lower",
+            [
+              {
+                "load_kg": 100,
+                "sets": 3,
+                "reps_min": 5,
+                "reps_max": 5,
+                "reps": [
+                  5,
+                  5,
+                  5
+                ],
+                "rpe": [
+                  8
+                ]
+              }
+            ],
+            2.5,
+            2.5,
+            1.25,
+            5,
+            2,
+            1
+          ],
+          "throws": "22023"
+        }
+      ]
+    },
+    "gr_load_range": {
+      "args": [
+        "numeric",
+        "text",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "from_kg",
+        "move",
+        "lo_pct",
+        "hi_pct",
+        "step_kg"
+      ],
+      "cases": [
+        {
+          "name": "progression.add: +2.5% of 100 kg on a 2.5 kg step is exactly 102.5",
+          "args": [
+            100,
+            "add",
+            2.5,
+            2.5,
+            2.5
+          ],
+          "expect": {
+            "move": "add",
+            "from_load_kg": 100,
+            "step_kg": 2.5,
+            "load_kg": [
+              102.5,
+              102.5
+            ],
+            "load_pct": [
+              2.5,
+              2.5
+            ]
+          }
+        },
+        {
+          "name": "progression.hold: hold is the last load, whatever the step",
+          "args": [
+            97.3,
+            "hold",
+            null,
+            null,
+            2.5
+          ],
+          "expect": {
+            "move": "hold",
+            "load_kg": [
+              97.3,
+              97.3
+            ],
+            "load_pct": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "name": "detraining: 85-90% of 100 kg after more than 28 days",
+          "args": [
+            100,
+            "reduce",
+            -15,
+            -10,
+            2.5
+          ],
+          "expect": {
+            "move": "reduce",
+            "load_kg": [
+              85,
+              90
+            ],
+            "load_pct": [
+              -15,
+              -10
+            ]
+          }
+        },
+        {
+          "name": "pain.lifting: the return ramp from 50-70% of 82.5 kg rounds down on the step, never above 70%",
+          "args": [
+            82.5,
+            "reduce",
+            -50,
+            -30,
+            2.5
+          ],
+          "expect": {
+            "move": "reduce",
+            "load_kg": [
+              40,
+              57.5
+            ],
+            "load_pct": [
+              -51.52,
+              -30.3
+            ]
+          }
+        },
+        {
+          "name": "progression.back_off: a 2.268 kg (5 lb) step",
+          "args": [
+            102.06,
+            "reduce",
+            -5,
+            -5,
+            2.268
+          ],
+          "expect": {
+            "move": "reduce",
+            "load_kg": [
+              95.26,
+              95.26
+            ]
+          }
+        },
+        {
+          "name": "progression.add: no load to move from",
+          "args": [
+            0,
+            "add",
+            2.5,
+            2.5,
+            2.5
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "progression.add: a step of zero",
+          "args": [
+            100,
+            "add",
+            2.5,
+            2.5,
+            0
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "progression.add: an add needs a non-negative range",
+          "args": [
+            100,
+            "add",
+            -5,
+            2.5,
+            2.5
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "progression.back_off: a reduce needs a range below the last load",
+          "args": [
+            100,
+            "reduce",
+            -5,
+            0,
+            2.5
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "progression.hold: the move is add, hold or reduce",
+          "args": [
+            100,
+            "jump",
+            1,
+            1,
+            2.5
+          ],
+          "throws": "22023"
         }
       ]
     }

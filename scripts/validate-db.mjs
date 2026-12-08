@@ -9950,6 +9950,338 @@ await check("ST-136: a pull from nothing equals what RLS shows, for the three bu
   }
 });
 
+// --- TP-7 (ST-126): allowed actions and the progression table (20261208200000) --
+// Spec: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md
+// 5.1-5.3. The pure table (gr_progression) is replayed case by case from
+// vectors/server/guardrails.json; these checks are the data half: which
+// exposure counts, the steps read through guardrail_param (an override moves
+// them), safety and the lift's gap ahead of the table, and owner scoping.
+console.log("\nTP-7 allowed actions:");
+{
+  const PA = "00000000-0000-4000-8000-0000000c0701"; // the lifter: every table branch
+  const PB = "00000000-0000-4000-8000-0000000c0702"; // owns a private lift PA asks about
+  const PG = "00000000-0000-4000-8000-0000000c0703"; // gaps since a lift; a running red flag
+  const PP = "00000000-0000-4000-8000-0000000c0704"; // pain in lifting
+  const PI = "00000000-0000-4000-8000-0000000c0705"; // a fever
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return `${e.code ?? "error"}: ${e.message}`;
+    }
+  };
+  await db.exec(`
+    insert into auth.users (id, email) values ('${PA}', 'tp7a@example.test'), ('${PB}', 'tp7b@example.test'),
+      ('${PG}', 'tp7g@example.test'), ('${PP}', 'tp7p@example.test'), ('${PI}', 'tp7i@example.test');
+    insert into exercises (id, name, primary_muscles, category, source) values
+      ('TP7_Squat', 'TP7 Back Squat', array['quadriceps'], 'strength', 'curated'),
+      ('TP7_Bench', 'TP7 Bench Press', array['chest'], 'strength', 'curated'),
+      ('TP7_RDL', 'TP7 Romanian Deadlift', array['hamstrings'], 'strength', 'curated'),
+      ('TP7_Pulldown', 'TP7 Lat Pulldown', array['lats'], 'strength', 'curated'),
+      ('TP7_Pullup', 'TP7 Pull-up', array['lats'], 'strength', 'curated'),
+      ('TP7_Curl', 'TP7 Dumbbell Curl', array['biceps'], 'strength', 'curated'),
+      ('TP7_Plank', 'TP7 Plank', array['abdominals'], 'strength', 'curated'),
+      ('TP7_Secret', 'TP7 Secret Squat', array['quadriceps'], 'strength', 'custom');
+    insert into exercise_owners (exercise_id, user_id) values ('TP7_Secret', '${PB}');
+  `);
+  // One dated program day per lifter, its prescriptions reused by every
+  // session (no session points at the day, so nothing is locked).
+  const rxIds = {};
+  const program = async (uid, tag, rows) => {
+    const prog = (await one(`insert into programs (user_id, name, confirmed_at) values ($1, $2, now()) returning id`, [uid, `TP7 ${tag}`])).id;
+    const day = (await one(`insert into planned_workouts (user_id, program_id, day_index, label, scheduled_date, is_template)
+                            values ($1, $2, 0, 'A', current_date - 3, false) returning id`, [uid, prog])).id;
+    let pos = 0;
+    for (const r of rows) {
+      rxIds[`${tag}:${r.key}`] = (await one(
+        `insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg, role, set_type, tracking)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
+        [uid, day, r.ex, pos++, r.sets, r.min, r.max, r.kg ?? null, r.role ?? "primary", r.type ?? "working", r.tracking ?? "reps"])).id;
+    }
+  };
+  const session = async (uid, daysAgo, ended = true) => (await one(
+    `insert into sessions (id, user_id, started_at, ended_at)
+     values (gen_random_uuid(), $1, now() - make_interval(days => $2::int, hours => 2),
+             case when $3::boolean then now() - make_interval(days => $2::int, hours => 1) end) returning id`,
+    [uid, daysAgo, ended])).id;
+  let ix = 0;
+  const sets = async (uid, sess, ex, rx, load, reps, o = {}) => {
+    const ids = [];
+    for (let i = 0; i < reps.length; i++) {
+      ids.push((await one(
+        `insert into sets (id, user_id, session_id, exercise_id, prescription_id, set_index, set_type, load_kg, reps, rpe, duration_seconds, performed_at)
+         values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                 (select started_at from sessions where id = $2) + make_interval(secs => $5::int)) returning id`,
+        [uid, sess, ex, rx ?? null, ix++, o.type ?? "working", load, reps[i], o.rpe?.[i] ?? null, o.secs ?? null])).id);
+    }
+    return ids;
+  };
+
+  // PA. Squat 3x5 @100 (a ramp's top prescription, a back-off prescription
+  // under it and a warm-up prescription), bench 3x5 @100, RDL 3x8-10 @100,
+  // pulldown 3x8 @60, pull-ups at bodyweight, a timed plank; curls logged
+  // with no prescription.
+  await program(PA, "A", [
+    { key: "squat", ex: "TP7_Squat", sets: 3, min: 5, max: 5, kg: 100 },
+    { key: "bench", ex: "TP7_Bench", sets: 3, min: 5, max: 5, kg: 100 },
+    { key: "rdl", ex: "TP7_RDL", sets: 3, min: 8, max: 10, kg: 100 },
+    { key: "pulldown", ex: "TP7_Pulldown", sets: 3, min: 8, max: 8, kg: 60 },
+    { key: "pullup", ex: "TP7_Pullup", sets: 3, min: 5, max: 5, role: "accessory" },
+    { key: "plank", ex: "TP7_Plank", sets: 3, min: 1, max: 1, role: "accessory", tracking: "time" },
+    { key: "squat_warm", ex: "TP7_Squat", sets: 2, min: 5, max: 5, kg: 60, type: "warmup", role: "accessory" },
+    { key: "squat_back", ex: "TP7_Squat", sets: 2, min: 8, max: 8, kg: 80, role: "accessory" },
+  ]);
+  const rx = (k) => rxIds[`A:${k}`];
+  {
+    const old = await session(PA, 5);
+    await sets(PA, old, "TP7_Squat", rx("squat"), 97.5, [5, 5, 5]);
+    await sets(PA, old, "TP7_Pulldown", rx("pulldown"), 60, [8, 7, 6]);
+    const s = await session(PA, 2);
+    await sets(PA, s, "TP7_Squat", rx("squat_warm"), 60, [5, 5], { type: "warmup" });
+    await sets(PA, s, "TP7_Squat", rx("squat"), 100, [5, 5, 5]);
+    // A voided 300 kg top set changes nothing.
+    const [voided] = await sets(PA, s, "TP7_Squat", rx("squat"), 300, [1]);
+    await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [voided, PA]);
+    await sets(PA, s, "TP7_Squat", rx("squat_back"), 80, [8, 8]);
+    await sets(PA, s, "TP7_Bench", rx("bench"), 100, [5, 5, 5]);
+    await sets(PA, s, "TP7_RDL", rx("rdl"), 100, [8, 9, 8], { rpe: [7, null, 7.5] });
+    await sets(PA, s, "TP7_Pulldown", rx("pulldown"), 60, [8, 8, 6]);
+    await sets(PA, s, "TP7_Pullup", rx("pullup"), 0, [5, 5, 5]);
+    await sets(PA, s, "TP7_Plank", rx("plank"), 0, [0, 0, 0], { secs: 60 });
+    await sets(PA, s, "TP7_Curl", null, 15, [10, 10, 10]);
+    // An unfinished session today: three triples at 110 would be a missed
+    // floor and the newest exposure, if an open session counted.
+    const open = await session(PA, 0, false);
+    await sets(PA, open, "TP7_Squat", rx("squat"), 110, [3, 3, 3]);
+  }
+
+  const allowed = async (uid, kind, scope = {}, via = "service") => {
+    const sql = `select guardrail_allowed_actions($1, $2, $3::jsonb) as a`;
+    const args = [uid, kind, JSON.stringify(scope)];
+    return (via === "rls" ? await asUser(uid, sql, args) : await asService(sql, args)).rows[0].a;
+  };
+  const brief = (a) => a.actions.map((x) => [x.id, x.rule, x.move, x.load_kg.map(Number), x.default]);
+  const lift = async (uid, ex, scope = {}) => allowed(uid, "strength", { exercise_id: ex, ...scope });
+
+  await check("TP-7 progression.double / progression.add: lower body +2.5%, upper +1.25%, the two loads either side on the step", async () => {
+    const squat = await lift(PA, "TP7_Squat");
+    assertEq(brief(squat), [
+      ["TP7_Squat.next", "progression.double", "add", [102.5, 102.5], true],
+      ["TP7_Squat.hold", "progression.hold", "hold", [100, 100], false],
+    ], "squat: every set at reps_max, unrated: double progression on add's lower step");
+    const next = squat.actions[0];
+    assertEq([next.body, next.pattern, Number(next.from_load_kg), next.load_pct.map(Number)], ["lower", "squat", 100, [2.5, 2.5]],
+      "from the top prescription's 100 kg: warm-ups, the back-off prescription, the voided 300 and the open session change nothing");
+    assertEq(next.bounded_by, ["progression.double", "progression.add", "detraining"], "double takes add's step");
+    const bench = await lift(PA, "TP7_Bench");
+    assertEq(brief(bench)[0], ["TP7_Bench.next", "progression.double", "add", [100, 102.5], true],
+      "bench: 101.25 kg is offered as 100 or 102.5 on a 2.5 kg step");
+    assertEq([bench.actions[0].body, bench.actions[0].load_pct.map(Number)], ["upper", [0, 2.5]], "upper body, +0 to +2.5%");
+    const fine = await lift(PA, "TP7_Bench", { step_kg: 1.25 });
+    assertEq(brief(fine)[0][3], [101.25, 101.25], "on the lifter's 1.25 kg step, exactly +1.25%");
+    assertEq(Number(fine.params.step_kg), 1.25, "the step used is said");
+  });
+
+  await check("TP-7 progression.unrated: rated sets without a target, reps_max not reached: hold, no load increase anywhere", async () => {
+    const rdl = await lift(PA, "TP7_RDL");
+    assertEq(brief(rdl), [["TP7_RDL.next", "progression.unrated", "hold", [100, 100], true]], "one action, a hold");
+    assert(rdl.actions.every((a) => Number(a.load_kg[1]) <= Number(a.from_load_kg)), "nothing raises the load");
+    assert(rdl.actions[0].reason.includes("no target RPE"), `says why: ${rdl.actions[0].reason}`);
+    assertEq([rdl.actions[0].exposure.rated_sets, rdl.actions[0].exposure.hardest_rpe, rdl.actions[0].exposure.comparable],
+      [2, 7.5, false], "two of three sets rated, the hardest compared only against a target");
+  });
+
+  await check("TP-7 progression.add / progression.hold: every rated set below target adds; a set AT target holds (the tie)", async () => {
+    assertEq(brief(await lift(PA, "TP7_RDL", { target_rpe: 8 }))[0], ["TP7_RDL.next", "progression.add", "add", [102.5, 102.5], true],
+      "hardest 7.5 under target 8: +2.5%");
+    const tie = await lift(PA, "TP7_RDL", { target_rpe: 7.5 });
+    assertEq(brief(tie), [["TP7_RDL.next", "progression.hold", "hold", [100, 100], true]], "hardest 7.5 AT target 7.5: hold");
+    const over = await lift(PA, "TP7_RDL", { target_rpe: 6.5 });
+    assertEq([over.actions[0].rule, over.actions[0].move, over.actions[0].bad_in_a_row], ["progression.back_off", "hold", 1],
+      "a set 1 RPE over target once: counted toward a back-off, held");
+  });
+
+  await check("TP-7 progression.back_off: two bad exposures in a row: -5% and the fatigue flag; hold stays on offer", async () => {
+    const pd = await lift(PA, "TP7_Pulldown");
+    assertEq(brief(pd), [
+      ["TP7_Pulldown.next", "progression.back_off", "reduce", [55, 55], true],
+      ["TP7_Pulldown.hold", "progression.hold", "hold", [60, 60], false],
+    ], "-5% is 57 kg: 55 on the step, never more than the cut");
+    assertEq([pd.actions[0].outcome, pd.actions[0].fatigue_flag, pd.actions[0].bad_in_a_row, pd.actions[0].body],
+      ["warn", true, 2, "upper"], "warned, flagged, two in a row");
+  });
+
+  await check("TP-7 not evaluable: bodyweight, timed and unprescribed lifts are said, never guessed", async () => {
+    for (const [ex, says] of [["TP7_Pullup", "Bodyweight"], ["TP7_Plank", "No finished session"], ["TP7_Curl", "No finished session"]]) {
+      const a = await lift(PA, ex);
+      assertEq([a.actions, a.not_evaluable.length, a.not_evaluable[0].exercise_id], [[], 1, ex], `${ex}: no action`);
+      assert(a.not_evaluable[0].reason.startsWith(says), `${ex}: ${a.not_evaluable[0].reason}`);
+      assertEq(a.not_evaluable[0].evidence, (await one(`select guardrail_evidence('progression.unrated') as e`)).e, `${ex}: evidence`);
+    }
+  });
+
+  await check("TP-7 panel: with no lift named, every Strength panel lift gets its actions, one default each", async () => {
+    const all = await allowed(PA, "strength");
+    const ids = [...new Set(all.actions.map((a) => a.exercise_id))].sort();
+    const panel = (await db.query(`select exercise_id from v_primary_lifts where user_id = $1 order by exercise_id`, [PA])).rows.map((r) => r.exercise_id);
+    assertEq(ids, panel, "the panel's lifts");
+    assertEq(panel, ["TP7_Bench", "TP7_Pulldown", "TP7_RDL", "TP7_Squat"], "the four primaries");
+    for (const ex of ids) assertEq(all.actions.filter((a) => a.exercise_id === ex && a.default).length, 1, `${ex}: one default`);
+    assertEq(new Set(all.actions.map((a) => a.id)).size, all.actions.length, "ids are unique");
+  });
+
+  await check("TP-7 evidence: every action and every rule it names carries {tag, source, population, risk}", async () => {
+    const all = await allowed(PA, "strength", { target_rpe: 8 });
+    const named = new Set();
+    for (const a of all.actions) {
+      assertEq(a.evidence, (await one(`select guardrail_evidence($1) as e`, [a.rule])).e, `${a.id}: evidence of ${a.rule}`);
+      named.add(a.rule);
+      for (const r of a.bounded_by) named.add(r);
+    }
+    assertEq(all.evidence.map((e) => e.rule).sort(), [...named].sort(), "the answer's evidence covers every rule it names, once");
+    for (const e of all.evidence) assertEq(Object.keys(e).sort(), ["population", "risk", "rule", "source", "tag"], `${e.rule}: the four`);
+  });
+
+  // PG: squat 20 days ago, bench 10 days ago; then a bone-stress red flag.
+  await program(PG, "G", [
+    { key: "squat", ex: "TP7_Squat", sets: 3, min: 5, max: 5, kg: 100 },
+    { key: "bench", ex: "TP7_Bench", sets: 3, min: 5, max: 5, kg: 100 },
+  ]);
+  await sets(PG, await session(PG, 20), "TP7_Squat", rxIds["G:squat"], 100, [5, 5, 5]);
+  await sets(PG, await session(PG, 10), "TP7_Bench", rxIds["G:bench"], 100, [5, 5, 5]);
+
+  await check("TP-7 detraining: 15+ days since a lift replaces the table with the return load; 8-14 days offers about 95%", async () => {
+    const squat = await lift(PG, "TP7_Squat");
+    assertEq(brief(squat), [["TP7_Squat.gap_return", "detraining", "reduce", [90, 90], true]], "first session back at about 90%");
+    assertEq(squat.actions[0].outcome, "warn", "said");
+    const bench = await lift(PG, "TP7_Bench");
+    assertEq(brief(bench), [
+      ["TP7_Bench.next", "progression.double", "add", [100, 102.5], true],
+      ["TP7_Bench.hold", "progression.hold", "hold", [100, 100], false],
+      ["TP7_Bench.gap_return", "detraining", "reduce", [95, 95], false],
+    ], "the table still leads at 10 days; continuing at about 95% is on offer");
+  });
+
+  await check("TP-7 running: long_run is the spike cap's allowance; a bone-stress red flag holds it and leaves strength alone", async () => {
+    const run = await allowed(PA, "running");
+    assertEq(run.actions.map((a) => [a.id, a.rule, Number(a.max_km), Number(a.max_min), a.default]),
+      [["long_run", "spike_cap", 1, 10, true]], "no runs in 30 days: the floor and nothing more");
+    assertEq(run.actions[0].bounded_by, ["spike_cap", "spike_cap.duration", "spike_cap.floor", "spike_cap.exclude_events"], "bounds");
+    const base = (await one(`select guardrail_run_baseline($1) as b`, [PA])).b;
+    assertEq([Number(run.actions[0].max_km), Number(run.actions[0].max_min)], [Number(base.next_allowed_km), Number(base.next_allowed_min)],
+      "the same numbers get_guardrails shows");
+    const ep = (await one(`insert into symptom_episodes (id, user_id, body_region, opened_on) values (gen_random_uuid(), $1, 'shin', current_date - 1) returning id`, [PG])).id;
+    await db.query(`insert into red_flags (id, user_id, episode_id, focal_bone_tenderness, reported_at) values (gen_random_uuid(), $1, $2, true, now())`, [PG, ep]);
+    const held = await allowed(PG, "running");
+    assertEq([held.actions, held.held.map((v) => [v.rule, v.outcome])], [[], [["red_flag.bone_stress", "refer"]]], "running held, and why");
+    assertEq((await lift(PG, "TP7_Bench")).actions.length, 3, "strength is not held by a running red flag");
+  });
+
+  // PP: squat 3x5 @100 two days ago, then pain in lifting.
+  await program(PP, "P", [{ key: "squat", ex: "TP7_Squat", sets: 3, min: 5, max: 5, kg: 100 }]);
+  const ppSession = await session(PP, 2);
+  await sets(PP, ppSession, "TP7_Squat", rxIds["P:squat"], 100, [5, 5, 5]);
+
+  await check("TP-7 pain.lifting: pain over the threshold offers the return ramp and a hold; a warning removes every increase", async () => {
+    assertEq(brief(await lift(PP, "TP7_Squat"))[0][1], "progression.double", "no pain: the table");
+    await db.query(`insert into pain_checks (id, user_id, session_id, phase, nrs_0_10, captured_at)
+                    values (gen_random_uuid(), $1, $2, 'during', 7, now() - interval '2 days')`, [PP, ppSession]);
+    const block = await lift(PP, "TP7_Squat");
+    assertEq(brief(block), [
+      ["TP7_Squat.pain_return", "pain.lifting", "reduce", [50, 70], true],
+      ["TP7_Squat.hold", "progression.hold", "hold", [100, 100], false],
+    ], "return from 50-70% of 100 kg, or hold; no increase");
+    assertEq(block.held.map((v) => [v.rule, v.outcome]), [["pain.lifting", "block"]], "held by pain, and said");
+    assert(block.actions.every((a) => a.bounded_by.includes("pain.lifting")), "every action names the pain rule");
+    // A warning: 4/10 in the session, 5/10 the next morning (worse).
+    await db.query(`delete from pain_checks where user_id = $1`, [PP]);
+    await db.query(`insert into pain_checks (id, user_id, session_id, phase, nrs_0_10, captured_at)
+                    values (gen_random_uuid(), $1, $2, 'during', 4, now() - interval '2 days')`, [PP, ppSession]);
+    await db.query(`insert into pain_checks (id, user_id, phase, nrs_0_10, captured_at)
+                    values (gen_random_uuid(), $1, 'next_morning', 5, now() - interval '1 day')`, [PP]);
+    const warn = await lift(PP, "TP7_Squat");
+    assertEq(brief(warn), [["TP7_Squat.hold", "progression.hold", "hold", [100, 100], true]], "the increase is gone; hold is the default");
+    assertEq(warn.held.map((v) => [v.rule, v.outcome]), [["pain.lifting", "warn"]], "held by the warning");
+  });
+
+  // PI: a squat exposure, then a fever.
+  await program(PI, "I", [{ key: "squat", ex: "TP7_Squat", sets: 3, min: 5, max: 5, kg: 100 }]);
+  await sets(PI, await session(PI, 2), "TP7_Squat", rxIds["I:squat"], 100, [5, 5, 5]);
+
+  await check("TP-7 illness.fever: a fever leaves no strength or running action, and says why", async () => {
+    assertEq((await lift(PI, "TP7_Squat")).actions.length, 2, "before the fever");
+    await asUser(PI, `insert into disruptions (user_id, kind, starts_on, fever_days) values ($1, 'illness', current_date - 1, 2)`, [PI]);
+    for (const kind of ["strength", "running"]) {
+      const a = await allowed(PI, kind, kind === "strength" ? { exercise_id: "TP7_Squat" } : {});
+      assertEq([a.actions, a.held.map((v) => [v.rule, v.outcome])], [[], [["illness.fever", "block"]]], `${kind}: nothing allowed`);
+    }
+  });
+
+  await check("TP-7 scope and identity: closed scope, the athlete only, another athlete's private lift reads as unknown", async () => {
+    assertEq(await codeOf(() => asUser(PB, `select guardrail_allowed_actions($1, 'strength', '{}')`, [PA])),
+      "42501: guardrails are evaluated for the signed-in athlete only", "PB asking about PA");
+    const secret = await codeOf(() => lift(PA, "TP7_Secret"));
+    const missing = await codeOf(() => lift(PA, "No_Such_Lift"));
+    assertEq([secret.split(":")[0], missing.split(":")[0]], ["22023", "22023"], "both refused");
+    assertEq(secret.replace("TP7_Secret", "X"), missing.replace("No_Such_Lift", "X"), "a private lift reads exactly like a missing one");
+    assertEq(brief(await lift(PB, "TP7_Secret")), [], "its owner may ask (and has no exposure)");
+    for (const [kind, scope, why] of [
+      ["swimming", {}, "kind"], ["running", { exercise_id: "TP7_Squat" }, "running takes no scope"],
+      ["strength", { lift: "TP7_Squat" }, "unknown key"], ["strength", { target_rpe: 7.3 }, "half points"],
+      ["strength", { target_rpe: 11 }, "the RPE scale"], ["strength", { step_kg: 0 }, "a step above zero"],
+      ["strength", { exercise_id: 5 }, "a string id"],
+    ]) {
+      assertEq((await codeOf(() => allowed(PA, kind, scope)))?.split(":")[0], "22023", why);
+    }
+    assertEq(await allowed(PA, "strength", {}, "rls"), await allowed(PA, "strength", {}, "service"),
+      "the athlete through RLS and the MCP server (service role) get the same answer");
+    const fns = await db.query(`
+      select p.proname, p.prosecdef, p.provolatile,
+             has_function_privilege('anon', p.oid, 'execute') as anon,
+             has_function_privilege('authenticated', p.oid, 'execute') as authed
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('guardrail_allowed_actions', 'guardrail_progression_table', 'guardrail_lift_exposures',
+                                                    'gr_progression', 'gr_progression_exposure', 'gr_load_range')
+       order by 1`);
+    assertEq(fns.rows.map((r) => [r.proname, r.prosecdef, r.provolatile]), [
+      ["gr_load_range", false, "i"], ["gr_progression", false, "i"], ["gr_progression_exposure", false, "i"],
+      ["guardrail_allowed_actions", false, "s"], ["guardrail_lift_exposures", false, "s"], ["guardrail_progression_table", false, "s"],
+    ], "invoker throughout; the rules immutable, the reads stable");
+    assert(fns.rows.filter((r) => r.proname.startsWith("guardrail_")).every((r) => !r.anon && r.authed), "anon cannot read; the athlete can");
+  });
+
+  await check("TP-7 progression.add / progression.back_off overrides within bounds move the steps, in the actions and the visible table", async () => {
+    const table0 = (await one(`select guardrail_progression_table($1) as t`, [PA])).t;
+    assertEq(table0.map((r) => r.rule), ["progression.add", "progression.double", "progression.hold", "progression.unrated", "progression.back_off"],
+      "the spec's order");
+    assertEq(table0.map((r) => r.tag), Array(5).fill("CONVENTION"), "visible defaults");
+    assert(table0.every((r) => /^Unconfirmed placeholder \(ST-181\): /.test(r.source)), "every row says its numbers await ST-181");
+    assert(table0[0].when.includes("BELOW the target RPE"), "the tie is said where the athlete reads it");
+    assertEq([table0[0].params.lower_pct.effective, table0[0].params.upper_pct.effective, table0[4].params.cut_pct.effective,
+              table0[4].params.exposures.effective].map(Number), [2.5, 1.25, 5, 2], "defaults");
+    assertEq(table0.map((r) => r.overridable), [true, false, false, false, true], "only add and back_off carry a number to move");
+    await asUser(PA, `insert into guardrail_overrides (user_id, rule_key, value, reason) values
+      ($1, 'progression.add', '{"lower_pct": 5, "upper_pct": 2.5}', 'faster block'),
+      ($1, 'progression.back_off', '{"cut_pct": 10, "exposures": 1}', 'back off at once')`, [PA]);
+    assertEq(brief(await lift(PA, "TP7_Squat"))[0][3], [105, 105], "squat +5%");
+    assertEq(brief(await lift(PA, "TP7_Bench"))[0][3], [102.5, 102.5], "bench +2.5%");
+    assertEq(brief(await lift(PA, "TP7_Pulldown"))[0][3], [52.5, 52.5], "pulldown -10% (54 kg, 52.5 on the step)");
+    const once = await lift(PA, "TP7_RDL", { target_rpe: 6.5 });
+    assertEq([once.actions[0].rule, once.actions[0].move, once.actions[0].load_kg.map(Number)], ["progression.back_off", "reduce", [90, 90]],
+      "one bad exposure now backs off");
+    const all = await allowed(PA, "strength");
+    assertEq([all.params.lower_pct, all.params.upper_pct, all.params.cut_pct, all.params.bad_exposures].map(Number), [5, 2.5, 10, 1], "params say what was used");
+    const table1 = (await one(`select guardrail_progression_table($1) as t`, [PA])).t;
+    assertEq([table1[0].params.lower_pct.effective, table1[0].params.lower_pct.overridden].map(String), ["5", "true"], "the table shows the override");
+    assert(table1[0].next.startsWith("+5% lower body"), table1[0].next);
+    assertEq(await codeOf(() => asUser(PA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                            values ($1, 'progression.add', '{"lower_pct": 10}', 'too far')`, [PA])).then((c) => c?.split(":")[0]),
+      "23514", "outside its bounds is refused");
+  });
+}
+
 // --- ST-191: the confirm-change decision is checked under the program lock (20261208070000)
 // PGlite has one connection, so these are the sequential cases: the tool's
 // pre-check sees a draft, a confirm commits, the edit arrives. The real
