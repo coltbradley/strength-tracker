@@ -76,7 +76,8 @@ struct SessionView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "line.3.horizontal")
-                    Text("\(model.sets.count)/\(model.entries.reduce(0) { $0 + $1.plannedSets })")
+                    let totals = model.totals
+                    Text("\(totals.done)/\(totals.target)")
                 }
                 .font(Typeface.sans(16, .bold))
                 .foregroundStyle(Theme.text)
@@ -125,9 +126,13 @@ struct SessionView: View {
                     Text(e.name).font(Typeface.sans(32, .heavy, relativeTo: .largeTitle))
                         .tracking(32 * Tokens.trackTight).foregroundStyle(Theme.text)
                         .accessibilityIdentifier("focus-title")
-                    if e.plannedSets > 0 {
-                        Text("Set \(min(model.setsFor(e).count + 1, e.plannedSets)) of \(e.plannedSets)").eyebrow(size: 14)
-                        SetSegments(done: model.setsFor(e).count, total: e.plannedSets)
+                    if model.nextKind(e) == .warmup {
+                        // Warmups are their own count, never part of "Set n of N".
+                        Text("Warmup \(min(model.count(e, .warmup) + 1, e.warmupSets)) of \(e.warmupSets)").eyebrow(size: 14)
+                        SetSegments(done: model.count(e, .warmup), total: e.warmupSets)
+                    } else if e.targetSets > 0 {
+                        Text("Set \(min(model.progress(e) + 1, e.targetSets)) of \(e.targetSets)").eyebrow(size: 14)
+                        SetSegments(done: min(model.progress(e), e.targetSets), total: e.targetSets)
                     }
                     if let skip = model.skips[e.id], skip.scope == .exercise {
                         skippedBlock(e, skip)
@@ -136,7 +141,7 @@ struct SessionView: View {
                         if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
                         LoadPicture(model: model, entry: e, compact: true)
                     } else {
-                        if let b = e.bracket(after: model.setsFor(e).count) {
+                        if let b = model.nextBracket(e) {
                             Text(schemeText(b, unit: model.unit)).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
                             if let n = b.notes, !n.isEmpty {
                                 (Text("Coach cue · ").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.info)
@@ -354,7 +359,8 @@ struct EntryCard: View {
 
     var body: some View {
         let logged = model.setsFor(entry)
-        let planned = max(entry.plannedSets, logged.count)
+        let upcoming = model.upcoming(entry)
+        let planned = logged.count + upcoming.count
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 if let label = model.supersetLabel(entry) {
@@ -362,12 +368,12 @@ struct EntryCard: View {
                 }
                 Text(entry.name).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
                 Spacer()
-                Text(entry.plannedSets > 0 ? "\(logged.count)/\(entry.plannedSets)" : "\(logged.count)")
+                Text(entry.targetSets > 0 ? "\(model.progress(entry))/\(entry.targetSets)" : "\(logged.count)")
                     .font(Typeface.mono(14)).foregroundStyle(Theme.textDim)
             }
             .padding(.bottom, Tokens.s4)
             ForEach(0..<planned, id: \.self) { i in
-                row(i, logged: logged)
+                row(i, logged: logged, upcoming: upcoming)
             }
             if planned == 0 {
                 Text("No sets yet").font(Typeface.mono(14)).foregroundStyle(Theme.textDim).padding(.vertical, Tokens.s4)
@@ -384,7 +390,7 @@ struct EntryCard: View {
     }
 
     @ViewBuilder
-    func row(_ i: Int, logged: [LoggedSet]) -> some View {
+    func row(_ i: Int, logged: [LoggedSet], upcoming: [ResolvedPrescription]) -> some View {
         if i < logged.count {
             let s = logged[i]
             HStack(spacing: Tokens.s6) {
@@ -400,7 +406,7 @@ struct EntryCard: View {
             .accessibilityIdentifier("logged-set")
         } else {
             let isNext = i == logged.count
-            let b = entry.bracket(after: i)
+            let b = upcoming.indices.contains(i - logged.count) ? upcoming[i - logged.count] : nil
             HStack(spacing: Tokens.s6) {
                 Text("\(i + 1)").font(Typeface.mono(14, isNext ? .bold : .regular))
                     .foregroundStyle(isNext ? Theme.current : Theme.textDim).frame(width: 22, alignment: .leading)
@@ -539,10 +545,13 @@ struct Dock: View {
     }
 
     func eyebrowText(_ e: Entry) -> String {
-        let n = model.setsFor(e).count + 1
         let label = model.supersetLabel(e).map { "\($0) · " } ?? ""
-        if e.plannedSets > 0 {
-            return n > e.plannedSets ? "\(label)Extra set \(n)" : "\(label)Next set · set \(n) of \(e.plannedSets)"
+        if model.nextKind(e) == .warmup {
+            return "\(label)Next set · warmup \(model.count(e, .warmup) + 1) of \(e.warmupSets)"
+        }
+        let n = model.progress(e) + 1
+        if e.targetSets > 0 {
+            return n > e.targetSets ? "\(label)Extra set \(n)" : "\(label)Next set · set \(n) of \(e.targetSets)"
         }
         return "\(label)Set \(n)"
     }

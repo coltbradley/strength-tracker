@@ -132,3 +132,57 @@ private func play(_ start: [RoundMember], first: String) -> [(id: String, decisi
     #expect(SupersetRounds.label(group: 0, position: 1) == "A1")
     #expect(SupersetRounds.label(group: 40, position: 2) == "Z2")
 }
+
+// #101: a warmup and a working set are two separate runs. A log is placed in
+// its own kind's round (Session.tsx's RoundCount for the kind being logged);
+// once no member owes that kind, the screen goes back to the working round.
+
+@Test func aWarmupOnOneMemberRestsAndStaysOnThatMember() {
+    // A1: 1 warmup + 3 working; A2: 3 working, no warmups.
+    let warmups = [RoundMember(id: "A1", progress: 0, target: 1, skipped: false),
+                   RoundMember(id: "A2", progress: 0, target: 0, skipped: false, rule: .noneOwed)]
+    let working = members([("A1", 0, 3, false), ("A2", 0, 3, false)])
+    let d = SupersetRounds.logDecision(members: warmups, mine: 0, working: working)
+    // A2 owes no warmup, so the warmup round closes at once: A1 records its
+    // rest, rest starts, and the working round opens on A1.
+    #expect(d == .init(recordsRest: true, startsRest: true, next: "A1"))
+}
+
+@Test func warmupsOnBothMembersAreTheirOwnRoundThenTheWorkingRoundOpens() {
+    let working = members([("A1", 0, 3, false), ("A2", 0, 3, false)])
+    let a1 = SupersetRounds.logDecision(
+        members: [RoundMember(id: "A1", progress: 0, target: 1, skipped: false),
+                  RoundMember(id: "A2", progress: 0, target: 1, skipped: false)],
+        mine: 0, working: working)
+    #expect(a1 == .init(recordsRest: true, startsRest: false, next: "A2"))
+    let a2 = SupersetRounds.logDecision(
+        members: [RoundMember(id: "A1", progress: 1, target: 1, skipped: false),
+                  RoundMember(id: "A2", progress: 0, target: 1, skipped: false)],
+        mine: 1, working: working)
+    // A2's warmup is the second half of the warmup round: null rest; then the
+    // working round opens on A1.
+    #expect(a2 == .init(recordsRest: false, startsRest: true, next: "A1"))
+}
+
+@Test func warmupsNeverAdvanceTheWorkingRound() {
+    // The old count put A1's warmup in its working progress, so A1 looked a
+    // round ahead and the dock went to A2 with no rest.
+    let working = members([("A1", 0, 3, false), ("A2", 0, 3, false)])
+    let d = SupersetRounds.logDecision(
+        members: [RoundMember(id: "A1", progress: 0, target: 2, skipped: false),
+                  RoundMember(id: "A2", progress: 0, target: 0, skipped: false, rule: .noneOwed)],
+        mine: 0, working: working)
+    // A1 still owes a second warmup: rest after the round (A2 owes none), A1 again.
+    #expect(d == .init(recordsRest: true, startsRest: true, next: "A1"))
+}
+
+@Test func anUnprescribedMemberIsFinishedAfterOneSet() {
+    // entries.ts entryMet: an entry with no plan is done once one set is in.
+    let m = RoundMember(id: "X", progress: 0, target: 0, skipped: false, rule: .oneSet)
+    #expect(!m.finished)
+    var after = m
+    after.progress = 1
+    #expect(after.finished)
+    // A pair with one: NOW is the other, by the general rule.
+    #expect(SupersetRounds.now([after, RoundMember(id: "A2", progress: 1, target: 3, skipped: false)]) == "A2")
+}
