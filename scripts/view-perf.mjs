@@ -68,10 +68,12 @@
 //     it) is timed before each round, and a runner slower than the reference
 //     gets proportionally more time, a faster one less (MIN_SCALE to
 //     MAX_SCALE), so a regression is as visible on a fast laptop as in CI.
-//     Measured 2026-12-08, it tracks CPU speed with views gaining a little
-//     more than it on faster CPUs: three GitHub CPUs (calibration 0.88x,
-//     1x, 1.30x; views 0.77x, 1x, 1.42-1.59x) and an M-series Mac's
-//     performance cores (0.61-0.66x; views 0.54-0.61x). Not a starved
+//     Measured 2026-12-08, it tracks CPU speed, views spreading a little
+//     more than it: four GitHub CPUs (calibration 0.76x, 0.88x, 1x, 1.30x;
+//     views 0.65x, 0.77x, 1x, 1.42-1.59x) and an M-series Mac's
+//     performance cores (0.61-0.66x; views 0.54-0.61x). So on the slowest
+//     GitHub CPU the closest probes sit at 83-87% of their scaled budget,
+//     where CI's run-to-run noise is about 1%. Not a starved
 //     process: under macOS background QoS (taskpolicy -b) beside a busy app
 //     views slowed 3 to 7 times while it slowed 3, so time budgets at
 //     normal priority.
@@ -149,9 +151,10 @@ export const CALIBRATION_SQL = `
 /**
  * CALIBRATION_SQL's fastest run on the reference runner: GitHub's
  * ubuntu-latest, where CI holds the budgets, on the slower of the two CPUs it
- * handed out on 2026-12-08 (115.9 to 117 ms over three rounds, run
- * 48140467970; the other 101.6 ms, run 48140444416, with views at 0.77 of the
- * time). An M-series Mac's performance cores run it in about 71-76 ms.
+ * handed out on 2026-12-08 that budgets were set against (115.9 to 117 ms
+ * over three rounds, run 48140467970; the others 88, 101.6 and 151 ms, runs
+ * 48153847960, 48140444416 and 48144234760). An M-series Mac's performance
+ * cores run it in about 71-87 ms.
  * Re-measure it whenever the budgets are re-measured on another machine:
  * `node scripts/view-perf.mjs` and the test both print it.
  */
