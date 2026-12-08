@@ -5244,3 +5244,25 @@ Evidence: `docs/research/2026-12-07-unified-load.md` and
 
 Each is a CONVENTION catalogue row. Changing one is a migration and a new
 entry here.
+
+## 2026-12-08: native sync engine is (B), our own PostgREST pull (ST-87)
+
+**Decision (owner):** the native apps download through our own pull. That is:
+- a trigger-fed, compacted per-user change log with no row data;
+- an `xid8` / `pg_snapshot_xmin` watermark, tombstones, and a resumable, paged, SECURITY INVOKER `sync.pull`;
+- a deduplicated Realtime Broadcast ping.
+
+PowerSync Sync Streams (A) is not adopted.
+
+**Why (spike PR #55, server half, 28/28 tests):**
+- **One read boundary.** RLS stays the only read boundary. A routing bug in (B) can leak at most a UUID; a stream-filter bug in (A) leaks whole rows.
+- **No replication.** (B) needs no replication slot and no second datastore holding health data. (A) needs `max_slot_wal_keep_size`, and it serves stale data, then drops clients, after a lost slot.
+- **Correct under concurrency.** With 8 concurrent writers holding transactions open, (B) missed 0 sets where a naive `seq` cursor missed 87–146.
+- **Initial sync cost.** A 30k-set initial sync took 1.7–1.85 s and 2.1 MB gzip for (B), with a first usable screen in 221 ms, against 1.3 s and 4.2 MB for (A). The cost is acceptable.
+
+**Carried into the build:**
+- writes stay on `mutations.apply` (M2, live);
+- the spike's `FOR UPDATE`-under-append-only-RLS finding (the `set_voids` primary key serves as the lock);
+- the `grant authenticated … with inherit true` note for `app_mutator`.
+
+The Swift client half was not run in the spike, so the production build verifies its client cost. If that cost proves high, this decision is revisited with numbers.
