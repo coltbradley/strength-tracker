@@ -7129,6 +7129,42 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     }
   });
 
+  await check("ST-150: a 42501 is a verdict only when RLS or our own RAISE said no; any other is a missing privilege, a server fault", async () => {
+    // is_server_fault(sqlstate, message, PG_EXCEPTION_CONTEXT), 20261208030000.
+    // The messages and context shapes are the ones PGlite produced on the
+    // real mutation paths (the M5 readiness check below drives three of them).
+    const fault = async (state, message, context) =>
+      (await db.query(`select mutations.is_server_fault($1, $2, $3) as f`, [state, message, context])).rows[0].f;
+    const stmt = (sql, fn, at = "SQL statement") => `SQL statement "${sql}"\nPL/pgSQL function ${fn} line 20 at ${at}`;
+    const cases = [
+      // the engine refusing the server's own code a privilege: retry
+      ["42501", "permission denied for table set_voids", stmt("insert into public.set_voids (set_id, user_id) values (v_set, v_uid)", "mutations.void_set_v1(uuid,jsonb)"), true],
+      ["42501", "permission denied for table exercises", stmt("insert into public.sets (id) values (v_row.id)", "mutations.log_set_v1(uuid,jsonb)"), true],
+      ["42501", "permission denied for function apply_plan_edit_with_delete", stmt("SELECT public.apply_plan_edit_with_delete(v_day)", "mutations.apply_plan_edit_v1(uuid,jsonb)", "PERFORM"), true],
+      ["42501", "permission denied for schema public", "PL/pgSQL function mutations.void_set_v1(uuid,jsonb) line 17 at SQL statement", true],
+      ["42501", "must be owner of materialized view v_probe", stmt("refresh materialized view public.v_probe", "mutations.probe_v1(uuid,jsonb)"), true],
+      ["42501", "permission denied for table sets", null, true],
+      // only the INNERMOST frame counts: a privilege error while evaluating a
+      // RAISE's own message expression is still the engine's refusal
+      ["42501", "permission denied for table sets", 'SQL expression "(select count(*) from public.sets)"\nPL/pgSQL function public.probe() line 3 at RAISE', true],
+      // a row-level security policy refusing the row: a verdict, ledgered
+      ["42501", 'new row violates row-level security policy for table "sets"', stmt("insert into public.sets (id) values (v_row.id)", "mutations.log_set_v1(uuid,jsonb)"), false],
+      ["42501", 'new row violates row-level security policy (USING expression) for table "exercise_prefs"', stmt("insert into public.exercise_prefs (user_id) values (v_uid) on conflict do update set bar_kg = 1", "mutations.set_exercise_pref_v1(uuid,jsonb)"), false],
+      // our own code refusing it with RAISE: a verdict, whatever it says
+      ["42501", "planned workout not found", 'PL/pgSQL function apply_plan_edit_with_delete(uuid,uuid,jsonb,uuid[],text,boolean,uuid[],uuid) line 17 at RAISE\nSQL statement "SELECT public.apply_plan_edit_with_delete(v_day)"', false],
+      ["42501", "permission denied: worded like a privilege error on purpose", "PL/pgSQL function public.probe_trigger() line 4 at RAISE\nSQL statement \"insert into public.sets (id) values (v_row.id)\"", false],
+      // the SQLSTATE-only classes are unchanged
+      ["42703", 'column "nope" does not exist', null, true],
+      ["0A000", "not supported", null, true],
+      ["P0003", "query returned more than one row", null, true],
+      ["P0001", "refused", "PL/pgSQL function public.probe() line 3 at RAISE", false],
+      ["23514", "check failed", null, false],
+      ["MRREJ", "nope", "PL/pgSQL function public.probe() line 3 at RAISE", false],
+    ];
+    for (const [state, message, context, expected] of cases)
+      assertEq([state, message, await fault(state, message, context)], [state, message, expected], "is_server_fault");
+  });
+
   await check("replay: a REJECTED ledger row with different args under the same id is mutation_id_reused", async () => {
     const id = MID(9300);
     const first = await apply(MA, env(id, "probe", { action: "reject" }));
@@ -7703,8 +7739,46 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       assertEq(bad.map(([k, r]) => `${k}:${r.status}:${r.code}:${r.message ?? ""}`), [], "every mutation accepted");
       // And the visible-exercise clause still holds when app_mutator writes
       // through its own grants, its read of exercises included (ST-137).
-      const priv = await run(SU, "log_set", setArgs(RS(44), MS(40), { exercise_id: "Mut_Private_Lift", set_index: 9 }));
+      const privId = nextId();
+      const privArgs = setArgs(RS(44), MS(40), { exercise_id: "Mut_Private_Lift", set_index: 9 });
+      const priv = await run(SU, "log_set", privArgs, privId);
       assertEq([priv.status, priv.code], ["rejected", "42501"], "another user's private exercise, with authenticated writes revoked");
+      // ST-150: that 42501 is the POLICY's verdict on the row, so it stays a
+      // final, ledgered rejection and the same id replays it.
+      assert(/violates row-level security policy/.test(priv.message ?? ""), `the policy's wording: ${priv.message}`);
+      assertEq((await ledger(SU, privId)).map((x) => [x.status, x.code]), [["rejected", "42501"]], "a policy refusal is ledgered");
+      const privAgain = await run(SU, "log_set", privArgs, privId);
+      assertEq([privAgain.status, privAgain.code, privAgain.replayed], ["rejected", "42501", true], "and replays as rejected");
+      // So is our own code's 42501 (a plan function's RAISE).
+      const foreignId = nextId();
+      const foreignArgs = { planned_workout_id: RW(42), ordered_ids: [] };
+      const foreign = await run(SO, "apply_plan_edit", foreignArgs, foreignId);
+      assertEq([foreign.status, foreign.code], ["rejected", "42501"], `another user's day: ${JSON.stringify(foreign)}`);
+      assertEq((await ledger(SO, foreignId)).map((x) => [x.status, x.code]), [["rejected", "42501"]], "a RAISEd refusal is ledgered");
+      const foreignAgain = await run(SO, "apply_plan_edit", foreignArgs, foreignId);
+      assertEq([foreignAgain.status, foreignAgain.code, foreignAgain.replayed], ["rejected", "42501", true], "and replays as rejected");
+      // A missing PRIVILEGE is the server's fault, not the write's: with
+      // app_mutator's own set_voids insert grant gone too (the M5 failure
+      // mode: a mutation path reaching a table it was never granted), the
+      // void is answered retry, never ledgered, and the SAME mutation id lands
+      // once a migration puts the grant back.
+      const started = await run(SU, "start_session", { session_id: MS(42), planned_workout_id: null, started_at: iso(600_000) });
+      const logged = await run(SU, "log_set", setArgs(RS(45), MS(42)));
+      assertEq([started.status, logged.status], ["accepted", "accepted"], "a set to void");
+      await db.exec(`revoke insert on public.set_voids from app_mutator`);
+      assertEq((await db.query(`select has_table_privilege('app_mutator', 'public.set_voids', 'insert') as can`)).rows[0].can, false, "no grant left");
+      const voidId = nextId();
+      const denied = await run(SU, "void_set", { set_id: RS(45) }, voidId);
+      assertEq([denied.status, denied.code, denied.replayed], ["retry", "42501", false], `a missing grant is retry: ${JSON.stringify(denied)}`);
+      assertEq(denied.message, "permission denied for table set_voids", "the engine's own wording reaches the client");
+      assertEq(await ledger(SU, voidId), [], "a missing grant is never ledgered");
+      assertEq(await voided(RS(45)), false, "nothing voided");
+      await db.exec(`grant insert on public.set_voids to app_mutator`);
+      const fixed = await run(SU, "void_set", { set_id: RS(45) }, voidId);
+      assertEq([fixed.status, fixed.replayed], ["accepted", false], `the same id lands once the grant is back: ${JSON.stringify(fixed)}`);
+      assertEq(await voided(RS(45)), true, "voided");
+      const fixedAgain = await run(SU, "void_set", { set_id: RS(45) }, voidId);
+      assertEq([fixedAgain.status, fixedAgain.replayed], ["accepted", true], "and from then on replays as accepted");
     } finally {
       await db.exec(`rollback;`);
     }

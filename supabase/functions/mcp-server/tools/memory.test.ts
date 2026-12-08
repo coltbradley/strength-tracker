@@ -145,8 +145,12 @@ Deno.test("update_memory reports an unknown or another user's id", async () => {
   assertStringIncludes(result.content[0].text, "get_memory");
 });
 
-Deno.test("update_memory is a non-destructive write", () => {
-  assertEquals(h("update_memory").meta.readOnly, false);
+// It overwrites the old wording in place, so clients must treat it as
+// destructive and ask first (#95).
+Deno.test("update_memory is a destructive write", () => {
+  const { meta } = h("update_memory");
+  assertEquals(meta.readOnly, false);
+  assertEquals(meta.destructive, true);
 });
 
 // ST-140 (audit D-2). Every later answer reads standing memory, and the coach
