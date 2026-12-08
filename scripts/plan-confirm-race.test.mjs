@@ -313,11 +313,16 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
     const workers = await Promise.all(Array.from({ length: 6 }, () => connect()));
     const unexpected = [];
     const counts = {};
+    // The property under test: an edit WITHOUT the decision only ever lands on
+    // a draft, however it interleaves with the confirm.
+    const violations = [];
     const ops = {
-      // MCP update_planned_workout, approved.
-      async replace(c, day) {
+      // MCP update_planned_workout, with and without approval in turn.
+      async replace(c, day, i) {
+        const decision = i % 2 === 0;
         await beginAsService(c);
-        await c.query(replaceSql, replaceArgs(day, true));
+        const landed = (await c.query(replaceSql, replaceArgs(day, decision))).rows[0].r;
+        if (!decision && landed.confirmed) violations.push(`an unapproved edit landed on a confirmed program (${day})`);
       },
       // The PWA plan editor: a patch on the day's first row, whole order passed.
       async edit(c, day) {
@@ -353,23 +358,29 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
       },
     };
     const names = Object.keys(ops);
-    // A stale id list is the plan editor's own refusal, not a lock problem.
-    const expected = (name, code) => name === "edit" && (code === "22023" || code === "42501");
+    // Refusals that are the system working: the plan editor's stale id list,
+    // and an unapproved edit once the program is confirmed.
+    const expected = (name, e) =>
+      (name === "edit" && (e.code === "22023" || e.code === "42501")) ||
+      (name === "replace" && e.code === "22023" && e.message === "confirmed program requires confirm_change");
     await Promise.all(workers.map(async (c, w) => {
       for (let i = 0; i < 40; i++) {
         const name = names[(w * 7 + i * 5) % names.length];
         const day = days[(w + i) % days.length];
         try {
-          await ops[name](c, day);
+          await ops[name](c, day, i);
           await c.query("commit");
           counts[name] = (counts[name] ?? 0) + 1;
         } catch (e) {
           await c.query("rollback").catch(() => {});
-          if (!expected(name, e.code)) unexpected.push(`${name}: ${e.code} ${e.message}`);
+          if (expected(name, e)) counts[`${name} refused`] = (counts[`${name} refused`] ?? 0) + 1;
+          else unexpected.push(`${name}: ${e.code} ${e.message}`);
         }
       }
     }));
     assert.deepEqual(unexpected, [], "no deadlock (40P01), lock timeout (55P03) or other failure");
-    for (const n of ["replace", "create", "repeat", "confirm"]) assert.ok((counts[n] ?? 0) > 0, `${n} ran: ${JSON.stringify(counts)}`);
+    assert.deepEqual(violations, [], "every unapproved edit landed on a draft");
+    for (const n of ["replace", "create", "repeat", "confirm", "replace refused"])
+      assert.ok((counts[n] ?? 0) > 0, `${n} happened: ${JSON.stringify(counts)}`);
   });
 });
