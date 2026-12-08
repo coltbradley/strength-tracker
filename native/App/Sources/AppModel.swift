@@ -241,9 +241,17 @@ final class AppModel {
 
     // MARK: auth
 
+    /// Invite-only (ST-173): the app never creates an account. An email the
+    /// server will not sign in throws `NoAccount` (no account, or an invite
+    /// not accepted yet), which the sign-in screen shows as an answer.
     func sendCode(email: String) async throws {
         guard let client else { return }
-        try await client.auth.signInWithOTP(email: email.trimmingCharacters(in: .whitespaces), shouldCreateUser: true)
+        do {
+            try await client.auth.signInWithOTP(email: email.trimmingCharacters(in: .whitespaces), shouldCreateUser: false)
+        } catch {
+            if let refusal = NoAccount.from(error) { throw refusal }
+            throw error
+        }
     }
 
     func verify(email: String, code: String) async throws {
