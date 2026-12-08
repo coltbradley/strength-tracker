@@ -23,12 +23,16 @@ let package = Package(
         .library(name: "StrengthPresentation", targets: ["StrengthPresentation"]),
         .library(name: "GarminDelivery", targets: ["GarminDelivery"]),
         .library(name: "StrengthUI", targets: ["StrengthUI"]),
+        .library(name: "ErrorReports", targets: ["ErrorReports"]),
     ],
     dependencies: [
         .package(path: "../StrengthCore"),
     ],
     targets: [
-        .target(name: "StrengthReads"),
+        // What an error report may carry off the device (ST-159). Foundation
+        // only: the apps bind it to Sentry (native/CrashReporting).
+        .target(name: "ErrorReports"),
+        .target(name: "StrengthReads", dependencies: ["ErrorReports"]),
         .target(
             name: "StrengthPresentation",
             dependencies: ["StrengthReads", .product(name: "StrengthCore", package: "StrengthCore")]
@@ -47,5 +51,6 @@ let package = Package(
             dependencies: ["StrengthPresentation", "StrengthReads", .product(name: "StrengthCore", package: "StrengthCore")]
         ),
         .testTarget(name: "GarminDeliveryTests", dependencies: ["GarminDelivery"]),
+        .testTarget(name: "ErrorReportsTests", dependencies: ["ErrorReports"]),
     ]
 )
