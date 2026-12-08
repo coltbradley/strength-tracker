@@ -24,9 +24,9 @@ A module is done only when all of its rows are closed. This stub is
 | **partial** | Some functions ported and vectored; others listed as open. |
 | **not started** | Nothing in Swift yet. |
 
-## Modules ported in this change (StrengthCore)
+## Modules ported (StrengthCore)
 
-All 28,410 vectors in the ten files pass (Swift 6.0.3, Linux, 2026-12-07).
+The first ten files (28,410 vectors) passed on Swift 6.0.3, Linux, 2026-12-07. ST-161 (2026-12-08) added `sections`, `entries`, `sessionOrder`, `loadStyle` and `setReceipt`: 13,751 more, 15 files in all.
 
 | TS module | Swift | Vectors (fns: count) | TS test file(s), approx. cases | Status | Open in this module |
 | --- | --- | --- | --- | --- | --- |
@@ -40,6 +40,11 @@ All 28,410 vectors in the ten files pass (Swift 6.0.3, Linux, 2026-12-07).
 | `pwa/src/lib/e1rm.ts` | `E1rm.swift` | 933: epleyE1rm 525, qualifiesForE1rm 408 | `e1rm.test.ts` (2) | vectors pass | none |
 | `pwa/src/lib/rpe.ts` | `Rpe.swift` | 1: constants | `rpe.test.ts` (4) | vectors pass | none |
 | `pwa/src/lib/format.ts` | `Format.swift` | 992: formatPlate 343, formatStoredTwin 332, formatAuthoredLoad 317 | `format.test.ts` (33) | partial | Not ported: `workoutName`, `formatRepRange`, `rxHasNoTm`, `rxLoadKg`, `formatRxTarget`, `formatRxSetLine` (need the resolved-prescription type), `formatClock`, and the date formatters (locale and time zone: decide how they are vectored first). |
+| `pwa/src/lib/sections.ts` | `Sections.swift` | 1,624: moveEntry 373, moveBlock 300, sectionUnit 273, entryBand 216, blockBand 209, supersetRunIssues 59, planEntries 59, planBlocks 59, canonicalRowIds 59, sectionRank 11, normalizeSection 6 | `sections.test.ts` | vectors pass | Ported on the iPhone branch (#43) and brought to `main` unchanged by ST-161; its vectors regenerate byte-identical here. `blockRowIds`, `entryOf`, `reorderBlocks`, `entryKeys`, `reorderEntries` not vectored. |
+| `pwa/src/lib/entries.ts` | `Entries.swift` | 3,758: bracketFor 1,600, supersetPartner 424, entryMet 320, workingSets/warmupSets/targetSets/plannedExerciseId/setsForEntry/progressSets 160 each, bracketKind 159, isOrphanSet 126, groupRamps 52, buildEntries 52, supersetInfo 52, isLocalBracket 8, supersetLetter 5 | `entries.test.ts` (55) | vectors pass | Generic over the row and set types (`EntryRow`, `EntrySet`), so the app keeps its own. `ExtraExercise` is `SessionExtra` in Swift. |
+| `pwa/src/lib/sessionOrder.ts` | `SessionOrder.swift` | 6,450: moveSessionEntry 3,388, blockMoveIndex 1,788, sessionEntryMoveIndex 968, reconcileEntryOrder 204, orderedEntryBlocks 102 | `sessionOrder.test.ts` (16) | vectors pass | none |
+| `pwa/src/lib/loadStyle.ts` | `LoadStyle.swift` | 1,088: resolveLoadStyle 308, offersLoadStyleSwitch 308, offersLoadStyle 236, defaultLoadStyle 236 | `loadStyle.test.ts` (13) | vectors pass | The override round-trip through settings is not vectored (settings). |
+| `pwa/src/lib/setReceipt.ts` | `SetReceiptRules.swift` | 831: projectSetReceipt 412, setQueueHeld 410, correctionWaiting 9 | `setReceipt.test.ts` (17) | vectors pass | Named `SetReceiptRules` (StrengthStore on the iPhone branch has a `SetReceipt`). Takes the PWA outbox's view of a queued write (`ReceiptQueueEntry`); the iPhone's log-backed receipt is not yet built on it. |
 
 Approximate case counts are `it(`/`test(` lines and undercount `.each` tables.
 
@@ -49,10 +54,9 @@ From the spec's section 12 table, in its dependency order. None is ported yet.
 
 | TS module(s) | Notes |
 | --- | --- |
-| `loadStyle`, `loadPicture` | Next after plates in the spec's order. Not vectored yet. |
-| `entries`, `sections`, `sessionOrder` | Unblock the rest of `sessionFocus`. |
+| `loadPicture` | Next after plates in the spec's order. Not vectored yet. |
 | `restCue` | With `sessionFocus`. |
-| `setReceipt`, `finishedProof` | LAST SET receipts: the spec asks for these as session-state vectors. |
+| `finishedProof` | LAST SET receipts: the spec asks for these as session-state vectors. |
 | `prefill`, `templateLoads` | |
 | `calendar`, `record` | |
 | `setLine`, `prescriptionCopy`, `fuzzy`, `discardOutcome`, `skips`, `trainingScene`, `checkinWeek`, `review`, `planChanges`, `coachChanges` | |
