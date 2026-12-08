@@ -309,7 +309,7 @@ function findPgBin() {
 }
 
 describe("sync.pull under real concurrent writers (Postgres)", () => {
-  let cluster = null, url = process.env.SYNC_PG_URL ?? null, why = null, pg;
+  let cluster = null, url = process.env.SYNC_PG_URL ?? null, why = null, pg, baseUrl = null, scratch = null;
   let admin, pullerClient, puller;
   const asPg = process.getuid?.() === 0 ? ["runuser", "-u", "postgres", "--"] : [];
   const sh = (cmd, args) => {
@@ -333,12 +333,17 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
       url = `postgres://postgres@localhost:${port}/postgres?host=${encodeURIComponent(dir)}`;
     }
     // Same chain and grants as PGlite, on a real server.
-    const c = new pg.Client({ connectionString: url });
+    // A database of this run's own, so a shared server (SYNC_PG_URL) never
+    // has another run's database dropped under it; removed in after().
+    baseUrl = url;
+    scratch = `st_sync_pull_${process.pid}_${Math.floor(Math.random() * 1e9)}`;
+    const c = new pg.Client({ connectionString: baseUrl });
     await c.connect();
-    await c.query(`drop database if exists st_sync_pull with (force)`);
-    await c.query(`create database st_sync_pull`);
+    await c.query(`create database ${scratch}`);
     await c.end();
-    url = url.replace(/\/postgres(\?|$)/, "/st_sync_pull$1");
+    const u = new URL(baseUrl);
+    u.pathname = `/${scratch}`;
+    url = u.toString();
     admin = new pg.Client({ connectionString: url });
     await admin.connect();
     await admin.query(`
@@ -373,6 +378,11 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
   after(async () => {
     await admin?.end();
     await pullerClient?.end();
+    if (scratch && !cluster) {
+      const c = new pg.Client({ connectionString: baseUrl });
+      await c.connect();
+      try { await c.query(`drop database if exists ${scratch} with (force)`); } finally { await c.end(); }
+    }
     if (cluster) {
       try { sh(join(cluster.bin, "pg_ctl"), ["-D", join(cluster.dir, "data"), "-m", "immediate", "stop"]); } catch { /* already down */ }
       await rm(cluster.dir, { recursive: true, force: true });

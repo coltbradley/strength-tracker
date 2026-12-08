@@ -149,6 +149,18 @@ begin
       into v_out from unnest(v_tb.pks) k;
   end loop;
 
+  -- Re-read the horizon after the scan. Under READ COMMITTED each statement
+  -- above took its own snapshot, so a prune that committed between the first
+  -- check and the page scan could have removed a tombstone this round needed;
+  -- handing out a watermark above the new horizon would then hide the miss
+  -- for good. A prune committing after this read cannot matter: the scan's
+  -- snapshot predates it and saw the entries it deletes.
+  select h.pruned_through into v_hz from sync.horizon h;
+  if v_w > '0'::xid8 and v_w <= v_hz then
+    return jsonb_build_object('changes', '[]'::jsonb, 'cursor', '{}'::jsonb,
+                              'done', false, 'reset', true, 'at', now());
+  end if;
+
   if v_n < p_limit then
     return jsonb_build_object('changes', v_out, 'cursor', jsonb_build_object('w', v_nw::text),
                               'done', true, 'reset', false, 'at', now());

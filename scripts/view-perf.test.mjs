@@ -125,6 +125,7 @@ test("ST-136: an initial sync of a main user (~30k sets) completes, and the chan
   const U = MAIN_USERS[0].id;
   const t0 = performance.now();
   let cursor = {}, pages = 0, rows = 0, bytes = 0;
+  const setKeys = new Set();
   for (;;) {
     await db.exec(`begin; set local role authenticated; select set_config('app.user_id', '${U}', true);`);
     let res;
@@ -134,13 +135,16 @@ test("ST-136: an initial sync of a main user (~30k sets) completes, and the chan
       await db.exec(`rollback;`);
     }
     pages++; rows += res.changes.length; bytes += JSON.stringify(res).length;
+    for (const ch of res.changes) if (ch.t === "sets" && ch.r !== null) setKeys.add(ch.k);
     cursor = res.cursor;
     if (res.done) break;
   }
   const ms = performance.now() - t0;
   const [{ entries, mine }] = (await db.query(`select count(*)::int entries, count(*) filter (where user_id = '${U}')::int mine from sync.changes`)).rows;
   t.diagnostic(`initial sync: ${rows} rows in ${pages} pages, ${(bytes / 1e6).toFixed(1)} MB JSON, ${(ms / 1000).toFixed(1)} s (PGlite); log ${entries} entries`);
-  assert.ok(rows >= counts.main_sets, `every set arrived (${rows} rows, ${counts.main_sets} sets)`);
+  const want = (await db.query(`select id::text from sets where user_id = '${U}'`)).rows.map((r) => r.id);
+  assert.equal(setKeys.size, want.length, `every set arrived (${setKeys.size} of ${want.length})`);
+  assert.ok(want.every((k) => setKeys.has(k)), "the pulled set keys are this user's sets");
   assert.ok(ms < 60_000, `initial sync took ${ms.toFixed(0)} ms (PGlite tripwire 60 s)`);
   // Compacted: one entry per row per recipient, never one per write.
   assert.ok(mine <= rows, `${mine} entries for ${rows} rows`);
