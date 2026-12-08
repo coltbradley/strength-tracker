@@ -21,6 +21,9 @@ settings:
 packages:
   StrengthPackages:
     path: Packages
+# Privacy manifests (ST-170): App/Resources/PrivacyInfo.xcprivacy and
+# Widgets/PrivacyInfo.xcprivacy are picked up from those source folders into each
+# target's own Copy Bundle Resources phase (XcodeGen maps .xcprivacy to resources).
 targets:
   StrengthApp:
     type: application
