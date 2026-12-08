@@ -4972,6 +4972,49 @@ enables it are unverified until a real map is copied.
 - **The ST-99 workouts.** The watch had imported both, renaming them after
   the workout names with the bytes unchanged.
 
+## 2026-12-07 Weekly continuity, activity annotations and race debriefs (ST-110, ST-111, ST-112)
+
+Branch `feat/week-annotations-debriefs`; migrations `20261207100000`-`100200`.
+Rules: `docs/rules/endurance-and-wellbeing.md` § Annotations, gear,
+continuity and debriefs.
+
+- **Annotations are their own tables, not columns on `activities`.** Spec
+  section 12 says measurements come from the sync and annotations from the
+  athlete. Separate rows keep the sync the only writer of `activities` and let
+  a coach proposal exist without touching a fact. The existing owner-editable
+  columns (`perceived_rpe`, `rpe_recorded_at`, `name`) stay where they are.
+- **Coach-written annotations and debriefs are proposals** (the disruptions
+  pattern, 2026-12-06): unconfirmed, invisible to fact views, confirmed or
+  dismissed by the athlete's own session only. The two MCP writes
+  (`propose_activity_annotation`, `propose_race_debrief`) are additive and
+  stay ON for the in-app coach, like `record_disruption`.
+- **A confirmed row is fixed; a revision supersedes.** One live row per
+  activity or race, enforced by a partial unique index; the guard trigger
+  supersedes the previous live row when a new one is confirmed. No deletes.
+- **Weekly minimums are the athlete's alone and append-only.** The coach may
+  suggest one in chat; the floor an athlete is judged against is never set for
+  them. The earliest minimum also covers earlier weeks, so history is readable
+  the day the athlete sets one.
+- **Below-minimum reason = a confirmed disruption overlapping the week.** No
+  new table: the one-tap reason is a backdated `disruptions` row, which the
+  replanning already reads. A coach-proposed disruption does not excuse a week
+  until confirmed. An excused week, and the current week until it ends, pause
+  the streak; an unexplained short week breaks it. This is a judgement about
+  what is fair to the athlete, not evidence; it is the easiest thing in the
+  view to change.
+- **Ramp warning: week-over-week run distance or time above +30%** (Nielsen
+  2014, novices). A flag and the change in km and seconds, never a ratio
+  column. Distance is NULL when a run in either week had no distance. Race
+  weeks are not excluded from the baseline yet; the guardrails engine owns
+  the spike cap and its race exclusion.
+- **No PWA surface.** The PWA is frozen to fixes; the athlete-side writes are
+  RLS-checked table writes the native app takes over as mutations
+  (`annotate_activity`, `record_disruption`, and new `set_weekly_minimum`,
+  `debrief_race`, `manage_gear` in the native catalogue).
+- **`v_weekly_continuity` reads both halves.** EB-19 (strength views never read
+  endurance tables) allowlists it: it is a read surface, and no strength view,
+  trigger or write path reads it.
+
 ## 2026-12-07: Listening and adaptation loop (ST-100)
 
 - **One proposal table, the ST-108 shape.** `adaptation_proposals` holds
