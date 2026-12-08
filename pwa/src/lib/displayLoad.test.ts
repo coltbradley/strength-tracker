@@ -7,6 +7,7 @@ import {
   formatLoad,
   formatPlanRef,
   formatSetLoad,
+  formatTonnage,
   loadableDefault,
   stageLoad,
 } from "./displayLoad";
@@ -59,6 +60,27 @@ describe("formatLoad: converted values are human precision", () => {
     expect(formatLoad(100, "kg")).toBe("100");
     expect(formatLoad(21.25, "kg")).toBe("21.25");
     expect(formatLoad(0.1 + 0.2, "kg")).toBe("0.3");
+  });
+});
+
+describe("formatTonnage: a headline total is a whole number (ST-184, E-7)", () => {
+  it("rounds once from the exact conversion, with thousands separators", () => {
+    expect(formatTonnage(12400, "kg")).toBe((12400).toLocaleString());
+    // one rounding, not two: 12399.46 kg is 12,399, never 12,400 via 12399.5
+    expect(formatTonnage(12399.46, "kg")).toBe((12399).toLocaleString());
+    expect(formatTonnage(1000, "lb")).toBe((2205).toLocaleString());
+    expect(formatTonnage(1000.45 * KG_PER_LB, "lb")).toBe((1000).toLocaleString());
+    expect(formatTonnage(0, "kg")).toBe("0");
+    expect(formatTonnage(0.2, "lb")).toBe("0");
+    expect(formatTonnage(Number.NaN, "kg")).toBe("0");
+  });
+
+  it("never prints a decimal in either unit", () => {
+    for (let kg = 0; kg <= 50000; kg += 37.37) {
+      for (const unit of ["kg", "lb"] as const) {
+        expect(formatTonnage(kg, unit)).not.toMatch(/\./);
+      }
+    }
   });
 });
 

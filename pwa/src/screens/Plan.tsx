@@ -65,6 +65,7 @@ import {
   workoutName,
 } from "../lib/format";
 import { useUnit } from "../hooks/useUnit";
+import { useLocalToday } from "../hooks/useLocalToday";
 import { useArmed } from "../hooks/useArmed";
 import { useDragList } from "../hooks/useDragList";
 import { ExercisePicker } from "../components/ExercisePicker";
@@ -299,6 +300,9 @@ export function Plan() {
   const planReturn = planReturnFrom(location.state);
   const returnUrl = planReturnUrl(planReturn);
   const unit = useUnit();
+  // The day as a value that keeps up with the clock: an editor left open
+  // past midnight must not keep offering "Today" for yesterday (ST-184, E-8).
+  const today = useLocalToday();
 
   const [list, setList] = useState<WorkoutList | null>(null);
   const [listReadState, setListReadState] = useState<ReadState>("loading");
@@ -1082,7 +1086,7 @@ export function Plan() {
     });
 
   const idx = siblings.findIndex((w) => w.id === workout.id);
-  const isToday = workout.scheduled_date === todayLocalIso();
+  const isToday = workout.scheduled_date === today;
 
   const loadDraftLabel =
     draft?.mode === "pct"
