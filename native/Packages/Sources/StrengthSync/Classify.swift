@@ -13,12 +13,48 @@ public struct TransportError: Error, Equatable, Sendable {
     public var code: String?
     /// HTTP status, when a response was received. nil = no answer (network).
     public var status: Int?
-    public init(message: String, code: String?, status: Int?) {
+    /// Set when the server will not run this mutation now (`unsupported`):
+    /// the write is HELD, never dead and never sent another way.
+    public var held: HeldAnswer?
+    public init(message: String, code: String?, status: Int?, held: HeldAnswer? = nil) {
         self.message = message
         self.code = code
         self.status = status
+        self.held = held
     }
     public var asMutationError: MutationError { MutationError(message: message, code: code, status: status) }
+
+    /// The held answer as the worker records it, its copy saying what will fix it.
+    public static func held(_ answer: HeldAnswer) -> TransportError {
+        TransportError(message: heldCopy(code: answer.code), code: answer.code, status: nil, held: answer)
+    }
+}
+
+/// `apply_mutation`'s `unsupported` (never ledgered): `version_too_old`,
+/// `version_too_new` (with the versions it runs), `unknown_mutation`,
+/// `not_implemented`; or `no_contract` when there is no `apply_mutation`
+/// at all (PGRST202). Native has no direct-write path, so all of these are
+/// HELD (docs/rules/offline.md, "unsupported: the PWA falls back, native holds").
+public struct HeldAnswer: Equatable, Sendable {
+    public var code: String
+    public var minVersion: Int?
+    public var maxVersion: Int?
+    public init(code: String, minVersion: Int? = nil, maxVersion: Int? = nil) {
+        self.code = code
+        self.minVersion = minVersion
+        self.maxVersion = maxVersion
+    }
+}
+
+/// What will fix a held write, never that it failed: an app update when the
+/// server says this build is too old, the server otherwise.
+public func heldCopy(code: String?) -> String {
+    if code == "version_too_old" {
+        return "Waiting for an app update. The server needs a newer version of this app to take this change. "
+            + "It is safe on this phone and sends by itself once the app is updated."
+    }
+    return "Waiting on the server. It is not taking this kind of change right now. "
+        + "It is safe on this phone and sends by itself when the server takes it again."
 }
 
 /// A mutation's `retry/parent_missing`: the session or set this write hangs
@@ -46,10 +82,12 @@ public func isServerFaultCode(_ code: String?) -> Bool {
 }
 
 public enum ErrorClass: Equatable, Sendable {
-    case retry, dead, auth, fkPrescription
+    /// `hold`: unsupported. Kept as held under the same id, asked again later.
+    case retry, dead, auth, fkPrescription, hold
 }
 
 public func classify(_ m: Mutation, _ err: TransportError) -> ErrorClass {
+    if err.held != nil { return .hold }
     if err.code == "23503", m.name == .logSet,
        let s = try? m.decodeArgs(SetRow.self), s.prescriptionId != nil,
        err.message.range(of: "prescription", options: .caseInsensitive) != nil {

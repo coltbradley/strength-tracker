@@ -1156,6 +1156,12 @@ must be added to `export_catalogue()` (a migration) or to the test's
     dead and exportable on the device (OutboxSheet export); they are not
     lost, but recovering them is a manual replay from the export.
 
+  The native apps have no fallback: their writes of that name are HELD on the
+  device (queue sheet: "Waiting"), never dead and never sent direct, and are
+  asked again under the same id on launch, on foreground and on a capped
+  backoff, so they land by themselves once the row is back
+  (`docs/rules/offline.md`, "unsupported: the PWA falls back, native holds").
+
   Put the row back with a new migration (or the same `insert` by hand) once
   the fixed function is deployed. The kill switch stops working at M5, when
   the direct grants go: from then a broken mutation needs a forward fix, and

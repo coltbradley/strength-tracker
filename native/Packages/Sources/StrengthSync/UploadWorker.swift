@@ -6,6 +6,12 @@
 //    backoff. Never becomes dead by itself.
 //  - rejected -> dead, kept in the log, visible, exportable. The worker keeps
 //    going past it: independent writes behind a dead one still flow.
+//  - unsupported (the server will not run this name or version now) -> HELD,
+//    never dead, never sent another way (docs/rules/offline.md). Kept in the
+//    log, visible and exported, and asked again under the SAME wire id: on
+//    launch (how an app update arrives), on foreground (`releaseHeld`) and on
+//    a capped backoff. Writes that do not depend on it keep flowing; writes
+//    that do wait behind it, as they wait behind anything not yet acked.
 //  - a write whose parent is dead becomes dead (parent_dead); a void is never
 //    sent before its replacement landed.
 //  - identity: the log belongs to ONE account. If the live identity is not
@@ -48,6 +54,8 @@ public actor UploadWorker {
     let transport: MutationTransport
     let currentUserId: @Sendable () -> String?
     let retryDelays: [Duration]
+    /// How long held writes wait before they are asked again, capped at the last.
+    let heldRetryDelays: [Duration]
     /// Where a write the server refused for good is reported (ST-159): its
     /// name, code and status, never its payload or message.
     let reporter: ErrorReporter
@@ -56,6 +64,8 @@ public actor UploadWorker {
     private var again = false
     private var consecutiveFailures = 0
     private var retryTask: Task<Void, Never>?
+    private var heldTask: Task<Void, Never>?
+    private var heldAttempts = 0
     private var listeners: [UUID: @Sendable (UploadStatus) -> Void] = [:]
     public private(set) var status = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil) {
         didSet { if status != oldValue { listeners.values.forEach { $0(status) } } }
@@ -63,13 +73,17 @@ public actor UploadWorker {
 
     public init(log: MutationLog, transport: MutationTransport, currentUserId: @escaping @Sendable () -> String?,
                 retryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)],
+                heldRetryDelays: [Duration] = [.seconds(60), .seconds(300), .seconds(900), .seconds(1800), .seconds(3600)],
                 reporter: ErrorReporter = NoErrorReporter()) {
         self.reporter = reporter
         self.log = log
         self.transport = transport
         self.currentUserId = currentUserId
         self.retryDelays = retryDelays
+        self.heldRetryDelays = heldRetryDelays
         try? log.resetSending()
+        // A launch, which is how an app update arrives, asks held writes again.
+        try? log.releaseHeld()
     }
 
     @discardableResult
@@ -181,6 +195,13 @@ public actor UploadWorker {
                 try? log.markRetry(m.mutationId, error: err.asMutationError)
                 scheduleRetry(err.message)
                 return
+            case .hold:
+                // Not a verdict on the row: held under the same wire id, and
+                // the rest of the log keeps going past it.
+                try? log.markHeld(m.mutationId, error: err.asMutationError,
+                                  minVersion: err.held?.minVersion, maxVersion: err.held?.maxVersion)
+                scheduleHeldRetry()
+                continue
             }
         }
     }
@@ -211,11 +232,43 @@ public actor UploadWorker {
         }
     }
 
+    /// One timer for every held write: when it fires they are all asked again.
+    private func scheduleHeldRetry() {
+        guard heldTask == nil, !stopped else { return }
+        let delay = heldRetryDelays[min(heldAttempts, heldRetryDelays.count - 1)]
+        heldAttempts += 1
+        heldTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.heldTimerFired()
+        }
+    }
+
+    private func heldTimerFired() async {
+        heldTask = nil
+        guard identityMatches() else { return }
+        try? log.releaseHeld()
+        await flush()
+    }
+
+    /// The app came back to the foreground: ask held writes again now, under
+    /// the same ids, and start their backoff over.
+    public func releaseHeld() async {
+        guard !stopped, identityMatches() else { return }
+        heldTask?.cancel()
+        heldTask = nil
+        heldAttempts = 0
+        try? log.releaseHeld()
+        await flush()
+    }
+
     /// This worker's account is closing: send nothing more, cancel any backoff.
     public func stop() {
         stopped = true
         retryTask?.cancel()
         retryTask = nil
+        heldTask?.cancel()
+        heldTask = nil
     }
 
     /// Re-queue the dead writes a retry could actually help (deadKind), and flush.

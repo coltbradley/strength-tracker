@@ -206,20 +206,21 @@ final class AppModel {
             let log = try MutationLog(directory: dir, ownerId: ownerId)
             let cache = try ReadCache(directory: dir, ownerId: ownerId)
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "native"
-            // The mutation contract (PR #66), with the direct writes behind it
-            // as the kill switch: server-side (mutation_versions) or this
-            // phone's Settings toggle (DeviceSettings.load() reads it live).
+            // The mutation contract (PR #66). An `unsupported` answer (the
+            // server-side kill switch, mutation_versions) is HELD in the log and
+            // asked again, never written directly (docs/rules/offline.md). This
+            // phone's Settings toggle still sends direct (DeviceSettings.load()
+            // reads it live).
             let transport = MutationContractTransport(
                 direct: PostgRESTTransport(config: config, auth: client.auth), log: log, build: build,
-                enabled: { DeviceSettings.load().mutationsOn }, currentUserId: { AppModel.liveUserId(client) },
-                onFallback: { m, reason in print("mutation fell back to a direct write: \(m.name.rawValue) (\(reason))") })
+                enabled: { DeviceSettings.load().mutationsOn })
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { AppModel.liveUserId(client) },
                                       reporter: reporter)
             let reads = SupabaseReads(config: config, auth: client.auth, cache: cache, reporter: reporter)
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
                             drafts: CoachDraftService(config: config, auth: client.auth),
                             proposals: InjuryProposalService(config: config, auth: client.auth),
-                            plans: PlanEditService(config: config, auth: client.auth, build: build),
+                            plans: PlanEditService(config: config, auth: client.auth, build: build, log: log),
                             openSessions: SupabaseOpenSessions(config: config, auth: client.auth, log: log, build: build,
                                                                useContract: { DeviceSettings.load().mutationsOn }),
                             grace: uploadGrace))
@@ -272,6 +273,11 @@ final class AppModel {
 
     func becameActive() {
         localDate = AppModel.today()
+        // Back in the foreground: held writes are asked again (offline.md).
+        if let account {
+            let worker = account.worker, grace = account.grace
+            Task { await grace.run("upload") { await worker.releaseHeld() } }
+        }
         flush()
     }
 

@@ -174,3 +174,84 @@ private func start(_ log: MutationLog) throws {
         #expect(classify(m, TransportError(message: "boom", code: nil, status: 503)) == .retry)
     }
 }
+
+// docs/rules/offline.md, "unsupported: the PWA falls back, native holds".
+@Suite struct HeldWriteTests {
+    @Test func unsupportedIsHeldUnderTheSameIdWhileIndependentWritesFlow() async throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        let t = FakeTransport()
+        try start(log)
+        try SessionWrites.logSet(log, try set())
+        try log.append([NewMutation(name: .insertCheckin, payload: ["id": "c1"], sessionId: nil, entityId: "c1")])
+        await t.respond(.insertSession, [TransportError.held(HeldAnswer(code: "version_too_old", minVersion: 2, maxVersion: 2))])
+        let w = worker(log, t)
+        await w.flush()
+
+        let session = try #require(try log.all().first { $0.name == .insertSession })
+        #expect(session.state == .held, "never dead")
+        #expect(session.lastErrorCode == "version_too_old" && session.minVersion == 2 && session.maxVersion == 2)
+        #expect(session.lastErrorMessage == heldCopy(code: "version_too_old"))
+        #expect(try log.all().first { $0.name == .logSet }?.state == .pending, "its set waits behind it, never parent_dead")
+        #expect(try log.all().first { $0.name == .insertCheckin }?.state == .acked, "independent writes keep flowing")
+        #expect(try log.counts().held == 1)
+
+        // Visible as held, and in the export with what the server said.
+        let rows = (try JSONSerialization.jsonObject(with: log.exportJSON()) as! [String: Any])["mutations"] as! [[String: Any]]
+        let exported = try #require(rows.first { $0["name"] as? String == "insert_session" })
+        #expect(exported["state"] as? String == "held" && exported["min_version"] as? Int == 2)
+
+        // Retry is for dead rows: it neither touches nor rotates a held one.
+        let r = await w.retryDead()
+        #expect(r.requeued == 0)
+        #expect(try log.mutation(session.mutationId)?.state == .held)
+
+        // Foreground: asked again under the SAME wire id, and everything lands.
+        await w.releaseHeld()
+        let sent = await t.sent.filter { $0.name == .insertSession }.map(\.envelopeId)
+        #expect(sent == [session.envelopeId, session.envelopeId])
+        #expect(try log.all().allSatisfy { $0.state == .acked })
+    }
+
+    @Test func heldWritesAreAskedAgainOnABackoff() async throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        let t = FakeTransport()
+        try start(log)
+        await t.respond(.insertSession, [TransportError.held(HeldAnswer(code: "unknown_mutation")),
+                                         TransportError.held(HeldAnswer(code: "unknown_mutation"))])
+        let w = UploadWorker(log: log, transport: t, currentUserId: { owner }, retryDelays: [.seconds(3600)],
+                             heldRetryDelays: [.milliseconds(10), .milliseconds(20)])
+        await w.flush()
+        var waited = 0
+        while try log.counts().acked == 0, waited < 300 {
+            try await Task.sleep(for: .milliseconds(10))
+            waited += 1
+        }
+        #expect(try log.counts() == MutationLog.Counts(pending: 0, dead: 0, acked: 1, held: 0))
+        let ids = Set(await t.sent.map(\.envelopeId))
+        #expect(await t.sent.count == 3 && ids.count == 1, "three asks, one id")
+    }
+
+    @Test func aLaunchAsksHeldWritesAgain() async throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        let t = FakeTransport()
+        try start(log)
+        await t.respond(.insertSession, [TransportError.held(HeldAnswer(code: "version_too_old"))])
+        await worker(log, t).flush()
+        #expect(try log.counts().held == 1)
+        // The next launch (an app update) builds a new worker over the same log.
+        let next = worker(log, FakeTransport())
+        #expect(try log.counts().held == 0 && log.unsent().count == 1)
+        await next.flush()
+        #expect(try log.counts().acked == 1)
+    }
+
+    @Test func aHeldSetReadsAsHeldNotSaved() throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        let row = try set()
+        let m = try SessionWrites.logSet(log, row)
+        try log.markHeld(m.mutationId, error: MutationError(message: heldCopy(code: "not_implemented"), code: "not_implemented",
+                                                            status: nil), minVersion: nil, maxVersion: nil)
+        let live = try SessionWrites.liveSets(log, sessionId: "s1", serverSets: [], identityMatches: true)
+        #expect(live.map(\.receipt) == [.held])
+    }
+}

@@ -177,6 +177,8 @@ struct SyncChip: View {
     var mark: String {
         if model.counts.dead > 0 { return "!" }
         if model.counts.pending > 0 { return held ? "‖" : "\(model.counts.pending)" }
+        // Waiting on an app update or the server (unsupported): never a tick.
+        if model.counts.held > 0 { return "‖" }
         return model.uploadStatus.known ? "✓" : "·"
     }
 
@@ -184,6 +186,7 @@ struct SyncChip: View {
         if model.counts.dead > 0 { return "\(model.counts.dead) need review" }
         if held { return "\(model.counts.pending) held" }
         if model.counts.pending > 0 { return "\(model.counts.pending) on this phone" }
+        if model.counts.held > 0 { return "\(model.counts.held) waiting on an update or the server" }
         return model.uploadStatus.known ? "All saved" : "Not checked yet"
     }
 }

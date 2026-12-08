@@ -19,13 +19,21 @@
 //   retry(server fault)       -> that SQLSTATE, 500: dead, 'unknown'
 //   retry(anything else)      -> retryable: stays pending, flush stops
 //   unsupported, or no apply_mutation (PGRST202 / bare 404)
-//                             -> the direct write, ONLY while the signed-in
-//                                account is still the log's owner (else
-//                                retryable: held for its owner)
+//                             -> HELD (TransportError.held): never dead, never
+//                                a direct write. The worker keeps it in the log
+//                                and asks again under the same wire id.
 //   a transport error         -> passed through untouched (401 still refreshes)
 //
-// The fallback is the kill switch (docs/deploy.md, "A bad mutation"): safe
-// while M5 has not revoked the table grants.
+// Native HOLDS `unsupported` (docs/rules/offline.md, "unsupported: the PWA
+// falls back, native holds"; ST-184): the PWA's direct-write fallback is not
+// ported, because native's table path is the one M5 revokes and it skips the
+// checks a mutation function exists for. With nothing around it, the kill
+// switch (docs/deploy.md, "A bad mutation") means "stop and wait" here.
+//
+// Writes with no mutation at all (check-ins, symptom episodes), and every
+// write while this phone's Settings toggle has mutations off, go direct as
+// they always have: that is the path, not a fallback from an answer. A plan
+// edit never goes direct.
 
 import Foundation
 import StrengthStore
@@ -34,37 +42,36 @@ public final class MutationContractTransport: MutationTransport, @unchecked Send
     let direct: PostgRESTTransport
     let log: MutationLog
     let enabled: @Sendable () -> Bool
-    let currentUserId: @Sendable () -> String?
     let client: [String: String]
-    /// Told each time an entry went the direct way although mutations are on.
-    let onFallback: @Sendable (Mutation, String) -> Void
 
-    public init(direct: PostgRESTTransport, log: MutationLog, build: String,
-                enabled: @escaping @Sendable () -> Bool, currentUserId: @escaping @Sendable () -> String?,
-                onFallback: @escaping @Sendable (Mutation, String) -> Void = { _, _ in }) {
+    public init(direct: PostgRESTTransport, log: MutationLog, build: String, enabled: @escaping @Sendable () -> Bool) {
         self.direct = direct
         self.log = log
         self.enabled = enabled
-        self.currentUserId = currentUserId
         self.client = ["platform": "ios", "build": build]
-        self.onFallback = onFallback
     }
 
     public func refreshAuth() async throws -> Bool { try await direct.refreshAuth() }
 
     public func send(_ m: Mutation) async -> TransportError? {
-        guard enabled(),
+        // A plan edit is sent only as a mutation, whatever the toggle says.
+        guard enabled() || m.name.isPlanEdit,
               let envelope = MutationEnvelopes.envelope(for: m, replacementSetId: MutationEnvelopes.replacementSetId(for: m, in: log),
                                                         client: client),
               let body = try? JSONSerialization.data(withJSONObject: ["p_envelope": envelope], options: [.sortedKeys])
-        else { return await direct.send(m) }
+        else {
+            if m.name.isPlanEdit {
+                return TransportError(message: "This change could not be read back to send.", code: "invalid_args", status: 422)
+            }
+            return await direct.send(m)
+        }
 
         var req = URLRequest(url: direct.config.url.appendingPathComponent("rest/v1/rpc/apply_mutation"))
         req.httpMethod = "POST"
         req.httpBody = body
         let (data, err) = await direct.perform(req, owner: m.ownerId)
         if let err {
-            if err.code == "PGRST202" || (err.status == 404 && err.code == nil) { return await fallBack(m, "no_contract") }
+            if err.code == "PGRST202" || (err.status == 404 && err.code == nil) { return .held(HeldAnswer(code: "no_contract")) }
             return err
         }
         guard let data, let r = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -73,11 +80,13 @@ public final class MutationContractTransport: MutationTransport, @unchecked Send
         if let id = r["mutation_id"] as? String, id.lowercased() != m.envelopeId.lowercased() {
             return TransportError(message: "The server answered about a different write", code: nil, status: nil)
         }
-        return await answer(m, status: status, code: r["code"] as? String, message: r["message"] as? String,
-                            data: r["data"] as? [String: Any])
+        return answer(m, status: status, code: r["code"] as? String, message: r["message"] as? String,
+                      data: r["data"] as? [String: Any],
+                      minVersion: (r["min_version"] as? NSNumber)?.intValue, maxVersion: (r["max_version"] as? NSNumber)?.intValue)
     }
 
-    func answer(_ m: Mutation, status: String, code: String?, message: String?, data: [String: Any]?) async -> TransportError? {
+    func answer(_ m: Mutation, status: String, code: String?, message: String?, data: [String: Any]?,
+                minVersion: Int? = nil, maxVersion: Int? = nil) -> TransportError? {
         switch status {
         case "accepted":
             if m.name == .logSet, data?["prescription_dropped"] as? Bool == true, var s = try? m.decodeArgs(SetRow.self) {
@@ -87,7 +96,7 @@ public final class MutationContractTransport: MutationTransport, @unchecked Send
             }
             return nil
         case "unsupported":
-            return await fallBack(m, code ?? "unsupported")
+            return .held(HeldAnswer(code: code ?? "unsupported", minVersion: minVersion, maxVersion: maxVersion))
         case "retry":
             if code == parentMissingCode {
                 return TransportError(message: "This write’s session or set is not on the server yet", code: parentMissingCode, status: nil)
@@ -103,14 +112,6 @@ public final class MutationContractTransport: MutationTransport, @unchecked Send
         }
     }
 
-    /// The direct write after the round trip, only for the same account.
-    func fallBack(_ m: Mutation, _ reason: String) async -> TransportError? {
-        guard currentUserId() == m.ownerId else {
-            return TransportError(message: "The signed-in account changed while this write was being sent", code: nil, status: nil)
-        }
-        onFallback(m, reason)
-        return await direct.send(m)
-    }
 }
 
 /// PostgREST's HTTP status for a Postgres error class, so `deadKind` reads a

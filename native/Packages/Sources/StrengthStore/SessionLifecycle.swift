@@ -65,7 +65,7 @@ extension SessionWrites {
         guard let m = try log.mutation(mutationId) else { return .discarded }
         switch m.state {
         case .acked: return .discarded
-        case .pending, .sending: return .queued
+        case .pending, .sending, .held: return .queued
         case .dead:
             let message = m.lastErrorMessage ?? "The server refused this discard."
             let hasSets = message.range(of: "contains sets", options: .caseInsensitive) != nil

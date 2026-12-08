@@ -14,13 +14,9 @@ private func row(_ id: String, rx: String? = "rx1") -> SetRow {
            enteredLoad: 100, enteredUnit: "kg", rpe: nil, durationSeconds: nil)
 }
 
-private final class Who: @unchecked Sendable { var id: String? = owner }
-
-private func contract(_ s: Script, _ log: MutationLog, who: Who = Who(), enabled: Bool = true,
-                      fellBack: @escaping @Sendable (Mutation, String) -> Void = { _, _ in }) -> MutationContractTransport {
+private func contract(_ s: Script, _ log: MutationLog, enabled: Bool = true) -> MutationContractTransport {
     let direct = PostgRESTTransport(config: config, token: { "t" }, refresh: {}, load: { try await s.load($0) }, wait: { _ in })
-    return MutationContractTransport(direct: direct, log: log, build: "9", enabled: { enabled },
-                                     currentUserId: { who.id }, onFallback: fellBack)
+    return MutationContractTransport(direct: direct, log: log, build: "9", enabled: { enabled })
 }
 
 private func envelope(_ s: Script) throws -> [String: Any] {
@@ -142,28 +138,42 @@ private func answer(_ m: Mutation, _ status: String, code: String? = nil, data: 
         #expect(other != nil && classify(m, other!) == .retry, "an answer about another write is not an ack")
     }
 
-    @Test func theKillSwitchFallsBackOnlyForTheSameAccount() async throws {
+    // docs/rules/offline.md, "unsupported: the PWA falls back, native holds".
+    @Test func unsupportedIsHeldAndNeverWrittenDirect() async throws {
         let (log, m) = try logWithSet()
-        final class Box: @unchecked Sendable { var reasons: [String] = [] }
-        let box = Box()
+        let tooOld = Script([(200, #"{"status":"unsupported","mutation_id":"\#(m.envelopeId)","code":"version_too_old","min_version":2,"max_version":3,"replayed":false}"#)])
+        let err = try #require(await contract(tooOld, log).send(m))
+        #expect(err.held == HeldAnswer(code: "version_too_old", minVersion: 2, maxVersion: 3))
+        #expect(classify(m, err) == .hold, "never dead, never a plain retry")
+        #expect(err.code == "version_too_old" && err.message == heldCopy(code: "version_too_old"))
+        #expect(err.message.contains("app update"))
+        #expect(tooOld.requests.map { $0.url!.path } == ["/rest/v1/rpc/apply_mutation"], "no direct write")
 
-        let s = Script([answer(m, "unsupported", code: "unknown_mutation"), (201, "")])
-        #expect(await contract(s, log, fellBack: { _, r in box.reasons.append(r) }).send(m) == nil)
-        #expect(s.requests.map { $0.url!.path } == ["/rest/v1/rpc/apply_mutation", "/rest/v1/sets"])
-        #expect(box.reasons == ["unknown_mutation"])
-
-        let missing = Script([(404, #"{"code":"PGRST202","message":"no function"}"#), (201, "")])
-        #expect(await contract(missing, log).send(m) == nil)
-        #expect(missing.requests.last?.url?.path == "/rest/v1/sets")
-
-        // The account changed during the round trip: held, never sent as someone else.
-        let who = Who()
+        // The operator's kill switch (no mutation_versions row): held, not rerouted.
         let switched = Script([answer(m, "unsupported", code: "unknown_mutation")])
-        let t = contract(switched, log, who: who)
-        who.id = "someone-else"
-        let err = await t.send(m)
-        #expect(err != nil && classify(m, err!) == .retry)
-        #expect(switched.requests.count == 1, "no direct write under another identity")
+        let off = try #require(await contract(switched, log).send(m))
+        #expect(off.held == HeldAnswer(code: "unknown_mutation"))
+        #expect(off.message.contains("server") && !off.message.contains("app update"))
+        #expect(switched.requests.count == 1)
+
+        // No apply_mutation at all.
+        let missing = Script([(404, #"{"code":"PGRST202","message":"no function"}"#)])
+        #expect(try #require(await contract(missing, log).send(m)).held == HeldAnswer(code: "no_contract"))
+        #expect(missing.requests.count == 1)
+        let bare = Script([(404, "")])
+        #expect(try #require(await contract(bare, log).send(m)).held == HeldAnswer(code: "no_contract"))
+    }
+
+    @Test func aPlanEditIsSentOnlyAsAMutation() async throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        let p = try log.append([NewMutation(name: .swapDayOrder, payload: ["first_id": "d1", "second_id": "d2"],
+                                            sessionId: nil, entityId: nil)])[0]
+        let s = Script([answer(p, "accepted")])
+        #expect(await contract(s, log, enabled: false).send(p) == nil, "the Settings toggle never sends a plan edit direct")
+        #expect(s.requests.map { $0.url!.path } == ["/rest/v1/rpc/apply_mutation"])
+        let e = try envelope(s)
+        #expect(e["name"] as? String == "swap_day_order" && e["mutation_id"] as? String == p.envelopeId)
+        #expect(e["args"] as? [String: String] == ["first_id": "d1", "second_id": "d2"])
     }
 
     @Test func offOrUnmappedGoesDirect() async throws {
