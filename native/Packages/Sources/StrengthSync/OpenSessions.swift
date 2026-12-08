@@ -62,9 +62,14 @@ public protocol OpenSessionPort: Sendable {
     func listOpen() async throws -> [OpenSessionRow]
     /// when the session's newest live set was performed, nil if it has none
     func lastSetAt(_ sessionId: String) async throws -> String?
+    /// when the session's newest set of ANY kind was performed, voided ones
+    /// included (`sets`, not `v_live_sets`); nil if it has none
+    func lastAnySetAt(_ sessionId: String) async throws -> String?
     /// close a session that is still open (no-op if it closed meanwhile)
     func complete(_ sessionId: String, endedAt: String) async throws
-    /// discard a session that is STILL OPEN; false when it had already been
+    /// discard a session that is STILL OPEN (throws `OpenSessionError` with
+    /// code "23514" when Postgres refuses it because the session has sets);
+    /// false when it had already been
     /// ended or discarded elsewhere, in which case nothing changed
     func discard(_ sessionId: String, discardedAt: String) async throws -> Bool
     /// nil when the server has never seen the row (its insert may be queued)
@@ -155,7 +160,20 @@ public enum OpenSessions {
             } else if s.id == activeId {
                 // Only the device holding the pointer may discard: its absent
                 // queue is the one piece of evidence that "no sets" is true.
-                if try await port.discard(s.id, discardedAt: ISOTime.string(now())) { out.autoDiscarded += 1 }
+                do {
+                    if try await port.discard(s.id, discardedAt: ISOTime.string(now())) { out.autoDiscarded += 1 }
+                } catch let refused as OpenSessionError where refused.code == "23514" {
+                    // Postgres refused: the session HAS sets. The discard guard
+                    // counts every `sets` row, voided ones included, while
+                    // "empty" above was read off `v_live_sets`, so a session
+                    // whose sets were all voided lands here (#108). It has
+                    // history: complete it at its last set, of any kind,
+                    // clamped, instead of failing the whole sweep on every
+                    // launch.
+                    let last = try await port.lastAnySetAt(s.id) ?? s.startedAt
+                    try await port.complete(s.id, endedAt: later(last, s.startedAt))
+                    out.autoCompleted += 1
+                }
                 // false: closed elsewhere since the listing. Closed either way.
                 out.clearedActive = true
             }

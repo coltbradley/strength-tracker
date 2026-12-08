@@ -10,6 +10,8 @@ import StrengthStore
 final class FakeOpenSessions: OpenSessionPort, @unchecked Sendable {
     var open: [OpenSessionRow]
     var lastSet: [String: String] = [:]
+    /// newest set of any kind, voided included (`sets`)
+    var anyLastSet: [String: String] = [:]
     var queued: [String: Int] = [:]
     var closed: [String: SessionClosedState] = [:]
     var discardApplies = true
@@ -21,6 +23,7 @@ final class FakeOpenSessions: OpenSessionPort, @unchecked Sendable {
 
     func listOpen() async throws -> [OpenSessionRow] { open }
     func lastSetAt(_ sessionId: String) async throws -> String? { lastSet[sessionId] }
+    func lastAnySetAt(_ sessionId: String) async throws -> String? { anyLastSet[sessionId] }
     func complete(_ sessionId: String, endedAt: String) async throws { completed.append((sessionId, endedAt)) }
     func discard(_ sessionId: String, discardedAt: String) async throws -> Bool {
         if let discardError { throw discardError }
@@ -138,13 +141,43 @@ private func row(_ id: String, _ startedAt: String) -> OpenSessionRow {
         #expect(r.clearedActive)
     }
 
-    @Test func aDiscardRefusedBecauseASetLandedClaimsNothing() async throws {
-        // A set reached the server between the read and the discard: 23514.
+    @Test func aSessionWhoseOnlySetsAreVoidedIsCompletedNotStuck() async throws {
+        // #108: every set was voided, so `v_live_sets` (lastSetAt) says empty,
+        // but the discard guard counts `sets` and refuses with 23514. The
+        // sweep used to throw on every launch from then on.
+        let today8am = row("foreign", "2026-12-08T07:30:00.000-06:00")
+        let port = FakeOpenSessions([row("mine", yesterday), today8am])
+        port.discardError = OpenSessionError("cannot discard a session that contains sets", code: "23514")
+        port.anyLastSet = ["mine": "2026-12-07T19:05:00.000-06:00"]
+        let r = try await OpenSessions.sync(activeId: "mine", today: today, localDayOf: day, port: port)
+        #expect(port.completed.map(\.id) == ["mine"])
+        #expect(port.completed.first?.endedAt == "2026-12-07T19:05:00.000-06:00")
+        #expect(port.discarded.isEmpty)
+        // Counted as completed, pointer cleared, and the sweep carried on to the orphan.
+        #expect(r == OpenSessionSync(autoCompleted: 1, autoDiscarded: 0, clearedActive: true, orphan: today8am))
+    }
+
+    @Test func aRefusedDiscardCompletesAtTheStartWhenNoSetTimeIsBefore() async throws {
         let port = FakeOpenSessions([row("mine", yesterday)])
         port.discardError = OpenSessionError("cannot discard a session that contains sets", code: "23514")
+        // a clock-skewed set before the start: clamped (ended_at >= started_at)
+        port.anyLastSet = ["mine": "2026-12-07T17:00:00.000-06:00"]
+        _ = try await OpenSessions.sync(activeId: "mine", today: today, localDayOf: day, port: port)
+        #expect(port.completed.first?.endedAt == yesterday)
+        // and when the set cannot be read back at all (a race), the start
+        let unread = FakeOpenSessions([row("mine", yesterday)])
+        unread.discardError = OpenSessionError("cannot discard a session that contains sets", code: "23514")
+        _ = try await OpenSessions.sync(activeId: "mine", today: today, localDayOf: day, port: unread)
+        #expect(unread.completed.first?.endedAt == yesterday)
+    }
+
+    @Test func anyOtherDiscardFailureStillWaitsForTheNextRun() async throws {
+        let port = FakeOpenSessions([row("mine", yesterday)])
+        port.discardError = OpenSessionError("permission denied", code: "42501")
         await #expect(throws: OpenSessionError.self) {
             try await OpenSessions.sync(activeId: "mine", today: today, localDayOf: day, port: port)
         }
+        #expect(port.completed.isEmpty)
     }
 
     @Test func aLiveSessionStartedAt2350IsNotAutoCompletedAtMidnight() async throws {

@@ -66,6 +66,15 @@ public final class SupabaseOpenSessions: OpenSessionPort, @unchecked Sendable {
         ])).first?.performed_at
     }
 
+    public func lastAnySetAt(_ sessionId: String) async throws -> String? {
+        struct Row: Decodable { var performed_at: String }
+        // `sets` itself (owner RLS), voided rows included: the discard guard's view of the session.
+        return try JSONDecoder().decode([Row].self, from: try await get("sets", [
+            ("select", "performed_at"), ("session_id", "eq.\(sessionId)"), ("order", "performed_at.desc"),
+            ("limit", "1"),
+        ])).first?.performed_at
+    }
+
     public func closedState(_ sessionId: String) async throws -> SessionClosedState? {
         try JSONDecoder().decode([SessionClosedState].self, from: try await get("sessions", [
             ("select", "ended_at,discarded_at"), ("id", "eq.\(sessionId)"),
