@@ -4632,6 +4632,163 @@ console.log("\ngoals (visible-exercise check on insert and update):");
   });
 }
 
+// --- ST-137: every table that names an exercise checks it is visible ---------
+// (20261208020000, audit 2026-12-08 C-1). sets, prescriptions, training_maxes,
+// exercise_notes and session_skips proved only `user_id = auth.uid()`; the FK
+// bypasses RLS, so another user's PRIVATE custom exercise was accepted where a
+// missing id said 23503: an oracle by slug, and a row that blocked the owner's
+// delete. Now both are 42501 from the policy, before the FK.
+console.log("\nST-137 (visible-exercise check on sets, prescriptions, training_maxes, exercise_notes, session_skips):");
+
+{
+  const XA = "00000000-0000-4000-8000-000000137001"; // owns the private exercises
+  const XB = "00000000-0000-4000-8000-000000137002"; // guesses their slugs
+  const XB_SESSION = "44444444-0000-4000-8000-000000137002";
+  const XA_SESSION = "44444444-0000-4000-8000-000000137001";
+  const XB_PROG = "11111111-0000-4000-8000-000000137002";
+  const XB_DAY = "22222222-0000-4000-8000-000000137002";
+  const XA_PROG = "11111111-0000-4000-8000-000000137001";
+  const XA_DAY = "22222222-0000-4000-8000-000000137001";
+  await db.exec(
+    `insert into auth.users (id, email) values ('${XA}', 'st137-a@example.test'), ('${XB}', 'st137-b@example.test');
+     insert into exercises (id, name, primary_muscles, source) values
+       ('St137_Private_Lift', 'St137 Private Lift', array['quadriceps'], 'custom'),
+       ('St137_Unused_Private_Lift', 'St137 Unused Private Lift', array['quadriceps'], 'custom');
+     insert into exercise_owners (exercise_id, user_id) values
+       ('St137_Private_Lift', '${XA}'), ('St137_Unused_Private_Lift', '${XA}');
+     insert into sessions (id, user_id, started_at) values
+       ('${XB_SESSION}', '${XB}', now() - interval '1 hour'), ('${XA_SESSION}', '${XA}', now() - interval '1 hour');
+     insert into programs (id, user_id, name, confirmed_at) values
+       ('${XB_PROG}', '${XB}', 'ST-137 B', now()), ('${XA_PROG}', '${XA}', 'ST-137 A', now());
+     insert into planned_workouts (id, user_id, program_id, day_index, label) values
+       ('${XB_DAY}', '${XB}', '${XB_PROG}', 0, 'ST-137 B day'), ('${XA_DAY}', '${XA}', '${XA_PROG}', 0, 'ST-137 A day');`,
+  );
+  const code = async (uid, sql) => {
+    try {
+      await asUser(uid, sql);
+      return "accepted";
+    } catch (e) {
+      return `${e.code}`;
+    }
+  };
+  // One insert per table, naming `ex`, written by `uid` into their own parents.
+  const inserts = (uid, ex) => {
+    const sid = uid === XA ? XA_SESSION : XB_SESSION;
+    const day = uid === XA ? XA_DAY : XB_DAY;
+    return {
+      sets: `insert into sets (id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+               values (gen_random_uuid(), '${sid}', '${ex}', 0, 'working', 100, 5, now())`,
+      prescriptions: `insert into prescriptions (planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg)
+               values ('${day}', '${ex}', 0, 3, 5, 5, 100)`,
+      training_maxes: `insert into training_maxes (exercise_id, value_kg, effective_date) values ('${ex}', 100, current_date)`,
+      exercise_notes: `insert into exercise_notes (exercise_id, note) values ('${ex}', 'cue')`,
+      session_skips: `insert into session_skips (id, session_id, exercise_id, scope) values (gen_random_uuid(), '${sid}', '${ex}', 'exercise')`,
+    };
+  };
+  const TABLES = ["sets", "prescriptions", "training_maxes", "exercise_notes", "session_skips"];
+  const refs = async (ex) =>
+    (await db.query(`select
+        (select count(*) from sets where exercise_id = $1)::int as sets,
+        (select count(*) from prescriptions where exercise_id = $1)::int as prescriptions,
+        (select count(*) from training_maxes where exercise_id = $1)::int as training_maxes,
+        (select count(*) from exercise_notes where exercise_id = $1)::int as exercise_notes,
+        (select count(*) from session_skips where exercise_id = $1)::int as session_skips`, [ex])).rows[0];
+
+  await check("an insert naming another user's PRIVATE exercise fails exactly like a missing id, on all five tables (no oracle)", async () => {
+    const priv = inserts(XB, "St137_Private_Lift");
+    const missing = inserts(XB, "St137_No_Such_Lift");
+    for (const t of TABLES) {
+      const p = await code(XB, priv[t]);
+      const m = await code(XB, missing[t]);
+      assertEq([t, p], [t, m], `${t}: private-to-others answers like a nonexistent id`);
+      assertEq([t, p], [t, "42501"], `${t}: refused by the policy before the FK`);
+    }
+    assertEq(await refs("St137_Private_Lift"), { sets: 0, prescriptions: 0, training_maxes: 0, exercise_notes: 0, session_skips: 0 },
+      "no cross-user reference row exists");
+  });
+
+  await check("the same holds for on-conflict-do-nothing inserts (the outbox's replay shape)", async () => {
+    for (const t of ["sets", "session_skips", "exercise_notes"]) {
+      const c = await code(XB, `${inserts(XB, "St137_Private_Lift")[t]} on conflict do nothing`);
+      assertEq([t, c], [t, "42501"], `${t}: do-nothing does not skip the check`);
+    }
+  });
+
+  await check("the owner, and a library exercise, still write all five tables", async () => {
+    for (const t of TABLES) {
+      assertEq([t, await code(XA, inserts(XA, "St137_Private_Lift")[t])], [t, "accepted"], `${t}: owner of the private exercise`);
+      assertEq([t, await code(XB, inserts(XB, "Barbell_Deadlift")[t])], [t, "accepted"], `${t}: library exercise`);
+    }
+    const own = await refs("St137_Private_Lift");
+    assertEq(own, { sets: 1, prescriptions: 1, training_maxes: 1, exercise_notes: 1, session_skips: 1 }, "the owner's rows landed");
+  });
+
+  await check("re-pointing an own prescription, training max or exercise note at an invisible exercise is refused the same way", async () => {
+    for (const [t, sql] of [
+      ["prescriptions", `update prescriptions set exercise_id = 'St137_Private_Lift' where planned_workout_id = '${XB_DAY}' and exercise_id = 'Barbell_Deadlift'`],
+      ["training_maxes", `update training_maxes set exercise_id = 'St137_Private_Lift' where user_id = '${XB}' and exercise_id = 'Barbell_Deadlift'`],
+      ["exercise_notes", `update exercise_notes set exercise_id = 'St137_Private_Lift' where user_id = '${XB}' and exercise_id = 'Barbell_Deadlift'`],
+      ["exercise_notes upsert", `insert into exercise_notes (exercise_id, note) values ('Barbell_Deadlift', 'x')
+         on conflict (user_id, exercise_id) do update set exercise_id = 'St137_Private_Lift'`],
+    ]) {
+      assertEq([t, await code(XB, sql)], [t, "42501"], `${t}: the update arm is held to the same rule`);
+    }
+    for (const [t, sql] of [
+      ["prescriptions", `update prescriptions set exercise_id = 'Pullups' where planned_workout_id = '${XB_DAY}' and exercise_id = 'Barbell_Deadlift'`],
+      ["training_maxes", `update training_maxes set value_kg = 105 where user_id = '${XB}' and exercise_id = 'Barbell_Deadlift'`],
+      ["exercise_notes", `update exercise_notes set note = 'brace' where user_id = '${XB}' and exercise_id = 'Barbell_Deadlift'`],
+    ]) {
+      assertEq([t, await code(XB, sql)], [t, "accepted"], `${t}: an ordinary update of a visible row still works`);
+    }
+    assertEq(await refs("St137_Private_Lift"), { sets: 1, prescriptions: 1, training_maxes: 1, exercise_notes: 1, session_skips: 1 },
+      "only the owner's rows name it");
+  });
+
+  await check("the update and insert policies are still owner-only (no write as, or into, another user)", async () => {
+    assertEq(await code(XB, `insert into training_maxes (user_id, exercise_id, value_kg, effective_date)
+      values ('${XA}', 'Barbell_Squat', 1, current_date)`), "42501", "explicit other user_id");
+    await asUser(XB, `update training_maxes set value_kg = 1 where user_id = '${XA}'`);
+    await asUser(XB, `update prescriptions set sets = 99 where user_id = '${XA}'`);
+    const untouched = await db.query(`select
+      (select value_kg::float from training_maxes where user_id = '${XA}') as tm,
+      (select sets from prescriptions where user_id = '${XA}') as sets`);
+    assertEq(untouched.rows[0], { tm: 100, sets: 3 }, "another user's rows untouched");
+  });
+
+  await check("a stranger's attempts leave nothing behind: the owner can still delete their unused private exercise", async () => {
+    for (const sql of Object.values(inserts(XB, "St137_Unused_Private_Lift"))) await code(XB, sql);
+    assertEq(await refs("St137_Unused_Private_Lift"), { sets: 0, prescriptions: 0, training_maxes: 0, exercise_notes: 0, session_skips: 0 },
+      "nothing references it");
+    await asUser(XA, `delete from exercises where id = 'St137_Unused_Private_Lift'`);
+    const n = await db.query(`select count(*)::int as n from exercises where id = 'St137_Unused_Private_Lift'`);
+    assertEq(n.rows[0].n, 0, "the owner's delete went through (exercises_delete_own_custom)");
+  });
+
+  await check("structural: every authenticated insert/update policy on a table that references exercises checks visibility", async () => {
+    // A new table with an exercise FK must carry the same clause, or this
+    // fires. exercise_owners is the ownership table itself (its FK is the
+    // claim). adaptation_proposals_update: guard_adaptation_proposal freezes
+    // exercise_id on update, so the insert check is the whole story there.
+    const EXEMPT = new Set(["exercise_owners", "adaptation_proposals.adaptation_proposals_update"]);
+    const r = await db.query(`
+      select c.conrelid::regclass::text as tbl, a.attname as col, p.policyname, p.cmd, p.with_check
+        from pg_constraint c
+        join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+        join pg_policies p on p.schemaname = 'public' and p.tablename = c.conrelid::regclass::text
+       where c.contype = 'f' and c.confrelid = 'public.exercises'::regclass
+         and p.cmd in ('INSERT', 'UPDATE', 'ALL') and 'authenticated' = any (p.roles)
+       order by 1, 3`);
+    const seen = new Set(r.rows.map((x) => x.tbl));
+    for (const t of [...TABLES, "goals", "exercise_prefs", "events", "adaptation_proposals"]) assert(seen.has(t), `${t} has write policies`);
+    const missing = r.rows.filter((x) => {
+      if (EXEMPT.has(x.tbl) || EXEMPT.has(`${x.tbl}.${x.policyname}`)) return false;
+      const clause = new RegExp(`FROM exercises e\\s+WHERE \\(e\\.id = ${x.tbl}\\.${x.col}\\)`);
+      return !clause.test(x.with_check ?? "");
+    });
+    assertEq(missing.map((x) => `${x.tbl}.${x.policyname}`), [], "policies without the visible-exercise clause");
+  });
+}
+
 // --- audit stream A (20261002*): grants, cascades, view correctness -------
 console.log("\naudit A: grants and role-level DML:");
 await db.exec("reset role;");
@@ -5507,7 +5664,10 @@ await check("PL-CREATE-ATOMIC: invalid prescription rolls back new parent, day a
   const owner=await freshId(),op=await freshId();
   await db.query(`insert into auth.users(id,email) values ($1,'atomic-rollback@example.test')`,[owner]);
   const call=(workout,rx)=>asUser(owner,`select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,$4::jsonb)`,[owner,op,JSON.stringify(workout),JSON.stringify(rx)]);
-  assertEq(await attemptCode(()=>call({scheduled_date:'2026-10-10'},[{exercise_id:'missing-atomic-exercise',position:0,sets:1,reps_min:5,reps_max:5,load_entry:'total'}])),'23503',"foreign key failure is actual SQL rollback");
+  // A missing exercise is refused by rx_insert's visible-exercise clause
+  // (42501, 20261208020000) before the FK would say 23503; either way the
+  // refusal must be an actual SQL rollback of the day and its parent.
+  assertEq(await attemptCode(()=>call({scheduled_date:'2026-10-10'},[{exercise_id:'missing-atomic-exercise',position:0,sets:1,reps_min:5,reps_max:5,load_entry:'total'}])),'42501',"a refused prescription is actual SQL rollback");
   assertEq((await db.query(`select (select count(*) from programs where user_id=$1)::int as parents,(select count(*) from planned_workouts where user_id=$1)::int as days,(select count(*) from plan_creation_receipts where user_id=$1)::int as receipts`,[owner])).rows[0],{parents:0,days:0,receipts:0},"no fragments survive");
   assertEq(await attemptCode(()=>call(null,[])),'22023',"null day payload refused before any write");
   const first=(await asUser(owner,`select create_planned_workout_atomic($1,$2,null,true,$3::jsonb,'[]'::jsonb) as r`,[owner,op,JSON.stringify({scheduled_date:'2026-10-10'})])).rows[0].r;
@@ -7444,6 +7604,43 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([strict.status, strict.code], ["rejected", "invalid_args"], "strict args");
   });
 
+  await check("ST-137: every mutation that names an exercise refuses another user's PRIVATE one exactly like a missing id", async () => {
+    // app_mutator is a member of authenticated, so the insert policies'
+    // visible-exercise clause (20261208020000) applies inside the mutations;
+    // the refusal is ledgered with the policy's SQLSTATE, as a direct write's.
+    await db.exec(`insert into exercises (id, name, primary_muscles, source)
+        values ('Mut_Private_Lift', 'Mut Private Lift', array['quadriceps'], 'custom');
+      insert into exercise_owners (exercise_id, user_id) values ('Mut_Private_Lift', '${SO}');`);
+    const both = async (label, build) => {
+      const ids = [nextId(), nextId()];
+      const priv = await build("Mut_Private_Lift", 0, ids[0]);
+      const missing = await build("Mut_No_Such_Lift", 1, ids[1]);
+      assertEq([label, priv.status, priv.code], [label, missing.status, missing.code], `${label}: private-to-others answers like a nonexistent id`);
+      return { priv, id: ids[0] };
+    };
+    const ls = await both("log_set", (ex, i, id) => run(SU, "log_set", setArgs(RS(60 + i), MS(30), { exercise_id: ex, set_index: 20 + i }), id));
+    assertEq([ls.priv.status, ls.priv.code], ["rejected", "42501"], "log_set: refused by sets_insert");
+    assertEq((await ledger(SU, ls.id)).map((x) => [x.status, x.code]), [["rejected", "42501"]], "log_set: a final, ledgered rejection");
+    const sk = await both("skip_entries", (ex, i, id) => run(SU, "skip_entries", { session_id: MS(30), skips: [
+      { id: RW(60 + i), exercise_id: ex, scope: "exercise" }] }, id));
+    assertEq([sk.priv.status, sk.priv.code], ["rejected", "42501"], "skip_entries: refused by session_skips_insert");
+    const en = await both("set_exercise_note", (ex, i, id) => run(SU, "set_exercise_note", { exercise_id: ex, note: "x", updated_at: iso(0) }, id));
+    assertEq([en.priv.status, en.priv.code], ["rejected", "exercise_not_found"], "set_exercise_note: its own named check (unchanged)");
+    const cd = await both("create_planned_workout", (ex, i, id) => run(SU, "create_planned_workout", { operation_id: RW(62 + i),
+      create_confirmed_program: true, workout: { label: "ST-137", scheduled_date: null, notes: null, plan_note: null, is_template: false },
+      prescriptions: [presc(RP(62 + i), 0, { exercise_id: ex })] }, id));
+    assertEq([cd.priv.status, cd.priv.code], ["rejected", "42501"], "create_planned_workout: refused by rx_insert");
+    const leftovers = await db.query(`select
+        (select count(*) from sets where exercise_id = 'Mut_Private_Lift')::int as sets,
+        (select count(*) from session_skips where exercise_id = 'Mut_Private_Lift')::int as skips,
+        (select count(*) from exercise_notes where exercise_id = 'Mut_Private_Lift')::int as notes,
+        (select count(*) from prescriptions where exercise_id = 'Mut_Private_Lift')::int as rx,
+        (select count(*) from planned_workouts where id in ('${RW(62)}', '${RW(63)}'))::int as days`);
+    assertEq(leftovers.rows[0], { sets: 0, skips: 0, notes: 0, rx: 0, days: 0 }, "nothing written, the create rolled back whole");
+    const owner = await run(SO, "log_set", setArgs(RS(64), MS(32), { exercise_id: "Mut_Private_Lift", set_index: 20 }));
+    assertEq(owner.status, "accepted", `the owner logs it: ${JSON.stringify(owner)}`);
+  });
+
   await check("M5 readiness: EVERY mutation still works with INSERT/UPDATE/DELETE revoked from authenticated on every public table", async () => {
     // Tables are addressed by oid, never by a name re-built with
     // format('public.%I', relname): the planner may push a privilege qual
@@ -7495,6 +7692,10 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await go("swap", "swap_day_order", { first_id: RW(42), second_id: RW(43) });
       const bad = Object.entries(results).filter(([, r]) => r.status !== "accepted");
       assertEq(bad.map(([k, r]) => `${k}:${r.status}:${r.code}:${r.message ?? ""}`), [], "every mutation accepted");
+      // And the visible-exercise clause still holds when app_mutator writes
+      // through its own grants, its read of exercises included (ST-137).
+      const priv = await run(SU, "log_set", setArgs(RS(44), MS(40), { exercise_id: "Mut_Private_Lift", set_index: 9 }));
+      assertEq([priv.status, priv.code], ["rejected", "42501"], "another user's private exercise, with authenticated writes revoked");
     } finally {
       await db.exec(`rollback;`);
     }
