@@ -79,10 +79,21 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     public func liftTrends(since: String) async -> Cached<LiftTrendData>? {
         await cached("mac:trends:\(since)") {
-            let points = try await get([BestE1rmPoint].self, "v_session_best_e1rm", [
-                ("select", "exercise_id,session_id,performed_at,best_e1rm_kg"),
-                ("performed_at", "gte.\(since)"), ("order", "performed_at.asc,session_id.asc"), ("limit", "5000"),
-            ])
+            // Every page of the window, in a stable order, or nothing: a page
+            // that fails throws, so a partial window is never cached as fresh.
+            var points: [BestE1rmPoint] = []
+            while true {
+                let page = try await get([BestE1rmPoint].self, "v_session_best_e1rm", [
+                    ("select", "exercise_id,session_id,performed_at,best_e1rm_kg"),
+                    ("performed_at", "gte.\(since)"),
+                    ("order", "performed_at.asc,session_id.asc,exercise_id.asc"),
+                    ("limit", String(Self.pageSize)), ("offset", String(points.count)),
+                ])
+                // Stop only on an empty page: a server whose max-rows is
+                // below pageSize returns short pages before the end.
+                if page.isEmpty { break }
+                points += page
+            }
             let ids = Array(Set(points.map(\.exerciseId))).sorted()
             let names = ids.isEmpty ? [] : try await get([ExerciseName].self, "exercises", [
                 ("select", "id,name"), ("id", Self.inList(ids)),
@@ -133,6 +144,9 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     }
 
     // MARK: Plumbing
+
+    /// Rows asked for per page. The server may return fewer (its max-rows).
+    static let pageSize = 1000
 
     static let dayColumns = "id,program_id,day_index,label,scheduled_date,skipped_at,exercise_count"
 

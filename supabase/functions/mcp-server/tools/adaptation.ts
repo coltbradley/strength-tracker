@@ -188,17 +188,17 @@ async function propose(
     }
   }
 
-  let disruption: { id: string; kind: string; confirmed_at: string | null } | null = null;
+  let disruption: Disruption | null = null;
   if (args.disruption_id !== undefined) {
     const d = must(
       await db.client
         .from("disruptions")
-        .select("id, kind, confirmed_at")
+        .select("id, kind, confirmed_at, starts_on, ends_on")
         .eq("user_id", db.ownerId)
         .eq("id", args.disruption_id)
         .is("dismissed_at", null),
       "disruption lookup",
-    ) as unknown as { id: string; kind: string; confirmed_at: string | null }[];
+    ) as unknown as Disruption[];
     if (d.length === 0) {
       throw new ToolError(
         `${args.disruption_id} is not one of the athlete's disruptions (record_disruption first).`,
@@ -237,7 +237,7 @@ async function propose(
     const sides: readonly Side[] = args.modality === "both" ? BOTH_SIDES : [args.modality as Side];
     const covered = disruption !== null ? DISRUPTION_SIDES[disruption.kind] ?? [] : [];
     const missing = sides.filter((side) =>
-      !covered.includes(side) &&
+      !(covered.includes(side) && disruptionReaches(disruption!, side, evidence.items, today)) &&
       !evidence.items.some((i) =>
         i.source === "v_training_gaps" && i.side === side &&
         typeof i.days_since === "number" && i.days_since > 7
@@ -246,7 +246,10 @@ async function propose(
     if (missing.length > 0) {
       throw new ToolError(
         `No gap over 7 days on ${missing.join(" or ")} in the log` +
-          (disruption !== null ? `, and a ${disruption.kind} disruption does not stop it` : "") +
+          (disruption !== null
+            ? `, and the ${disruption.kind} disruption (${disruption.starts_on} to ${disruption.ends_on ?? "ongoing"}) ` +
+              "does not stop it or does not reach its last session"
+            : "") +
           ". A replan needs a gap on every side it changes: pass disruption_id if the " +
           "athlete told you about one" +
           (args.modality === "both" ? ", or propose only the side that has one." : "."),
@@ -613,4 +616,31 @@ export function registerGetAdaptationProposals(server: McpServer, db: Db, ctx: R
         });
       }),
   );
+}
+
+interface Disruption {
+  id: string;
+  kind: string;
+  confirmed_at: string | null;
+  starts_on: string;
+  ends_on: string | null;
+}
+
+/**
+ * The guardrail engine's overlap rule (gr_detraining): a disruption explains a
+ * side's gap only if it has started and reaches that side's last session. One
+ * that ended long before the gap explains nothing. With no readable last
+ * session on that side, it must still be running.
+ */
+export function disruptionReaches(
+  d: Pick<Disruption, "starts_on" | "ends_on">,
+  side: Side,
+  items: readonly Record<string, unknown>[],
+  today: string,
+): boolean {
+  if (d.starts_on > today) return false;
+  const until = d.ends_on ?? today;
+  const gap = items.find((i) => i.source === "v_training_gaps" && i.side === side);
+  const last = typeof gap?.last_on === "string" ? gap.last_on : null;
+  return last === null ? until >= today : until >= last;
 }

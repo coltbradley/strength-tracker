@@ -196,3 +196,14 @@ struct FixtureTests {
         #expect(SeasonTimeline.build(season.value, today: "2026-12-07")?.lanes.count == 2)
     }
 }
+
+@Suite("Review fixes")
+struct ReviewFixTests {
+    @Test("an impossible calendar day is refused, not rolled into the next month")
+    func impossibleDay() {
+        #expect(Dates.dayNumber("2026-02-30") == nil)
+        #expect(Dates.weekStart("2026-02-30") == nil)
+        #expect(Dates.shortDay("2026-02-30") == "2026-02-30")
+        #expect(Dates.dayNumber("2028-02-29") != nil)
+    }
+}
