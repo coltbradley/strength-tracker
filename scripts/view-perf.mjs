@@ -432,9 +432,12 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
       sql: `select length(public.sync_pull('{}'::jsonb, 1000)::text)` },
     // The caught-up cursor is built the way the pull stamps one (epoch,
     // schema version of every stream, watermark now). A reset would time the
-    // wrong path, so it divides by zero instead.
+    // wrong path, so it fails instead, naming the reason. Not `1 / 0`: the
+    // planner folds that constant and raises it whether or not the branch runs.
     { name: "sync_pull caught-up round (rls)", object: "sync_pull", role: "authenticated",
-      sql: `select case when (p->>'reset')::boolean then 1 / 0 else length(p::text) end
+      sql: `select case when (p->>'reset')::boolean
+                    then ('sync_pull reset: ' || coalesce(p->>'reset_reason', '?'))::int
+                    else length(p::text) end
               from (select public.sync_pull(jsonb_build_object(
                 'e', (select md5(concat_ws(':', s.system_identifier, c.timeline_id, e.epoch))
                         from pg_control_system() s, pg_control_checkpoint() c, sync.epoch e),
