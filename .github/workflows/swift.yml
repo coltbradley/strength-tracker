@@ -1,0 +1,119 @@
+name: swift
+
+# The native Swift packages' tests on macOS (ST-146, audit A-14). Before this
+# no workflow ran Swift: drift between the TypeScript rules and their Swift
+# port against the shared vectors, and regressions in the native packages,
+# were caught only on whichever Mac ran `swift test` by hand.
+#
+# It runs only when something the Swift suites read changed: native/**, the
+# vectors, and the TypeScript the vectors are generated from (the modules in
+# pwa/src/lib/vectors/registry.ts, what they import, and the recorder). A
+# change to a vectored TypeScript rule regenerates the vectors in the same
+# change (vectors/README.md); this replays the Swift port against them.
+#
+# Cost: macOS minutes bill at 10x Linux and Actions minutes are tight. So one
+# job runs every package in sequence (one runner start, one toolchain), a newer
+# run cancels an older one on the same ref, and the job has a hard timeout.
+#
+# A workflow of its own, not a job in ci.yml: path filters are per workflow,
+# and ci.yml runs on every push and PR. Its jobs are left exactly as they were.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "native/**"
+      - "vectors/**"
+      - "pwa/src/lib/vectors/**"
+      - "pwa/src/lib/vectors.test.ts"
+      - "pwa/src/lib/setLoad.ts"
+      - "pwa/src/lib/displayLoad.ts"
+      - "pwa/src/lib/units.ts"
+      - "pwa/src/lib/loadEntry.ts"
+      - "pwa/src/lib/plates.ts"
+      - "pwa/src/lib/corrections.ts"
+      - "pwa/src/lib/sessionFocus.ts"
+      - "pwa/src/lib/rpe.ts"
+      - "pwa/src/lib/e1rm.ts"
+      - "pwa/src/lib/format.ts"
+      - "pwa/src/lib/entries.ts"
+      - "pwa/src/lib/settings.ts"
+      - "pwa/src/lib/loadStyle.ts"
+      - "pwa/src/lib/types.ts"
+      - "pwa/src/lib/uuid.ts"
+      - ".github/workflows/swift.yml"
+  pull_request:
+    paths:
+      - "native/**"
+      - "vectors/**"
+      - "pwa/src/lib/vectors/**"
+      - "pwa/src/lib/vectors.test.ts"
+      - "pwa/src/lib/setLoad.ts"
+      - "pwa/src/lib/displayLoad.ts"
+      - "pwa/src/lib/units.ts"
+      - "pwa/src/lib/loadEntry.ts"
+      - "pwa/src/lib/plates.ts"
+      - "pwa/src/lib/corrections.ts"
+      - "pwa/src/lib/sessionFocus.ts"
+      - "pwa/src/lib/rpe.ts"
+      - "pwa/src/lib/e1rm.ts"
+      - "pwa/src/lib/format.ts"
+      - "pwa/src/lib/entries.ts"
+      - "pwa/src/lib/settings.ts"
+      - "pwa/src/lib/loadStyle.ts"
+      - "pwa/src/lib/types.ts"
+      - "pwa/src/lib/uuid.ts"
+      - ".github/workflows/swift.yml"
+  # GitHub has silently dropped push events for this repo before; manual
+  # dispatch is the recovery path (pick the ref in the Actions UI).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per ref; a newer run supersedes a queued or running one. It is
+  # read-only, so cancelling mid-run loses nothing but (10x) minutes.
+  group: swift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: swift test (native packages, macOS)
+    # Pinned, not macos-latest: `-latest` migrates to a new macOS over a month
+    # or two, and each macOS image carries one Xcode major only, so a pinned
+    # Xcode on a floating image would break on the migration day. Bump the
+    # runner and DEVELOPER_DIR together, deliberately. macos-26 is what
+    # macos-latest resolves to as of 2026-12 (arm64; Xcode 26.0.1 to 26.6).
+    runs-on: macos-26
+    # A cold build and test of all three packages is a few minutes; this only
+    # stops a hung toolchain from burning minutes at 10x.
+    timeout-minutes: 30
+    env:
+      # The toolchain, pinned. swift-tools-version 6.0 needs Xcode 16 or later.
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: |
+          if [[ ! -d "$DEVELOPER_DIR" ]]; then
+            echo "::error::$DEVELOPER_DIR is not on this runner image; bump runs-on and DEVELOPER_DIR together"
+            exit 1
+          fi
+          xcodebuild -version
+          swift --version
+      # Includes the shared-vector replay: every file in /vectors, every vector,
+      # unmodified (native/README.md, "The rules this package is held to").
+      - name: StrengthCore
+        run: native/scripts/swift-test.sh native/StrengthCore
+      # The later packages run even if an earlier one failed, so one run
+      # reports every broken package instead of costing a rerun per package.
+      - name: StrengthUI
+        if: ${{ !cancelled() }}
+        run: native/scripts/swift-test.sh native/StrengthUI
+      # The iPhone app's local packages (StrengthStore, StrengthSync,
+      # CoreBridge). They arrive with PR #43 (ST-149); until then the step is
+      # skipped, and it starts running the day they merge with no edit here.
+      - name: iPhone packages (native/Packages)
+        if: ${{ !cancelled() && hashFiles('native/Packages/Package.swift') != '' }}
+        run: native/scripts/swift-test.sh native/Packages

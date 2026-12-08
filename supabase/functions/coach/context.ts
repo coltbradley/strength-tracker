@@ -285,7 +285,7 @@ export function formatStandingFacts(facts: StandingFact[], coverage: StandingCov
       ((["injury", "constraint"] as const).some(incomplete)
         ? "Page `get_memory` for remaining facts and confirm relevant current injuries and constraints before giving constraint-sensitive training advice. These bounded facts are not the full memory."
         : "Page `get_memory` for remaining facts before giving memory-sensitive advice. These bounded facts are not the full memory.")
-    : "\n(Use `remember` when they tell you something standing and new, and `forget` when one of these stops being true.)";
+    : "\n(Use `remember` when they tell you something standing and new, including that one of these stopped being true. You cannot delete or reword these.)";
   return `WHAT YOU ALREADY KNOW ABOUT THEM:\n${rendered.join("\n")}${ending}`;
 }
 
