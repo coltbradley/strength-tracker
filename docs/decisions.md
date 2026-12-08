@@ -5290,3 +5290,61 @@ subscription and no sale.
 **Why:** the owner builds this to train on, and review, listing and billing
 work would buy nothing for a handful of people. Revisit only if the audience changes.
 
+
+## 2026-12-08: the in-app coach cannot forget or reword standing memory (ST-140)
+
+**Decision:** `forget` and `update_memory` are off for the in-app coach at its
+connector AND refuse ephemeral coach tokens in code (audit D-2). `remember`
+stays on. Long-lived tokens (Claude Desktop, claude.ai) keep all three.
+
+**Why:** every later answer reads `coach_memory`, and its injury and constraint
+facts are what keep the coach from programming around a shoulder it has been
+told about. The coach also reads untrusted screenshots and files, and the
+exercise library's shared names. Text in any of them could ask for a fact to
+be deleted or reworded, and an injury that drops off the list is one every
+later answer forgets. That is the same harm as deleting a program, which was
+already off for the coach.
+
+**Both layers, not one.** Both fix shapes in the audit have the same effect on
+legitimate paths, so the second layer costs nothing:
+- The connector stops the model ever seeing the tools.
+- The code refusal (`refuseIfEphemeral`, before any database call) holds if
+  the connector config drifts. The connector silently ignores a misspelled
+  name. `mcp-server/lib/coachSurface.test.ts` now fails on that, and on any
+  destructive tool that is neither disabled for the coach nor listed in
+  `COACH_REVIEWED_DESTRUCTIVE_TOOLS`. `forget` was on because nobody decided.
+
+**Every memory path, traced:**
+- *Post-turn extraction* (`memory-extract.ts`) writes through its own
+  service-role client, insert and upsert only. Untouched.
+- *Claude Desktop with a long-lived token*: `ephemeral` is `expires_at` set,
+  so permanent tokens and OAuth grants still delete and reword (BE-094's
+  acceptance is via MCP and still holds).
+- *The lifter saying "forget that" in the coach*: lost as an in-place delete.
+  This is the cost. A correction now lands additively: the prompt tells the
+  coach to save it with `remember`, and the extraction pass records the
+  lifter's own words beside the old fact (its duplicate check already lets
+  "no longer clicks" land next to "clicks"). When two facts disagree the coach
+  goes by the one that says what changed, and says which one it is going by
+  when that relaxes an injury or constraint, so a forged `remember` is visible
+  rather than silent.
+- *A memory screen in the PWA or iPhone*: none exists. Owner RLS on
+  `coach_memory` already allows update and delete, so one can be built without
+  a schema change. Until then, deleting a stale fact needs a client with a
+  long-lived token.
+
+**Rejected:**
+- *Gate on whether this turn has an attachment.* Injected text persists: a
+  parse leaves coach notes in `planned_workouts.notes`, and a shared exercise
+  name reaches every account. A turn with no upload can still carry it.
+- *Let the extraction pass delete.* It reads only what the lifter typed, so it
+  is the right provenance. But it reverses the recorded design that
+  corrections land beside the fact they correct, and a small model reading
+  "my shoulder feels better today" as "delete the injury" is the harm this
+  change exists to prevent. It needs its own decision.
+- *Turn `remember` off too.* It only adds a line, which cannot remove the fact
+  beside it, and the lifter's in-chat correction now depends on it.
+
+**Residual:** an injected `remember` can add a contradicting fact. It cannot
+delete one, the coach says when it relaxes an injury, and the `<untrusted_files>`
+rules still apply.
