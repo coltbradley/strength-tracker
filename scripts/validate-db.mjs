@@ -6343,6 +6343,10 @@ await db.exec("reset role;");
       // read surface over both halves; no strength view, trigger or write
       // path reads it, so strength still depends on nothing endurance.
       "v_weekly_continuity"]);
+    // TP-4 (ST-123): v_legs_weekly is a cross-side rollup (runs and lower-body
+    // sets per week) and v_wellness_signals an endurance view over
+    // wellness_daily. No strength view reads either (validate-db TP-4).
+    for (const v of ["v_legs_weekly", "v_wellness_signals"]) allowed.add(v);
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
     assertEq(strange, [], "only endurance views read endurance tables");
   });
@@ -8402,6 +8406,272 @@ console.log("\nST-100 listening and adaptation:");
       [...views].sort().map((v) => [v, true]), "security_invoker");
     const del = await db.query(`select policyname from pg_policies where tablename = 'adaptation_proposals' and cmd = 'DELETE'`);
     assertEq(del.rows, [], "no delete policy");
+  });
+}
+
+
+// --- TP-4 legs and feel views (20261208150000) ------------------------------
+// v_legs_weekly (cross-side) and v_wellness_signals (endurance). Spec:
+// docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md 3.3,
+// 3.6, 5.2, 8. Unknown is never zero, counts sit beside every mean and sum,
+// nothing is a score, and the origin of every effort travels with it.
+console.log("\nTP-4 legs and feel views:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const TA = "00000000-0000-4000-8000-0000000f4001"; // the athlete under test
+  const TB = "00000000-0000-4000-8000-0000000f4002"; // someone else (isolation, short history)
+  const TC = "00000000-0000-4000-8000-0000000f4003"; // a run with a copy the model may not see
+  await db.exec(`
+    insert into auth.users (id, email) values ('${TA}', 'ta@example.test'), ('${TB}', 'tb@example.test'), ('${TC}', 'tc@example.test');
+    insert into user_config (user_id, tz) values ('${TA}', 'America/Denver'), ('${TC}', 'America/Denver');
+    insert into exercises (id, name, primary_muscles, secondary_muscles, source) values
+      ('TP4_Squat', 'TP4 Squat', array['quadriceps'], array['glutes', 'hamstrings'], 'curated'),
+      ('TP4_Calf', 'TP4 Calf Raise', array['calves'], '{}', 'curated'),
+      ('TP4_Press', 'TP4 Press', array['chest'], array['triceps'], 'curated');
+  `);
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const monday = (await db.query(
+    `select date_trunc('week', now() at time zone app_tz($1::uuid))::date::text as d`, [TA])).rows[0].d;
+  const wk = (n, plusDays = 0) => {
+    const d = new Date(`${monday}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 7 * n + plusDays);
+    return d.toISOString().slice(0, 10);
+  };
+  const noon = (n, plusDays = 0) => `${wk(n, plusDays)} 12:00:00 America/Denver`;
+  let seq = 0;
+  // A run as the sync writes it. fit_upload -> origin athlete_file (eligible).
+  const run = async (n, d, o = {}) => (await db.query(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                             distance_m, ascent_m, descent_m, fidelity)
+     values ($1, $2, $3, $4, $4, $5::timestamptz, $6, $6, $7, $8, $9, $10) returning id`,
+    [o.user ?? TA, o.source ?? "fit_upload", `tp4-${++seq}`, o.sport ?? "running", o.at ?? noon(n, d), o.secs ?? 3600,
+     o.km === null ? null : (o.km ?? 10) * 1000, o.ascent === undefined ? 100 : o.ascent,
+     o.descent === undefined ? 100 : o.descent, o.fidelity ?? 40])).rows[0].id;
+
+  // W-10: one run, vert unknown. W-9: lifting only (and a voided set).
+  // W-7..W-3: 10 km + 12 km, ascent 250 a week, descent 300..700.
+  // W-3 also holds a 21 km RACE. W-2: one descent unknown. W-1: 14 km, a
+  // treadmill run with no vert, and a discarded 30 km run. W0: one run.
+  await run(-10, 2, { km: 8, secs: 2700, ascent: null, descent: null });
+  for (const [n, first] of [[-7, 100], [-6, 200], [-5, 300], [-4, 400], [-3, 500], [-2, null]]) {
+    await run(n, 1, { km: 10, secs: 3600, ascent: 100, descent: first });
+    await run(n, 3, { km: 12, secs: 4200, ascent: 150, descent: 200 });
+  }
+  const race = await run(-3, 5, { km: 21, secs: 7200, ascent: 0, descent: 0 });
+  await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)
+                  values ($1, 'race', 'TP4 half', $2, 'B', 21, $3)`, [TA, wk(-3, 5), race]);
+  await run(-1, 1, { km: 14, secs: 5400, ascent: 300, descent: 800 });
+  await run(-1, 2, { km: 8, secs: 2400, ascent: null, descent: null, sport: "treadmill running" });
+  const gone = await run(-1, 4, { km: 30, secs: 10800, ascent: 900, descent: 900 });
+  await db.query(`update activities set discarded_at = now() where id = $1`, [gone]);
+  await run(0, 0, { km: 5, secs: 1800 });
+  // Lifting in W-9: squat 3 working + 1 voided + 1 warmup; calf raise 2; press 2.
+  const sess = (await db.query(`insert into sessions (id, user_id, started_at, ended_at)
+                                values (gen_random_uuid(), $1, $2::timestamptz, $2::timestamptz + interval '1 hour') returning id`,
+    [TA, noon(-9, 2)])).rows[0].id;
+  let idx = 0;
+  const set = async (ex, o = {}) => (await db.query(
+    `insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+     values (gen_random_uuid(), $1, $2, $3, $4, $5, 100, 5, $6::timestamptz + make_interval(secs => $4::int * 60)) returning id`,
+    [TA, sess, ex, idx++, o.type ?? "working", noon(-9, 2)])).rows[0].id;
+  for (let i = 0; i < 3; i++) await set("TP4_Squat");
+  const voided = await set("TP4_Squat");
+  await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [voided, TA]);
+  await set("TP4_Squat", { type: "warmup" });
+  await set("TP4_Calf");
+  await set("TP4_Calf");
+  await set("TP4_Press");
+  await set("TP4_Press");
+
+  const weeks = async (uid) => Object.fromEntries((await asUser(uid,
+    `select week_start::text as w, * from v_legs_weekly order by week_start`)).rows.map((r) => [r.w, r]));
+  const num = (v) => (v === null || v === undefined ? null : Number(v));
+
+  await check("TP-4: both views are security_invoker, on the EB-19 allowlist, and nothing reads them", async () => {
+    const opts = await db.query(`select relname, reloptions from pg_class where relname in ('v_legs_weekly', 'v_wellness_signals') order by 1`);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
+      [["v_legs_weekly", true], ["v_wellness_signals", true]], "security_invoker");
+    // Strength never reads endurance: no view (strength or otherwise) is built on these yet.
+    const users = await db.query(`
+      select distinct v.relname from pg_depend d
+        join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where t.relname in ('v_legs_weekly', 'v_wellness_signals') and v.relname <> t.relname`);
+    assertEq(users.rows, [], "no view depends on them");
+    // What each one reads, directly: live activities, never the base table.
+    const reads = (await db.query(`
+      select distinct v.relname as view, t.relname as uses from pg_depend d
+        join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where v.relname in ('v_legs_weekly', 'v_wellness_signals') and t.relkind in ('r', 'v') and v.relname <> t.relname
+       order by 1, 2`)).rows.map((x) => `${x.view} -> ${x.uses}`);
+    assertEq(reads, [
+      "v_legs_weekly -> events", "v_legs_weekly -> v_activity_model_eligibility", "v_legs_weekly -> v_live_activities",
+      "v_legs_weekly -> v_weekly_fractional_sets",
+      "v_wellness_signals -> data_origin_policy", "v_wellness_signals -> wellness_daily",
+    ], "reads");
+  });
+
+  await check("TP-4: no ratio, score or composite column; every mean and sum has its count beside it", async () => {
+    const cols = (await db.query(`select table_name, column_name from information_schema.columns
+                                   where table_schema = 'public' and table_name in ('v_legs_weekly', 'v_wellness_signals')
+                                   order by table_name, ordinal_position`)).rows;
+    const bad = cols.filter((c) => /(ratio|score|readiness|composite|pct|percent|index|form|fatigue)/.test(c.column_name));
+    assertEq(bad, [], "no ratio- or score-shaped column");
+    const names = (t) => cols.filter((c) => c.table_name === t).map((c) => c.column_name);
+    const w = names("v_wellness_signals");
+    for (const m of w.filter((c) => c.endsWith("_mean"))) {
+      assert(w.includes(m.replace(/_mean$/, "_n")), `${m} has its count`);
+    }
+    const l = names("v_legs_weekly");
+    for (const s of ["run_km:runs_without_distance", "ascent_m:runs_without_ascent", "descent_m:runs_without_descent",
+                     "ascent_usual_min:ascent_usual_weeks", "descent_usual_min:descent_usual_weeks", "run_moving_min:runs"]) {
+      const [sum, n] = s.split(":");
+      assert(l.includes(sum) && l.includes(n), `${sum} has ${n} beside it`);
+    }
+  });
+
+  await check("TP-4: unknown descent is counted, never zeroed; all unknown is NULL; no runs is a true 0", async () => {
+    const w = await weeks(TA);
+    const pick = (k, ...f) => f.map((x) => num(w[k][x]));
+    assertEq(pick(wk(-1), "runs", "run_km", "runs_without_distance", "ascent_m", "runs_without_ascent", "descent_m", "runs_without_descent"),
+      [2, 22, 0, 300, 1, 800, 1], "W-1: the treadmill run's vert is unknown, counted, and not in the sum");
+    assertEq(pick(wk(-2), "descent_m", "runs_without_descent"), [200, 1], "W-2: a floor with its unknown count");
+    assertEq(pick(wk(-10), "runs", "ascent_m", "runs_without_ascent", "descent_m", "runs_without_descent"), [1, null, 1, null, 1],
+      "W-10: every run unknown is NULL, not 0");
+    assertEq(pick(wk(-9), "runs", "run_km", "descent_m", "runs_without_descent", "run_moving_min"), [0, 0, 0, 0, 0],
+      "W-9: no runs at all is a real zero");
+  });
+
+  await check("TP-4: a discarded run, a duplicate copy and voided sets are not counted", async () => {
+    const w = await weeks(TA);
+    assertEq([w[wk(-1)].runs, num(w[wk(-1)].long_run_km), num(w[wk(-1)].run_moving_min)], [2, 14, 130],
+      "the discarded 30 km run is excluded");
+    const s = w[wk(-9)];
+    assertEq([num(s.quadriceps_sets), num(s.glutes_sets), num(s.hamstrings_sets), num(s.calves_sets), num(s.adductors_sets),
+              num(s.min_dose_sets)], [3, 1.5, 1.5, 2, 0, 4],
+      "fractional working sets: the voided set and the warmup credit nothing; untrained is 0");
+    assertEq(Object.keys(w).includes(wk(-8)), false, "a week with neither runs nor lower-body sets has no row");
+  });
+
+  await check("TP-4: the long run is held against the spike cap in force on its day; races are counted but not capped", async () => {
+    let w = await weeks(TA);
+    const lr = (k) => [num(w[k].long_run_km), num(w[k].long_run_km_cap), num(w[k].long_run_elapsed_min), num(w[k].long_run_elapsed_min_cap)];
+    // W-1: 14 km / 90 min against 1.10 x the 30-day non-race longest (12 km / 70 min), or +1 km / +10 min.
+    assertEq(lr(wk(-1)), [14, 13.2, 90, 80], "W-1 caps exclude the 21 km race");
+    assertEq([w[wk(-3)].runs, w[wk(-3)].event_runs, num(w[wk(-3)].run_km), num(w[wk(-3)].long_run_km)], [3, 1, 43, 12],
+      "the race is in the volume, not the long run");
+    // The engine computes the same cap for the same day.
+    const eng = (await asUser(TA, `select guardrail_run_baseline($1::uuid, $2::date) as b`, [TA, wk(-1, 1)])).rows[0].b;
+    assertEq([Number(eng.next_allowed_km), Number(eng.next_allowed_min)], [13.2, 80], "guardrail_run_baseline agrees");
+    // An athlete's override of a CONVENTION parameter reaches the cap (guardrail_param).
+    await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                      values ('${TA}', 'spike_cap.floor', '{"km": 2}', 'TP-4 check')`);
+    await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                      values ('${TA}', 'spike_cap.duration', '{"ratio": 1.2}', 'TP-4 check')`);
+    w = await weeks(TA);
+    assertEq(lr(wk(-1)), [14, 14, 90, 84], "overrides move the caps");
+    // The frame constant: spike_cap's window is MODERATE, so no override can
+    // move it, and the catalogue default is what guardrail_param returns.
+    const c = (await asUser(TA, `select guardrail_catalogue() -> 'spike_cap' ->> 'tag' as tag,
+                                        (guardrail_catalogue() #>> '{spike_cap,params,window_days,default}')::int as d,
+                                        guardrail_param($1::uuid, 'spike_cap', 'window_days')::int as eff,
+                                        (guardrail_catalogue() #>> '{load.usual,params,weeks,max}')::int as usual_max`, [TA])).rows[0];
+    assert(c.tag !== "CONVENTION", "spike_cap is not overridable; v_legs_weekly reads its window as a constant");
+    assertEq(c.eff, c.d, "the frame's window is the effective window");
+    assert(c.usual_max * 7 >= c.d, "the widest usual window also covers the spike-cap window (basis_withheld_runs)");
+  });
+
+  await check("TP-4: ascent and descent against the usual band (load.usual), counting only fully known weeks", async () => {
+    let w = await weeks(TA);
+    const band = (k, side) => [num(w[k][`${side}_usual_min`]), num(w[k][`${side}_usual_median`]), num(w[k][`${side}_usual_max`]),
+                               w[k][`${side}_usual_weeks`]];
+    assertEq(band(wk(-1), "descent"), [300, 500, 700, 5], "W-2 (one unknown) does not qualify; the race week does");
+    assertEq(band(wk(-1), "ascent"), [250, 250, 250, 6], "ascent: all six weeks known");
+    assertEq(band(wk(-4), "descent"), [300, 400, 500, 3], "three qualifying weeks is enough");
+    assertEq(band(wk(-5), "descent"), [null, null, null, 2], "two is not: no band, but the count is shown");
+    await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                      values ('${TA}', 'load.usual', '{"min_weeks": 2}', 'TP-4 check')`);
+    w = await weeks(TA);
+    assertEq(band(wk(-5), "descent"), [300, 350, 400, 2], "an override of min_weeks reaches the band");
+    assertEq([w[wk(0)].in_progress, w[wk(-1)].in_progress], [true, false], "the current week is marked in progress");
+  });
+
+  await check("TP-4: origin is judged per effort: a withheld copy is counted, and flagged for the weeks after", async () => {
+    const own = await run(-2, 1, { user: TC, km: 10, at: `${wk(-2, 1)} 07:00:00 America/Denver` });
+    // The same effort arriving from Strava (origin strava: never for the model).
+    await run(-2, 1, { user: TC, km: 10, source: "strava", fidelity: 10, at: `${wk(-2, 1)} 07:00:30 America/Denver` });
+    await run(-1, 1, { user: TC, km: 11 });
+    assertEq((await db.query(`select count(*)::int as n from v_live_activities where user_id = $1`, [TC])).rows[0].n, 2,
+      "the Strava copy is a duplicate");
+    let w = await weeks(TC);
+    assertEq([w[wk(-2)].runs, w[wk(-2)].withheld_runs, w[wk(-1)].withheld_runs, w[wk(-1)].basis_withheld_runs], [1, 1, 0, 1],
+      "the effort is withheld (most restrictive copy), counted once; the next week's caps rest on it");
+    assert(own, "own copy");
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason) values ($1, 'strava', true, 'TP-4 check')`, [TC]);
+    w = await weeks(TC);
+    assertEq([w[wk(-2)].withheld_runs, w[wk(-1)].basis_withheld_runs], [0, 0], "an override clears it");
+  });
+
+  // Wellness: TA has 61 days from Garmin and three older nights typed by hand;
+  // TB has 20 days. Days are the athlete's local calendar days.
+  const today = (await db.query(`select (now() at time zone app_tz($1::uuid))::date::text as d`, [TA])).rows[0].d;
+  await db.exec(`
+    insert into wellness_daily (user_id, day, source, origin, resting_hr, hrv_overnight_ms, sleep_s)
+    select '${TA}', '${today}'::date - g, 'garmin', 'garmin_api',
+           case when g = 2 then null when g <= 6 then 58 else 50 + (g % 2) * 2 end,
+           case when g in (0, 1) then 70 end,
+           25200 + (g % 3) * 1800
+      from generate_series(0, 60) g;
+    insert into wellness_daily (user_id, day, source, origin, resting_hr)
+    select '${TB}', current_date - g, 'garmin', 'garmin_api', 60 from generate_series(0, 19) g;
+  `);
+  await db.query(`insert into wellness_daily (user_id, day, source, origin, resting_hr)
+                  select $1, $2::date - g, 'garmin', 'manual', 49 from generate_series(70, 72) g`, [TA, today]);
+  const sig = async (uid) => Object.fromEntries((await asUser(uid,
+    `select item || ':' || origin as k, * from v_wellness_signals order by item, origin`)).rows.map((r) => [r.k, r]));
+
+  await check("TP-4: wellness is item by item, each 7-day mean with its count against its own 28-day band", async () => {
+    const s = await sig(TA);
+    assertEq(Object.keys(s), ["hrv_overnight_ms:garmin_api", "resting_hr_bpm:garmin_api", "resting_hr_bpm:manual", "sleep_h:garmin_api"],
+      "one row per item and origin; origins never share a mean");
+    const r = s["resting_hr_bpm:garmin_api"];
+    assertEq([num(r.recent_mean), r.recent_n, num(r.baseline_mean), r.baseline_n, r.history_days, r.evaluable, r.position],
+      [58, 6, 51, 28, 60, true, "above"], "a night the watch was off is missing, not zero; 58 is above 51 +/- 0.5 SD");
+    assertEq([num(r.band_low), num(r.band_high)], [num(r.baseline_mean) - num(r.baseline_sd) / 2, num(r.baseline_mean) + num(r.baseline_sd) / 2]
+      .map((x) => Math.round(x * 100) / 100), "the band is mean -/+ 0.5 SD");
+    assertEq([new Date(r.latest_day).toISOString().slice(0, 10), num(r.latest_value)], [today, 58], "the newest measurement");
+    const h = s["hrv_overnight_ms:garmin_api"];
+    assertEq([h.recent_n, h.baseline_n, h.evaluable, h.position], [2, 0, false, null], "two nights is not evaluable");
+    assertEq([r.attribution, r.model_eligible], ["Garmin", false], "Garmin attribution; not for the model by default");
+    const m = s["resting_hr_bpm:manual"];
+    assertEq([m.attribution, m.model_eligible, m.recent_n, m.evaluable], ["Entered by you", true, 0, false], "typed nights stand apart");
+    const b = Object.values(await sig(TB));
+    assertEq(b.map((x) => [x.item, x.history_days, x.evaluable, x.position]), [["resting_hr_bpm", 19, false, null]],
+      "under 6 weeks of history: not evaluable");
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason) values ($1, 'garmin_api', true, 'TP-4 check')`, [TA]);
+    assertEq((await sig(TA))["resting_hr_bpm:garmin_api"].model_eligible, true, "the owner's override clears Garmin for the model");
+  });
+
+  await check("TP-4: RLS parity: the athlete's read equals the service read filtered on them, and nobody else's leaks", async () => {
+    for (const v of ["v_legs_weekly", "v_wellness_signals"]) {
+      for (const uid of [TA, TB, TC]) {
+        const mine = (await asUser(uid, `select * from ${v} order by 2, 3, 4`)).rows;
+        const svc = (await asService(`select * from ${v} where user_id = $1 order by 2, 3, 4`, [uid])).rows;
+        assertEq(JSON.stringify(mine), JSON.stringify(svc), `${v} parity for ${uid.slice(-4)}`);
+        assert(mine.every((x) => x.user_id === uid), `${v}: only ${uid.slice(-4)}'s rows`);
+      }
+    }
+    assert((await asUser(TB, `select count(*)::int as n from v_legs_weekly`)).rows[0].n === 0, "TB ran nothing");
+    assertEq(await codeOf(() => asUser(TB, `select guardrail_param('${TA}'::uuid, 'spike_cap', 'ratio')`)), "42501",
+      "a parameter is never asked about another athlete");
   });
 }
 

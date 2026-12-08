@@ -16,6 +16,11 @@ import SwiftUI
 
 @main
 struct StrengthMacApp: App {
+    /// Crash and error reporting (ST-159): Sentry when the build carries a
+    /// DSN, nothing otherwise. Failed reads will report through it once the
+    /// Mac reads the server (ST-165: `PostgRESTAnalysisReads(reporter:)`).
+    let reporter = CrashReporting.start(dsn: Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String)
+
     var body: some Scene {
         WindowGroup("Strength") {
             MacRootView(reads: FixtureReads(), usingFixtures: true, delivery: NotBuiltDelivery())

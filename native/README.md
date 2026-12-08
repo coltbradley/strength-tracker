@@ -186,6 +186,29 @@ gitignored. CI builds the same target unsigned on every change under
 `native/**` (`.github/workflows/swift.yml`, step "Mac app", with XcodeGen
 2.49.0 pinned by version and sha256).
 
+### Crash and error reporting
+
+ST-159. Sentry, the same project as the Edge Functions (ST-143):
+- `native/CrashReporting/CrashReporting.swift` binds it. That one file is
+  compiled into each app.
+- `StrengthUI`'s `ErrorReports` target decides what an event may contain, and
+  is tested.
+
+**What goes up:**
+- crashes;
+- a write the server refused for good: its name, code and status only;
+- a read the server refused: its name, status and code only. Offline is not
+  reported, and a read's query, ids and dates never go up.
+
+**What never goes up:** no user, no breadcrumbs, no screenshots, no view
+hierarchy, no request data. Crash text is scrubbed with the server's rule
+(audit D-7).
+
+**The DSN:** `SENTRY_DSN` in the gitignored `Secrets.xcconfig` (see
+`Config/Secrets.example.xcconfig`; write the scheme as `https:/$()/`, because
+xcconfig reads `//` as a comment). Empty means reporting is a no-op, and the
+SDK is never started.
+
 ### Signing and distributing the Mac app
 
 ST-168. Two channels, both in `native/Mac/archive.sh`:
@@ -215,9 +238,8 @@ Owner steps for TestFlight for Mac:
 1. App Store Connect → Apps → New App → **macOS**, bundle ID
    `productions.graphite.strength.mac`. Register the bundle ID first in
    Certificates, IDs & Profiles if it is not listed.
-2. Give the Mac target an app icon (an `AppIcon` asset catalog in
-   `native/Mac`, reusing the iPhone's artwork). App Store Connect refuses a
-   Mac build without one.
+2. The Mac app icon is in place (`native/Mac/Assets.xcassets`, from the
+   iPhone's Stride artwork by `native/Mac/make-icon.swift`).
 3. `BUILD_NUMBER=1 native/Mac/archive.sh testflight` on a Mac signed in to
    Xcode with the team's Apple ID. Then add the testers to the Mac build in
    TestFlight.

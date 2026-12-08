@@ -204,6 +204,8 @@ const PAIN_COLUMNS = "episode_id, phase, nrs_0_10, captured_at";
 const SIGNAL_COLUMNS =
   "item, recent_mean, recent_n, baseline_mean, baseline_sd, baseline_n, history_days, evaluable, lower";
 const TAG_COLUMNS = "tag, last_7d, prior_8w";
+const WELLNESS_COLUMNS =
+  "item, source, origin, attribution, model_eligible, recent_mean, recent_n, baseline_mean, baseline_sd, baseline_n, band_low, band_high, history_days, evaluable, position, latest_day, latest_value";
 const PHASE_COLUMNS =
   "track, phase_id, phase_name, phase_kind, phase_started_on, current_ends_on, days_in_phase";
 const ACTIVE_COLUMNS =
@@ -256,6 +258,7 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
     tags,
     phases,
     active,
+    wellness,
   ] = await Promise.all([
     rows(c.from("v_training_gaps").select(GAP_COLUMNS).eq("user_id", me), "training gaps"),
     rows(
@@ -295,6 +298,11 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
     rows(c.from("v_checkin_tag_counts").select(TAG_COLUMNS).eq("user_id", me), "check-in tags"),
     rows(c.from("v_phase_state").select(PHASE_COLUMNS).eq("user_id", me), "phase state"),
     rows(c.from("v_active_adaptations").select(ACTIVE_COLUMNS).eq("user_id", me), "active adaptations"),
+    rows(
+      c.from("v_wellness_signals").select(WELLNESS_COLUMNS).eq("user_id", me)
+        .order("item", { ascending: true }).order("origin", { ascending: true }),
+      "wellness signals",
+    ),
   ]);
 
   const items: EvidenceItem[] = [];
@@ -364,11 +372,24 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
   for (const p of phases) items.push({ source: "v_phase_state", ...p });
   for (const a of active) items.push({ source: "v_active_adaptations", ...a });
 
-  notEvaluable.push(
-    "Resting-HR / HRV flag: not evaluated yet. wellness_daily holds resting HR and HRV, " +
-      "but the flag over it is not built; the spec's flag also needs a worse subjective " +
-      "signal and 6 weeks of data.",
-  );
+  // Resting HR, HRV and sleep (v_wellness_signals, TP-4): each its own item,
+  // never combined into a score. Only origins cleared for the model reach it
+  // (data_origin_policy); the rest are counted, never described.
+  const shownWellness = wellness.filter((w) => w.model_eligible === true);
+  for (const w of shownWellness) {
+    // The row's own `source` is the device's ("garmin"); the evidence item's
+    // `source` names the view, as every other item's does.
+    const { model_eligible: _eligible, source: device, ...item } = w;
+    items.push({ source: "v_wellness_signals", ...item, recorded_by: device });
+  }
+  const withheldWellness = wellness.length - shownWellness.length;
+  if (withheldWellness > 0) {
+    notEvaluable.push(
+      `${withheldWellness} wellness signal(s) (resting HR, HRV or sleep) come from a data source ` +
+        "the athlete's data-origin policy keeps from the model: withheld, not normal and not missing.",
+    );
+  }
+  notEvaluable.push(...wellnessFlag(shownWellness, signals, items));
 
   const cited = items.map((i) => i.rule).filter((r): r is string => typeof r === "string");
   return {
@@ -378,6 +399,57 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
     rule_evidence: await readRuleEvidence(db, cited),
     reference: { detraining: DETRAINING_REFERENCE, source: DETRAINING_SOURCE },
   };
+}
+
+/**
+ * The adaptive spec's section 9 flag, over what the model may read: a 7-day
+ * resting-HR or HRV mean beyond 0.5 x the athlete's own SD (v_wellness_signals
+ * `position` outside the band, which already needs 6 weeks of history) AND a
+ * worse subjective signal (a check-in energy bucket `lower`) produce a
+ * suggestion. A flag to raise, never a gate and never a score: the signals stay
+ * separate items, and the flag only names which ones moved. Pushes the flag
+ * item when both halves hold; returns what could not be evaluated.
+ */
+export function wellnessFlag(wellness: Row[], energy: Row[], items: EvidenceItem[]): string[] {
+  const objective = wellness.filter((w) => w.item === "resting_hr_bpm" || w.item === "hrv_overnight_ms");
+  const judged = objective.filter((w) => w.evaluable === true);
+  if (judged.length === 0) {
+    return [
+      objective.length === 0
+        ? "Resting-HR / HRV flag: not evaluable. No resting HR or HRV the model may read has been synced."
+        : "Resting-HR / HRV flag: not evaluable yet. It needs 6 weeks of history, 3 of the last 7 " +
+          "nights and 14 of the 28 before. Missing nights are not read as normal.",
+    ];
+  }
+  const moved = judged.filter((w) => w.position === "above" || w.position === "below");
+  if (moved.length === 0) return [];
+  const lower = energy.filter((s) => s.lower === true);
+  if (lower.length > 0) {
+    items.push({
+      source: "v_wellness_signals",
+      flag: "wellness_and_energy",
+      objective: moved.map((w) => ({
+        item: w.item,
+        position: w.position,
+        recent_mean: w.recent_mean,
+        recent_n: w.recent_n,
+        band_low: w.band_low,
+        band_high: w.band_high,
+        baseline_n: w.baseline_n,
+      })),
+      subjective: lower.map((s) => s.item),
+      note: "Adaptive spec section 9: a suggestion to raise with the athlete, never a gate. " +
+        "Each signal moved on its own; nothing here is a combined score.",
+    });
+    return [];
+  }
+  if (!energy.some((s) => s.evaluable === true)) {
+    return [
+      `Resting-HR / HRV flag: ${moved.map((w) => `${w.item} is ${w.position} its band`).join(", ")}, ` +
+        "but check-in energy is not evaluable, so the flag's subjective half cannot be judged.",
+    ];
+  }
+  return [];
 }
 
 /** Bytes of the evidence as stored (the column allows 32 KiB). */

@@ -114,6 +114,10 @@ export const BUDGETS = {
   // GitHub's runner, 411-422 ms on an M-series Mac. Callers read one activity
   // ("activity detail: descent", about 1 ms), held to the default.
   ...both("v_activity_descent", 1500, "every altitude sample of the athlete's two years of Garmin runs, walks and hikes (~370,000 at a 5 s stride) through a 5-point moving average and a lag"),
+  // TP-4. Measured 2026-12-08 on the owner's Mac mini under background QoS
+  // (nice 19, taskpolicy -b), where v_wellbeing_signals also reads 600-750:
+  // rls 550-740, service 430.
+  ...both("v_legs_weekly", 1500, "reads v_weekly_fractional_sets (app_tz per set row) for five lower-body muscles; the muscle filter reaches the set scan, so about half that view's cost, plus one row per run"),
 };
 
 function both(view, ms, reason) {
@@ -397,6 +401,26 @@ function userSql({ id, tz, scale, roles = false }) {
   select ${U}, 'strava', 's' || i, 'run', now() - (i * interval '56 hours') + interval '30 seconds', 3600 + i % 900, 3400 + i % 800,
          10000 + (i % 50) * 100, 100 + i % 300
   from generate_series(0, ${Math.round((DAYS / 7) * 3 * scale)}) i where i % 10 = 0;
+
+  -- TP-4 (v_legs_weekly, v_wellness_signals): a weekly trail run, a third of
+  -- them with vert unknown, one in twenty a race linked to an event; and a
+  -- night of watch wellness every day, some measurements missing.
+  insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, ascent_m, descent_m)
+  select ${U}, 'manual', 't' || i, 'TrailRun', now() - (i * interval '7 days') - interval '30 hours', 5400 + i % 1800,
+         5000 + i % 1500, 14000 + (i % 30) * 200,
+         case when i % 3 = 0 then null else 400 + i % 500 end, case when i % 3 = 0 then null else 420 + i % 480 end
+  from generate_series(0, ${Math.round((DAYS / 7) * scale)}) i;
+  insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)
+  select ${U}, 'race', 'Race ' || a.i, a.started_at::date, 'B', 21, a.id
+  from (select id, started_at, row_number() over (order by started_at) as i
+          from activities where user_id = ${U} and external_id like 't%') a
+  where a.i % 20 = 0;
+  insert into wellness_daily (user_id, day, source, origin, resting_hr, hrv_overnight_ms, sleep_s)
+  select ${U}, current_date - d, 'garmin', 'garmin_api',
+         case when perf_seed.r('${K}rhr' || d) < 0.92 then 48 + d % 7 end,
+         case when perf_seed.r('${K}hrv' || d) < 0.9 then 55 + d % 11 end,
+         case when perf_seed.r('${K}slp' || d) < 0.95 then 23400 + (d % 9) * 600 end
+  from generate_series(0, ${Math.round(DAYS * scale)}) d;
 
   -- The coach: several turns on most days, each followed by an extraction.
   insert into coach_usage (user_id, created_at, model, input_tokens, output_tokens, cache_read_tokens, latency_ms,
