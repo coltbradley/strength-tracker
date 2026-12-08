@@ -157,8 +157,9 @@ README says 3, the forward plan says 9).
 | App Store (8 to 12 days + review) | account deletion (needs a decision, it collides with append-only); AI-sharing consent naming Anthropic (guideline 5.1.2(i), November 2025); `PrivacyInfo.xcprivacy`; reviewer login path for email-OTP; signup gating so open signups cannot spend the coach budget; metadata and screenshots |
 
 For two users, TestFlight internal testing (up to 100 App Store Connect
-users, no review) gets you everything except a public listing. Decide whether
-a public listing is a goal before spending the App Store days.
+users, no review) covers everything except a public listing. Decided on
+2026-12-08 (ST-169): no public listing, so the App Store gate and its days are
+dropped; see recommendation 6.
 
 ### Mac
 
@@ -306,11 +307,19 @@ the PWA entirely and carry endurance and Garmin data as well as strength.
 5. Design before building endurance screens: how lifting and endurance share
    one app under a sticky block focus (ST-175), the Garmin activity, map and
    wellness views (ST-176), and the GPS route storage decision (ST-177).
-6. Decide whether the public App Store is a goal (ST-169). If not, TestFlight
-   internal testing covers every current lifter and those days drop.
-7. Merge PR #86 after ST-164, and start the Swift sync client (ST-167) once
-   the iPhone is in daily use.
+6. Decided by the owner on 2026-12-08 (ST-169): no public listing and no
+   sale. The app is for the owner, the second lifter and invited people,
+   through TestFlight, so the App Store days in section 4 drop. Sign-up
+   becomes invite-only (ST-173) and TestFlight needs a build cadence inside
+   its 90-day expiry (ST-190).
+7. Sync is in scope and should be invisible in use. Merge PR #86 after
+   ST-164, and start the Swift sync client (ST-167) as soon as the iPhone app
+   is merged, beside the parity work.
 8. Reopen ST-91 (done) and resolve the issue register's role (ST-186).
+9. Found after the audit, on review of the plan: nothing judged how logging a
+   set feels on a real phone (ST-188); the owner should train on the iPhone
+   early so real use orders the parity work (ST-187); and no backup or
+   restore procedure exists (ST-189).
 
 ## 8. Finding to Linear
 
@@ -354,11 +363,15 @@ the PWA entirely and carry endurance and Garmin data as well as strength.
 | C-2 permission denied ledgered                   | ST-150                  | M5 to M8             |
 | A-10 (and E-5) remaining direct writes           | ST-151                  | M5 to M8             |
 | C-4 duplicate delete                             | ST-152                  | M5 to M8             |
-| Public listing or TestFlight only                | ST-169                  | App Store readiness  |
-| A-1 account deletion                             | ST-171                  | App Store readiness  |
-| A-3 AI consent                                   | ST-172                  | App Store readiness  |
-| A-17 reviewer login, signup gate                 | ST-173                  | App Store readiness  |
-| A-13 and listing                                 | ST-174                  | App Store readiness  |
+| Public listing or TestFlight only                | ST-169 (decided)        | TestFlight, invited  |
+| A-1 account deletion                             | ST-171 (canceled)       | Dropped with listing |
+| A-3 AI consent, as disclosure to invited people  | ST-172                  | M4b                  |
+| A-17 signup gate, as invite-only sign-up         | ST-173                  | Foundations          |
+| A-13 release hygiene                             | ST-174                  | M4b                  |
+| TestFlight distribution and 90-day expiry        | ST-190                  | M4b                  |
+| Owner trains on iPhone early                     | ST-187                  | M4b                  |
+| Feel pass on the session screen                  | ST-188                  | M4b                  |
+| Backup, restore drill, personal export           | ST-189                  | Foundations          |
 | Focus-aware design frames                        | ST-175                  | E-G                  |
 | Garmin views and map frames                      | ST-176                  | E-G                  |
 | GPS route storage decision                       | ST-177                  | E-G                  |
