@@ -37,6 +37,11 @@ StrengthCore/
     SessionFocus.swift          sessionFocus.ts (round and rest maths)
     E1rm.swift                  e1rm.ts
     Rpe.swift                   rpe.ts
+    Sections.swift              sections.ts (a planned day's ramp/superset/section structure)
+    Entries.swift               entries.ts (a session's exercises and which sets are theirs)
+    SessionOrder.swift          sessionOrder.ts (today's order: blocks move, runs never join)
+    LoadStyle.swift             loadStyle.ts (plates or pin stack)
+    SetReceiptRules.swift       setReceipt.ts (what LAST SET may claim; renamed, see below)
   Tests/StrengthCoreTests/
     SharedVectorTests.swift     replays every file in /vectors
     VectorCodec.swift           the vector encoding (JSON + undefined/NaN/Infinity/-0 tags)
@@ -45,7 +50,9 @@ StrengthCore/
 ```
 
 Each Swift module is a caseless `enum` used as a namespace, named after the
-TypeScript module (`SetLoad.buildSetLoad`, `DisplayLoad.formatLoad`,
+TypeScript module (two exceptions, because the iPhone app imports both
+StrengthCore and its own types: `setReceipt.ts` is `SetReceiptRules`, and
+entries' `ExtraExercise` is `SessionExtra`) (`SetLoad.buildSetLoad`, `DisplayLoad.formatLoad`,
 `Plates.split`). Functions keep their TypeScript names so the registry in
 `pwa/src/lib/vectors/registry.ts` reads across.
 
@@ -169,8 +176,57 @@ docker run --rm -v "$PWD":/repo -w /repo/native/StrengthUI swift:6.0-noble swift
 The Mac app itself needs Xcode 16+ and XcodeGen on a Mac:
 
 ```bash
-native/Mac/build.sh
+native/Mac/build.sh        # both packages' tests, then an unsigned Debug build
+open native/Mac/.build/xcode/Build/Products/Debug/StrengthMac.app
 ```
+
+`native/Mac/StrengthMac.xcodeproj`, `Info.plist` and `StrengthMac.entitlements`
+are generated from `native/Mac/project.yml` (`xcodegen generate`) and
+gitignored. CI builds the same target unsigned on every change under
+`native/**` (`.github/workflows/swift.yml`, step "Mac app", with XcodeGen
+2.49.0 pinned by version and sha256).
+
+### Signing and distributing the Mac app
+
+ST-168. Two channels, both in `native/Mac/archive.sh`:
+
+| | Developer ID, notarized, direct download | TestFlight for Mac (recommended) |
+| --- | --- | --- |
+| Signs with | the team's Developer ID Application certificate (already in this Mac's keychain) | cloud-managed Apple Distribution, as the iPhone builds already do |
+| Owner setup | a notarytool keychain profile (Apple ID + app-specific password), once | a Mac app record in App Store Connect for `productions.graphite.strength.mac`, and a Mac app icon |
+| Getting it to the second user | send the zip; every update is a new download | the same TestFlight testers as the iPhone app; updates install themselves |
+| Limits | no auto-update; anyone with the file can run it (sign-in is still invite-only) | builds expire after 90 days; an external tester needs Beta App Review once |
+
+**Recommendation: TestFlight for Mac.** For two invited people who already get
+the iPhone app through TestFlight, one channel, one tester list and automatic
+updates beat mailing a zip. Signing already works on this Mac with no new
+credentials, and nothing has to be notarized. A Developer ID build is the
+fallback, and is what exists today (below): it needs no App Store Connect
+record, so it is the quickest way to run a signed Mac build.
+
+```bash
+BUILD_NUMBER=1 native/Mac/archive.sh                     # Developer ID, signed, NOT notarized
+BUILD_NUMBER=1 NOTARY_PROFILE=strength-notary native/Mac/archive.sh notarize
+BUILD_NUMBER=1 native/Mac/archive.sh testflight          # automatic signing, uploads
+```
+
+Owner steps for TestFlight for Mac:
+
+1. App Store Connect → Apps → New App → **macOS**, bundle ID
+   `productions.graphite.strength.mac`. Register the bundle ID first in
+   Certificates, IDs & Profiles if it is not listed.
+2. The Mac app icon is in place (`native/Mac/Assets.xcassets`, from the
+   iPhone's Stride artwork by `native/Mac/make-icon.swift`).
+3. `BUILD_NUMBER=1 native/Mac/archive.sh testflight` on a Mac signed in to
+   Xcode with the team's Apple ID. Then add the testers to the Mac build in
+   TestFlight.
+
+Owner steps for a notarized Developer ID build instead:
+
+1. Once: `xcrun notarytool store-credentials strength-notary --apple-id <apple id> --team-id N95CJYGNM7`.
+   It prompts for an app-specific password from appleid.apple.com.
+2. `BUILD_NUMBER=1 NOTARY_PROFILE=strength-notary native/Mac/archive.sh notarize`,
+   then send `.build/export/StrengthMac-1.zip`.
 
 What is not built yet: sign-in on the Mac (it shows fixtures, labelled), the
 user's `app_tz` (the Mac's zone stands in), the plan editor (read-only for

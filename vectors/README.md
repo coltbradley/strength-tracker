@@ -43,6 +43,11 @@ One file per module, `vectors/<module>.json`:
 | `rpe.json` | `constants` (the set and session scales) |
 | `e1rm.json` | `epleyE1rm`, `qualifiesForE1rm` |
 | `format.json` | `formatAuthoredLoad`, `formatPlate`, `formatStoredTwin` |
+| `sections.json` | `normalizeSection`, `supersetRunIssues`, `sectionRank`, `planEntries`, `planBlocks`, `canonicalRowIds`, `sectionUnit`, `entryBand`, `blockBand`, `moveBlock`, `moveEntry` (a planned day's ramp, superset and section structure; rows carry only `id`, `exercise_id`, `section`, `superset_group`) |
+| `entries.json` | `plannedExerciseId`, `isLocalBracket`, `groupRamps`, `bracketKind`, `workingSets`, `warmupSets`, `targetSets`, `progressSets`, `entryMet`, `bracketFor`, `isOrphanSet`, `buildEntries`, `setsForEntry`, `supersetLetter`, `supersetPartner`, `supersetInfo` (a session's exercises and their sets; prescription rows and sets carry only the keys the rules read plus `position`/`id`, which must ride through untouched. `isOrphanSet` and `setsForEntry` take the known prescription ids as an array, `supersetPartner` the done entries' keys, and `supersetInfo` returns its Map as `[key, tag]` pairs in insertion order) |
+| `sessionOrder.json` | `reconcileEntryOrder`, `sessionEntryMoveIndex`, `moveSessionEntry`, `orderedEntryBlocks`, `blockMoveIndex` (today's order: whole blocks move, separate runs never join) |
+| `loadStyle.json` | `offersLoadStyle`, `defaultLoadStyle`, `resolveLoadStyle`, `offersLoadStyleSwitch` (plates or pin stack, from equipment and name) |
+| `setReceipt.json` | `projectSetReceipt`, `setQueueHeld`, `correctionWaiting` (what a set's receipt may claim; the server id sets arrive as arrays) |
 
 ## Format
 
@@ -108,7 +113,7 @@ outputs differ from the TypeScript, and also when its inputs differ from what
 Files under `vectors/server/` are for rules that live in the database or an
 Edge Function and are NOT ported to a client. The PWA and native vector
 registries scan only the top level of `vectors/`, so a file here needs no port
-module. Today: `server/guardrails.json`.
+module. Today: `server/guardrails.json` and `server/exercise_pattern.json`.
 
 ### Guardrails (`server/guardrails.json`)
 
@@ -149,6 +154,22 @@ starts `Unconfirmed placeholder (ST-181):`, and
 one takes a new migration, a `docs/decisions.md` entry and the matching case
 here. When the rule functions that read a row land (TP-2, TP-6, TP-7,
 TP-11), they add cases of their own.
+
+### Movement patterns (`server/exercise_pattern.json`)
+
+`exercise_pattern(name, primary_muscles, category)` (TP-3, ST-122) maps a
+library row to the Strength panel's movement pattern: `squat`, `hinge`,
+`single_leg`, `calf`, `push`, `pull`, `carry`, `core` or `other`. It is an
+immutable SQL function in
+`supabase/migrations/20261208120000_tp3_strength_panel_views.sql`, and the
+views that use it (`v_primary_lifts`, `v_primary_lift_trend`) are read by RPC
+and cache on native, so it is not ported. The cases are hand-reviewed: each
+library case carries the seed's own name, primary muscles and category, and
+its name says which rule it proves (the order of the rules matters: "Leg
+Press" is a squat, "Pallof Press" is core, "Single Leg Calf Raise" is a calf
+raise). Same shape as the guardrails file; `expect` is the returned text.
+`node scripts/validate-db.mjs` replays every case ("TP-3 exercise_pattern
+vectors") and fails if a pattern has no case.
 
 ## Not vectored, and why
 

@@ -623,6 +623,22 @@ before you closed the door — from reaching the API key.
 
 An MCP token for Claude outside the app is step 3 of "Adding another user".
 
+## Backups (once the project holds real data)
+
+The database is the only copy of each lifter's record, so set up the
+independent copy and drill it before relying on the app.
+
+- The steps are in `scripts/backup/README.md`: age keys, Keychain items,
+  `backup.env`, then `install.sh` on the Mac mini.
+- The schedule, the drill and a real restore are in `docs/deploy.md`,
+  "Backups and the restore drill".
+- **OWNER TODO (ST-189):** record the Supabase plan's backup retention and
+  whether PITR is on, and choose where the copy lives. The slots for both
+  are in that `docs/deploy.md` section.
+
+A lifter who wants their own data gets it with
+`scripts/export/personal-export.mjs` (same section).
+
 ## Error tracking (optional)
 
 Both edge functions report to Sentry when a DSN is configured and do nothing

@@ -38,7 +38,7 @@ import { reportError, toast } from "../lib/errors";
 import { APP_VERSION } from "../lib/build";
 import { useUnit } from "../hooks/useUnit";
 import { formatLoad } from "../lib/displayLoad";
-import type { DeadKind, OutboxEntry } from "../lib/outbox";
+import { isServerFaultCode, type DeadKind, type OutboxEntry } from "../lib/outbox";
 import type { OutboxOp } from "../lib/db";
 import { repairAuthoredLoad } from "../lib/setLoad";
 import type { SetInsert } from "../lib/types";
@@ -156,15 +156,28 @@ export function describeOp(
   }
 }
 
+/** What the sheet says about a dead write: its `deadKind`, with 'unknown'
+ *  split in two. A server fault (`isServerFaultCode`) is retryable for the
+ *  same reason as an unrecorded cause, but its code IS recorded, so "the
+ *  cause was not recorded" would be false for it (ST-184, audit E-4). */
+type CauseLine = DeadKind | "server";
+
+function causeLine(e: Pick<OutboxEntry, "cause" | "last_code">): CauseLine | null {
+  if (e.cause === "unknown" && isServerFaultCode(e.last_code)) return "server";
+  return e.cause;
+}
+
 /** One sentence per reason a write is parked, said to the person whose set it
  *  is. `cause` comes from the recorded code and status, so these are claims
  *  the app can actually stand behind. */
-const CAUSE_COPY: Record<DeadKind, string> = {
+const CAUSE_COPY: Record<CauseLine, string> = {
   auth: "Refused because there was no valid session. Signing in again is what fixes these.",
   blocked:
     "Refused by the server's permission rules, or waiting on a row above it in the queue that has not landed. Retrying can still work.",
   rejected:
     "The server rejected the row itself. Sending the same thing again gets the same answer, so retry does not offer to. Export keeps your copy.",
+  server:
+    "The server failed on its own side, not on the row. Retry is offered because a fixed server answers differently.",
   unknown:
     "The cause was not recorded. Retry is offered because a guess that refuses to try is the worse guess.",
 };
@@ -508,7 +521,7 @@ export function OutboxSheet({
         <div className="queue-block">
           <div className="field-label">FAILED ({dead.length})</div>
           <QueueList entries={dead} names={names} now={now} />
-          {[...new Set(dead.map((e) => e.cause))].map(
+          {[...new Set(dead.map(causeLine))].map(
             (cause) =>
               cause !== null && (
                 <div key={cause} className="microcopy">

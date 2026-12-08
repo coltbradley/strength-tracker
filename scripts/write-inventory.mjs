@@ -17,8 +17,10 @@
 //   - an outbox op literal `{ kind: "insert" | "update", table: "<t>", ... }`
 //     in pwa/src (the outbox replays these as table writes)
 // A non-literal table or rpc name is recorded as `<dynamic:expr>` so it is
-// still visible. Test files and the PWA's dev mocks are excluded: they are not
-// paths a token holder's write can take.
+// still visible. Test files, the PWA's dev mocks and the shared test-vector
+// recorder (pwa/src/lib/vectors/: inputs run through the TypeScript rules to
+// record /vectors, never sent anywhere) are excluded: they are not paths a
+// token holder's write can take.
 //
 // Entries carry a per-file COUNT, not line numbers, so moving code around does
 // not churn the file. A write that disappears is reported as stale (a warning,
@@ -40,6 +42,7 @@ export function isScannedFile(path) {
   if (/(\.|_)(test|spec)\.(ts|tsx|js|mjs)$/.test(p)) return false;
   if (/(^|\/)(__tests__|test|tests|__mocks__)\//.test(p)) return false;
   if (p.startsWith("pwa/src/dev/")) return false;
+  if (p.startsWith("pwa/src/lib/vectors/")) return false;
   return true;
 }
 

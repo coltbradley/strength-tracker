@@ -183,18 +183,36 @@ describe("Record decimals sweep", () => {
         ],
         fromCache: false, stale: null,
       } as never);
+      // THIS WEEK's tonnage on the list (ST-184, E-7): 12399.46 kg is
+      // 12,399 kg (one rounding) and 27,336 lb, never a decimal.
+      const hist = await import("../lib/sessionHistory");
+      vi.mocked(hist.getWeeklySummary).mockResolvedValue({
+        data: {
+          week_start: "2026-09-28", sessions: 3, working_sets: 41, tonnage_kg: 12399.46,
+          avg_session_rpe: null, planned_days: 4, planned_days_done: 3,
+        },
+        fromCache: false,
+      } as never);
       vi.mocked(data.getSessionMeta).mockResolvedValue({
         data: { s1: { id: "s1", session_rpe: 7, notes: null, bodyweight_kg: 81.87 } },
         fromCache: false,
       } as never);
       render(<History userId="11111111-1111-4111-8111-111111111111" />);
       await screen.findByText("Bench Press", { selector: ".rec-name" });
+      await screen.findByText(/41 WORKING SETS/);
       const bad = scan(`record list/${unit}`);
+      expect(document.body.textContent).toContain(
+        unit === "kg" ? `${(12399).toLocaleString()} KG` : `${(27336).toLocaleString()} LB`,
+      );
       fireEvent.click((await screen.findAllByText("Bench Press", { selector: ".rec-name" }))[0]);
       await waitFor(() => expect(document.body.textContent).toMatch(/LAST WEEK|BW /));
       await new Promise((r) => setTimeout(r, 50));
       bad.push(...scan(`record detail/${unit}`));
       expect(bad).toEqual([]);
+      // The volume head's tonnage (3061.37 kg) goes through the same formatter.
+      expect(document.body.textContent).toContain(
+        unit === "kg" ? `${(3061).toLocaleString()} kg` : `${(6749).toLocaleString()} lb`,
+      );
       expect(document.body.textContent).toMatch(unit === "lb" ? /225 lb/ : /21\.25 kg/);
     });
   }

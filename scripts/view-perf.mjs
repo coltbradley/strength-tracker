@@ -34,6 +34,9 @@
 //     triggers read history (a set insert, a prescription insert into a
 //     future day). Anything that writes runs inside a transaction that is
 //     rolled back.
+//   - the native sync pull (ST-136): an initial page and a caught-up round;
+//     the write paths above include its capture triggers, and
+//     view-perf.test.mjs separately bounds what those triggers add.
 //   - A view is read in FULL for the user: `sum(length(t::text))` forces
 //     every column, so the planner cannot drop a per-row app_tz() call the
 //     way it would for count(*). Real callers filter further, so this is an
@@ -84,14 +87,19 @@ function both(view, ms, reason) {
 
 export const RUNS = Number(process.env.VIEW_PERF_RUNS ?? 3);
 
+// `roles`: the user's coach labels each day's first two working lifts
+// primary and the accessory block accessory (prescriptions.role); the others
+// leave role NULL, so both v_primary_lifts paths (role candidates, and the
+// most-trained fallback) are timed, the second through MAIN_USERS[1].
 export const MAIN_USERS = [
-  { id: "00000000-0000-4000-8000-00000000a001", tz: "America/Denver", scale: 1 },
-  { id: "00000000-0000-4000-8000-00000000b001", tz: "Europe/London", scale: 1 },
+  { id: "00000000-0000-4000-8000-00000000a001", tz: "America/Denver", scale: 1, roles: true },
+  { id: "00000000-0000-4000-8000-00000000b001", tz: "Europe/London", scale: 1, roles: false },
 ];
 export const NOISE_USERS = Array.from({ length: 8 }, (_, i) => ({
   id: `00000000-0000-4000-8000-00000000c${String(i).padStart(3, "0")}`,
   tz: ["Australia/Sydney", "America/New_York", "UTC", "Asia/Tokyo"][i % 4],
   scale: 0.1,
+  roles: i % 2 === 0,
 }));
 const DAYS = 1095; // three years
 
@@ -139,7 +147,7 @@ const HELPERS = `
 `;
 
 /** One user's three years, all set-based SQL. `scale` thins the schedule. */
-function userSql({ id, tz, scale }) {
+function userSql({ id, tz, scale, roles = false }) {
   const U = `'${id}'::uuid`;
   const T = `perf_seed.t${id.slice(-4)}`; // this user's scratch tables
   const K = id; // key prefix for hashes
@@ -196,7 +204,7 @@ function userSql({ id, tz, scale }) {
            ((dd.ord % 4) * 5 + slot) % 24 as exn
     from ${T}_days dd, generate_series(0, 6) slot, (values (0), (1)) k(kind);
   insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max,
-                             load_kg, load_pct_tm, rest_seconds, notes, superset_group, set_type, section, tracking)
+                             load_kg, load_pct_tm, rest_seconds, notes, superset_group, set_type, section, tracking, role)
   select perf_seed.u('${K}rx' || d || '.' || slot || '.' || kind), ${U}, perf_seed.u('${K}pw' || d), exercise_id,
          slot * 2 + kind,
          case when kind = 0 then 2 else 5 end,
@@ -209,7 +217,8 @@ function userSql({ id, tz, scale }) {
          case when slot in (4, 5) and kind = 1 then 1 end,
          case when kind = 0 then 'warmup' else 'working' end::set_type,
          case when slot = 6 then 'Accessories' end,
-         'reps'::tracking_mode
+         'reps'::tracking_mode,
+         case when not ${roles} or kind = 0 then null when slot < 2 then 'primary' when slot = 6 then 'accessory' end
   from ${T}_rx;
   insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg)
   select perf_seed.u('${K}trx' || i || '.' || p), ${U}, perf_seed.u('${K}tw' || i), (select id from perf_seed.ex where n = p),
@@ -219,8 +228,10 @@ function userSql({ id, tz, scale }) {
   insert into training_maxes (user_id, exercise_id, value_kg, effective_date)
   select ${U}, e.id, 80 + e.n * 10 + p * 2.5, current_date - ${DAYS} + p * 42
   from perf_seed.ex e, generate_series(0, ${Math.floor(DAYS / 42)}) p where e.n < 4;
+  -- Pins: five main lifts, and one high-rep accessory (n = 20, always 15+
+  -- reps), which v_primary_lifts charts as a fixed-load lift.
   insert into goals (user_id, exercise_id, target_e1rm_kg, target_date)
-  select ${U}, id, 150 + n * 10, current_date + 90 from perf_seed.ex where n < 5;
+  select ${U}, id, 150 + n * 10, current_date + 90 from perf_seed.ex where n < 5 or n = 20;
   insert into exercise_prefs (user_id, exercise_id, bar_kg, rest_seconds, load_step_kg, load_style, updated_at)
   select ${U}, id, 20, 120, 2.5, 'plates', now() from perf_seed.ex where n < 10;
   insert into exercise_notes (user_id, exercise_id, note) select ${U}, id, 'cue ' || n from perf_seed.ex where n < 8;
@@ -429,6 +440,14 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
                order by exercise_id, baseline_date, baseline_session_id) t` },
   );
   probes.push(
+    // The Strength panel's newest week per lift, as the Today line and the
+    // coach state read it (TP-3): one user, is_latest. is_latest is a window
+    // result, so this costs the full service read; it is here to say so.
+    { name: "strength panel latest", object: "v_primary_lift_trend", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_primary_lift_trend t
+             where t.user_id = ${U} and t.is_latest` },
+  );
+  probes.push(
     { name: "app_tz(uuid) x1000", object: "app_tz", role: "service_role",
       sql: `select count(public.app_tz(${U})) from generate_series(1, 1000)` },
     { name: "app_tz() (rls)", object: "app_tz", role: "authenticated", sql: `select public.app_tz()` },
@@ -445,6 +464,25 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "insert set (rls)", object: "sets", role: "authenticated", writes: true,
       sql: `insert into public.sets (id, user_id, session_id, exercise_id, set_index, load_kg, reps)
             select gen_random_uuid(), ${U}, md5('${userId}open')::uuid, (select id from perf_seed.ex where n = 0), 0, 100, 5` },
+    // Native sync (ST-136). The first page of an initial sync (from nothing,
+    // 1000 entries, each row read back through RLS), and the round a device
+    // that is caught up runs after every ping: it must stay cheap however
+    // long the user's history is.
+    { name: "sync_pull initial page (rls)", object: "sync_pull", role: "authenticated",
+      sql: `select length(public.sync_pull('{}'::jsonb, 1000)::text)` },
+    // The caught-up cursor is built the way the pull stamps one (epoch,
+    // schema version of every stream, watermark now). A reset would time the
+    // wrong path, so it fails instead, naming the reason. Not `1 / 0`: the
+    // planner folds that constant and raises it whether or not the branch runs.
+    { name: "sync_pull caught-up round (rls)", object: "sync_pull", role: "authenticated",
+      sql: `select case when (p->>'reset')::boolean
+                    then ('sync_pull reset: ' || coalesce(p->>'reset_reason', '?'))::int
+                    else length(p::text) end
+              from (select public.sync_pull(jsonb_build_object(
+                'e', (select md5(concat_ws(':', s.system_identifier, c.timeline_id, e.epoch))
+                        from pg_control_system() s, pg_control_checkpoint() c, sync.epoch e),
+                'v', (select sum(version)::int from sync.streams),
+                'w', pg_snapshot_xmin(pg_current_snapshot())::text), 1000) p) x` },
     // A plan edit: one prescription into a future day. The guard trigger asks
     // whether any set was ever logged against the day's prescriptions.
     { name: "insert prescription (rls)", object: "prescriptions", role: "authenticated", writes: true,
