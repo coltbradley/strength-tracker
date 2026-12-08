@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { TrainHome } from "../components/TrainHome";
@@ -266,6 +266,30 @@ describe("Plan navigation between days", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText(/couldn't load exercises/i)).toBeNull();
     expect(screen.getByRole("button", { name: /Overhead press/ })).toBeTruthy();
+  });
+});
+
+describe("Plan editor's today", () => {
+  it("keeps up with the clock: past midnight a day dated today stops offering Today (ST-184, E-8)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 7, 23, 59, 0));
+      getPlannedWorkouts.mockResolvedValue({
+        data: { programs: [], workouts: [{ ...day("workout-1", "Day 1", 0), scheduled_date: "2026-12-08" }] },
+      });
+      render(<TestRouter />);
+      // Monday night, a Tuesday day: "Today" moves it to Monday.
+      expect(await screen.findByRole("button", { name: "Today" })).toBeTruthy();
+
+      // Past midnight, without a remount: the day IS today now.
+      vi.setSystemTime(new Date(2026, 11, 8, 0, 1, 0));
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

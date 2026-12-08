@@ -79,6 +79,19 @@ export function formatLoadWithUnit(
   return `${formatLoad(kg, unit, opts)} ${unit}`;
 }
 
+/**
+ * A headline total (weekly tonnage) without the unit: rule 2 at whole-number
+ * precision, with the locale's thousands separators, e.g. "12,400". Tonnage
+ * is a sum of many sets, never a number anyone typed or loads, so a decimal
+ * would be noise. Rounded once from the exact conversion, not from the
+ * one-decimal form, so 1000.45 lb reads 1,000 rather than 1,001.
+ */
+export function formatTonnage(kg: number, unit: DisplayUnit): string {
+  if (!Number.isFinite(kg)) return "0";
+  const whole = Math.round(unit === "kg" ? kg : kg / KG_PER_LB);
+  return (whole === 0 ? 0 : whole).toLocaleString();
+}
+
 /** A typed number in its own unit: "145 lb". Rule 1 with no conversion. */
 export function formatTyped(value: number, unit: DisplayUnit): string {
   return `${text(round(value, 3))} ${unit}`;

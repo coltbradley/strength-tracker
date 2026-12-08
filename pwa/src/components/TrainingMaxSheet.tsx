@@ -39,8 +39,9 @@ import {
 import { reportError, toast } from "../lib/errors";
 import { notifyPlanChanged } from "../lib/planChanges";
 import { onCoachDataChanged } from "../lib/coachChanges";
-import { formatPlannedDate, todayLocalIso } from "../lib/format";
+import { formatPlannedDate } from "../lib/format";
 import { useArmed } from "../hooks/useArmed";
+import { useLocalToday } from "../hooks/useLocalToday";
 import { useUnit } from "../hooks/useUnit";
 import { fromDisplay } from "../lib/units";
 import { formatLoad } from "../lib/displayLoad";
@@ -59,7 +60,13 @@ export function TrainingMaxSheet({ onClose }: { onClose: () => void }) {
   >([]);
   const [loading, setLoading] = useState(true);
   const [stale, setStale] = useState<StaleReason | null>(null);
-  const [effective, setEffective] = useState(todayLocalIso());
+  // The day as a value that keeps up with the clock (ST-184, E-8): a sheet
+  // left open past midnight must not keep calling today's max SCHEDULED or
+  // default the next value to yesterday. `picked` is a date the lifter chose;
+  // null means "today", whichever day that now is.
+  const today = useLocalToday();
+  const [picked, setPicked] = useState<string | null>(null);
+  const effective = picked ?? today;
   const [pad, setPad] = useState<PadRequest | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [armed, setArmed] = useArmed();
@@ -121,7 +128,6 @@ export function TrainingMaxSheet({ onClose }: { onClose: () => void }) {
     onClose();
   };
 
-  const today = todayLocalIso();
   const names = new Map(exercises.map((e) => [e.id, e.name]));
   const byExercise = groupTrainingMaxes(rows);
   const exerciseIds = [...byExercise.keys()].sort((a, b) =>
@@ -205,13 +211,13 @@ export function TrainingMaxSheet({ onClose }: { onClose: () => void }) {
             type="date"
             aria-label="effective date for the next training max"
             value={effective}
-            onChange={(e) => setEffective(e.target.value || today)}
+            onChange={(e) => setPicked(e.target.value || null)}
           />
           {effective !== today && (
             <button
               type="button"
               className="chip"
-              onClick={() => setEffective(today)}
+              onClick={() => setPicked(null)}
             >
               TODAY
             </button>

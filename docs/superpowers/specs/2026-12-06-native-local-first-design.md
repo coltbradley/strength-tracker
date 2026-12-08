@@ -246,6 +246,13 @@ A divergence fails CI on both sides.
   - `rejected(code)` → `dead`. **The entry stays in the log** with its payload,
     stays visible in the queue sheet, is included in export, and is never
     deleted by a checkpoint.
+  - `unsupported(code)` (version too old or too new, unknown name, or a
+    mutation switched off server-side) → `held`, never `dead`, and never a
+    direct table write: the PWA's direct-write fallback is not ported. It is
+    retried under the same id on app update, on foreground and on a capped
+    backoff, and is shown with what will fix it. Reasoning:
+    `docs/rules/offline.md`, "unsupported: the PWA falls back, native holds"
+    (ST-184).
 - **Dependencies.**
   - A mutation whose `depends_on` parent is dead becomes `dead`
     (`parent_dead`) instead of retrying forever.

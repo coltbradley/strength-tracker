@@ -854,6 +854,254 @@ set UUID (`v_live_sets` for that session; expect 5 live rows with
 `entered_unit` 'lb' at 145, 75, 100 and 115) and the phone's post-repair queue
 count. Treat the phone data as repaired-by-report until that readback is run.
 
+## Backups and the restore drill
+
+The database is the only copy of each lifter's training record. There are
+three layers, each for a different failure:
+
+| Layer | Protects against | Where |
+| --- | --- | --- |
+| Supabase's own backups (and PITR, if on) | a bad migration or a bad write, with the project still there | the dashboard: Database > Backups |
+| An independent encrypted copy, daily | losing the project or the account | `scripts/backup/` on the Mac mini |
+| A personal export, per lifter | a lifter wanting their own data, or leaving | `scripts/export/personal-export.mjs` |
+
+### Owner TODO (ST-189, owner half)
+
+These need the dashboard or the owner's hardware. Fill in each line and delete
+the TODO.
+
+- [ ] **Supabase backup schedule and retention.** TODO: plan ____, daily
+  backups kept ____ days (Dashboard > Database > Backups).
+- [ ] **Point-in-time recovery.** TODO: on / off. If off, a platform restore
+  loses up to a day of writes. Phones still hold queued writes that have not
+  synced; the independent copy is a day old at worst.
+- [ ] **Where the independent copy lives** (`BACKUP_DEST`). TODO: ____. It
+  must be outside the Supabase account. The copy is encrypted, so the
+  location only needs to be durable and private.
+- [ ] **age identities.** Make the primary and recovery identities
+  (`scripts/backup/README.md`, "Keys: age"), store them in the password
+  manager, and print the recovery one. Put only the public keys on the Mac
+  mini.
+- [ ] **Vault values.** Keep `integration_encryption_key` in the password
+  manager. A backup cannot carry Vault (below), and without that value the
+  restored `integration_credentials` stay encrypted. Every endurance source
+  would then need reconnecting.
+- [ ] **Install the schedule** on the Mac mini (`scripts/backup/README.md`,
+  "Set up the Mac mini"), then run the first drill on a copy of production.
+
+### The independent copy
+
+`scripts/backup/backup.mjs` takes one complete, encrypted copy. It reads
+only: roles, schema, every row, the Storage policies, the pg_cron jobs, and
+every raw activity file. It also writes a manifest with each table's row
+count as dumped. `run.sh` and `install.sh` schedule it daily at 03:41 on the
+Mac mini.
+
+What a copy holds and leaves out is in `scripts/backup/README.md`. In short:
+
+- **In it:** auth accounts.
+- **Out:** sessions, refresh tokens and Vault.
+- **After a restore:** everyone signs in again, and the owner re-enters the
+  Vault values.
+
+### When to drill
+
+A backup nobody has restored is not a backup. Run the drill:
+
+- **monthly**, on the newest copy;
+- **after any migration that changes the sync change log** (B-11, ST-164 /
+  PR #86). A restore rewinds transaction ids, so `sync.rebase` must work on a
+  restored copy. Once that function exists, the drill runs it and checks it;
+  until then the drill notes the gap;
+- **after any migration that changes** roles, grants or default privileges,
+  pg_cron jobs, Storage policies or what lives in Vault;
+- **after a Postgres major upgrade**, and after any change to
+  `scripts/backup/`.
+
+### Running the drill
+
+On a machine with Docker and the Supabase CLI, with an age identity in a
+0600 file that is deleted afterwards:
+
+```bash
+BACKUP_AGE_IDENTITY=/path/to/identity.key node scripts/backup/restore-drill.mjs --backup <BACKUP_DEST> --report /tmp/drill.json
+```
+
+It restores the newest complete copy into a new, empty local stack
+(project `strength-tracker-drill`, ports 55320-55329), then checks:
+
+- the counts against the manifest;
+- the schema, grants, cron jobs and migration history against the source;
+- the AGENTS.md invariants;
+- `sync.rebase` on the restored copy, once that function exists (B-11);
+- every view, RLS and a personal export, as a restored lifter;
+- every raw file, byte for byte.
+
+Exit 0 means all of it passed. Afterwards, record the date and the result
+under "Drill log" below.
+
+To drill without production data, seed the repo's local stack like
+production and back that up:
+
+```bash
+supabase start && supabase db reset
+```
+```bash
+node scripts/backup/seed-drill-source.mjs
+```
+
+Then run `backup.mjs` with the local stack's URL and key from
+`supabase status`.
+
+### Recorded drill, 2026-12-08 (local, seeded)
+
+Run on the schema as of `main` 9d569a9 plus this change: 125 migrations.
+
+| Item | Detail |
+| --- | --- |
+| Source | the repo's local stack, seeded by `seed-drill-source.mjs` (17.8 s): 12 users, 91,564 sets, 1,944 sessions, 1,460 activities, 42 raw files; 85 tables, 164,624 rows |
+| Backup | 6.4 s: 38.6 MB of SQL, 6.8 MB once compressed and encrypted, plus 1.8 MB of files |
+| Restore and check | 48.7 s, over half of it starting the stack |
+| Tools | Postgres 17.11 tools from `public.ecr.aws/supabase/postgres:17.11.0.006`, Supabase CLI 2.122.1, age 1.1.1 |
+
+The restore itself (one transaction, then ANALYZE) took 4.1 s.
+`restore.mjs`, which runs the same code against a project, did it in 5.1 s.
+A hosted restore adds network time; expect minutes, not hours, at this size.
+
+```
+restore drill: strength-backup-2026-12-08T18-08-05Z
+  ok    encrypted files match COMPLETE (6)
+  ok    the drill stack starts empty (no public tables, users or objects)
+  ok    decrypted files match the manifest (5)
+  ok    row counts match the dump (85 tables, 164,624 rows)
+  ok    schema matches the source (2 schemas, 64 tables, 61 views, 175 functions, 147 policies, 42 triggers, 230 indexes, 532 constraints, 1 roles, 305 acls)
+  ok    every source extension is installed
+  ok    cron jobs restored (2: alert-sweep, endurance-sweep)
+  ok    migration history restored (125, last 20261208130000)
+  ok    every migration in the backup exists in this checkout
+  ok    RLS is on for every public table
+  ok    every public view is security_invoker
+  ok    no public SECURITY DEFINER function is callable by anon or authenticated
+  ok    every public function pins search_path
+  ok    append-only: no update/delete policy on sets, set_voids, session_skips; no delete on sessions
+  ok    only v_live_sets reads sets directly
+  ok    every view answers as a restored lifter (61 views; slowest v_strength_gate_inputs 676 ms)
+  ok    RLS: the lifter sees their own 28,778 sets and nobody else's sets or sessions
+  ok    storage objects back byte for byte (42, 1,810,464 bytes)
+  ok    export as 00000000-0000-4000-8000-00000000b001: 47 tables, 51,286 rows, 20 files, all theirs
+  ok    export as 00000000-0000-4000-8000-00000000a001: 47 tables, 50,265 rows, 20 files, all theirs
+
+  phase                                   seconds
+  start a fresh stack                        26.1
+  restore database                            3.5
+  analyze (planner statistics)                0.6
+  restore 42 storage objects                  0.9
+  compare with the manifest                   3.3
+  invariants                                  1.3
+  every view as a restored lifter             4.9
+  RLS as a restored lifter                    0.3
+  storage objects read back                   0.2
+  personal export through PostgREST           4.2
+  stop the drill stack                        2.0
+  total                                      48.7
+
+  20 of 20 checks passed: OK
+```
+
+### What the drills found
+
+Each item below broke a restore, or would have restored something unsafe.
+The scripts now handle all of them. The plain `supabase db dump` procedure
+has the first four problems.
+
+1. **pg_cron jobs are lost.** pg_dump leaves out `cron.job`, because the
+   extension lives in `pg_catalog`. The alert and endurance sweeps would
+   silently stop. The copy now carries them as `cron.schedule` calls.
+2. **The CLI's roles filter loses `grant app_mutator to postgres`.** Every
+   `ALTER ... OWNER TO app_mutator` then fails, so the restore stops. The
+   filter also keeps `GRANT SET ON PARAMETER ... TO supabase_realtime_admin`,
+   which fails wherever Realtime is off. The roles filter now keeps the
+   project's memberships and drops all grants to platform roles.
+3. **A new project's default privileges re-open functions to `anon`.**
+   pg_dump writes no `revoke ... from anon` for a function that never had
+   the grant. So restored functions such as `export_catalogue` and
+   `purge_expired_mcp_tokens` came back callable by `anon`, a security
+   regression. The restore now revokes `postgres`'s default privileges first.
+   It compares every owner and grant with the source (the `acls` line of the
+   fingerprint).
+4. **Storage policies are dropped.** They live on `storage.objects`, a
+   platform schema the dump leaves out. Without
+   `activity_files_owner_read`, no lifter could read their own files. The
+   copy now carries them separately.
+5. **No planner statistics.** pg_dump carries none. Straight after the
+   restore, one view took over 60 s for a lifter with 29,000 sets, and timed
+   out in `app_tz`. ANALYZE is now part of the restore; with it, the slowest
+   view takes under 1 s.
+6. **Owner changes need CREATE on the schema.** The restore grants it for
+   the load and takes it back where the source did not have it.
+7. **Storage file metadata comes back before the files.** `storage.objects`
+   rows are in the data dump. A database-only restore therefore lists files
+   that answer HTTP 500 until `restore.mjs --files-only` uploads them.
+
+### Restoring for real
+
+**Project still there:** use the platform first. Restore a daily backup, or
+PITR if it is on, from the dashboard. That is the fastest path.
+
+**Project or account lost:** restore from the independent copy into a new
+project.
+
+1. Create a project in the same region on Postgres 17 or newer. Leave it
+   empty, and do not run migrations.
+2. With an identity in a 0600 file:
+   ```bash
+   RESTORE_DB_URL='postgresql://...new project...' RESTORE_STORAGE_URL=https://<new-ref>.supabase.co RESTORE_STORAGE_KEY='<new secret key>' BACKUP_AGE_IDENTITY=/path/to/identity.key node scripts/backup/restore.mjs --backup <BACKUP_DEST> --confirm <new db host>
+   ```
+   It refuses a project that is not empty. It restores in one transaction,
+   runs ANALYZE, uploads the files, and compares the counts with the manifest.
+   Prefer typing the variables at a prompt, or using a 0600 env file, over
+   leaving them in shell history.
+3. **Vault:** run `vault.create_secret` for `project_url` (the new URL),
+   `sweep_secret` (a new value, also set as the functions' `SWEEP_SECRET`)
+   and `integration_encryption_key` (the saved value). See "Prompt delivery"
+   above.
+4. **Functions and secrets:** deploy every Edge Function to the new project
+   and set its secrets ("MCP server changed", "Coach changed", and so on).
+5. **Clients:** point the PWA build (`VITE_SUPABASE_URL`, anon key) and the
+   MCP clients at the new URL. MCP tokens survive (their digests are
+   restored); only the URL changes.
+6. **Auth:** set the auth settings again (SMTP, redirect URLs, sign-up off;
+   "Known snags"). Everyone then signs in again with an emailed code.
+7. **Devices (B-11):** before the native apps reconnect, run
+   `select sync.rebase('<which backup, when, why>');` as "Rollback" below
+   says (once ST-164 / PR #86 has merged). Each device then re-pulls once.
+   `restore.mjs` prints this step when the copy has a sync schema.
+8. **Drill the new project's first backup** within a week.
+
+### Drill log
+
+| Date | Copy | Where | Result |
+| --- | --- | --- | --- |
+| 2026-12-08 | local seeded stack, 125 migrations | cloud session (ST-189) | 20 of 20, 48.7 s (above) |
+
+### A lifter's own export
+
+`scripts/export/personal-export.mjs` exports one lifter's data. It covers the
+47 tables `export_catalogue()` lists, plus their raw activity files, as JSON
+with a manifest. It runs as that lifter: an emailed sign-in code, or their
+own access token. RLS and the Storage policy decide what comes back, and both
+the CLI and the server refuse the service role. The owner can run it for a
+lifter who asks; the in-app button is ST-91.
+
+```bash
+STRENGTH_SUPABASE_URL=https://<ref>.supabase.co STRENGTH_SUPABASE_ANON_KEY=<anon key> node scripts/export/personal-export.mjs --email <their address> --out ./export-<name> --zip
+```
+
+`scripts/export/check-isolation-local.mjs` proves on a local stack that one
+lifter's export holds none of another's rows. A new table with a `user_id`
+must be added to `export_catalogue()` (a migration) or to the test's
+`EXCLUDED` list with a reason; `personal-export.test.mjs` fails until it is.
+
 ## Rollback
 
 - **PWA:** revert the `gh-pages` commit, or revert the `main` commit that
