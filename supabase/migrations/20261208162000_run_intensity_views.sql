@@ -300,7 +300,10 @@ comment on view v_run_domain_time is
 --   proposable     exceeds_noise and supporting_runs >= min_runs.
 create or replace view v_anchor_candidates with (security_invoker = true) as
 with fits as (
-  select f.*
+  -- user_id is u's, not the lateral's: a caller's user_id filter then reaches
+  -- u (and so the runs) instead of every athlete's fits being built first.
+  select u.user_id, f.anchor, f.method, f.power_source, f.supporting_runs, f.withheld_runs,
+         f.last_effort_at, f.drift_hrs, f.inputs
     from (select distinct a.user_id
             from v_live_activities a
            where public.is_running_sport(a.sport)
