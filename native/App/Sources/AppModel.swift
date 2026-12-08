@@ -1,6 +1,7 @@
 // The app's composition root: auth, the per-account log and cache, the upload
 // worker, and the triggers that run it (append, foreground, network, backoff).
 
+import CoreBridge
 import ErrorReports
 import Foundation
 import Network
@@ -34,10 +35,16 @@ final class Account {
     /// Background time for uploads, so a set logged just before the phone
     /// locks still reaches the server (audit A-12).
     let grace: BackgroundGrace
+    /// The lifter's per-exercise prefs, kept in this account's own log (ST-153).
+    let prefs: ExercisePrefStore
+    /// Their cross-device sync (nil in fixture mode: no server).
+    let prefSync: ExercisePrefsSync?
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
          drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil,
-         grace: BackgroundGrace = .none) {
+         grace: BackgroundGrace = .none, prefSync: ExercisePrefsSync? = nil) {
+        self.prefs = ExercisePrefStore(log: log)
+        self.prefSync = prefSync
         self.openSessions = openSessions
         self.grace = grace
         self.proposals = proposals
@@ -217,13 +224,16 @@ final class AppModel {
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { AppModel.liveUserId(client) },
                                       reporter: reporter)
             let reads = SupabaseReads(config: config, auth: client.auth, cache: cache, reporter: reporter)
+            let prefSync = ExercisePrefsSync(store: ExercisePrefStore(log: log),
+                                             fetch: { try await reads.exercisePrefRows() },
+                                             currentUserId: { AppModel.liveUserId(client) })
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
                             drafts: CoachDraftService(config: config, auth: client.auth),
                             proposals: InjuryProposalService(config: config, auth: client.auth),
                             plans: PlanEditService(config: config, auth: client.auth, build: build, log: log),
                             openSessions: SupabaseOpenSessions(config: config, auth: client.auth, log: log, build: build,
                                                                useContract: { DeviceSettings.load().mutationsOn }),
-                            grace: uploadGrace))
+                            grace: uploadGrace, prefSync: prefSync))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -246,6 +256,17 @@ final class AppModel {
         refreshLocal()
         phase = .signedIn
         flush()
+        syncPrefs(force: true)
+    }
+
+    /// Pull the lifter's exercise prefs and queue what the server is behind
+    /// on; on foreground at most every five minutes (exercisePrefsSync.ts).
+    func syncPrefs(force: Bool = false) {
+        guard let account, let sync = account.prefSync else { return }
+        Task {
+            let outcome = force ? await sync.reconcile() : await sync.reconcileIfDue()
+            if case .merged(let queued) = outcome, queued > 0 { account.flushSoon() }
+        }
     }
 
     private func close() {
@@ -279,6 +300,7 @@ final class AppModel {
             Task { await grace.run("upload") { await worker.releaseHeld() } }
         }
         flush()
+        syncPrefs()
     }
 
     // MARK: auth
@@ -452,16 +474,70 @@ protocol ProposalSource: Sendable {
 
 extension InjuryProposalService: ProposalSource {}
 
-/// Device-local settings (AGENTS: settings never sync).
+/// Device-local settings (AGENTS: settings never sync; only the per-exercise
+/// ExercisePref does, through the account's log).
 struct DeviceSettings: Codable, Equatable {
     var unit: String = "kg"
     var defaultRestSeconds: Int = 120
+    /// This gym, per display unit, in kg (the PWA's `plates`, `bar`, `bars`
+    /// and `loadStepCoarse`). nil = the defaults, so older saved settings
+    /// still decode. Presentation only: none of it reaches `load_kg`.
+    var platesKg: [String: [Double]]?
+    var barKg: [String: Double]?
+    var barsKg: [String: [Double]]?
+    var stepKg: [String: Double]?
     /// The per-device kill switch for the mutation contract (the PWA's
     /// `strength-log.mutations = off`). nil = on (the default); stored only
     /// when someone turns it off, so older saved settings still decode.
     var mutationsOff: Bool?
 
     var mutationsOn: Bool { mutationsOff != true }
+
+    /// This phone's gym for one display unit.
+    func gym(_ unit: LoadUnit) -> GymInventory {
+        let d = GymInventory.defaults(unit)
+        return GymInventory(platesKg: platesKg?[unit.rawValue] ?? d.platesKg, barKg: barKg?[unit.rawValue] ?? d.barKg,
+                            stepKg: stepKg?[unit.rawValue] ?? d.stepKg)
+    }
+
+    /// The bars on hand for one unit, the selected one included. Never empty:
+    /// the plate calculator needs a bar to exist (settings.ts `bars`).
+    func bars(_ unit: LoadUnit) -> [Double] {
+        let defaults: [Double] = unit == .kg ? [20, 15, 10] : [45, 35, 15].map { $0 * kgPerLb }
+        var list = barsKg?[unit.rawValue] ?? defaults
+        let selected = gym(unit).barKg
+        if !list.contains(where: { abs($0 - selected) < 1e-6 }) { list.append(selected) }
+        return list.sorted(by: >)
+    }
+
+    mutating func setGym(_ unit: LoadUnit, _ change: (inout GymInventory) -> Void) {
+        var g = gym(unit)
+        change(&g)
+        g.platesKg = Self.inventory(g.platesKg, max: ExercisePrefs.maxPlateKg)
+        platesKg = (platesKg ?? [:]).merging([unit.rawValue: g.platesKg]) { $1 }
+        if g.barKg.isFinite, g.barKg >= 0, g.barKg <= ExercisePrefs.maxBarKg {
+            barKg = (barKg ?? [:]).merging([unit.rawValue: g.barKg]) { $1 }
+        }
+        if g.stepKg.isFinite, g.stepKg >= 1e-6, g.stepKg <= ExercisePrefs.maxPlateKg {
+            stepKg = (stepKg ?? [:]).merging([unit.rawValue: g.stepKg]) { $1 }
+        }
+    }
+
+    mutating func setBars(_ unit: LoadUnit, _ list: [Double]) {
+        let clean = Self.inventory(list, max: ExercisePrefs.maxBarKg)
+        guard !clean.isEmpty else { return }
+        barsKg = (barsKg ?? [:]).merging([unit.rawValue: clean]) { $1 }
+    }
+
+    /// kg values, deduped, heaviest first; an empty list is a real answer
+    /// ("a bar and nothing else"), as the PWA's `loadList` keeps it.
+    static func inventory(_ raw: [Double], max: Double) -> [Double] {
+        var out: [Double] = []
+        for v in raw where v.isFinite && v >= 1e-6 && v <= max && !out.contains(where: { abs($0 - v) < 1e-6 }) {
+            out.append(v)
+        }
+        return out.sorted(by: >)
+    }
 
     static func load() -> DeviceSettings {
         guard let data = UserDefaults.standard.data(forKey: "device_settings_v1"),

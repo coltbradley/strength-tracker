@@ -17,6 +17,8 @@ struct SessionView: View {
     @State private var showRpe = false
     @State private var noting: SetRow?
     @State private var skipping: Entry?
+    /// The exercise whose own settings are open (ExercisePrefsSheet).
+    @State private var configuring: Entry?
 
     enum Mode { case focus, list }
 
@@ -48,9 +50,11 @@ struct SessionView: View {
             .sheet(isPresented: $adding) { AddExerciseSheet(model: model) }
             .sheet(item: $noting) { s in NoteSheet(model: model, target: s) }
             .sheet(item: $skipping) { e in SkipSheet(model: model, entry: e) }
+            .sheet(item: $configuring) { e in ExercisePrefsSheet(model: model, entry: e) }
         }
         .task {
             model.defaultRest = app.settings.defaultRestSeconds
+            model.settings = app.settings
             await model.load()
             // The orphan card's Finish opens straight on the End screen.
             if app.presentedSessionOpensAtEnd {
@@ -69,6 +73,9 @@ struct SessionView: View {
                 Button("Home") { app.presentedSession = nil }
                 Button("Finish workout") { finishing = true }
                 Button("Add exercise") { adding = true }
+                if let e = focus {
+                    Button("\(e.name) settings") { configuring = e }
+                }
                 Picker("Unit for this workout", selection: Binding(get: { model.unit }, set: { model.setUnit($0) })) {
                     Text("kg").tag(LoadUnit.kg)
                     Text("lb").tag(LoadUnit.lb)
@@ -148,7 +155,7 @@ struct SessionView: View {
                                  + Text(n).font(Typeface.sans(16)).foregroundStyle(Theme.text))
                             }
                         }
-                        LoadPicture(model: model, entry: e)
+                        LoadPicture(model: model, entry: e, openSettings: { configuring = e })
                         if let last = model.lastTimeText(e) {
                             Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
                                 .accessibilityIdentifier("last-time")
@@ -562,7 +569,7 @@ struct Dock: View {
         if !e.isTick {
             HStack(spacing: Tokens.s6) {
                 NumberCard(
-                    minus: { bump(d, -step(d.wrappedValue)) }, plus: { bump(d, step(d.wrappedValue)) },
+                    minus: { bump(d, -model.stepValue(e)) }, plus: { bump(d, model.stepValue(e)) },
                     caption: caption(d.wrappedValue), minusLabel: "Less weight", plusLabel: "More weight"
                 ) {
                     TextField("0", text: d.load)
@@ -637,14 +644,6 @@ struct Dock: View {
                 Button(jsNumberText(v)) { d.wrappedValue.rpe = d.wrappedValue.rpe == v ? nil : v }
                     .buttonStyle(KeyButtonStyle(selected: d.wrappedValue.rpe == v, size: 14))
             }
-        }
-    }
-
-    func step(_ d: Draft) -> Double {
-        let perSide = d.loadEntry == .perSide
-        switch model.unit {
-        case .kg: return perSide ? 1 : 2.5
-        case .lb: return perSide ? 2.5 : 5
         }
     }
 

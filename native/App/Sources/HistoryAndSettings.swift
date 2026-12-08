@@ -250,6 +250,7 @@ struct QueueView: View {
         case .applyPlanEdit: "Plan edit"
         case .swapDayOrder: "Day order"
         case .createPlannedWorkout: "New day"
+        case .setExercisePref: "Exercise setting"
         }
     }
 
@@ -292,6 +293,8 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 Stepper("Default rest \(model.settings.defaultRestSeconds / 60):\(String(format: "%02d", model.settings.defaultRestSeconds % 60))",
                         value: $model.settings.defaultRestSeconds, in: 30...600, step: 15)
+                NavigationLink("Gym: plates, bars, load step") { GymSettingsView() }
+                    .accessibilityIdentifier("settings-gym")
             }
             Section("Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }
