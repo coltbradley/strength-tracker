@@ -30,7 +30,11 @@ function eq<T>(actual: T, expected: T, msg: string): void {
 const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
 async function lockPath(): Promise<string> {
-  return `${await Deno.makeTempDir({ prefix: "garmin-lock-" })}/garmin-pull.lock`;
+  // realPath: on macOS the temp dir is under /var, a symlink to /private/var,
+  // and an open file's stat() reports the real path. A child granted
+  // --allow-read on the /var spelling is then refused on the /private/var one.
+  const dir = await Deno.realPath(await Deno.makeTempDir({ prefix: "garmin-lock-" }));
+  return `${dir}/garmin-pull.lock`;
 }
 
 /** Another run's lock, as pull.ts writes it, with its heartbeat (mtime) `beatAgoMs` old. */
