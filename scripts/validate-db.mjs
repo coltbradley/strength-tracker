@@ -4887,7 +4887,10 @@ await check("DB-13: no SECURITY DEFINER function in public is executable by anon
       assertEq([vol.rows[0].n, vol.rows[0].t], [1, 500], "v_weekly_volume");
       const cnt = await db.query(`select total_sets::int as total, working_sets::int as w from v_session_set_counts where session_id = '${done.sess}'`);
       assertEq(cnt.rows[0], { total: 3, w: 1 }, "v_session_set_counts keeps total_sets, counts only reps > 0 as working");
-      const sum = await db.query(`select working_sets::int as n from v_weekly_summary where user_id = '${AE}'`);
+      // Summed across weeks: a planned day in a neighbouring week (the fixture
+      // schedules by current_date) adds a 0 row when the run straddles a week
+      // boundary. What this proves is unchanged: ticks/holds add nothing.
+      const sum = await db.query(`select coalesce(sum(working_sets), 0)::int as n from v_weekly_summary where user_id = '${AE}'`);
       assertEq(sum.rows.map((x) => x.n), [2], "v_weekly_summary (1 deadlift + 1 squat)");
       const dig = await db.query(`select lifts from v_trend_digest where user_id = '${AE}'`);
       const lift = dig.rows[0].lifts.find((l) => l.exercise_id === "Barbell_Deadlift");
