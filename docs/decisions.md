@@ -5290,3 +5290,59 @@ subscription and no sale.
 **Why:** the owner builds this to train on, and review, listing and billing
 work would buy nothing for a handful of people. Revisit only if the audience changes.
 
+
+## 2026-12-08: The Strength panel's reads: movement patterns, primary lifts, e1RM band (TP-3, ST-122)
+
+**Decision:** the Strength panel (training-picture spec section 3.5) reads two
+new `security_invoker` views and one immutable function, all in
+`20261208120000_tp3_strength_panel_views.sql`. Nothing is stored.
+
+- **`exercise_pattern(name, primary_muscles, category)`** is an IMMUTABLE SQL
+  function of its arguments: name rules first (ordered, so "Leg Press" is a
+  squat, "Pallof Press" is core and "Single Leg Calf Raise" is a calf raise),
+  then the library category, then the first primary muscle. It is never a
+  column and never per viewer (spec section 10 Q6). 102 hand-reviewed cases
+  are in `vectors/server/exercise_pattern.json`, replayed by `validate-db`.
+  The views are read by RPC and cache on native, so it is not ported.
+- **`v_primary_lifts`**: one lift per pattern, at most four, filled squat,
+  hinge, single_leg, calf, then push and pull by exposures; carry, core and
+  other never take a slot. Pins (`goals`) are added without a slot. `chart`
+  says what to draw: `e1rm`, `fixed_load` (with the benchmark kind and load,
+  from `v_strength_benchmark_points`, so a set is classified once) or
+  `no_data`.
+- **`v_primary_lift_trend`**: per `e1rm` panel lift and local week, the best
+  e1RM from `v_e1rm` with its set and session counts, rep PRs, a 3-point
+  rolling median and a ±5% band. `status` compares the median with the median
+  as of 4 weeks earlier: inside ±5% is `steady`, outside is `up` or `down`.
+
+**Readings the spec left open, chosen here:**
+- **"No roles anywhere"** is read as "no `role = 'primary'` prescription dated
+  in the last 8 weeks". A lifter whose coach labelled an old block, or labels
+  only accessories, still gets the most-trained fallback instead of an empty
+  panel. "Dated in the last 8 weeks" is the lifter's own calendar, today
+  included, future days excluded; templates are dateless and never count;
+  discarded days and programs never count (`v_resolved_prescriptions`).
+- **An exposure** is a session with a working set of the lift (a done tick
+  is not one). For the fallback, candidates and their ranking use sessions
+  with a 1–8 rep working set, which is the spec's "most trained in 1–8 rep
+  working sets".
+- **Status needs two full 3-point medians.** With fewer points the median is
+  still drawn, with its count, and status is `not_enough_data`, spelled out.
+  "4 weeks earlier" is the newest week at least 28 days before. The band is
+  inclusive: exactly +5% is steady.
+- **A rep PR** is a set with more reps than every earlier e1RM set of the lift
+  at the same load. The first set at a load is never one.
+- **Visibility is per row owner, not only per caller.** A candidate or pin
+  counts only if its exercise is public or owned by the row's user
+  (`exercise_owners`), in addition to RLS. So the service role (MCP) cannot
+  show one lifter another lifter's private custom exercise, even through a
+  row that points at one.
+
+**Why:** the spec fixes the rules and the ±5% (1RM test-retest CV, STRONG);
+these choices keep the panel from going empty on partial labelling, keep a
+missing number spelled out, and keep the MCP path as strict as RLS.
+
+**Revisit:** if the name rules misplace lifts in real use, make the pattern a
+seed-generator column on `exercises` (spec Q6), never a per-user override.
+Changing a vector's expected output is a behaviour change and needs an entry
+here.
