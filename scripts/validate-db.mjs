@@ -10566,5 +10566,324 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- TP-5 Today verdict (20261208170000) ---------------------------------------
+// training_picture_today(uuid) over real data: one athlete per row of the
+// precedence table (spec 3.1), ties between rows, the lifter with no season,
+// no Garmin and no RPE, an endurance-led day held by a lifting guardrail, and
+// RLS parity. The table itself is replayed from
+// vectors/server/training_picture_verdict.json (scripts/guardrail-vectors.test.mjs).
+console.log("\nTP-5 Today verdict:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f50${String(n).padStart(2, "0")}`;
+  const V = {
+    redFlag: u(1), reds: u(2), fever: u(3), pain: u(4), endurance: u(5), gap: u(6), proposal: u(7),
+    ready: u(8), flag: u(9), watch: u(10), plain: u(11), garmin: u(12), gateless: u(13),
+  };
+  const everyone = Object.values(V);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'tp5-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [V.plain])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const at = (n, hour = 12) => `${day(n)}T${String(hour).padStart(2, "0")}:00:00Z`;
+  // How the sentence says a day (training_picture_day): Tue, or Nov 28.
+  const said = (n) => {
+    const d = new Date(`${day(n)}T00:00:00Z`);
+    if (n === 0) return "today";
+    if (n === -1) return "yesterday";
+    if (n >= -6 && n <= -2) return d.toUTCString().slice(0, 3);
+    return `${d.toUTCString().slice(8, 11)} ${d.getUTCDate()}`;
+  };
+  const session = async (uid, n, sets) => {
+    const id = (await one(`insert into sessions (id, user_id, started_at, ended_at) values (gen_random_uuid(), $1, $2, $3) returning id`,
+      [uid, at(n, 8), at(n, 9)])).id;
+    let i = 0;
+    for (const s of sets) {
+      await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, rpe, performed_at)
+                      values (gen_random_uuid(), $1, $2, $3, $4, 'working', $5, $6, $7, $8)`,
+        [uid, id, s.ex ?? "Barbell_Squat", i++, s.kg, s.reps, s.rpe ?? null, at(n, 8)]);
+    }
+    return id;
+  };
+  let ext = 0;
+  const run = (uid, o = {}) => one(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                             distance_m, ascent_m, descent_m, fidelity)
+     values ($1, $2, $3, 'running', 'running', $4::timestamptz, $5, $5, $6, $7, $8, 40) returning id`,
+    [uid, o.source ?? "manual", `tp5-${++ext}`, o.at, o.secs ?? 3600, (o.km ?? 10) * 1000,
+     o.ascent === undefined ? 100 : o.ascent, o.descent === undefined ? 100 : o.descent]).then((r) => r.id);
+  const plan = async (uid, lead = null) => (await one(
+    `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at, lead)
+     values ($1, 'TP-5 season', $2, $3, now(), $4) returning id`, [uid, day(-60), day(120), lead])).id;
+  const phase = async (uid, planId, pos, name, modality, kind, s, e, gates = { all: [], any: [] }) => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [uid, planId, pos, name, modality, kind, s, e, JSON.stringify(gates)])).id;
+  const startPhase = (uid, planId, phaseId, on) => asUser(uid,
+    `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on) values ($1, $2, $3, 'start', $4)`,
+    [uid, planId, phaseId, on]);
+  const deload = (uid, o = {}) => db.query(
+    `insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on, change, explanation, evidence,
+                                       proposed_by, confirmed_at, created_at)
+     values ($1, 'deload', $2, $3, $4, '{"volume_pct": -40}', 'Three heavy weeks.', $5, 'coach', null, $6)`,
+    [uid, o.modality ?? "strength", o.from ?? today, o.to ?? day(6),
+     JSON.stringify({ as_of: today, items: [{ source: "tp5" }] }), o.created ?? new Date().toISOString()]);
+  const picture = async (uid) => (await asUser(uid, `select training_picture_today($1::uuid) as t`, [uid])).rows[0].t;
+  const verdictOf = async (uid) => (await picture(uid)).verdict;
+  const line = (p, name) => p.lines.find((l) => l.line === name);
+  const evidenceOf = async (rule) => (await one(`select guardrail_evidence($1) as e`, [rule])).e;
+
+  // Row 1: an open red flag (no episode, reported yesterday). It also has a
+  // waiting decision (row 6): the tie.
+  await db.query(`insert into red_flags (id, user_id, focal_bone_tenderness, reported_at)
+                  values (gen_random_uuid(), $1, true, now() - interval '1 day')`, [V.redFlag]);
+  await deload(V.redFlag);
+  // Row 2: two closed bone-stress episodes in two years (recurrent bone stress).
+  for (const n of [-300, -100]) {
+    const ep = (await one(`insert into symptom_episodes (id, user_id, body_region, opened_on, closed_on)
+                           values (gen_random_uuid(), $1, 'shin', $2, $3) returning id`, [V.reds, day(n), day(n + 30)])).id;
+    await db.query(`insert into red_flags (id, user_id, episode_id, focal_bone_tenderness, reported_at)
+                    values (gen_random_uuid(), $1, $2, true, $3)`, [V.reds, ep, at(n + 1)]);
+  }
+  // Row 3: a confirmed illness with fever since yesterday.
+  await asUser(V.fever, `insert into disruptions (user_id, kind, starts_on, fever_days) values ($1, 'illness', $2, 2)`,
+    [V.fever, day(-1)]);
+  // Row 4: running pain 5/10 on a confirmed left-knee episode, two days ago.
+  const knee = (await one(`insert into symptom_episodes (id, user_id, body_region, side, opened_on)
+                           values (gen_random_uuid(), $1, 'knee', 'left', $2) returning id`, [V.pain, day(-5)])).id;
+  await db.query(`insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10, captured_at)
+                  values (gen_random_uuid(), $1, $2, 'post', 5, now() - interval '2 days')`, [V.pain, knee]);
+  // An endurance-led season whose running phase is ready to move on, with a
+  // waiting decision, on a day a lifting session reported 7/10.
+  const planE = await plan(V.endurance, "endurance");
+  const baseE = await phase(V.endurance, planE, 0, "Base", "running", "base", day(-30), day(20),
+    { all: [{ gate: "sessions_done", count: 1, window_weeks: 3 }], any: [] });
+  await phase(V.endurance, planE, 1, "Build", "running", "build", day(21), day(60));
+  await startPhase(V.endurance, planE, baseE, day(-30));
+  await run(V.endurance, { at: at(-2) });
+  await deload(V.endurance, { modality: "running" });
+  const liftE = await session(V.endurance, -1, [{ kg: 60, reps: 8 }]);
+  await db.query(`insert into pain_checks (id, user_id, session_id, phase, nrs_0_10, captured_at)
+                  values (gen_random_uuid(), $1, $2, 'during', 7, now() - interval '1 day')`, [V.endurance, liftE]);
+  // Row 5: lifting stopped 20 days ago (a planned day today is added in the check).
+  await session(V.gap, -25, [{ kg: 100, reps: 5 }]);
+  await session(V.gap, -20, [{ kg: 100, reps: 5 }]);
+  // Row 6: an injury proposal (oldest), a disruption proposal, and a stale
+  // adaptation that can only be dismissed.
+  await db.query(`insert into symptom_episodes (id, user_id, body_region, side, opened_on, proposed_by, confirmed_at, created_at)
+                  values (gen_random_uuid(), $1, 'knee', 'left', $2, 'coach', null, now() - interval '3 days')`, [V.proposal, day(-10)]);
+  await db.query(`insert into disruptions (user_id, kind, starts_on, proposed_by, confirmed_at, created_at)
+                  values ($1, 'travel', $2, 'coach', null, now() - interval '1 day')`, [V.proposal, day(3)]);
+  await deload(V.proposal, { from: day(-10), to: day(-3), created: new Date(Date.now() - 5 * 86400e3).toISOString() });
+  // Row 7: a strength phase whose gate (2 sessions in 3 weeks) passes.
+  const planR = await plan(V.ready, "strength");
+  const accR = await phase(V.ready, planR, 0, "Accumulation", "strength", "accumulation", day(-20), day(20),
+    { all: [{ gate: "sessions_done", count: 2, window_weeks: 3 }], any: [] });
+  await phase(V.ready, planR, 1, "Intensification", "strength", "intensification", day(21), day(60));
+  await startPhase(V.ready, planR, accR, day(-20));
+  await session(V.ready, -3, [{ kg: 80, reps: 5 }]);
+  await session(V.ready, -2, [{ kg: 80, reps: 5 }]);
+  // A phase with no gates is never "ready" on nothing.
+  const planG = await plan(V.gateless);
+  const maintG = await phase(V.gateless, planG, 0, "Maintenance", "strength", "maintenance", day(-20), day(20));
+  await phase(V.gateless, planG, 1, "Intensification", "strength", "intensification", day(21), day(60));
+  await startPhase(V.gateless, planG, maintG, day(-20));
+  await session(V.gateless, -2, [{ kg: 80, reps: 5 }]);
+  // Row 8: squat e1RM down two sessions in a row.
+  await session(V.flag, -15, [{ kg: 100, reps: 5 }]);
+  await session(V.flag, -10, [{ kg: 97.5, reps: 5 }]);
+  await session(V.flag, -5, [{ kg: 95, reps: 5 }]);
+  // Row 9: running pain 2/10 yesterday, no episode.
+  await db.query(`insert into pain_checks (id, user_id, phase, nrs_0_10, captured_at)
+                  values (gen_random_uuid(), $1, 'post', 2, now() - interval '1 day')`, [V.watch]);
+  // No season, no Garmin, no RPE: three unrated lifts going up.
+  await session(V.plain, -6, [{ kg: 100, reps: 5 }]);
+  await session(V.plain, -4, [{ kg: 102.5, reps: 5 }]);
+  await session(V.plain, -2, [{ kg: 105, reps: 5 }]);
+  // Garmin and the athlete's own file this week: one run's descent unknown.
+  // Different lengths, so the duplicate matcher keeps them as two efforts.
+  await run(V.garmin, { source: "garmin", at: new Date(Date.now() - 60e3).toISOString(), ascent: null, descent: null });
+  await run(V.garmin, { source: "fit_upload", at: new Date(Date.now() - 120e3).toISOString(), secs: 1800, km: 5,
+                        ascent: 150, descent: 200 });
+
+  await check("TP-5 row 1: an open red flag stops running and refers, over a waiting decision (a tie)", async () => {
+    const v = await verdictOf(V.redFlag);
+    assertEq([v.row, v.key, v.sentence, v.points_at, v.side, v.rule],
+      [1, "red_flag", "Stop running: focal bone tenderness. See a clinician.", "safety", "running", "red_flag.bone_stress"], "row 1");
+    assertEq(v.evidence, await evidenceOf("red_flag.bone_stress"), "the rule's evidence");
+    // The tie: with the flag's 28 days over, the waiting decision is next.
+    await db.query(`update red_flags set reported_at = now() - interval '29 days' where user_id = $1`, [V.redFlag]);
+    const after = await verdictOf(V.redFlag);
+    assertEq([after.row, after.sentence.startsWith("Decision waiting: a deload for lifting, ")], [6, true], "row 6 underneath");
+    await db.query(`update red_flags set reported_at = now() - interval '1 day' where user_id = $1`, [V.redFlag]);
+  });
+
+  await check("TP-5 row 2: recurrent bone stress (closed episodes) refers to a sports physician, not row 1", async () => {
+    const v = await verdictOf(V.reds);
+    assertEq([v.row, v.sentence, v.points_at, v.rule],
+      [2, "Worth a word with a sports physician: recurrent bone stress.", "screening", "reds.screen"], "row 2");
+    assertEq(v.evidence, await evidenceOf("reds.screen"), "the rule's evidence");
+  });
+
+  await check("TP-5 row 3: a fever rests today, since its first day", async () => {
+    const v = await verdictOf(V.fever);
+    assertEq([v.row, v.sentence, v.points_at, v.rule, v.params.day],
+      [3, "Rest today: fever since yesterday.", "feel", "illness.fever", day(-1)], "row 3");
+  });
+
+  await check("TP-5 row 4: running pain over the rule holds running, naming the confirmed episode", async () => {
+    const v = await verdictOf(V.pain);
+    assertEq([v.row, v.sentence, v.side, v.rule], [4, `Hold running: left knee 5/10 since ${said(-2)}.`, "running", "pain.other"], "row 4");
+    assertEq(v.evidence, await evidenceOf("pain.other"), "the rule's evidence");
+    const feel = line(await picture(V.pain), "feel");
+    assertEq(feel.episodes.map((e) => [e.body_region, e.side, e.worst_nrs_14d]), [["knee", "left", 5]], "the feel line it points at");
+  });
+
+  await check("TP-5 row 4 on an endurance-led day: a lifting guardrail wins over the running side's decision and phase", async () => {
+    const p = await picture(V.endurance);
+    assertEq([p.verdict.row, p.verdict.side, p.verdict.sentence, p.season.lead],
+      [4, "lifting", "Hold lifting: pain 7/10 since yesterday.", "endurance"], "the strength guardrail wins placement");
+    // Underneath it, the endurance side's own rows: the waiting decision, then the phase.
+    await db.query(`delete from pain_checks where user_id = $1`, [V.endurance]);
+    const v6 = await verdictOf(V.endurance);
+    assertEq([v6.row, v6.sentence.startsWith("Decision waiting: a deload for running, ")], [6, true], "row 6 next");
+    await asUser(V.endurance, `update adaptation_proposals set dismissed_at = now() where user_id = $1`, [V.endurance]);
+    const v7 = await verdictOf(V.endurance);
+    assertEq([v7.row, v7.sentence, v7.side, v7.rule], [7, "Ready to move to Build.", "running", "phase_gates"], "then row 7");
+  });
+
+  await check("TP-5 row 5: a 15+ day gap returns only on a side in play (a planned day today)", async () => {
+    const before = await picture(V.gap);
+    assertEq([before.verdict.row, line(before, "today").days_since_lift, line(before, "today").missing],
+      [9, 20, "Nothing planned"], "a gap with nothing planned and no season is not a return");
+    const prog = (await one(`insert into programs (id, user_id, name, confirmed_at) values (gen_random_uuid(), $1, 'TP-5', now()) returning id`, [V.gap])).id;
+    const pw = (await one(`insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date)
+                           values (gen_random_uuid(), $1, $2, 0, 'Lower', $3) returning id`, [V.gap, prog, today])).id;
+    await db.query(`insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg)
+                    values ($1, $2, 'Barbell_Squat', 0, 3, 5, 5, 90)`, [V.gap, pw]);
+    const after = await picture(V.gap);
+    assertEq([after.verdict.row, after.verdict.sentence, after.verdict.points_at, after.verdict.rule],
+      [5, "Returning after 20 days off lifting: first session at about 90% of the previous load.", "today", "detraining"], "row 5");
+    assertEq(after.verdict.evidence, await evidenceOf("detraining"), "the rule's evidence");
+    assertEq(line(after, "today").lift.map((d) => [d.label, d.exercise_count, d.done]), [["Lower", 1, false]], "the today line");
+  });
+
+  await check("TP-5 row 6: the oldest waiting proposal is named, the rest counted; a stale one is not waiting", async () => {
+    const v = await verdictOf(V.proposal);
+    assertEq([v.row, v.sentence, v.points_at, v.rule, v.evidence, v.also],
+      [6, "Decision waiting: an injury: left knee.", "proposal", null, null, 1], "row 6");
+  });
+
+  await check("TP-5 row 7: a phase whose gates pass is ready to move to the next; a phase with no gates never is", async () => {
+    const p = await picture(V.ready);
+    assertEq([p.verdict.row, p.verdict.sentence, p.verdict.side, p.verdict.rule],
+      [7, "Ready to move to Intensification.", "lifting", "phase_gates"], "row 7");
+    assertEq(p.verdict.evidence, await evidenceOf("phase_gates"), "the rule's evidence");
+    assertEq(p.season.phases.map((x) => [x.phase, x.track, x.week]), [["Accumulation", "strength", 3]], "the season sub-line");
+    const g = await verdictOf(V.gateless);
+    assertEq([g.row, g.sentence], [9, "On plan. Nothing flagged."], "no gate passed, so not ready");
+  });
+
+  await check("TP-5 row 8: a fatigue flag names the lift on the Strength line; no load in the sentence", async () => {
+    const p = await picture(V.flag);
+    assertEq([p.verdict.row, p.verdict.sentence, p.verdict.points_at, p.verdict.rule, p.verdict.evidence],
+      [8, "Watch Barbell Squat: e1RM down two sessions in a row.", "strength", null, null], "row 8");
+    assertEq(line(p, "strength").exercise_id, "Barbell_Squat", "the strength line shows the flagged lift");
+    // "e1RM" is a name; a load would be a standalone number or carry a unit.
+    assert(!/\b\d|\bkg\b|\blb\b/.test(p.verdict.sentence), `no load in the sentence: ${p.verdict.sentence}`);
+  });
+
+  await check("TP-5 row 9: pain under the rule is the one thing to watch", async () => {
+    const v = await verdictOf(V.watch);
+    assertEq([v.row, v.sentence, v.points_at, v.rule], [9, "On plan. One thing to watch: pain 2/10.", "feel", "pain.other"], "row 9");
+    assertEq(v.evidence, await evidenceOf("pain.other"), "the rule's evidence");
+  });
+
+  await check("TP-5 no season, no Garmin, no RPE: on plan, every line counted or spelled out, nothing read as easy", async () => {
+    const p = await picture(V.plain);
+    assertEq([p.verdict.row, p.verdict.sentence, p.verdict.points_at, p.season], [9, "On plan. Nothing flagged.", null, null], "verdict");
+    assertEq(p.lines.map((l) => l.line), ["today", "load", "legs", "strength", "feel"], "five lines, in order");
+    const load = line(p, "load");
+    assertEq([load.rated_sessions, load.load_au ?? null, load.usual ?? null], [0, null, null], "nothing rated, nothing summed, no band");
+    assertEq(load.unrated_no_estimate, load.sessions - load.estimated_sessions, "every unrated lift is counted");
+    if (load.sessions > 0) assertEq(load.usual_missing, "vs usual: not enough rated sessions", "vs usual hidden, said so");
+    assertEq(line(p, "legs").missing, "no runs this week", "legs");
+    const strength = line(p, "strength");
+    assertEq([strength.exercise_id, strength.source], ["Barbell_Squat", "panel"], "the first panel lift");
+    assert(["steady", "up", "down", "not_enough_data"].includes(strength.status), `status spelled out (${strength.status})`);
+    assertEq([line(p, "feel").missing, line(p, "feel").energy], ["not enough check-ins", null], "feel");
+    assertEq(p.unknown, ["screening", "planned_runs", "deliveries"], "what is not known is named");
+    assertEq(line(p, "today").run_state, "unknown", "a planned run is unknown, never none");
+  });
+
+  await check("TP-5 Legs: unknown descent stays unknown; Garmin runs carry their attribution and are withheld from a model read", async () => {
+    const legs = line(await picture(V.garmin), "legs");
+    assertEq([legs.runs, Number(legs.descent_m), legs.runs_without_descent], [2, 200, 1], "the known descent, the unknown counted");
+    assertEq(legs.attribution, ["Garmin", "Your own file"], "attribution");
+    assertEq([legs.withheld_runs, legs.model_eligible], [1, false], "a coach read withholds this week's measurements");
+    assertEq(legs.missing ?? null, null, "runs this week");
+    assertEq(legs.evidence.map((e) => e.rule), ["spike_cap", "spike_cap.duration", "load.usual"], "the rules the line states");
+  });
+
+  await check("TP-5: counts and evidence, never a ratio, score or composite, in any answer", async () => {
+    const bad = [];
+    const walk = (x, path) => {
+      if (Array.isArray(x)) x.forEach((y, i) => walk(y, `${path}[${i}]`));
+      else if (x && typeof x === "object") {
+        for (const [k, y] of Object.entries(x)) {
+          if (/ratio|score|readiness|composite|acwr|tsb|percent|adherence/i.test(k)) bad.push(`${path}.${k}`);
+          walk(y, `${path}.${k}`);
+        }
+      }
+    };
+    for (const uid of everyone) {
+      const p = await picture(uid);
+      walk(p, uid.slice(-2));
+      for (const l of p.lines) {
+        for (const e of l.evidence ?? []) {
+          assertEq(Object.keys(e).sort(), ["population", "risk", "rule", "source", "tag"], `${l.line} evidence keys`);
+        }
+      }
+    }
+    assertEq(bad, [], "no ratio-like key");
+  });
+
+  await check("TP-5: RLS parity; another athlete and anon are refused; invoker, nothing stored", async () => {
+    for (const uid of everyone) {
+      const mine = await picture(uid);
+      const svc = (await asService(`select training_picture_today($1::uuid) as t`, [uid])).rows[0].t;
+      assertEq(JSON.stringify(svc), JSON.stringify(mine), `service read equals the athlete's (${uid.slice(-2)})`);
+    }
+    assertEq(await codeOf(() => asUser(V.plain, `select training_picture_today($1::uuid)`, [V.redFlag])), "42501",
+      "never another athlete's picture");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select training_picture_today($1::uuid)`, [V.plain]));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon may not call it");
+    const fns = (await db.query(`select p.proname, p.prosecdef, p.provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname like 'training_picture_%' order by 1`)).rows;
+    assertEq(fns.map((f) => [f.proname, f.prosecdef, f.provolatile]), [
+      ["training_picture_day", false, "i"], ["training_picture_detraining_action", false, "i"],
+      ["training_picture_fill", false, "i"], ["training_picture_range", false, "i"],
+      ["training_picture_today", false, "s"], ["training_picture_verdict", false, "i"],
+    ], "invoker; the table is pure, the read is stable");
+  });
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

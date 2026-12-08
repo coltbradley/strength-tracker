@@ -34,13 +34,12 @@
 --   training_picture_today(p_user uuid)   INVOKER, guardrail_assert_caller.
 --       Gathers the facts from the existing reads (guardrail_safety,
 --       evaluate_phase_gates, gr_detraining, the proposal views,
---       v_strength_fatigue_flags), asks the pure function, and returns the
---       verdict with the five lines (Today, Load, Legs, Strength, Feel), the
---       season sub-line and the list of what is not known. Later rows are
---       gathered only when no earlier row has matched: a row can never be
---       outranked by a later one, so the answer is the same and the
---       expensive reads (the fatigue flags read v_adherence in full) are
---       skipped on a day a safety row already answers.
+--       v_strength_fatigue_flags), asks the pure function once, and returns
+--       the verdict with the five lines (Today, Load, Legs, Strength, Feel),
+--       the season sub-line and the list of what is not known. Every row's
+--       facts are always gathered, so the verdict's `rows` lists every row
+--       that matched, not only the winner's, and the view-perf probe times
+--       the whole read whatever the winning row.
 --
 -- What each row reads, and the choices the spec left open (each in the
 -- decision entry; the conservative option every time):
@@ -472,7 +471,6 @@ declare
   v_verdicts jsonb := '[]'::jsonb;
   v_v jsonb;
   v_ctx jsonb;
-  v_facts jsonb;
   v_verdict jsonb;
   v_ph record;
   v_eval jsonb;
@@ -578,11 +576,9 @@ begin
     end if;
     v_verdicts := v_verdicts || (case when v_ctx is null then v_v else v_v || jsonb_build_object('context', v_ctx) end);
   end loop;
-  v_facts := jsonb_build_object('today', v_today, 'lead', v_lead, 'safety', v_verdicts);
-  v_verdict := public.training_picture_verdict(v_facts);
 
-  -- The facts the lines need whatever the verdict: today's planned days, the
-  -- last session on each side.
+  -- Today's planned days and the last session on each side (row 5 and the
+  -- Today line).
   select coalesce(jsonb_agg(jsonb_build_object(
            'planned_workout_id', w.id, 'label', w.label, 'exercise_count', w.exercise_count,
            'draft', w.exercise_count = 0, 'skipped', w.skipped_at is not null,
@@ -608,8 +604,8 @@ begin
    order by a.started_at desc
    limit 1;
 
-  -- ROWS 5-7, only when no earlier row answered.
-  if (v_verdict ->> 'row')::int > 4 then
+  -- ROW 5: the gap on each side, as gr_detraining reads it.
+  begin
     foreach v_side in array array['running', 'lifting'] loop
       v_last := case v_side when 'running' then v_last_run else v_last_lift end;
       continue when v_last is null;
@@ -639,7 +635,7 @@ begin
       v_kind := null;
     end loop;
 
-    -- Every coach proposal waiting for the athlete (the proposal cap's set).
+    -- ROW 6: every coach proposal waiting for the athlete (the proposal cap's set).
     select coalesce(jsonb_agg(x.p order by x.proposed_at, x.id), '[]'::jsonb) into v_proposals
       from (
         select a.proposal_id::text as id, a.proposed_at, jsonb_build_object(
@@ -701,8 +697,8 @@ begin
          where r.user_id = p_user
       ) x;
 
-    -- Each current phase's exit gates, as the engine evaluates them, and the
-    -- phase that follows it on the same side.
+    -- ROW 7: each current phase's exit gates, as the engine evaluates them,
+    -- and the phase that follows it on the same side.
     for v_ph in
       select s.phase_id, s.plan_id, min(s.phase_name) as phase_name, min(s.modality) as modality,
              min(s.phase_started_on) as started_on, min(p.position) as position
@@ -738,10 +734,7 @@ begin
                           or not exists (select 1 from unnest(v_ineligible_runs) d where d >= v_ph.started_on));
       v_next := null;
     end loop;
-
-    v_facts := v_facts || jsonb_build_object('gaps', v_gaps, 'proposals', v_proposals, 'phases', v_phases);
-    v_verdict := public.training_picture_verdict(v_facts);
-  end if;
+  end;
 
   -- The Strength panel, read once (v_primary_lifts), and the Strength line's
   -- lift: today's first primary prescription if it is on the panel, else the
@@ -768,8 +761,8 @@ begin
    order by (t.position is null), t.day_index, t.position, (l.value ->> 'slot')::int
    limit 1;
 
-  -- ROW 8, only when nothing above answered.
-  if (v_verdict ->> 'row')::int > 7 then
+  -- ROW 8: fatigue flags on lifts trained in the last 8 weeks.
+  begin
     select coalesce(jsonb_agg(jsonb_build_object(
              'exercise_id', f.exercise_id, 'lift', x.name, 'flag', f.flag,
              'latest_on', (f.latest_performed_at at time zone v_tz)::date,
@@ -800,10 +793,12 @@ begin
              order by p.nrs_0_10 desc, p.captured_at desc
              limit 1) p
       left join symptom_episodes e on e.id = p.episode_id and e.user_id = p_user and e.confirmed_at is not null;
+  end;
 
-    v_facts := v_facts || jsonb_build_object('fatigue_flags', v_flags, 'pain', v_pain);
-    v_verdict := public.training_picture_verdict(v_facts);
-  end if;
+  -- The precedence table, once, over every fact.
+  v_verdict := public.training_picture_verdict(jsonb_build_object(
+    'today', v_today, 'lead', v_lead, 'safety', v_verdicts, 'gaps', v_gaps, 'proposals', v_proposals,
+    'phases', v_phases, 'fatigue_flags', v_flags, 'pain', v_pain));
 
   -- THE FIVE LINES ---------------------------------------------------------------
 
