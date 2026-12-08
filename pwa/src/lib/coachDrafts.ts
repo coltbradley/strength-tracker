@@ -63,6 +63,25 @@ export interface DraftOverlap {
   reason: "same_date" | "similar_day";
 }
 
+/** One guardrail warning stored with a coach-written program
+ *  (`programs.guardrail_review`, written by the MCP server). */
+export interface GuardrailNote {
+  rule: string;
+  reason: string;
+  scheduled_date: string | null;
+  /** "block" when the program was Claude's claim of a human coach's and the
+   *  rule would otherwise have refused it. */
+  downgraded_from: string | null;
+}
+
+/** What the guardrails said about a draft, and whose program Claude CLAIMED
+ *  it was. `authored_by` is the model's own word: the server cannot check
+ *  it, so the card has the lifter attest before confirming. */
+export interface GuardrailReview {
+  authored_by: "claude" | "human_coach";
+  warnings: GuardrailNote[];
+}
+
 export interface CoachDraft {
   id: string;
   name: string;
@@ -72,6 +91,8 @@ export interface CoachDraft {
    *  the real incident where upsert_program wrote a second copy of a plan. */
   same_name_as: string | null;
   overlaps: DraftOverlap[];
+  /** Null when nothing was recorded: Claude's own program with no warning. */
+  review: GuardrailReview | null;
 }
 
 interface ProgramRow {
@@ -79,6 +100,32 @@ interface ProgramRow {
   name: string;
   created_at: string;
   confirmed_at: string | null;
+  guardrail_review?: unknown;
+}
+
+/** Read `programs.guardrail_review` defensively: it is jsonb written by
+ *  another process, so anything malformed reads as "nothing recorded" for
+ *  the warnings but never hides a claim of human authorship. */
+export function parseGuardrailReview(raw: unknown): GuardrailReview | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const r = raw as { authored_by?: unknown; warnings?: unknown };
+  const authored_by = r.authored_by === "human_coach" ? "human_coach" : "claude";
+  const warnings: GuardrailNote[] = [];
+  if (Array.isArray(r.warnings)) {
+    for (const w of r.warnings) {
+      if (w === null || typeof w !== "object") continue;
+      const v = w as Record<string, unknown>;
+      if (typeof v.reason !== "string") continue;
+      warnings.push({
+        rule: typeof v.rule === "string" ? v.rule : "",
+        reason: v.reason,
+        scheduled_date: typeof v.scheduled_date === "string" ? v.scheduled_date : null,
+        downgraded_from: typeof v.downgraded_from === "string" ? v.downgraded_from : null,
+      });
+    }
+  }
+  if (authored_by === "claude" && warnings.length === 0) return null;
+  return { authored_by, warnings };
 }
 
 interface DayRow {
@@ -240,7 +287,7 @@ export function findOverlaps(
 export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
   const { data: progData, error: pErr } = await supabase
     .from("programs")
-    .select("id,name,created_at,confirmed_at")
+    .select("id,name,created_at,confirmed_at,guardrail_review")
     .eq("user_id", ownerId)
     .is("discarded_at", null)
     .order("created_at", { ascending: false });
@@ -333,6 +380,7 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
       days: mine,
       same_name_as: confirmed.find((c) => sameName(c.name, p.name))?.name ?? null,
       overlaps: findOverlaps(mine, liveDays, today),
+      review: parseGuardrailReview(p.guardrail_review),
     };
   });
 }

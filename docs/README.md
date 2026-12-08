@@ -8,7 +8,7 @@ that fits, it is not answered in `docs/`.
 | What to work on next | [`roadmaps/2026-12-06-forward-plan.md`](roadmaps/2026-12-06-forward-plan.md), then Linear (team Strength Tracker, ST) for the live state of each item |
 | The binding rules for any change | [`../AGENTS.md`](../AGENTS.md); the reasoning behind each rule is in [`rules/`](rules/) |
 | Why something is the way it is | [`decisions.md`](decisions.md), the log of every deviation from the original [`spec.md`](spec.md) |
-| The target design | [Native local-first apps](superpowers/specs/2026-12-06-native-local-first-design.md) and [adaptive training](superpowers/specs/2026-12-06-adaptive-training-design.md) |
+| The target design | [Native local-first apps](superpowers/specs/2026-12-06-native-local-first-design.md), [adaptive training](superpowers/specs/2026-12-06-adaptive-training-design.md), and [the training picture and coach state](superpowers/specs/2026-12-07-training-picture-and-coach-state.md) (load chart, Today/Week/Trends, running intensity, the coach's state document, fuelling and screening) |
 | Bug status and evidence | [`roadmaps/issue-register.md`](roadmaps/issue-register.md) (and its JSON); the execution plan is [`superpowers/plans/2026-10-03-feedback-remediation.md`](superpowers/plans/2026-10-03-feedback-remediation.md) |
 | How to release | [`deploy.md`](deploy.md) (a runbook; it holds no production status) and the stop-release [`roadmaps/release-ledger.md`](roadmaps/release-ledger.md) |
 | One-time setup | [`setup.md`](setup.md); the owner's open setup steps are [`roadmaps/2026-12-06-setup-checklist.md`](roadmaps/2026-12-06-setup-checklist.md) |

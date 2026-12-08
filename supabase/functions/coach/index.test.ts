@@ -306,6 +306,55 @@ Deno.test("BE-051 mint failure releases the pre-generation slot so the same turn
   }
 });
 
+Deno.test("a degraded context block is logged even when the token mint then fails", async () => {
+  configureCoachEnv();
+  Deno.env.delete("SENTRY_DSN");
+  let providerCalls = 0;
+  const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  const logged: string[] = [];
+  console.error = (...a: unknown[]) => {
+    logged.push(a.map(String).join(" "));
+  };
+  globalThis.fetch = (input, init) => {
+    const url = requestUrl(input);
+    const method = init?.method ??
+      (input instanceof Request ? input.method : "GET");
+    if (url.endsWith("/auth/v1/user")) {
+      return Promise.resolve(Response.json({ id: TEST_USER, aud: "authenticated" }));
+    }
+    if (url.includes("/rest/v1/coach_usage?") && method === "GET") return Promise.resolve(Response.json([]));
+    if (url.includes("/rest/v1/coach_access?")) {
+      return Promise.resolve(Response.json({ enabled: true, reason: null }));
+    }
+    if (url.includes("/rest/v1/rpc/reserve_coach_turn")) return Promise.resolve(Response.json({ ok: true }));
+    // One context section cannot be read; the mint then fails.
+    if (url.includes("/rest/v1/v_active_adaptations")) {
+      return Promise.resolve(Response.json({ message: "adaptations down" }, { status: 500 }));
+    }
+    if (url.includes("/rest/v1/mcp_tokens") && method === "POST") {
+      return Promise.resolve(Response.json({ message: "mint unavailable" }, { status: 503 }));
+    }
+    if (url.includes("/rest/v1/rpc/release_coach_turn_reservation")) {
+      return Promise.resolve(Response.json("released"));
+    }
+    if (url.includes("api.anthropic.com")) providerCalls++;
+    return Promise.resolve(Response.json([]));
+  };
+  try {
+    const { handleCoachRequest } = await import("./index.ts");
+    const res = await handleCoachRequest(coachRequest());
+    assertEquals(res.status, 503);
+    assertEquals(providerCalls, 0);
+    const degraded = logged.find((l) => l.includes("coach_context_degraded"));
+    assertEquals(degraded !== undefined, true, "the degraded context was not reported before the mint failed");
+    assertEquals(degraded!.includes("adaptations"), true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalError;
+  }
+});
+
 Deno.test("BE-051 holds an ambiguous generation marker and never refunds or calls the provider", async () => {
   configureCoachEnv();
   let reservationState = "missing";

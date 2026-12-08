@@ -8,6 +8,12 @@
   "note": "Every direct write path. Regenerate with `node scripts/write-inventory.mjs`; CI runs --check. A new entry is a write the mutation catalogue (native spec section 5) must account for.",
   "entries": [
     {
+      "file": "pwa/src/lib/adaptationProposals.ts",
+      "kind": "update",
+      "target": "adaptation_proposals",
+      "count": 1
+    },
+    {
       "file": "pwa/src/lib/checkins.ts",
       "kind": "outbox_insert",
       "target": "checkins",
@@ -158,6 +164,24 @@
       "count": 1
     },
     {
+      "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "outbox_insert",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "outbox_update",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "rpc",
+      "target": "apply_mutation",
+      "count": 1
+    },
+    {
       "file": "pwa/src/lib/outbox.ts",
       "kind": "outbox_insert",
       "target": "set_notes",
@@ -245,6 +269,12 @@
       "file": "pwa/src/screens/Today.tsx",
       "kind": "outbox_update",
       "target": "sessions",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/coach/context.ts",
+      "kind": "rpc",
+      "target": "app_tz",
       "count": 1
     },
     {
@@ -387,6 +417,12 @@
     },
     {
       "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "update",
+      "target": "ingest_devices",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
       "target": "activities",
       "count": 1
@@ -440,9 +476,21 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/lib/guardrails.ts",
+      "kind": "rpc",
+      "target": "<dynamic:fn>",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/lib/originPolicy.ts",
       "kind": "rpc",
       "target": "origin_model_eligible",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/adaptation.ts",
+      "kind": "insert",
+      "target": "adaptation_proposals",
       "count": 1
     },
     {
@@ -491,6 +539,18 @@
       "file": "supabase/functions/mcp-server/tools/feedback.ts",
       "kind": "update",
       "target": "feedback",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/guardrails.ts",
+      "kind": "rpc",
+      "target": "gr_zones_from",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/guardrails.ts",
+      "kind": "rpc",
+      "target": "guardrail_status",
       "count": 1
     },
     {
@@ -544,6 +604,12 @@
     {
       "file": "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
       "kind": "rpc",
+      "target": "record_program_guardrail_review",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/repeat_planned_workout.ts",
+      "kind": "rpc",
       "target": "repeat_planned_workout_atomic",
       "count": 1
     },
@@ -587,6 +653,12 @@
       "file": "supabase/functions/mcp-server/tools/training_plan.ts",
       "kind": "update",
       "target": "training_plans",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/update_planned_workout.ts",
+      "kind": "rpc",
+      "target": "record_program_guardrail_review",
       "count": 1
     },
     {

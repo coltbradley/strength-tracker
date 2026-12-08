@@ -172,7 +172,7 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
         "zero. Power is one source per activity (power_source). Refused when " +
         "the activity's data source is not cleared to reach the model.",
       inputSchema: {
-        activity_id: z.string().uuid().describe("The activity's id, from get_activities."),
+        activity_id: z.string().guid().describe("The activity's id, from get_activities."),
         series_points: z.number().int().min(5).max(120).optional()
           .describe("Points per stream series (default 30)."),
       },

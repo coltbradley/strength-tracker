@@ -637,7 +637,7 @@ export function registerConfirmTrainingPlan(
       inputSchema: {
         plan_id: z
           .string()
-          .uuid()
+          .guid()
           .describe("The plan_id returned by set_training_plan."),
       },
     },

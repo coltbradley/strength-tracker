@@ -157,6 +157,16 @@ export interface OutboxItem {
   revision?: number;
   /** Immutable enqueue-order stamps for mutable session fields. */
   session_patch_timestamps?: Partial<Record<SessionPatchField, string>>;
+  /**
+   * The id this item is sent under to `apply_mutation` (ST-88). Fixed for the
+   * item's life so a retry after a lost response replays the server's first
+   * answer instead of writing twice. Replaced only when the item's bytes are
+   * rewritten (the prescription link dropped, a load repair) or a dead item is
+   * retried: the server ledgers a refusal under the old id, and the same id
+   * with other args is refused as `mutation_id_reused`. Optional: items queued
+   * before this field get one, persisted, before their first send.
+   */
+  mutation_id?: string;
 }
 
 export interface StrengthDB extends DBSchema {

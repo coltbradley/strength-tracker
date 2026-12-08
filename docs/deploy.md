@@ -523,6 +523,15 @@ minute 17, and read `select * from v_integration_health` as that user.
 of wellness; a `/backfill` with an older `since` continues the older wellness
 range 30 days per hourly run (`integration_status.wellness_backfill_next`).
 
+One command does the secret, `project_url` and the connection row below, then
+verifies and reports `last_success_at` / `last_error` (names and flags only, no
+secret value is printed; needs `supabase login`; safe to re-run, `--rotate`
+replaces the sweep secret):
+
+```bash
+scripts/owner-setup.sh --step 6
+```
+
 ## Coach changed (supabase/functions/coach/)
 
 ```bash
@@ -856,6 +865,38 @@ count. Treat the phone data as repaired-by-report until that readback is run.
 - **Functions:** `supabase functions deploy <name>` from the previous
   known-good SHA (`mcp-server`, `coach`, `push-alerts`, `endurance-sync`).
   `mcp-server` stays `--no-verify-jwt`.
+- **A bad mutation (ST-88), server-side kill switch.** While the direct table
+  grants still exist (before M5 revokes them), deleting a mutation's
+  `mutation_versions` row turns it off for every client at once, with no
+  deploy and no app update:
+
+  ```sql
+  delete from public.mutation_versions where name = 'log_set';  -- the broken one
+  ```
+
+  The dispatcher then answers that name `unsupported/unknown_mutation`, never
+  ledgered, and the PWA's transport falls back to the direct write for it
+  (reported once per page load as "mutation fell back to a direct write").
+  What happens to the writes already queued:
+  - **Pending** items go direct on the next flush.
+  - **Dead and retryable** items (OutboxSheet offers Retry): a server fault
+    (class 42 except 42501, 0A, 38, 39, 2F, P0 except P0001/P0002) is
+    answered `retry` and never ledgered, so these are dead and 'unknown';
+    `parent_missing` and `mutation_id_reused` are 'blocked'. The lifter taps
+    Retry (or opens the app with the queue visible and taps it there):
+    `retryDead` re-queues them under a fresh mutation id and they go direct.
+  - **Dead and rejected** items (a ledgered 22/23/42501 or named refusal) are
+    a judgement on the row and are not offered Retry, by design. If the
+    broken function refused rows it should have accepted, those rows stay
+    dead and exportable on the device (OutboxSheet export); they are not
+    lost, but recovering them is a manual replay from the export.
+
+  Put the row back with a new migration (or the same `insert` by hand) once
+  the fixed function is deployed. The kill switch stops working at M5, when
+  the direct grants go: from then a broken mutation needs a forward fix, and
+  its writes wait in the queue as retryable server faults until it lands.
+  Per device or per build instead: localStorage `strength-log.mutations =
+  off`, or build with `VITE_PWA_MUTATIONS=off`.
 
 ## Known snags (learned the hard way)
 
