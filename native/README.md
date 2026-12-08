@@ -156,7 +156,7 @@ Rules this code is held to:
 Tests (Linux or macOS):
 
 ```bash
-cd native/StrengthUI && swift test
+(cd native/StrengthUI && swift test)
 docker run --rm -v "$PWD":/repo -w /repo/native/StrengthUI swift:6.0-noble swift test
 ```
 

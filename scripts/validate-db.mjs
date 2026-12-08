@@ -4887,7 +4887,10 @@ await check("DB-13: no SECURITY DEFINER function in public is executable by anon
       assertEq([vol.rows[0].n, vol.rows[0].t], [1, 500], "v_weekly_volume");
       const cnt = await db.query(`select total_sets::int as total, working_sets::int as w from v_session_set_counts where session_id = '${done.sess}'`);
       assertEq(cnt.rows[0], { total: 3, w: 1 }, "v_session_set_counts keeps total_sets, counts only reps > 0 as working");
-      const sum = await db.query(`select working_sets::int as n from v_weekly_summary where user_id = '${AE}'`);
+      // Summed across weeks: a planned day in a neighbouring week (the fixture
+      // schedules by current_date) adds a 0 row when the run straddles a week
+      // boundary. What this proves is unchanged: ticks/holds add nothing.
+      const sum = await db.query(`select coalesce(sum(working_sets), 0)::int as n from v_weekly_summary where user_id = '${AE}'`);
       assertEq(sum.rows.map((x) => x.n), [2], "v_weekly_summary (1 deadlift + 1 squat)");
       const dig = await db.query(`select lifts from v_trend_digest where user_id = '${AE}'`);
       const lift = dig.rows[0].lifts.find((l) => l.exercise_id === "Barbell_Deadlift");
@@ -7915,6 +7918,37 @@ console.log("\nST-100 listening and adaptation:");
       "dismissed is gone from pending");
   });
 
+  await check("ST-100: an athlete cannot insert an adaptation already confirmed for a past window", async () => {
+    const ins = (starts, ends) => asUser(LA,
+      `insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on, change, explanation, evidence, proposed_by, confirmed_at)
+       values ('${LA}', 'volume_adjustment', 'running', '${starts}', '${ends}', '{"volume_pct": -10}', 'my own call', '${EVIDENCE}', 'athlete', now())
+       returning id`);
+    assertEq(await codeOf(() => ins(day(-10), day(-4))), "23514", "a past window is refused on INSERT as on UPDATE");
+    const ok = (await ins(day(20), day(26))).rows;
+    assertEq(ok.length, 1, "a current or future window is accepted");
+  });
+
+  await check("ST-100: a run the data-origin policy withholds is counted, never shown, and never read as a gap", async () => {
+    const LC = "00000000-0000-4000-8000-0000001a0003";
+    await db.exec(`insert into auth.users (id, email) values ('${LC}', 'lc@example.test');`);
+    await asUser(LC, `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s)
+                      values ('${LC}', 'manual', 'st100-own-run', 'Run', now() - interval '12 days', 3000, 2700)`);
+    // A newer run whose only copy is from a source that may not reach the model.
+    await asService(`insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s, origin)
+                     values ($1, 'strava', 'st100-strava', 'Run', 'Run', now() - interval '2 days', 1800, 1800, 'strava')`, [LC]);
+    const e = (await asUser(LC, `select model_eligible from v_endurance_session_load order by local_date`)).rows.map((r) => r.model_eligible);
+    assertEq(e, [true, false], "eligibility is carried per effort");
+    const g = (await asUser(LC, `select last_run_on, days_since_run, running_band, running_withheld, logged_gap from v_training_gaps`)).rows[0];
+    assertEq([g.last_run_on, g.days_since_run, g.running_band, g.running_withheld, g.logged_gap], [null, null, null, true, null],
+      "a withheld newer run makes the running side not evaluable, not a 12-day gap");
+    const wk = (await asUser(LC, `select coalesce(sum(sessions),0)::int as s, coalesce(sum(duration_min),0)::float8 as m,
+                                         sum(withheld_sessions)::int as w from v_weekly_session_load where modality = 'running'`)).rows[0];
+    assertEq([wk.s, wk.m, wk.w], [1, 45, 1], "the withheld run is counted, not summed");
+    await asService(`insert into data_origin_overrides (user_id, origin, model_eligible, reason) values ($1, 'strava', true, 'athlete opted in')`, [LC]);
+    const g2 = (await asUser(LC, `select days_since_run, running_withheld from v_training_gaps`)).rows[0];
+    assertEq([g2.days_since_run, g2.running_withheld], [2, false], "an override makes it readable again");
+  });
+
   await check("ST-100: one pending proposal per scope; a dismissed one frees it", async () => {
     const scope = { kind: "volume_adjustment", modality: "running", change: { volume_pct: -15 }, starts_on: day(1), ends_on: day(7) };
     const first = await coachRow(LA, scope);
@@ -8021,7 +8055,9 @@ console.log("\nST-100 listening and adaptation:");
                       values ('${LA}', 'manual', 'st100-run', 'Run', now() - interval '12 days', 3000, 2700),
                              ('${LA}', 'manual', 'st100-watch-lift', 'WeightTraining', now() - interval '3 days', 3600, 3600)`);
     const load = (await asUser(LA, `select modality, source, duration_min::float8 as m, rpe, load_au::float8 as au
-                                      from (select * from v_strength_session_load union all select * from v_endurance_session_load) x
+                                      from (select modality, source, local_date, duration_min, rpe, load_au from v_strength_session_load
+                                            union all
+                                            select modality, source, local_date, duration_min, rpe, load_au from v_endurance_session_load) x
                                      order by local_date`)).rows;
     assertEq(load, [
       { modality: "strength", source: "session", m: 300, rpe: null, au: null },
