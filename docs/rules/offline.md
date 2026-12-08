@@ -147,6 +147,28 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   server answers differently (ST-88; the mutation dispatcher never ledgers
   one). Retry looks only at DEAD items, which is what structurally keeps
   it from replaying a HELD one under the wrong identity.
+- 42501 is two things, and the code alone cannot tell them apart. A
+  row-level security policy refusing the row (ST-137's private exercise) or
+  this repo's own `raise ... using errcode = '42501'` ("planned workout not
+  found") is a VERDICT: ledgered `rejected/42501`, and the same id replays it.
+  Any other 42501 is the engine refusing the SERVER's own code a privilege
+  ("permission denied for table ...", "... for function ...", "must be owner
+  of ..."): after M5, that is what a mutation path reaching a table
+  `app_mutator` was never granted looks like. The dispatcher
+  (`mutations.is_server_fault(sqlstate, message, context)`, 20261208030000,
+  ST-150) answers it `retry/42501`, never ledgered, so the same mutation id
+  lands once a migration restores the grant; ledgering it would have killed
+  that write on every phone that sent it, for good. It tells them apart by HOW
+  the error was raised, not by a list of privilege messages: a 42501 whose
+  message says `violates row-level security policy`, or whose innermost
+  PG_EXCEPTION_CONTEXT line is a PL/pgSQL `at RAISE`, is a verdict; every
+  other 42501 is a fault. The verdict side is ours and closed, the engine's
+  privilege wording is open and changes across Postgres majors, and a misread
+  verdict is only retried, never lost. Keep a re-throw a bare `raise;`, which
+  keeps the original context; a new `raise ... '42501'` makes anything a
+  verdict. The PWA transport reads `retry/42501` exactly as the direct write
+  reads the same missing grant (42501, 403): dead and 'blocked', so the queue
+  keeps moving past it and Retry runs it once the grant is back.
 
 ## unsupported: the PWA falls back, native holds
 
