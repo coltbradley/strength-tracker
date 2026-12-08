@@ -43,6 +43,24 @@ describe("mock supabase", () => {
     );
   });
 
+  it("takes the per-request header the outbox attaches its owner's token with (#124)", async () => {
+    // Without it every queued write in the demo (and the live load-sync
+    // harness, which runs on it) would throw before reaching the store.
+    const mock = h.client as Mock;
+    const auth = "Bearer demo-access-token";
+    const plain = await mock.from("exercises").select("id").order("id", { ascending: true }).limit(2);
+    const withHeader = await mock
+      .from("exercises")
+      .select("id")
+      .order("id", { ascending: true })
+      .limit(2)
+      .setHeader("Authorization", auth);
+    expect(withHeader.data).toEqual(plain.data);
+    expect(withHeader.error).toBeNull();
+    const rpc = await mock.rpc("not_a_supported_rpc", {}).setHeader("Authorization", auth);
+    expect(rpc).toEqual(await mock.rpc("not_a_supported_rpc", {}));
+  });
+
   it("lets getExercisePrefRows page exercise_prefs without throwing", async () => {
     await expect(getExercisePrefRows()).resolves.toEqual([]);
   });

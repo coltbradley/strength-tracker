@@ -242,14 +242,18 @@ export function toolHarness(
   let schema: z.ZodTypeAny | null = null;
   let handler: ((args: Record<string, unknown>) => Promise<ToolResult>) | null =
     null;
-  const meta = { description: "", readOnly: undefined as boolean | undefined };
+  const meta = {
+    description: "",
+    readOnly: undefined as boolean | undefined,
+    destructive: undefined as boolean | undefined,
+  };
   const server = {
     registerTool(
       toolName: string,
       config: {
         inputSchema: z.ZodRawShape;
         description?: string;
-        annotations?: { readOnlyHint?: boolean };
+        annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
       },
       fn: (args: Record<string, unknown>) => Promise<ToolResult>,
     ) {
@@ -258,6 +262,7 @@ export function toolHarness(
       handler = fn;
       meta.description = config.description ?? "";
       meta.readOnly = config.annotations?.readOnlyHint;
+      meta.destructive = config.annotations?.destructiveHint;
     },
   };
   register(server, db, ctx);
