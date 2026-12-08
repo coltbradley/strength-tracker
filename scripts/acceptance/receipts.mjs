@@ -7,6 +7,9 @@
 //   node scripts/acceptance/receipts.mjs                    # PGlite (default; no secrets, no network)
 //   node scripts/acceptance/receipts.mjs --target http      # local `supabase start` stack, http://127.0.0.1:54321
 //   node scripts/acceptance/receipts.mjs --target http --local-signup   # ...and make a throwaway local user
+//     (sign-up is off on every stack, #93: the user is made with the LOCAL admin
+//     API, with the key `supabase status` reports for this repo's loopback
+//     stack, never a key from the environment, and deleted afterwards)
 //   node scripts/acceptance/receipts.mjs --target http --url https://<ref>.supabase.co --remote
 //
 // HTTP environment (read from env, never from a file, never committed):
@@ -30,6 +33,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RECEIPT } from "./manifest.mjs";
+import { isLoopback } from "../backup/lib.mjs";
+import { stackStatus, storageHeaders as serviceKeyHeaders } from "../backup/local-stack.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -552,17 +557,54 @@ function parseArgs(argv) {
   return opts;
 }
 
-async function localSignup(url, anonKey) {
+/**
+ * --local-signup: a throwaway user on the LOCAL stack. Sign-up is off on every
+ * stack (`[auth] enable_signup = false`, #93), so the user is made through the
+ * local admin API and signed in with a password, as pwa/e2e/phase2.spec.mjs
+ * does. The admin key is the one `supabase status` reports for this repo's
+ * stack (`stackStatus` refuses a non-loopback stack), never one from the
+ * environment: SUPABASE_ANON_KEY and ACCEPTANCE_ACCESS_TOKEN still refuse
+ * privileged keys. It is used for these admin calls only and never reaches the
+ * checks' client. `remove()` deletes the user again.
+ */
+export async function localTestUser({ url, anonKey, status, fetchImpl = fetch }) {
+  const base = url.replace(/\/+$/, "");
+  const target = new URL(base);
+  const stack = new URL(status.API_URL);
+  if (!isLoopback(target.hostname) || !isLoopback(stack.hostname)
+      || target.protocol !== stack.protocol || target.port !== stack.port) {
+    throw new Error(`--local-signup: ${target.host} is not the local stack (supabase status reports ${stack.host})`);
+  }
+  const serviceKey = status.SECRET_KEY ?? status.SERVICE_ROLE_KEY;
+  if (!serviceKey) throw new Error("--local-signup: supabase status reported no service key for the local stack");
+  const admin = serviceKeyHeaders(serviceKey);
+  const json = { "content-type": "application/json" };
+
   const email = `acceptance-${Date.now()}@example.com`;
   const password = `pw-${crypto.randomUUID()}`;
-  const res = await fetch(`${url.replace(/\/+$/, "")}/auth/v1/signup`, {
+  const made = await fetchImpl(`${base}/auth/v1/admin/users`, {
     method: "POST",
-    headers: { apikey: anonKey, "content-type": "application/json" },
+    headers: { ...admin, ...json },
+    body: JSON.stringify({ email, password, email_confirm: true }),
+  });
+  const user = await made.json().catch(() => ({}));
+  if (!made.ok || !user.id) throw new Error(`--local-signup: creating the local user failed: HTTP ${made.status}`);
+
+  async function remove() {
+    const res = await fetchImpl(`${base}/auth/v1/admin/users/${user.id}`, { method: "DELETE", headers: admin });
+    if (!res.ok) throw new Error(`--local-signup: deleting local user ${user.id} failed: HTTP ${res.status}`);
+  }
+  const res = await fetchImpl(`${base}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: anonKey, ...json },
     body: JSON.stringify({ email, password }),
   });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || !body.access_token) throw new Error(`local signup failed: HTTP ${res.status} (needs email autoconfirm, the local default)`);
-  return body.access_token;
+  const session = await res.json().catch(() => ({}));
+  if (!res.ok || !session.access_token) {
+    await remove();
+    throw new Error(`--local-signup: password sign-in for the local user failed: HTTP ${res.status}`);
+  }
+  return { accessToken: session.access_token, remove };
 }
 
 async function main() {
@@ -587,15 +629,20 @@ async function main() {
       console.error(problems.map((p) => `refused: ${p}`).join("\n"));
       process.exit(2);
     }
-    if (opts.localSignup) accessToken = await localSignup(url, anonKey);
+    const testUser = opts.localSignup ? await localTestUser({ url, anonKey, status: await stackStatus(root) }) : null;
+    if (testUser) accessToken = testUser.accessToken;
     meta.url_host = new URL(url).host;
     meta.expect_sha = opts.expectSha ?? process.env.ACCEPTANCE_EXPECT_SHA ?? null;
     meta.remote = !local;
     const client = httpClient({ url, anonKey, accessToken });
-    results = await runChecks({
-      target: "http", client, only: opts.only,
-      opts: { pwaUrl: process.env.ACCEPTANCE_PWA_URL, expectSha: opts.expectSha ?? process.env.ACCEPTANCE_EXPECT_SHA },
-    });
+    try {
+      results = await runChecks({
+        target: "http", client, only: opts.only,
+        opts: { pwaUrl: process.env.ACCEPTANCE_PWA_URL, expectSha: opts.expectSha ?? process.env.ACCEPTANCE_EXPECT_SHA },
+      });
+    } finally {
+      if (testUser) await testUser.remove().catch((e) => console.error(`warning: ${e.message}`));
+    }
   }
 
   const ids = summarize(results);

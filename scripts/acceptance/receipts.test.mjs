@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { bootChain } from "../lib/pglite-chain.mjs";
-import { CHECKS, refuseHttpConfig, runChecks, summarize } from "./receipts.mjs";
+import { CHECKS, localTestUser, refuseHttpConfig, runChecks, summarize } from "./receipts.mjs";
 import { RECEIPT } from "./manifest.mjs";
 
 const fakeJwt = (role) => `x.${Buffer.from(JSON.stringify({ role })).toString("base64url")}.y`;
@@ -81,6 +81,79 @@ test("HTTP config refuses privileged keys and unflagged remote targets", () => {
   assert.match(refuseHttpConfig({ ...ok, url: "https://abc.supabase.co" }).problems.join(), /--remote/);
   assert.deepEqual(refuseHttpConfig({ ...ok, url: "https://abc.supabase.co", remote: true }).problems, []);
   assert.match(refuseHttpConfig({ ...ok, url: "http://abc.supabase.co", remote: true }).problems.join(), /https/);
+});
+
+// --local-signup (#93): sign-up is off on every stack, so the throwaway user is
+// made with the LOCAL admin API. These pin where the admin key may go.
+
+/** A fake auth API: records each call, answers from `routes` ("METHOD path" -> [status, body]). */
+function fakeAuth(routes) {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const key = `${init.method ?? "GET"} ${new URL(url).pathname}`;
+    calls.push({ key, headers: init.headers ?? {}, body: init.body ? JSON.parse(init.body) : undefined });
+    const [status, body] = routes[key] ?? [404, {}];
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  };
+  return { calls, fetchImpl };
+}
+
+const LOCAL = "http://127.0.0.1:54321";
+const AUTH_OK = {
+  "POST /auth/v1/admin/users": [200, { id: "u-1" }],
+  "POST /auth/v1/token": [200, { access_token: fakeJwt("authenticated") }],
+  "DELETE /auth/v1/admin/users/u-1": [200, {}],
+};
+
+test("--local-signup: admin API makes the user, the anon key signs it in, remove() deletes it", async () => {
+  const service = fakeJwt("service_role");
+  const { calls, fetchImpl } = fakeAuth(AUTH_OK);
+  const user = await localTestUser({ url: LOCAL, anonKey: fakeJwt("anon"), status: { API_URL: LOCAL, SERVICE_ROLE_KEY: service }, fetchImpl });
+  assert.equal(user.accessToken, fakeJwt("authenticated"));
+  assert.deepEqual(calls.map((c) => c.key), ["POST /auth/v1/admin/users", "POST /auth/v1/token"]);
+  assert.equal(calls[0].headers.apikey, service);
+  assert.equal(calls[0].headers.Authorization, `Bearer ${service}`);
+  assert.equal(calls[0].body.email_confirm, true);
+  // The sign-in carries the anon key and nothing privileged.
+  assert.equal(calls[1].headers.apikey, fakeJwt("anon"));
+  assert.ok(!JSON.stringify(calls[1].headers).includes(service));
+  await user.remove();
+  assert.equal(calls.at(-1).key, "DELETE /auth/v1/admin/users/u-1");
+  assert.equal(calls.at(-1).headers.apikey, service);
+});
+
+test("--local-signup: an sb_secret_ key goes in apikey only", async () => {
+  const { calls, fetchImpl } = fakeAuth(AUTH_OK);
+  await localTestUser({
+    url: "http://localhost:54321/", anonKey: "sb_publishable_local",
+    status: { API_URL: LOCAL, SECRET_KEY: "sb_secret_local", SERVICE_ROLE_KEY: fakeJwt("service_role") }, fetchImpl,
+  });
+  assert.equal(calls[0].headers.apikey, "sb_secret_local");
+  assert.equal(calls[0].headers.Authorization, undefined);
+});
+
+test("--local-signup refuses anything but this repo's loopback stack, before any call", async () => {
+  const service = fakeJwt("service_role");
+  const cases = [
+    [{ url: "http://127.0.0.1:54399", status: { API_URL: LOCAL, SERVICE_ROLE_KEY: service } }, /not the local stack/],
+    [{ url: "https://abc.supabase.co", status: { API_URL: LOCAL, SERVICE_ROLE_KEY: service } }, /not the local stack/],
+    [{ url: LOCAL, status: { API_URL: "https://abc.supabase.co", SERVICE_ROLE_KEY: service } }, /not the local stack/],
+    [{ url: LOCAL, status: { API_URL: LOCAL } }, /no service key/],
+  ];
+  for (const [input, error] of cases) {
+    const { calls, fetchImpl } = fakeAuth(AUTH_OK);
+    await assert.rejects(localTestUser({ ...input, anonKey: fakeJwt("anon"), fetchImpl }), error);
+    assert.deepEqual(calls, [], JSON.stringify(input));
+  }
+});
+
+test("--local-signup deletes the user again when its sign-in fails", async () => {
+  const { calls, fetchImpl } = fakeAuth({ ...AUTH_OK, "POST /auth/v1/token": [400, { error: "invalid_grant" }] });
+  await assert.rejects(
+    localTestUser({ url: LOCAL, anonKey: fakeJwt("anon"), status: { API_URL: LOCAL, SERVICE_ROLE_KEY: fakeJwt("service_role") }, fetchImpl }),
+    /password sign-in/,
+  );
+  assert.equal(calls.at(-1).key, "DELETE /auth/v1/admin/users/u-1");
 });
 
 /** A fake PostgREST + functions host. `routes` maps "METHOD path" to [status, body]. */
