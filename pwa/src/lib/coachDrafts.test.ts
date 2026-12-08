@@ -41,6 +41,7 @@ import {
   findOverlaps,
   getCoachDrafts,
   jaccard,
+  parseGuardrailReview,
   SIMILARITY_THRESHOLD,
   type DraftDay,
 } from "./coachDrafts";
@@ -72,10 +73,17 @@ describe("confirm and discard", () => {
     { id: "r1", planned_workout_id: "w1", exercise_id: "sq", exercise_name: "Squat", position: 1 },
     { id: "r2", planned_workout_id: "w1", exercise_id: "sq", exercise_name: "Squat", position: 2 },
   ];
-  const reviewed = draftRevision([{ ...dayRow, rows: ["r1:sq", "r2:sq"] }]);
+  const reviewed = draftRevision([{ ...dayRow, rows: ["r1:sq", "r2:sq"] }], null);
   const asReviewed = () => {
     results.v_plan_workouts = [{ data: [dayRow], error: null }];
     results.v_resolved_prescriptions = [{ data: rxRows, error: null }];
+  };
+  /** The confirm re-reads the program's guardrail review, then updates. */
+  const programReads = (review: unknown, updated: unknown[]) => {
+    results.programs = [
+      { data: [{ guardrail_review: review }], error: null },
+      { data: updated, error: null },
+    ];
   };
   const refusedWithoutWrite = async () => {
     const err = await confirmCoachDraft("p1", reviewed).catch((e: unknown) => e);
@@ -86,7 +94,7 @@ describe("confirm and discard", () => {
 
   it("confirms only a live, still-unconfirmed draft by setting confirmed_at", async () => {
     asReviewed();
-    results.programs = [{ data: [{ id: "p1" }], error: null }];
+    programReads(null, [{ id: "p1" }]);
     await confirmCoachDraft("p1", reviewed);
     expect(log[0]).toEqual(["from", "v_plan_workouts"]);
     expect(log).toContainEqual(["from", "programs"]);
@@ -108,10 +116,49 @@ describe("confirm and discard", () => {
 
   it("says so when the draft was already decided rather than claiming success", async () => {
     asReviewed();
-    results.programs = [{ data: [], error: null }];
+    // Gone or not ours: the review read finds no row, the update changes none.
+    results.programs = [
+      { data: [], error: null },
+      { data: [], error: null },
+    ];
     const err = await confirmCoachDraft("gone", reviewed).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DraftNotAsReviewed);
     expect(String(err)).toMatch(/no longer waiting/);
+  });
+
+  describe("the guardrail review is part of what was reviewed (ST-184)", () => {
+    const claim = {
+      authored_by: "human_coach",
+      warnings: [{ rule: "concurrent.race_week", reason: "Race in 3 days.", scheduled_date: "2026-12-09", downgraded_from: "block" }],
+    };
+    const days = [{ ...dayRow, rows: ["r1:sq", "r2:sq"] }];
+
+    it("a different review, rows untouched, is a different revision", () => {
+      expect(draftRevision(days, parseGuardrailReview(claim))).not.toBe(draftRevision(days, null));
+      expect(draftRevision(days, parseGuardrailReview({ ...claim, authored_by: "claude" })))
+        .not.toBe(draftRevision(days, parseGuardrailReview(claim)));
+      expect(draftRevision(days, parseGuardrailReview({ ...claim, warnings: [] })))
+        .not.toBe(draftRevision(days, parseGuardrailReview(claim)));
+      // Same content in another key order is the same revision.
+      expect(draftRevision(days, parseGuardrailReview({ warnings: claim.warnings, authored_by: "human_coach" })))
+        .toBe(draftRevision(days, parseGuardrailReview(claim)));
+    });
+
+    it("confirms when the stored review is the one the lifter saw", async () => {
+      asReviewed();
+      programReads(claim, [{ id: "p1" }]);
+      await confirmCoachDraft("p1", draftRevision(days, parseGuardrailReview(claim)));
+      expect(log).toContainEqual(["select", "guardrail_review"]);
+      expect(log.some((l) => l[0] === "update")).toBe(true);
+    });
+
+    it("refuses a review rewritten since the card loaded, without writing", async () => {
+      asReviewed();
+      // The card showed Claude's own program with no warning; the coach has
+      // since re-labelled it as a human coach's, with a warning.
+      programReads(claim, [{ id: "p1" }]);
+      await refusedWithoutWrite();
+    });
   });
 
   it("refuses a day appended after the lifter looked", async () => {

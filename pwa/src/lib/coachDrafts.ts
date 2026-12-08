@@ -166,19 +166,29 @@ type RevisionDay = Pick<DraftDay, "id" | "scheduled_date" | "label" | "rows">;
 
 /**
  * The content the lifter reviewed, as one comparable string: every day's id,
- * date and label, and every prescription row's id and exercise. A phase append
- * adds a day; moving a day changes its date; `update_planned_workout` replaces
- * a day's rows wholesale, which mints new row ids even when the count and the
- * exercises are the same. Each of those changes the revision.
+ * date and label, every prescription row's id and exercise, and the guardrail
+ * review shown beside them. A phase append adds a day; moving a day changes
+ * its date; `update_planned_workout` replaces a day's rows wholesale, which
+ * mints new row ids even when the count and the exercises are the same; a
+ * rewrite can change whose program it claims to be, or its warnings, with
+ * the rows untouched (ST-184). Each of those changes the revision, which
+ * resets the card's attestation and refuses a confirm sent for the old one.
+ *
+ * `review` is the PARSED review (`parseGuardrailReview`), so the revision
+ * covers exactly what the card can show, in a fixed key order.
  */
-export function draftRevision(days: readonly RevisionDay[]): string {
-  return days
+export function draftRevision(
+  days: readonly RevisionDay[],
+  review: GuardrailReview | null,
+): string {
+  const lines = days
     .map(
       (d) =>
         `${d.id}|${d.scheduled_date ?? ""}|${d.label ?? ""}|${d.rows.join(";")}`,
     )
-    .sort()
-    .join("\n");
+    .sort();
+  lines.push(`review|${JSON.stringify(review)}`);
+  return lines.join("\n");
 }
 
 /** Read every row of a filtered, uniquely ordered query, page by page. Any
@@ -409,12 +419,14 @@ async function decide(
 /**
  * The lifter says yes: the program goes onto their calendar.
  *
- * `reviewed` is `draftRevision` of the days the card showed. If the coach
- * added, moved or rewrote days on this pending program since (an MCP phase
- * append writes under the same id), confirming would activate content nobody
- * looked at, so it is refused and the card reloads. This is a check before
- * the write, not a lock: a coach write landing between the re-read and the
- * update is not caught (see the PR discussion on ST-65).
+ * `reviewed` is `draftRevision` of the days and guardrail review the card
+ * showed. If the coach added, moved or rewrote days on this pending program
+ * since (an MCP phase append writes under the same id), or changed its
+ * guardrail review, confirming would activate content nobody looked at, so it
+ * is refused and the card reloads. This is a check before the write, not a
+ * lock: a coach write landing between the re-read and the update is not
+ * caught (see the PR discussion on ST-65; moving confirm into a mutation is
+ * ST-151).
  */
 export async function confirmCoachDraft(
   programId: string,
@@ -430,8 +442,17 @@ export async function confirmCoachDraft(
         .range(from, to),
   );
   const rows = rowsByDay(await readRows(days.map((d) => d.id)));
+  const { data: progData, error: pErr } = await supabase
+    .from("programs")
+    .select("guardrail_review")
+    .eq("id", programId);
+  throwIf(pErr);
+  // No row (not yours, or gone) reads as no review; the pending-only update
+  // below then refuses it as no longer waiting.
+  const program = ((progData ?? []) as Pick<ProgramRow, "guardrail_review">[])[0];
   const now = draftRevision(
     days.map((d) => ({ ...d, rows: rows.get(d.id) ?? [] })),
+    parseGuardrailReview(program?.guardrail_review),
   );
   if (now !== reviewed) {
     throw new DraftNotAsReviewed("The coach changed this draft since you opened it");
