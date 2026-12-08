@@ -71,11 +71,19 @@ export function dbRefusal(
   return dbError(what, error);
 }
 
-export function refuseIfEphemeral(ctx: RequestContext, action: string): void {
+/**
+ * Refuse a call from an ephemeral token (the in-app coach's per-turn token).
+ * The code half of the coach's disabled tools: the connector turns them off
+ * too, but a connector config that drifts or misspells a name must not reopen
+ * a destructive write. `instead` says where the person can do it.
+ */
+export function refuseIfEphemeral(
+  ctx: RequestContext,
+  action: string,
+  instead = "Confirm from Claude Desktop or the plan editor.",
+): void {
   if (ctx.ephemeral) {
-    throw new ToolError(
-      `The in-app coach cannot ${action}. Confirm from Claude Desktop or the plan editor.`,
-    );
+    throw new ToolError(`The in-app coach cannot ${action}. ${instead}`);
   }
 }
 
