@@ -1,3 +1,4 @@
+import StrengthSync
 import SwiftUI
 
 /// Email one-time code, worded as the PWA's Login.tsx. The code IS the
@@ -9,6 +10,8 @@ struct LoginView: View {
     @State private var sent = false
     @State private var busy = false
     @State private var error: String?
+    /// The server's answer for an email it will not sign in (invite-only, ST-173).
+    @State private var refusal: String?
     @State private var resendAt: Date?
 
     var body: some View {
@@ -48,6 +51,10 @@ struct LoginView: View {
                     }
                     Button("Use a different email") { sent = false; code = "" }.buttonStyle(LinkButtonStyle())
                 }
+                if let refusal {
+                    Text(refusal).font(Typeface.sans(16)).foregroundStyle(Theme.text)
+                        .accessibilityIdentifier("login-refusal")
+                }
                 if let error { Text(error).font(Typeface.sans(15)).foregroundStyle(Theme.danger) }
             }
             .padding(.horizontal, Theme.gutter)
@@ -68,12 +75,19 @@ struct LoginView: View {
     func send(resend: Bool = false) async {
         busy = true
         defer { busy = false }
+        refusal = nil
         do {
             try await model.sendCode(email: email)
             error = nil
             sent = true
             if resend { code = "" }
             resendAt = Date().addingTimeInterval(60)
+        } catch let answer as NoAccount {
+            // An answer, not a fault: back to the email field with what to do.
+            sent = false
+            code = ""
+            error = nil
+            refusal = answer.message(email: email)
         } catch {
             self.error = error.localizedDescription
         }
