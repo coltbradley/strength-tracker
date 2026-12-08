@@ -108,7 +108,7 @@ outputs differ from the TypeScript, and also when its inputs differ from what
 Files under `vectors/server/` are for rules that live in the database or an
 Edge Function and are NOT ported to a client. The PWA and native vector
 registries scan only the top level of `vectors/`, so a file here needs no port
-module. Today: `server/guardrails.json`.
+module. Today: `server/guardrails.json` and `server/exercise_pattern.json`.
 
 ### Guardrails (`server/guardrails.json`)
 
@@ -138,6 +138,22 @@ catalogue, never from a copy.
 What reads data (the 30-day baseline, gate evaluation, safety, the draft
 checks) is not vectored: it is proven against a database by the `ST-97`
 checks in `scripts/validate-db.mjs`.
+
+### Movement patterns (`server/exercise_pattern.json`)
+
+`exercise_pattern(name, primary_muscles, category)` (TP-3, ST-122) maps a
+library row to the Strength panel's movement pattern: `squat`, `hinge`,
+`single_leg`, `calf`, `push`, `pull`, `carry`, `core` or `other`. It is an
+immutable SQL function in
+`supabase/migrations/20261208120000_tp3_strength_panel_views.sql`, and the
+views that use it (`v_primary_lifts`, `v_primary_lift_trend`) are read by RPC
+and cache on native, so it is not ported. The cases are hand-reviewed: each
+library case carries the seed's own name, primary muscles and category, and
+its name says which rule it proves (the order of the rules matters: "Leg
+Press" is a squat, "Pallof Press" is core, "Single Leg Calf Raise" is a calf
+raise). Same shape as the guardrails file; `expect` is the returned text.
+`node scripts/validate-db.mjs` replays every case ("TP-3 exercise_pattern
+vectors") and fails if a pattern has no case.
 
 ## Not vectored, and why
 

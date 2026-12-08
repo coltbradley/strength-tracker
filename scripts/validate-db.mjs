@@ -8912,5 +8912,281 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- TP-3 (ST-122): the Strength panel views (20261208120000) ----------------
+console.log("\nTP-3 strength panel:");
+{
+  const PA = "00000000-0000-4000-8000-0000000c0301"; // roles, pins, a private custom lift
+  const PB = "00000000-0000-4000-8000-0000000c0302"; // no roles: most trained; the trend maths
+  const PC = "00000000-0000-4000-8000-0000000c0303"; // rows pointing at PA's private lift
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  await db.exec(`
+    insert into auth.users (id, email) values ('${PA}', 'tp3a@example.test'), ('${PB}', 'tp3b@example.test'), ('${PC}', 'tp3c@example.test');
+    insert into exercises (id, name, primary_muscles, category, source) values
+      ('TP3_Squat', 'TP3 Back Squat', array['quadriceps'], 'strength', 'curated'),
+      ('TP3_FrontSquat', 'TP3 Front Squat', array['quadriceps'], 'strength', 'curated'),
+      ('TP3_Deadlift', 'TP3 Deadlift', array['hamstrings'], 'strength', 'curated'),
+      ('TP3_Split', 'TP3 Bulgarian Split Squat', array['quadriceps'], 'strength', 'curated'),
+      ('TP3_Calf', 'TP3 Standing Calf Raise', array['calves'], 'strength', 'curated'),
+      ('TP3_Bench', 'TP3 Bench Press', array['chest'], 'strength', 'curated'),
+      ('TP3_Row', 'TP3 Barbell Row', array['middle back'], 'strength', 'curated'),
+      ('TP3_Plank', 'TP3 Plank', array['abdominals'], 'strength', 'curated'),
+      ('TP3_Carry', 'TP3 Farmer Carry', array['forearms'], 'strength', 'curated'),
+      ('TP3_Secret', 'TP3 Secret Squat', array['quadriceps'], 'strength', 'custom');
+    insert into exercise_owners (exercise_id, user_id) values ('TP3_Secret', '${PA}');
+  `);
+  // Sessions g weeks back (g = 0 is yesterday), each lift's sets 1 minute apart.
+  const session = async (uid, daysAgo) =>
+    (await one(`insert into sessions (id, user_id, started_at)
+                values (gen_random_uuid(), $1, now() - make_interval(days => $2::int, mins => 30)) returning id`, [uid, daysAgo])).id;
+  let idx = 0;
+  const set = async (uid, sess, ex, daysAgo, load, reps, o = {}) =>
+    (await one(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, duration_seconds, rpe, performed_at)
+                values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, now() - make_interval(days => $10::int, mins => 20) + make_interval(secs => $4::int))
+                returning id`,
+      [uid, sess, ex, idx++, o.type ?? "working", load, reps, o.secs ?? null, o.rpe ?? null, daysAgo])).id;
+
+  // PB: eight weekly sessions (days 50, 43, ... 1 ago), one 6-rep top set per
+  // lift, so e1RM = 1.2 x load. Squat 120 x6 then 132 x2 (+10%: up); deadlift
+  // 120 x6 then 108 x2 (-10%: down); bench 120 x6 then 126 x2 (exactly +5%:
+  // steady, the band is inclusive). The squat also does 80 x6 every week, and
+  // 80 x7 in the last (a rep PR at a load already lifted). No roles, no pins.
+  const pbSessions = [];
+  for (let w = 0; w < 8; w++) {
+    const days = 50 - w * 7;
+    const s = await session(PB, days);
+    pbSessions.push({ s, days });
+    const late = w >= 6;
+    await set(PB, s, "TP3_Squat", days, late ? 110 : 100, 6, { rpe: w % 2 ? 8 : null });
+    await set(PB, s, "TP3_Squat", days, 80, w === 7 ? 7 : 6);
+    await set(PB, s, "TP3_Deadlift", days, late ? 90 : 100, 6);
+    await set(PB, s, "TP3_Bench", days, late ? 105 : 100, 6, { rpe: 9 });
+  }
+  {
+    // The last session also holds what must change nothing: a voided 300 kg
+    // squat, a done tick (reps 0 at 0 kg), a timed set at 140 kg, a warmup.
+    const { s, days } = pbSessions[7];
+    const v = await set(PB, s, "TP3_Squat", days, 300, 6);
+    await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [v, PB]);
+    await set(PB, s, "TP3_Squat", days, 0, 0);
+    await set(PB, s, "TP3_Squat", days, 140, 0, { secs: 45 });
+    await set(PB, s, "TP3_Squat", days, 200, 3, { type: "warmup" });
+  }
+
+  // PA: roles. Primary front squat and row in a confirmed program dated in
+  // the last 8 weeks, bench marked accessory; a primary deadlift dated 70 days
+  // ago (outside), a primary calf raise in a DISCARDED program, a primary split
+  // squat on a TEMPLATE (dateless), and a primary calf raise dated next week
+  // (not yet). The back squat is trained most but is no primary.
+  await db.exec(`
+    insert into programs (id, user_id, name, confirmed_at) values
+      ('33333333-0000-4000-8000-0000000c0301', '${PA}', 'TP3 block', now()),
+      ('33333333-0000-4000-8000-0000000c0302', '${PA}', 'TP3 old block', now()),
+      ('33333333-0000-4000-8000-0000000c0303', '${PA}', 'TP3 discarded', now()),
+      ('33333333-0000-4000-8000-0000000c0304', '${PA}', 'TP3 templates', now());
+    update programs set discarded_at = now() where id = '33333333-0000-4000-8000-0000000c0303';
+    insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date, is_template) values
+      ('44444444-0000-4000-8000-0000000c0301', '${PA}', '33333333-0000-4000-8000-0000000c0301', 0, 'A', current_date - 7, false),
+      ('44444444-0000-4000-8000-0000000c0302', '${PA}', '33333333-0000-4000-8000-0000000c0301', 1, 'B', current_date + 7, false),
+      ('44444444-0000-4000-8000-0000000c0303', '${PA}', '33333333-0000-4000-8000-0000000c0302', 0, 'Old', current_date - 70, false),
+      ('44444444-0000-4000-8000-0000000c0304', '${PA}', '33333333-0000-4000-8000-0000000c0303', 0, 'Gone', current_date - 7, false),
+      ('44444444-0000-4000-8000-0000000c0305', '${PA}', '33333333-0000-4000-8000-0000000c0304', 0, 'Tmpl', null, true);
+    insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg, role) values
+      ('${PA}', '44444444-0000-4000-8000-0000000c0301', 'TP3_FrontSquat', 0, 3, 5, 5, 100, 'primary'),
+      ('${PA}', '44444444-0000-4000-8000-0000000c0301', 'TP3_Row', 1, 3, 5, 5, 80, 'primary'),
+      ('${PA}', '44444444-0000-4000-8000-0000000c0301', 'TP3_Bench', 2, 3, 5, 5, 80, 'accessory'),
+      ('${PA}', '44444444-0000-4000-8000-0000000c0302', 'TP3_Calf', 0, 3, 5, 5, 80, 'primary'),
+      ('${PA}', '44444444-0000-4000-8000-0000000c0303', 'TP3_Deadlift', 0, 3, 5, 5, 140, 'primary'),
+      ('${PA}', '44444444-0000-4000-8000-0000000c0304', 'TP3_Calf', 0, 3, 5, 5, 80, 'primary'),
+      ('${PA}', '44444444-0000-4000-8000-0000000c0305', 'TP3_Split', 0, 3, 5, 5, 40, 'primary');
+    -- Pins: the front squat (also slotted), the private custom squat, a
+    -- plank (timed only), a carry never trained, and a deadlift last trained
+    -- 75 days ago.
+    insert into goals (user_id, exercise_id, target_e1rm_kg) values
+      ('${PA}', 'TP3_FrontSquat', 150), ('${PA}', 'TP3_Secret', 150), ('${PA}', 'TP3_Plank', 1),
+      ('${PA}', 'TP3_Carry', 1), ('${PA}', 'TP3_Deadlift', 200);
+  `);
+  for (const days of [40, 33, 26, 19, 12, 5]) {
+    const s = await session(PA, days);
+    await set(PA, s, "TP3_Squat", days, 120, 5);
+    await set(PA, s, "TP3_Squat", days, 120, 5);
+    if (days <= 12) await set(PA, s, "TP3_FrontSquat", days, 90, 5);
+    if (days <= 26) await set(PA, s, "TP3_Row", days, 70, 8);
+    await set(PA, s, "TP3_Bench", days, 80, 5);
+    await set(PA, s, "TP3_Plank", days, days === 5 ? 10 : 0, 0, { secs: 60 });
+    await set(PA, s, "TP3_Secret", days, 100, 5);
+  }
+  {
+    const s = await session(PA, 75);
+    await set(PA, s, "TP3_Deadlift", 75, 140, 5);
+  }
+
+  // PC: sets and a goal pointing at PA's PRIVATE custom exercise (written
+  // here with RLS bypassed, as no client path allows), plus its own squat.
+  {
+    const s = await session(PC, 3);
+    await set(PC, s, "TP3_Secret", 3, 200, 3);
+    await set(PC, s, "TP3_Squat", 3, 100, 5);
+    await db.exec(`insert into goals (user_id, exercise_id, target_e1rm_kg) values ('${PC}', 'TP3_Secret', 300)`);
+  }
+
+  const panel = async (uid, via = "rls") => {
+    const sql = `select exercise_id, pattern, slot, source, pinned, exposures, low_rep_exposures, e1rm_sets, chart,
+                        fixed_kind, fixed_load_kg::float as fixed_load_kg, exercise_name
+                   from v_primary_lifts where user_id = $1 order by slot nulls last, exercise_id`;
+    return (via === "rls" ? await asUser(uid, sql, [uid]) : await asService(sql, [uid])).rows;
+  };
+  const trend = async (uid, via = "rls", where = "true") => {
+    const sql = `select exercise_id, week_start::text as week, best_e1rm_kg::float as best, e1rm_sets, sessions, rep_prs,
+                        median_e1rm_kg::float as median, median_points, band_low_kg::float as lo, band_high_kg::float as hi,
+                        compare_week_start::text as cw, compare_median_kg::float as cm, status, is_latest, slot, pinned
+                   from v_primary_lift_trend where user_id = $1 and ${where} order by exercise_id, week_start`;
+    return (via === "rls" ? await asUser(uid, sql, [uid]) : await asService(sql, [uid])).rows;
+  };
+
+  await check("TP-3 exercise_pattern vectors: every case in vectors/server/exercise_pattern.json", async () => {
+    const file = JSON.parse(await readFile(join(root, "vectors", "server", "exercise_pattern.json"), "utf8"));
+    const spec = file.functions.exercise_pattern;
+    assertEq(spec.args, ["text", "text[]", "text"], "signature");
+    const wrong = [];
+    for (const c of spec.cases) {
+      const got = (await db.query(`select exercise_pattern($1::text, $2::text[], $3::text) as p`, c.args)).rows[0].p;
+      if (got !== c.expect) wrong.push(`${c.name}: got ${got}`);
+    }
+    assertEq(wrong, [], "vectors");
+    const patterns = new Set(spec.cases.map((c) => c.expect));
+    assertEq([...patterns].sort(), ["calf", "carry", "core", "hinge", "other", "pull", "push", "single_leg", "squat"],
+      "every pattern has a case");
+  });
+
+  await check("TP-3 exercise_pattern: immutable, invoker, reads no table; every library row gets one of nine patterns", async () => {
+    const f = await one(`select provolatile, prosecdef, proparallel from pg_proc where proname = 'exercise_pattern'`);
+    assertEq([f.provolatile, f.prosecdef, f.proparallel], ["i", false, "s"], "immutable, invoker, parallel safe");
+    const deps = await db.query(`select refobjid::regclass::text as rel from pg_depend
+                                  where objid = 'exercise_pattern(text, text[], text)'::regprocedure and refclassid = 'pg_class'::regclass`);
+    assertEq(deps.rows, [], "no table dependency");
+    const r = await db.query(`select exercise_pattern(name, primary_muscles, category) as p, count(*)::int as n
+                                from exercises group by 1 order by 1`);
+    const known = ["calf", "carry", "core", "hinge", "other", "pull", "push", "single_leg", "squat"];
+    assertEq(r.rows.filter((x) => !known.includes(x.p)).map((x) => x.p), [], "only the nine patterns, never NULL");
+    if (seeded) {
+      const by = Object.fromEntries(r.rows.map((x) => [x.p, x.n]));
+      for (const p of ["squat", "hinge", "single_leg", "calf", "push", "pull", "core"])
+        assert(by[p] >= 10, `the seed has a real ${p} population (${by[p] ?? 0})`);
+    }
+    const col = await one(`select count(*)::int as n from information_schema.columns
+                             where table_schema = 'public' and table_name = 'exercises' and column_name ~ 'pattern'`);
+    assertEq(col.n, 0, "never a column on exercises (spec 10 Q6)");
+  });
+
+  await check("TP-3 primary lifts: no roles -> the most-trained 1-8 rep lifts, one per pattern, squat/hinge then push/pull", async () => {
+    assertEq((await panel(PB)).map((x) => [x.exercise_id, x.pattern, x.slot, x.source, x.pinned, x.exposures, x.chart]), [
+      ["TP3_Squat", "squat", 1, "most_trained", false, 8, "e1rm"],
+      ["TP3_Deadlift", "hinge", 2, "most_trained", false, 8, "e1rm"],
+      ["TP3_Bench", "push", 3, "most_trained", false, 8, "e1rm"],
+    ], "PB's panel");
+  });
+
+  await check("TP-3 primary lifts: roles win over volume; out-of-window, discarded, template and future primaries never count", async () => {
+    assertEq((await panel(PA)).map((x) => [x.exercise_id, x.pattern, x.slot, x.source, x.pinned, x.exposures, x.chart]), [
+      ["TP3_FrontSquat", "squat", 1, "role", true, 2, "e1rm"],
+      ["TP3_Row", "pull", 2, "role", false, 4, "e1rm"],
+      ["TP3_Carry", "carry", null, "pinned", true, 0, "no_data"],
+      ["TP3_Deadlift", "hinge", null, "pinned", true, 0, "e1rm"],
+      ["TP3_Plank", "core", null, "pinned", true, 6, "fixed_load"],
+      ["TP3_Secret", "squat", null, "pinned", true, 6, "e1rm"],
+    ], "the back squat (most trained, no role) and the accessory bench are off; pins add without a slot");
+  });
+
+  await check("TP-3 primary lifts: a pinned lift's chart follows what it was trained with", async () => {
+    const r = Object.fromEntries((await panel(PA)).map((x) => [x.exercise_id, x]));
+    assertEq([r.TP3_Plank.fixed_kind, r.TP3_Plank.fixed_load_kg, r.TP3_Plank.e1rm_sets], ["hold_time", 0, 0],
+      "timed only: the hold-time series at its most-trained load");
+    assertEq([r.TP3_Deadlift.exposures, r.TP3_Deadlift.chart, r.TP3_Deadlift.fixed_kind], [0, "e1rm", null],
+      "nothing in 8 weeks: its history decides");
+    assertEq([r.TP3_Carry.chart, r.TP3_Carry.fixed_kind], ["no_data", null], "never trained: spelled out");
+    const dl = await trend(PA, "rls", `exercise_id = 'TP3_Deadlift'`);
+    assertEq(dl.map((x) => [x.best, x.status, x.is_latest]), [[163.3, "not_enough_data", true]], "its old week is still drawn");
+  });
+
+  await check("TP-3 trend: weekly best, rolling median, +-5% band; status up / down / steady at the boundary", async () => {
+    const latest = await trend(PB, "rls", "is_latest");
+    assertEq(latest.map((x) => [x.exercise_id, x.best, x.median, x.median_points, x.lo, x.hi, x.cm, x.status]), [
+      ["TP3_Bench", 126, 126, 3, 119.7, 132.3, 120, "steady"],
+      ["TP3_Deadlift", 108, 108, 3, 102.6, 113.4, 120, "down"],
+      ["TP3_Squat", 132, 132, 3, 125.4, 138.6, 120, "up"],
+    ], "latest week per lift");
+    const sq = await trend(PB, "rls", `exercise_id = 'TP3_Squat'`);
+    assertEq(sq.length, 8, "one row per week with an e1RM set");
+    assertEq(sq.map((x) => [x.median_points, x.status]), [
+      [1, "not_enough_data"], [2, "not_enough_data"], [3, "not_enough_data"], [3, "not_enough_data"],
+      [3, "not_enough_data"], [3, "not_enough_data"], [3, "steady"], [3, "up"],
+    ], "both medians must be full 3-point medians");
+    assertEq([sq[4].cw, sq[6].cw], [sq[0].week, sq[2].week], "the median as of 4 weeks earlier");
+    assertEq(sq.map((x) => x.e1rm_sets), [2, 2, 2, 2, 2, 2, 2, 2], "counts beside every value");
+  });
+
+  await check("TP-3 trend: voids, warmups, done ticks and timed sets change nothing; a rep PR needs an earlier set at the load", async () => {
+    const sq = await trend(PB, "rls", `exercise_id = 'TP3_Squat' and is_latest`);
+    assertEq([sq[0].best, sq[0].e1rm_sets, sq[0].sessions, sq[0].rep_prs], [132, 2, 1, 1],
+      "best 132 (not the voided 300 or the 200 warmup), 2 e1RM sets (not the tick or the 45 s set), one PR (80 x7)");
+    const all = await trend(PB, "rls", `exercise_id = 'TP3_Squat'`);
+    assertEq(all.map((x) => x.rep_prs), [0, 0, 0, 0, 0, 0, 0, 1], "the first set at a load is never a PR");
+  });
+
+  await check("TP-3: nothing requires or averages an RPE; an unrated lift gets its status", async () => {
+    for (const v of ["v_primary_lifts", "v_primary_lift_trend"]) {
+      const def = (await one(`select pg_get_viewdef($1::regclass, true) as d`, [v])).d;
+      assert(!/\brpe\b/i.test(def), `${v} reads no rpe`);
+    }
+    const cols = await db.query(`select table_name, column_name from information_schema.columns
+                                  where table_name in ('v_primary_lifts', 'v_primary_lift_trend')`);
+    assertEq(cols.rows.filter((x) => /ratio|percent|pct|adherence|completion|rpe|score|avg|mean/.test(x.column_name)), [],
+      "counts, measures and statuses only");
+    const dl = await trend(PB, "rls", `exercise_id = 'TP3_Deadlift' and is_latest`);
+    assertEq(dl[0].status, "down", "every deadlift set is unrated and the status still reads");
+  });
+
+  await check("TP-3: RLS parity, no cross-user rows, and another user's private custom lift never leaks", async () => {
+    for (const uid of [PA, PB, PC]) {
+      assertEq(await panel(uid, "service"), await panel(uid, "rls"), `v_primary_lifts: service = rls for ${uid}`);
+      assertEq(await trend(uid, "service"), await trend(uid, "rls"), `v_primary_lift_trend: service = rls for ${uid}`);
+    }
+    for (const v of ["v_primary_lifts", "v_primary_lift_trend"]) {
+      for (const [uid, others] of [[PA, [PB, PC]], [PB, [PA, PC]], [OTHER, [PA, PB, PC]]]) {
+        const r = await asUser(uid, `select count(*)::int as n from ${v} where user_id = any($1::uuid[])`, [others]);
+        assertEq(r.rows[0].n, 0, `${v}: ${uid} sees no one else's rows`);
+      }
+    }
+    const pc = await panel(PC, "service");
+    assertEq(pc.map((x) => [x.exercise_id, x.slot, x.source]), [["TP3_Squat", 1, "most_trained"]],
+      "PC's sets and pin on PA's private lift are not on PC's panel, not even through the service role");
+    const pcTrend = await trend(PC, "service");
+    assertEq([...new Set(pcTrend.map((x) => x.exercise_id))], ["TP3_Squat"], "nor in PC's trend");
+    const pa = await panel(PA, "rls");
+    assertEq(pa.find((x) => x.exercise_id === "TP3_Secret")?.exercise_name, "TP3 Secret Squat", "PA sees PA's own private lift");
+  });
+
+  await check("TP-3: security_invoker; strength side only (no endurance relation, transitively)", async () => {
+    const opts = await db.query(`select relname, reloptions from pg_class
+                                  where relname in ('v_primary_lifts', 'v_primary_lift_trend') order by relname`);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
+      [["v_primary_lift_trend", true], ["v_primary_lifts", true]], "security_invoker");
+    const reach = await db.query(`
+      with recursive dep(relid) as (
+        select c.oid from pg_class c where c.relname in ('v_primary_lifts', 'v_primary_lift_trend')
+        union
+        select d.refobjid from dep
+          join pg_rewrite r on r.ev_class = dep.relid
+          join pg_depend d on d.objid = r.oid and d.classid = 'pg_rewrite'::regclass and d.refclassid = 'pg_class'::regclass
+         where d.refobjid <> dep.relid
+      )
+      select c.relname from dep join pg_class c on c.oid = dep.relid order by 1`);
+    const names = reach.rows.map((x) => x.relname);
+    assert(names.includes("v_live_sets") && names.includes("v_e1rm"), `reads through v_live_sets (${names.join(", ")})`);
+    const endurance = names.filter((n) => /activit|wellness|endurance|run_|zone_sets|annotation|gear|race_/.test(n));
+    assertEq(endurance, [], "EB-19: no endurance relation anywhere below the panel views");
+  });
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
