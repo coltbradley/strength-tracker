@@ -1744,6 +1744,9 @@ export interface OpenSessionPort {
   listOpen(): Promise<OpenSessionRow[]>;
   /** when the session's newest live set was performed, or null if it has none */
   lastSetAt(sessionId: string): Promise<string | null>;
+  /** the same over EVERY set row, voided ones included: what the discard
+   *  guard counts (#108) */
+  lastAnySetAt(sessionId: string): Promise<string | null>;
   /** close a session that is still open (no-op if it closed meanwhile) */
   complete(sessionId: string, endedAt: string): Promise<void>;
   /** discard a session that is STILL OPEN; false when it had already been
@@ -1775,6 +1778,16 @@ export const supabaseOpenSessions: OpenSessionPort = {
   async lastSetAt(sessionId) {
     const { data, error } = await supabase
       .from("v_live_sets")
+      .select("performed_at")
+      .eq("session_id", sessionId)
+      .order("performed_at", { ascending: false })
+      .limit(1);
+    throwIf(error);
+    return (data?.[0]?.performed_at as string | undefined) ?? null;
+  },
+  async lastAnySetAt(sessionId) {
+    const { data, error } = await supabase
+      .from("sets")
       .select("performed_at")
       .eq("session_id", sessionId)
       .order("performed_at", { ascending: false })
@@ -1889,7 +1902,33 @@ export async function syncOpenSessions(
       // session `v_live_sets` excludes and the PWA has no un-discard.
       // Owning the active pointer is the one piece of evidence that the
       // absent outbox is OUR absent outbox.
-      const discarded = await port.discard(s.id, new Date().toISOString());
+      let discarded: boolean;
+      try {
+        discarded = await port.discard(s.id, new Date().toISOString());
+      } catch (e) {
+        // 23514: Postgres refused because the session HAS sets. Its guard
+        // counts every `sets` row, voided ones included, while "empty" above
+        // came from v_live_sets, so a session whose sets were all voided
+        // lands here (#108). It has history: complete it at its last set of
+        // any kind instead of failing the whole sweep on every launch.
+        if (!(e instanceof QueryError) || e.code !== "23514") throw e;
+        const any = (await port.lastAnySetAt(s.id)) ?? s.started_at;
+        await port.complete(s.id, any > s.started_at ? any : s.started_at);
+        autoCompleted++;
+        const cleaned = await cleanupClosedSessionCaches({
+          fence,
+          sessionId: s.id,
+          expectedActiveSessionId: expectedPointer,
+          disposition: "auto-completed",
+          plannedWorkoutId: s.planned_workout_id ?? null,
+          clearActivePointer: true,
+        });
+        if (cleaned) {
+          clearedActive = true;
+          expectedPointer = null;
+        }
+        continue;
+      }
       if (discarded) autoDiscarded++;
       const cleaned = await cleanupClosedSessionCaches({
         fence,

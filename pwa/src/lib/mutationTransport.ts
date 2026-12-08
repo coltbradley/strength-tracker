@@ -44,7 +44,11 @@
 //
 // `unsupported` and a missing `apply_mutation` (PGRST202) fall back to the
 // direct write. That is safe while M5 has not revoked the table grants, and
-// it is what lets this build ship ahead of, or behind, the migrations.
+// it is what lets this build ship ahead of, or behind, the migrations. It
+// also means the server's kill switch reroutes these writes rather than
+// stopping them (docs/decisions.md 2026-12-07, "Kill switch"). The native
+// apps have no direct path and must not copy this: they hold `unsupported`
+// (docs/rules/offline.md, "unsupported: the PWA falls back, native holds").
 
 import type { OutboxOp } from "./db";
 import { isServerFaultCode, MUTATION_ID_REUSED_CODE } from "./outbox";

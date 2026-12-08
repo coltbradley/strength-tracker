@@ -85,7 +85,7 @@ import { mergeSetNotes, pendingSetNotes } from "../lib/setNotes";
 import { onCoachDataChanged } from "../lib/coachChanges";
 import { useUnit } from "../hooks/useUnit";
 import { type Unit } from "../lib/units";
-import { convertedLoadValue, formatLoad } from "../lib/displayLoad";
+import { formatLoad, formatTonnage } from "../lib/displayLoad";
 import {
   applyPendingToIndex,
   buildRecordLists,
@@ -1275,10 +1275,8 @@ export function History({ userId }: { userId: string }) {
                   earning a second chart */}
                   {tonnage !== null && (
                     <span className="section-meta">
-                      {Math.round(
-                        convertedLoadValue(tonnage.tonnage_kg, unit),
-                      ).toLocaleString()}{" "}
-                      {unit} {volumeWeekLabel(tonnage.week_start, weekStart)}
+                      {formatTonnage(tonnage.tonnage_kg, unit)} {unit}{" "}
+                      {volumeWeekLabel(tonnage.week_start, weekStart)}
                     </span>
                   )}
                 </div>

@@ -20,6 +20,7 @@ vi.mock("./currentUser", () => ({
   onUserChange: () => () => undefined,
 }));
 import {
+  QueryError,
   syncOpenSessions,
   type OpenSessionPort,
   type OpenSessionRow,
@@ -60,6 +61,9 @@ function makePort(
       return open;
     },
     async lastSetAt(id) {
+      return lastSets[id] ?? null;
+    },
+    async lastAnySetAt(id) {
       return lastSets[id] ?? null;
     },
     async complete(id, endedAt) {
@@ -382,5 +386,45 @@ describe("syncOpenSessions", () => {
     );
     expect(r.clearedActive).toBe(true);
     expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined();
+  });
+
+  // #108: every set of the session was voided, so v_live_sets (lastSetAt)
+  // says empty, but the discard guard counts `sets` and refuses with 23514.
+  // The refusal used to throw out of the sweep on every launch.
+  it("completes a stale session whose only sets are voided instead of throwing", async () => {
+    await cacheSet(cacheKeys.activeSession, { id: "sess-old" });
+    const s = session();
+    const todays = session({ id: "today", started_at: `${TODAY}T08:00:00.000Z` });
+    const { port, calls } = makePort([s, todays]);
+    port.discard = async () => {
+      throw new QueryError("cannot discard a session that contains sets", "23514");
+    };
+    const voidedAt = "2026-08-26T19:05:00.000Z";
+    port.lastAnySetAt = async (id) => (id === s.id ? voidedAt : null);
+    const r = await syncOpenSessions("sess-old", localDayOf, TODAY, new Set(), port);
+    expect(calls).toEqual([{ op: "complete", id: s.id, at: voidedAt }]);
+    expect(r).toEqual({ autoCompleted: 1, autoDiscarded: 0, clearedActive: true, orphan: todays });
+    expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined();
+  });
+
+  it("clamps that completion to started_at", async () => {
+    const s = session({ started_at: "2026-08-26T20:00:00.000Z" });
+    const { port, calls } = makePort([s]);
+    port.discard = async () => {
+      throw new QueryError("cannot discard a session that contains sets", "23514");
+    };
+    port.lastAnySetAt = async () => "2026-08-26T18:00:00.000Z";
+    await syncOpenSessions(s.id, localDayOf, TODAY, new Set(), port);
+    expect(calls).toEqual([{ op: "complete", id: s.id, at: s.started_at }]);
+  });
+
+  it("still throws any other discard failure, completing nothing", async () => {
+    const s = session();
+    const { port, calls } = makePort([s]);
+    port.discard = async () => {
+      throw new QueryError("permission denied", "42501");
+    };
+    await expect(syncOpenSessions(s.id, localDayOf, TODAY, new Set(), port)).rejects.toThrow("permission denied");
+    expect(calls).toEqual([]);
   });
 });

@@ -16,8 +16,9 @@ const toast = vi.fn();
 
 vi.mock("../lib/coachDrafts", () => ({
   DraftNotAsReviewed: class DraftNotAsReviewed extends Error {},
-  draftRevision: (days: { id: string; rows: string[] }[]) =>
-    days.map((d) => `${d.id}:${d.rows.join(";")}`).join(","),
+  draftRevision: (days: { id: string; rows: string[] }[], review: unknown) =>
+    days.map((d) => `${d.id}:${d.rows.join(";")}`).join(",") +
+    (review === null ? "" : `|${JSON.stringify(review)}`),
   getCoachDrafts: (...a: unknown[]) => getCoachDrafts(...a),
   confirmCoachDraft: (...a: unknown[]) => confirmCoachDraft(...a),
   discardCoachDraft: (...a: unknown[]) => discardCoachDraft(...a),
@@ -218,6 +219,64 @@ describe("CoachDraftCard", () => {
     expect(confirm.disabled).toBe(false);
     fireEvent.click(confirm);
     await waitFor(() => expect(confirmCoachDraft).toHaveBeenCalledTimes(1));
+  });
+
+  it("a rewrite of the same pending program clears the attestation (ST-184)", async () => {
+    const claimed = (warnings: string[]) =>
+      draft({
+        review: {
+          authored_by: "human_coach",
+          warnings: warnings.map((reason) => ({ rule: "r", reason, scheduled_date: null, downgraded_from: null })),
+        },
+      });
+    getCoachDrafts
+      .mockResolvedValueOnce([claimed(["Heavy week."])])
+      // an unrelated refetch: same content, same revision
+      .mockResolvedValueOnce([claimed(["Heavy week."])])
+      // the coach rewrote the review: rows unchanged, a new warning
+      .mockResolvedValue([claimed(["Heavy week.", "Race in 3 days."])]);
+    render(<CoachDraftCard ownerId="u1" />);
+    const box = () => screen.getByLabelText("This is the program my coach wrote") as HTMLInputElement;
+    const confirm = () => screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement;
+    await screen.findByText("Heavy week.");
+    fireEvent.click(box());
+    expect(box().checked).toBe(true);
+    expect(confirm().disabled).toBe(false);
+
+    // Nothing changed: the tick stands.
+    window.dispatchEvent(new Event("plan:changed"));
+    await waitFor(() => expect(getCoachDrafts).toHaveBeenCalledTimes(2));
+    await screen.findByText("Heavy week.");
+    expect(box().checked).toBe(true);
+
+    // The content changed under the same program id: the tick is gone.
+    window.dispatchEvent(new Event("plan:changed"));
+    await screen.findByText("Race in 3 days.");
+    expect(box().checked).toBe(false);
+    expect(confirm().disabled).toBe(true);
+    fireEvent.click(box());
+    fireEvent.click(confirm());
+    await waitFor(() =>
+      expect(confirmCoachDraft).toHaveBeenCalledWith("d1", expect.stringContaining("Race in 3 days.")),
+    );
+  });
+
+  it("a rewrite of the rows alone clears the attestation too", async () => {
+    const review = {
+      authored_by: "human_coach" as const,
+      warnings: [{ rule: "r", reason: "Heavy week.", scheduled_date: null, downgraded_from: null }],
+    };
+    const rewritten = draft({ review });
+    rewritten.days[0] = { ...rewritten.days[0]!, rows: ["r7:sq", "r8:sq", "r9:rdl"] };
+    getCoachDrafts.mockResolvedValueOnce([draft({ review })]).mockResolvedValue([rewritten]);
+    render(<CoachDraftCard ownerId="u1" />);
+    await screen.findByText("Heavy week.");
+    const box = () => screen.getByLabelText("This is the program my coach wrote") as HTMLInputElement;
+    fireEvent.click(box());
+    expect(box().checked).toBe(true);
+    window.dispatchEvent(new Event("plan:changed"));
+    await waitFor(() => expect(box().checked).toBe(false));
+    expect((screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("shows warnings on the coach's own program without asking for an attestation", async () => {
