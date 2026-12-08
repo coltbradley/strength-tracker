@@ -430,8 +430,16 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     // long the user's history is.
     { name: "sync_pull initial page (rls)", object: "sync_pull", role: "authenticated",
       sql: `select length(public.sync_pull('{}'::jsonb, 1000)::text)` },
+    // The caught-up cursor is built the way the pull stamps one (epoch,
+    // schema version of every stream, watermark now). A reset would time the
+    // wrong path, so it divides by zero instead.
     { name: "sync_pull caught-up round (rls)", object: "sync_pull", role: "authenticated",
-      sql: `select length(public.sync_pull(jsonb_build_object('w', pg_snapshot_xmin(pg_current_snapshot())::text), 1000)::text)` },
+      sql: `select case when (p->>'reset')::boolean then 1 / 0 else length(p::text) end
+              from (select public.sync_pull(jsonb_build_object(
+                'e', (select md5(concat_ws(':', s.system_identifier, c.timeline_id, e.epoch))
+                        from pg_control_system() s, pg_control_checkpoint() c, sync.epoch e),
+                'v', (select sum(version)::int from sync.streams),
+                'w', pg_snapshot_xmin(pg_current_snapshot())::text), 1000) p) x` },
     // A plan edit: one prescription into a future day. The guard trigger asks
     // whether any set was ever logged against the day's prescriptions.
     { name: "insert prescription (rls)", object: "prescriptions", role: "authenticated", writes: true,

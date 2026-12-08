@@ -21,7 +21,10 @@
 --     can collide with another by containing the separator;
 --   * entries carry changed_at, for the retention prune (next migration);
 --   * every table in public is classified here or in sync.never_sync, and
---     validate-db fails on one that is in neither.
+--     validate-db fails on one that is in neither;
+--   * every stream has a schema version that cursors carry, and its shape is
+--     recorded, so a later column change has to say whether devices re-pull
+--     (sync.stream_changed; validate-db fails until it does).
 --
 -- Writes are untouched: they stay on mutations.apply (and the PWA's direct
 -- writes until it moves). Nothing here writes any table but sync.changes.
@@ -69,12 +72,34 @@ create policy changes_select on sync.changes for select to authenticated
   using (user_id = (select auth.uid()) or user_id = sync.everyone());
 grant select on sync.changes to authenticated;
 
+-- The streams, each with a schema version. A cursor carries the version of
+-- the streams it covers (the pull, next migration), so bumping a stream's
+-- version makes every device re-pull that stream and nothing else. `shape` is
+-- a digest of what the stream returns (its tables, their shipped columns and
+-- types, keys, filters), recorded by sync.stream_changed; validate-db fails
+-- while a stream's live shape differs from the recorded one, so a migration
+-- that changes a synced table's columns must decide whether devices re-pull.
+-- Why it matters: `alter table ... add column ... default` touches no row and
+-- writes no change entry, so without a re-pull devices keep rows without it.
+create table sync.streams (
+  stream     text primary key,
+  version    integer     not null default 1 check (version > 0),
+  shape      text        not null default '',
+  reason     text        not null default 'created',
+  changed_at timestamptz not null default now()
+);
+comment on table sync.streams is
+  'The sync streams, their schema version (in every cursor; a bump re-pulls '
+  'the stream) and the shape digest last recorded by sync.stream_changed.';
+grant select on sync.streams to authenticated;
+insert into sync.streams (stream) values
+  ('my_config'), ('my_plan'), ('my_training'), ('my_body'), ('my_prefs'),
+  ('my_mutations'), ('my_endurance'), ('library');
+
 -- What syncs and how. A table NOT here never leaves the server through sync.
 create table sync.tables (
   tbl         text primary key,
-  stream      text   not null check (stream in
-                ('my_config', 'my_plan', 'my_training', 'my_body', 'my_prefs',
-                 'my_mutations', 'my_endurance', 'library')),
+  stream      text   not null references sync.streams (stream),
   scope       text   not null check (scope in ('owner', 'global', 'exercise')),
   pk_cols     text[] not null,
   exclude     text[] not null default '{}',     -- columns that never ship
@@ -132,6 +157,23 @@ as $$
 $$;
 revoke all on function sync.key_expr(text[], text) from public;
 
+-- Who receives a row of a table with this scope, as an expression over alias
+-- x: the owner, everyone, or (exercises) everyone for a seeded/curated/edited
+-- row and the one owner for a custom row.
+create function sync.recipient_expr(p_scope text) returns text
+language sql immutable
+set search_path = pg_catalog
+as $$
+  select case p_scope
+    when 'owner'  then 'x.user_id'
+    when 'global' then 'sync.everyone()'
+    when 'exercise' then
+      '(case when x.source is distinct from ''custom'' then sync.everyone() '
+      'else (select eo.user_id from public.exercise_owners eo where eo.exercise_id = x.id) end)'
+  end
+$$;
+revoke all on function sync.recipient_expr(text) from public;
+
 -- Ping: one Realtime Broadcast per recipient per transaction, with no data.
 -- On Supabase realtime.send() inserts into realtime.messages and the Realtime
 -- server fans it out AFTER COMMIT to subscribers whose JWT passes the
@@ -175,11 +217,19 @@ begin
   if p_users is null or cardinality(p_users) = 0 then
     return;
   end if;
+  -- Compaction only ever moves an entry FORWARD in (txid, seq). A transaction
+  -- with a lower xid that writes a row after a higher-xid one committed keeps
+  -- the higher txid: moving the entry back could put it behind a pull round's
+  -- scan while the round is running, so a round that began after the row's
+  -- earlier writer committed would end without the row (read-your-writes,
+  -- and the ledger rule of contract section 3, would fail). The watermark
+  -- still holds: whoever records during a round records txid >= its own xid,
+  -- which is >= the round's nw, so the next round reads it.
   insert into sync.changes as c (user_id, tbl, pk, txid, seq, changed_at)
   select x.u, p_tbl, x.k, pg_current_xact_id(), nextval('sync.change_seq'), now()
     from (select distinct u, k from unnest(p_users, p_keys) as y(u, k) where u is not null and k is not null) x
   on conflict (user_id, tbl, pk) do update
-    set txid = excluded.txid, seq = excluded.seq, changed_at = excluded.changed_at;
+    set txid = greatest(c.txid, excluded.txid), seq = excluded.seq, changed_at = excluded.changed_at;
   for v_user in select distinct u from unnest(p_users) u where u is not null loop
     perform sync.ping(v_user);
   end loop;
@@ -217,13 +267,7 @@ begin
     raise exception 'sync.register: % has no column among %', p_tbl, p_pk;
   end if;
 
-  v_recip := case p_scope
-    when 'owner'  then 'x.user_id'
-    when 'global' then 'sync.everyone()'
-    else -- 'exercise': seeded/curated/edited rows are global; a custom row goes to its one owner
-      '(case when x.source is distinct from ''custom'' then sync.everyone() '
-      'else (select eo.user_id from public.exercise_owners eo where eo.exercise_id = x.id) end)'
-  end;
+  v_recip := sync.recipient_expr(p_scope);
 
   -- Index-friendly key match for the pull. One column: = any(typed array).
   -- Several: join the decoded JSON arrays back to typed columns.
@@ -301,16 +345,86 @@ begin
                  'for each statement execute function %s()', p_tbl, v_fn);
 
   -- Backfill: every existing row gets an entry, in this transaction.
+  perform sync.backfill(p_tbl);
+end
+$$;
+revoke all on function sync.register(text, text, text, text[], text[], text) from public;
+
+-- An entry for every existing row of a registered table that has none, in
+-- the calling transaction. sync.register runs it; so does sync.rebase (next
+-- migration), which rebuilds the whole log after a restore.
+create function sync.backfill(p_tbl text) returns void
+language plpgsql
+set search_path = pg_catalog, public, pg_temp
+as $$
+declare
+  v_scope text;
+  v_pk    text[];
+begin
+  select t.scope, t.pk_cols into v_scope, v_pk from sync.tables t where t.tbl = p_tbl;
+  if not found then
+    raise exception 'sync.backfill: % is not registered', p_tbl;
+  end if;
   execute format(
     'insert into sync.changes (user_id, tbl, pk, txid, seq, changed_at)
      select u, %1$L, k, pg_current_xact_id(), nextval(''sync.change_seq''), now()
        from (select %2$s u, %3$s k from public.%4$I x) b
       where u is not null
      on conflict (user_id, tbl, pk) do nothing',
-    p_tbl, v_recip, v_key_x, p_tbl);
+    p_tbl, sync.recipient_expr(v_scope), sync.key_expr(v_pk, 'x'), p_tbl);
 end
 $$;
-revoke all on function sync.register(text, text, text, text[], text[], text) from public;
+revoke all on function sync.backfill(text) from public;
+
+-- The shape of what a stream returns: for each of its tables the key, scope,
+-- excluded columns, stream predicate, and every shipped column with its type.
+-- A digest, compared by validate-db with the one sync.stream_changed recorded.
+create function sync.stream_shape(p_stream text) returns text
+language sql stable
+set search_path = pg_catalog
+as $$
+  select md5(coalesce(string_agg(x.d, E'\n' order by x.tbl), ''))
+    from (
+      select t.tbl,
+             concat_ws('|', t.tbl, t.scope, t.pk_cols::text, t.exclude::text, t.row_filter,
+               (select string_agg(a.attname::text || ' ' || format_type(a.atttypid, a.atttypmod), ',' order by a.attname)
+                  from pg_attribute a
+                 where a.attrelid = ('public.' || quote_ident(t.tbl))::regclass
+                   and a.attnum > 0 and not a.attisdropped
+                   and not (a.attname::text = any (t.exclude)))) d
+        from sync.tables t
+       where t.stream = p_stream
+    ) x
+$$;
+revoke all on function sync.stream_shape(text) from public;
+
+-- Every migration that changes what a stream returns ends with this call:
+-- a column added, dropped, renamed or retyped on a synced table, a table
+-- registered, or a filter or exclusion changed. p_repull says whether devices
+-- must re-pull the stream (bumps its version, so every cursor covering it
+-- answers reset): true when existing rows changed without a change entry (a
+-- column added with a default, a type rewrite, a narrower filter); false when
+-- an incremental pull already delivers the change (a new table, backfilled
+-- above; a new nullable column with no default; an UPDATE-driven backfill).
+create function sync.stream_changed(p_stream text, p_repull boolean, p_reason text) returns void
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if p_repull is null or p_reason is null or btrim(p_reason) = '' then
+    raise exception 'sync.stream_changed: say whether devices re-pull, and why';
+  end if;
+  update sync.streams s
+     set shape = sync.stream_shape(p_stream),
+         version = s.version + case when p_repull then 1 else 0 end,
+         reason = p_reason, changed_at = now()
+   where s.stream = p_stream;
+  if not found then
+    raise exception 'sync.stream_changed: unknown stream %', p_stream;
+  end if;
+end
+$$;
+revoke all on function sync.stream_changed(text, boolean, text) from public;
 
 -- Ownership rows route a custom exercise; the ownership row itself never syncs.
 create function sync.cap_exercise_owners() returns trigger
@@ -418,6 +532,10 @@ select sync.register('race_debriefs',          'my_endurance', 'owner', '{id}');
 
 -- library: seeded exercises for everyone, custom ones for their owner
 select sync.register('exercises',              'library', 'exercise', '{id}');
+
+-- Each stream's shape as registered here; version 1 everywhere.
+select sync.stream_changed(s.stream, false, 'initial registry (20261208010000)')
+  from sync.streams s order by s.stream;
 
 -- ---------------------------------------------------------------------------
 -- Realtime authorization for the ping. Private channels: a subscriber

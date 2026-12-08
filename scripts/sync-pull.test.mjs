@@ -1,6 +1,10 @@
 // Native sync pull (ST-136): parity with RLS, tombstones, resumable paging,
 // pings and retention on PGlite over the whole migration chain, and the
 // watermark under REAL concurrent writers on a throwaway Postgres 16 cluster.
+// The audit fixes (ST-164) each have a case named for their finding: B-10
+// (ledger rows and data, incl. forward-only compaction on a real server),
+// B-11 (schema version, epoch, a reproduced restore stall and sync.rebase),
+// B-12 (first-round retention) and B-14 (empty p_streams).
 // Ported from the spike (tag archive/spike/native-sync-server,
 // spikes/native-sync/test/b-pull.test.mjs and concurrency.pg.test.mjs).
 //
@@ -19,11 +23,21 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { PGlite } from "@electric-sql/pglite";
 import { bootChain, root } from "./lib/pglite-chain.mjs";
 import {
   SYNCED, NEVER_SYNC, keyExpr, pgliteAdapter, pgAdapter, rlsReference, pullAll, diff, has, get,
   fixtureSql, mutationWaves, A, B, C, ids, customOf, REALTIME_SHIM,
 } from "./lib/sync-harness.mjs";
+
+/** The entries of `state` whose table is in one of `streams`. */
+const only = (state, ...streams) =>
+  new Map([...state].filter(([k]) => streams.includes(SYNCED[k.split("\u0000")[0]].stream)));
+/** One sync_pull call as `uid`, its response as is (no reset handling). */
+const pullOnce = (a, uid, cursor, limit = 1000, streams = null) =>
+  a.withUser(uid, async (q) => (await q(`select public.sync_pull($1::jsonb, $2, $3::text[]) p`, [JSON.stringify(cursor), limit, streams]))[0].p);
+/** client_mutations' composite key, as the pull encodes it. */
+const ledgerKey = (u, m) => JSON.stringify([u, m]).replace(",", ", ");
 
 async function seedSql() {
   const out = [];
@@ -147,7 +161,7 @@ describe("sync.pull on PGlite", () => {
     }
   });
 
-  test("a small transaction is never split across pages (ledger row and data together)", async () => {
+  test("a small transaction is not split across pages while its entries share it", async () => {
     const before = synced[A];
     await db.exec(`begin;
       update bodyweight_log set weight_kg = 82 where id = '${ids(A).bw}';
@@ -160,6 +174,54 @@ describe("sync.pull on PGlite", () => {
     const got = await pullAll(a, A, { state: before.state, cursor: before.cursor, pageSize: 2, onPage: (r) => pages.push(r.changes.length) });
     assert.equal(pages[0], 5, `whole transaction in the first page, got ${JSON.stringify(pages)}`);
     synced[A] = got;
+  });
+
+  test("B-10: a ledger row can arrive before its data; it proves the data only at the end of a round, ledger group first", async () => {
+    const sid = ids(A).session;
+    const mutate = (m, notes) => db.exec(`begin;
+      update sessions set notes = '${notes}' where id = '${sid}';
+      insert into client_mutations (user_id, mutation_id, name, version, status, issued_at)
+        values ('${A}', '${m}', 'update_session', 1, 'accepted', now());
+    commit;`);
+
+    // 1. One group, page boundary plus compaction. M writes the session and
+    // its ledger row in one transaction; a later write to the same session
+    // moves the session's entry to that later transaction, so the ledger row
+    // pages first and alone. The data still arrives before the round is done.
+    const base = await pullAll(a, A);
+    const m1 = randomUUID();
+    await mutate(m1, "M1");
+    await db.exec(`update sessions set notes = 'M1, then another device' where id = '${sid}'`);
+    const pages = [];
+    const one = await pullAll(a, A, {
+      state: base.state, cursor: base.cursor, pageSize: 1,
+      onPage: (r) => pages.push({ ledger: r.changes.some((c) => c.k === ledgerKey(A, m1)), data: r.changes.some((c) => c.t === "sessions" && c.k === sid), done: r.done }),
+    });
+    const ledgerAt = pages.findIndex((p) => p.ledger), dataAt = pages.findIndex((p) => p.data);
+    assert.ok(ledgerAt >= 0 && dataAt > ledgerAt, `ledger row on page ${ledgerAt}, session on page ${dataAt}: split`);
+    assert.equal(pages[ledgerAt].done, false, "so an overlay dropped on the ledger row's page would hide M1");
+    assert.equal(get(one.state, "sessions", sid).notes, "M1, then another device", "by the end of the round the data is there");
+
+    // 2. Separate groups, ledger group LAST: a mutation that commits between
+    // the data round and the ledger round shows its ledger row, not its data.
+    let data = await pullAll(a, A, { streams: ["my_training"] });
+    let ledger = await pullAll(a, A, { streams: ["my_mutations"] });
+    const m2 = randomUUID();
+    data = await pullAll(a, A, { state: data.state, cursor: data.cursor, streams: ["my_training"] });
+    await mutate(m2, "M2");
+    ledger = await pullAll(a, A, { state: ledger.state, cursor: ledger.cursor, streams: ["my_mutations"] });
+    assert.ok(has(ledger.state, "client_mutations", ledgerKey(A, m2)), "M2's ledger row arrived");
+    assert.notEqual(get(data.state, "sessions", sid).notes, "M2", "but its data did not: ledger-last cannot prove anything at the end of the pass");
+
+    // 3. Ledger group FIRST: every ledger row held when the data rounds begin
+    // has its data by the time they are done (read-your-writes per round).
+    const m3 = randomUUID();
+    await mutate(m3, "M3");
+    ledger = await pullAll(a, A, { state: ledger.state, cursor: ledger.cursor, streams: ["my_mutations"] });
+    assert.ok(has(ledger.state, "client_mutations", ledgerKey(A, m3)));
+    data = await pullAll(a, A, { state: data.state, cursor: data.cursor, streams: ["my_training"] });
+    assert.equal(get(data.state, "sessions", sid).notes, "M3", "the pass ends with M3's data in");
+    synced[A] = await pullAll(a, A, { state: synced[A].state, cursor: synced[A].cursor });
   });
 
   test("streams: a pull limited to some streams returns only their tables", async () => {
@@ -183,6 +245,11 @@ describe("sync.pull on PGlite", () => {
     await assert.rejects(a.withUser("", async (q) => q(`select public.sync_pull('{}')`)), /signed-in|28000/);
     await assert.rejects(a.withUser(A, async (q) => q(`select public.sync_pull('{"w":"garbage"}')`)), /malformed cursor/);
     await assert.rejects(a.withUser(A, async (q) => q(`select public.sync_pull('[]')`)), /JSON object/);
+    // B-14: an empty stream list selected no table, answered done and moved
+    // the watermark on, so a group that committed it skipped its changes.
+    await assert.rejects(a.withUser(A, async (q) => q(`select public.sync_pull('{}', 10, '{}'::text[])`)), /at least one stream/);
+    await assert.rejects(a.withUser(A, async (q) => q(`select public.sync_pull('{}', 10, array[null]::text[])`)), /at least one stream/);
+    await assert.rejects(a.withUser(A, async (q) => q(`select public.sync_pull('{}', 10, array['my_plan', null])`)), /at least one stream/);
     const [{ anon, authed }] = await a.query(`select has_function_privilege('anon', 'public.sync_pull(jsonb,integer,text[])', 'execute') anon,
                                                      has_function_privilege('authenticated', 'public.sync_pull(jsonb,integer,text[])', 'execute') authed`);
     assert.deepEqual([anon, authed], [false, true]);
@@ -273,6 +340,7 @@ describe("sync.pull on PGlite", () => {
     const res = await a.withUser(A, async (q) => (await q(`select public.sync_pull($1::jsonb) p`, [JSON.stringify(stale.cursor)]))[0].p);
     reset = res.reset;
     assert.equal(reset, true, "watermark behind the horizon resets");
+    assert.equal(res.reset_reason, "retention");
     const again = await pullAll(a, A, { state: stale.state, cursor: stale.cursor });
     assert.equal(again.resets, 1);
     assert.deepEqual(diff(await rlsReference(a, A), again.state), [], "and the resync reaches parity");
@@ -281,6 +349,43 @@ describe("sync.pull on PGlite", () => {
     const after = await pullAll(a, A, { state: caughtUp.state, cursor: caughtUp.cursor });
     assert.equal(after.resets, 0);
     assert.deepEqual(diff(await rlsReference(a, A), after.state), []);
+  });
+
+  test("B-12: a first round resumed after a prune took a tombstone it needed resets; an older prune does not", async () => {
+    // User D: three bodyweight rows, written one transaction each.
+    const D = "dddddddd-0000-4000-8000-000000000004";
+    const bw = (n) => `0000007${n}-0000-4000-8000-0000000000d4`;
+    await db.exec(`insert into auth.users (id, email) values ('${D}', 'd@example.test')`);
+    for (const n of [0, 1, 2])
+      await db.exec(`insert into bodyweight_log (id, user_id, measured_at, weight_kg) values ('${bw(n)}', '${D}', now(), ${70 + n})`);
+    await db.exec(`delete from bodyweight_log where id = '${bw(0)}'`); // a deletion from before the device starts
+    const age = (pk) => db.exec(`update sync.changes set changed_at = now() - interval '200 days' where user_id = '${D}' and pk = '${pk}'`);
+
+    // The device's FIRST round (w = 0): it stores page 1, bw1, then stops.
+    const page1 = await pullOnce(a, D, {}, 1, ["my_body"]);
+    assert.equal(page1.done, false);
+    assert.deepEqual(page1.changes.map((c) => [c.k, c.r !== null]), [[bw(1), true]], "bw1 is stored locally");
+    assert.equal(page1.cursor.w, "0", "a first round");
+
+    // A prune of a tombstone from BEFORE the round began cannot touch what
+    // the device holds: resuming is fine.
+    await age(bw(0));
+    assert.ok(Number((await a.query(`select sync.prune() n`))[0].n) >= 1, "bw0's tombstone pruned");
+    const fine = await pullOnce(a, D, page1.cursor, 1, ["my_body"]);
+    assert.equal(fine.reset, false, "an older prune does not reset a first round");
+
+    // bw1 is deleted while the device is away, and that tombstone is pruned
+    // before it comes back (in production: more than 90 days later).
+    await db.exec(`delete from bodyweight_log where id = '${bw(1)}'`);
+    await age(bw(1));
+    await a.query(`select sync.prune()`);
+    const res = await pullOnce(a, D, page1.cursor, 1, ["my_body"]);
+    assert.deepEqual([res.reset, res.reset_reason], [true, "retention"],
+      "without the round's horizon stamp the resumed round finished clean and kept bw1 forever");
+    // The device does what reset says: clear my_body, pull from {}.
+    const again = await pullAll(a, D, { streams: ["my_body"] });
+    assert.ok(!has(again.state, "bodyweight_log", bw(1)) && has(again.state, "bodyweight_log", bw(2)));
+    assert.deepEqual(diff(only(await rlsReference(a, D), "my_body"), again.state), []);
   });
 
   test("keys: every registered table's fetch matches the manifest's key encoding", async () => {
@@ -293,6 +398,127 @@ describe("sync.pull on PGlite", () => {
       const want = new Set(rows.map((r) => r.k));
       assert.ok(got.length > 0 || SYNCED[t].filter, `${t}: fetch found none of ${[...want]}`);
       for (const r of got) assert.ok(want.has(r.k), `${t}: fetch returned ${r.k}`);
+    }
+  });
+
+  // --- B-11: schema version and epoch. These rebuild or reshape state, so they run last.
+
+  test("B-11: a column added with a default writes no entry; the shape guard catches it and a bump re-pulls that stream only", async () => {
+    const drift = async () => (await a.query(`select stream from sync.streams where shape <> sync.stream_shape(stream) order by 1`)).map((r) => r.stream);
+    assert.deepEqual(await drift(), [], "every stream's recorded shape is current (validate-db checks the same)");
+    let body = await pullAll(a, A, { streams: ["my_body"] });
+    const config = await pullAll(a, A, { streams: ["my_config"] });
+    const [{ v: v0 }] = await a.query(`select version v from sync.streams where stream = 'my_body'`);
+
+    const [{ n: before }] = await a.query(`select count(*)::int n from sync.changes`);
+    await db.exec(`alter table bodyweight_log add column sync_probe integer not null default 7`);
+    const [{ n: after }] = await a.query(`select count(*)::int n from sync.changes`);
+    assert.equal(after, before, "no row was touched, so no change entry was written");
+    body = await pullAll(a, A, { state: body.state, cursor: body.cursor, streams: ["my_body"] });
+    const bodyweights = () => [...body.state].filter(([k]) => k.startsWith("bodyweight_log\u0000")).map(([, r]) => r);
+    assert.equal(body.rows, 0, "an incremental pull delivers nothing");
+    assert.ok(bodyweights().length > 0 && bodyweights().every((r) => r.sync_probe === undefined),
+      "so the device's rows never get the column the server now returns as 7");
+    assert.deepEqual(await drift(), ["my_body"], "the guard sees the stream's shape change");
+
+    await db.exec(`select sync.stream_changed('my_body', true, 'test: bodyweight_log.sync_probe added with a default')`);
+    assert.deepEqual(await drift(), []);
+    const [{ v: v1 }] = await a.query(`select version v from sync.streams where stream = 'my_body'`);
+    assert.equal(v1, v0 + 1);
+    const res = await pullOnce(a, A, body.cursor, 1000, ["my_body"]);
+    assert.deepEqual([res.reset, res.reset_reason], [true, "schema"]);
+    body = await pullAll(a, A, { state: body.state, cursor: body.cursor, streams: ["my_body"] });
+    assert.deepEqual(body.resetReasons, ["schema"]);
+    assert.ok(bodyweights().every((r) => r.sync_probe === 7), "the re-pull brings the default");
+    assert.deepEqual(diff(only(await rlsReference(a, A), "my_body"), body.state), []);
+    // Another group's cursor is untouched, and a change that needs no re-pull
+    // records the shape without bumping the version.
+    let cfg = await pullAll(a, A, { state: config.state, cursor: config.cursor, streams: ["my_config"] });
+    assert.equal(cfg.resets, 0, "my_config was not bumped");
+    await db.exec(`select sync.stream_changed('my_config', false, 'test: re-recorded, no re-pull')`);
+    cfg = await pullAll(a, A, { state: cfg.state, cursor: cfg.cursor, streams: ["my_config"] });
+    assert.equal(cfg.resets, 0, "repull=false keeps cursors");
+    await assert.rejects(a.query(`select sync.stream_changed('my_body', null, 'x')`), /say whether/);
+    await assert.rejects(a.query(`select sync.stream_changed('nope', true, 'x')`), /unknown stream/);
+
+    await db.exec(`alter table bodyweight_log drop column sync_probe;
+                   select sync.stream_changed('my_body', true, 'test: probe column dropped')`);
+    assert.deepEqual(await drift(), []);
+  });
+
+  test("B-11: a cursor from another epoch resets: a pre-epoch cursor, xids not issued yet, and sync.rebase", async () => {
+    const dev = await pullAll(a, A);
+    const [{ e }] = await a.query(`select md5(concat_ws(':', s.system_identifier, c.timeline_id, x.epoch)) e
+                                     from pg_control_system() s, pg_control_checkpoint() c, sync.epoch x`);
+    assert.equal(dev.cursor.e, e, "the epoch digests the cluster, its timeline and sync.epoch");
+    assert.equal(typeof dev.cursor.v, "number", "and the cursor carries the schema version");
+    const reason = async (cursor) => { const r = await pullOnce(a, A, cursor); return [r.reset, r.reset_reason ?? null]; };
+    assert.deepEqual(await reason(dev.cursor), [false, null]);
+    assert.deepEqual(await reason({ w: dev.cursor.w }), [true, "epoch"], "a cursor without an epoch (an older server's)");
+    assert.deepEqual(await reason({ ...dev.cursor, e: "0".repeat(32) }), [true, "epoch"], "another epoch");
+    assert.deepEqual(await reason({ ...dev.cursor, w: "9999999999" }), [true, "epoch"], "a watermark above every xid issued: a rewind");
+    assert.deepEqual(await reason({ ...dev.cursor, v: dev.cursor.v + 1 }), [true, "schema"]);
+
+    const [{ n }] = await a.query(`select sync.rebase('test: restore drill') n`);
+    assert.ok(Number(n) > 0);
+    assert.deepEqual(await reason(dev.cursor), [true, "epoch"], "every cursor from before the rebase resets");
+    const [{ hz }] = await a.query(`select pruned_through::text hz from sync.horizon`);
+    assert.equal(hz, "0", "the horizon was in the old timeline's xids");
+    const again = await pullAll(a, A, { state: dev.state, cursor: dev.cursor });
+    assert.deepEqual(again.resetReasons, ["epoch"]);
+    assert.deepEqual(diff(await rlsReference(a, A), again.state), [], "and the re-pull reaches parity");
+    for (const u of [B, C]) assert.deepEqual(diff(await rlsReference(a, u), (await pullAll(a, u)).state), [], `user ${u}`);
+    // The rebuilt log is one entry per row someone can see, nothing else.
+    const entries = new Set((await a.query(`select tbl, pk from sync.changes where user_id in ('${A}', sync.everyone())`)).map((r) => `${r.tbl}\u0000${r.pk}`));
+    assert.deepEqual([...(await rlsReference(a, A)).keys()].filter((k) => !entries.has(k)), [], "every visible row has an entry");
+    await assert.rejects(a.query(`select sync.rebase('')`), /say what was restored/);
+    await assert.rejects(a.withUser(A, (q) => q(`select sync.rebase('x')`)), /permission denied/);
+  });
+
+  test("B-11: a restore that rewinds xids on the same cluster and timeline stalls a device silently until sync.rebase", async () => {
+    // The backup: a physical snapshot of the data directory, as a disk
+    // snapshot or a base backup restored without a new timeline would be.
+    const backup = await db.dumpDataDir("none");
+    // Life goes on: writes, and a device that keeps up.
+    for (const tz of ["UTC", "Europe/Oslo", "UTC", "Asia/Tokyo"])
+      await db.exec(`update user_config set tz = '${tz}' where user_id = '${A}'`);
+    const dev = await pullAll(a, A);
+    // The incident: the database is restored from the backup.
+    const restored = new PGlite({ loadDataDir: backup });
+    try {
+      const r = pgliteAdapter(restored);
+      const ident = async (x) => (await x.query(`select s.system_identifier::text sid, c.timeline_id tli, e.epoch::text epoch,
+                                                       pg_snapshot_xmax(pg_current_snapshot())::text xmax
+                                                  from pg_control_system() s, pg_control_checkpoint() c, sync.epoch e`))[0];
+      const [was, now] = [await ident(a), await ident(r)];
+      assert.deepEqual([now.sid, now.tli, now.epoch], [was.sid, was.tli, was.epoch], "same cluster, timeline and epoch row");
+      assert.ok(BigInt(now.xmax) <= BigInt(dev.cursor.w), `but xids rewound (${was.xmax} -> ${now.xmax}; device holds w=${dev.cursor.w})`);
+
+      // Pulled at once, the device's watermark is above every xid the
+      // restored server has issued: it resets by itself.
+      assert.deepEqual(await pullOnce(r, A, dev.cursor).then((x) => [x.reset, x.reset_reason]), [true, "epoch"]);
+
+      // Pulled later, it cannot tell. A write lands below the device's
+      // watermark, other transactions carry the xids past it, and the
+      // device's next pull finishes clean without that write: B-11's stall.
+      const lost = randomUUID();
+      await restored.exec(`insert into bodyweight_log (id, user_id, measured_at, weight_kg) values ('${lost}', '${A}', now(), 66)`);
+      const [{ txid }] = await r.query(`select txid::text from sync.changes where pk = $1`, [lost]);
+      assert.ok(BigInt(txid) < BigInt(dev.cursor.w), "the new write's xid is below the device's watermark");
+      while (BigInt((await ident(r)).xmax) <= BigInt(dev.cursor.w)) await restored.query(`select pg_current_xact_id()`);
+      const stalled = await pullAll(r, A, { state: new Map(dev.state), cursor: dev.cursor });
+      assert.equal(stalled.resets, 0, "nothing tells the device");
+      assert.ok(!has(stalled.state, "bodyweight_log", lost), "and it never receives the write");
+      assert.notDeepEqual(diff(await rlsReference(r, A), stalled.state), [], "it has silently diverged");
+
+      // The runbook step after any restore.
+      await restored.exec(`select sync.rebase('test: restored from a disk snapshot')`);
+      const fixed = await pullAll(r, A, { state: stalled.state, cursor: stalled.cursor });
+      assert.deepEqual(fixed.resetReasons, ["epoch"]);
+      assert.ok(has(fixed.state, "bodyweight_log", lost));
+      assert.deepEqual(diff(await rlsReference(r, A), fixed.state), [], "parity with the restored database");
+    } finally {
+      await restored.close();
     }
   });
 });
@@ -336,12 +562,19 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
     // Same chain and grants as PGlite, on a real server.
     // A database of this run's own, so a shared server (SYNC_PG_URL) never
     // has another run's database dropped under it; removed in after().
+    // The name becomes cleanup authority only once CREATE DATABASE succeeded,
+    // so a refused create (the name taken) never lets after() drop another
+    // run's database.
     baseUrl = url;
-    scratch = `st_sync_pull_${process.pid}_${Math.floor(Math.random() * 1e9)}`;
+    const name = `st_sync_pull_${process.pid}_${Math.floor(Math.random() * 1e9)}`;
     const c = new pg.Client({ connectionString: baseUrl });
     await c.connect();
-    await c.query(`create database ${scratch}`);
-    await c.end();
+    try {
+      await c.query(`create database ${name}`);
+      scratch = name;
+    } finally {
+      await c.end();
+    }
     const u = new URL(baseUrl);
     u.pathname = `/${scratch}`;
     url = u.toString();
@@ -352,10 +585,19 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
       create table auth.users (id uuid primary key, email text);
       create function auth.uid() returns uuid language sql stable
         as $$ select nullif(current_setting('app.user_id', true), '')::uuid $$;
-      do $$ begin
-        if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
-        if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
-        if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
+      -- Roles are cluster-wide, so on a shared server (SYNC_PG_URL) two runs
+      -- can race to create one; the loser takes the winner's.
+      do $$
+      declare r record;
+      begin
+        for r in select * from (values ('authenticated', 'nologin'), ('anon', 'nologin'), ('service_role', 'nologin bypassrls')) v(name, opts) loop
+          if not exists (select 1 from pg_roles where rolname = r.name) then
+            begin
+              execute format('create role %I %s', r.name, r.opts);
+            exception when duplicate_object or unique_violation then null;
+            end;
+          end if;
+        end loop;
       end $$;
       grant usage on schema public, auth to authenticated, service_role;
       grant execute on all functions in schema auth to anon, authenticated, service_role;
@@ -431,6 +673,48 @@ describe("sync.pull under real concurrent writers (Postgres)", () => {
     const missed = await puller.query(`select pk from sync.changes where user_id = $1 and seq > $2`, [A, naive]);
     assert.ok(!missed.some((r) => r.pk === s1), "a seq or timestamp cursor would never see s1 again");
     await c1.end(); await c2.end();
+  });
+
+  test("B-10: a round that begins after a mutation committed ends with its data, even when an older transaction rewrites the row mid-round", async (t) => {
+    if (unavailable(t)) return;
+    const sid = ids(A).session;
+    let dev = await pullAll(puller, A);
+    const cD = await connect(), cZ = await connect(), cM = await connect();
+    try {
+      // D takes an xid first and stays open: the oldest transaction in flight.
+      await cD.query("begin");
+      await cD.query("select pg_current_xact_id()");
+      // Z, then M, commit with higher xids. M is an accepted mutation: the
+      // session it wrote and its ledger row, in one transaction.
+      await cZ.query(`insert into bodyweight_log (id, user_id, measured_at, weight_kg) values ('${randomUUID()}', '${A}', now(), 79)`);
+      const m = randomUUID();
+      await cM.query(`begin;
+        update sessions set notes = 'M' where id = '${sid}';
+        insert into client_mutations (user_id, mutation_id, name, version, status, issued_at) values ('${A}', '${m}', 'update_session', 1, 'accepted', now());
+        commit;`);
+      // The device's round begins AFTER M committed. Page 1 (one entry) is Z's.
+      const p1 = await pullOnce(puller, A, dev.cursor, 1);
+      assert.equal(p1.done, false);
+      assert.deepEqual(p1.changes.map((c) => c.t), ["bodyweight_log"]);
+      for (const c of p1.changes) dev.state.set(`${c.t}\u0000${c.k}`, c.r);
+      // Now D, older than both, rewrites the session and commits. Compaction
+      // that moved the session's entry back to D's xid would put it behind
+      // the round's position (Z's): the round would deliver M's ledger row
+      // and finish without the session.
+      await cD.query(`update sessions set notes = 'M, then D' where id = '${sid}'`);
+      await cD.query("commit");
+      let ledgerSeen = false;
+      dev = await pullAll(puller, A, {
+        state: dev.state, cursor: p1.cursor, pageSize: 1,
+        onPage: (r) => { ledgerSeen ||= r.changes.some((c) => c.t === "client_mutations" && c.k === ledgerKey(A, m)); },
+      });
+      assert.ok(ledgerSeen, "the ledger row arrived in this round");
+      assert.equal(get(dev.state, "sessions", sid).notes, "M, then D", "and by its end, so did the session: the overlay may go");
+      assert.deepEqual(diff(await rlsReference(puller, A), dev.state), []);
+    } finally {
+      await cD.query("rollback").catch(() => {});
+      await Promise.all([cD.end(), cZ.end(), cM.end()]);
+    }
   });
 
   test("stress: 8 writers holding transactions open at random while a device pulls: 0 missed", async (t) => {

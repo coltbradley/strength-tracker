@@ -862,6 +862,19 @@ count. Treat the phone data as repaired-by-report until that readback is run.
 - **Migrations:** do not roll back. Add a new numbered migration. Applied
   migrations are append-only; a database undo is not a release lever this
   project has.
+- **After any database restore** (a Supabase backup, point-in-time recovery,
+  or a dump loaded into a new or the same project), run this before the
+  native apps reconnect:
+
+  ```sql
+  select sync.rebase('restored <which backup> to <when>, <why>');
+  ```
+
+  Transaction ids rewind or restart in a restore, and a native device's sync
+  watermark would then skip every new write without an error. `sync.rebase`
+  rebuilds the sync change log in the restored database's ids and starts a new
+  sync epoch, so each device re-pulls once
+  (`docs/superpowers/specs/2026-12-08-sync-pull-contract.md` §6, §9).
 - **Functions:** `supabase functions deploy <name>` from the previous
   known-good SHA (`mcp-server`, `coach`, `push-alerts`, `endurance-sync`).
   `mcp-server` stays `--no-verify-jwt`.

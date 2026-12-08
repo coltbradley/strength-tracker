@@ -171,8 +171,11 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   defaulted column on every row. (§ Bulk inserts.)
 - Native sync reads: every public table is in `sync.tables` (through `sync.register`) or
   `sync.never_sync`, decided in the migration that adds it. `sync.changes` holds keys, never row
-  data, and the pull is SECURITY INVOKER: RLS is its only read boundary. (→
-  `docs/superpowers/specs/2026-12-08-sync-pull-contract.md`; validate-db, `scripts/sync-pull.test.mjs`.)
+  data, and the pull is SECURITY INVOKER: RLS is its only read boundary. A migration that changes a
+  synced table's columns or registration ends with `sync.stream_changed(stream, repull, reason)`;
+  after any database restore, run `sync.rebase`. (→
+  `docs/superpowers/specs/2026-12-08-sync-pull-contract.md` §6, §9; validate-db,
+  `scripts/sync-pull.test.mjs`.)
 - A migration needing an extension PGlite lacks is guarded via `pg_available_extensions`, not
   forked. Secrets come from Vault at run time, never a migration literal. Prompt delivery is
   `pg_cron` -> `push-alerts` (`verify_jwt = false`, `/sweep` checks `x-sweep-secret`); alert kinds

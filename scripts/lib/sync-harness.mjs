@@ -132,15 +132,18 @@ export async function rlsReference(a, uid) {
 }
 
 /** Pull rounds until done, applying each page to a local map as the device would. */
+/** On reset it clears `state` (the streams it pulls) and starts again from {}, as the contract says. */
 export async function pullAll(a, uid, { state = new Map(), cursor = {}, pageSize = 1000, onPage, streams = null } = {}) {
   let pages = 0, rows = 0, bytes = 0, resets = 0;
+  const resetReasons = [];
   for (;;) {
     const res = await a.withUser(uid, async (q) =>
       (await q(`select public.sync_pull($1::jsonb, $2, $3::text[]) as p`, [JSON.stringify(cursor), pageSize, streams]))[0].p);
     pages++;
     if (res.reset) {
       resets++;
-      if (resets > 1) throw new Error("reset twice in one pull");
+      resetReasons.push(res.reset_reason);
+      if (resets > 1) throw new Error(`reset twice in one pull (${resetReasons.join(", ")})`);
       state.clear();
       cursor = {};
       continue;
@@ -153,7 +156,7 @@ export async function pullAll(a, uid, { state = new Map(), cursor = {}, pageSize
     }
     cursor = res.cursor;
     if (onPage) await onPage(res);
-    if (res.done) return { state, cursor, pages, rows, bytes, resets };
+    if (res.done) return { state, cursor, pages, rows, bytes, resets, resetReasons };
   }
 }
 

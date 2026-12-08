@@ -8964,6 +8964,27 @@ await check("ST-136: the change log is RLS-guarded, client-read-only, and holds 
        from pg_class where oid = 'sync.changes'::regclass`)).rows[0];
   assertEq(g, { rls: true, ins: false, upd: false, del: false, anon: false }, "grants");
 });
+await check("ST-136 (B-11): every stream's recorded shape is current, so a column change on a synced table has decided on a re-pull", async () => {
+  // A migration that adds, drops, renames or retypes a column of a synced
+  // table, or registers one, ends with sync.stream_changed(stream, repull,
+  // reason). A column added with a default writes no change entry, so without
+  // repull = true devices keep rows without it (contract section 6).
+  const r = await db.query(`select stream from sync.streams where shape is distinct from sync.stream_shape(stream) order by 1`);
+  assertEq(r.rows.map((x) => x.stream), [], "streams whose shape changed without sync.stream_changed(stream, repull, reason)");
+  const s = await db.query(`select array_agg(stream order by stream) s from sync.streams`);
+  const used = await db.query(`select array_agg(distinct stream order by stream) s from sync.tables`);
+  assertEq(s.rows[0].s, used.rows[0].s, "every stream has a table and every table's stream is declared");
+});
+await check("ST-136 (B-11): the pull's epoch inputs are readable by authenticated, and rebase/stream_changed are not", async () => {
+  const r = (await db.query(`select
+      has_function_privilege('authenticated', 'pg_control_system()', 'execute') sys,
+      has_function_privilege('authenticated', 'pg_control_checkpoint()', 'execute') ckpt,
+      has_table_privilege('authenticated', 'sync.epoch', 'select') epoch,
+      has_table_privilege('authenticated', 'sync.streams', 'select') streams,
+      has_table_privilege('authenticated', 'sync.epoch', 'update') epoch_upd,
+      has_table_privilege('authenticated', 'sync.streams', 'update') streams_upd`)).rows[0];
+  assertEq(r, { sys: true, ckpt: true, epoch: true, streams: true, epoch_upd: false, streams_upd: false }, "privileges");
+});
 await check("ST-136: a pull from nothing equals what RLS shows, for the three busiest users here", async () => {
   const users = (await db.query(`select user_id::text u from (
       select user_id from sets union all select user_id from activities union all select user_id from planned_workouts
