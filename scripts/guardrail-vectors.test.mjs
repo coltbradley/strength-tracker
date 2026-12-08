@@ -177,3 +177,44 @@ test("evidence: a practice-only rule is never labelled as studied in a populatio
     if (/^Not studied/.test(ev[key].population)) assert.equal(cat[key].tag, "CONVENTION", `${key}: not studied, so CONVENTION`);
   }
 });
+
+// --- TP-5: the Today verdict's precedence table (20261208170000) -----------------
+// vectors/server/training_picture_verdict.json against the pure
+// training_picture_verdict(facts): the first matching row wins, and the block
+// lead only breaks a tie inside a row. The native Today (TP-14) replays the
+// same file.
+
+const verdictFile = JSON.parse(readFileSync(join(root, "vectors", "server", "training_picture_verdict.json"), "utf8"));
+const verdictRows = new Set();
+
+for (const [fn, spec] of Object.entries(verdictFile.functions)) {
+  for (const c of spec.cases) {
+    test(`TP-5 ${c.name}`, async () => {
+      assert.equal(c.args.length, spec.args.length, `${fn}: argument count`);
+      const placeholders = spec.args.map((t, i) => `$${i + 1}::${t}`).join(", ");
+      const call = db.query(`select public.${fn}(${placeholders}) as v`, c.args);
+      if (c.throws) {
+        await assert.rejects(call, (e) => e.code === c.throws);
+        return;
+      }
+      const v = (await call).rows[0].v;
+      assertSubset(v, c.expect);
+      verdictRows.add(v.row);
+      // Every placeholder is filled.
+      assert.doesNotMatch(v.sentence, /[{}]/, "every placeholder is filled");
+      // A row that states a rule carries that rule's evidence as the catalogue
+      // says it (TP-13); a row that states none carries none.
+      if (v.rule) {
+        const ev = (await db.query(`select guardrail_evidence($1) as e`, [v.rule])).rows[0].e;
+        assert.ok(ev, `${v.rule} is in the catalogue`);
+        assert.deepEqual(v.evidence, ev, `${v.rule}: evidence`);
+      } else {
+        assert.equal(v.evidence, null, "no rule, no evidence");
+      }
+    });
+  }
+}
+
+test("TP-5: every row of the precedence table wins at least one vector", () => {
+  assert.deepEqual([...verdictRows].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+});
