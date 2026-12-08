@@ -28,8 +28,12 @@ anyone thinking about it.
 2. Otherwise take the first item in section 3 that is not Done in Linear, whose
    blockers are Done, and that is not labelled `needs-colt`. Lanes A to D run
    in parallel; within a lane, go in order.
-3. Design issues (ST-175, ST-176) are agent work up to the frames. The owner
-   approves them before any screen is built from them.
+3. Some `needs-colt` issues have an agent half. Do that half and leave the
+   owner's step: ST-175 and ST-176 (draft the frames; the owner approves them
+   before any screen is built), ST-173 (client changes and the checklist; the
+   PWA part can go now, the iPhone part after ST-149), ST-189 (dump script,
+   restore drill, docs), ST-190 (scheduled build, expiry warning), ST-188
+   (the measurements, where a device or simulator is available).
 4. If the next item in a lane waits on the owner, say which one (section 2)
    and move to the next lane.
 5. Native app targets need Xcode. Swift packages build and test with Command
