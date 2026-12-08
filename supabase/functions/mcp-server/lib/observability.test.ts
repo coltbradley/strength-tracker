@@ -12,6 +12,8 @@ import {
   currentRequestId,
   isStatementTimeout,
   pgCodeOf,
+  scrubMessage,
+  sentryException,
   sentryTags,
   withRequestScope,
 } from "./sentry.ts";
@@ -157,6 +159,65 @@ Deno.test("ST-71: concurrent scopes do not leak into each other", async () => {
 
 Deno.test("ST-71: captureError is a no-op without a DSN", async () => {
   await captureError(new Error("nothing to send"), { request_id: "x" });
+});
+
+// Audit D-7: what captureError hands the SDK is sentryException(err), never
+// err. These are the shapes Postgres and PostgREST quote input in.
+const SECRET = "Sm1th's Private Press";
+const everything = (e: Error) =>
+  [e.name, e.message, e.stack ?? "", JSON.stringify(e), JSON.stringify(Object.getOwnPropertyNames(e))].join("\n");
+
+Deno.test("D-7: a quoted input value never reaches the captured exception", () => {
+  const cases: unknown[] = [
+    // must() rethrows `what: message` with the code kept
+    new DbError(`exercise lookup: invalid input syntax for type uuid: "${SECRET}"`, "22P02"),
+    new Error(`propose season: invalid input value for enum lead: "${SECRET}"`),
+    // single quotes (PostgREST schema-cache wording, custom raises)
+    new Error(`upsert: could not find '${SECRET}' in the schema cache`),
+    // a key or row detail folded into a message
+    new Error(`goals: duplicate key value violates unique constraint "goals_user_exercise_key" Key (user_id, name)=(u1, ${SECRET}) already exists`),
+    new Error(`insert: new row for relation "sets" violates check constraint "sets_reps_check" Failing row contains (${SECRET}, 3, 100).`),
+    // a thrown PostgrestError-shaped object: details and hint must not ride along
+    { message: `insert failed for "${SECRET}"`, details: `Failing row contains (${SECRET})`, hint: SECRET, code: "23514" },
+    // a thrown string, and an address
+    `coach: cannot reach ${SECRET.length} ${"lifter@example.test"} "${SECRET}"`,
+  ];
+  for (const err of cases) {
+    const sent = sentryException(err);
+    assertInstanceOf(sent, Error);
+    const all = everything(sent);
+    assert(!all.includes("Sm1th"), `leaked the value: ${all}`);
+    assert(!all.includes("lifter@example.test"), `leaked the address: ${all}`);
+    assertEquals(Object.hasOwn(sent, "details"), false);
+    assertEquals(Object.hasOwn(sent, "hint"), false);
+    assertEquals(sent.cause, undefined);
+  }
+});
+
+Deno.test("D-7: the scrub keeps what an operator needs: class, wording, schema names, frames", () => {
+  class TimeoutError extends Error {
+    override name = "TimeoutError";
+  }
+  const original = new TimeoutError(
+    `prior history: duplicate key value violates unique constraint "coach_usage_turn_id_key" on relation "coach_usage" near "${SECRET}"`,
+  );
+  original.cause = new Error(SECRET);
+  const sent = sentryException(original);
+  assertEquals(sent.name, "TimeoutError");
+  assertEquals(
+    sent.message,
+    'prior history: duplicate key value violates unique constraint "coach_usage_turn_id_key" on relation "coach_usage" near "…"',
+  );
+  // The stack is the original's frames under a rebuilt first line.
+  const frames = (original.stack ?? "").split("\n").filter((l) => /^\s+at /.test(l));
+  assert(frames.length > 0, "the test error has frames");
+  assertEquals(sent.stack, [`TimeoutError: ${sent.message}`, ...frames].join("\n"));
+  // The pg code still goes up, as a tag, from the original.
+  assertEquals(sentryTags(new DbError(`x: "${SECRET}"`, "23505")).pg_code, "23505");
+  // Bounded.
+  assert(sentryException(new Error("x".repeat(5000))).message.length <= 300);
+  assertEquals(scrubMessage("plain wording stays"), "plain wording stays");
+  assertEquals(sentryException(null).message, "non-error value thrown (null)");
 });
 
 const CALLER: Caller = { userId: "00000000-0000-4000-8000-000000000001", label: "test", ephemeral: false };

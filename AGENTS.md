@@ -133,8 +133,9 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   programs.)
 - Every plan mutation goes through a locking, atomic database function. Once any session points at a
   day, its structure and prescriptions are locked for good; `sessions.planned_workout_id` is
-  immutable. Never bypass with bare PostgREST updates or relax the triggers. (§ Plan locks;
-  validate-db.)
+  immutable. Never bypass with bare PostgREST updates or relax the triggers. An edit on the user's
+  behalf passes `confirm_change` into that function, which checks it under the program lock (program,
+  then day). (§ Plan locks; validate-db, `scripts/plan-confirm-race.test.mjs`.)
 - Structure is adjacency: a ramp (same exercise consecutively), `superset_group`, `section`. The
   unit of grouping and reordering is the ENTRY, never one row. Main work is the null section,
   rendered as a label in both the plan editor and the session screen. A fourth grouping mechanism
@@ -187,7 +188,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   `= 'custom'`. Ownership lives only in `exercise_owners`; `exercises` never gains a per-viewer
   column (sole carve-out: `updated_at`/`updated_by`, an audit trail nothing branches on). Every MCP
   read of `exercises` scopes by owner (`requireExercise`). `delete_exercise` removes only
-  unreferenced custom rows. (§ Library sources.)
+  unreferenced custom rows. Every insert/update policy on a table referencing `exercises` requires
+  the exercise visible to the writer; the FK alone is an oracle. (§ Library sources; validate-db.)
 - `exercises.name` is untrusted cross-user input: 80 characters, single-line, no control or
   invisible characters. `images` holds upstream paths, never URLs. (§ Library sources; § Images.)
 
@@ -330,14 +332,17 @@ node scripts/check-selects.mjs
 node --test scripts/view-perf.test.mjs scripts/advisor-lints.test.mjs
 node --test scripts/sync-pull.test.mjs   # on its own: beside view-perf it skews the timed budgets
 node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/check-invariants.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
+node --test scripts/plan-confirm-race.test.mjs   # throwaway Postgres (initdb, pg_ctl); skips locally without them
 node scripts/check-release-ledger.mjs
+node --test scripts/export/personal-export.test.mjs scripts/backup/backup.test.mjs
 node scripts/check-invariants.mjs --base origin/main
 
-# edge functions (Deno)
+# edge functions and the Mac Garmin pull (Deno)
 cd supabase/functions/mcp-server && deno check index.ts && deno test --allow-env --allow-net
 cd supabase/functions/coach && deno check index.ts && deno test --allow-env
 cd supabase/functions/push-alerts && deno check index.ts && deno test --allow-env
 cd supabase/functions/endurance-sync && deno check index.ts && deno test normalize.test.ts
+cd scripts/garmin-mac && deno check --config ../../supabase/functions/endurance-sync/deno.json pull.ts && deno test --allow-read --allow-write --allow-run --allow-sys=hostname lock.test.ts
 
 # pwa (Node 22)
 cd pwa && npm ci && npm run build && npm test -- --run

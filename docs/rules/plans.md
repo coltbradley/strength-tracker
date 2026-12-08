@@ -59,6 +59,23 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   rewriting history. `sessions.planned_workout_id` is immutable once set. Do not
   add a path that edits a plan row with bare PostgREST updates, and do not
   relax these triggers to make an edit "work"; edit a future day instead.
+  The confirm decision is taken under a lock too (ST-191, #56). A function
+  that changes a program's days on the user's behalf (the service role: the
+  replacement, `repeat_planned_workout_atomic`, `write_program_atomic`'s phase
+  append) takes the caller's `confirm_change`, locks the parent `programs` row
+  BEFORE the day, re-reads `confirmed_at` there and refuses a confirmed
+  program without the decision. A tool's own pre-check is a courtesy, not the
+  gate: `update_planned_workout` once read `confirmed_at` at lookup, and an
+  edit admitted against a draft could commit after a confirm and change a live
+  calendar unapproved. A confirm is an UPDATE of the program row, whose lock
+  conflicts with the edit's, so whichever commits second sees the other.
+  `create_planned_workout_atomic` carries no decision, so its service-role
+  branch cannot touch a confirmed program. An owner's own edit (the plan
+  editor, `swap_planned_workout_order`, creating a day, their `mutations.*`
+  wrappers; all require `auth.uid()` to be the owner) is its own approval.
+  Lock order is program, then day, everywhere; the replacement takes the
+  program `FOR SHARE` so edits to two days of one program still run side by
+  side (`scripts/plan-confirm-race.test.mjs`).
   Postgres refuses to discard a session that has sets (SQLSTATE 23514, which
   the outbox treats as a permanent rejection). A set that arrives from another
   device's outbox for a discarded, empty session restores that session before
@@ -86,7 +103,10 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   A day any session references is refused, matching the triggers that guard
   the same thing in Postgres (see the plan-lock rule below). Editing a day of a
   CONFIRMED program takes `confirm_change=true` after approval in chat and is
-  live the moment it lands; there is no confirm step after it.
+  live the moment it lands; there is no confirm step after it. The decision is
+  passed into the replacement and checked there under the program lock (Plan
+  locks above), so a program confirmed after the tool looked it up still
+  needs it, and the result reports the state the edit landed in.
 
 ## Unresolved %TM and the other plan-writing doors
 

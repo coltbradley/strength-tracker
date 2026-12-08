@@ -67,6 +67,9 @@ for (const [fn, spec] of Object.entries(file.functions)) {
         assert.ok(rule, `${v.rule} is in the catalogue`);
         assert.equal(v.tag, rule.tag, `${v.rule}: tag`);
         assert.equal(v.precedence, rule.precedence, `${v.rule}: precedence`);
+        // TP-13: and its evidence is the catalogue's {tag, source, population, risk}.
+        const ev = (await db.query(`select guardrail_evidence($1) as e`, [v.rule])).rows[0].e;
+        assert.deepEqual(v.evidence, ev, `${v.rule}: evidence`);
       }
     });
   }
@@ -94,6 +97,34 @@ test("catalogue: the spike cap cites Frandsen 2025, not runnersconnect", async (
   assert.doesNotMatch(JSON.stringify(cat), /runnersconnect/i);
 });
 
+// TP-1 (ST-120): the training-picture rows landed as placeholders, before the
+// owner confirmed their numbers (ST-181), so that the build would not wait for
+// that review. Each one says so in its source. A confirming migration drops
+// the marker from a row and that row's key from this list, with a decision
+// entry. A placeholder is only ever CONVENTION: a number nobody has confirmed
+// is never fixed out of the athlete's reach.
+const PLACEHOLDER = /^Unconfirmed placeholder \(ST-181\): /;
+const UNCONFIRMED = [
+  "load.coverage", "load.estimate", "load.usual",
+  "progression.add", "progression.double", "progression.hold", "progression.unrated", "progression.back_off",
+  "fuel.gut_training", "fuel.under_fuelling",
+  "zones.change_threshold", "zones.aet_bands",
+];
+
+test("catalogue: the training-picture rows are CONVENTION and marked unconfirmed until ST-181", async () => {
+  const cat = await catalogue();
+  for (const key of UNCONFIRMED) {
+    assert.ok(cat[key], `${key} is in the catalogue`);
+    assert.equal(cat[key].tag, "CONVENTION", `${key}: tag`);
+    assert.match(cat[key].source, PLACEHOLDER, `${key}: source marks it unconfirmed`);
+  }
+  for (const [key, r] of Object.entries(cat)) {
+    if (PLACEHOLDER.test(r.source)) {
+      assert.ok(UNCONFIRMED.includes(key), `${key} is marked unconfirmed, so it is listed here`);
+    }
+  }
+});
+
 test("catalogue: every rule in the catalogue has at least one vector or an evaluation test", async () => {
   const cat = await catalogue();
   const named = new Set(
@@ -105,4 +136,44 @@ test("catalogue: every rule in the catalogue has at least one vector or an evalu
   const validate = readFileSync(join(root, "scripts", "validate-db.mjs"), "utf8");
   for (const m of validate.matchAll(/check\("ST-97 ([^:"]+):/g)) for (const k of m[1].split(" / ")) named.add(k.trim());
   for (const key of Object.keys(cat)) assert.ok(named.has(key), `${key} has a test named for it`);
+});
+
+// --- TP-13: the evidence policy (20261208130000) ---------------------------------
+// Spec section 7: every rule carries {tag, source, population, risk}. tag and
+// source live in the catalogue; population and risk in its overlay,
+// guardrail_catalogue_evidence(), joined by guardrail_evidence().
+
+const RISKS = ["fitness", "tissue", "health", "race"];
+const overlay = () => db.query(`select guardrail_catalogue_evidence() as e`).then((r) => r.rows[0].e);
+
+test("evidence: every catalogue rule has a population and a risk in the closed vocabulary", async () => {
+  const [cat, ev] = [await catalogue(), await overlay()];
+  for (const key of Object.keys(cat)) {
+    const e = ev[key];
+    assert.ok(e, `${key} has no evidence entry in guardrail_catalogue_evidence(): add one (population, risk)`);
+    assert.ok(typeof e.population === "string" && e.population.length > 0 && e.population.length <= 140, `${key}: population`);
+    assert.doesNotMatch(e.population, /[\n\r\t]/, `${key}: population is one line`);
+    assert.ok(RISKS.includes(e.risk), `${key}: risk ${e.risk} is one of ${RISKS.join(", ")}`);
+    assert.deepEqual(Object.keys(e).sort(), ["population", "risk"], `${key}: only population and risk`);
+    const joined = (await db.query(`select guardrail_evidence($1) as e`, [key])).rows[0].e;
+    assert.deepEqual(joined, { tag: cat[key].tag, source: cat[key].source, population: e.population, risk: e.risk },
+      `${key}: guardrail_evidence joins the four`);
+  }
+});
+
+test("evidence: every overlay entry names a catalogue rule", async () => {
+  const [cat, ev] = [await catalogue(), await overlay()];
+  for (const key of Object.keys(ev)) {
+    assert.ok(key in cat, `${key} has evidence but no catalogue rule`);
+  }
+});
+
+test("evidence: a practice-only rule is never labelled as studied in a population it was not", async () => {
+  // The cheap, checkable half of "never upgrade a tag in prose": a STRONG or
+  // MODERATE rule's population never says "Not studied", and a rule whose
+  // population says "Not studied" is CONVENTION.
+  const [cat, ev] = [await catalogue(), await overlay()];
+  for (const key of Object.keys(cat)) {
+    if (/^Not studied/.test(ev[key].population)) assert.equal(cat[key].tag, "CONVENTION", `${key}: not studied, so CONVENTION`);
+  }
 });

@@ -284,6 +284,15 @@ What keeps the guarantees above true as the server changes. validate-db enforces
   already delivers the change (a newly registered table is backfilled; a nullable column with no
   default reads as absent; a backfill done with `UPDATE` writes entries). validate-db fails while a
   stream's live shape differs from the recorded one.
+- **Migration dates and apply order.** Deploy pushes with `--include-all`, so a migration dated
+  after the sync migrations but merged before them applies before them in production and after
+  them on a fresh database. Its change is already in production's initial registry, so its decision
+  is `repull = false`, recorded in a migration dated after it
+  (`20261208135000_sync_shapes_after_main.sql` does this for `guardrail_overrides.basis`). Until
+  the sync migrations merge, merging `main` into their branch can need that file extended. After
+  they merge, a migration dated before the newest sync migration runs before it on a fresh
+  database, where the shape that migration records can hide the change: date new migrations after
+  it.
 - **A key column retyped, or a key changed** (columns added, removed or reordered): call
   `sync.register` for that table again before `sync.stream_changed(..., true, ...)`. The pull's
   fetch and visibility SQL are generated at registration with the key's types baked in, and a

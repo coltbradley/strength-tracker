@@ -61,7 +61,18 @@ jobs:
       - run: node --test scripts/sync-pull.test.mjs
         env:
           SYNC_PG_URL: postgres://postgres@localhost:5432/postgres
+      # ST-191: a plan edit and a confirm interleaved on a throwaway Postgres
+      # cluster (initdb/pg_ctl from the runner image), because PGlite has one
+      # connection and the fix is a lock. Its own step so its server does not
+      # run beside view-perf's timed probes; under CI=true it fails rather
+      # than skips when it cannot start a server.
+      - run: node --test scripts/plan-confirm-race.test.mjs
       - run: node scripts/check-release-ledger.mjs
+      # ST-189: the personal export's table coverage and two-lifter isolation
+      # (as each lifter, through RLS), and the backup's dump filters, restore
+      # prelude and fingerprint SQL, on the replayed chain. The age round trip
+      # skips where age is not installed (this runner); the backup host has it.
+      - run: node --test scripts/export/personal-export.test.mjs scripts/backup/backup.test.mjs
       # AGENTS.md rules that were prose only (ST-77): applied migrations are
       # never edited, Edge Functions never write the training record, no
       # update/delete policy on append-only tables, AGENTS.md stays short and
@@ -115,6 +126,16 @@ jobs:
       # --allow-read for the FIT fixture; no network.
       - run: deno test --allow-env --allow-read
         working-directory: supabase/functions/endurance-sync
+      # The Mac Garmin pull (scripts/garmin-mac) runs on the owner's Mac, not
+      # in Supabase, and nothing checked it. pull.ts imports endurance-sync, so
+      # it is typechecked against that import map. lock.test.ts (ST-142) proves
+      # one run at a time and that a dead holder's lock is taken over at once;
+      # it spawns real Deno processes (testdata/hold-lock.ts) for real PIDs,
+      # /bin/ps, flock and signals, hence --allow-run. No network permission.
+      - run: deno check --config ../../supabase/functions/endurance-sync/deno.json pull.ts
+        working-directory: scripts/garmin-mac
+      - run: deno test --allow-read --allow-write --allow-run --allow-sys=hostname lock.test.ts
+        working-directory: scripts/garmin-mac
 
   pwa:
     name: pwa build + tests

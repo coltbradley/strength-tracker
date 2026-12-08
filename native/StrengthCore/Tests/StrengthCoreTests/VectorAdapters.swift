@@ -33,6 +33,49 @@ private func outcome(_ run: () throws(LoadIntegrityError) -> JSValue) -> JSValue
     }
 }
 
+// MARK: - sections
+
+struct VRow: PlanRowShape {
+    var id: String
+    var exerciseId: String
+    var section: String?
+    var supersetGroup: Int?
+}
+
+private func vRow(_ r: VRow) -> JSValue {
+    obj(["id": s(r.id), "exercise_id": s(r.exerciseId), "section": s(r.section),
+         "superset_group": r.supersetGroup.map { n(Double($0)) } ?? .null])
+}
+
+private func vRows(_ v: JSValue) throws -> [VRow] {
+    try v.arr().map {
+        VRow(id: try $0["id"].str(), exerciseId: try $0["exercise_id"].str(), section: try $0["section"].optStr(),
+             supersetGroup: try $0["superset_group"].optNum().map { Int($0) })
+    }
+}
+
+private func vEntry(_ e: PlanEntry<VRow>) -> JSValue {
+    obj(["key": s(e.key), "rows": .array(e.rows.map(vRow)), "section": s(e.section),
+         "supersetGroup": e.supersetGroup.map { n(Double($0)) } ?? .null, "exercises": n(Double(e.exercises))])
+}
+
+private func vBlock(_ b: PlanBlock<VRow>) -> JSValue {
+    obj(["key": s(b.key), "section": s(b.section), "entries": .array(b.entries.map(vEntry))])
+}
+
+private func vBlocks(_ v: JSValue) throws -> [PlanBlock<VRow>] {
+    try v.arr().map { b in
+        PlanBlock(key: try b["key"].str(), section: try b["section"].optStr(), entries: try b["entries"].arr().map { e in
+            PlanEntry(key: try e["key"].str(), rows: try vRows(e["rows"]), section: try e["section"].optStr(),
+                      supersetGroup: try e["supersetGroup"].optNum().map { Int($0) }, exercises: try e["exercises"].int())
+        })
+    }
+}
+
+private func vBand(_ x: (Int, Int)?) -> JSValue {
+    x.map { .array([n(Double($0.0)), n(Double($0.1))]) } ?? .null
+}
+
 // MARK: - shared decoders
 
 private func authoredFields(_ row: JSValue) throws -> AuthoredLoadFields {
@@ -113,6 +156,246 @@ private func loadEntryInput(_ v: JSValue) throws -> LoadEntryInput {
         name: try v["name"].str()
     )
 }
+
+// MARK: - entries, sessionOrder
+
+/// A prescription row of any shape: the rules read a few keys, and every key
+/// rides back out untouched (absent stays absent, undefined stays undefined).
+struct DictEntryRow: EntryRow {
+    var fields: [String: JSValue]
+    var id: String { (try? JSValue.object(fields)["id"].str()) ?? "" }
+    var exerciseId: String { (try? JSValue.object(fields)["exercise_id"].str()) ?? "" }
+    var exerciseName: String { (try? JSValue.object(fields)["exercise_name"].str()) ?? "" }
+    var sets: Double { (try? JSValue.object(fields)["sets"].num()) ?? 0 }
+    var supersetGroup: Int? { (try? JSValue.object(fields)["superset_group"].optNum()).flatMap { $0.map { Int($0) } } }
+    var setType: String? { (try? JSValue.object(fields)["set_type"].optStr()) ?? nil }
+    var section: String? { (try? JSValue.object(fields)["section"].optStr()) ?? nil }
+
+    init(fields: [String: JSValue]) { self.fields = fields }
+
+    /// declaredToBracket's object, key for key.
+    init(declared d: DeclaredBracket) {
+        fields = [
+            "id": s(d.id), "planned_workout_id": s(d.plannedWorkoutId), "exercise_id": s(d.exerciseId),
+            "exercise_name": s(d.exerciseName), "position": n(Double(d.position)), "sets": n(d.sets),
+            "reps_min": n(d.repsMin), "reps_max": n(d.repsMax), "rest_seconds": n(d.restSeconds),
+            "notes": s(d.notes), "load_kg": n(d.loadKg), "load_pct_tm": n(d.loadPctTm), "tm_kg": n(d.tmKg),
+            "resolved_load_kg": n(d.resolvedLoadKg), "plate_load_kg": n(d.plateLoadKg),
+            "superset_group": d.supersetGroup.map { n(Double($0)) } ?? .null, "set_type": s(d.setType),
+            "section": s(d.section), "tracking": s(d.tracking),
+        ]
+    }
+}
+
+struct DictEntrySet: EntrySet {
+    var fields: [String: JSValue]
+    var exerciseId: String { (try? JSValue.object(fields)["exercise_id"].str()) ?? "" }
+    var prescriptionId: String? { (try? JSValue.object(fields)["prescription_id"].optStr()) ?? nil }
+    var setType: String? { (try? JSValue.object(fields)["set_type"].optStr()) ?? nil }
+}
+
+private func fields(_ v: JSValue) throws -> [String: JSValue] {
+    guard case let .object(o) = v else { throw AdapterError("expected an object, got \(canonical(v))") }
+    return o
+}
+
+private func vEntryRows(_ v: JSValue) throws -> [DictEntryRow] { try v.arr().map { DictEntryRow(fields: try fields($0)) } }
+private func vEntrySets(_ v: JSValue) throws -> [DictEntrySet] { try v.arr().map { DictEntrySet(fields: try fields($0)) } }
+
+private func vExerciseEntry(_ v: JSValue) throws -> ExerciseEntry<DictEntryRow> {
+    let sub = v["substitutedFor"]
+    return ExerciseEntry(
+        key: try v["key"].str(), exerciseId: try v["exercise_id"].str(), name: try v["name"].str(),
+        brackets: try vEntryRows(v["brackets"]),
+        substitutedFor: sub == .undefined || sub == .null
+            ? nil : SubstitutedFor(exerciseId: try sub["exercise_id"].str(), name: try sub["name"].str()))
+}
+
+private func vExerciseEntries(_ v: JSValue) throws -> [ExerciseEntry<DictEntryRow>] { try v.arr().map(vExerciseEntry) }
+
+/// The entry object as entries.ts builds it: `substitutedFor` only when swapped.
+private func jsEntry(_ e: ExerciseEntry<DictEntryRow>) -> JSValue {
+    var o: [String: JSValue] = ["key": s(e.key), "exercise_id": s(e.exerciseId), "name": s(e.name),
+                                "brackets": .array(e.brackets.map { .object($0.fields) })]
+    if let sub = e.substitutedFor { o["substitutedFor"] = obj(["exercise_id": s(sub.exerciseId), "name": s(sub.name)]) }
+    return .object(o)
+}
+
+private func vDeclaredGroup(_ v: JSValue) throws -> DeclaredGroup {
+    DeclaredGroup(sets: try v["sets"].num(), repsMin: try v["reps_min"].num(), repsMax: try v["reps_max"].num(),
+                  loadKg: try v["load_kg"].optNum(), setType: try v["set_type"].str(),
+                  restSeconds: try v["rest_seconds"].num(), supersetGroup: try v["superset_group"].optNum(),
+                  section: try v["section"].optStr(), tracking: try v["tracking"].optStr())
+}
+
+private func vExtras(_ v: JSValue) throws -> [SessionExtra] {
+    try v.arr().map { e in
+        let scheme = e["scheme"]
+        return SessionExtra(exerciseId: try e["exercise_id"].str(), name: try e["name"].str(),
+                            scheme: scheme == .undefined || scheme == .null ? nil : try scheme.arr().map(vDeclaredGroup))
+    }
+}
+
+private func vSubs(_ v: JSValue) throws -> [String: Substitution] {
+    guard case let .object(o) = v else { return [:] }
+    return try o.mapValues {
+        Substitution(exerciseId: try $0["exercise_id"].str(), name: try $0["name"].str(),
+                     plannedExerciseId: try $0["planned_exercise_id"].str(), plannedName: try $0["planned_name"].str())
+    }
+}
+
+private func vKind(_ v: JSValue) throws -> BracketKind {
+    if v == .undefined { return .working }
+    guard let k = BracketKind(rawValue: try v.str()) else { throw AdapterError("unknown bracket kind \(canonical(v))") }
+    return k
+}
+
+private func vKeys(_ v: JSValue) throws -> [String]? {
+    v == .undefined ? nil : try v.arr().map { try $0.str() }
+}
+
+// MARK: - loadStyle
+
+private func vLoadStyle(_ v: JSValue) throws -> LoadStyleMode? {
+    switch v {
+    case .undefined, .null: return nil
+    default:
+        guard let m = LoadStyleMode(rawValue: try v.str()) else { throw AdapterError("unknown load style \(canonical(v))") }
+        return m
+    }
+}
+
+// MARK: - setReceipt
+
+private func vQueueEntry(_ v: JSValue) throws -> ReceiptQueueEntry {
+    let op: ReceiptQueueEntry.Op?
+    switch v["op"] {
+    case .null, .undefined: op = nil
+    case let o:
+        op = ReceiptQueueEntry.Op(kind: try o["kind"].str(), table: try o["table"].str(),
+                                  payloadId: try o["payload"]["id"].optStr(),
+                                  payloadSetId: try o["payload"]["set_id"].optStr())
+    }
+    let owner: ReceiptQueueEntry.Owner
+    switch v["user_id"] {
+    case .undefined: owner = .legacy
+    case .null: owner = .unknown
+    case let u: owner = .user(try u.str())
+    }
+    let link = v["correction_link"]
+    guard let state = ReceiptQueueEntry.State(rawValue: try v["state"].str()) else {
+        throw AdapterError("unknown queue state \(canonical(v["state"]))")
+    }
+    return ReceiptQueueEntry(op: op, owner: owner, correctionReplacementId: try link["replacement_id"].optStr(),
+                             correctionOriginalId: try link["original_id"].optStr(), state: state,
+                             lastError: try v["last_error"].optStr())
+}
+
+private func jsReceipt(_ r: SetReceiptProjection) -> JSValue {
+    var o: [String: JSValue] = ["state": s(r.state.rawValue)]
+    if let reason = r.reason { o["reason"] = s(reason) }
+    return .object(o)
+}
+
+private func vReceipt(_ v: JSValue) throws -> SetReceiptProjection {
+    guard let state = SetReceiptProjection.State(rawValue: try v["state"].str()) else {
+        throw AdapterError("unknown receipt state \(canonical(v["state"]))")
+    }
+    return SetReceiptProjection(state: state, reason: try v["reason"].optStr())
+}
+
+// MARK: - registry entries (merged into vectorAdapters)
+
+let entriesAdapters: [String: Adapter] = [
+    "plannedExerciseId": { a in s(Entries.plannedExerciseId(try vExerciseEntry(a.arg(0)))) },
+    "isLocalBracket": { a in b(Entries.isLocalBracket(try a.arg(0).optStr())) },
+    "groupRamps": { a in .array(Entries.groupRamps(try vEntryRows(a.arg(0))).map { .array($0.map { .object($0.fields) }) }) },
+    "bracketKind": { a in s(Entries.bracketKind(DictEntryRow(fields: try fields(a.arg(0)))).rawValue) },
+    "workingSets": { a in n(Entries.workingSets(try vExerciseEntry(a.arg(0)))) },
+    "warmupSets": { a in n(Entries.warmupSets(try vExerciseEntry(a.arg(0)))) },
+    "targetSets": { a in n(Entries.targetSets(try vExerciseEntry(a.arg(0)))) },
+    "progressSets": { a in n(Double(Entries.progressSets(try vExerciseEntry(a.arg(0)), try vEntrySets(a.arg(1))))) },
+    "entryMet": { a in b(Entries.entryMet(try vExerciseEntry(a.arg(0)), try vEntrySets(a.arg(1)))) },
+    "bracketFor": { a in
+        Entries.bracketFor(try vExerciseEntry(a.arg(0)), try a.arg(1).num(), try vKind(a.arg(2))).map { .object($0.fields) } ?? .null
+    },
+    "isOrphanSet": { a in
+        b(Entries.isOrphanSet(DictEntrySet(fields: try fields(a.arg(0))), Set(try a.arg(1).arr().map { try $0.str() })))
+    },
+    "buildEntries": { a in
+        let exercises = try a.arg(3).arr().map { (id: try $0["id"].str(), name: try $0["name"].str()) }
+        let built: [ExerciseEntry<DictEntryRow>] = Entries.buildEntries(
+            try vEntryRows(a.arg(0)), try vExtras(a.arg(1)), try vEntrySets(a.arg(2)), exercises, try vSubs(a.arg(4)))
+        return .array(built.map(jsEntry))
+    },
+    "setsForEntry": { a in
+        .array(Entries.setsForEntry(try vExerciseEntry(a.arg(0)), try vEntrySets(a.arg(1)), try vEntryRows(a.arg(2)),
+                                    Set(try a.arg(3).arr().map { try $0.str() })).map { .object($0.fields) })
+    },
+    "supersetLetter": { a in s(Entries.supersetLetter(try a.arg(0).int())) },
+    "supersetPartner": { a in
+        let done = Set(try a.arg(2).arr().map { try $0.str() })
+        return Entries.supersetPartner(try vExerciseEntries(a.arg(0)), try a.arg(1).optStr()) { done.contains($0.key) }
+            .map(jsEntry) ?? .null
+    },
+    "supersetInfo": { a in
+        .array(Entries.supersetInfo(try vExerciseEntries(a.arg(0))).map {
+            .array([s($0.key), obj(["tag": s($0.tag.tag), "first": b($0.tag.first), "last": b($0.tag.last)])])
+        })
+    },
+]
+
+let sessionOrderAdapters: [String: Adapter] = [
+    "reconcileEntryOrder": { a in
+        .array(SessionOrder.reconcileEntryOrder(try vExerciseEntries(a.arg(0)), try a.arg(1).arr().map { try $0.str() }).map(jsEntry))
+    },
+    "sessionEntryMoveIndex": { a in
+        guard let dir = SessionOrder.Direction(rawValue: try a.arg(2).str()) else { throw AdapterError("bad direction") }
+        return SessionOrder.sessionEntryMoveIndex(try vExerciseEntries(a.arg(0)), try a.arg(1).str(), dir, try vKeys(a.arg(3)))
+            .map { n(Double($0)) } ?? .null
+    },
+    "moveSessionEntry": { a in
+        .array(SessionOrder.moveSessionEntry(try vExerciseEntries(a.arg(0)), try a.arg(1).str(), try a.arg(2).num(),
+                                             try vKeys(a.arg(3))).map(jsEntry))
+    },
+    "orderedEntryBlocks": { a in
+        .array(SessionOrder.orderedEntryBlocks(try vExerciseEntries(a.arg(0)), try vKeys(a.arg(1))).map { .array($0.map(jsEntry)) })
+    },
+    "blockMoveIndex": { a in
+        n(Double(SessionOrder.blockMoveIndex(try a.arg(0).arr().map { try $0.arr() }, try a.arg(1).int(), try a.arg(2).int())))
+    },
+]
+
+let loadStyleAdapters: [String: Adapter] = [
+    "offersLoadStyle": { a in b(LoadStyle.offersLoadStyle(equipment: try a.arg(0).optStr(), name: try a.arg(1).str())) },
+    "defaultLoadStyle": { a in s(LoadStyle.defaultLoadStyle(equipment: try a.arg(0).optStr(), name: try a.arg(1).str()).rawValue) },
+    "resolveLoadStyle": { a in
+        s(LoadStyle.resolveLoadStyle(override: try vLoadStyle(a.arg(0)), equipment: try a.arg(1).optStr(), name: try a.arg(2).str()).rawValue)
+    },
+    "offersLoadStyleSwitch": { a in
+        b(LoadStyle.offersLoadStyleSwitch(equipment: try a.arg(0).optStr(), name: try a.arg(1).str(), override: try vLoadStyle(a.arg(2))))
+    },
+]
+
+let setReceiptAdapters: [String: Adapter] = [
+    "projectSetReceipt": { a in
+        let i = a.arg(0)
+        return jsReceipt(SetReceiptRules.projectSetReceipt(
+            setId: try i["setId"].str(), ownerId: try i["ownerId"].str(),
+            serverSetIds: Set(try i["serverSetIds"].arr().map { try $0.str() }),
+            serverVoidIds: Set(try i["serverVoidIds"].arr().map { try $0.str() }),
+            entries: try i["entries"].arr().map(vQueueEntry), correctionOf: try i["correctionOf"].optStr()))
+    },
+    "setQueueHeld": { a in
+        b(SetReceiptRules.setQueueHeld(try a.arg(0).arr().map(vQueueEntry), try a.arg(1).str(), try a.arg(2).optStr()))
+    },
+    "correctionWaiting": { a in
+        guard case let .object(links) = a.arg(1) else { throw AdapterError("expected the links object") }
+        let map = try links.mapValues { try $0.str() }
+        return SetReceiptRules.correctionWaiting(try vReceipt(a.arg(0)), map, try a.arg(2).str())
+            .map { obj(["originalId": s($0)]) } ?? .null
+    },
+]
 
 // MARK: - the registry
 
@@ -305,6 +588,23 @@ let vectorAdapters: [String: [String: Adapter]] = [
             return b(Corrections.isNoopCorrection(old: old, next: next))
         },
     ],
+    "sections": [
+        "normalizeSection": { a in s(Sections.normalizeSection(try a.arg(0).optStr())) },
+        "sectionRank": { a in n(Double(Sections.sectionRank(try a.arg(0).optStr()))) },
+        "supersetRunIssues": { a in .array(Sections.supersetRunIssues(try vRows(a.arg(0))).map(s)) },
+        "planEntries": { a in .array(Sections.planEntries(try vRows(a.arg(0))).map(vEntry)) },
+        "planBlocks": { a in .array(Sections.planBlocks(try vRows(a.arg(0))).map(vBlock)) },
+        "canonicalRowIds": { a in .array(Sections.canonicalRowIds(try vRows(a.arg(0))).map(s)) },
+        "sectionUnit": { a in .array(Sections.sectionUnit(try vRows(a.arg(0)), try a.arg(1).str()).map(vRow)) },
+        "entryBand": { a in vBand(Sections.entryBand(try vBlocks(a.arg(0)), try a.arg(1).str())) },
+        "blockBand": { a in vBand(Sections.blockBand(try vBlocks(a.arg(0)), try a.arg(1).str())) },
+        "moveBlock": { a in
+            Sections.moveBlock(try vBlocks(a.arg(0)), try a.arg(1).str(), try a.arg(2).int()).map { .array($0.map(vBlock)) } ?? .null
+        },
+        "moveEntry": { a in
+            Sections.moveEntry(try vBlocks(a.arg(0)), try a.arg(1).str(), try a.arg(2).int()).map { .array($0.map(vBlock)) } ?? .null
+        },
+    ],
     "sessionFocus": [
         "memberFinished": { a in b(SessionFocus.memberFinished(try member(a.arg(0)))) },
         "supersetRoundView": { a in
@@ -392,4 +692,8 @@ let vectorAdapters: [String: [String: Adapter]] = [
         "formatPlate": { a in s(Format.formatPlate(try a.arg(0).num(), try a.arg(1).unit())) },
         "formatStoredTwin": { a in s(Format.formatStoredTwin(try a.arg(0).num(), try a.arg(1).unit())) },
     ],
+    "entries": entriesAdapters,
+    "sessionOrder": sessionOrderAdapters,
+    "loadStyle": loadStyleAdapters,
+    "setReceipt": setReceiptAdapters,
 ]

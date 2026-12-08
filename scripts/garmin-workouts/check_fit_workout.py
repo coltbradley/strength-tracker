@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["fitdecode==0.11.0"]
+# ///
+# Pinned with hashes in the lockfile beside this file (audit D-12): run it as
+# `uv run --locked --script`, which refuses a stale or missing lock and checks
+# every downloaded artifact against the lock's sha256.
 """Round-trip check for a FIT workout file against its workout JSON (ST-99).
 
 Usage (no global install needed):
-    uv run --with fitdecode python3 -I scripts/garmin-workouts/check_fit_workout.py WORKOUT.json FILE.fit
+    uv run --locked --script scripts/garmin-workouts/check_fit_workout.py WORKOUT.json FILE.fit
 
 Decodes FILE.fit with fitdecode (an implementation independent of our encoder,
 CRCs checked) and asserts that every step and target in WORKOUT.json is in the

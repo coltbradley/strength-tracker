@@ -29,8 +29,10 @@ import { must, visibleExerciseIds } from "../lib/db.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { trimmedSingleLineName, trimmedText } from "../lib/writeValidation.ts";
 import {
+  dbRefusal,
   guard,
   jsonResult,
+  OPEN_PROPOSALS_FULL,
   type RequestContext,
   ToolError,
 } from "../lib/errors.ts";
@@ -915,19 +917,18 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
 
         const id = duplicate ? (duplicate.id as string) : crypto.randomUUID();
         if (!duplicate) {
-          must(
-            await db.client
-              .from("season_proposals")
-              .insert({
-                id,
-                user_id: db.ownerId,
-                ...content,
-                rationale: args.rationale ?? null,
-                source_note: args.source_note ?? null,
-              })
-              .select("id"),
-            "propose season",
-          );
+          const inserted = await db.client
+            .from("season_proposals")
+            .insert({
+              id,
+              user_id: db.ownerId,
+              ...content,
+              rationale: args.rationale ?? null,
+              source_note: args.source_note ?? null,
+            })
+            .select("id");
+          // At the open-draft cap (ST-183) the database's own words go back.
+          if (inserted.error) throw dbRefusal(inserted.error, "This season draft", [OPEN_PROPOSALS_FULL]);
         }
 
         return jsonResult({
@@ -1059,6 +1060,9 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
           proposed_on: today,
           gates: guardrails.evaluation ?? null,
           guardrails: guardrailSummary(guardrails).warnings,
+          // The warned rules' {tag, source, population, risk} as the engine
+          // said them at proposal time (TP-13): frozen, never re-read as live.
+          guardrail_evidence: guardrailSummary(guardrails).evidence ?? {},
           state_then: state.map((s) => ({
             track: s.track,
             phase: s.phase_name,
@@ -1226,24 +1230,23 @@ export function registerRecordDisruption(server: McpServer, db: Db, ctx: Request
         );
         const id = duplicate ? duplicate.id : crypto.randomUUID();
         if (!duplicate) {
-          must(
-            await db.client
-              .from("disruptions")
-              .insert({
-                id,
-                user_id: db.ownerId,
-                kind: args.kind,
-                starts_on: args.starts_on,
-                ends_on: args.ends_on ?? null,
-                fever_days: args.fever_days ?? null,
-                episode_id: args.episode_id ?? null,
-                note: args.note ?? null,
-                proposed_by: "coach",
-                confirmed_at: null,
-              })
-              .select("id"),
-            "record disruption",
-          );
+          const inserted = await db.client
+            .from("disruptions")
+            .insert({
+              id,
+              user_id: db.ownerId,
+              kind: args.kind,
+              starts_on: args.starts_on,
+              ends_on: args.ends_on ?? null,
+              fever_days: args.fever_days ?? null,
+              episode_id: args.episode_id ?? null,
+              note: args.note ?? null,
+              proposed_by: "coach",
+              confirmed_at: null,
+            })
+            .select("id");
+          // At the open-proposal cap (ST-183) the database's own words go back.
+          if (inserted.error) throw dbRefusal(inserted.error, "This disruption", [OPEN_PROPOSALS_FULL]);
         }
 
         return jsonResult({
