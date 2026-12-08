@@ -68,6 +68,9 @@ jobs:
       # than skips when it cannot start a server.
       - run: node --test scripts/plan-confirm-race.test.mjs
       - run: node scripts/check-release-ledger.mjs
+      # #93: push-auth-config.sh refuses a config that could reopen sign-up on
+      # the hosted project. Runs the real script with a stub CLI, no network.
+      - run: node --test scripts/push-auth-config.test.mjs
       # ST-189: the personal export's table coverage and two-lifter isolation
       # (as each lifter, through RLS), and the backup's dump filters, restore
       # prelude and fingerprint SQL, on the replayed chain. The age round trip
