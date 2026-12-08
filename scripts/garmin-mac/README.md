@@ -30,6 +30,18 @@ parse, validate and write.
    `"status":"ok"` means a pull landed.
 4. `scripts/garmin-mac/run.sh backfill`. This takes hours: two Garmin calls per
    day of wellness, plus one download per activity. It resumes if stopped.
+   When it finishes, refresh the planner's statistics on the tables it filled,
+   in the SQL editor (or `supabase db query`):
+
+   ```sql
+   analyze public.activities, public.activity_laps, public.activity_streams, public.wellness_daily;
+   ```
+
+   Autovacuum would get there on its own, but until it does a bulk load can
+   leave the planner with no statistics for these tables, and a plan chosen
+   blind can be seconds instead of milliseconds (audit C-3, ST-139: on 700
+   activities, the views over `v_activity_model_eligibility` took 3.2 s before
+   ANALYZE and 18 ms after). It is safe to run at any time.
 5. `scripts/garmin-mac/install.sh` from the main checkout, not a worktree.
 
 ## One run at a time

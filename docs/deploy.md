@@ -522,6 +522,10 @@ minute 17, and read `select * from v_integration_health` as that user.
 `last_error` says what Garmin answered otherwise. A first run fetches 30 days
 of wellness; a `/backfill` with an older `since` continues the older wellness
 range 30 days per hourly run (`integration_status.wellness_backfill_next`).
+After the first backfill of an account (this route or the Mac's
+`run.sh backfill`), run `analyze public.activities, public.activity_laps,
+public.activity_streams, public.wellness_daily;` so the planner is not left
+without statistics on a bulk load (`scripts/garmin-mac/README.md`, step 4; ST-139).
 
 One command does the secret, `project_url` and the connection row below, then
 verifies and reports `last_success_at` / `last_error` (names and flags only, no

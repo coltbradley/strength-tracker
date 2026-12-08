@@ -15,6 +15,13 @@ import {
   formatTable,
   st107AppTz,
   budgetFor,
+  calibrate,
+  runnerScale,
+  judge,
+  decemberViews,
+  CALIBRATION_REFERENCE_MS,
+  MAX_SCALE,
+  DECEMBER_TABLES,
   MAIN_USERS,
   NOISE_USERS,
 } from "./view-perf.mjs";
@@ -39,6 +46,37 @@ test("the dataset is production-shaped", () => {
   assert.ok(counts.sets >= 2 * counts.main_sets, `noise users add rows: ${counts.sets}`);
   assert.ok(counts.voids > 0 && counts.sessions > 1000 && counts.prescriptions > 10_000, JSON.stringify(counts));
   assert.ok(counts.checkins > 3000 && counts.coach_usage > 10_000 && counts.activities > 1000, JSON.stringify(counts));
+  // ST-139: two years of Garmin detail and three of wellness for the lifter.
+  const d = counts.december;
+  assert.ok(d.activity_laps > 3000 && d.activity_streams > 3000 && d.wellness_daily > 1000, JSON.stringify(d));
+});
+
+test("ST-139: every December table has rows for the main lifter, and every view over one reads some", async () => {
+  const U = MAIN_USERS[0].id;
+  assert.deepEqual(DECEMBER_TABLES.filter((t) => !(counts.december[t] > 0)), [], JSON.stringify(counts.december));
+  const views = await decemberViews(db);
+  assert.ok(views.length >= 15, `views over the December tables: ${views}`);
+  const empty = [];
+  for (const v of views) {
+    const [{ n }] = (await db.query(`select count(*)::int n from public.${v} where user_id = '${U}'`)).rows;
+    if (n === 0) empty.push(v);
+  }
+  assert.deepEqual(empty, [], "a view over a December table reads nothing for the lifter: its probe would time an empty table");
+});
+
+test("ST-138: a probe fails only when every round is over, each against that round's runner speed", () => {
+  // Noise on one round, a clean retry: pass, reported from the clean round.
+  const noisy = judge([{ times: [612, 590, 640], budget: 500 }, { times: [471, 488, 495], budget: 500 }]);
+  assert.deepEqual([noisy.over, noisy.best_ms, noisy.median_ms, noisy.runs, noisy.rounds], [false, 471, 488, 6, 2]);
+  // Over in every round, however the runner's speed moved: a regression.
+  const slow = judge([{ times: [900, 950, 940], budget: 500 }, { times: [1210, 1190, 1300], budget: 650 }]);
+  assert.deepEqual([slow.over, slow.best_ms, slow.budget_ms], [true, 900, 500]);
+  // The fastest run decides, not the median.
+  assert.equal(judge([{ times: [499, 900, 950], budget: 500 }]).over, false);
+  // A runner never gets less than the reference budget, nor more than MAX_SCALE of it.
+  assert.equal(runnerScale(CALIBRATION_REFERENCE_MS / 2), 1);
+  assert.equal(runnerScale(CALIBRATION_REFERENCE_MS * 1.5), 1.5);
+  assert.equal(runnerScale(CALIBRATION_REFERENCE_MS * 100), MAX_SCALE);
 });
 
 test("every public view is probed through RLS and through the service role", async () => {
@@ -51,11 +89,18 @@ test("every public view is probed through RLS and through the service role", asy
 });
 
 test("every view and read RPC is within its budget", async (t) => {
+  const calibration = await calibrate(db);
   const rows = await measure(db);
-  t.diagnostic(`slowest 15 (median of runs, PGlite):\n${formatTable(rows, 15)}`);
+  t.diagnostic(
+    `calibration ${calibration.toFixed(1)} ms (reference ${CALIBRATION_REFERENCE_MS} ms); runner scale per round: ` +
+      rows.scales.map((s) => s.toFixed(2)).join(", "),
+  );
+  t.diagnostic(`slowest 15 (fastest of runs, PGlite):\n${formatTable(rows, 15)}`);
+  const retried = rows.filter((r) => r.rounds > 1);
+  if (retried.length) t.diagnostic(`retried after the sweep: ${retried.map((r) => `${r.name} (${r.over ? "still over" : "within"})`).join(", ")}`);
   const over = rows.filter((r) => r.over);
   assert.deepEqual(
-    over.map((r) => `${r.name}: ${r.median_ms} ms > ${r.budget_ms} ms`),
+    over.map((r) => `${r.name}: ${r.best_ms} ms > ${r.budget_ms} ms in each of ${r.rounds} rounds`),
     [],
     "over budget; fix the view, or add a BUDGETS entry with a reason if the cost is inherent",
   );
@@ -65,7 +110,7 @@ test("the second main user, in another zone, is within budget too", async () => 
   // Same views through RLS only: a zone-dependent plan should not hide here.
   const rows = await measure(db, { userId: MAIN_USERS[1].id, runs: 1, filter: (p) => p.role === "authenticated" });
   const over = rows.filter((r) => r.over);
-  assert.deepEqual(over.map((r) => `${r.name}: ${r.median_ms} ms`), []);
+  assert.deepEqual(over.map((r) => `${r.name}: ${r.best_ms} ms > ${r.budget_ms} ms in each of ${r.rounds} rounds`), []);
 });
 
 test("the harness catches ST-107: the pre-fix app_tz breaks the budget", async () => {
@@ -76,13 +121,14 @@ test("the harness catches ST-107: the pre-fix app_tz breaks the budget", async (
   ).rows[0].d;
   await db.exec(await st107AppTz());
   try {
+    // With the retries and the runner scale CI uses: neither may excuse it.
     const [row] = await measure(db, { runs: 1, filter: (p) => p.name === "app_tz(uuid) x1000" });
-    assert.ok(row.over, `pre-fix app_tz x1000 took ${row.median_ms} ms, budget ${budgetFor(row.name)} ms`);
+    assert.ok(row.over, `pre-fix app_tz x1000 took ${row.best_ms} ms, budget ${budgetFor(row.name)} ms (scaled ${row.budget_ms})`);
   } finally {
     await db.exec(current);
   }
   const [again] = await measure(db, { runs: 1, filter: (p) => p.name === "app_tz(uuid) x1000" });
-  assert.ok(!again.over, `restored app_tz x1000: ${again.median_ms} ms`);
+  assert.ok(!again.over, `restored app_tz x1000: ${again.best_ms} ms`);
 });
 
 // ST-136: the sync capture triggers must not slow writes noticeably. Each
@@ -234,4 +280,31 @@ test("20261207053000: the strength views return the same rows as before the rewr
         and s.user_id in (${NOISE_USERS.map((u) => `'${u.id}'`).join(",")})`)).rows[0].n;
   for (const [k, v] of Object.entries(cover)) assert.ok(v > 0, `gate branch ${k} not exercised: ${JSON.stringify(cover)}`);
   assert.ok(flags.size >= 2, `fatigue flag kinds exercised: ${[...flags]}`);
+});
+
+test("20261208190000: v_activity_model_eligibility returns the same rows as before the rewrite", async () => {
+  // The OR join (m.id = c.id or m.duplicate_of = c.id) became a UNION ALL;
+  // every copy still counts, discarded copies included.
+  const old = await oldView(
+    "v_activity_model_eligibility",
+    "20261207020100_activities_canonical_fidelity.sql",
+    /create or replace view v_activity_model_eligibility with \(security_invoker = true\) as([\s\S]*?);/,
+  );
+  let rows = 0;
+  for (const u of [...MAIN_USERS, ...NOISE_USERS]) {
+    const d = await diffAs(u.id, "public.v_activity_model_eligibility", old);
+    assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `${u.id}: ${JSON.stringify(d)}`);
+    rows += d.total;
+  }
+  // The comparison means something only if the data has every case: runs
+  // with duplicates, duplicates that were discarded, and efforts whose copies
+  // disagree about eligibility (garmin_api is not model-eligible).
+  const cover = (await db.query(`
+    select (select count(*)::int from public.v_activity_model_eligibility where cardinality(origins) > 1) mixed,
+           (select count(*)::int from public.v_activity_model_eligibility where not model_eligible) withheld,
+           (select count(*)::int from public.v_activity_model_eligibility where model_eligible) eligible,
+           (select count(*)::int from public.activities d join public.v_live_activities c on c.id = d.duplicate_of
+             where d.discarded_at is not null) discarded_copies`)).rows[0];
+  for (const [k, v] of Object.entries(cover)) assert.ok(v > 0, `case ${k} not in the data: ${JSON.stringify(cover)}`);
+  assert.ok(rows > 1000, `rows compared: ${rows}`);
 });
