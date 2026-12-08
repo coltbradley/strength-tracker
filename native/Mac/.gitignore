@@ -3,3 +3,4 @@ StrengthMac.xcodeproj/
 # Written by `xcodegen generate` from project.yml.
 Info.plist
 StrengthMac.entitlements
+Config/Secrets.xcconfig

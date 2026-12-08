@@ -8,6 +8,7 @@
 // a response that said no, or a body that does not decode, is `.refused`.
 // Either way the last good answer is served from the cache, if there is one.
 
+import ErrorReports
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -32,14 +33,18 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     let send: HTTPSend
     let cache: ReadCacheStore
     let now: @Sendable () -> Date
+    /// Where a refused or unreadable read is reported (ST-159); offline is not.
+    let reporter: ErrorReporter
 
     public init(
         config: PostgRESTConfig,
         accessToken: @escaping @Sendable () async throws -> String,
         cache: ReadCacheStore,
         send: @escaping HTTPSend = PostgRESTAnalysisReads.urlSessionSend,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        reporter: ErrorReporter = NoErrorReporter()
     ) {
+        self.reporter = reporter
         self.config = config
         self.accessToken = accessToken
         self.cache = cache
@@ -54,13 +59,15 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     enum ReadError: Error {
         case offline
-        case refused(String)
+        /// The server answered no (or the answer would not decode). `status`
+        /// and `code` are what an error report may carry; the message is not.
+        case refused(String, status: Int? = nil, code: String? = nil, undecodable: Bool = false)
     }
 
     // MARK: Reads
 
     public func history(limit: Int) async -> Cached<HistoryPage>? {
-        await cached("mac:history:\(limit)") {
+        await cached("history", "mac:history:\(limit)") {
             let sessions = try await get([HistorySession].self, "sessions", [
                 ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"),
                 ("discarded_at", "is.null"), ("order", "started_at.desc,id.desc"), ("limit", String(limit)),
@@ -78,7 +85,7 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     }
 
     public func liftTrends(since: String) async -> Cached<LiftTrendData>? {
-        await cached("mac:trends:\(since)") {
+        await cached("lift_trends", "mac:trends:\(since)") {
             // Every page of the window, in a stable order, or nothing: a page
             // that fails throws, so a partial window is never cached as fresh.
             var points: [BestE1rmPoint] = []
@@ -103,7 +110,7 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     }
 
     public func season() async -> Cached<SeasonSnapshot>? {
-        await cached("mac:season") {
+        await cached("season", "mac:season") {
             let plans = try await get([TrainingPlan].self, "training_plans", [
                 ("select", "id,objective,starts_on,ends_on,confirmed_at,lead"),
                 ("superseded_at", "is.null"), ("limit", "1"),
@@ -122,7 +129,7 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     }
 
     public func calendar(from: String, to: String) async -> Cached<PlanCalendar>? {
-        await cached("mac:calendar:\(from):\(to)") {
+        await cached("calendar", "mac:calendar:\(from):\(to)") {
             struct ProgramId: Decodable { var id: String }
             let programs = try await get([ProgramId].self, "programs", [
                 ("select", "id"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
@@ -186,17 +193,20 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
         }
         guard (200..<300).contains(status) else {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            throw ReadError.refused(body?["message"] as? String ?? "HTTP \(status)")
+            throw ReadError.refused(body?["message"] as? String ?? "HTTP \(status)", status: status,
+                                    code: body?["code"] as? String)
         }
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
-            throw ReadError.refused("unreadable response from \(path)")
+            throw ReadError.refused("unreadable response from \(path)", status: status, undecodable: true)
         }
     }
 
     /// Fetch fresh; on failure serve the cache, saying why.
-    func cached<T: Codable & Sendable>(_ key: String, _ fetch: () async throws -> T) async -> Cached<T>? {
+    /// `read` is the read's fixed name, the only thing a failure report says
+    /// about it; `key` (with its ids and dates) never leaves the device.
+    func cached<T: Codable & Sendable>(_ read: String, _ key: String, _ fetch: () async throws -> T) async -> Cached<T>? {
         do {
             let value = try await fetch()
             let at = now()
@@ -204,7 +214,15 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
             return Cached(value: value, fetchedAt: at, stale: nil)
         } catch {
             let reason: StaleReason
-            if case ReadError.refused(let message) = error { reason = .refused(message) } else { reason = .offline }
+            if case let ReadError.refused(message, status, code, undecodable) = error {
+                reason = .refused(message)
+                // Only a server's answer is a failure to report; "not signed in" is a state.
+                if status != nil {
+                    reporter.report(ErrorEvents.failedRead(read: read, status: status, code: code, undecodable: undecodable))
+                }
+            } else {
+                reason = .offline
+            }
             guard let (data, at) = try? cache.get(key), let value = try? JSONDecoder().decode(T.self, from: data) else {
                 return nil
             }
