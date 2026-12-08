@@ -1,0 +1,1109 @@
+{
+  "about": "exercise_pattern() (TP-3, ST-122). The SQL function in supabase/migrations/20261208120000_tp3_strength_panel_views.sql is the authority; these cases are hand-reviewed against the pattern list in docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 3.5 and replayed against it by scripts/validate-db.mjs (\"TP-3 exercise_pattern vectors\"). Library rows use the seed's own name, primary muscles and category. Server-only: the panel views are read by RPC and cache, not ported. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry.",
+  "functions": {
+    "exercise_pattern": {
+      "args": [
+        "text",
+        "text[]",
+        "text"
+      ],
+      "params": [
+        "name",
+        "primary_muscles",
+        "category"
+      ],
+      "cases": [
+        {
+          "name": "squat: Barbell Squat (a squat)",
+          "args": [
+            "Barbell Squat",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "squat: Front Squat (Clean Grip) (clean grip is not a clean)",
+          "args": [
+            "Front Squat (Clean Grip)",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "squat: Goblet Squat (a squat)",
+          "args": [
+            "Goblet Squat",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "squat: Leg Press (a leg press is a squat, not a press)",
+          "args": [
+            "Leg Press",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "squat: Leg Extensions (knee-dominant isolation)",
+          "args": [
+            "Leg Extensions",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "squat: Wall Sit (an isometric squat hold)",
+          "args": [
+            "Wall Sit",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "squat: Reverse Nordic (a quad exercise, not a hamstring nordic)",
+          "args": [
+            "Reverse Nordic",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "squat: Hack Squat (a squat)",
+          "args": [
+            "Hack Squat",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "squat: Belt Squat (Machine) (a squat)",
+          "args": [
+            "Belt Squat (Machine)",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "hinge: Barbell Deadlift (a hinge)",
+          "args": [
+            "Barbell Deadlift",
+            [
+              "lower back"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Romanian Deadlift (a hinge)",
+          "args": [
+            "Romanian Deadlift",
+            [
+              "hamstrings"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Trap Bar Deadlift (a hinge)",
+          "args": [
+            "Trap Bar Deadlift",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Barbell Hip Thrust (a hinge)",
+          "args": [
+            "Barbell Hip Thrust",
+            [
+              "glutes"
+            ],
+            "powerlifting"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Good Morning (a hinge)",
+          "args": [
+            "Good Morning",
+            [
+              "hamstrings"
+            ],
+            "powerlifting"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Nordic Hamstring Curl (a hinge, not a curl)",
+          "args": [
+            "Nordic Hamstring Curl",
+            [
+              "hamstrings"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Lying Leg Curls (a hamstring curl is a hinge)",
+          "args": [
+            "Lying Leg Curls",
+            [
+              "hamstrings"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Pull Through (a pull-through is a hinge, not a pull)",
+          "args": [
+            "Pull Through",
+            [
+              "glutes"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Rack Pulls (a hinge)",
+          "args": [
+            "Rack Pulls",
+            [
+              "lower back"
+            ],
+            "powerlifting"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Power Clean (the pull from the floor is a hinge)",
+          "args": [
+            "Power Clean",
+            [
+              "hamstrings"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Clean and Jerk (the clean comes first)",
+          "args": [
+            "Clean and Jerk",
+            [
+              "shoulders"
+            ],
+            "olympic weightlifting"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Snatch (a hinge)",
+          "args": [
+            "Snatch",
+            [
+              "quadriceps"
+            ],
+            "olympic weightlifting"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Hyperextensions (Back Extensions) (a hinge)",
+          "args": [
+            "Hyperextensions (Back Extensions)",
+            [
+              "lower back"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: One-Arm Kettlebell Swings (a swing is a hinge)",
+          "args": [
+            "One-Arm Kettlebell Swings",
+            [
+              "hamstrings"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Glute Kickback (glutes by muscle, not a triceps kickback)",
+          "args": [
+            "Glute Kickback",
+            [
+              "glutes"
+            ],
+            "strength"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Tire Flip (strongman pick-up is a hinge)",
+          "args": [
+            "Tire Flip",
+            [
+              "quadriceps"
+            ],
+            "strongman"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: Atlas Stones (a hinge)",
+          "args": [
+            "Atlas Stones",
+            [
+              "lower back"
+            ],
+            "strongman"
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "single_leg: Bulgarian Split Squat (one leg before squat)",
+          "args": [
+            "Bulgarian Split Squat",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "single_leg: Barbell Walking Lunge (a lunge)",
+          "args": [
+            "Barbell Walking Lunge",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "single_leg: Dumbbell Step Ups (a step-up)",
+          "args": [
+            "Dumbbell Step Ups",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "single_leg: Single Leg Romanian Deadlift (one leg before hinge)",
+          "args": [
+            "Single Leg Romanian Deadlift",
+            [
+              "hamstrings"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "single_leg: Kettlebell Pistol Squat (a pistol)",
+          "args": [
+            "Kettlebell Pistol Squat",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "single_leg: Lateral Step-Down (a step-down)",
+          "args": [
+            "Lateral Step-Down",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "single_leg: Cossack Squat (a lateral one-leg squat)",
+          "args": [
+            "Cossack Squat",
+            [
+              "adductors"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "single_leg: Single Leg Leg Press (one leg before squat)",
+          "args": [
+            "Single Leg Leg Press",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "single_leg: Step-up with Knee Raise (one leg before core)",
+          "args": [
+            "Step-up with Knee Raise",
+            [
+              "glutes"
+            ],
+            "strength"
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "calf: Standing Calf Raises (a calf raise)",
+          "args": [
+            "Standing Calf Raises",
+            [
+              "calves"
+            ],
+            "strength"
+          ],
+          "expect": "calf"
+        },
+        {
+          "name": "calf: Single Leg Calf Raise (calf before one leg)",
+          "args": [
+            "Single Leg Calf Raise",
+            [
+              "calves"
+            ],
+            "strength"
+          ],
+          "expect": "calf"
+        },
+        {
+          "name": "calf: Seated Calf Raise (a calf raise)",
+          "args": [
+            "Seated Calf Raise",
+            [
+              "calves"
+            ],
+            "strength"
+          ],
+          "expect": "calf"
+        },
+        {
+          "name": "calf: Tibialis Raise (lower leg)",
+          "args": [
+            "Tibialis Raise",
+            [
+              "calves"
+            ],
+            "strength"
+          ],
+          "expect": "calf"
+        },
+        {
+          "name": "pull: Calf-Machine Shoulder Shrug (a shrug on the calf machine is a shrug)",
+          "args": [
+            "Calf-Machine Shoulder Shrug",
+            [
+              "traps"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "carry: Farmer's Walk (a carry)",
+          "args": [
+            "Farmer's Walk",
+            [
+              "forearms"
+            ],
+            "strongman"
+          ],
+          "expect": "carry"
+        },
+        {
+          "name": "carry: Suitcase Carry (a carry, not core)",
+          "args": [
+            "Suitcase Carry",
+            [
+              "abdominals"
+            ],
+            "strength"
+          ],
+          "expect": "carry"
+        },
+        {
+          "name": "carry: Overhead Carry (a carry, not a press)",
+          "args": [
+            "Overhead Carry",
+            [
+              "shoulders"
+            ],
+            "strength"
+          ],
+          "expect": "carry"
+        },
+        {
+          "name": "carry: Sled Push (loaded locomotion)",
+          "args": [
+            "Sled Push",
+            [
+              "quadriceps"
+            ],
+            "strongman"
+          ],
+          "expect": "carry"
+        },
+        {
+          "name": "carry: Yoke Walk (a carry)",
+          "args": [
+            "Yoke Walk",
+            [
+              "quadriceps"
+            ],
+            "strongman"
+          ],
+          "expect": "carry"
+        },
+        {
+          "name": "core: Plank (core)",
+          "args": [
+            "Plank",
+            [
+              "abdominals"
+            ],
+            "strength"
+          ],
+          "expect": "core"
+        },
+        {
+          "name": "core: Copenhagen Plank (core)",
+          "args": [
+            "Copenhagen Plank",
+            [
+              "adductors"
+            ],
+            "strength"
+          ],
+          "expect": "core"
+        },
+        {
+          "name": "core: Pallof Press (anti-rotation core, not a press)",
+          "args": [
+            "Pallof Press",
+            [
+              "abdominals"
+            ],
+            "strength"
+          ],
+          "expect": "core"
+        },
+        {
+          "name": "core: Hanging Leg Raise (core)",
+          "args": [
+            "Hanging Leg Raise",
+            [
+              "abdominals"
+            ],
+            "strength"
+          ],
+          "expect": "core"
+        },
+        {
+          "name": "core: Dead Bug (core, not a deadlift)",
+          "args": [
+            "Dead Bug",
+            [
+              "abdominals"
+            ],
+            "strength"
+          ],
+          "expect": "core"
+        },
+        {
+          "name": "core: McGill Curl-Up (core, not a curl)",
+          "args": [
+            "McGill Curl-Up",
+            [
+              "abdominals"
+            ],
+            "strength"
+          ],
+          "expect": "core"
+        },
+        {
+          "name": "core: Ab Roller (core)",
+          "args": [
+            "Ab Roller",
+            [
+              "abdominals"
+            ],
+            "strength"
+          ],
+          "expect": "core"
+        },
+        {
+          "name": "core: Kettlebell Turkish Get-Up (Lunge style) (a get-up is core)",
+          "args": [
+            "Kettlebell Turkish Get-Up (Lunge style)",
+            [
+              "shoulders"
+            ],
+            "strength"
+          ],
+          "expect": "core"
+        },
+        {
+          "name": "push: Barbell Bench Press - Medium Grip (a press)",
+          "args": [
+            "Barbell Bench Press - Medium Grip",
+            [
+              "chest"
+            ],
+            "strength"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Standing Military Press (a press)",
+          "args": [
+            "Standing Military Press",
+            [
+              "shoulders"
+            ],
+            "strength"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Push Press (a press)",
+          "args": [
+            "Push Press",
+            [
+              "shoulders"
+            ],
+            "olympic weightlifting"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Split Jerk (a jerk is a press)",
+          "args": [
+            "Split Jerk",
+            [
+              "quadriceps"
+            ],
+            "olympic weightlifting"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Pushups (a push-up)",
+          "args": [
+            "Pushups",
+            [
+              "chest"
+            ],
+            "strength"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Parallel Bar Dip (a dip)",
+          "args": [
+            "Parallel Bar Dip",
+            [
+              "triceps"
+            ],
+            "strength"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Dumbbell Flyes (a fly)",
+          "args": [
+            "Dumbbell Flyes",
+            [
+              "chest"
+            ],
+            "strength"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Triceps Pushdown (a pushdown)",
+          "args": [
+            "Triceps Pushdown",
+            [
+              "triceps"
+            ],
+            "strength"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Side Lateral Raise (shoulders by muscle)",
+          "args": [
+            "Side Lateral Raise",
+            [
+              "shoulders"
+            ],
+            "strength"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: Incline Dumbbell Bench With Palms Facing In (chest by muscle)",
+          "args": [
+            "Incline Dumbbell Bench With Palms Facing In",
+            [
+              "chest"
+            ],
+            "strength"
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "pull: Reverse Flyes (rear-delt work pulls)",
+          "args": [
+            "Reverse Flyes",
+            [
+              "shoulders"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Face Pull (a pull)",
+          "args": [
+            "Face Pull",
+            [
+              "shoulders"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Band Pull Apart (rear-delt work pulls)",
+          "args": [
+            "Band Pull Apart",
+            [
+              "shoulders"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: External Rotation with Band (rotator work pulls)",
+          "args": [
+            "External Rotation with Band",
+            [
+              "shoulders"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Pullups (a pull-up)",
+          "args": [
+            "Pullups",
+            [
+              "lats"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Chin-Up (a chin-up)",
+          "args": [
+            "Chin-Up",
+            [
+              "lats"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Wide-Grip Lat Pulldown (a pulldown)",
+          "args": [
+            "Wide-Grip Lat Pulldown",
+            [
+              "lats"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Bent Over Barbell Row (a row)",
+          "args": [
+            "Bent Over Barbell Row",
+            [
+              "middle back"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Barbell Curl (a curl)",
+          "args": [
+            "Barbell Curl",
+            [
+              "biceps"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Barbell Shrug (a shrug)",
+          "args": [
+            "Barbell Shrug",
+            [
+              "traps"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Palms-Up Barbell Wrist Curl Over A Bench (a curl over a bench, not a bench press)",
+          "args": [
+            "Palms-Up Barbell Wrist Curl Over A Bench",
+            [
+              "forearms"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Incline Bench Pull (a pull, not a bench press)",
+          "args": [
+            "Incline Bench Pull",
+            [
+              "middle back"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Muscle Up (a pull)",
+          "args": [
+            "Muscle Up",
+            [
+              "lats"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "pull: Wide-Grip Pulldown Behind The Neck (behind the neck is still a pulldown)",
+          "args": [
+            "Wide-Grip Pulldown Behind The Neck",
+            [
+              "lats"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "other: Box Jump (Multiple Response) (plyometrics category)",
+          "args": [
+            "Box Jump (Multiple Response)",
+            [
+              "hamstrings"
+            ],
+            "plyometrics"
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "other: Weighted Jump Squat (a jump is not a squat)",
+          "args": [
+            "Weighted Jump Squat",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "other: Pogo Jumps (plyometrics category)",
+          "args": [
+            "Pogo Jumps",
+            [
+              "calves"
+            ],
+            "plyometrics"
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "other: Thigh Adductor (adductors by muscle: other)",
+          "args": [
+            "Thigh Adductor",
+            [
+              "adductors"
+            ],
+            "strength"
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "other: Cable Hip Adduction (hip isolation)",
+          "args": [
+            "Cable Hip Adduction",
+            [
+              "quadriceps"
+            ],
+            "strength"
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "other: Isometric Neck Exercise - Sides (neck by muscle: other)",
+          "args": [
+            "Isometric Neck Exercise - Sides",
+            [
+              "neck"
+            ],
+            "strength"
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "other: Hamstring Stretch (stretching category)",
+          "args": [
+            "Hamstring Stretch",
+            [
+              "hamstrings"
+            ],
+            "stretching"
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "other: Rowing, Stationary (cardio category)",
+          "args": [
+            "Rowing, Stationary",
+            [
+              "quadriceps"
+            ],
+            "cardio"
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "squat: \"Back Squat\" (custom name, no muscles)",
+          "args": [
+            "Back Squat",
+            [],
+            null
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "hinge: \"Trap Bar DL\" (DL abbreviation)",
+          "args": [
+            "Trap Bar DL",
+            [],
+            null
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "hinge: \"RDL\" (RDL abbreviation)",
+          "args": [
+            "RDL",
+            [],
+            null
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "push: \"OHP\" (OHP abbreviation)",
+          "args": [
+            "OHP",
+            [],
+            null
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "push: \"Bench\" (bench alone is the press)",
+          "args": [
+            "Bench",
+            [],
+            null
+          ],
+          "expect": "push"
+        },
+        {
+          "name": "pull: \"Weighted Pull-Up\" (a pull-up)",
+          "args": [
+            "Weighted Pull-Up",
+            [],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "single_leg: \"Split Squat\" (one leg)",
+          "args": [
+            "Split Squat",
+            [],
+            null
+          ],
+          "expect": "single_leg"
+        },
+        {
+          "name": "calf: \"Seated Soleus Raise\" (calves by muscle)",
+          "args": [
+            "Seated Soleus Raise",
+            [
+              "calves"
+            ],
+            "strength"
+          ],
+          "expect": "calf"
+        },
+        {
+          "name": "other: \"Mystery Machine\" (nothing to go on: other)",
+          "args": [
+            "Mystery Machine",
+            [],
+            null
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "squat: \"Mystery Machine\" (the first primary muscle decides)",
+          "args": [
+            "Mystery Machine",
+            [
+              "quadriceps"
+            ],
+            null
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "hinge: \"Mystery Machine\" (only the FIRST primary muscle)",
+          "args": [
+            "Mystery Machine",
+            [
+              "hamstrings",
+              "quadriceps"
+            ],
+            null
+          ],
+          "expect": "hinge"
+        },
+        {
+          "name": "squat: \"BACK SQUAT\" (case-insensitive)",
+          "args": [
+            "BACK SQUAT",
+            [],
+            null
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "other: NULL (all NULL: other, never NULL)",
+          "args": [
+            null,
+            null,
+            null
+          ],
+          "expect": "other"
+        },
+        {
+          "name": "squat: \"Squat\" (NULL muscles)",
+          "args": [
+            "Squat",
+            null,
+            null
+          ],
+          "expect": "squat"
+        },
+        {
+          "name": "pull: \"Single Arm Dumbbell Row\" (one ARM is not one leg)",
+          "args": [
+            "Single Arm Dumbbell Row",
+            [
+              "middle back"
+            ],
+            "strength"
+          ],
+          "expect": "pull"
+        },
+        {
+          "name": "other: \"Barbell Squat\" (category first)",
+          "args": [
+            "Barbell Squat",
+            [
+              "quadriceps"
+            ],
+            "stretching"
+          ],
+          "expect": "other"
+        }
+      ]
+    }
+  }
+}
