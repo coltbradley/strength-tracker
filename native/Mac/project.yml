@@ -12,6 +12,9 @@ options:
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
+configFiles:
+  Debug: Config/Mac.xcconfig
+  Release: Config/Mac.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -25,12 +28,19 @@ packages:
     path: ../StrengthUI
   StrengthCore:
     path: ../StrengthCore
+  # Crash and error reporting (ST-159). Pinned exactly; its binary framework
+  # ships its own PrivacyInfo.xcprivacy.
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: 9.35.0
 targets:
   StrengthMac:
     type: application
     platform: macOS
     sources:
       - Sources
+      # The Sentry binding, shared with the iPhone app (ST-159).
+      - ../CrashReporting
     dependencies:
       - package: StrengthUI
         product: StrengthUI
@@ -42,6 +52,10 @@ targets:
         product: GarminDelivery
       - package: StrengthCore
         product: StrengthCore
+      - package: StrengthUI
+        product: ErrorReports
+      - package: Sentry
+        product: Sentry
     entitlements:
       path: StrengthMac.entitlements
       properties:
@@ -58,6 +72,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.healthcare-fitness
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        # Empty unless Config/Secrets.xcconfig sets it: reporting is then a no-op.
+        SentryDSN: $(SENTRY_DSN)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: productions.graphite.strength.mac
