@@ -5632,3 +5632,58 @@ the owner can dismiss rows directly. Other coach-proposal tables
 (`adaptation_proposals`, `phase_transitions`, annotation and debrief
 proposals) have the same shape and are not capped here; the trigger can be
 attached to them (#116).
+
+## 2026-12-08: The load views: estimates, daily and weekly rollups, the two lines, vs usual (TP-2, ST-121)
+
+**Decision:** the load chart and the Today load line (training-picture spec
+3.1 and 3.4) read `security_invoker` views in
+`20261208140000_tp2_load_views.sql`. Nothing is stored.
+
+- **`load_au_est`** is appended to `v_strength_session_load` and
+  `v_endurance_session_load`, each on its own side, with `est_rpe` and
+  `est_rated_sessions` (the count the median rests on). It is set only for an
+  unrated session: minutes × the median session RPE of the athlete's rated
+  sessions of that modality in the `load.estimate` window of local days
+  before it, given `min_rated_sessions` of them. The window ends the day
+  before, so an estimate does not move with today. `load_au` stays NULL.
+  `v_weekly_session_load` gains `load_au_est` and `estimated_sessions`.
+- **Cross-side rollups** `v_daily_session_load`, `v_load_trend` and
+  `v_weekly_load_vs_usual`, all model-eligible efforts only (the basis of
+  `v_weekly_session_load` since 20261207080200), so bars, band and lines
+  agree. `withheld_sessions` counts the rest.
+- **The lines** are the spec's recursion, computed as its closed form (one
+  running window sum over a day grid), not a recursive CTE. Shown for 400
+  days; the sum starts 126 days (3 × 42) earlier, from zero, so the oldest
+  day shown is within about 5% of the full-history value and a 52-week chart
+  does not open on a fake ramp. That reads 526 days of sessions, not 400; the
+  400-day bound in the spec is a cost bound, and the closed form is linear.
+  Per-modality parts (lift, run, other) sum to each line. The lines are never
+  differenced, divided or banded, and no column is named for fitness,
+  fatigue or form.
+- **Coverage** is `rated × 100 >= load.coverage × (sessions + withheld)`,
+  never output as a percentage. A withheld effort counts as a session whose
+  load the reader cannot use, like an unrated one, so the coach never sees a
+  band or a solid line over efforts it cannot see. A window with no session
+  is met: its zeros are real.
+- **Your usual** is min, median and max over the qualifying weeks among the
+  `load.usual` weeks before each week, a week's value being the bar's full
+  height (rated + estimated). A week with no session after the athlete's
+  first is a real zero week and qualifies. Under `min_weeks` the band is
+  NULL beside its count. The week is shown beside the band, never divided by
+  it, and nothing grades it.
+- **The estimate's median uses every rated effort of the modality**,
+  withheld ones included: the RPE is the athlete's own tap, not the source's
+  measurement. Which efforts' load reaches the coach is decided at the
+  rollups.
+- **EB-19 follows dependencies through views.** The direct check never saw a
+  view that reads `v_endurance_session_load`; the allowlist now names
+  `v_weekly_session_load` and `v_training_gaps` (the ST-100 meeting points)
+  and the three TP-2 rollups, so a strength view that reads any of them
+  fails.
+
+**Residual:** the athlete's own chart reads the same model-eligible basis, so
+for an athlete whose Garmin data is not cleared for the model (no
+`data_origin_overrides` row) the Garmin-only runs are counted as withheld,
+not drawn. That is the ST-100 basis, unchanged here; drawing them for the
+athlete while hiding them from the coach would need a second, unfiltered
+series.
