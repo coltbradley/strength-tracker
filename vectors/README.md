@@ -43,6 +43,11 @@ One file per module, `vectors/<module>.json`:
 | `rpe.json` | `constants` (the set and session scales) |
 | `e1rm.json` | `epleyE1rm`, `qualifiesForE1rm` |
 | `format.json` | `formatAuthoredLoad`, `formatPlate`, `formatStoredTwin` |
+| `sections.json` | `normalizeSection`, `supersetRunIssues`, `sectionRank`, `planEntries`, `planBlocks`, `canonicalRowIds`, `sectionUnit`, `entryBand`, `blockBand`, `moveBlock`, `moveEntry` (a planned day's ramp, superset and section structure; rows carry only `id`, `exercise_id`, `section`, `superset_group`) |
+| `entries.json` | `plannedExerciseId`, `isLocalBracket`, `groupRamps`, `bracketKind`, `workingSets`, `warmupSets`, `targetSets`, `progressSets`, `entryMet`, `bracketFor`, `isOrphanSet`, `buildEntries`, `setsForEntry`, `supersetLetter`, `supersetPartner`, `supersetInfo` (a session's exercises and their sets; prescription rows and sets carry only the keys the rules read plus `position`/`id`, which must ride through untouched. `isOrphanSet` and `setsForEntry` take the known prescription ids as an array, `supersetPartner` the done entries' keys, and `supersetInfo` returns its Map as `[key, tag]` pairs in insertion order) |
+| `sessionOrder.json` | `reconcileEntryOrder`, `sessionEntryMoveIndex`, `moveSessionEntry`, `orderedEntryBlocks`, `blockMoveIndex` (today's order: whole blocks move, separate runs never join) |
+| `loadStyle.json` | `offersLoadStyle`, `defaultLoadStyle`, `resolveLoadStyle`, `offersLoadStyleSwitch` (plates or pin stack, from equipment and name) |
+| `setReceipt.json` | `projectSetReceipt`, `setQueueHeld`, `correctionWaiting` (what a set's receipt may claim; the server id sets arrive as arrays) |
 
 ## Format
 

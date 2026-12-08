@@ -5444,6 +5444,127 @@ legitimate paths, so the second layer costs nothing:
 delete one, the coach says when it relaxes an injury, and the `<untrusted_files>`
 rules still apply.
 
+## 2026-12-08: Backups are an encrypted copy outside Supabase, restored by a drill; the personal export reads as the lifter (ST-189)
+
+**Decision:** three layers, each for a different failure.
+
+1. **Supabase's own backups,** for a bad write while the project still
+   exists. The owner records the schedule, the retention and PITR in
+   `docs/deploy.md`.
+2. **A daily encrypted copy outside the account,** for losing the project
+   or the account:
+   - `scripts/backup/backup.mjs`, scheduled by launchd on the Mac mini;
+   - restored by `restore.mjs`;
+   - proven by `restore-drill.mjs`, which runs the same restore code into a
+     fresh local stack.
+3. **A personal export,** for a lifter's own copy:
+   - server side, `public.export_catalogue()`, SECURITY INVOKER;
+   - client side, a CLI that pages PostgREST and Storage with the lifter's
+     own token.
+
+**The copy:**
+
+- **Encryption.** It is encrypted with age to public keys only. The
+  identities stay off the machine taking backups.
+- **Contents.** Roles, schema, every row (auth accounts and Storage
+  metadata included), Storage policies, pg_cron jobs and every raw file.
+- **Left out on purpose.** Vault, whose values are encrypted with the
+  project's own key; sessions and refresh tokens, since a copy lives for
+  months; and pg_net's queue, which would replay HTTP calls.
+- **Procedure.** It mirrors `supabase db dump`, and fixes what the drill
+  found that procedure loses or breaks: cron jobs, the `app_mutator`
+  membership, Storage policies, and default privileges that re-grant `anon`.
+
+**Why launchd on the Mac mini, not a GitHub Actions schedule:**
+
+- **The repo is public.** A scheduled workflow would hold the production
+  database URL and a service-level Storage key as Actions secrets. Any
+  workflow change merged to `main` could read them.
+- **Actions is unreliable here** (billing, dropped events; AGENTS.md,
+  Operations). A backup that silently stops is worse than none, because it
+  looks like one.
+- **The copy must live outside the Supabase account.** From Actions it
+  would need another cloud credential, or would land in GitHub artifacts,
+  which expire.
+- **The Mac mini is already set up for this.** It runs the owner's Garmin
+  LaunchAgent, with secrets in the Keychain (2026-12-07). It is
+  owner-controlled hardware, and launchd runs a missed night once on wake.
+
+The cost: the Mac must stay on and logged in, and its health is a log line
+the owner has to look at. A stale-backup alert is a follow-up.
+
+**Why the export is an invoker function plus paging, not one call:**
+
+- **A SECURITY DEFINER function returning the caller's rows** would bypass
+  RLS. A missed filter would be a leak, and AGENTS.md forbids
+  `anon`/`authenticated`-callable definers in `public`.
+- **An Edge Function with the service role** would make the code, not RLS,
+  the boundary.
+- **One invoker function returning a single JSON document** would hit
+  `authenticated`'s 8 s statement timeout for a lifter with years of sets
+  (about 50,000 rows).
+- **Instead,** the catalogue lists each table, its page key and its count.
+  The CLI pages each table under RLS, then re-checks every count so an
+  export taken mid-workout fails rather than lies.
+- **Coverage is a test.** A new table with a `user_id` must be in the
+  catalogue (a migration) or in `personal-export.test.mjs`'s `EXCLUDED`
+  list with its reason.
+
+**B-11** (ST-164, PR #86): a restore rewinds transaction ids. The runbook
+runs `sync.rebase` before devices reconnect, and the drill runs it on every
+restored copy once the function exists. The fix itself is ST-164's.
+
+## 2026-12-08: a plan edit on the user's behalf carries confirm_change into the locked write (ST-191, #56)
+
+**Decision:** `replace_planned_workout_prescriptions` takes the caller's
+`p_confirm_change` (default false) and re-checks `programs.confirmed_at` under
+a lock on the program row, taken before the day's (`20261208070000`). Parent
+first, as `create_planned_workout_atomic`, `repeat_planned_workout_atomic` and
+`write_program_atomic` already did. It returns the confirmed state it saw, so
+`update_planned_workout` reports where the edit actually landed.
+
+**Why:** `update_planned_workout` read `confirmed_at` at lookup and the
+replacement never looked at the program. An edit admitted against a draft
+could commit after a confirm (Claude Desktop's `confirm_program`, the ST-65
+card) and change a live calendar without approval. A confirm is an UPDATE of
+the program row, and an UPDATE's row lock conflicts with the edit's, so the
+two now serialise: whichever commits second sees the other.
+
+**Every path that changes a program's days, traced:**
+- *On the user's behalf (service role):* the replacement (fixed here),
+  repeat and phase append (already checked under `FOR UPDATE`). Also
+  `create_planned_workout_atomic`, whose service-role branch had no decision
+  to carry and no caller: it now refuses a confirmed target and the
+  confirmed default plan. `delete_program` discards a draft only while it is
+  still a draft, in the same UPDATE. Under-lock refusals reach the model as a
+  "confirmed since you checked, ask and retry" ToolError, not a server error.
+- *By the owner:* `apply_plan_edit[_with_delete]`, `swap_planned_workout_order`,
+  the owner path of create, bare owner-RLS writes, and their `mutations.*`
+  wrappers. They require `auth.uid()` to be the owner. The confirm-change rule
+  stops Claude changing a plan the lifter did not approve, so an owner's own
+  edit is its own approval. Unchanged.
+
+**Lock mode:** `FOR SHARE` on the program, not `FOR UPDATE`. It conflicts
+with a confirm, a discard and the `FOR UPDATE` that create/repeat/append take
+(they compute `max(day_index) + 1`). It does not conflict with another edit's
+`FOR SHARE` or with the `KEY SHARE` an insert's foreign key takes, so edits to
+two days of one program still run side by side. Nothing locks a day and then
+its program, so there is no deadlock order. `scripts/plan-confirm-race.test.mjs`
+proves each interleaving on a throwaway Postgres (PGlite has one connection).
+
+**Deploy window:** the signature changes (fifth argument, `void` to `jsonb`),
+so the 4-argument function is dropped rather than left as an overload
+PostgREST cannot choose between. The default is false, so until the
+mcp-server redeploy lands after the migration, the old tool's edits to
+CONFIRMED programs are refused. Draft edits keep working.
+
+**Residual (not this change):** the ST-65 card checks the draft's revision
+before its UPDATE, not under a lock. A Claude edit to the draft can still
+commit between that check and the confirm, and the card then activates days
+the lifter did not see. The edit landed on a draft, which needs no decision,
+so #56's rule holds. Closing that needs a revision the confirm compares in the
+same statement: GitHub #111.
+
 ## 2026-12-08: Evidence policy wiring (ST-132, TP-13)
 
 Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
@@ -5514,6 +5635,74 @@ here.
   Section 8 asks for the basis column only. The observation is the evidence
   snapshot; linking the two can follow when the app shows it.
 
+## 2026-12-08: a row may only name an exercise its writer can see (ST-137)
+
+Audit 2026-12-08 C-1: `sets`, `prescriptions`, `training_maxes`,
+`exercise_notes` and `session_skips` accepted another user's private custom
+exercise, because their policies pinned only `user_id` and the foreign key
+checks as the table owner. `20261208020000` closes it. Choices made:
+
+- **Policies, not a trigger.** The `exists (select 1 from exercises e ...)`
+  clause goes into the existing insert and update policies, the shape
+  `goals`, `exercise_prefs`, `events` and `adaptation_proposals` already
+  have, so there is one rule and RLS stays the boundary. A trigger could have
+  checked only a changed `exercise_id`, but it would have been a second
+  mechanism for the same rule.
+- **The update arm is unconditional**, as on `goals_update`: an update of a
+  row whose exercise its owner cannot see is refused even when
+  `exercise_id` is unchanged. No legitimate row is in that state (unowned
+  custom rows were repaired in 20260901010000), and such a row is already
+  missing from the plan view.
+- **No named refusal in `log_set_v1`.** The mutation runs under these
+  policies, so it refuses with the policy's 42501, the code a direct write
+  gets, and the outbox classifies both alike (dead, 'blocked'). A named
+  MRREJ code would answer 422 ('rejected') on one path and 403 on the other.
+  `set_exercise_note_v1` keeps its existing `exercise_not_found`.
+- **The readers filter too.** Rows written before the fix still exist, so
+  the MCP readers that label sets with exercise names
+  (`get_recent_sessions`, `lastTimeFor`) go through `visibleExerciseNames`.
+- A validate-db structural check fails on any `authenticated` insert or
+  update policy, on a table with a foreign key to `exercises`, that lacks the
+  clause.
+
+## 2026-12-08: open coach proposals are capped per athlete in the database (ST-183)
+
+Audit finding D-10 (`docs/audits/2026-12-08-full-audit/D-functions.md`).
+`propose_season`, `propose_injury_episode` and `record_disruption` dedupe only
+an exact repeat, so a coach steered by injected text could write proposals
+without end, each a card the athlete dismisses by hand, none ever deleted.
+
+**Decision:** a BEFORE INSERT trigger, `cap_open_proposals()`
+(20261208080000), refuses a new PENDING row once the athlete has 5 season
+drafts, 10 injury proposals or 10 disruption proposals waiting, with SQLSTATE
+54000 and a message and hint written for the model. The tools pass that through
+`dbRefusal`, so the coach is told how many are waiting and to ask the athlete
+to confirm or dismiss some in the app. In the database, not the tools, because
+the service role bypasses RLS and a tool-side count binds one writer only.
+
+- **What counts:** confirmed_at and dismissed_at both null, which only a coach
+  row can be (an athlete's own write is confirmed by writing it, so the app is
+  never refused). A season draft counts only while it was drafted against the
+  live plan: one made stale by a plan change can only be dismissed and must
+  not block the next season.
+- **The numbers:** drafts are immutable, so each revision in one conversation
+  is a new draft; 5 covers a draft, an alternative and some revisions. An
+  injury history told at once can name several episodes (ST-108 began with
+  three in one message); 10 covers a full history and is still one screen of
+  cards. Backdated disruptions follow the same reasoning.
+- **Concurrency:** a transaction advisory lock per table and athlete, so two
+  racing inserts cannot both pass at cap - 1.
+- **Unchanged:** a coach proposal is still invisible to the fact views until
+  confirmed, and an exact repeat is still answered with the existing row, at
+  the cap too.
+
+**Residual:** no client shows season or disruption proposals yet (native will),
+so until then the cap is reached and stays reached; the coach says why, and
+the owner can dismiss rows directly. Other coach-proposal tables
+(`adaptation_proposals`, `phase_transitions`, annotation and debrief
+proposals) have the same shape and are not capped here; the trigger can be
+attached to them (#116).
+
 ## 2026-12-08: The Strength panel's reads: movement patterns, primary lifts, e1RM band (TP-3, ST-122)
 
 **Decision:** the Strength panel (training-picture spec section 3.5) reads two
@@ -5559,7 +5748,9 @@ new `security_invoker` views and one immutable function, all in
   counts only if its exercise is public or owned by the row's user
   (`exercise_owners`), in addition to RLS. So the service role (MCP) cannot
   show one lifter another lifter's private custom exercise, even through a
-  row that points at one.
+  row that points at one. ST-137 (20261208020000) now refuses such a row on
+  new client writes, but it leaves existing rows alone and the service role
+  bypasses RLS, so this read-side filter stays.
 
 **Why:** the spec fixes the rules and the ±5% (1RM test-retest CV, STRONG);
 these choices keep the panel from going empty on partial labelling, keep a

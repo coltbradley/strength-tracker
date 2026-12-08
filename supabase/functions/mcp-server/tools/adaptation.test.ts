@@ -615,3 +615,24 @@ Deno.test("get_adaptation_proposals with proposal_id returns the frozen evidence
   assertEquals(body.data.proposal.decision, "pending");
   assertOwnerScoped(t.calls);
 });
+
+// Audit D-8: ids are checked like every other tool's (.guid()), so an id that
+// is valid hex but not RFC-versioned, which Postgres stores happily, is not
+// refused at the schema.
+Deno.test("D-8: an id without RFC version bits is accepted, as every other tool accepts it", async () => {
+  const t = toolHarness(registerGetAdaptationProposals, "get_adaptation_proposals", fixtures({
+    adaptation_proposals: [{
+      id: "p1", kind: "deload", modality: "strength", evidence: { frozen: true },
+      confirmed_at: null, dismissed_at: null,
+    }],
+  }));
+  const body = payload(await t.run({ proposal_id: "00000000-0000-0000-0000-000000000001" }));
+  assertEquals(body.data.proposal.decision, "pending");
+  let refused = false;
+  try {
+    await t.run({ proposal_id: "not-a-uuid" });
+  } catch {
+    refused = true;
+  }
+  assertEquals(refused, true, "a malformed id is still refused at the schema");
+});

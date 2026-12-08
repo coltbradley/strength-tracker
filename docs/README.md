@@ -13,6 +13,7 @@ that fits, it is not answered in `docs/`.
 | How to release | [`deploy.md`](deploy.md) (a runbook; it holds no production status) and the stop-release [`roadmaps/release-ledger.md`](roadmaps/release-ledger.md) |
 | One-time setup | [`setup.md`](setup.md); the owner's open setup steps are [`roadmaps/2026-12-06-setup-checklist.md`](roadmaps/2026-12-06-setup-checklist.md) |
 | Security model | [`security.md`](security.md) |
+| Backups, the restore drill, a real restore, and a lifter's own export | [`deploy.md`, "Backups and the restore drill"](deploy.md#backups-and-the-restore-drill); the scripts are in [`../scripts/backup/`](../scripts/backup/README.md) |
 | User flows that must stay walkable | [`flows.md`](flows.md) |
 | Architecture overview | [`architecture.md`](architecture.md) |
 | The load-path release gate | [`live-load-sync-e2e.md`](live-load-sync-e2e.md) |
