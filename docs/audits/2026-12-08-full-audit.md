@@ -5,6 +5,8 @@ the seven audit passes sit beside this file in `2026-12-08-full-audit/`
 (A iPhone, B Mac and sync, C database, D edge functions, E PWA, F project
 state, G external research). The raw test log is not committed (`*.log` is
 gitignored); its results are in the "Clean results" table in section 5.
+Paths under `/private/tmp/` in the pass reports were scratch copies on the
+audit machine and are not in the repository.
 
 Every finding is filed in Linear (team ST). Section 8 maps each finding to its
 issue, and `docs/roadmaps/2026-12-08-forward-plan.md` orders them. Production
@@ -23,15 +25,16 @@ usage figures gathered during the audit are left out of this public copy.
 
 ## 1. The short version
 
-The code is in good shape. Every test suite passes, production runs exactly
+The code is in good shape. Every test suite that ran passes (the Swift
+`StrengthUI` package did not build without Xcode, so its 28 tests did not run),
+production runs exactly
 what is on `main`, and seven independent passes found no critical bug and no
 cross-user read path. The architecture (RLS as the boundary, append-only sets
 with voids, an idempotent mutation contract, TypeScript and Swift held to the
 same 28,410 test vectors) is more rigorous than most commercial apps in this
 category.
 
-The mutation ledger in production has zero rows, so the new write path has
-never carried a real write. The 212 October fixes merged and deployed on
+The new write path has never carried a real write in production. The 212 October fixes merged and deployed on
 2026-12-06 and 2026-12-07 and were never phone-accepted (ST-3 to ST-6).
 
 The engineering effort is going to the server, not to the apps you want. In
@@ -106,17 +109,20 @@ The problem is sequencing, not design. Three things stand out:
 1. Server scope is outrunning every client. Injury and adaptation proposals
    have no PWA screen, the Mac reads fixtures, and the iPhone is unmerged.
    Each new server layer (training picture, fuelling, REDs) is more surface
-   the native apps must eventually render and port, for two users and zero
-   recent sessions.
+   the native apps must eventually render and port, for a handful of users.
 2. The acceptance loop is missing. "Done" in Linear means code merged:
    ST-91 is Done while its exit criterion is false, and ST-71, ST-96 and
    ST-82 are Done with their owner halves open. The 212 fixes were never
    checked on a phone. The native spec's own M4 exit gate is "two lifters
-   train four weeks with zero lost or rejected sets", and nobody is training.
+   train four weeks with zero lost or rejected sets", and that soak has not
+   started.
 3. Full local-first sync is the single largest native item (about 27 days)
    and it does not change whether the lifter can log a set in a basement.
    The iPhone already has a durable local mutation log and fetch-and-cache
-   reads. Ship on that, then build local-first reads.
+   reads. Ship on that, then build local-first reads. One limit: a plan never
+   opened online is not on the phone, so fetch-and-cache needs the day opened
+   once with signal. The owner has since put sync in scope beside the parity
+   work (recommendation 7), and the other lifters move only after it lands.
 
 The Mac plan is sound as a read-only analysis app first (B and G agree), and
 native SwiftUI over Catalyst matches current guidance.
@@ -251,22 +257,22 @@ locally, empty `p_streams`).
 
 ### Clean results
 
-| Check                                                                                                      | Result                                                                                                                                     | Owner        |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| validate-db (full migration chain in PGlite)                                                               | pass, 434 checks                                                                                                                           | C            |
-| Migration arrival order vs filename order                                                                  | all 119 replayed both ways, zero schema differences, no collisions                                                                         | C            |
-| RLS on every public table; insert policies pin `user_id`; no update or delete policy on append-only tables | clean (except C-1)                                                                                                                         | C            |
-| SECURITY DEFINER functions                                                                                 | `search_path` pinned, none executable by `anon` or `authenticated`                                                                         | C            |
-| Views                                                                                                      | all 61 `security_invoker`, only `v_live_sets` reads `sets`, `app_tz(row user_id)` throughout                                               | C            |
-| MCP owner scoping                                                                                          | every `.from()`, `.rpc()` and write scoped by `db.ownerId`; `dbFor` per request                                                            | D            |
-| OAuth and coach token lifecycle                                                                            | client_id required; reservation before spend; revoke in `finally`                                                                          | D            |
-| Deno suites                                                                                                | mcp-server 409, coach 86, push-alerts 30, endurance-sync 88, all pass; `deno check` clean                                                  | D            |
-| PWA invariants                                                                                             | IndexedDB still version 1; `registerType: prompt`; no `dangerouslySetInnerHTML`; identity holding; correction ordering; replay idempotency | E            |
-| PWA suites                                                                                                 | typecheck clean, build ok, 168 files and 2,358 tests pass                                                                                  | orchestrator |
-| Node suites                                                                                                | 282 of 282 (CI list), `check-selects` 1,177 columns, `check-invariants` 5 of 5, release ledger ok                                          | orchestrator |
-| StrengthCore                                                                                               | 8 tests, 28,410 vectors pass; no JS-semantics violations in Sources                                                                        | A, B         |
-| PR #86                                                                                                     | 20 of 20 tests on local Postgres 17                                                                                                        | B            |
-| Coach model ids and "16 mutations"                                                                         | match AGENTS.md and the plan                                                                                                               | D, F         |
+| Check                                                                                                      | Result                                                                                                                                          | Owner        |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| validate-db (full migration chain in PGlite)                                                               | pass, 434 checks                                                                                                                                | C            |
+| Migration arrival order vs filename order                                                                  | all 119 replayed both ways, zero schema differences, no collisions                                                                              | C            |
+| RLS on every public table; insert policies pin `user_id`; no update or delete policy on append-only tables | clean (except C-1)                                                                                                                              | C            |
+| SECURITY DEFINER functions                                                                                 | in `public`: `search_path` pinned, none executable by `anon` or `authenticated`. `mutations.apply` is the intended exception, in its own schema | C            |
+| Views                                                                                                      | all 61 `security_invoker`, only `v_live_sets` reads `sets`, `app_tz(row user_id)` throughout                                                    | C            |
+| MCP owner scoping                                                                                          | every `.from()`, `.rpc()` and write scoped by `db.ownerId`; `dbFor` per request                                                                 | D            |
+| OAuth and coach token lifecycle                                                                            | client_id required; reservation before spend; revoke in `finally`                                                                               | D            |
+| Deno suites                                                                                                | mcp-server 409, coach 86, push-alerts 30, endurance-sync 88, all pass; `deno check` clean                                                       | D            |
+| PWA invariants                                                                                             | IndexedDB still version 1; `registerType: prompt`; no `dangerouslySetInnerHTML`; identity holding; correction ordering; replay idempotency      | E            |
+| PWA suites                                                                                                 | typecheck clean, build ok, 168 files and 2,358 tests pass                                                                                       | orchestrator |
+| Node suites                                                                                                | 282 of 282 (CI list), `check-selects` 1,177 columns, `check-invariants` 5 of 5, release ledger ok                                               | orchestrator |
+| StrengthCore                                                                                               | 8 tests, 28,410 vectors pass; no JS-semantics violations in Sources                                                                             | A, B         |
+| PR #86                                                                                                     | 20 of 20 tests on local Postgres 17                                                                                                             | B            |
+| Coach model ids and "16 mutations"                                                                         | match AGENTS.md and the plan                                                                                                                    | D, F         |
 
 ### Overlap ledger
 

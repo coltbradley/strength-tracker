@@ -23,8 +23,9 @@ anyone thinking about it.
 
 ## When someone says "keep working on this"
 
-1. Finish any open PR from this plan first: review comments, CI, then merge
-   after local verification.
+1. Finish any open PR from this plan that can proceed: review comments, CI,
+   then merge after local verification. A PR that waits on something else
+   does not hold the lanes: #43 waits on ST-145 to ST-148, #86 on ST-164.
 2. Otherwise take the first item in section 3 that is not Done in Linear, whose
    blockers are Done, and that is not labelled `needs-colt`. Lanes A to D run
    in parallel; within a lane, go in order.
@@ -97,7 +98,7 @@ anyone thinking about it.
 | 10  | **ST-188** Sign off the ranked list from the feel pass on the session screen.                                                                   | Session-screen polish                |
 | 11  | **ST-190** Choose internal or external TestFlight testers for each invited person.                                                              | Invited people getting the app       |
 | 12  | **ST-182** Check a third-party map and on-watch PacePro on the Fenix.                                                                           | ST-115 close-out                     |
-| 13  | **ST-163** Move the other lifters onto iPhone with the PWA outbox drained.                                                                      | M4 exit (four weeks, zero lost sets) |
+| 13  | **ST-163** Move the other lifters onto iPhone with the PWA outbox drained, after ST-167.                                                        | M4 exit (four weeks, zero lost sets) |
 | 14  | **ST-85** Cancel it: the sync decision made it moot.                                                                                            | Tracker hygiene                      |
 
 ## 3. Next, in order (agent work)
@@ -123,7 +124,10 @@ anyone thinking about it.
    invited people, monthly builds, expiry warning), ST-172 (tell invited
    people what the coach sends and who can read it), ST-174 (demo harness out
    of Release builds).
-5. Then the other lifters move (ST-163) and the four-week exit for ST-89.
+5. Then the other lifters move (ST-163), once ST-167 has landed, and the
+   four-week exit for ST-89. Until the local store exists, a plan never opened
+   online is not on the phone, so the owner (ST-187) opens the day with signal
+   before training offline.
 
 ### Lane B: sync and the Mac
 
