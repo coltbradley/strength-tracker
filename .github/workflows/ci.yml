@@ -46,6 +46,11 @@ jobs:
       # than skips when it cannot start a server.
       - run: node --test scripts/plan-confirm-race.test.mjs
       - run: node scripts/check-release-ledger.mjs
+      # ST-189: the personal export's table coverage and two-lifter isolation
+      # (as each lifter, through RLS), and the backup's dump filters, restore
+      # prelude and fingerprint SQL, on the replayed chain. The age round trip
+      # skips where age is not installed (this runner); the backup host has it.
+      - run: node --test scripts/export/personal-export.test.mjs scripts/backup/backup.test.mjs
       # AGENTS.md rules that were prose only (ST-77): applied migrations are
       # never edited, Edge Functions never write the training record, no
       # update/delete policy on append-only tables, AGENTS.md stays short and

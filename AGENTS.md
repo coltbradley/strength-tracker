@@ -325,6 +325,7 @@ node scripts/check-selects.mjs
 node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/check-invariants.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
 node --test scripts/plan-confirm-race.test.mjs   # throwaway Postgres (initdb, pg_ctl); skips locally without them
 node scripts/check-release-ledger.mjs
+node --test scripts/export/personal-export.test.mjs scripts/backup/backup.test.mjs
 node scripts/check-invariants.mjs --base origin/main
 
 # edge functions and the Mac Garmin pull (Deno)
