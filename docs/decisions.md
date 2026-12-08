@@ -5931,6 +5931,36 @@ code a privilege, answered `retry/42501` and never ledgered.
   42501s stay `rejected/42501`, ledgered; validate-db pins all three kinds on
   real mutation paths inside the M5-readiness simulation.
 
+## 2026-12-08: the deploy runs the backend checks itself, before `db push` (ST-66)
+
+Audit F-state (`docs/audits/2026-12-08-full-audit/F-state.md`): `deploy.yml`
+never waited on `ci.yml`, so 12 of 30 `main` pushes with red CI deployed, and
+the 2026-09 "Migrations apply from CI, in front of the client" entry rested on
+"CI already runs the entire chain in PGlite before a merge", which had stopped
+being true.
+
+**Decision:** the `supabase` job in `deploy.yml` runs the deterministic backend
+checks itself, after the secrets gate and before `supabase link`: the exercise
+seed, `validate-db`, `check-selects`, `check-invariants` (base: the `main` head
+the push replaced, else the first parent), `write-inventory --check`, and
+`deno check` + `deno test` for each deployed function with `ci.yml`'s flags.
+The first failure skips `db push`, every function deploy and Pages.
+`check-deploy-contract.test.mjs` pins the order, the flags matching `ci.yml`,
+and fail-closed (no `continue-on-error`, no `|| true`, no status function).
+
+- **Still no wait on `ci.yml`:** a dropped or billing-blocked CI run must not
+  hold a release, and view-perf's wall-clock budget, the Postgres-backed tests
+  and the PWA suite stay out of the deploy (the PWA's tests already run in the
+  Pages job before publish). One job, so ordering and `concurrency` are as
+  before; npm and Deno caches keep it to a few minutes.
+- **Found, not decided:** the Supabase GitHub integration also deploys on every
+  push to `main`, applying migrations and deploying the `config.toml` functions
+  (`mcp-server`, `push-alerts`, `endurance-sync`) with no checks, racing this
+  workflow (evidence in `docs/deploy.md`, "Which path applies a migration").
+  While it does, these checks gate `coach`, the PWA and `deploy.yml`'s own
+  pushes, not the migration. Turning the integration's production deploy off
+  so `deploy.yml` is the single gated path is the owner's call.
+
 ## 2026-12-08: The load views: estimates, daily and weekly rollups, the two lines, vs usual (TP-2, ST-121)
 
 **Decision:** the load chart and the Today load line (training-picture spec

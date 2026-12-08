@@ -49,6 +49,11 @@
 //   a transport error         -> passed through untouched (401 still refreshes;
 //                                a server-fault SQLSTATE such as a failed
 //                                ASSERT's P0004 is dead and 'unknown' too)
+//   another account's token   -> nothing sent: `other_account`, retryable, so
+//                                the outbox holds the item for its owner
+//                                (ownerToken.ts, audit A-7). Checked right
+//                                before the request, which carries exactly
+//                                the token that was checked.
 //
 // `unsupported` and a missing `apply_mutation` (PGRST202) fall back to the
 // direct write. That is safe while M5 has not revoked the table grants, and
@@ -69,12 +74,20 @@ import {
   type MutationEnvelope,
 } from "./mutations";
 import { opToMutation } from "./mutationOps";
+import type { OwnerBearer } from "./ownerToken";
+
+type RawMutationResponse = {
+  data: unknown;
+  error: { message: string; code?: string } | null;
+  status?: number | null;
+};
 
 export interface RawMutationRpc {
-  rpc(
-    fn: "apply_mutation",
-    args: { p_envelope: MutationEnvelope },
-  ): PromiseLike<{ data: unknown; error: { message: string; code?: string } | null; status?: number | null }>;
+  rpc(fn: "apply_mutation", args: { p_envelope: MutationEnvelope }): PromiseLike<RawMutationResponse> & {
+    /** postgrest-js's per-request header: how the checked token is attached
+     *  (ownerToken.ts). The request is sent only when awaited. */
+    setHeader(name: string, value: string): PromiseLike<RawMutationResponse>;
+  };
 }
 
 export interface MutationTransportDeps {
@@ -95,6 +108,13 @@ export interface MutationTransportDeps {
    * answered retryable and the outbox keeps it, held for its owner.
    */
   currentUserId?: () => string | null;
+  /**
+   * The token to send `context.ownerId`'s write with, read at the moment it
+   * is attached (`bearerForOwner`, audit A-7): another account's token sends
+   * nothing and answers retryable `other_account`, so the outbox holds the
+   * item for its owner. The direct path checks for itself (sync.ts).
+   */
+  bearerFor?: (ownerId: string | null | undefined) => Promise<OwnerBearer>;
 }
 
 /** PostgREST's HTTP status for a Postgres error class, so `deadKind` reads a
@@ -112,7 +132,7 @@ function isMissingContract(error: { code?: string }, status: number | null | und
 }
 
 export function createMutationTransport(deps: MutationTransportDeps): OutboxTransport {
-  const { legacy, client, enabled, clientInfo, onFallback, currentUserId } = deps;
+  const { legacy, client, enabled, clientInfo, onFallback, currentUserId, bearerFor } = deps;
 
   /** The direct write after the round trip, only for the same account. */
   function fallBack(
@@ -153,7 +173,12 @@ export function createMutationTransport(deps: MutationTransportDeps): OutboxTran
       issued_at: context.createdAt,
       args: mutation.args as MutationEnvelope["args"],
     };
-    const response = await client.rpc("apply_mutation", { p_envelope: envelope });
+    // A refusal is returned as is, never sent the direct way instead: that
+    // would present the same token.
+    const bearer = bearerFor ? await bearerFor(context.ownerId) : null;
+    if (bearer && !bearer.ok) return bearer.error;
+    const call = client.rpc("apply_mutation", { p_envelope: envelope });
+    const response = await (bearer?.authorization ? call.setHeader("Authorization", bearer.authorization) : call);
     if (response.error) {
       if (isMissingContract(response.error, response.status)) {
         return fallBack(op, "no_contract", context, direct);

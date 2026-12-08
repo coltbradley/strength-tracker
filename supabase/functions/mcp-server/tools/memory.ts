@@ -185,9 +185,12 @@ export function registerMemory(
         "preference. Use get_memory first and name the existing memory id. " +
         "This replaces the old wording in place because memory is a current " +
         "fact, not an append-only training record. Say what you changed.",
+      // Destructive: the old wording is overwritten, not kept beside the new
+      // one, so clients that ask before a destructive call ask here too
+      // (#95). Off for the in-app coach either way (coach/lib/disabledTools.ts).
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         openWorldHint: false,
       },
       inputSchema: {
