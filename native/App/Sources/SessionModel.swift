@@ -193,9 +193,24 @@ final class SessionModel {
         }
     }
 
-    /// Done, or skipped: a skipped member counts as finished (AGENTS superset rule).
-    func isFinished(_ e: Entry) -> Bool {
-        skips[e.id]?.scope == .exercise || (e.plannedSets > 0 && setsFor(e).count >= e.plannedSets)
+    /// Done, or skipped: a skipped member counts as finished (AGENTS superset
+    /// rule). The rule is SessionFocus.memberFinished, through RoundMember.
+    func isFinished(_ e: Entry) -> Bool { roundMember(e).finished }
+
+    /// How far `e` has got, as the round maths counts it: sets logged against
+    /// the plan's sets, and whether it is skipped for today.
+    func roundMember(_ e: Entry) -> RoundMember {
+        RoundMember(id: e.id, progress: setsFor(e).count, target: e.plannedSets,
+                    skipped: skips[e.id]?.scope == .exercise)
+    }
+
+    /// The superset run `e` belongs to, as SupersetRounds counts it, and `e`'s
+    /// place in it. A straight set is a run of one.
+    func round(of e: Entry) -> (members: [RoundMember], mine: Int) {
+        guard let i = entries.firstIndex(where: { $0.id == e.id }),
+              let run = SupersetRounds.run(groups: entries.map(\.supersetGroup), at: i)
+        else { return ([roundMember(e)], 0) }
+        return (run.map { roundMember(entries[$0]) }, i - run.lowerBound)
     }
 
     func firstUnfinished() -> Entry? { entries.first { !isFinished($0) } }
@@ -212,15 +227,14 @@ final class SessionModel {
             || eq == "dumbbell" || eq == "kettlebells" || eq == "kettlebell"
     }
 
-    /// Superset label (A1, A2…) and whether this member closes the round.
-    func supersetPosition(_ e: Entry) -> (label: String, isLast: Bool, isFirst: Bool)? {
-        guard let g = e.supersetGroup, let i = entries.firstIndex(of: e) else { return nil }
-        var start = i, end = i
-        while start > 0, entries[start - 1].supersetGroup == g { start -= 1 }
-        while end < entries.count - 1, entries[end + 1].supersetGroup == g { end += 1 }
-        guard end > start else { return nil }
-        let letter = String(UnicodeScalar(UInt8(64 + min(max(g, 1), 26))))
-        return ("\(letter)\(i - start + 1)", i == end, i == start)
+    /// Superset label (A1, A2…), or nil for a straight set. A label only:
+    /// which member closes a round depends on what is skipped and logged, and
+    /// is decided by SupersetRounds.logDecision, never by position.
+    func supersetLabel(_ e: Entry) -> String? {
+        guard let g = e.supersetGroup, let i = entries.firstIndex(where: { $0.id == e.id }),
+              let run = SupersetRounds.run(groups: entries.map(\.supersetGroup), at: i)
+        else { return nil }
+        return SupersetRounds.label(group: g, position: i - run.lowerBound + 1)
     }
 
     // MARK: drafts
@@ -308,10 +322,14 @@ final class SessionModel {
             self.error = error.localizedDescription
             return false
         }
-        let superset = supersetPosition(e)
-        // Rest before this set: only the round's FIRST member records it; the
-        // in-round gap is not a rest (AGENTS superset rule).
-        let restBefore: Int? = (superset == nil || superset!.isFirst) ? rest.elapsed(sessionId: session.id) : nil
+        // Every round decision (who records a rest, whether rest starts, who is
+        // next) is SessionFocus's, through SupersetRounds, from the counts
+        // BEFORE this set (ST-147). A skipped member counts as finished.
+        let run = round(of: e)
+        let decision = SupersetRounds.logDecision(members: run.members, mine: run.mine)
+        // The in-round gap is not a rest: a set logged while another member is
+        // already ahead this round records null (AGENTS superset rule).
+        let restBefore: Int? = decision.recordsRest ? rest.elapsed(sessionId: session.id) : nil
         let nextIndex = (sets.filter { $0.row.exerciseId == e.exerciseId }.map(\.row.setIndex).max() ?? -1) + 1
         let row = SetRow(
             id: UUID().uuidString.lowercased(), sessionId: session.id, exerciseId: e.exerciseId,
@@ -332,41 +350,28 @@ final class SessionModel {
         next.source = nil
         // Carry the staged numbers forward within a bracket; a new bracket stages its own plan.
         drafts[e.id] = e.bracket(after: logged.count + 1)?.id == bracket?.id ? next : nil
+        // A set logged on a skipped exercise means it happened after all
+        // (Session.tsx); the decision above already counted it as unskipped.
+        if skips[e.id]?.scope == .exercise { unskip(e) }
         refreshSets()
         Task { await account.worker.flush() }
 
-        if let superset, !superset.isLast {
-            rest.stop(cancelNotification: true)
-            advanceWithinSuperset(from: e)
+        if isFinished(e) { drafts[e.id] = nil }
+        // Next: the member still owing this round, else the next round's
+        // first; once the whole run is finished, the first unfinished entry.
+        let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
+        if decision.startsRest {
+            rest.start(sessionId: session.id, seconds: bracket?.restSeconds ?? defaultRest, exerciseName: e.name,
+                       next: upNext.map { "\($0.name), set \(setsFor($0).count + 1)" })
         } else {
-            let seconds = bracket?.restSeconds ?? defaultRest
-            if isFinished(e) { drafts[e.id] = nil }
-            let upNext = nextUp(after: e)
-            rest.start(sessionId: session.id, seconds: seconds, exerciseName: e.name, next: upNext)
-            if isFinished(e) { openEntryId = firstUnfinished()?.id ?? openEntryId }
-            else if let superset, superset.isLast { advanceToRoundStart(from: e) }
+            // Mid-round: no rest, straight to the member who still owes it.
+            rest.stop(cancelNotification: true)
         }
+        openEntryId = upNext?.id ?? openEntryId
         return true
     }
 
     var defaultRest: Int = 120
-
-    private func advanceWithinSuperset(from e: Entry) {
-        guard let i = entries.firstIndex(of: e), i + 1 < entries.count else { return }
-        openEntryId = entries[i + 1].id
-    }
-
-    private func advanceToRoundStart(from e: Entry) {
-        guard let g = e.supersetGroup, var i = entries.firstIndex(of: e) else { return }
-        while i > 0, entries[i - 1].supersetGroup == g { i -= 1 }
-        openEntryId = entries[i].id
-    }
-
-    func nextUp(after e: Entry) -> String? {
-        let target = isFinished(e) ? firstUnfinished() : e
-        guard let t = target else { return nil }
-        return "\(t.name), set \(setsFor(t).count + 1)"
-    }
 
     /// LAST SET is derived from the live sets (newest by performed_at, then
     /// set_index), never a held copy, so nothing targets a voided row.
@@ -468,7 +473,11 @@ extension SessionModel {
         skips[e.id] = SkipRecord(exerciseId: e.exerciseId, prescriptionId: e.brackets.first?.id, scope: scope,
                                  reason: (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(200)))
         persistSkips()
-        if scope == .exercise, openEntryId == e.id { openEntryId = firstUnfinished()?.id ?? e.id }
+        // Skipping the open member moves to whoever is NOW in its superset
+        // (SessionFocus, through SupersetRounds), else the first unfinished entry.
+        if scope == .exercise, openEntryId == e.id {
+            openEntryId = SupersetRounds.now(round(of: e).members) ?? firstUnfinished()?.id ?? e.id
+        }
     }
 
     func unskip(_ e: Entry) {

@@ -4,7 +4,8 @@
 // §3): StrengthStore (the durable mutation log and read cache, GRDB) and
 // StrengthSync (the upload worker, its MutationTransport and the fetch-and-cache
 // reads). The pure rules come from ../StrengthCore; CoreBridge only forwards to
-// it under the app's call-site names (the temporary shim it replaced is gone).
+// it under the app's call-site names (the temporary shim it replaced is gone),
+// and feeds SessionFocus the session screen's superset runs (SupersetRounds).
 
 import PackageDescription
 
