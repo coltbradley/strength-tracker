@@ -191,6 +191,14 @@ select r.user_id,
                 when cs.value is not null and r.sport in ('run', 'track', 'treadmill_run')
                      and spd.activity_id is not null then cs.id
                 when lthr.value is not null and hr.activity_id is not null then lthr.id end as upper_zone_set_id,
+           -- The stream the upper boundary reads, and whether it is a heart rate.
+           case when cp.value is not null and pw.activity_id is not null then 'power'
+                when cs.value is not null and r.sport in ('run', 'track', 'treadmill_run')
+                     and spd.activity_id is not null then 'speed'
+                when lthr.value is not null and hr.activity_id is not null then 'heart_rate' end as upper_channel,
+           not (cp.value is not null and pw.activity_id is not null)
+             and not (cs.value is not null and r.sport in ('run', 'track', 'treadmill_run')
+                      and spd.activity_id is not null)                                  as upper_hr,
            pref.power_source
       from (select 1) one
       left join athlete_training_prefs pref on pref.user_id = r.user_id
@@ -214,43 +222,40 @@ select r.user_id,
         on spd.activity_id = r.id and spd.user_id = r.user_id and spd.channel = 'speed'
       left join activity_streams hr
         on hr.activity_id = r.id and hr.user_id = r.user_id and hr.channel = 'heart_rate'
+    -- Resolved once per run: without the fence the planner inlines these CASE
+    -- expressions into every sample's classification below.
+    offset 0
   ) b
   left join lateral (
-    select count(*)                                              as samples,
-           sum(z.dt) filter (where z.domain = 'moderate')        as moderate_s,
-           sum(z.dt) filter (where z.domain = 'heavy')           as heavy_s,
-           sum(z.dt) filter (where z.domain = 'severe')          as severe_s,
-           sum(z.dt) filter (where z.domain = 'not_evaluable')   as not_evaluable_s
+    -- Each sample's interval runs to the next sample: the time array beside
+    -- itself shifted by one (no per-sample window). An upper-channel sample is
+    -- a reading when present (and, for the HR proxy, a heart rate); a heart
+    -- rate is 30-250 bpm.
+    select count(*)                                                                          as samples,
+           sum(x.dt) filter (where not x.severe and x.lower_ok and x.h < b.aet_bpm)          as moderate_s,
+           sum(x.dt) filter (where not x.severe and x.upper_ok and x.lower_ok
+                                   and x.h >= b.aet_bpm)                                      as heavy_s,
+           sum(x.dt) filter (where x.severe)                                                 as severe_s,
+           sum(x.dt) filter (where not x.severe and not (x.lower_ok and x.h < b.aet_bpm)
+                                   and not (x.upper_ok and x.lower_ok))                       as not_evaluable_s
       from (
-        select y.dt,
-               case when y.upper_ok and y.u >= b.upper_anchor then 'severe'
-                    when y.lower_ok and y.h < b.aet_bpm then 'moderate'
-                    when y.upper_ok and y.lower_ok then 'heavy'
-                    else 'not_evaluable' end as domain
-          from (
-            select case when x.dt > 0 and x.dt <= 15 then x.dt end                      as dt,
-                   x.h,
-                   x.u,
-                   (b.aet_bpm is not null and x.h between 30 and 250)                   as lower_ok,
-                   (b.upper_basis is not null and x.u is not null
-                    and (b.upper_basis <> 'hr_proxy' or x.u between 30 and 250))        as upper_ok
-              from (
-                select lead(v.t) over (order by v.i) - v.t as dt, v.h, v.u
-                  from activity_streams st
-                  left join activity_streams sh
-                    on sh.activity_id = st.activity_id and sh.user_id = st.user_id and sh.channel = 'heart_rate'
-                  left join activity_streams su
-                    on su.activity_id = st.activity_id and su.user_id = st.user_id
-                   and su.channel = case b.upper_basis when 'power' then 'power'
-                                                       when 'speed' then 'speed'
-                                                       when 'hr_proxy' then 'heart_rate' end
-                   and (b.upper_basis <> 'power' or su.power_source = b.power_source)
-                 cross join lateral unnest(st.samples, sh.samples, su.samples) with ordinality as v(t, h, u, i)
-                 where st.activity_id = r.id and st.user_id = r.user_id and st.channel = 'time'
-              ) x
-          ) y
-         where y.dt is not null
-      ) z
+        select v.t_next - v.t                                                   as dt,
+               v.h,
+               coalesce(v.h between 30 and 250, false) and b.aet_bpm is not null as lower_ok,
+               coalesce(v.u is not null and (not b.upper_hr or v.u between 30 and 250), false)
+                 and b.upper_basis is not null                                  as upper_ok,
+               coalesce(v.u is not null and (not b.upper_hr or v.u between 30 and 250)
+                        and v.u >= b.upper_anchor, false)                       as severe
+          from activity_streams st
+          left join activity_streams sh
+            on sh.activity_id = st.activity_id and sh.user_id = st.user_id and sh.channel = 'heart_rate'
+          left join activity_streams su
+            on su.activity_id = st.activity_id and su.user_id = st.user_id and su.channel = b.upper_channel
+           and (b.upper_basis <> 'power' or su.power_source = b.power_source)
+         cross join lateral unnest(st.samples, st.samples[2:], sh.samples, su.samples) as v(t, t_next, h, u)
+         where st.activity_id = r.id and st.user_id = r.user_id and st.channel = 'time'
+           and v.t_next - v.t > 0 and v.t_next - v.t <= 15
+      ) x
   ) s on true
  where public.is_running_sport(r.sport)
    and r.started_at >= now() - interval '56 days';

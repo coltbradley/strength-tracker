@@ -128,6 +128,10 @@ begin
     values (ev, u, 'race', 'Fixture 10k ' || tag, d - 7, 'B', 10);
   insert into race_plans (user_id, event_id) values (u, ev);
   insert into race_debriefs (user_id, event_id, outcome, finish_s) values (u, ev, 'finished', 2700);
+  -- TP-6: the power source and a confirmed anchor (the athlete's own session).
+  insert into athlete_training_prefs (user_id, power_source) values (u, 'native');
+  insert into zone_sets (user_id, anchor, method, value, measured_on, inputs)
+    values (u, 'lthr', 'tt_30min', 170, d - 7, '{"tt_minutes": 30, "avg_hr_last_20": 170}');
 
   -- coach
   insert into coach_memory (user_id, kind, fact, source) values (u, 'context', 'Trains before work', 'coach');

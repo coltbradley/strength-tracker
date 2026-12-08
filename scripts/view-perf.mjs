@@ -79,6 +79,19 @@ export const BUDGETS = {
   // (nice 19, taskpolicy -b), where v_wellbeing_signals also reads 600-750:
   // rls 550-740, service 430.
   ...both("v_legs_weekly", 1500, "reads v_weekly_fractional_sets (app_tz per set row) for five lower-body muscles; the muscle filter reaches the set scan, so about half that view's cost, plus one row per run"),
+  // TP-6. The stream scans spec 8 names as the risk, bounded as it asks: every
+  // read is of runs started in the last 56 days (here ~40 runs of 45-75 min,
+  // 1 s samples, up to four channels unnested per run), inside a per-run
+  // LATERAL after the user filter, so the cost is linear in the athlete's last
+  // 8 weeks of samples and never in their history or in other users'.
+  // Measured 2026-12-08 on the owner's Mac mini under background QoS while a
+  // CPU-heavy app ran (v_legs_weekly read 1,250-2,600 ms in the same runs, 2-4x
+  // its TP-4 figure): best efforts 0.6-2.9 s, domain time 1.4-2.2 s,
+  // candidates 2.2-4.4 s. Real callers filter further ("run domains 7d" below
+  // is the Today and coach-state read) and the candidates are read nightly.
+  ...both("v_run_best_efforts", 2500, "per run: time, distance and power unnested into 5 s buckets, then each of six durations' best window; 8 weeks of runs"),
+  ...both("v_run_domain_time", 2500, "per run: time (twice, shifted), heart rate and the upper channel unnested and classified sample by sample; 8 weeks of runs"),
+  ...both("v_anchor_candidates", 5000, "reads v_run_best_efforts in full, plus the drift test's per-minute HR and speed for every flat run of 40+ minutes; 8 weeks of runs; read by the nightly job"),
 };
 
 function both(view, ms, reason) {
@@ -145,6 +158,50 @@ const HELPERS = `
   grant usage on schema perf_seed to authenticated, service_role;
   grant select on perf_seed.ex to authenticated, service_role;
 `;
+
+/**
+ * TP-6 (v_run_best_efforts, v_run_domain_time, v_anchor_candidates,
+ * v_zone_sets): the athlete's anchors and power source, 1 s streams (time,
+ * distance, heart rate, speed, native power; 5-minute surges every 20
+ * minutes) on every intervals.icu run of the last 70 days, so the 56-day
+ * bound has runs on both sides of it, and a steady 45-minute treadmill run
+ * each week, so the drift test reads streams too. Main users only: the stream
+ * views read a run's streams inside a per-run LATERAL after the user filter,
+ * so another user's streams are never touched, and seeding them would only
+ * cost time.
+ */
+function tp6Sql(U) {
+  const streams = (where) => `
+  insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s, power_source)
+  select a.id, a.user_id, c.channel, c.unit, c.samples, cardinality(c.samples), 1, c.src
+    from activities a
+   cross join lateral (
+     select array_agg(y.g::float8 order by y.g) t, array_agg(y.cd order by y.g) d, array_agg(y.h order by y.g) h,
+            array_agg(y.v order by y.g) v, array_agg(y.p order by y.g) p
+       from (select x.*, sum(x.v) over (order by x.g) cd
+               from (select g,
+                            (2.9 + case when a.sport = 'run' and (g / 300) % 4 = 3 then 1.4 else 0 end)::float8 v,
+                            (138 + case when a.sport = 'run' then (g / 120) % 25 else (g / 1500) * 3 end)::float8 h,
+                            (230 + case when a.sport = 'run' and (g / 300) % 4 = 3 then 90 else 0 end)::float8 p
+                       from generate_series(0, a.elapsed_s - 1) g) x) y
+   ) s
+   cross join lateral (values ('time', 's', s.t, null::text), ('distance', 'm', s.d, null), ('heart_rate', 'bpm', s.h, null),
+                              ('speed', 'm/s', s.v, null), ('power', 'W', s.p, 'native')) c(channel, unit, samples, src)
+   where a.user_id = ${U} and ${where};`;
+  return `
+  insert into athlete_training_prefs (user_id, power_source) values (${U}, 'native');
+  insert into zone_sets (user_id, anchor, method, value, power_source, measured_on, inputs) values
+    (${U}, 'aet_hr', 'lab', 145, null, current_date - 20, '{}'),
+    (${U}, 'lthr', 'tt_30min', 172, null, current_date - 20, '{}'),
+    (${U}, 'critical_speed', 'time_trials', 4.0, null, current_date - 20, '{}'),
+    (${U}, 'critical_power', 'cp_efforts', 300, 'native', current_date - 20, '{}');
+  insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m)
+  select ${U}, 'manual', 'tm' || i, 'treadmill running', now() - (i * interval '7 days') - interval '50 hours', 2700, 2700, 8100
+  from generate_series(0, 9) i;
+  ${streams(`a.source = 'intervals_icu' and a.started_at >= now() - interval '70 days'`)}
+  ${streams(`a.source = 'manual' and a.external_id like 'tm%'`)}
+  `;
+}
 
 /** One user's three years, all set-based SQL. `scale` thins the schedule. */
 function userSql({ id, tz, scale, roles = false }) {
@@ -356,7 +413,7 @@ function userSql({ id, tz, scale, roles = false }) {
          case when perf_seed.r('${K}hrv' || d) < 0.9 then 55 + d % 11 end,
          case when perf_seed.r('${K}slp' || d) < 0.95 then 23400 + (d % 9) * 600 end
   from generate_series(0, ${Math.round(DAYS * scale)}) d;
-
+${scale >= 1 ? tp6Sql(U) : ""}
   -- The coach: several turns on most days, each followed by an extraction.
   insert into coach_usage (user_id, created_at, model, input_tokens, output_tokens, cache_read_tokens, latency_ms,
                            tools_used, stop_reason, prompt, response, turn_id, kind)
@@ -446,6 +503,14 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "strength panel latest", object: "v_primary_lift_trend", role: "service_role",
       sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_primary_lift_trend t
              where t.user_id = ${U} and t.is_latest` },
+  );
+  probes.push(
+    // TP-6: this week's domain minutes, as the Today line and the coach state
+    // (run_domains_7d) read them: the started_at filter reaches the runs before
+    // any stream is unnested, so this stays well under the full read.
+    { name: "run domains 7d", object: "v_run_domain_time", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_run_domain_time t
+             where t.user_id = ${U} and t.started_at >= now() - interval '7 days'` },
   );
   probes.push(
     { name: "app_tz(uuid) x1000", object: "app_tz", role: "service_role",
