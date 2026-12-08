@@ -24,7 +24,7 @@ import {
   workoutName,
 } from "./format";
 import type { Unit } from "./units";
-import { convertedLoadValue } from "./displayLoad";
+import { formatTonnage } from "./displayLoad";
 import type { SetInsert } from "./types";
 
 /**
@@ -412,12 +412,10 @@ export function describeWeek(
     `${workingSets} ${workingSets === 1 ? "WORKING SET" : "WORKING SETS"}`,
   ];
   // tonnage is a headline figure, not a measurement: a rounded whole number
-  // with thousands separators, the way the volume chart's head already
-  // renders it. Zero is omitted rather than printed, because a week of
-  // bodyweight and mobility work genuinely moved no load.
+  // with thousands separators (`formatTonnage`, the same formatter as the
+  // volume chart's head). Zero is omitted rather than printed, because a week
+  // of bodyweight and mobility work genuinely moved no load.
   if (tonnage > 0)
-    parts.push(
-      `${Math.round(convertedLoadValue(tonnage, unit)).toLocaleString()} ${unit.toUpperCase()}`,
-    );
+    parts.push(`${formatTonnage(tonnage, unit)} ${unit.toUpperCase()}`);
   return { effort: parts.join(" · "), plan, idle: false };
 }
