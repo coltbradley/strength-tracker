@@ -10381,7 +10381,8 @@
       "status": "decision",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/manage_exercises.ts:46 non-custom row returns from visibility gate.",
-        "supabase/functions/mcp-server/tools/manage_exercises.ts:295 permanent caller may patch shared fields; coach is refused."
+        "supabase/functions/mcp-server/tools/manage_exercises.ts:295 permanent caller may patch shared fields; coach is refused.",
+        "docs/superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md: options memo for the owner decision (ST-20, 2026-12-08, at 9ead8cb); no behaviour change."
       ],
       "test_evidence": [
         "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
