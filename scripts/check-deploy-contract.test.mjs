@@ -124,3 +124,112 @@ test("db push applies out-of-order migrations from parallel branches (--include-
   const text = await readFile(join(root, ".github/workflows/deploy.yml"), "utf8");
   assert.match(text, /supabase db push --remote --yes --include-all/);
 });
+
+// ---------------------------------------------------------------------------
+// ST-66: the deploy runs the backend checks itself, before anything reaches
+// production, so a release never depends on ci.yml having run or passed.
+
+/** The text of one top-level job, from its key to the next job's key. */
+function job(text, name) {
+  const start = text.indexOf(`\n  ${name}:\n`);
+  assert.ok(start >= 0, `no job ${name}`);
+  const rest = text.slice(start + 1);
+  const next = rest.slice(1).search(/\n  [a-z][\w-]*:\n/);
+  return next < 0 ? rest : rest.slice(0, next + 1);
+}
+
+/** The text without its comment lines, so prose about a rule cannot trip it. */
+const code = (t) => t.split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
+
+/** Steps of a job as text chunks (steps sit at six spaces in both workflows). */
+const steps = (jobText) => jobText.split(/\n      - /).slice(1);
+
+/** { "supabase/functions/x": "deno test ..." } for every deno test step. */
+function denoTests(jobText) {
+  const out = {};
+  for (const s of steps(jobText)) {
+    const dir = s.match(/working-directory: (\S+)/)?.[1];
+    const t = s.match(/(deno test[^\n]*)/)?.[1];
+    if (dir && t) out[dir] = t.trim();
+  }
+  return out;
+}
+
+const GATE = [
+  "node scripts/build-exercise-seed.mjs",
+  "npm --prefix scripts ci",
+  "node scripts/validate-db.mjs",
+  "node scripts/check-selects.mjs",
+  "node scripts/check-invariants.mjs --base",
+  "node scripts/write-inventory.mjs --check",
+];
+
+test("ST-66: the supabase job runs every backend check before link, db push and any function deploy", async () => {
+  const sb = code(job(await yaml(), "supabase"));
+  const pushAt = sb.indexOf("run: supabase db push");
+  const linkAt = sb.indexOf("run: supabase link");
+  const deployAt = sb.indexOf("run: supabase functions deploy");
+  assert.ok(pushAt > 0 && linkAt > 0 && deployAt > pushAt, "link, db push, then functions");
+  let last = sb.indexOf("- id: gate");
+  assert.ok(last > 0, "the secrets gate stays first, so missing settings fail fast");
+  for (const cmd of GATE) {
+    const at = sb.indexOf(cmd);
+    assert.ok(at >= 0, `missing backend check: ${cmd}`);
+    assert.ok(at > last, `${cmd} is out of order`);
+    assert.ok(at < linkAt && at < pushAt && at < deployAt, `${cmd} must run before anything touches production`);
+    last = at;
+  }
+});
+
+test("ST-66: every function the job deploys is typechecked and tested first, with ci.yml's flags", async () => {
+  const text = await yaml();
+  const sb = code(job(text, "supabase"));
+  const ci = code(job(await readFile(join(root, ".github/workflows/ci.yml"), "utf8"), "mcp-server"));
+  const pushAt = sb.indexOf("run: supabase db push");
+  const deployed = [...sb.matchAll(/supabase functions deploy ([\w-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(deployed.sort(), ["coach", "endurance-sync", "mcp-server", "push-alerts"]);
+  const gateTests = denoTests(sb.slice(0, pushAt));
+  const ciTests = denoTests(ci);
+  for (const fn of deployed) {
+    const dir = `supabase/functions/${fn}`;
+    assert.ok(gateTests[dir], `${fn} deploys without deno test before db push`);
+    assert.equal(gateTests[dir], ciTests[dir], `${fn}: deploy runs a different deno test than ci.yml`);
+    const step = steps(sb.slice(0, pushAt)).find((s) => s.includes(`working-directory: ${dir}`));
+    assert.match(step, /deno check index\.ts/, `${fn} is not typechecked before deploy`);
+  }
+});
+
+test("ST-66: the gate fails closed", async () => {
+  const sb = code(job(await yaml(), "supabase"));
+  assert.equal(sb.includes("continue-on-error"), false, "a check that may fail cannot gate");
+  assert.equal(/\|\|\s*true/.test(sb), false, "a check that may fail cannot gate");
+  // A status function in a step's `if:` would let it run after a failed check.
+  assert.equal(/if:.*\b(always|failure|cancelled)\(\)/.test(sb), false);
+  // Pages publishes only behind a supabase job that did not fail.
+  const pages = job(await yaml(), "pages");
+  assert.match(pages, /needs: \[changes, supabase\]/);
+  assert.match(pages, /needs\.supabase\.result != 'failure'/);
+});
+
+test("ST-66: no wall-clock or server-backed test in the deploy gate", async () => {
+  const sb = code(job(await yaml(), "supabase"));
+  for (const t of ["view-perf", "sync-pull", "plan-confirm-race", "advisor-lints", "live-load-sync"]) {
+    assert.equal(sb.includes(t), false, `${t} is timing- or server-dependent; keep it in ci.yml`);
+  }
+});
+
+test("ST-66: check-invariants diffs against the main head this push replaced", async () => {
+  const sb = job(await yaml(), "supabase");
+  const checkout = steps(sb).find((s) => s.startsWith("uses: actions/checkout@"));
+  assert.match(checkout, /fetch-depth: 0/, "a depth-1 checkout has no base to diff against");
+  const inv = steps(sb).find((s) => s.includes("node scripts/check-invariants.mjs"));
+  assert.match(inv, /github\.event\.before/);
+  assert.match(inv, /HEAD\^1/, "a dispatch or force-push falls back to the first parent");
+});
+
+test("the Supabase CLI stays pinned to an exact version", async () => {
+  const sb = job(await yaml(), "supabase");
+  const cli = steps(sb).find((s) => s.includes("uses: supabase/setup-cli@"));
+  assert.match(cli, /^\s*version: \d+\.\d+\.\d+$/m);
+  assert.equal(/version: latest/.test(cli), false);
+});
