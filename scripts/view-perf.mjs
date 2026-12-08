@@ -138,11 +138,13 @@ export const BUDGETS = {
   // 1 s samples, up to four channels unnested per run), inside a per-run
   // LATERAL after the user filter, so the cost is linear in the athlete's last
   // 8 weeks of samples and never in their history or in other users'.
-  // Measured 2026-12-08 on the owner's Mac mini under background QoS while a
-  // CPU-heavy app ran (v_legs_weekly read 1,250-2,600 ms in the same runs, 2-4x
-  // its TP-4 figure): best efforts 0.6-2.9 s, domain time 1.4-2.2 s,
-  // candidates 2.2-4.4 s. Real callers filter further ("run domains 7d" below
-  // is the Today and coach-state read) and the candidates are read nightly.
+  // Measured 2026-12-08 with this harness on the owner's Mac mini under
+  // background QoS, beside a CPU-heavy app and other suites (runner scale
+  // 1.37-2.76, which understates QoS's slowdown of views): v_run_best_efforts
+  // fastest 1.75-1.84 s at scale 1.37; v_run_domain_time and
+  // v_anchor_candidates under half their scaled budgets in the same runs.
+  // Real callers filter further ("run domains 7d" below is the Today and
+  // coach-state read) and the candidates are read nightly.
   ...both("v_run_best_efforts", 2500, "per run: time, distance and power unnested into 5 s buckets, then each of six durations' best window; 8 weeks of runs"),
   ...both("v_run_domain_time", 2500, "per run: time (twice, shifted), heart rate and the upper channel unnested and classified sample by sample; 8 weeks of runs"),
   ...both("v_anchor_candidates", 5000, "reads v_run_best_efforts in full, plus the drift test's per-minute HR and speed for every flat run of 40+ minutes; 8 weeks of runs; read by the nightly job"),
