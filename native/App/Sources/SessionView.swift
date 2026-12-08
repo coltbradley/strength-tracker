@@ -780,6 +780,15 @@ struct EndView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var rpe: Double?
+    /// An optional weigh-in on this session (`sessions.bodyweight_kg`).
+    @State private var bodyweight = ""
+
+    /// The typed weigh-in as stored kg (two decimals); nil when blank.
+    var bodyweightKg: Double? {
+        guard let v = Double(bodyweight.replacingOccurrences(of: ",", with: ".")) else { return nil }
+        return Bodyweight.storedKg(typed: v, unit: model.unit)
+    }
+    var bodyweightProblem: Bool { !bodyweight.isEmpty && !(bodyweightKg.map(Bodyweight.isValid) ?? false) }
 
     var body: some View {
         ScrollView {
@@ -798,6 +807,17 @@ struct EndView: View {
                             .buttonStyle(KeyButtonStyle(selected: rpe == Double(v), height: 56, size: 18))
                     }
                 }
+                HStack {
+                    Text("Bodyweight (optional)").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
+                    Spacer()
+                    TextField("—", text: $bodyweight).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        .font(Typeface.sans(20, .heavy).monospacedDigit()).frame(maxWidth: 110)
+                        .accessibilityIdentifier("end-bodyweight")
+                    Text(model.unit.rawValue).foregroundStyle(Theme.textDim)
+                }
+                if bodyweightProblem {
+                    Text("Bodyweight is between 1 and 400 kg.").font(Typeface.sans(14)).foregroundStyle(Theme.danger)
+                }
                 if let e = model.error { Text(e).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
                 if model.endCount?.confirmedEmpty == true {
                     // An accidental start must not mark the planned day DONE:
@@ -814,14 +834,14 @@ struct EndView: View {
                     .disabled(model.discardAttempt != nil)
                     .accessibilityIdentifier("discard")
                     Button("End anyway (counts as done)") {
-                        if model.finish(sessionRpe: rpe) { onEnded() }
+                        if !bodyweightProblem, model.finish(sessionRpe: rpe, bodyweightKg: bodyweightKg) { onEnded() }
                     }
                     .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
                     .disabled(model.discardAttempt != nil)
                     .accessibilityIdentifier("finish")
                 } else {
                     Button("End session") {
-                        if model.finish(sessionRpe: rpe) { onEnded() }
+                        if !bodyweightProblem, model.finish(sessionRpe: rpe, bodyweightKg: bodyweightKg) { onEnded() }
                     }
                     .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
                     .disabled(model.discardAttempt != nil)

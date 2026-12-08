@@ -144,13 +144,19 @@ public enum SessionWrites {
     /// Finish: the still-skipped entries' `session_skips` rows FIRST, then the
     /// close, in one transaction (End.tsx queues skips before the patch).
     public static func finish(_ log: MutationLog, sessionId: String, endedAt: Date, sessionRpe: Double?,
-                              skips: [SessionSkipInsert] = []) throws {
+                              bodyweightKg: Double? = nil, skips: [SessionSkipInsert] = []) throws {
+        // A session's weigh-in is the other home of bodyweight (record.md):
+        // it rides on the Finish patch, never bodyweight_log.
+        if let kg = bodyweightKg, !Bodyweight.isValid(kg) {
+            throw SetWriteRefused("Bodyweight must be between 1 and 400 kg.")
+        }
         let parents = try sessionParent(log, sessionId)
         var batch = try skips.map { s -> NewMutation in
             if let r = s.reason, r.count > 200 { throw SetWriteRefused("A skip reason is at most 200 characters.") }
             return try NewMutation(name: .insertSessionSkip, payload: s, dependsOn: parents, sessionId: sessionId, entityId: s.id)
         }
-        let patch = SessionPatch(sessionId: sessionId, endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe)
+        let patch = SessionPatch(sessionId: sessionId, endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe,
+                                 bodyweightKg: bodyweightKg.map { ($0 * 100).rounded() / 100 })
         batch.append(try NewMutation(name: .patchSession, payload: patch, dependsOn: parents, sessionId: sessionId,
                                      entityId: sessionId))
         try log.append(batch, now: endedAt)

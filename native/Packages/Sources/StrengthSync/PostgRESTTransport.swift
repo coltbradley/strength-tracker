@@ -2,6 +2,7 @@
 //   sessions, sets      upsert on id,     ignore duplicates
 //   set_voids           upsert on set_id, ignore duplicates
 //   set_notes           upsert on set_id, MERGE (last-write-wins, updated_at stamped at enqueue)
+//   bodyweight_log      upsert on id, ignore duplicates; PATCH and DELETE by id, row asked back
 //   session patch       rpc apply_session_patch(p_session_id, p_patch, p_field_timestamps, p_precondition)
 // Raw HTTP so the PostgREST code AND the HTTP status both reach `classify`.
 
@@ -59,6 +60,12 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
             return await upsert("checkins", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .insertSessionSkip:
             return await upsert("session_skips", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
+        case .logBodyweight:
+            return await upsert("bodyweight_log", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
+        case .editBodyweight:
+            return await editBodyweight(m)
+        case .deleteBodyweight:
+            return await deleteBodyweight(m)
         case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
             // A plan edit has no direct write: it goes through apply_mutation
             // or it waits (docs/rules/offline.md, "native holds").
@@ -106,6 +113,43 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
         if let err { return err }
         let rows = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
         return rows.isEmpty ? TransportError(message: "Episode update matched no owned row", code: "PGRST116", status: 406) : nil
+    }
+
+    /// PATCH bodyweight_log?id=eq.X {weight_kg}, asking for the row back: a
+    /// zero-row update is not "synced" (data.ts correctBodyweight).
+    func editBodyweight(_ m: Mutation) async -> TransportError? {
+        guard let e = try? m.decodeArgs(BodyweightEdit.self) else {
+            return TransportError(message: "Unreadable weigh-in correction", code: "local_decode", status: 400)
+        }
+        var req = URLRequest(url: bodyweightURL(e.id))
+        req.httpMethod = "PATCH"
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["weight_kg": e.weightKg])
+        let (data, err) = await perform(req, owner: m.ownerId)
+        if let err { return err }
+        let rows = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
+        return rows.isEmpty ? TransportError(message: "Weigh-in update matched no owned row", code: "PGRST116", status: 406) : nil
+    }
+
+    /// DELETE bodyweight_log?id=eq.X, asking for the row back. Zero rows is
+    /// refused like an edit's: the weigh-in was not this account's, or gone.
+    func deleteBodyweight(_ m: Mutation) async -> TransportError? {
+        guard let d = try? m.decodeArgs(BodyweightDelete.self) else {
+            return TransportError(message: "Unreadable weigh-in removal", code: "local_decode", status: 400)
+        }
+        var req = URLRequest(url: bodyweightURL(d.id))
+        req.httpMethod = "DELETE"
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        let (data, err) = await perform(req, owner: m.ownerId)
+        if let err { return err }
+        let rows = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
+        return rows.isEmpty ? TransportError(message: "Weigh-in removal matched no owned row", code: "PGRST116", status: 406) : nil
+    }
+
+    func bodyweightURL(_ id: String) -> URL {
+        var comps = URLComponents(url: config.url.appendingPathComponent("rest/v1/bodyweight_log"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "id", value: "eq.\(id)"), URLQueryItem(name: "select", value: "id")]
+        return comps.url!
     }
 
     func patchSession(_ m: Mutation) async -> TransportError? {

@@ -192,8 +192,11 @@ mirroring `pwa/src/lib/mutationOps.ts` and `mutationTransport.ts`):
 `insert_session` -> `start_session`, `log_set`, `void_set` (with
 `replacement_set_id` for a correction), `set_note` -> `set_set_note`,
 `patch_session` -> `finish_session` / `discard_session` / `patch_session`,
-`insert_session_skip` -> `skip_entries`. Check-ins and symptom episodes have no
-mutation yet and stay direct. Rules:
+`insert_session_skip` -> `skip_entries`, and a weigh-in's `log_bodyweight`,
+`edit_bodyweight` and `delete_bodyweight` (an edit or removal of a queued
+weigh-in waits behind it). Check-ins and symptom episodes have no mutation yet
+and stay direct; training maxes (Settings) are set online, as the PWA sets
+them, until `training_maxes` has one. Rules:
 
 - A row's `mutation_id` never changes (other rows' `depends_on` name it); the
   envelope goes under `wire_id`, rotated by Retry and by the prescription

@@ -250,6 +250,9 @@ struct QueueView: View {
         case .applyPlanEdit: "Plan edit"
         case .swapDayOrder: "Day order"
         case .createPlannedWorkout: "New day"
+        case .logBodyweight: "Weigh-in"
+        case .editBodyweight: "Weigh-in correction"
+        case .deleteBodyweight: "Weigh-in removed"
         }
     }
 
@@ -292,6 +295,12 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 Stepper("Default rest \(model.settings.defaultRestSeconds / 60):\(String(format: "%02d", model.settings.defaultRestSeconds % 60))",
                         value: $model.settings.defaultRestSeconds, in: 30...600, step: 15)
+            }
+            Section {
+                NavigationLink("Training maxes") { TrainingMaxView() }
+                    .accessibilityIdentifier("settings-training-maxes")
+            } footer: {
+                Text("The number a “% TM” prescription resolves against.")
             }
             Section("Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }

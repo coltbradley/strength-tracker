@@ -44,6 +44,13 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case applyPlanEdit = "apply_plan_edit"
     case swapDayOrder = "swap_day_order"
     case createPlannedWorkout = "create_planned_workout"
+    /// `bodyweight_log` insert under a client id (a weigh-in on a day with
+    /// no session), upsert on id, ignore duplicates (Bodyweight.swift).
+    case logBodyweight = "log_bodyweight"
+    /// `bodyweight_log` update of weight_kg (a mistyped weigh-in).
+    case editBodyweight = "edit_bodyweight"
+    /// `bodyweight_log` delete (the one body table with a delete policy).
+    case deleteBodyweight = "delete_bodyweight"
 
     /// An online plan edit, which has no direct-write path at all.
     public var isPlanEdit: Bool {

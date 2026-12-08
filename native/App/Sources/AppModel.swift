@@ -34,10 +34,13 @@ final class Account {
     /// Background time for uploads, so a set logged just before the phone
     /// locks still reaches the server (audit A-12).
     let grace: BackgroundGrace
+    /// Training maxes, read and set online (nil in fixture mode: no server).
+    let trainingMaxes: TrainingMaxService?
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
          drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil,
-         grace: BackgroundGrace = .none) {
+         grace: BackgroundGrace = .none, trainingMaxes: TrainingMaxService? = nil) {
+        self.trainingMaxes = trainingMaxes
         self.openSessions = openSessions
         self.grace = grace
         self.proposals = proposals
@@ -223,7 +226,8 @@ final class AppModel {
                             plans: PlanEditService(config: config, auth: client.auth, build: build, log: log),
                             openSessions: SupabaseOpenSessions(config: config, auth: client.auth, log: log, build: build,
                                                                useContract: { DeviceSettings.load().mutationsOn }),
-                            grace: uploadGrace))
+                            grace: uploadGrace,
+                            trainingMaxes: TrainingMaxService(config: config, auth: client.auth, cache: cache)))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }

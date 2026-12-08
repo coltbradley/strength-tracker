@@ -34,6 +34,7 @@ const TABLE = {
   set_note: ["set_notes", "set_id", true],
   insert_checkin: ["checkins", "id", false],
   insert_symptom_episode: ["symptom_episodes", "id", false],
+  log_bodyweight: ["bodyweight_log", "id", false],
 };
 
 let db;
@@ -77,7 +78,8 @@ async function apply(m, d = db) {
     if (m.name === "patch_session") {
       const p = m.args;
       const patch = {};
-      for (const [k, col] of [["endedAt", "ended_at"], ["sessionRpe", "session_rpe"], ["notes", "notes"], ["discardedAt", "discarded_at"]]) {
+      for (const [k, col] of [["endedAt", "ended_at"], ["sessionRpe", "session_rpe"], ["notes", "notes"], ["discardedAt", "discarded_at"],
+        ["bodyweightKg", "bodyweight_kg"]]) {
         if (p[k] !== undefined && p[k] !== null) patch[col] = p[k];
       }
       const stamps = Object.fromEntries(Object.keys(patch).map((k) => [k, m.created_at]));
@@ -85,6 +87,17 @@ async function apply(m, d = db) {
         p.sessionId, JSON.stringify(patch), JSON.stringify(stamps),
       ]);
       return r.rows[0].ok;
+    }
+    if (m.name === "edit_bodyweight") {
+      // PATCH bodyweight_log?id=eq.X {weight_kg} with the row asked back
+      const r = await d.query("update bodyweight_log set weight_kg = $2 where id = $1 returning id", [m.args.id, m.args.weight_kg]);
+      return r.rows.length === 1;
+    }
+    if (m.name === "delete_bodyweight") {
+      // DELETE bodyweight_log?id=eq.X with the row asked back; a replay finds
+      // it gone, which the second pass below allows
+      const r = await d.query("delete from bodyweight_log where id = $1 returning id", [m.args.id]);
+      return r.rows.length === 1 || "gone";
     }
     if (m.name === "close_symptom_episode") {
       // PATCH symptom_episodes?id=eq.X {closed_on} with the row asked back
@@ -117,6 +130,8 @@ test("every native payload is accepted by the real schema, triggers and RLS", as
 
 test("replaying the whole queue again changes nothing (idempotent client UUIDs)", async () => {
   const before = await db.query("select count(*)::int as n from sets");
+  // The removed weigh-in's insert lands again on replay, and its removal
+  // takes it out again: the same end state.
   for (const m of fixture.mutations) await apply(m);
   const afterCount = await db.query("select count(*)::int as n from sets");
   assert.equal(afterCount.rows[0].n, before.rows[0].n);
@@ -140,6 +155,14 @@ test("the result is what the lifter did", async () => {
     assert.deepEqual([timed.reps, timed.duration_seconds], [0, 45]);
     const s = await db.query("select ended_at is not null as ended, session_rpe::float8 as rpe from sessions where id = $1", [SESSION]);
     assert.deepEqual(s.rows[0], { ended: true, rpe: 7 });
+    // Bodyweight (ST-154): both homes, one read. The session's weigh-in rode
+    // on its Finish; the rest-day one was corrected; the other was removed.
+    const bw = await db.query(`select source, source_id::text, weight_kg::float8 as kg from v_bodyweight
+        where user_id = $1 order by measured_at desc`, [OWNER]);
+    assert.deepEqual(bw.rows, [
+      { source: "session", source_id: SESSION, kg: 81.65 },
+      { source: "log", source_id: "00000000-0000-4000-8000-000000000501", kg: 81.8 },
+    ]);
     const notes = await db.query("select note from set_notes order by note");
     assert.deepEqual(notes.rows.map((r) => r.note), ["Felt fast", "Fixed load"]);
     const skips = await db.query("select exercise_id, scope, reason, prescription_id from session_skips order by exercise_id");
@@ -333,6 +356,8 @@ async function outcome(d) {
     session: (await d.query("select ended_at is not null as ended, session_rpe::float8 as rpe from sessions where id = $1", [SESSION])).rows,
     notes: (await d.query("select note from set_notes n join sets s on s.id = n.set_id where s.session_id = $1 order by note", [SESSION])).rows,
     skips: (await d.query("select exercise_id, scope, reason from session_skips where session_id = $1 order by exercise_id", [SESSION])).rows,
+    bodyweight: (await d.query(`select source, source_id::text, weight_kg::float8 as kg from v_bodyweight
+        where user_id = $1 order by measured_at desc`, [OWNER])).rows,
   }));
 }
 

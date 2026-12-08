@@ -43,7 +43,8 @@ func fixtureLog() throws -> MutationLog {
     let fixed = try buildSetLoad(typedValue: 62.5, typedUnit: .kg, loadEntry: .total)
     try SessionWrites.correct(log, original: kg, built: fixed, reps: 15, setType: .warmup, rpe: nil, note: "Fixed load",
                               now: ISOTime.date("2026-12-06T10:06:00.000Z")!)
-    try SessionWrites.finish(log, sessionId: session, endedAt: ISOTime.date("2026-12-06T11:00:00.000Z")!, sessionRpe: 7, skips: [
+    try SessionWrites.finish(log, sessionId: session, endedAt: ISOTime.date("2026-12-06T11:00:00.000Z")!, sessionRpe: 7,
+                             bodyweightKg: 81.65, skips: [
         SessionSkipInsert(sessionId: session, prescriptionId: nil, exerciseId: "Face_Pull", scope: .exercise, reason: "Shoulder tight"),
         SessionSkipInsert(sessionId: session, prescriptionId: "00000000-0000-4000-8000-0000000000e1", exerciseId: "Barbell_Squat",
                           scope: .warmups, reason: nil),
@@ -67,6 +68,14 @@ func fixtureLog() throws -> MutationLog {
                                         injuries: Injuries.withPending([], log: log), newId: { ids.next()! })
     try SessionWrites.checkIn(log, episode: second.episode, checkin: second.checkin)
     try SessionWrites.closeEpisode(log, id: "00000000-0000-4000-8000-000000000301", on: "2026-12-06")
+    // Bodyweight (ST-154): a weigh-in on a rest day, corrected while still
+    // queued (its edit waits behind it), and a second one removed.
+    try Bodyweight.record(log, weightKg: 82, measuredAt: ISOTime.date("2026-12-05T07:00:00.000Z")!,
+                          id: "00000000-0000-4000-8000-000000000501")
+    try Bodyweight.edit(log, id: "00000000-0000-4000-8000-000000000501", weightKg: 81.8)
+    try Bodyweight.record(log, weightKg: 80, measuredAt: ISOTime.date("2026-12-04T07:00:00.000Z")!,
+                          id: "00000000-0000-4000-8000-000000000502")
+    try Bodyweight.remove(log, id: "00000000-0000-4000-8000-000000000502")
     return log
 }
 
