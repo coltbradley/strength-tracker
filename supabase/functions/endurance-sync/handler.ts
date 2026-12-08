@@ -8,11 +8,18 @@
 //   POST /poll      the signed-in user's own pull, from their newest row.
 //   POST /backfill  the same from a given date ({"since": "2026-01-01"}).
 //   POST /upload    the signed-in user's own FIT, GPX, TCX or ZIP of them.
+//   POST /mac, /mac/file
+//                   the owner's Mac pull (mac.ts): an ingest device token,
+//                   not a JWT, and only for a connection whose pull_mode is mac.
 //
 // "Nothing connected" is 200, a state of this deployment rather than an
 // error: the strength app must not notice whether endurance is set up at all.
 import { type GarminDeps, type GarminRunResult, ingestUpload, type Store, syncGarmin, UPLOAD_MAX_BYTES } from "./ingest.ts";
 import { ZipError } from "./zip.ts";
+import { json, readBounded } from "./http.ts";
+import { handleMac, isMacPath } from "./mac.ts";
+
+export { json };
 
 export interface HandlerDeps {
   store: Store;
@@ -27,9 +34,6 @@ export interface HandlerDeps {
 
 const BACKFILL_MAX_DAYS = 400;
 
-export function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-}
 
 /** Constant-time over the longer length, so a wrong secret's length leaks nothing. */
 export function secretsEqual(a: string, b: string): boolean {
@@ -50,33 +54,6 @@ function pullStatus(r: GarminRunResult): number {
   return 200;
 }
 
-/**
- * The body, counted as it arrives: no Content-Length (chunked) or a lying one
- * cannot get more than `limit` bytes buffered. null when over.
- */
-async function readBounded(req: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
-  if (!req.body) return new Uint8Array();
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.byteLength;
-  }
-  return out;
-}
 
 /** Multipart framing around a 25 MB file is small; this is its allowance. */
 const MULTIPART_OVERHEAD = 64 * 1024;
@@ -115,7 +92,10 @@ async function readUpload(req: Request): Promise<{ name: string; bytes: Uint8Arr
 export async function handle(req: Request, deps: HandlerDeps): Promise<Response> {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   const log = deps.log ?? ((f) => console.log(JSON.stringify({ fn: "endurance-sync", ...f })));
-  const mode = route(new URL(req.url).pathname);
+  const path = new URL(req.url).pathname;
+  // The owner's Mac pull: its own credential (an ingest device token), never a user JWT.
+  if (isMacPath(path)) return await handleMac(req, path, deps.store, { log, capture: deps.capture });
+  const mode = route(path);
   const started = Date.now();
 
   if (mode === "sweep") {
@@ -176,6 +156,13 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
   }
   const result = await syncGarmin(deps.store, userId, deps.garmin, { since });
   log({ mode, user_id: userId, ms: Date.now() - started, result });
+  if (result.status === "mac_pull") {
+    return json({
+      mode,
+      result,
+      note: "This Garmin connection is pulled by the owner's Mac (Garmin refuses the key from Supabase). Its last run is in integration_status.",
+    });
+  }
   if (result.status === "not_connected" || result.status === "disabled") {
     return json({
       mode,

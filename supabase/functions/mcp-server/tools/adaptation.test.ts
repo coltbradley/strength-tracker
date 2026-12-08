@@ -1,12 +1,13 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
 import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
 import type { GuardrailEngine } from "../lib/adaptation.ts";
-import { freezeEvidence, specNotes } from "../lib/adaptation.ts";
+import { freezeEvidence, isSummaryItem, specNotes } from "../lib/adaptation.ts";
 import {
   registerGetAdaptationEvidence,
   registerGetAdaptationProposals,
   registerProposeAdjustment,
   registerProposeDeload,
+  disruptionReaches,
 } from "./adaptation.ts";
 
 const today = new Date().toISOString().slice(0, 10);
@@ -34,7 +35,6 @@ const fixtures = (over: Record<string, unknown[]> = {}) => ({
     { week_start: day(-14), modality: "strength", sessions: 3, rated_sessions: 2, load_au: 900, duration_min: 180, over_4h_sessions: 1 },
     { week_start: day(-14), modality: "running", sessions: 2, rated_sessions: 0, load_au: null, duration_min: 95, over_4h_sessions: 0 },
   ],
-  v_weekly_endurance: [{ week_start: day(-14), activities: 2, runs: 2, moving_s: 5700, distance_m: 15000 }],
   v_strength_fatigue_flags: [{
     exercise_id: "Barbell_Squat",
     flag: "e1rm_down",
@@ -117,7 +117,6 @@ Deno.test("get_adaptation_evidence on an empty log says so rather than inventing
   const t = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures({
     v_training_gaps: [],
     v_weekly_session_load: [],
-    v_weekly_endurance: [],
     v_strength_fatigue_flags: [],
     v_wellbeing_signals: [],
     v_checkin_tag_counts: [],
@@ -172,7 +171,6 @@ Deno.test("propose_deload refuses when there is nothing on that side to cite", a
   const t = toolHarness(registerProposeDeload, "propose_deload", fixtures({
     v_training_gaps: [],
     v_weekly_session_load: [],
-    v_weekly_endurance: [],
     v_strength_fatigue_flags: [],
     v_wellbeing_signals: [],
     v_checkin_tag_counts: [],
@@ -246,7 +244,7 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
 
   // A coach-proposed disruption is not a fact until the athlete confirms it.
   const unconfirmed = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: null }],
+    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: null, starts_on: day(-14), ends_on: null }],
   }));
   const refused = await unconfirmed.run({
     kind: "illness_swap",
@@ -259,7 +257,7 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
   assertEquals(unconfirmed.calls.some((c) => c.table === "adaptation_proposals" && c.insert), false);
 
   const t = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   }));
   const body = payload(await t.run({
     kind: "illness_swap",
@@ -277,7 +275,7 @@ Deno.test("propose_adjustment: a swap needs the disruption it answers", async ()
   assertOwnerScoped(t.calls);
 
   const wrongKind = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: STRESS, kind: "travel", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: STRESS, kind: "travel", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   }));
   const stress = await wrongKind.run({
     kind: "stress_swap",
@@ -413,25 +411,69 @@ Deno.test("freezeEvidence: the item cap and the byte cap add up in trimmed_items
 // ---------------------------------------------------------------------------
 // Review fixes (PR #62)
 
-Deno.test("buildEvidence: a failed endurance read leaves the strength evidence standing", async () => {
-  const t = toolHarness(
-    registerGetAdaptationEvidence,
-    "get_adaptation_evidence",
-    fixtures(),
-    TEST_USER,
-    { requestId: "t" },
-    { errors: { v_weekly_endurance: { code: "57014", message: "statement timeout" } } },
-  );
+Deno.test("buildEvidence: a withheld run is never read as a running gap", async () => {
+  const base = fixtures().v_training_gaps[0];
+  const f = fixtures({ v_training_gaps: [{
+    ...base,
+    last_run_on: null,
+    days_since_run: null,
+    running_band: null,
+    running_withheld: true,
+    logged_gap: null,
+  }] });
+  const t = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", f);
   const body = payload(await t.run({}));
   const items = body.data.items as Record<string, unknown>[];
-  assertEquals(items.some((i) => i.source === "v_strength_fatigue_flags"), true);
-  assertEquals(items.some((i) => i.source === "v_weekly_endurance"), false);
-  assertStringIncludes(body.data.not_evaluable.join(" "), "unavailable, not zero");
+  assertEquals(items.some((i) => i.source === "v_training_gaps" && i.side === "running"), false);
+  assertEquals(items.some((i) => i.source === "v_training_gaps" && i.side === "strength"), true);
+  assertStringIncludes(body.data.not_evaluable.join(" "), "Running gap: not evaluable");
+});
 
-  const ok = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", fixtures());
-  const vol = (payload(await ok.run({})).data.items as Record<string, unknown>[])
-    .find((i) => i.source === "v_weekly_endurance")!;
-  assertEquals(vol.scope, "on_foot");
+Deno.test("buildEvidence: withheld endurance sessions are counted and the totals called partial", async () => {
+  const f = fixtures({ v_weekly_session_load: [
+    ...fixtures().v_weekly_session_load.map((w) => ({ ...w, withheld_sessions: 0 })),
+    { week_start: day(-7), modality: "running", sessions: 0, rated_sessions: 0, load_au: null, duration_min: null, over_4h_sessions: 0, withheld_sessions: 3 },
+  ] });
+  const body = payload(await toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", f).run({}));
+  assertStringIncludes(body.data.not_evaluable.join(" "), "3 endurance session(s)");
+  assertStringIncludes(body.data.not_evaluable.join(" "), "partial, not low");
+  // The unfiltered endurance rollup is no longer read at all.
+  assertEquals(
+    (body.data.items as Record<string, unknown>[]).some((i) => i.source === "v_weekly_endurance"),
+    false,
+  );
+});
+
+Deno.test("a load week of withheld sessions only is context, never a citation", () => {
+  const withheldOnly = { source: "v_weekly_session_load", modality: "running", sessions: 0, withheld_sessions: 3 };
+  const real = { source: "v_weekly_session_load", modality: "running", sessions: 2, withheld_sessions: 1 };
+  assertEquals(isSummaryItem(withheldOnly), true);
+  assertEquals(isSummaryItem(real), false);
+  assertEquals(isSummaryItem({ source: "v_training_gaps", logged_gap: "none" }), true);
+  assertEquals(isSummaryItem({ source: "v_training_gaps", side: "running", last_on: day(-3) }), false);
+});
+
+Deno.test("disruptionReaches: a disruption explains a gap only if it reaches the last session", () => {
+  const items = [{ source: "v_training_gaps", side: "running", last_on: day(-12) }];
+  // Ended before the last run: it did not stop running.
+  assertEquals(disruptionReaches({ starts_on: day(-60), ends_on: day(-40) }, "running", items, today), false);
+  // Ran through the last run: it did.
+  assertEquals(disruptionReaches({ starts_on: day(-14), ends_on: day(-5) }, "running", items, today), true);
+  assertEquals(disruptionReaches({ starts_on: day(-14), ends_on: null }, "running", items, today), true);
+  // Not started yet.
+  assertEquals(disruptionReaches({ starts_on: day(2), ends_on: null }, "running", items, today), false);
+  // No readable last session on that side: it must still be running.
+  assertEquals(disruptionReaches({ starts_on: day(-30), ends_on: day(-20) }, "strength", items, today), false);
+  assertEquals(disruptionReaches({ starts_on: day(-30), ends_on: null }, "strength", items, today), true);
+});
+
+Deno.test("freezeEvidence keeps an open injury episode whatever its laterality", () => {
+  const ep = { source: "v_symptom_episode_state", episode_id: "e1", body_region: "knee", side: "left" };
+  const lift = { source: "v_strength_fatigue_flags", side: "strength", exercise_id: "Barbell_Squat" };
+  for (const m of ["running", "strength"] as const) {
+    const out = freezeEvidence({ as_of: today, items: [ep, lift], not_evaluable: [], reference: {} as never }, m);
+    assertEquals((out.items as Record<string, unknown>[]).some((i) => i.episode_id === "e1"), true, m);
+  }
 });
 
 Deno.test("freezeEvidence keeps at most 60 items and never trims what is pinned", () => {
@@ -451,7 +493,7 @@ Deno.test("freezeEvidence keeps at most 60 items and never trims what is pinned"
 Deno.test("a replan's disruption must stop the side it changes; 'both' needs both sides", async () => {
   // Lifted two days ago; a running_gap says nothing about lifting.
   const t = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: ILLNESS, kind: "running_gap", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: ILLNESS, kind: "running_gap", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   }));
   const strength = await t.run({
     kind: "detraining_replan",
@@ -460,7 +502,7 @@ Deno.test("a replan's disruption must stop the side it changes; 'both' needs bot
     change: { first_session_pct: 90 },
     explanation: "x",
   });
-  assertStringIncludes(strength.content[0].text, "a running_gap disruption does not stop it");
+  assertStringIncludes(strength.content[0].text, `running_gap disruption (${day(-14)} to ongoing) does not stop it`);
 
   // The log shows a running gap only: a 'both' replan would cut lifting for nothing.
   const both = await toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures()).run({
@@ -474,7 +516,7 @@ Deno.test("a replan's disruption must stop the side it changes; 'both' needs bot
 
   // Total inactivity stops both sides.
   const ti = toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures({
-    disruptions: [{ id: ILLNESS, kind: "total_inactivity", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: ILLNESS, kind: "total_inactivity", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   }));
   const okBody = payload(await ti.run({
     kind: "detraining_replan",
@@ -506,11 +548,10 @@ Deno.test("the log's overall gap label is not evidence; a reported illness is", 
   const empty = fixtures({
     v_training_gaps: [],
     v_weekly_session_load: [],
-    v_weekly_endurance: [],
     v_strength_fatigue_flags: [],
     v_wellbeing_signals: [],
     v_checkin_tag_counts: [],
-    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z" }],
+    disruptions: [{ id: ILLNESS, kind: "illness", confirmed_at: "2026-12-01T00:00:00Z", starts_on: day(-14), ends_on: null }],
   });
   const ill = toolHarness(registerProposeAdjustment, "propose_adjustment", empty);
   const body = payload(await ill.run({
@@ -573,4 +614,25 @@ Deno.test("get_adaptation_proposals with proposal_id returns the frozen evidence
   assertEquals(body.data.proposal.evidence, frozen);
   assertEquals(body.data.proposal.decision, "pending");
   assertOwnerScoped(t.calls);
+});
+
+// Audit D-8: ids are checked like every other tool's (.guid()), so an id that
+// is valid hex but not RFC-versioned, which Postgres stores happily, is not
+// refused at the schema.
+Deno.test("D-8: an id without RFC version bits is accepted, as every other tool accepts it", async () => {
+  const t = toolHarness(registerGetAdaptationProposals, "get_adaptation_proposals", fixtures({
+    adaptation_proposals: [{
+      id: "p1", kind: "deload", modality: "strength", evidence: { frozen: true },
+      confirmed_at: null, dismissed_at: null,
+    }],
+  }));
+  const body = payload(await t.run({ proposal_id: "00000000-0000-0000-0000-000000000001" }));
+  assertEquals(body.data.proposal.decision, "pending");
+  let refused = false;
+  try {
+    await t.run({ proposal_id: "not-a-uuid" });
+  } catch {
+    refused = true;
+  }
+  assertEquals(refused, true, "a malformed id is still refused at the schema");
 });

@@ -119,3 +119,23 @@ Deno.test("MCP-4: lastTimeFor chunks a long day-id list", async () => {
     assertEquals(c.filters.includes(`eq:user_id=${TEST_USER}`), true);
   }
 });
+
+Deno.test("ST-137: last-time sets name only exercises this caller can see, never another account's custom lift", async () => {
+  const { db, calls } = dbWith({
+    sessions: [session("s", "2026-09-10T09:00:00Z")],
+    v_session_set_counts: [{ session_id: "s" }],
+    v_live_sets: [set("a", "s"), set("b", "s", "My_Lift"), set("c", "s", "Their_Lift")],
+    exercises: [
+      { id: "Barbell_Squat", name: "Barbell Squat", source: "free-exercise-db", exercise_owners: [] },
+      { id: "My_Lift", name: "My Lift", source: "custom", exercise_owners: { user_id: TEST_USER } },
+      { id: "Their_Lift", name: "Their Secret Lift", source: "custom", exercise_owners: [{ user_id: "someone-else" }] },
+    ],
+  });
+  const { byDay } = await lastTimeFor(db, [DAY]);
+  const names = Object.fromEntries(
+    (byDay.get(DAY)?.sets ?? []).map((s) => [s.exercise_id, s.exercise_name]),
+  );
+  assertEquals(names, { Barbell_Squat: "Barbell Squat", My_Lift: "My Lift", Their_Lift: null });
+  const exCall = calls.find((c) => c.table === "exercises")!;
+  assertEquals(exCall.columns, "id, name, source, exercise_owners(user_id)");
+});

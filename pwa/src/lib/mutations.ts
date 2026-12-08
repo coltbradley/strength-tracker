@@ -1,28 +1,45 @@
-// The client half of the mutation contract (native spec section 4; server:
-// supabase/migrations/20261207010000 and 20261207010100).
+// The client half of the mutation contract: the names and versions this
+// build sends, the envelope and result types, and the result parser (native
+// spec section 4; server: supabase/migrations/20261207010000 and
+// 20261207010100).
 //
-// Called by the outbox transport (mutationTransport.ts) for every queued
-// write that has a mutation (sessions, sets, voids, notes, skips, new
-// weigh-ins, exercise prefs and notes) while `mutationsEnabled()` is true
-// (the default). data.ts does NOT route anything through it yet: the online
-// plan edits still call their RPCs (`apply_plan_edit_with_delete`, ...)
-// directly, and a weigh-in edit or delete is still a direct `bodyweight_log`
-// update/delete. The server already publishes those mutations
-// (`apply_plan_edit`, `swap_day_order`, `create_planned_workout`,
+// The outbox transport (mutationTransport.ts) is the one caller, and it is
+// the reference for a port: it sends every queued write that has a mutation
+// (sessions, sets, voids, notes, skips, new weigh-ins, exercise prefs and
+// notes) while `mutationsEnabled()` is true (the default), and turns the
+// server's answer back into the `TransportError` the outbox already reads, so
+// `classify()` and `deadKind()` decide what happens next exactly as they do
+// for a direct write. data.ts does NOT route anything through it yet: the
+// online plan edits still call their RPCs (`apply_plan_edit_with_delete`,
+// ...) directly, and a weigh-in edit or delete is still a direct
+// `bodyweight_log` update/delete. The server already publishes those
+// mutations (`apply_plan_edit`, `swap_day_order`, `create_planned_workout`,
 // `edit_bodyweight`, `delete_bodyweight`); moving data.ts onto them is the
 // remaining step before M5 (docs/superpowers/plans/2026-12-07-m5-grant-revoke-
-// and-legacy-drain.md). It is also the Swift port's reference for the
-// envelope and the result handling.
+// and-legacy-drain.md).
 //
 // One mutation per request, through the single PostgREST door
 // `rpc("apply_mutation", { p_envelope })`. The server answers with a status:
 //   accepted     final; the server holds this exact mutation id ("Saved")
 //   rejected     final; the entry goes DEAD, stays visible and exportable
 //   retry        not cached; back off and send the SAME envelope again
-//   unsupported  not cached; this build cannot send it (too old, too new, or
-//                unknown to the server); HOLD it and ask for an update
-// A transport failure (no response, 5xx, a statement timeout) is a retry too:
-// "we could not find out" is never "no".
+//                (`parent_missing` and server faults are the exceptions the
+//                transport turns dead, so they cannot stall the queue)
+//   unsupported  not cached; the server will not run this name and version
+//                (too old, too new, unknown, or switched off by deleting its
+//                `mutation_versions` row). The PWA does NOT hold it: the
+//                transport sends the same write straight to the table, as it
+//                did before mutations. So the server-side kill switch
+//                REROUTES PWA writes around a broken mutation function; it
+//                does not stop them. That is intended while the table grants
+//                exist (docs/decisions.md 2026-12-07, "Kill switch") and ends
+//                at M5. The native apps have no direct path and HOLD instead
+//                (docs/rules/offline.md, "unsupported: the PWA falls back,
+//                native holds").
+// A PostgREST error never reaches these statuses: the transport hands its
+// code and HTTP status to `classify()`/`deadKind()`, so a lost response or a
+// timeout retries while a 42501 or another 4xx goes dead and visible. "We
+// could not find out" is never "no", and "no" is never "try again".
 
 export type MutationStatus = "accepted" | "rejected" | "retry" | "unsupported";
 
@@ -158,90 +175,8 @@ export interface MutationResult {
   max_version?: number;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SESSION_PATCH_FIELDS: Partial<Record<MutationName, readonly string[]>> = {
-  patch_session: ["session_rpe", "bodyweight_kg", "notes"],
-  finish_session: ["ended_at", "session_rpe", "bodyweight_kg", "notes"],
-  discard_session: ["discarded_at"],
-};
-/** Args that must be a uuid string whenever present, per name. */
-const UUID_ARGS: Partial<Record<MutationName, readonly string[]>> = {
-  log_set: ["id", "session_id"],
-  void_set: ["set_id", "replacement_set_id"],
-  set_set_note: ["set_id"],
-  skip_entries: ["session_id"],
-  log_bodyweight: ["id"],
-  edit_bodyweight: ["id"],
-  delete_bodyweight: ["id"],
-  apply_plan_edit: ["planned_workout_id"],
-  swap_day_order: ["first_id", "second_id"],
-  create_planned_workout: ["operation_id"],
-};
-
 export function isMutationName(name: string): name is MutationName {
   return Object.prototype.hasOwnProperty.call(MUTATION_VERSIONS, name);
-}
-
-/**
- * Build an envelope. Checks locally what the server would reject as
- * `invalid_args`, so a malformed write throws at the call site, while the
- * lifter is still on the screen, instead of dying in the queue later (the
- * same reason sets pass `isAcceptedAuthoredLoad` before they are queued).
- */
-export function buildEnvelope<N extends MutationName>(
-  name: N,
-  args: MutationArgs[N],
-  opts: { mutationId: string; issuedAt: string; client: { platform: string; build: string } },
-): MutationEnvelope<N> {
-  if (!UUID.test(opts.mutationId)) throw new Error(`mutation id is not a uuid: ${opts.mutationId}`);
-  if (Number.isNaN(Date.parse(opts.issuedAt))) throw new Error("issued_at is not a timestamp");
-  const a = args as unknown as Record<string, unknown>;
-  const uuidArgs = UUID_ARGS[name];
-  if (uuidArgs) {
-    for (const k of uuidArgs) {
-      const v = a[k];
-      if (v !== undefined && v !== null && (typeof v !== "string" || !UUID.test(v))) {
-        throw new Error(`${name}: ${k} is not a uuid`);
-      }
-    }
-  } else if (typeof a.session_id !== "string" || !UUID.test(a.session_id)) {
-    throw new Error(`${name}: session_id is not a uuid`);
-  }
-  if (name === "start_session") {
-    if (typeof a.started_at !== "string" || Number.isNaN(Date.parse(a.started_at))) {
-      throw new Error("start_session: started_at is not a timestamp");
-    }
-    const day = a.planned_workout_id;
-    if (day !== undefined && day !== null && (typeof day !== "string" || !UUID.test(day))) {
-      throw new Error("start_session: planned_workout_id is not a uuid");
-    }
-  } else if (SESSION_PATCH_FIELDS[name]) {
-    const patch = a.patch as Record<string, unknown> | undefined;
-    const stamps = a.field_timestamps as Record<string, unknown> | undefined;
-    if (!patch || !stamps) throw new Error(`${name}: patch and field_timestamps are required`);
-    const allowed = SESSION_PATCH_FIELDS[name] ?? [];
-    const keys = Object.keys(patch).sort();
-    if (keys.length === 0) throw new Error(`${name}: empty patch`);
-    for (const k of keys) {
-      if (!allowed.includes(k)) throw new Error(`${name}: patch.${k} is not allowed`);
-    }
-    if (JSON.stringify(keys) !== JSON.stringify(Object.keys(stamps).sort())) {
-      throw new Error(`${name}: every patched field needs exactly one timestamp`);
-    }
-    for (const k of keys) {
-      if (typeof stamps[k] !== "string" || Number.isNaN(Date.parse(stamps[k] as string))) {
-        throw new Error(`${name}: field_timestamps.${k} is not a timestamp`);
-      }
-    }
-  }
-  return {
-    mutation_id: opts.mutationId,
-    name,
-    version: MUTATION_VERSIONS[name],
-    client: opts.client,
-    issued_at: opts.issuedAt,
-    args,
-  };
 }
 
 /** Narrow whatever the server sent back. Anything unrecognisable is a retry. */
@@ -268,56 +203,4 @@ export function parseMutationResult(raw: unknown): MutationResult {
     min_version: num(r.min_version),
     max_version: num(r.max_version),
   };
-}
-
-/** What the queue does with an entry after one attempt. */
-export type MutationOutcome =
-  | { kind: "acked"; result: MutationResult }
-  | { kind: "dead"; code: string; message?: string }
-  | { kind: "retry"; code: string }
-  | { kind: "held"; code: string };
-
-export function outcomeOf(result: MutationResult): MutationOutcome {
-  switch (result.status) {
-    case "accepted":
-      return { kind: "acked", result };
-    case "rejected":
-      return { kind: "dead", code: result.code ?? "rejected", message: result.message };
-    case "unsupported":
-      return { kind: "held", code: result.code ?? "unsupported" };
-    case "retry":
-      return { kind: "retry", code: result.code ?? "retry" };
-  }
-}
-
-/** The narrow slice of the Supabase client this needs, so tests need no network. */
-export interface MutationRpc {
-  rpc(
-    fn: "apply_mutation",
-    args: { p_envelope: MutationEnvelope },
-  ): PromiseLike<{ data: unknown; error: { message: string; code?: string } | null; status?: number }>;
-}
-
-/**
- * Send one mutation. Never throws for a server or network failure: every
- * failure maps to an outcome, and only a FINAL server answer is `dead`.
- * A PostgREST error (no response, 5xx, auth) is `retry`: the mutation result
- * is only ever in the response body, so an error here means we never got it.
- */
-export async function sendMutation(client: MutationRpc, envelope: MutationEnvelope): Promise<MutationOutcome> {
-  let response: Awaited<ReturnType<MutationRpc["rpc"]>>;
-  try {
-    response = await client.rpc("apply_mutation", { p_envelope: envelope });
-  } catch {
-    return { kind: "retry", code: "network" };
-  }
-  if (response.error) {
-    return { kind: "retry", code: response.error.code && response.error.code.length > 0 ? response.error.code : "network" };
-  }
-  const result = parseMutationResult(response.data);
-  if (result.mutation_id !== undefined && result.mutation_id !== envelope.mutation_id) {
-    // An answer about some other mutation proves nothing about this one.
-    return { kind: "retry", code: "mismatched_response" };
-  }
-  return outcomeOf(result);
 }

@@ -1,4 +1,4 @@
-# Forward plan, 2026-12-06 (start here)
+# Forward plan, 2026-12-06 (superseded by 2026-12-08-forward-plan.md)
 
 This is the single ordered plan for what happens next. The detail lives in the
 two approved specs and in Linear. This page only orders the work and says who

@@ -158,12 +158,6 @@
       "count": 1
     },
     {
-      "file": "pwa/src/lib/mutations.ts",
-      "kind": "rpc",
-      "target": "apply_mutation",
-      "count": 1
-    },
-    {
       "file": "pwa/src/lib/mutationTransport.ts",
       "kind": "outbox_insert",
       "target": "<dynamic:table>",
@@ -417,6 +411,12 @@
     },
     {
       "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "update",
+      "target": "ingest_devices",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
       "target": "activities",
       "count": 1
@@ -470,6 +470,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/lib/evidence.ts",
+      "kind": "rpc",
+      "target": "guardrail_rules_evidence",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/lib/guardrails.ts",
       "kind": "rpc",
       "target": "<dynamic:fn>",
@@ -488,6 +494,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/annotations.ts",
+      "kind": "insert",
+      "target": "activity_annotations",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/coach_observations.ts",
       "kind": "insert",
       "target": "coach_observations",
@@ -503,6 +515,12 @@
       "file": "supabase/functions/mcp-server/tools/confirm_program.ts",
       "kind": "update",
       "target": "programs",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/continuity.ts",
+      "kind": "rpc",
+      "target": "app_tz",
       "count": 1
     },
     {
@@ -587,6 +605,12 @@
       "file": "supabase/functions/mcp-server/tools/propose_injury_episode.ts",
       "kind": "insert",
       "target": "symptom_episodes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/race_debriefs.ts",
+      "kind": "insert",
+      "target": "race_debriefs",
       "count": 1
     },
     {

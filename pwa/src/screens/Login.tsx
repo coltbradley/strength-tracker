@@ -35,11 +35,37 @@ export function cooldownSeconds(until: number, now: number): number {
   return until <= now ? 0 : Math.ceil((until - now) / 1000);
 }
 
+/**
+ * Sign-up is invite-only (ST-173), so this screen never creates an account
+ * (`shouldCreateUser: false`) and the auth server refuses with one of two
+ * codes. Both were read off a local GoTrue v2.186 through this auth-js:
+ *
+ * - `otp_disabled` ("Signups not allowed for otp", 422): no account has this
+ *   email. It is also what a typo in an invited person's address gets.
+ * - `signup_disabled` ("Signups not allowed for this instance", 422): the
+ *   account exists but was never confirmed, which is an invite nobody has
+ *   accepted yet, and sign-up is off for the project.
+ *
+ * Matched on the code, never the message. These are answers, not faults, so
+ * they are shown on the screen rather than reported; everything else still
+ * goes to reportError.
+ */
+export type NoAccount = "unknown" | "unaccepted";
+
+export function noAccount(
+  error: { code?: string | undefined } | null,
+): NoAccount | null {
+  if (error?.code === "otp_disabled") return "unknown";
+  if (error?.code === "signup_disabled") return "unaccepted";
+  return null;
+}
+
 export function Login() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
+  const [refused, setRefused] = useState<NoAccount | null>(null);
   // When Resend wakes up, and the clock the countdown is rendered against.
   // The remaining time is DERIVED from the two rather than counted down, so a
   // phone that slept through a few ticks still shows the right number.
@@ -64,14 +90,28 @@ export function Login() {
    *  same call as requesting the first one. */
   const send = async (resend = false) => {
     setBusy(true);
+    setRefused(null);
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email,
         options: {
           // origin + base path so it works when hosted under a subpath
           emailRedirectTo: window.location.origin + import.meta.env.BASE_URL,
+          // Invite-only (ST-173): an unknown email gets an answer, not an
+          // account. See noAccount above.
+          shouldCreateUser: false,
         },
       });
+      const refusal = noAccount(error);
+      if (refusal) {
+        // Back to the email form, where the answer is shown: a resend can
+        // land here too, if the account went away after the first code.
+        setRefused(refusal);
+        setSent(false);
+        setCode("");
+        setResendAt(0);
+        return;
+      }
       if (error) throw new Error(error.message);
       setSent(true);
       // Whatever is in the box was typed from an email that has just been
@@ -232,7 +272,12 @@ export function Login() {
             autoComplete="email"
             placeholder="you@example.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              // The answer was about the address as it was; a corrected one
+              // has not been asked about yet.
+              setRefused(null);
+            }}
             required
           />
           <button
@@ -243,6 +288,20 @@ export function Login() {
           >
             {busy ? "Sending…" : "Email me a code"}
           </button>
+          {refused === "unknown" && (
+            <p className="login-sent" role="alert">
+              There’s no account for {email}. Strength Log is invite-only, so
+              check the address for a typo, or ask whoever runs the app for an
+              invite.
+            </p>
+          )}
+          {refused === "unaccepted" && (
+            <p className="login-sent" role="alert">
+              {email} has an invite that hasn’t been accepted yet. Tap the link
+              in the invite email, then come back here for a code. Can’t find
+              it? Ask for a new invite.
+            </p>
+          )}
         </form>
       )}
     </div>

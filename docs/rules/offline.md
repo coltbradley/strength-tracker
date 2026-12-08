@@ -148,6 +148,53 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   one). Retry looks only at DEAD items, which is what structurally keeps
   it from replaying a HELD one under the wrong identity.
 
+## unsupported: the PWA falls back, native holds
+
+- `apply_mutation` answers `unsupported`, never ledgered, when it will not
+  run a mutation's name and version: too old, too new, unknown, or switched
+  off by deleting its `mutation_versions` row (the operator's kill switch).
+  The PWA transport answers `unsupported`, and a missing `apply_mutation`
+  (PGRST202), by sending the same write straight to the table, and only while
+  the signed-in account is still the item's owner
+  (`pwa/src/lib/mutationTransport.ts`). So in the PWA the kill switch
+  REROUTES writes around a broken mutation function; it does not stop them.
+  That is intended (`docs/decisions.md` 2026-12-07, "Kill switch"): until M5
+  revokes the table grants, the direct write is the path the PWA used before
+  mutations, and the switch exists to take a broken mutation function out of
+  the path, not to stop lifters logging. It ends at M5, when no direct path is
+  left. The header of `pwa/src/lib/mutations.ts` once said the PWA HOLDS an
+  `unsupported` write; it never did (audit E-1, ST-184).
+- The native apps have no direct-write path, so they decide this up front, and
+  the decision is HELD: an `unsupported` mutation stays in the log as `held`
+  with its code (and `min_version` / `max_version` when the server sends
+  them), visible in the queue sheet and included in export, never `dead` and
+  never deleted. It is retried without a tap, under the SAME mutation id (the
+  server ledgered nothing): on every app update, on return to the foreground,
+  and on a capped backoff. Mutations that do not depend on it keep flowing,
+  as they do past a dead one. Its copy says what will fix it (an app update
+  when the server says the version is too old; the server otherwise), never
+  that it failed.
+- Why held and not the alternatives:
+  - Not a direct write: native has no table path to fall back to, and building
+    one means a second write path whose grants M5 removes, which skips the
+    checks a mutation function exists for (strict args, parent checks,
+    `not_a_correction`, owner match). With no path around it, the kill switch
+    means "stop and wait" on native, and held is exactly that.
+  - Not dead: nothing about the row is wrong. Dead is a judgement on the
+    write, and its only recovery is a manual Retry that rotates the id. A
+    version gap or a paused mutation is the SERVER's state and changes without
+    the lifter, so dead would park every queued write behind a button nobody
+    knows to press (audit E-1's M5 failure mode).
+  - Held is what the native spec's versioning rule already says ("a client too
+    old to upcast holds them and asks for an update") and what held already
+    means here: safe, not sendable yet, waiting on a condition outside the
+    payload.
+- The PWA loses its fallback at M5. The M5 plan
+  (`docs/superpowers/plans/2026-12-07-m5-grant-revoke-and-legacy-drain.md`,
+  step 3 of the revoke) currently makes `unsupported` a dead "blocked" item
+  there; the reasoning above argues for held in the PWA too, and that plan is
+  where it is decided.
+
 ## Sign-out copy
 
 - Sign-out copy must match what sign-out actually does. It claimed for a while

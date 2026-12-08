@@ -18,6 +18,13 @@ import * as rpe from "../rpe";
 import * as e1rm from "../e1rm";
 import * as format from "../format";
 import * as sections from "../sections";
+import * as entries from "../entries";
+import * as sessionOrder from "../sessionOrder";
+import * as loadStyle from "../loadStyle";
+import * as setReceipt from "../setReceipt";
+import type { ExerciseEntry } from "../entries";
+import type { SetReceiptInput } from "../setReceipt";
+import type { ResolvedPrescriptionRow, SetInsert } from "../types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fn = (...args: any[]) => unknown;
@@ -118,6 +125,50 @@ export const REGISTRY: Record<string, Record<string, Fn>> = {
     blockBand: sections.blockBand,
     moveBlock: sections.moveBlock,
     moveEntry: sections.moveEntry,
+  },
+  entries: {
+    plannedExerciseId: entries.plannedExerciseId,
+    isLocalBracket: entries.isLocalBracket,
+    groupRamps: entries.groupRamps,
+    bracketKind: entries.bracketKind,
+    workingSets: entries.workingSets,
+    warmupSets: entries.warmupSets,
+    targetSets: entries.targetSets,
+    progressSets: entries.progressSets,
+    entryMet: entries.entryMet,
+    bracketFor: entries.bracketFor,
+    // A JSON vector has no Set, Map or callback. These take what the screen
+    // passes as plain data: the known prescription ids as an array, the done
+    // entries as their keys, and supersetInfo's Map as [key, tag] pairs in
+    // insertion order.
+    isOrphanSet: (s: SetInsert, knownRxIds: string[]) => entries.isOrphanSet(s, new Set(knownRxIds)),
+    buildEntries: entries.buildEntries,
+    setsForEntry: (entry: ExerciseEntry, sets: SetInsert[], rx: ResolvedPrescriptionRow[], knownRxIds: string[]) =>
+      entries.setsForEntry(entry, sets, rx, new Set(knownRxIds)),
+    supersetLetter: entries.supersetLetter,
+    supersetPartner: (list: ExerciseEntry[], openKey: string | null, doneKeys: string[]) =>
+      entries.supersetPartner(list, openKey, (e) => doneKeys.includes(e.key)),
+    supersetInfo: (list: ExerciseEntry[]) => [...entries.supersetInfo(list)],
+  },
+  sessionOrder: {
+    reconcileEntryOrder: sessionOrder.reconcileEntryOrder,
+    sessionEntryMoveIndex: sessionOrder.sessionEntryMoveIndex,
+    moveSessionEntry: sessionOrder.moveSessionEntry,
+    orderedEntryBlocks: sessionOrder.orderedEntryBlocks,
+    blockMoveIndex: sessionOrder.blockMoveIndex,
+  },
+  loadStyle: {
+    offersLoadStyle: loadStyle.offersLoadStyle,
+    defaultLoadStyle: loadStyle.defaultLoadStyle,
+    resolveLoadStyle: loadStyle.resolveLoadStyle,
+    offersLoadStyleSwitch: loadStyle.offersLoadStyleSwitch,
+  },
+  setReceipt: {
+    // The id sets arrive as arrays (JSON has no Set).
+    projectSetReceipt: (input: Omit<SetReceiptInput, "serverSetIds" | "serverVoidIds"> & { serverSetIds: string[]; serverVoidIds: string[] }) =>
+      setReceipt.projectSetReceipt({ ...input, serverSetIds: new Set(input.serverSetIds), serverVoidIds: new Set(input.serverVoidIds) }),
+    setQueueHeld: setReceipt.setQueueHeld,
+    correctionWaiting: setReceipt.correctionWaiting,
   },
 };
 

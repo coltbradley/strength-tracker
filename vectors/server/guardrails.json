@@ -1,5 +1,5 @@
 {
-  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry.",
+  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here.",
   "functions": {
     "gr_spike_cap": {
       "args": [
@@ -2058,6 +2058,492 @@
             }
           ],
           "throws": "22023"
+        }
+      ]
+    },
+    "guardrail_catalogue": {
+      "args": [],
+      "params": [],
+      "cases": [
+        {
+          "name": "load.coverage: 70% of sessions rated, a CONVENTION default with bounds 50-100",
+          "args": [],
+          "expect": {
+            "load.coverage": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "both",
+              "params": {
+                "min_rated_pct": {
+                  "default": 70,
+                  "min": 50,
+                  "max": 100
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "load.estimate: the 28-day median RPE needs 5 rated sessions of the modality",
+          "args": [],
+          "expect": {
+            "load.estimate": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "both",
+              "params": {
+                "window_days": {
+                  "default": 28,
+                  "min": 14,
+                  "max": 56
+                },
+                "min_rated_sessions": {
+                  "default": 5,
+                  "min": 3,
+                  "max": 10
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "load.usual: 6 prior complete weeks, at least 3 qualifying",
+          "args": [],
+          "expect": {
+            "load.usual": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "both",
+              "params": {
+                "weeks": {
+                  "default": 6,
+                  "min": 4,
+                  "max": 12
+                },
+                "min_weeks": {
+                  "default": 3,
+                  "min": 2,
+                  "max": 4
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "progression.add: +2.5% lower body, +1.25% upper body",
+          "args": [],
+          "expect": {
+            "progression.add": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "strength",
+              "params": {
+                "lower_pct": {
+                  "default": 2.5,
+                  "min": 1.25,
+                  "max": 5
+                },
+                "upper_pct": {
+                  "default": 1.25,
+                  "min": 0.5,
+                  "max": 2.5
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "progression.double: a behaviour with no parameter of its own",
+          "args": [],
+          "expect": {
+            "progression.double": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "strength",
+              "params": {}
+            }
+          }
+        },
+        {
+          "name": "progression.hold: a behaviour with no parameter",
+          "args": [],
+          "expect": {
+            "progression.hold": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "strength",
+              "params": {}
+            }
+          }
+        },
+        {
+          "name": "progression.unrated: a behaviour with no parameter",
+          "args": [],
+          "expect": {
+            "progression.unrated": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "strength",
+              "params": {}
+            }
+          }
+        },
+        {
+          "name": "progression.back_off: -5% after 2 bad exposures in a row",
+          "args": [],
+          "expect": {
+            "progression.back_off": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "strength",
+              "params": {
+                "cut_pct": {
+                  "default": 5,
+                  "min": 2.5,
+                  "max": 10
+                },
+                "exposures": {
+                  "default": 2,
+                  "min": 1,
+                  "max": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "fuel.gut_training: start 45 g/h with no history, 10 g/h steps, precedence of ultra.fuelling",
+          "args": [],
+          "expect": {
+            "fuel.gut_training": {
+              "tag": "CONVENTION",
+              "precedence": 3,
+              "domain": "running",
+              "params": {
+                "start_g_per_h": {
+                  "default": 45,
+                  "min": 30,
+                  "max": 60
+                },
+                "step_g_per_h": {
+                  "default": 10,
+                  "min": 5,
+                  "max": 15
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: under 30 g/h on 3 of the last 5 reported runs of 2 h or more",
+          "args": [],
+          "expect": {
+            "fuel.under_fuelling": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "running",
+              "params": {
+                "under_g_per_h": {
+                  "default": 30,
+                  "min": 20,
+                  "max": 60
+                },
+                "runs_under": {
+                  "default": 3,
+                  "min": 2,
+                  "max": 4
+                },
+                "of_last_runs": {
+                  "default": 5,
+                  "min": 4,
+                  "max": 8
+                },
+                "min_run_min": {
+                  "default": 120,
+                  "min": 90,
+                  "max": 180
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "zones.change_threshold: CS 2.5%, HR 3 bpm, 2 independent runs",
+          "args": [],
+          "expect": {
+            "zones.change_threshold": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "running",
+              "params": {
+                "cs_pct": {
+                  "default": 2.5,
+                  "min": 1,
+                  "max": 5
+                },
+                "hr_bpm": {
+                  "default": 3,
+                  "min": 2,
+                  "max": 6
+                },
+                "min_runs": {
+                  "default": 2,
+                  "min": 2,
+                  "max": 4
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "zones.aet_bands: Z2 is AeT -10% to AeT",
+          "args": [],
+          "expect": {
+            "zones.aet_bands": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "running",
+              "params": {
+                "z2_width_pct": {
+                  "default": 10,
+                  "min": 5,
+                  "max": 15
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "guardrail_override_valid": {
+      "args": [
+        "text",
+        "jsonb"
+      ],
+      "params": [
+        "rule_key",
+        "value"
+      ],
+      "cases": [
+        {
+          "name": "load.coverage: requiring every session rated (100) is within its bounds",
+          "args": [
+            "load.coverage",
+            {
+              "min_rated_pct": 100
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "load.coverage: under 50 is outside its bounds",
+          "args": [
+            "load.coverage",
+            {
+              "min_rated_pct": 45
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "load.estimate: a 14-day window needing 10 rated sessions is within its bounds",
+          "args": [
+            "load.estimate",
+            {
+              "window_days": 14,
+              "min_rated_sessions": 10
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "load.estimate: fewer than 3 rated sessions is outside its bounds",
+          "args": [
+            "load.estimate",
+            {
+              "min_rated_sessions": 2
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "load.usual: 4 weeks needing all 4 is within its bounds",
+          "args": [
+            "load.usual",
+            {
+              "weeks": 4,
+              "min_weeks": 4
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "load.usual: needing 5 qualifying weeks is outside its bounds, so no pair of overrides contradicts",
+          "args": [
+            "load.usual",
+            {
+              "min_weeks": 5
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "progression.add: +5% lower and +0.5% upper are within its bounds",
+          "args": [
+            "progression.add",
+            {
+              "lower_pct": 5,
+              "upper_pct": 0.5
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "progression.add: +10% lower body is outside its bounds",
+          "args": [
+            "progression.add",
+            {
+              "lower_pct": 10
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "progression.double: has no step of its own to override; it takes progression.add's",
+          "args": [
+            "progression.double",
+            {
+              "lower_pct": 2.5
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "progression.hold: has no parameter, so it cannot be moved or switched off",
+          "args": [
+            "progression.hold",
+            {
+              "pct": 0
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "progression.unrated: cannot be overridden: unrated is never read as easy",
+          "args": [
+            "progression.unrated",
+            {
+              "lower_pct": 2.5
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "progression.back_off: -2.5% after 1 bad exposure is within its bounds",
+          "args": [
+            "progression.back_off",
+            {
+              "cut_pct": 2.5,
+              "exposures": 1
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "progression.back_off: waiting for 4 bad exposures is outside its bounds",
+          "args": [
+            "progression.back_off",
+            {
+              "exposures": 4
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "fuel.gut_training: starting at 60 g/h with 5 g/h steps is within its bounds",
+          "args": [
+            "fuel.gut_training",
+            {
+              "start_g_per_h": 60,
+              "step_g_per_h": 5
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "fuel.gut_training: 20 g/h steps are outside its bounds",
+          "args": [
+            "fuel.gut_training",
+            {
+              "step_g_per_h": 20
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "fuel.under_fuelling: 4 of the last 4 runs of 90 min under 60 g/h is within its bounds",
+          "args": [
+            "fuel.under_fuelling",
+            {
+              "under_g_per_h": 60,
+              "runs_under": 4,
+              "of_last_runs": 4,
+              "min_run_min": 90
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "fuel.under_fuelling: counting runs under 90 min is outside its bounds",
+          "args": [
+            "fuel.under_fuelling",
+            {
+              "min_run_min": 60
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "zones.change_threshold: CS 5%, HR 2 bpm and 4 runs are within its bounds",
+          "args": [
+            "zones.change_threshold",
+            {
+              "cs_pct": 5,
+              "hr_bpm": 2,
+              "min_runs": 4
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "zones.change_threshold: a single supporting run is outside its bounds",
+          "args": [
+            "zones.change_threshold",
+            {
+              "min_runs": 1
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "zones.aet_bands: a 15% wide Z2 is within its bounds",
+          "args": [
+            "zones.aet_bands",
+            {
+              "z2_width_pct": 15
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "zones.aet_bands: a 20% wide Z2 is outside its bounds",
+          "args": [
+            "zones.aet_bands",
+            {
+              "z2_width_pct": 20
+            }
+          ],
+          "expect": false
         }
       ]
     }

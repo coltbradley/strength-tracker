@@ -151,7 +151,7 @@ export function supabaseStore(db: SupabaseClient): Store {
 
     async garminConnection(userId) {
       const { data, error } = await db.from("integration_credentials")
-        .select("secret_enc, enabled, key_expires_at")
+        .select("secret_enc, enabled, key_expires_at, pull_mode")
         .eq("user_id", userId).eq("provider", "garmin").maybeSingle();
       if (error) fail("credentials", error);
       if (!data) return null;
@@ -161,6 +161,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         vaultSecret: vaultSecretName(plain),
         enabled: data.enabled as boolean,
         keyExpiresAt: (data.key_expires_at as string | null) ?? null,
+        pullMode: data.pull_mode === "mac" ? "mac" : "server",
       };
     },
 
@@ -180,8 +181,9 @@ export function supabaseStore(db: SupabaseClient): Store {
       if (decErr) {
         // An unreadable cache is a miss, not a failure: the caller mints a new
         // token. Still reported, so a broken encryption key is not invisible.
-        // Never the ciphertext or the token.
-        console.warn(JSON.stringify({ event: "endurance_token_cache_unreadable", user_id: userId, error: decErr.message.slice(0, 200) }));
+        // Only an allowlisted error code is logged, never the message: a
+        // database error can quote its input, and the input is the ciphertext.
+        console.warn(JSON.stringify({ event: "endurance_token_cache_unreadable", user_id: userId, code: safeErrorCode(decErr) }));
         return null;
       }
       const token = (plain as { token?: unknown } | null)?.token;
@@ -221,13 +223,14 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async readProgress(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, activities_pending_from, weight_pending_from")
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, wellness_backfill_from, activities_pending_from, weight_pending_from")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
       if (error) fail("progress", error);
       return {
         wellness_through: (data?.wellness_through as string | null | undefined) ?? null,
         weight_through: (data?.weight_through as string | null | undefined) ?? null,
         wellness_backfill_next: (data?.wellness_backfill_next as string | null | undefined) ?? null,
+        wellness_backfill_from: (data?.wellness_backfill_from as string | null | undefined) ?? null,
         activities_pending_from: (data?.activities_pending_from as string | null | undefined) ?? null,
         weight_pending_from: (data?.weight_pending_from as string | null | undefined) ?? null,
       };
@@ -252,9 +255,38 @@ export function supabaseStore(db: SupabaseClient): Store {
 
     async garminUsers() {
       const { data, error } = await db.from("integration_credentials").select("user_id")
-        .eq("provider", "garmin").eq("enabled", true);
+        .eq("provider", "garmin").eq("enabled", true).eq("pull_mode", "server");
       if (error) fail("garmin users", error);
       return (data ?? []).map((r) => r.user_id as string);
     },
+
+    async resolveIngestToken(tokenSha256) {
+      const { data, error } = await db.from("ingest_devices").select("id, user_id")
+        .eq("token_sha256", tokenSha256).eq("provider", "garmin").is("revoked_at", null)
+        .gt("expires_at", new Date().toISOString()).maybeSingle();
+      if (error) fail("ingest device", error);
+      if (!data) return null;
+      // Seen, for the owner's "last used": at most every five minutes (a
+      // backfill makes thousands of calls), and best effort: a failed stamp
+      // never refuses the device.
+      const now = Date.now();
+      const { error: stampErr } = await db.from("ingest_devices").update({ last_used_at: new Date(now).toISOString() })
+        .eq("id", data.id).or(`last_used_at.is.null,last_used_at.lt.${new Date(now - 5 * 60_000).toISOString()}`);
+      if (stampErr) {
+        // Reported, never fatal, and never the token or its hash.
+        console.warn(JSON.stringify({ event: "ingest_device_stamp_failed", device_id: data.id, error: stampErr.message.slice(0, 200) }));
+      }
+      return { deviceId: data.id as string, userId: data.user_id as string };
+    },
   };
+}
+
+/**
+ * A loggable code for a database or PostgREST error: a SQLSTATE (5 chars) or a
+ * PostgREST code (PGRST + digits). Anything else is "unknown", so text that an
+ * error message might quote (a token, a ciphertext) never reaches a log.
+ */
+export function safeErrorCode(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^(?:[0-9A-Z]{5}|PGRST\d{3})$/.test(code) ? code : "unknown";
 }

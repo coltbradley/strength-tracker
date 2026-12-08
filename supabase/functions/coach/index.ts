@@ -30,9 +30,9 @@
 //     going, and with sign-up open a stranger must not be able to become an
 //     authenticated user with a quota of their own (COACH_ALLOWED_USERS).
 //
-//  5. The tool surface is the full MCP surface minus six tools, and those
-//     tools are named at the connector rather than in the prompt (see the
-//     `configs` block). It is otherwise the same boundary Claude Desktop
+//  5. The tool surface is the full MCP surface minus eight tools, and those
+//     tools are named at the connector rather than in the prompt
+//     (`lib/disabledTools.ts`). It is otherwise the same boundary Claude Desktop
 //     already has, and that boundary forbids what matters most: no tool
 //     writes `sets` or `sessions`, and a program Claude writes lands
 //     unconfirmed. Narrowing it further would make the coach worse at the job
@@ -60,6 +60,7 @@ import { coachAdmission, parseAllowlist } from "./lib/allowlist.ts";
 import { lastClientUserTurn, threadForModel } from "./lib/thread.ts";
 import { buildCoachContextWithin, wrapCoachContext } from "./context.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
+import { coachToolConfigs } from "./lib/disabledTools.ts";
 import { failedTurnAccounting } from "./usage.ts";
 import {
   readBoundedJson,
@@ -1122,6 +1123,10 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
     }
   }
 
+  // Built before the token exists (audit D-13): from the mint on, nothing that
+  // can throw runs outside a block that revokes the token on the way out.
+  const anthropic = new Anthropic({ apiKey });
+
   let mcpToken: string;
   let mcpTokenDigest: string;
   try {
@@ -1182,18 +1187,7 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
     }, 503);
   }
 
-  // Attached to the LATEST turn only, in the model's copy of the thread: it
-  // goes stale the moment another set is logged, so it is rebuilt per turn,
-  // and after the cache breakpoint so it never busts the cached prefix.
-  // `turns` (what record() stores) never carries it.
-  const thread = modelThread.turns.map((t, i, all) =>
-    i === all.length - 1 && t.role === "user"
-      ? { ...t, text: wrapCoachContext(context.text, t.text) }
-      : t
-  );
-
   const mcpUrl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/mcp-server`;
-  const anthropic = new Anthropic({ apiKey });
 
   const encoder = new TextEncoder();
   const startedAt = Date.now();
@@ -1206,7 +1200,7 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
   // For metering a turn that dies mid-stream (failedTurnAccounting, EDGE-8).
   // Text only: attachment bytes would overstate the tokens billed.
   let generationBegan = false;
-  const promptChars = thread.reduce((n, t) => n + t.text.length, 0);
+  let promptChars = 0;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -1235,6 +1229,19 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
         if (historyMetadata.omitted_pairs > 0) {
           send("history_trimmed", historyMetadata);
         }
+        // Attached to the LATEST turn only, in the model's copy of the thread:
+        // it goes stale the moment another set is logged, so it is rebuilt per
+        // turn, and after the cache breakpoint so it never busts the cached
+        // prefix. `turns` (what record() stores) never carries it. Built in
+        // here, not before the stream (audit D-13): a throw now is a failed
+        // turn whose token the finally revokes, not a live token left to its
+        // TTL and a reservation held in `generating`.
+        const thread = modelThread.turns.map((t, i, all) =>
+          i === all.length - 1 && t.role === "user"
+            ? { ...t, text: wrapCoachContext(context.text, t.text) }
+            : t
+        );
+        promptChars = thread.reduce((n, t) => n + t.text.length, 0);
         const messages = thread.map((t) => ({
           role: t.role,
           content: toContent(t),
@@ -1291,40 +1298,14 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
             {
               type: "mcp_toolset",
               mcp_server_name: "strength-log",
-              // The full surface EXCEPT the two destructive tools and the one
-              // that writes OTHER PEOPLE's data. Claude Desktop keeps them;
-              // the in-app coach has no coaching use for them, and turning
-              // them off converts "the prompt says ask first" into something
-              // an injected instruction cannot reach.
-              //
-              // update_exercise is here because the exercise library is
-              // SHARED: everything not sourced 'custom' is one library that
-              // every user reads. Renaming a seeded row is a write nobody can
-              // see happening, and that name then flows into every other
-              // user's model context through search_exercises, get_program
-              // and the context block. There is no coaching reason to
-              // rename a shared movement, and a screenshot the coach is asked
-              // to parse is exactly the untrusted input that would ask for it.
-              //
-              // upsert_program stays: drafting a plan is the job. It lands
-              // unconfirmed, which is a real gate but a softer one — it rests
-              // on the model's judgment, not on structure.
-              configs: {
-                delete_program: { enabled: false },
-                delete_exercise: { enabled: false },
-                update_exercise: { enabled: false },
-                // B · plan layer. The in-app coach READS the training plan on
-                // every turn (get_training_plan stays on, and the context
-                // block carries the current phase) and cannot write it. This
-                // is a deliberate authority split, not a safety patch:
-                // strategy is set at a desk with time to think, and tactics
-                // are set between sets. A coach that can rewrite the strategy
-                // mid-workout because the lifter is tired is the wrong coach.
-                // Claude Desktop keeps both.
-                set_training_plan: { enabled: false },
-                confirm_training_plan: { enabled: false },
-                confirm_program: { enabled: false },
-              },
+              // The full surface EXCEPT the tools in lib/disabledTools.ts,
+              // where each one's reason lives. Claude Desktop keeps them;
+              // turning them off at the connector converts "the prompt says
+              // ask first" into something an injected instruction cannot
+              // reach. upsert_program stays: drafting a plan is the job. It
+              // lands unconfirmed, which is a real gate but a softer one — it
+              // rests on the model's judgment, not on structure.
+              configs: coachToolConfigs(),
             },
           ],
           // deno-lint-ignore no-explicit-any

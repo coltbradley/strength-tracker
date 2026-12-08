@@ -467,3 +467,59 @@ Deno.test("repeat refuses when the bounded session probe cannot prove last time"
     false,
   );
 });
+
+Deno.test("ST-191: a program confirmed between the check and the repeat is a retry instruction", async () => {
+  const SESSION = "44444444-0000-4000-8000-0000000000c1";
+  const t = toolHarness(
+    registerRepeatPlannedWorkout,
+    "repeat_planned_workout",
+    {
+      // The pre-check sees a draft...
+      planned_workouts: [{
+        id: DAY,
+        label: "Pull",
+        notes: null,
+        scheduled_date: "2026-09-20",
+        is_template: false,
+        programs: { id: "33333333-0000-4000-8000-000000000001", name: "Split", confirmed_at: null },
+      }],
+      prescriptions: [{
+        exercise_id: "Barbell_Row", position: 0, sets: 3, reps_min: 8, reps_max: 8,
+        load_kg: 50, load_pct_tm: null, load_entry: "total", entered_load: null, entered_unit: null,
+        rest_seconds: null, notes: null, superset_group: null, section: null,
+        set_type: "working", tracking: "reps",
+      }],
+      exercises: [{ id: "Barbell_Row", source: "curated", exercise_owners: null }],
+      sessions: [{
+        id: SESSION, planned_workout_id: DAY, started_at: "2026-09-20T09:00:00Z",
+        ended_at: null, session_rpe: null, notes: null,
+      }],
+      v_session_set_counts: [{ session_id: SESSION }],
+      v_live_sets: [{
+        id: "55555555-0000-4000-8000-0000000000c1", session_id: SESSION, exercise_id: "Barbell_Row",
+        set_index: 0, set_type: "working", load_kg: 52.5, load_entry: "total",
+        entered_load: null, entered_unit: null, reps: 8, performed_at: "2026-09-20T09:05:00Z",
+      }],
+    },
+    undefined,
+    undefined,
+    {
+      rpc: {
+        lookup_plan_creation_receipt: () => ({ data: { found: false } }),
+        // ...and the atomic write, re-checking under the program lock, finds
+        // it confirmed.
+        repeat_planned_workout_atomic: () => ({
+          error: { code: "22023", message: "confirmed program requires confirm_change" },
+        }),
+      },
+    },
+  );
+  const result = await t.run({ planned_workout_id: DAY, scheduled_date: "2026-09-27" });
+  assertEquals(result.isError, true);
+  const text = result.content[0].text;
+  assertEquals(text.includes("Unexpected server error"), false, text);
+  assertStringIncludes(text, "was confirmed after this repeat was checked");
+  assertStringIncludes(text, "confirm_change=true");
+  const call = t.rpcCalls.find((c) => c.name === "repeat_planned_workout_atomic")!.args as Record<string, unknown>;
+  assertEquals(call.p_confirm_change, false, "the decision was passed in");
+});

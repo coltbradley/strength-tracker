@@ -143,9 +143,30 @@ export const libmtp = {
   },
 };
 
+/**
+ * How a Python checker runs (audit D-12): under uv, from its own lockfile.
+ * `--locked --script` installs fitdecode at the version the checker's PEP 723
+ * block pins and checks every downloaded artifact against the sha256 in the
+ * `<checker>.lock` beside it; a missing or stale lock is an error, never an
+ * unpinned run. Not `--with` / `--with-requirements`: uv ignores hashes there.
+ * uv starts the script with plain `python`, so `-I` is rebuilt from the
+ * environment: no PYTHON* variable passes through (-E), the script's directory
+ * stays off sys.path (PYTHONSAFEPATH, -P) and the user site is skipped
+ * (PYTHONNOUSERSITE, -s). `args` is [checker.py, ...its arguments].
+ */
+export function uvCommand(args) {
+  const env = Object.fromEntries(Object.entries(MTP_ENV).filter(([k]) => !k.startsWith('PYTHON')));
+  return {
+    cmd: 'uv',
+    args: ['run', '-q', '--locked', '--script', ...args],
+    env: { ...env, PYTHONSAFEPATH: '1', PYTHONNOUSERSITE: '1' },
+  };
+}
+
 /** Run a Python checker under uv with fitdecode. Resolves to its message; rejects on mismatch. */
 export async function runUv(args) {
-  const r = await run('uv', ['run', '-q', '--with', 'fitdecode', 'python3', '-I', ...args]);
+  const c = uvCommand(args);
+  const r = await run(c.cmd, c.args, { env: c.env });
   if (r.error?.code === 'ENOENT') throw new DeliveryError('uv not found, so the file cannot be decoded and checked (brew install uv). Nothing was copied.');
   if (r.code !== 0) throw new DeliveryError(`${args[args.length - 1]}: ${(r.stderr || r.stdout).trim()}`);
   return r.stdout.trim();

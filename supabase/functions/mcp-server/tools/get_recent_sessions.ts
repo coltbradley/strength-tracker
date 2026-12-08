@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { inChunks } from "../lib/chunk.ts";
-import { must } from "../lib/db.ts";
+import { must, visibleExerciseNames } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 
 interface SessionRow {
@@ -174,17 +174,13 @@ export function registerGetRecentSessions(
           setRows.reverse();
 
           // Names, so a reader is not handed exercise slugs, and notes, which
-          // are the only place the lifter says how it felt.
+          // are the only place the lifter says how it felt. Only names this
+          // caller can see: the service role reads every exercise, and a set
+          // naming another account's custom lift must not print its name
+          // (ST-137).
           const exIds = [...new Set(setRows.map((r) => r.exercise_id))];
-          const [nameRows, noteRows] = await Promise.all([
-            exIds.length === 0
-              ? Promise.resolve([])
-              : await inChunks<{ id: string; name: string }>(
-                  exIds,
-                  "exercise names",
-                  (ids) =>
-                    db.client.from("exercises").select("id, name").in("id", ids),
-                ),
+          const [nameById, noteRows] = await Promise.all([
+            visibleExerciseNames(db, exIds),
             setRows.length === 0
               ? Promise.resolve([])
               : await inChunks<{ set_id: string; note: string }>(
@@ -198,7 +194,6 @@ export function registerGetRecentSessions(
                       .in("set_id", ids),
                 ),
           ]);
-          const nameById = new Map(nameRows.map((e) => [e.id, e.name] as const));
           const noteById = new Map(
             noteRows.map((n) => [n.set_id, n.note] as const),
           );

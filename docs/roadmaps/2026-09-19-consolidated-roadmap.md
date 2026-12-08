@@ -1,7 +1,7 @@
 # Consolidated roadmap, 2026-09-19
 
 > **Historical (status refreshed 2026-12-07).** This is no longer the plan.
-> What to work on next is [`2026-12-06-forward-plan.md`](2026-12-06-forward-plan.md),
+> What to work on next is [`2026-12-08-forward-plan.md`](2026-12-08-forward-plan.md),
 > and work is tracked in Linear (team Strength Tracker, ST). Keep this file for
 > its release history, phase gates and the 2026-09-24 production snapshot; its
 > "Current status" section below is dated and is not current.

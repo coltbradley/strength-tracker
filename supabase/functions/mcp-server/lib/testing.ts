@@ -17,6 +17,8 @@ export interface Recorded {
   insert?: unknown;
   /** The patch passed to .update(), if this call chain used it. */
   update?: unknown;
+  /** True if this call chain used .delete(). */
+  deleted?: boolean;
   /** The [from, to] passed to .range(), if the chain paged. */
   range?: [number, number];
 }
@@ -38,12 +40,41 @@ export interface HarnessOptions {
   errors?: Record<string, FakeError>;
   /**
    * Handlers for `client.rpc(name, args)`; default resolves `{data:null}`,
-   * except guardrail_check_*, which default to a clean pass.
+   * except guardrail_check_*, which default to a clean pass, and
+   * guardrail_rules_evidence, which defaults to FAKE_RULE_EVIDENCE per key.
    */
   rpc?: Record<
     string,
     (args: unknown) => { data?: unknown; error?: FakeError | null }
   >;
+  /**
+   * Rows an `.update()` chain on this table resolves with, instead of its
+   * fixture rows: `[]` is a conditional update that matched nothing.
+   */
+  updates?: Record<string, unknown[]>;
+}
+
+/**
+ * What the harness answers for each rule guardrail_rules_evidence is asked
+ * about, unless a test says otherwise. Obviously fake, so a test that cares
+ * about the real labels reads them from Postgres (guardrail-vectors).
+ */
+export const FAKE_RULE_EVIDENCE = {
+  tag: "CONVENTION",
+  source: "test source",
+  population: "test population",
+  risk: "fitness",
+} as const;
+
+function defaultRpc(name: string, args: unknown): { data?: unknown; error?: FakeError | null } {
+  // The guardrails engine answers "nothing to refuse" unless a test says
+  // otherwise; a null answer would (correctly) fail the tool.
+  if (name.startsWith("guardrail_check_")) return { data: { refused: false, verdicts: [] } };
+  if (name === "guardrail_rules_evidence") {
+    const rules = (args as { p_rules?: string[] } | null)?.p_rules ?? [];
+    return { data: rules.map((rule) => ({ rule, ...FAKE_RULE_EVIDENCE })) };
+  }
+  return { data: null };
 }
 
 class FakeQuery {
@@ -51,6 +82,7 @@ class FakeQuery {
     private readonly rec: Recorded,
     private readonly rows: unknown[],
     private readonly error: FakeError | null = null,
+    private readonly updateRows: unknown[] | null = null,
   ) {}
   upsert(row: unknown, _opts?: unknown) {
     this.rec.insert = row;
@@ -78,6 +110,12 @@ class FakeQuery {
   /** Same shape as insert(): records the patch, resolves with fixture rows. */
   update(patch: unknown) {
     this.rec.update = patch;
+    return this;
+  }
+  /** Records the delete; resolves with fixture rows, as `.delete().select()`
+   *  returns the deleted row(s). */
+  delete() {
+    this.rec.deleted = true;
     return this;
   }
   private f(op: string, column: string, value: unknown) {
@@ -145,7 +183,9 @@ class FakeQuery {
     if (this.error) {
       return Promise.resolve({ data: null, error: this.error }).then(resolve);
     }
-    let rows = this.rows;
+    let rows = this.rec.update !== undefined && this.updateRows !== null
+      ? this.updateRows
+      : this.rows;
     for (const [c, v] of this.inFilters) {
       rows = rows.filter((r) => {
         const val = (r as Record<string, unknown>)[c];
@@ -178,10 +218,7 @@ export function toolHarness(
   const client = {
     rpc(name: string, args: unknown) {
       rpcCalls.push({ name, args });
-      const r = opts.rpc?.[name]?.(args) ??
-        // The guardrails engine answers "nothing to refuse" unless a test
-        // says otherwise; a null answer would (correctly) fail the tool.
-        (name.startsWith("guardrail_check_") ? { data: { refused: false, verdicts: [] } } : { data: null });
+      const r = opts.rpc?.[name]?.(args) ?? defaultRpc(name, args);
       return Promise.resolve({ data: r.data ?? null, error: r.error ?? null });
     },
     from(table: string) {
@@ -197,6 +234,7 @@ export function toolHarness(
         rec,
         fixtures[table] ?? [],
         opts.errors?.[table] ?? null,
+        opts.updates?.[table] ?? null,
       );
     },
   };

@@ -81,6 +81,9 @@ test("tests, mocks and declaration files are not scanned", () => {
   assert.equal(isScannedFile("pwa/src/lib/data.test.ts"), false);
   assert.equal(isScannedFile("supabase/functions/coach/index_test.ts"), false);
   assert.equal(isScannedFile("pwa/src/dev/mockSupabase.ts"), false);
+  // The vector recorder's inputs hold outbox op literals but are never sent (#120).
+  assert.equal(isScannedFile("pwa/src/lib/vectors/cases.ts"), false);
+  assert.equal(isScannedFile("pwa/src/lib/vectorsLike.ts"), true);
   assert.equal(isScannedFile("pwa/src/types.d.ts"), false);
   assert.equal(isScannedFile("pwa/src/styles.css"), false);
 });
