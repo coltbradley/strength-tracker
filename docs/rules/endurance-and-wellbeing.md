@@ -186,3 +186,26 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   per side (`v_strength_session_load`, `v_endurance_session_load`); only the
   weekly rollup and the gaps view read both, and strength views never read an
   endurance one (EB-19).
+
+## Legs and feel views (TP-4)
+
+- `v_legs_weekly` (20261208150000) is a cross-side rollup on the EB-19
+  allowlist: runs from `v_live_activities`, lower-body sets from
+  `v_weekly_fractional_sets`. Distance, ascent and descent are sums of the
+  KNOWN values with `runs_without_*` beside them; NULL only when every run's
+  value is unknown, 0 only when there were no runs. The long run is held
+  against the spike cap the engine would compute for its day (non-event runs,
+  the athlete's effective parameters), and "usual" is `load.usual` over weeks
+  whose every run's value is known.
+- `v_wellness_signals` is one row per item (`resting_hr_bpm`,
+  `hrv_overnight_ms`, `sleep_h`) and origin: a 7-day mean and its count
+  against a 28-day band (mean +/- 0.5 SD, with its count). `position` is NULL
+  until 6 weeks of history, 3 recent and 14 baseline nights. Signals are never
+  combined, and origins never share a mean.
+- Both are the athlete's complete reads. A coach read withholds a week's
+  running measurements when `withheld_runs > 0`, its caps and bands when
+  `basis_withheld_runs > 0`, and any wellness row whose `model_eligible` is
+  false. The listening evidence (`mcp-server/lib/adaptation.ts`) reads
+  `v_wellness_signals` that way, and raises the adaptive spec's section 9 flag
+  (resting HR or HRV outside its band AND lower check-in energy) as a
+  suggestion, never a gate.
