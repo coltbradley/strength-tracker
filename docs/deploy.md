@@ -58,8 +58,11 @@ integration's check runs and the production function list:
   `/home/runner/work/…`, inside the integration's window; `deploy.yml`'s own
   step then logged "No change found in Function: mcp-server" at 21:44:26.
   `coach`, `push-alerts` and `endurance-sync` carry runner paths because
-  `deploy.yml` deployed them last (the latter two are re-bundled with
-  different paths, so they redeploy seconds after the integration).
+  `deploy.yml` deployed them last. In that run no function source had
+  changed since the previous deploy, yet `deploy.yml` re-uploaded
+  `push-alerts` and `endurance-sync` ("Deploying Function") while `coach`
+  was "No change found": the integration had replaced those two in between
+  (its bundles carry different paths), and not `coach`.
 
 So the backend checks in `deploy.yml` hold back `coach`, the PWA and
 `deploy.yml`'s own pushes, but while the integration deploys to production
