@@ -321,11 +321,12 @@ node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs 
 node scripts/check-release-ledger.mjs
 node scripts/check-invariants.mjs --base origin/main
 
-# edge functions (Deno)
+# edge functions and the Mac Garmin pull (Deno)
 cd supabase/functions/mcp-server && deno check index.ts && deno test --allow-env --allow-net
 cd supabase/functions/coach && deno check index.ts && deno test --allow-env
 cd supabase/functions/push-alerts && deno check index.ts && deno test --allow-env
 cd supabase/functions/endurance-sync && deno check index.ts && deno test normalize.test.ts
+cd scripts/garmin-mac && deno check --config ../../supabase/functions/endurance-sync/deno.json pull.ts && deno test --allow-read --allow-write --allow-run --allow-sys=hostname lock.test.ts
 
 # pwa (Node 22)
 cd pwa && npm ci && npm run build && npm test -- --run
