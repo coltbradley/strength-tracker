@@ -146,16 +146,6 @@ test("catalogue: every rule in the catalogue has at least one vector or an evalu
 const RISKS = ["fitness", "tissue", "health", "race"];
 const overlay = () => db.query(`select guardrail_catalogue_evidence() as e`).then((r) => r.rows[0].e);
 
-// The overlay was written ahead of TP-1's twelve catalogue rows (PR #92, branch
-// feat/tp1-catalogue-rows), so the two changes compose in either merge order.
-// Once those rows are in the catalogue this list must be deleted: the second
-// test below fails until it is.
-const AWAITING_CATALOGUE = new Set([
-  "load.coverage", "load.estimate", "load.usual",
-  "progression.add", "progression.double", "progression.hold", "progression.unrated", "progression.back_off",
-  "fuel.gut_training", "fuel.under_fuelling", "zones.change_threshold", "zones.aet_bands",
-]);
-
 test("evidence: every catalogue rule has a population and a risk in the closed vocabulary", async () => {
   const [cat, ev] = [await catalogue(), await overlay()];
   for (const key of Object.keys(cat)) {
@@ -171,14 +161,9 @@ test("evidence: every catalogue rule has a population and a risk in the closed v
   }
 });
 
-test("evidence: every overlay entry names a catalogue rule (TP-1's rows excepted until they land)", async () => {
+test("evidence: every overlay entry names a catalogue rule", async () => {
   const [cat, ev] = [await catalogue(), await overlay()];
   for (const key of Object.keys(ev)) {
-    if (AWAITING_CATALOGUE.has(key)) {
-      assert.ok(!(key in cat),
-        `${key} is in the catalogue now: delete AWAITING_CATALOGUE from scripts/guardrail-vectors.test.mjs (TP-1 has landed)`);
-      continue;
-    }
     assert.ok(key in cat, `${key} has evidence but no catalogue rule`);
   }
 });
