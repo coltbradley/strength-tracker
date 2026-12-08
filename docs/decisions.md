@@ -5961,6 +5961,65 @@ and fail-closed (no `continue-on-error`, no `|| true`, no status function).
   pushes, not the migration. Turning the integration's production deploy off
   so `deploy.yml` is the single gated path is the owner's call.
 
+## 2026-12-08: Low database findings C-5 to C-7 (ST-185)
+
+Audit findings C-5, C-6 and C-7 (`docs/audits/2026-12-08-full-audit/C-database.md`). Branch
+`fix/aud-low-db`; migrations `20261208220000`, `20261208220100`.
+
+**C-5, fixed: race debrief confirmations take the athlete lock.** One live confirmed debrief per
+race (`idx_race_debriefs_live`). Two confirmations written at once each missed the other's
+uncommitted row in their supersede, so the second failed the index with 23505, which the outbox
+treats as final: a queued debrief would die though nothing about it was wrong. The fix is the one
+`activity_annotations` already had: `guard_race_debrief` (its live definition, lock takes added)
+takes `pg_advisory_xact_lock('race_debriefs:' || user_id)` before each supersede, and a BEFORE
+STATEMENT trigger takes the same key for every athlete write, before any row lock, so every athlete
+write orders the same way. The second confirmation now waits, sees the first and supersedes it; the
+later write is live. The service role only proposes and takes no lock. Proof on a real server:
+`scripts/plan-confirm-race.test.mjs` (same harness), where without the migration the concurrent
+case fails with exactly that 23505; validate-db pins the trigger shape and the lock held to commit.
+
+**C-6, fixed: the `client_mutations` ledger keeps 400 days.** `public.purge_client_mutations()`
+(invoker, no client role or service role may call it, never shorter than 400 days) runs daily as the
+pg_cron job `client-mutations-purge`, guarded like the other jobs.
+- **No client bounds how long it may resend a write.** The PWA outbox holds an item until it is sent
+  and answered (indefinitely when held for another identity; a dead item is retried under a new id)
+  and the native mutation log never deletes a row and retries pending ones under the same id. So
+  the window cannot be "longer than any outbox"; safety past it rests on the mutations. Every
+  queued mutation is idempotent when run again: client UUIDs with `on conflict do nothing`, and
+  last-write-wins stamps for every update. A resend whose ledger row was purged runs again, changes
+  nothing, answers `accepted` with `replayed: false` and is ledgered afresh. It answers from
+  today's state, which is the true answer. Lost past the window: `mutation_id_reused` detection for
+  that id. The one table a resend can change is `bodyweight_log`, the only one with a delete: a
+  resent `log_bodyweight` puts back a weigh-in deleted since (as the direct outbox insert always
+  could), and `edit_bodyweight` is not stamped. No client queues the edit or the delete today.
+  A future queued update mutation carries a field stamp.
+- **Why 400 days:** more than a year of refusals to look back over (the ledger is the only
+  server-side record of one); thirteen times the 30 days a device keeps ledger rows; longer than the
+  90 days after which a device that has not synced resets anyway. It bounds the ledger, its live
+  sync change entries and a device's initial `my_mutations` pull at about 11,000 rows per active
+  lifter, instead of growing forever.
+- **On a device a purge is a tombstone, and a tombstone is not an arrival.** It deletes the local
+  ledger row only: it neither acks a mutation nor drops an overlay, and an overlay already dropped
+  stays dropped. A device that never saw the row before it was purged keeps the overlay until its
+  resend is ledgered afresh and that row arrives. The contract says so
+  (`docs/superpowers/specs/2026-12-08-sync-pull-contract.md`, "Ledger rows and overlays"); native
+  spec section 4's "last 30 days" stream is superseded by it. `scripts/sync-pull.test.mjs` runs
+  both cases.
+
+**C-7, kept as designed: a discarded duplicate copy still decides the effort's eligibility.**
+`v_activity_model_eligibility` takes the most restrictive origin over every copy, discarded copies
+included, and says so in its definition (20261207020100). That is right, so the view is unchanged:
+- `discarded_at` is the athlete's to set. Excluding discarded copies would let the athlete clear a
+  Garmin-withheld run by discarding its (already hidden) Garmin copy: a switch the subject can flip,
+  over a third party's terms, which is exactly what `data_origin_overrides` refuses to be. The
+  2026-12-07 E-B entry chose the most restrictive copy over spec section 3.3's "own upload is
+  eligible"; the operator's per-athlete override is the only way to clear it.
+- Discarding a hidden copy does not change where the effort's data came from, and withholding is
+  the safe failure (a withheld run is counted, never described).
+- A discarded row is not a matching candidate for new copies, and a copy the matcher never joined is
+  not in the view at all; the view only reads copies already marked `duplicate_of` the canonical
+  row. validate-db "ST-185 C-7" pins it; the view, its join and the view-perf budgets are untouched.
+
 ## 2026-12-08: The load views: estimates, daily and weekly rollups, the two lines, vs usual (TP-2, ST-121)
 
 **Decision:** the load chart and the Today load line (training-picture spec

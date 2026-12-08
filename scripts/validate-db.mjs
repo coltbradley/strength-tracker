@@ -10885,5 +10885,225 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- ST-185: low database findings C-5 to C-7 (20261208220000, 20261208220100)
+// docs/decisions.md 2026-12-08 "Low database findings C-5 to C-7 (ST-185)".
+// PGlite has one connection, so C-5 here is the lock's shape and the
+// sequential cases; two devices confirming at once, for real, run in
+// scripts/plan-confirm-race.test.mjs. C-6's tombstones on a device are in
+// scripts/sync-pull.test.mjs.
+console.log("\nST-185 race debrief lock, ledger retention, eligibility over discarded copies:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const LA = await freshId();
+  const LB = await freshId();
+  await db.query(`insert into auth.users (id, email) values ($1, 'st185a@example.test'), ($2, 'st185b@example.test')`, [LA, LB]);
+  const codeOf = async (fn) => {
+    try { await fn(); return null; } catch (e) { return e.code ?? e.message; }
+  };
+  // The athlete lock's key, as pg_locks shows a bigint advisory lock.
+  const athleteLockHeld = async (q, uid) => (await q(`
+    select count(*)::int as n from pg_locks l,
+      lateral (select hashtextextended('race_debriefs:' || $1, 0) as k) h
+     where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.granted
+       and l.classid = ((h.k >> 32) & 4294967295)::oid and l.objid = (h.k & 4294967295)::oid
+       and l.objsubid = 1`, [uid])).rows[0].n;
+  const pastRace = async (uid, name) => (await asUser(uid,
+    `insert into events (user_id, kind, name, event_on, priority)
+     values ($1, 'race', $2, (now() at time zone 'UTC')::date - 10, 'B') returning id`, [uid, name])).rows[0].id;
+  const live = async (uid, event) => (await asUser(uid,
+    `select lessons from race_debriefs where event_id = $1 and confirmed_at is not null and superseded_at is null`,
+    [event])).rows.map((r) => r.lessons);
+
+  await check("ST-185 C-5: race debrief writes take the athlete lock per statement, before any row lock", async () => {
+    const t = await db.query(`select tgname, (tgtype & 1) = 0 as per_statement, (tgtype & 2) <> 0 as before
+                                from pg_trigger where tgrelid = 'race_debriefs'::regclass and not tgisinternal
+                                 and tgname not like 'zz_sync_%' -- sync capture, AFTER STATEMENT (20261208010000)
+                               order by tgname`);
+    assertEq(t.rows.map((r) => [r.tgname, r.per_statement, r.before]),
+      [["race_debriefs_guard", false, true], ["race_debriefs_writer_lock", true, true]],
+      "a BEFORE STATEMENT lock trigger beside the row guard");
+    const writer = (await db.query(`select prosrc from pg_proc where proname = 'lock_race_debrief_writer'`)).rows[0].prosrc;
+    assert(writer.includes("'race_debriefs:' || auth.uid()::text"), "statement lock keyed on the writing athlete");
+    const guard = (await db.query(`select prosrc from pg_proc where proname = 'guard_race_debrief'`)).rows[0].prosrc;
+    const takes = guard.split("pg_advisory_xact_lock(hashtextextended('race_debriefs:' || new.user_id::text, 0))").length - 1;
+    assertEq(takes, 2, "the row guard takes the same key before each of its two supersedes");
+    const acl = (await db.query(`select p.proname,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed, has_function_privilege('anon', p.oid, 'execute') as anon
+      from pg_proc p where p.proname in ('guard_race_debrief', 'lock_race_debrief_writer') order by 1`)).rows;
+    assertEq(acl.map((r) => [r.proname, r.authed, r.anon]),
+      [["guard_race_debrief", false, false], ["lock_race_debrief_writer", false, false]], "trigger functions are not callable");
+  });
+
+  await check("ST-185 C-5: an athlete's confirmation holds the lock to commit; a coach proposal takes none", async () => {
+    const race = await pastRace(LA, "Lock holder 10k");
+    const held = await db.transaction(async (tx) => {
+      await tx.exec("set local role authenticated");
+      await tx.query(`select set_config('app.user_id', $1, true)`, [LA]);
+      const q = (sql, p) => tx.query(sql, p);
+      const before = await athleteLockHeld(q, LA);
+      await tx.query(`insert into race_debriefs (user_id, event_id, lessons) values ($1, $2, 'held')`, [LA, race]);
+      const after = await athleteLockHeld(q, LA);
+      return [before, after];
+    });
+    assertEq(held, [0, 1], "taken by the confirmed insert and still held after the statement");
+    const svc = await db.transaction(async (tx) => {
+      await tx.exec("set local role service_role");
+      await tx.query(`insert into race_debriefs (user_id, event_id, lessons, proposed_by, confirmed_at)
+                      values ($1, $2, 'coach says', 'coach', null)`, [LA, race]);
+      return athleteLockHeld((sql, p) => tx.query(sql, p), LA);
+    });
+    assertEq(svc, 0, "the service role only proposes, which supersedes nothing: no lock");
+  });
+
+  await check("ST-185 C-5: confirmations in one transaction (the lock is re-entrant) leave exactly one live debrief, the last", async () => {
+    const race = await pastRace(LA, "Two devices half");
+    const p = (await asService(`insert into race_debriefs (user_id, event_id, lessons, proposed_by, confirmed_at)
+                                values ($1, $2, 'proposal', 'coach', null) returning id`, [LA, race])).rows[0].id;
+    await db.transaction(async (tx) => {
+      await tx.exec("set local role authenticated");
+      await tx.query(`select set_config('app.user_id', $1, true)`, [LA]);
+      await tx.query(`insert into race_debriefs (user_id, event_id, lessons) values ($1, $2, 'phone')`, [LA, race]);
+      await tx.query(`update race_debriefs set confirmed_at = now() where id = $1`, [p]);
+      await tx.query(`insert into race_debriefs (user_id, event_id, lessons) values ($1, $2, 'mac')`, [LA, race]);
+    });
+    assertEq(await live(LA, race), ["mac"], "the last confirmation is the live one");
+    const all = (await asUser(LA, `select lessons, superseded_at is not null as superseded from race_debriefs
+                                    where event_id = $1 order by lessons`, [race])).rows;
+    assertEq(all.map((r) => [r.lessons, r.superseded]), [["mac", false], ["phone", true], ["proposal", true]],
+      "the earlier ones are kept, superseded");
+    // A withdrawal (an athlete UPDATE, so it takes the statement lock) leaves nothing live.
+    await asUser(LA, `update race_debriefs set superseded_at = now() where event_id = $1 and lessons = 'mac'`, [race]);
+    assertEq(await live(LA, race), [], "withdrawn");
+    assertEq((await asUser(LB, `select count(*)::int as n from race_debriefs`)).rows[0].n, 0, "isolation unchanged");
+  });
+
+  // ---- C-6: the client_mutations ledger keeps 400 days.
+  const LS = await freshId();
+  await db.query(`insert into sessions (id, user_id, started_at) values ($1, $2, now() - interval '1 hour')`, [LS, LA]);
+  const env = (id, name, args) => ({ mutation_id: id, name, version: 1, client: { platform: "test", build: "0" },
+    issued_at: new Date().toISOString(), args });
+  const apply = async (uid, envelope) =>
+    (await asUser(uid, `select public.apply_mutation($1::jsonb) as r`, [JSON.stringify(envelope)])).rows[0].r;
+  const ageLedger = (uid, id, days) => db.query(
+    `update client_mutations set created_at = now() - make_interval(days => $3) where user_id = $1 and mutation_id = $2`,
+    [uid, id, days]);
+  const ledgerRows = async (uid) => (await db.query(
+    `select mutation_id, status from client_mutations where user_id = $1 order by created_at`, [uid])).rows;
+  const setArgs = (id, index) => ({ id, session_id: LS, exercise_id: "Barbell_Squat", set_index: index,
+    set_type: "working", load_kg: 100, reps: 5, load_entry: "total", entered_load: 100, entered_unit: "kg",
+    performed_at: new Date(Date.now() - 600_000 + index * 1000).toISOString() });
+
+  await check("ST-185 C-6: the purge is invoker, pins search_path, defaults to 400 days, and no client role may call it", async () => {
+    const f = (await db.query(`select p.prosecdef, p.proconfig, pg_get_function_arguments(p.oid) as args,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        has_function_privilege('service_role', p.oid, 'execute') as svc
+      from pg_proc p where p.oid = 'public.purge_client_mutations(interval)'::regprocedure`)).rows[0];
+    assertEq([f.prosecdef, f.proconfig, f.args, f.anon, f.authed, f.svc],
+      [false, ["search_path=pg_catalog, pg_temp"], "p_keep interval DEFAULT '400 days'::interval", false, false, false],
+      "shape and grants");
+    assertEq(await codeOf(() => asUser(LA, `select public.purge_client_mutations()`)), "42501", "a lifter cannot purge");
+    const pol = await db.query(`select polname from pg_policy where polrelid = 'client_mutations'::regclass order by 1`);
+    assertEq(pol.rows.map((r) => r.polname), ["client_mutations_insert", "client_mutations_select"], "still no update/delete policy");
+  });
+
+  await check("ST-185 C-6: the purge removes ledger rows older than the window and keeps the rest", async () => {
+    const ids = [];
+    for (let i = 0; i < 4; i++) {
+      const m = await freshId();
+      const r = await apply(LA, env(m, "log_set", setArgs(await freshId(), 10 + i)));
+      assertEq(r.status, "accepted", `set ${i}`);
+      ids.push(m);
+    }
+    // A refusal is ledgered too, and ages out the same way.
+    const refused = await freshId();
+    assertEq((await apply(LA, env(refused, "log_set", { ...setArgs(await freshId(), 20), set_index: "x" }))).status,
+      "rejected", "a final refusal");
+    await ageLedger(LA, ids[0], 401);
+    await ageLedger(LA, refused, 500);
+    await ageLedger(LA, ids[1], 399);
+    // Another lifter's old row goes too: retention is per row, not per caller.
+    const mB = await freshId();
+    assertEq((await apply(LB, env(mB, "start_session", { session_id: await freshId(), started_at: new Date().toISOString() }))).status,
+      "accepted", "B's start");
+    await ageLedger(LB, mB, 450);
+    const n = (await db.query(`select public.purge_client_mutations() as n`)).rows[0].n;
+    assertEq(Number(n), 3, "three rows past 400 days");
+    const left = (await ledgerRows(LA)).map((r) => r.mutation_id);
+    assertEq([ids[0], refused].filter((m) => left.includes(m)), [], "the old ones are gone");
+    assertEq([ids[1], ids[2], ids[3]].every((m) => left.includes(m)), true, "399 days and younger are kept");
+    assertEq((await ledgerRows(LB)).length, 0, "B's old row is gone too");
+    assertEq(Number((await db.query(`select public.purge_client_mutations() as n`)).rows[0].n), 0, "idempotent");
+    assertEq(Number((await db.query(`select public.purge_client_mutations(interval '800 days') as n`)).rows[0].n), 0,
+      "a longer window is allowed");
+    assertEq(await codeOf(() => db.query(`select public.purge_client_mutations(interval '30 days')`)), "22023",
+      "never shorter than 400 days");
+    assertEq(await codeOf(() => db.query(`select public.purge_client_mutations(null)`)), "22023", "null is not a window");
+  });
+
+  await check("ST-185 C-6: a resend of a purged mutation id runs again, changes nothing and is ledgered afresh", async () => {
+    const m = await freshId(), set = await freshId();
+    const envelope = env(m, "log_set", setArgs(set, 30));
+    const first = await apply(LA, envelope);
+    assertEq([first.status, first.replayed, first.data.created], ["accepted", false, true], "first delivery");
+    assertEq((await apply(LA, envelope)).replayed, true, "inside the window the ledger answers");
+    await ageLedger(LA, m, 401);
+    await db.query(`select public.purge_client_mutations()`);
+    assertEq((await db.query(`select count(*)::int as n from client_mutations where mutation_id = $1`, [m])).rows[0].n, 0, "purged");
+    // The lost-response case past the window: the same envelope again.
+    const again = await apply(LA, envelope);
+    assertEq([again.status, again.replayed, again.data.created], ["accepted", false, false],
+      "runs again: accepted, not a replay, nothing created");
+    assertEq((await db.query(`select count(*)::int as n from sets where id = $1`, [set])).rows[0].n, 1, "one set, not two");
+    const fresh = (await db.query(`select status, now() - created_at < interval '1 minute' as recent
+                                     from client_mutations where user_id = $1 and mutation_id = $2`, [LA, m])).rows;
+    assertEq(fresh.map((r) => [r.status, r.recent]), [["accepted", true]], "a fresh ledger row, which syncs down as usual");
+    assertEq((await apply(LA, envelope)).replayed, true, "and the ledger answers again from then on");
+    // A last-write-wins update resent past the window: stamped, so an older
+    // stamp than the stored one changes nothing.
+    const now = new Date();
+    const later = new Date(now.getTime() + 1000).toISOString();
+    const pOld = await freshId();
+    const older = env(pOld, "patch_session", { session_id: LS, patch: { notes: "first" }, field_timestamps: { notes: now.toISOString() } });
+    assertEq((await apply(LA, older)).data.fields, { notes: "current" }, "first patch");
+    assertEq((await apply(LA, env(await freshId(), "patch_session",
+      { session_id: LS, patch: { notes: "second" }, field_timestamps: { notes: later } }))).data.fields,
+      { notes: "current" }, "a later patch");
+    await ageLedger(LA, pOld, 401);
+    await db.query(`select public.purge_client_mutations()`);
+    const resent = await apply(LA, older);
+    assertEq([resent.status, resent.replayed, resent.data.fields], ["accepted", false, { notes: "superseded" }],
+      "the old patch runs again and loses to the newer stamp");
+    assertEq((await db.query(`select notes from sessions where id = $1`, [LS])).rows[0].notes, "second", "the newer note stays");
+  });
+
+  // ---- C-7: eligibility counts a discarded duplicate copy (intended).
+  await check("ST-185 C-7: a discarded duplicate copy still decides the effort's model eligibility", async () => {
+    const act = async (source, ext, fidelity, file) => (await asService(`
+      insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                              distance_m, fidelity, fit_file_id)
+      values ($1, $2, $3, 'running', 'running', now() - interval '3 days', 3600, 3600, 10000, $4, $5)
+      returning id, origin, duplicate_of`, [LA, source, ext, fidelity, file])).rows[0];
+    const api = await act("garmin", "st185-api", 30, "3999:1185000000");
+    const own = await act("fit_upload", "st185-own", 40, "3999:1185000000");
+    const dup = (await db.query(`select duplicate_of from activities where id = $1`, [api.id])).rows[0].duplicate_of;
+    assertEq([own.origin, api.origin, dup], ["athlete_file", "garmin_api", own.id], "the athlete's file is canonical");
+    const elig = async () => (await asUser(LA, `select model_eligible, origins from v_activity_model_eligibility
+                                                 where activity_id = $1`, [own.id])).rows[0];
+    assertEq(await elig(), { model_eligible: false, origins: ["athlete_file", "garmin_api"] }, "withheld while the copy is live");
+    // The athlete may discard the hidden Garmin copy (discarded_at is theirs)...
+    await asUser(LA, `update activities set discarded_at = now() where id = $1`, [api.id]);
+    // ...and that is not a switch over Garmin's terms: the effort stays withheld.
+    assertEq(await elig(), { model_eligible: false, origins: ["athlete_file", "garmin_api"] },
+      "a discarded copy is still a copy of the same run");
+    const load = (await asUser(LA, `select model_eligible from v_endurance_session_load where source_id = $1`, [own.id])).rows;
+    assertEq(load.map((r) => r.model_eligible), [false], "the load views read the same answer");
+    // The operator's per-athlete decision is still what clears it.
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason)
+                    values ($1, 'garmin_api', true, 'test: ST-185 operator decision')`, [LA]);
+    assertEq((await elig()).model_eligible, true, "only data_origin_overrides changes the answer");
+  });
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
