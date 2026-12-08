@@ -1110,6 +1110,23 @@ must be added to `export_catalogue()` (a migration) or to the test's
 - **Migrations:** do not roll back. Add a new numbered migration. Applied
   migrations are append-only; a database undo is not a release lever this
   project has.
+- **After any database restore** (a Supabase backup, point-in-time recovery,
+  or a dump loaded into a new or the same project), first bring the restored
+  database up to the deployed schema: a backup taken before a migration
+  shipped lacks it, and one taken before native sync (`20261208010000`) has
+  neither `sync.rebase` nor `public.sync_pull`. `supabase migration list
+  --linked` shows the gap; `supabase db push --remote --yes` from the deployed
+  SHA closes it. Then, before the native apps reconnect, run:
+
+  ```sql
+  select sync.rebase('restored <which backup> to <when>, <why>');
+  ```
+
+  Transaction ids rewind or restart in a restore, and a native device's sync
+  watermark would then skip every new write without an error. `sync.rebase`
+  rebuilds the sync change log in the restored database's ids and starts a new
+  sync epoch, so each device re-pulls once
+  (`docs/superpowers/specs/2026-12-08-sync-pull-contract.md` §6, §9).
 - **Functions:** `supabase functions deploy <name>` from the previous
   known-good SHA (`mcp-server`, `coach`, `push-alerts`, `endurance-sync`).
   `mcp-server` stays `--no-verify-jwt`.
