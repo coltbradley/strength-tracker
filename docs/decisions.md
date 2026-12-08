@@ -6077,3 +6077,44 @@ for an athlete whose Garmin data is not cleared for the model (no
 not drawn. That is the ST-100 basis, unchanged here; drawing them for the
 athlete while hiding them from the coach would need a second, unfiltered
 series.
+
+## 2026-12-08: sign-up is pinned off in config.toml, and the auth push refuses to reopen it (#93)
+
+**Problem:** `scripts/push-auth-config.sh` runs `supabase config push`, and
+`supabase/config.toml` left `[auth] enable_signup` unset, so its CLI default
+(`true`) applied. CLI 2.x pushed that default to the hosted project as
+`disable_signup: false`, which reopened sign-up after the owner had closed it
+(ST-169, ST-173).
+
+**Decision:** pin `[auth] enable_signup = false` in the base config, so it
+applies to every stack, local and hosted. The push also guards against
+reopening it. Of the options in #93, this is (1) plus (3):
+- **(2) rejected:** a `[remotes.<name>]` block pinning only the hosted project.
+  It puts the project ref in the public config, and it fails open: if the block
+  does not match the linked project, the base value (sign-up on) is pushed.
+- **Local stacks now match production.** The one harness that used public
+  sign-up, `receipts.mjs --local-signup`, now makes its throwaway user through
+  the local admin API, as `pwa/e2e/phase2.spec.mjs` already did, and deletes it
+  afterwards. The admin key comes from `supabase status` for this repo's stack,
+  refused unless it is on loopback (`scripts/backup/local-stack.mjs`, already
+  used by the restore drill and the export isolation check). It is never read
+  from the environment. `SUPABASE_ANON_KEY` and `ACCEPTANCE_ACCESS_TOKEN` still
+  refuse privileged keys, so the remote path cannot hold one.
+- **The push refuses**, before it contacts anything:
+  - a config without the pin, or with `enable_signup` anywhere else (a
+    `[remotes.*]` override, a dotted or inline key, an `env()` value);
+  - anonymous sign-ins switched on;
+  - the Email provider switched off;
+  - a `config.json` or `config.jsonc` beside the TOML;
+  - a CLI older than 3.
+
+  `scripts/push-auth-config.test.mjs` runs the real script with a stub CLI.
+- **`[auth.email] enable_signup` is not a second sign-up switch.** In CLI 3.x it
+  is the deprecated name of `[auth.email] enabled`, the Email provider, and
+  false stops every sign-in. It stays unset.
+- **`[auth.email] enable_confirmations` stays unset.** This is the "same trap"
+  #93 names. CLI 3.x pushes only the properties the file declares (`supabase
+  config push --help`, 3.4.0), so the hosted value is left as it is. 2.x pushed
+  its default (`false`, autoconfirm on), which is one reason the push now needs
+  CLI 3. Pinning it would change a hosted value nobody has read, and with
+  sign-up off nothing gains from the change.

@@ -1166,8 +1166,9 @@ project.
 5. **Clients:** point the PWA build (`VITE_SUPABASE_URL`, anon key) and the
    MCP clients at the new URL. MCP tokens survive (their digests are
    restored); only the URL changes.
-6. **Auth:** set the auth settings again (SMTP, redirect URLs, sign-up off;
-   "Known snags"). Everyone then signs in again with an emailed code.
+6. **Auth:** set the auth settings again. `scripts/push-auth-config.sh`
+   applies SMTP, redirect URLs and sign-up off from `config.toml` ("Known
+   snags"). Everyone then signs in again with an emailed code.
 7. **Devices (B-11):** before the native apps reconnect, run
    `select sync.rebase('<which backup, when, why>');` as "Rollback" below
    says (once ST-164 / PR #86 has merged). Each device then re-pulls once.
