@@ -476,6 +476,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/lib/evidence.ts",
+      "kind": "rpc",
+      "target": "guardrail_rules_evidence",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/lib/guardrails.ts",
       "kind": "rpc",
       "target": "<dynamic:fn>",

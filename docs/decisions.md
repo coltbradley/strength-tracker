@@ -5444,6 +5444,76 @@ legitimate paths, so the second layer costs nothing:
 delete one, the coach says when it relaxes an injury, and the `<untrusted_files>`
 rules still apply.
 
+## 2026-12-08: Evidence policy wiring (ST-132, TP-13)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+section 7 ("every rule in tool output and in `evidence` carries {tag,
+source, population, risk}") and section 8 (`guardrail_overrides.basis`).
+Migration `20261208130000_evidence_policy.sql`. Branch
+`feat/tp13-evidence-policy`.
+
+**What landed.**
+- **Population and risk** for every guardrail rule, in an overlay function,
+  `guardrail_catalogue_evidence()`, keyed like `guardrail_catalogue()`.
+  `guardrail_evidence(rule)` joins the four; `guardrail_rules_evidence(rules)`
+  answers several at once for the MCP server.
+- **`risk` is a closed vocabulary**, the words of the CONVENTION admission
+  test 2: `fitness` (low and reversible), `tissue`, `health`, `race`. It says
+  what following the rule wrongly, or ignoring it, costs at worst.
+- **`population`** says who the source studied, or starts "Not studied" for
+  a practice-only rule (a test holds that such a rule is CONVENTION).
+- **Every verdict** carries `evidence` (`gr_verdict`, appended after the rule
+  function's own keys so no rule relabels itself). `get_guardrails` rules
+  carry `population` and `risk` beside `tag` and `source`.
+- **`guardrail_overrides.basis`**: `athlete_choice` (default, NOT NULL) or
+  `personal_evidence`, CHECKed. Policies, the append-only guard and the
+  CONVENTION-only override trigger are unchanged, so PERSONAL never overrides
+  STRONG or MODERATE by construction. `v_active_guardrail_overrides` and
+  `guardrail_effective` report it.
+- **The MCP server passes the labels on and freezes them** where it writes a
+  snapshot: guardrail summaries (`evidence` by rule) and refusal text, the
+  program review on the confirm card, the phase-change snapshot, adaptation
+  proposals (the rules their items cite), and `record_observation`, which
+  takes `rules` and a PERSONAL basis (at least 3 exposures, CONVENTION rules
+  only). The model never types a label: `evidence.rule_evidence`, `basis` and
+  `exposures` are server-written keys.
+- **The coach prompt** gives the plain-word label for each tag, claims
+  research only for STRONG or MODERATE, names the lineage for PRACTICE-ONLY,
+  and carries the conflict order.
+
+**Why an overlay, not new catalogue fields.** Any change that adds a rule
+replaces `guardrail_catalogue()` whole; TP-1 (#92) was doing so in parallel.
+Two changes replacing one 41-row body would conflict on every rule. The
+overlay changes only with this policy. Tests fail when a catalogue rule has
+no overlay entry, so a new rule cannot ship unlabelled. The overlay already
+labels TP-1's twelve rows; `scripts/guardrail-vectors.test.mjs` lists them as
+awaiting the catalogue, and fails once they land so the list is deleted.
+
+**The values are the repository's own reading of its research docs**
+(`docs/endurance-research.md`, `docs/research/2026-12-07-*`), not new
+research. Like a catalogue default, changing one is a migration and an entry
+here.
+
+**Not done here:**
+- Exit gates (`exit_gate_catalogue()`) carry their own tag prose and no
+  population or risk. They are evaluated under the `phase_gates` rule, which
+  does carry evidence.
+- The state document's `evidence` field (TP-8) and evidence ids (TP-9) build
+  on this.
+- Program reviews stored before this change hold warnings without `evidence`.
+  A later identical warning is not de-duplicated against one of those, so it
+  can appear twice on that program's confirm card.
+
+**Rejected:**
+- *A per-tag default population* ("recreational runners" for every running
+  rule). It would state a population no source studied.
+- *A nested `evidence` object on every `get_guardrails` rule.* It would
+  repeat `tag` and `source` 41 times in an answer the coach already reads
+  whole.
+- *An FK from an override to the observation behind its personal evidence.*
+  Section 8 asks for the basis column only. The observation is the evidence
+  snapshot; linking the two can follow when the app shows it.
+
 ## 2026-12-08: a row may only name an exercise its writer can see (ST-137)
 
 Audit 2026-12-08 C-1: `sets`, `prescriptions`, `training_maxes`,
