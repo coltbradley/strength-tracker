@@ -14,7 +14,7 @@
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir, mkdtemp, rm, chmod } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -302,8 +302,9 @@ describe("sync.pull on PGlite", () => {
 function findPgBin() {
   const dirs = (process.env.PATH ?? "").split(":");
   try {
-    for (const v of ["17", "16", "15"]) dirs.push(`/usr/lib/postgresql/${v}/bin`);
-  } catch { /* none */ }
+    const vs = readdirSync("/usr/lib/postgresql").filter((v) => /^\d+$/.test(v)).sort((a, b) => b - a);
+    for (const v of vs) dirs.push(`/usr/lib/postgresql/${v}/bin`);
+  } catch { /* none installed there */ }
   for (const d of dirs) if (existsSync(join(d, "initdb")) && existsSync(join(d, "pg_ctl"))) return d;
   return null;
 }
