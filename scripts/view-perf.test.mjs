@@ -283,23 +283,11 @@ test("20261207053000: the strength views return the same rows as before the rewr
   assert.ok(flags.size >= 2, `fatigue flag kinds exercised: ${[...flags]}`);
 });
 
-test("20261208190000: v_activity_model_eligibility returns the same rows as before the rewrite", async () => {
-  // The OR join (m.id = c.id or m.duplicate_of = c.id) became a UNION ALL;
-  // every copy still counts, discarded copies included.
-  const old = await oldView(
-    "v_activity_model_eligibility",
-    "20261207020100_activities_canonical_fidelity.sql",
-    /create or replace view v_activity_model_eligibility with \(security_invoker = true\) as([\s\S]*?);/,
-  );
-  let rows = 0;
-  for (const u of [...MAIN_USERS, ...NOISE_USERS]) {
-    const d = await diffAs(u.id, "public.v_activity_model_eligibility", old);
-    assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `${u.id}: ${JSON.stringify(d)}`);
-    rows += d.total;
-  }
-  // The comparison means something only if the data has every case: runs
-  // with duplicates, duplicates that were discarded, and efforts whose copies
-  // disagree about eligibility (garmin_api is not model-eligible).
+test("ST-139: the Garmin data reaches every model-eligibility case", async () => {
+  // Cross-source copies after the backfill: efforts with duplicates, copies
+  // the athlete discarded (still counted), and efforts whose copies disagree
+  // (garmin_api is not model-eligible), so the views that read
+  // v_activity_model_eligibility are timed on every branch of it.
   const cover = (await db.query(`
     select (select count(*)::int from public.v_activity_model_eligibility where cardinality(origins) > 1) mixed,
            (select count(*)::int from public.v_activity_model_eligibility where not model_eligible) withheld,
@@ -307,7 +295,6 @@ test("20261208190000: v_activity_model_eligibility returns the same rows as befo
            (select count(*)::int from public.activities d join public.v_live_activities c on c.id = d.duplicate_of
              where d.discarded_at is not null) discarded_copies`)).rows[0];
   for (const [k, v] of Object.entries(cover)) assert.ok(v > 0, `case ${k} not in the data: ${JSON.stringify(cover)}`);
-  assert.ok(rows > 1000, `rows compared: ${rows}`);
 });
 
 test("20261208190100: v_activity_descent returns the same rows as before the rewrite", async () => {

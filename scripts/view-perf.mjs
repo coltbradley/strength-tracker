@@ -66,7 +66,11 @@
 //     that touches no migration (builtins only, so no schema change can move
 //     it) is timed before each round, and a runner slower than the reference
 //     gets proportionally more time, between 1x and MAX_SCALE. A faster
-//     runner keeps the reference budgets; nothing is ever tightened.
+//     runner keeps the reference budgets; nothing is ever tightened. It
+//     tracks CPU speed (an M-series Mac's performance cores, two GitHub
+//     runner types), not a starved process: under macOS background QoS
+//     (taskpolicy -b) beside a busy app, views slowed 3 to 7 times while
+//     the calibration slowed 3, so time budgets at normal priority.
 // A deliberately slowed view still fails: the ST-107 test in view-perf.test.mjs
 // puts back the pre-fix app_tz and asserts it is caught.
 //
@@ -101,6 +105,11 @@ export const BUDGETS = {
   "get_strength_status gate read": { ms: 2000, reason: "the baseline_date filter cannot reach below the windows (each baseline's inputs depend on the sessions after it), so this costs the same as the full service read" },
   ...both("v_adherence", 1200, "every logged set against its prescription and training max"),
   ...both("v_strength_fatigue_flags", 1200, "reads v_adherence in full"),
+  // ST-138 / #85: it had only the default, at 85% of it on the reference
+  // runner. Measured 2026-12-08 through RLS (the slower role): 425 ms on the
+  // reference runner, 350 ms and 605 ms on GitHub's faster and slowest CPUs
+  // seen, 259 ms on an M-series Mac. About twice the reference, as above.
+  ...both("v_rep_capacity_at_load", 900, "v_strength_benchmarks for one kind: every working set through the exercise-name regex, grouped per session, then the baseline-vs-later windows over every (lift, load) series"),
   // ST-139, measured 2026-12-08 with the December data: 696 ms through RLS on
   // GitHub's runner, 411-422 ms on an M-series Mac. Callers read one activity
   // ("activity detail: descent", about 1 ms), held to the default.
@@ -130,10 +139,12 @@ export const CALIBRATION_SQL = `
             from generate_series(1, 100000) i) x`;
 /**
  * CALIBRATION_SQL's fastest run on the reference runner: GitHub's
- * ubuntu-latest, where CI holds the budgets (115.9 to 117 ms over three
- * rounds, run 48140467970, 2026-12-08; an M-series Mac's performance cores
- * run it in about 71). Re-measure it whenever the budgets are re-measured on
- * another machine: `node scripts/view-perf.mjs` and the test both print it.
+ * ubuntu-latest, where CI holds the budgets, on the slower of the two CPUs it
+ * handed out on 2026-12-08 (115.9 to 117 ms over three rounds, run
+ * 48140467970; the other 101.6 ms, run 48140444416, with views at 0.77 of the
+ * time). An M-series Mac's performance cores run it in about 71-76 ms.
+ * Re-measure it whenever the budgets are re-measured on another machine:
+ * `node scripts/view-perf.mjs` and the test both print it.
  */
 export const CALIBRATION_REFERENCE_MS = 116;
 
@@ -806,7 +817,8 @@ function decemberSql({ id, tz, scale }) {
  * has statistics; the "insert prescription" probe measures the real path
  * after ANALYZE. The December tables come last (they build on the history).
  * `analyze: false` leaves the tables without statistics, as right after a
- * bulk load (the C-3 case); everything timed for a budget runs after ANALYZE.
+ * bulk load (the C-3 case: scripts/garmin-mac/README.md, step 4); everything
+ * timed for a budget runs after ANALYZE.
  */
 export async function seedDataset(db, { users = [...MAIN_USERS, ...NOISE_USERS], log = () => {}, analyze = true } = {}) {
   await db.exec(HELPERS);
