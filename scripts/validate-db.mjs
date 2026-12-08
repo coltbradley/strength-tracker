@@ -752,7 +752,7 @@ await check("planned prescriptions reject changes while any device has a session
   let mcpRejected = false;
   try {
     await db.query(
-      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb)`,
+      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, true)`,
       [OWNER, day],
     );
   } catch (e) {
@@ -803,7 +803,7 @@ await check("MCP whole-day replacement is one owner-scoped transaction", async (
   await db.exec("set role service_role");
   try {
     await db.query(
-      `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, $4::jsonb)`,
+      `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, $4::jsonb, true)`,
       [OWNER, day, validRows, JSON.stringify({ label: "Updated by MCP" })],
     );
   } finally {
@@ -841,7 +841,7 @@ await check("MCP whole-day replacement is one owner-scoped transaction", async (
   let rejected = false;
   try {
     await db.query(
-      `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, $4::jsonb)`,
+      `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, $4::jsonb, true)`,
       [OWNER, day, invalidRows, JSON.stringify({ label: "Should roll back" })],
     );
   } catch (e) {
@@ -923,7 +923,7 @@ await check("logged prescriptions cannot be rewritten or removed after a session
   let mcpRejected = false;
   try {
     await db.query(
-      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb)`,
+      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, true)`,
       [OWNER, day],
     );
   } catch (e) {
@@ -996,7 +996,7 @@ await check("any session reference keeps its plan locked after end or discard", 
   let mcpRejected = false;
   try {
     await db.query(
-      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb)`,
+      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, true)`,
       [OWNER, day],
     );
   } catch (e) {
@@ -1090,7 +1090,7 @@ await check("any session reference keeps its plan locked after end or discard", 
   let discardedMcpRejected = false;
   try {
     await db.query(
-      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb)`,
+      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, true)`,
       [OWNER, emptyDay],
     );
   } catch (e) {
@@ -6460,7 +6460,7 @@ console.log("\nST-103 prescription role:");
     // MCP update_planned_workout.
     await db.exec("set role service_role");
     try {
-      await db.query(`select replace_planned_workout_prescriptions($1,$2,$3::jsonb,'{}'::jsonb)`,
+      await db.query(`select replace_planned_workout_prescriptions($1,$2,$3::jsonb,'{}'::jsonb,true)`,
         [RO, made.planned_workout_id, JSON.stringify([rx("Barbell_Squat", 0, { role: "accessory" }), rx("Barbell_Squat", 1, { role: null })])]);
     } finally {
       await db.exec("reset role");
@@ -8688,6 +8688,113 @@ console.log("\nST-97 guardrails engine:");
   });
 }
 
+// --- TP-13 evidence policy (20261208130000) ------------------------------------
+// Spec section 7: every rule carries {tag, source, population, risk}; PERSONAL
+// is an override basis, never a tag. The pure labels are replayed by
+// scripts/guardrail-vectors.test.mjs; these are the parts that read data.
+console.log("\nTP-13 evidence policy:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const TA = "00000000-0000-4000-8000-0000000a1301"; // the athlete under test
+  const TB = "00000000-0000-4000-8000-0000000a1302"; // someone else
+  await db.exec(`insert into auth.users (id, email) values ('${TA}', 'ta@example.test'), ('${TB}', 'tb@example.test');`);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const RISKS = ["fitness", "tissue", "health", "race"];
+
+  await check("TP-13 guardrail_overrides.basis: defaults to athlete_choice, takes personal_evidence, refuses anything else", async () => {
+    const col = await one(`select is_nullable, column_default from information_schema.columns
+                            where table_schema = 'public' and table_name = 'guardrail_overrides' and column_name = 'basis'`);
+    assertEq([col.is_nullable, col.column_default], ["NO", "'athlete_choice'::text"], "NOT NULL with a default");
+    const chosen = (await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                      values ($1, 'quality_cap', '{"per_week": 3}', 'race build') returning basis`, [TA])).rows[0];
+    assertEq(chosen.basis, "athlete_choice", "an insert that omits basis is the athlete's choice");
+    const own = (await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
+                                   values ($1, 'quality_cap', '{"per_week": 1}', 'my last 4 blocks', 'personal_evidence') returning basis`, [TA])).rows[0];
+    assertEq(own.basis, "personal_evidence", "personal evidence is a basis");
+    const bad = (basis) => codeOf(() => asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
+                                                     values ($1, 'quality_cap', '{"per_week": 2}', 'x', $2)`, [TA, basis]));
+    assertEq(await bad("coach_said"), "23514", "the CHECK refuses another basis");
+    assertEq(await bad("PERSONAL"), "23514", "PERSONAL is the policy's word, not a stored value");
+    assertEq(await bad(null), "23502", "an explicit null is refused, never read as a choice");
+  });
+
+  await check("TP-13 guardrail_overrides.basis: personal evidence never overrides STRONG or MODERATE, and only the athlete writes it", async () => {
+    const ins = (rule, value, as = asUser) => codeOf(() => (as === asUser
+      ? asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
+                    values ($1, $2, $3, 'my own data', 'personal_evidence')`, [TA, rule, JSON.stringify(value)])
+      : asService(`insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
+                   values ($1, $2, $3, 'my own data', 'personal_evidence')`, [TA, rule, JSON.stringify(value)])));
+    assertEq(await ins("spike_cap", { ratio: 1.3 }), "23514", "MODERATE spike cap");
+    assertEq(await ins("taper", { min_days: 3 }), "23514", "STRONG taper");
+    assertEq(await ins("quality_cap", { per_week: 9 }), "23514", "a CONVENTION value outside its bounds, whatever the basis");
+    assertEq(await ins("quality_cap", { per_week: 2 }, asService), "42501", "the coach (service role) cannot write one");
+  });
+
+  await check("TP-13 guardrail_overrides: policies and append-only behaviour are unchanged by basis", async () => {
+    const pols = await db.query(`select policyname, cmd from pg_policies where tablename = 'guardrail_overrides' order by policyname`);
+    assertEq(pols.rows.map((p) => [p.policyname, p.cmd]),
+      [["guardrail_overrides_insert", "INSERT"], ["guardrail_overrides_select", "SELECT"]], "owner select and insert only");
+    const o = (await asUser(TA, `select id from guardrail_overrides where user_id = $1 limit 1`, [TA])).rows[0].id;
+    assertEq((await asUser(TA, `update guardrail_overrides set basis = 'personal_evidence' where id = $1 returning id`, [o])).rows.length, 0,
+      "no update policy: a basis is never rewritten");
+    assertEq(await codeOf(() => asService(`update guardrail_overrides set basis = 'personal_evidence' where id = $1`, [o])), "23514",
+      "not even by the service role");
+    assertEq((await asUser(TB, `select count(*)::int as n from guardrail_overrides where user_id = $1`, [TA])).rows[0].n, 0, "isolation");
+    const seen = (await asUser(TA, `select rule_key, basis from v_active_guardrail_overrides order by created_at`)).rows;
+    assertEq(seen.map((r) => r.basis), ["athlete_choice", "personal_evidence"], "the active-overrides view carries basis");
+  });
+
+  await check("TP-13 guardrail_effective: every rule says population and risk; an overridden value says its basis", async () => {
+    const eff = (await one(`select guardrail_effective($1) as e`, [TA])).e;
+    for (const [key, r] of Object.entries(eff)) {
+      assert(typeof r.population === "string" && r.population.length > 0 && r.population !== "unknown", `${key}: population`);
+      assert(RISKS.includes(r.risk), `${key}: risk ${r.risk}`);
+    }
+    // The latest override set the value, so its basis is the one reported.
+    assertEq([eff.quality_cap.params.per_week.effective, eff.quality_cap.params.per_week.basis].map(String), ["1", "personal_evidence"],
+      "the override that set the value");
+    assertEq(eff.spike_cap.params.ratio.basis, null, "a value nothing overrode has no basis");
+    const other = (await one(`select guardrail_effective($1) as e`, [TB])).e;
+    assertEq([Number(other.quality_cap.params.per_week.effective), other.quality_cap.params.per_week.basis], [2, null],
+      "another athlete's overrides are not this one's");
+  });
+
+  await check("TP-13 evidence: a verdict from a data-reading check carries its rule's evidence, as the catalogue says it", async () => {
+    const draft = { goals: [], events: [], phases: [{ name: "Build", kind: "build", modality: "running",
+      starts_on: "2027-01-04", ends_on: "2027-02-28", rules: { quality_sessions_per_week: 3 } }] };
+    const c = (await one(`select guardrail_check_season($1, $2) as c`, [TA, JSON.stringify(draft)])).c;
+    const q = c.verdicts.find((v) => v.rule === "quality_cap");
+    assert(q, `TA's personal-evidence override of 1 refuses 3 a week: ${JSON.stringify(c.verdicts)}`);
+    const expected = (await one(`select guardrail_evidence('quality_cap') as e`)).e;
+    assertEq(q.evidence, expected, "the verdict's evidence is the catalogue's");
+    assertEq(Object.keys(expected).sort(), ["population", "risk", "source", "tag"], "exactly the four");
+  });
+
+  await check("TP-13 evidence functions: unknown rules answer nothing, and nothing new is SECURITY DEFINER or stored", async () => {
+    assertEq((await one(`select guardrail_evidence('no.such.rule') as e`)).e, null, "unknown rule");
+    const many = (await one(`select guardrail_rules_evidence(array['taper', 'no.such.rule', 'spike_cap', 'taper']) as e`)).e;
+    assertEq(many.map((r) => r.rule), ["taper", "spike_cap"], "in the order asked, each once, unknown left out");
+    assertEq((await one(`select guardrail_rules_evidence(null) as e`)).e, [], "nothing asked, nothing answered");
+    const definer = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                     where n.nspname = 'public' and p.prosecdef
+                                       and p.proname in ('guardrail_catalogue_evidence', 'guardrail_evidence',
+                                                         'guardrail_rules_evidence', 'gr_verdict', 'guardrail_effective')`);
+    assertEq(definer.rows, [], "security invoker");
+    const vols = await db.query(`select p.proname, p.provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                  where n.nspname = 'public' and p.proname in ('guardrail_catalogue_evidence', 'guardrail_evidence',
+                                                                                'guardrail_rules_evidence') order by p.proname`);
+    assertEq(vols.rows.map((r) => r.provolatile), ["i", "i", "i"], "pure, like the catalogue");
+  });
+}
+
 // --- ST-110/111/112 weekly continuity, annotations, debriefs (20261207100*) --
 console.log("\nST-110/111/112 weekly continuity, activity annotations, race debriefs:");
 await db.exec("reset role; select set_config('app.user_id', '', false);");
@@ -9005,6 +9112,153 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const opts = await db.query(`select relname, reloptions from pg_class where relname = any($1) order by relname`, [views]);
     assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]),
       [...views].sort().map((v) => [v, true]), "security_invoker");
+  });
+}
+
+// --- ST-191: the confirm-change decision is checked under the program lock (20261208070000)
+// PGlite has one connection, so these are the sequential cases: the tool's
+// pre-check sees a draft, a confirm commits, the edit arrives. The real
+// interleaving (an UNCOMMITTED confirm, an edit waiting on it, and the reverse)
+// runs on a throwaway Postgres in scripts/plan-confirm-race.test.mjs.
+console.log("\nST-191 plan edits vs confirm:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const PC = await freshId();
+  await db.query(`insert into auth.users (id, email) values ($1, 'plan-confirm@example.test')`, [PC]);
+  const rx = (exercise_id, position) => ({
+    exercise_id, position, sets: 3, reps_min: 5, reps_max: 5,
+    set_type: "working", tracking: "reps", superset_group: null, section: null,
+    load_kg: null, load_pct_tm: null, load_entry: null, entered_load: null, entered_unit: null,
+    rest_seconds: null, notes: null, role: null,
+  });
+  // A Claude-written draft with one day, as upsert_program leaves it.
+  const draft = async (name) => {
+    const program = (await db.query(
+      `insert into programs (user_id, name, confirmed_at) values ($1, $2, null) returning id`, [PC, name])).rows[0].id;
+    const day = (await db.query(
+      `insert into planned_workouts (user_id, program_id, day_index, label, scheduled_date)
+       values ($1, $2, 0, 'Pull', current_date + 3) returning id`, [PC, program])).rows[0].id;
+    await db.query(
+      `insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max)
+       values ($1, $2, 'Barbell_Squat', 0, 3, 5, 5)`, [PC, day]);
+    return { program, day };
+  };
+  // The confirm both doors send: PWA decide() and MCP confirm_program are this
+  // UPDATE, filtered to a still-pending, live draft.
+  const confirm = (program) => asUser(PC,
+    `update programs set confirmed_at = now() where id = $1 and confirmed_at is null and discarded_at is null`, [program]);
+  const replace = (day, confirmChange, rows = [rx("Barbell_Deadlift", 0)]) => asService(
+    `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, $4::jsonb, $5) as r`,
+    [PC, day, JSON.stringify(rows), JSON.stringify({ label: "Pull B" }), confirmChange]);
+  const dayState = async (day) => (await db.query(
+    `select w.label, array_agg(p.exercise_id order by p.position) as rx
+       from planned_workouts w left join prescriptions p on p.planned_workout_id = w.id
+      where w.id = $1 group by w.label`, [day])).rows[0];
+  const refusal = async (run) => {
+    try { await run(); return "accepted"; } catch (e) { return `${e.code}: ${e.message}`; }
+  };
+
+  await check("ST-191: one replace function, invoker, decision defaults to false, not callable by anon", async () => {
+    const fns = (await db.query(`select pg_get_function_identity_arguments(oid) as args,
+        pg_get_function_arguments(oid) as full_args, prosecdef,
+        has_function_privilege('anon', oid, 'execute') as anon,
+        has_function_privilege('authenticated', oid, 'execute') as authed,
+        has_function_privilege('service_role', oid, 'execute') as svc
+      from pg_proc where proname = 'replace_planned_workout_prescriptions'`)).rows;
+    assertEq(fns.length, 1, "no overload left behind for PostgREST to choose between");
+    assertEq(fns[0].args, "p_user_id uuid, p_planned_workout_id uuid, p_rows jsonb, p_workout_patch jsonb, p_confirm_change boolean", "signature");
+    assert(fns[0].full_args.includes("p_confirm_change boolean DEFAULT false"), `a silent caller is refused: ${fns[0].full_args}`);
+    assertEq([fns[0].prosecdef, fns[0].anon, fns[0].authed, fns[0].svc], [false, false, true, true], "invoker; owner and service role only");
+  });
+
+  await check("ST-191: an edit admitted against a draft that is confirmed before it lands is refused", async () => {
+    const { program, day } = await draft("Race draft");
+    const before = await dayState(day);
+    // update_planned_workout's lookup: the program is a draft, so no
+    // confirm_change is asked for...
+    const seen = (await asService(`select confirmed_at from programs where id = $1`, [program])).rows[0];
+    assertEq(seen.confirmed_at, null, "the tool's pre-check sees a draft");
+    // ...the lifter confirms it on the PWA card...
+    assertEq((await confirm(program)).affectedRows, 1, "confirmed");
+    // ...and the edit, still carrying the draft-time decision, is refused.
+    assertEq(await refusal(() => replace(day, false)), "22023: confirmed program requires confirm_change",
+      "the decision is re-checked under the lock");
+    assertEq(await refusal(() => asService(
+      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb)`, [PC, day])),
+      "22023: confirmed program requires confirm_change", "a caller that does not pass the decision is refused too");
+    assertEq(await dayState(day), before, "nothing moved: label and prescriptions as they were");
+  });
+
+  await check("ST-191: with confirm_change=true the edit lands on the confirmed program and says so", async () => {
+    const { program, day } = await draft("Approved edit");
+    await confirm(program);
+    const r = (await replace(day, true)).rows[0].r;
+    assertEq(r, { confirmed: true, program_id: program, planned_workout_id: day }, "reports what it saw under the lock");
+    assertEq(await dayState(day), { label: "Pull B", rx: ["Barbell_Deadlift"] }, "edit landed");
+  });
+
+  await check("ST-191: an edit to a still-draft program needs no decision", async () => {
+    const { program, day } = await draft("Still a draft");
+    const r = (await replace(day, false)).rows[0].r;
+    assertEq(r, { confirmed: false, program_id: program, planned_workout_id: day }, "draft reported as draft");
+    assertEq(await dayState(day), { label: "Pull B", rx: ["Barbell_Deadlift"] }, "edit landed");
+    // A date-only move (no prescriptions) goes through the same gate.
+    await confirm(program);
+    assertEq(await refusal(() => asService(
+      `select replace_planned_workout_prescriptions($1, $2, null, '{"scheduled_date":"2026-12-31"}'::jsonb, false)`, [PC, day])),
+      "22023: confirmed program requires confirm_change", "moving a day of a confirmed program needs the decision");
+  });
+
+  await check("ST-191: a discarded program's day is refused, and a null decision is not a decision", async () => {
+    const { program, day } = await draft("Deleted meanwhile");
+    await asService(`update programs set discarded_at = now() where id = $1`, [program]);
+    assertEq(await refusal(() => replace(day, true)), "42501: program not found", "delete_program raced the edit and won");
+    const live = await draft("Null decision");
+    assertEq(await refusal(() => replace(live.day, null)), "22023: confirm_change must be true or false", "null refused");
+  });
+
+  await check("ST-191: the owner calling the replacement directly carries the decision too", async () => {
+    const { program, day } = await draft("Owner direct");
+    await confirm(program);
+    const rows = JSON.stringify([rx("Pullups", 0)]);
+    assertEq(await refusal(() => asUser(PC,
+      `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`, [PC, day, rows])),
+      "22023: confirmed program requires confirm_change", "same rule for every caller of this function");
+    await asUser(PC, `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, true)`, [PC, day, rows]);
+    assertEq((await dayState(day)).rx, ["Pullups"], "with the decision it lands");
+  });
+
+  await check("ST-191: the edit's transaction holds the program row (the lock confirm waits on)", async () => {
+    const { program, day } = await draft("Lock holder");
+    const held = await db.transaction(async (tx) => {
+      await tx.exec("set local role service_role");
+      await tx.query(`select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, false)`, [PC, day]);
+      // A row lock is recorded in the tuple's xmax: this transaction's id.
+      return (await tx.query(
+        `select (p.xmax::text::bigint = txid_current() % 4294967296) as mine from programs p where p.id = $1`, [program])).rows[0].mine;
+    });
+    assertEq(held, true, "program row locked by the edit");
+  });
+
+  await check("ST-191: create_planned_workout_atomic on the user's behalf cannot touch a confirmed program", async () => {
+    const op = () => freshId();
+    const workout = JSON.stringify({ label: "Added", scheduled_date: "2026-12-29" });
+    const rows = JSON.stringify([rx("Barbell_Squat", 0)]);
+    const confirmedProgram = (await draft("Confirmed target")).program;
+    await confirm(confirmedProgram);
+    const draftProgram = (await draft("Draft target")).program;
+    const svc = async (programId, createConfirmed) => refusal(async () => asService(
+      `select create_planned_workout_atomic($1, $2, $3, $4, $5::jsonb, $6::jsonb)`,
+      [PC, await op(), programId, createConfirmed, workout, rows]));
+    assertEq(await svc(confirmedProgram, false), "22023: confirmed program requires confirm_change", "confirmed target refused");
+    assertEq(await svc(null, true), "22023: only the owner can add a day to their confirmed plan here", "the confirmed default plan refused");
+    assertEq(await svc(draftProgram, false), "accepted", "a draft target is still writable on the user's behalf");
+    // The owner's own create (the PWA, mutations.create_planned_workout) is
+    // its own approval and is unchanged.
+    await asUser(PC, `select create_planned_workout_atomic($1, $2, $3, false, $4::jsonb, $5::jsonb)`,
+      [PC, await op(), confirmedProgram, workout, rows]);
+    assertEq((await db.query(`select count(*)::int as n from planned_workouts where program_id = $1`, [confirmedProgram])).rows[0].n,
+      2, "owner added a day to their confirmed program");
   });
 }
 

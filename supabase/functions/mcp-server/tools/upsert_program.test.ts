@@ -143,3 +143,48 @@ Deno.test("BE-018: a valid upsert sends the entire program through one atomic RP
   assertEquals(first.p_program, second.p_program);
   assertEquals(t.calls.some((call) => call.insert !== undefined), false);
 });
+
+Deno.test("ST-191: a phase program confirmed between the check and the append is a retry instruction", async () => {
+  const PHASE = "00000000-0000-4000-8000-0000000000f1";
+  const t = toolHarness(
+    registerUpsertProgram,
+    "upsert_program",
+    {
+      exercises: [{ id: "Barbell_Squat", source: "curated", exercise_owners: null }],
+      plan_phases: [{
+        id: PHASE,
+        name: "Base",
+        training_plans: { id: "00000000-0000-4000-8000-0000000000f2", confirmed_at: "2026-09-01T00:00:00Z", superseded_at: null },
+      }],
+      // The pre-check sees the phase's program as a draft...
+      programs: [{ id: "00000000-0000-4000-8000-0000000000f3", name: "Base block", confirmed_at: null }],
+    },
+    undefined,
+    undefined,
+    {
+      rpc: {
+        // ...and write_program_atomic, re-checking under the program lock,
+        // finds it confirmed.
+        write_program_atomic: () => ({
+          error: { code: "22023", message: "confirmed phase program requires confirm_change" },
+        }),
+      },
+    },
+  );
+  const res = await t.run({
+    program: {
+      name: "Base block",
+      workouts: [{ day_index: 0, scheduled_date: "2026-10-12", prescriptions: [{
+        exercise_id: "Barbell_Squat", sets: 3, reps_min: 5, reps_max: 5,
+      }] }],
+    },
+    phase_id: PHASE,
+  });
+  assertEquals(res.isError, true);
+  const text = res.content[0].text;
+  assertEquals(text.includes("Unexpected server error"), false, text);
+  assertStringIncludes(text, "was confirmed after this write was checked");
+  assertStringIncludes(text, "confirm_change=true");
+  const write = t.rpcCalls.find((c) => c.name === "write_program_atomic")!.args as Record<string, unknown>;
+  assertEquals(write.p_confirm_change, false, "the decision was passed in");
+});

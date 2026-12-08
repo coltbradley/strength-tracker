@@ -1060,6 +1060,9 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
           proposed_on: today,
           gates: guardrails.evaluation ?? null,
           guardrails: guardrailSummary(guardrails).warnings,
+          // The warned rules' {tag, source, population, risk} as the engine
+          // said them at proposal time (TP-13): frozen, never re-read as live.
+          guardrail_evidence: guardrailSummary(guardrails).evidence ?? {},
           state_then: state.map((s) => ({
             track: s.track,
             phase: s.phase_name,

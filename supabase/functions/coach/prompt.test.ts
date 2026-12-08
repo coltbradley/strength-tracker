@@ -7,7 +7,7 @@
 //
 //   deno test prompt.test.ts
 
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
+import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
 import { systemPrompt } from "./prompt.ts";
 
 const PROMPT = systemPrompt("2026-09-16", "kg");
@@ -100,6 +100,51 @@ Deno.test(
     assertStringIncludes(PROMPT, "never infer or predict an injury");
   },
 );
+
+// TP-13 (ST-132): the evidence policy, spec section 7. Tool output carries
+// {tag, source, population, risk}; the prompt says how to speak it and how to
+// resolve a conflict.
+Deno.test("TP-13: the coach is told every rule carries tag, source, population and risk", () => {
+  assertStringIncludes(PROMPT, "<evidence>");
+  assertStringIncludes(PROMPT, "tag, source,\npopulation (who it was studied in) and risk");
+});
+
+Deno.test("TP-13: tags are said in plain words, PRACTICE-ONLY named as untested practice", () => {
+  assertStringIncludes(PROMPT, 'STRONG "well established"');
+  assertStringIncludes(PROMPT, 'MODERATE "supported"');
+  assertStringIncludes(PROMPT, 'CONVENTION "common coaching\npractice, not tested in studies" (PRACTICE-ONLY)');
+  assertStringIncludes(PROMPT, 'WEAK "mixed evidence"');
+  assertStringIncludes(PROMPT, `NEGATIVE "evidence says don't"`);
+  assertStringIncludes(PROMPT, '"your own response"');
+});
+
+Deno.test("TP-13: research is claimed only for STRONG or MODERATE; practice-only names its lineage", () => {
+  assertStringIncludes(PROMPT, 'Say "research shows" only for\nSTRONG or MODERATE.');
+  assertStringIncludes(PROMPT, "For PRACTICE-ONLY, name the lineage");
+  assertStringIncludes(PROMPT, "One elite athlete's result is never evidence.");
+  assertStringIncludes(PROMPT, "A WEAK finding is\nmentioned, never acted on.");
+});
+
+Deno.test("TP-13: the conflict order is safety, then tag rank, then population match", () => {
+  assertStringIncludes(PROMPT, "safety first (red flags, pain, a referral)");
+  assertStringIncludes(PROMPT, "NEGATIVE > STRONG > MODERATE > PERSONAL > CONVENTION > WEAK");
+  assertStringIncludes(PROMPT, "a study in their population beats one tag level from another");
+  assertStringIncludes(PROMPT, "default to the one that fits the block's lead, and let them choose");
+  assertStringIncludes(PROMPT, "A human coach's program is warned about, never rewritten.");
+  // Safety is stated before the tag order, as the spec orders them.
+  assert(PROMPT.indexOf("safety first") < PROMPT.indexOf("NEGATIVE > STRONG"));
+});
+
+Deno.test("TP-13: PERSONAL is recorded as an observation and never outranks STRONG, MODERATE or NEGATIVE", () => {
+  assertStringIncludes(PROMPT, "basis personal_evidence");
+  assertStringIncludes(PROMPT, "at least 3 comparable exposures");
+  assertStringIncludes(PROMPT, "It never outranks STRONG, MODERATE or NEGATIVE");
+});
+
+Deno.test("TP-13: the evidence section stays short (it rides on every turn)", () => {
+  const section = PROMPT.slice(PROMPT.indexOf("<evidence>"), PROMPT.indexOf("</evidence>"));
+  assert(section.length > 0 && section.length < 2000, `evidence section is ${section.length} chars`);
+});
 
 // ST-140 (audit D-2): forget and update_memory are off at the connector and
 // refuse the coach's token in code, so the prompt must not send the coach to

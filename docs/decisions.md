@@ -5291,6 +5291,79 @@ subscription and no sale.
 work would buy nothing for a handful of people. Revisit only if the audience changes.
 
 
+## 2026-12-08: Training-picture catalogue rows land as unconfirmed placeholders (ST-120, TP-1)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 8 and 10. Migration `20261208110000_training_picture_catalogue.sql`.
+Branch `feat/tp1-catalogue-rows`.
+
+**What landed.** `guardrail_catalogue()` is replaced. The 29 existing rules
+are unchanged (jsonb-equal), and twelve CONVENTION rows are added in the
+existing row shape (tag, precedence, domain, summary, source, params with
+`default`, `min` and `max`):
+
+| Row | Default | Bounds |
+| --- | --- | --- |
+| `load.coverage` | `min_rated_pct` 70 | 50–100 |
+| `load.estimate` | `window_days` 28, `min_rated_sessions` 5 | 14–56, 3–10 |
+| `load.usual` | `weeks` 6, `min_weeks` 3 | 4–12, 2–4 |
+| `progression.add` | `lower_pct` 2.5, `upper_pct` 1.25 | 1.25–5, 0.5–2.5 |
+| `progression.double`, `.hold`, `.unrated` | no parameters | not overridable |
+| `progression.back_off` | `cut_pct` 5, `exposures` 2 | 2.5–10, 1–3 |
+| `fuel.gut_training` | `start_g_per_h` 45, `step_g_per_h` 10 | 30–60, 5–15 |
+| `fuel.under_fuelling` | `under_g_per_h` 30, `runs_under` 3, `of_last_runs` 5, `min_run_min` 120 | 20–60, 2–4, 4–8, 90–180 |
+| `zones.change_threshold` | `cs_pct` 2.5, `hr_bpm` 3, `min_runs` 2 | 1–5, 2–6, 2–4 |
+| `zones.aet_bands` | `z2_width_pct` 10 | 5–15 |
+
+**Every number is a placeholder.** That covers defaults and bounds alike.
+They wait for the owner's confirmation (Linear ST-181). The owner asked that
+that review not block the build, so they land now, marked:
+- each row's `source` starts `Unconfirmed placeholder (ST-181):`, and
+  `get_guardrails` shows it to the athlete and the coach as it is;
+- `scripts/guardrail-vectors.test.mjs` lists the twelve rows and fails if
+  one loses its marker or is tagged anything but CONVENTION.
+
+**Confirming or changing one** takes all of these, in one change:
+- a new migration that replaces `guardrail_catalogue()`, starting from its
+  live definition (`pg_get_functiondef` of the replayed chain);
+- a new entry here;
+- the matching `vectors/server/guardrails.json` cases.
+
+The confirmed row drops the marker and leaves the test's list. Nothing here
+is edited in place.
+
+**Choices made while landing them:**
+- **Precedence.** Every row is 6 (defaults) except `fuel.gut_training`, which
+  shares `ultra.fuelling`'s 3. It is that rule's practice block before an A
+  race, as `spike_cap.duration` shares the spike cap's precedence.
+- **Bounds never contradict.** `guardrail_override_valid` checks one parameter
+  at a time. So `load.usual.min_weeks` tops out at 4, where `weeks` starts, and
+  `fuel.under_fuelling.runs_under` tops out at 4, where `of_last_runs` starts.
+  No pair of overrides inside the bounds asks for more weeks or runs than the
+  window holds.
+- **Three progression rows have no parameters.** These are
+  `progression.double`, `.hold` and `.unrated`, so no override can move them
+  or switch them off. For `.unrated` that is the point: RPE nulls are
+  permanent, and absence is never read as easy (AGENTS.md, RPE).
+  `.double` takes `.add`'s step.
+- **Only the numbers spec section 10 lists are parameters.** These stay in
+  the summaries until the piece that computes them needs them:
+  - the one-RPE margin of `progression.back_off`;
+  - the last-3-runs median of `fuel.gut_training`;
+  - the 6-week repeat of `fuel.under_fuelling`.
+- **No `population` or `risk` fields yet.** Spec section 7's evidence fields
+  are TP-13's (ST-132).
+
+**Open for ST-181 and TP-7.** Spec section 5.3, like the load research
+before it, sends "every rated set at or below target RPE" to
+`progression.add` and "at target RPE" to `progression.hold`. At exactly
+target RPE both match. The rows keep the spec's words. Which one wins is
+for TP-7 to settle with the owner, not for a catalogue row to decide.
+
+**Nothing reads the rows yet.** TP-2 (load), TP-6 (zones), TP-7
+(progression) and TP-11 (fuel) read them through `guardrail_param`, so an
+athlete's override reaches them with no change to the catalogue.
+
 ## 2026-12-08: the Mac Garmin pull's lock checks its holder (ST-142)
 
 Audit finding D-6 (`docs/audits/2026-12-08-full-audit.md`). The ST-96 lock
@@ -5370,6 +5443,127 @@ legitimate paths, so the second layer costs nothing:
 **Residual:** an injected `remember` can add a contradicting fact. It cannot
 delete one, the coach says when it relaxes an injury, and the `<untrusted_files>`
 rules still apply.
+
+## 2026-12-08: a plan edit on the user's behalf carries confirm_change into the locked write (ST-191, #56)
+
+**Decision:** `replace_planned_workout_prescriptions` takes the caller's
+`p_confirm_change` (default false) and re-checks `programs.confirmed_at` under
+a lock on the program row, taken before the day's (`20261208070000`). Parent
+first, as `create_planned_workout_atomic`, `repeat_planned_workout_atomic` and
+`write_program_atomic` already did. It returns the confirmed state it saw, so
+`update_planned_workout` reports where the edit actually landed.
+
+**Why:** `update_planned_workout` read `confirmed_at` at lookup and the
+replacement never looked at the program. An edit admitted against a draft
+could commit after a confirm (Claude Desktop's `confirm_program`, the ST-65
+card) and change a live calendar without approval. A confirm is an UPDATE of
+the program row, and an UPDATE's row lock conflicts with the edit's, so the
+two now serialise: whichever commits second sees the other.
+
+**Every path that changes a program's days, traced:**
+- *On the user's behalf (service role):* the replacement (fixed here),
+  repeat and phase append (already checked under `FOR UPDATE`). Also
+  `create_planned_workout_atomic`, whose service-role branch had no decision
+  to carry and no caller: it now refuses a confirmed target and the
+  confirmed default plan. `delete_program` discards a draft only while it is
+  still a draft, in the same UPDATE. Under-lock refusals reach the model as a
+  "confirmed since you checked, ask and retry" ToolError, not a server error.
+- *By the owner:* `apply_plan_edit[_with_delete]`, `swap_planned_workout_order`,
+  the owner path of create, bare owner-RLS writes, and their `mutations.*`
+  wrappers. They require `auth.uid()` to be the owner. The confirm-change rule
+  stops Claude changing a plan the lifter did not approve, so an owner's own
+  edit is its own approval. Unchanged.
+
+**Lock mode:** `FOR SHARE` on the program, not `FOR UPDATE`. It conflicts
+with a confirm, a discard and the `FOR UPDATE` that create/repeat/append take
+(they compute `max(day_index) + 1`). It does not conflict with another edit's
+`FOR SHARE` or with the `KEY SHARE` an insert's foreign key takes, so edits to
+two days of one program still run side by side. Nothing locks a day and then
+its program, so there is no deadlock order. `scripts/plan-confirm-race.test.mjs`
+proves each interleaving on a throwaway Postgres (PGlite has one connection).
+
+**Deploy window:** the signature changes (fifth argument, `void` to `jsonb`),
+so the 4-argument function is dropped rather than left as an overload
+PostgREST cannot choose between. The default is false, so until the
+mcp-server redeploy lands after the migration, the old tool's edits to
+CONFIRMED programs are refused. Draft edits keep working.
+
+**Residual (not this change):** the ST-65 card checks the draft's revision
+before its UPDATE, not under a lock. A Claude edit to the draft can still
+commit between that check and the confirm, and the card then activates days
+the lifter did not see. The edit landed on a draft, which needs no decision,
+so #56's rule holds. Closing that needs a revision the confirm compares in the
+same statement: GitHub #111.
+
+## 2026-12-08: Evidence policy wiring (ST-132, TP-13)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+section 7 ("every rule in tool output and in `evidence` carries {tag,
+source, population, risk}") and section 8 (`guardrail_overrides.basis`).
+Migration `20261208130000_evidence_policy.sql`. Branch
+`feat/tp13-evidence-policy`.
+
+**What landed.**
+- **Population and risk** for every guardrail rule, in an overlay function,
+  `guardrail_catalogue_evidence()`, keyed like `guardrail_catalogue()`.
+  `guardrail_evidence(rule)` joins the four; `guardrail_rules_evidence(rules)`
+  answers several at once for the MCP server.
+- **`risk` is a closed vocabulary**, the words of the CONVENTION admission
+  test 2: `fitness` (low and reversible), `tissue`, `health`, `race`. It says
+  what following the rule wrongly, or ignoring it, costs at worst.
+- **`population`** says who the source studied, or starts "Not studied" for
+  a practice-only rule (a test holds that such a rule is CONVENTION).
+- **Every verdict** carries `evidence` (`gr_verdict`, appended after the rule
+  function's own keys so no rule relabels itself). `get_guardrails` rules
+  carry `population` and `risk` beside `tag` and `source`.
+- **`guardrail_overrides.basis`**: `athlete_choice` (default, NOT NULL) or
+  `personal_evidence`, CHECKed. Policies, the append-only guard and the
+  CONVENTION-only override trigger are unchanged, so PERSONAL never overrides
+  STRONG or MODERATE by construction. `v_active_guardrail_overrides` and
+  `guardrail_effective` report it.
+- **The MCP server passes the labels on and freezes them** where it writes a
+  snapshot: guardrail summaries (`evidence` by rule) and refusal text, the
+  program review on the confirm card, the phase-change snapshot, adaptation
+  proposals (the rules their items cite), and `record_observation`, which
+  takes `rules` and a PERSONAL basis (at least 3 exposures, CONVENTION rules
+  only). The model never types a label: `evidence.rule_evidence`, `basis` and
+  `exposures` are server-written keys.
+- **The coach prompt** gives the plain-word label for each tag, claims
+  research only for STRONG or MODERATE, names the lineage for PRACTICE-ONLY,
+  and carries the conflict order.
+
+**Why an overlay, not new catalogue fields.** Any change that adds a rule
+replaces `guardrail_catalogue()` whole; TP-1 (#92) was doing so in parallel.
+Two changes replacing one 41-row body would conflict on every rule. The
+overlay changes only with this policy. Tests fail when a catalogue rule has
+no overlay entry, so a new rule cannot ship unlabelled. The overlay already
+labels TP-1's twelve rows; `scripts/guardrail-vectors.test.mjs` lists them as
+awaiting the catalogue, and fails once they land so the list is deleted.
+
+**The values are the repository's own reading of its research docs**
+(`docs/endurance-research.md`, `docs/research/2026-12-07-*`), not new
+research. Like a catalogue default, changing one is a migration and an entry
+here.
+
+**Not done here:**
+- Exit gates (`exit_gate_catalogue()`) carry their own tag prose and no
+  population or risk. They are evaluated under the `phase_gates` rule, which
+  does carry evidence.
+- The state document's `evidence` field (TP-8) and evidence ids (TP-9) build
+  on this.
+- Program reviews stored before this change hold warnings without `evidence`.
+  A later identical warning is not de-duplicated against one of those, so it
+  can appear twice on that program's confirm card.
+
+**Rejected:**
+- *A per-tag default population* ("recreational runners" for every running
+  rule). It would state a population no source studied.
+- *A nested `evidence` object on every `get_guardrails` rule.* It would
+  repeat `tag` and `source` 41 times in an answer the coach already reads
+  whole.
+- *An FK from an override to the observation behind its personal evidence.*
+  Section 8 asks for the basis column only. The observation is the evidence
+  snapshot; linking the two can follow when the app shows it.
 
 ## 2026-12-08: open coach proposals are capped per athlete in the database (ST-183)
 
