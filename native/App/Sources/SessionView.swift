@@ -52,6 +52,11 @@ struct SessionView: View {
         .task {
             model.defaultRest = app.settings.defaultRestSeconds
             await model.load()
+            // The orphan card's Finish opens straight on the End screen.
+            if app.presentedSessionOpensAtEnd {
+                app.presentedSessionOpensAtEnd = false
+                finishing = true
+            }
         }
         .onChange(of: app.logRevision) { _, _ in model.refreshSets() }
     }
@@ -763,6 +768,7 @@ struct CorrectionSheet: View {
 struct EndView: View {
     @Bindable var model: SessionModel
     let onEnded: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var rpe: Double?
 
@@ -784,11 +790,37 @@ struct EndView: View {
                     }
                 }
                 if let e = model.error { Text(e).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
-                Button("End session") {
-                    if model.finish(sessionRpe: rpe) { onEnded() }
+                if model.endCount?.confirmedEmpty == true {
+                    // An accidental start must not mark the planned day DONE:
+                    // with nothing logged AND the server agreeing, discard
+                    // leads. An unconfirmed zero never gets here.
+                    Text("The server confirms nothing was logged. Discard it, or end it and count the day as done.")
+                        .font(Typeface.sans(16)).foregroundStyle(Theme.text)
+                    Button(model.discardAttempt == nil ? "Discard empty session" : "Discard waiting for sync…") {
+                        Task {
+                            if case .discarded? = await model.discard() { discarded() }
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
+                    .disabled(model.discardAttempt != nil)
+                    .accessibilityIdentifier("discard")
+                    Button("End anyway (counts as done)") {
+                        if model.finish(sessionRpe: rpe) { onEnded() }
+                    }
+                    .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
+                    .disabled(model.discardAttempt != nil)
+                    .accessibilityIdentifier("finish")
+                } else {
+                    Button("End session") {
+                        if model.finish(sessionRpe: rpe) { onEnded() }
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
+                    .disabled(model.discardAttempt != nil)
+                    .accessibilityIdentifier("finish")
                 }
-                .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
-                .accessibilityIdentifier("finish")
+                if let n = model.discardNotice {
+                    Text(n).font(Typeface.sans(14)).foregroundStyle(Theme.text).accessibilityIdentifier("discard-notice")
+                }
                 Text("Sets still on this phone keep sending after you end.").font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
                 Button("‹ Back") { dismiss() }.buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
             }
@@ -796,6 +828,16 @@ struct EndView: View {
         }
         .background(Theme.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .task { await model.confirmEmptiness() }
+        // A discard that was waiting to sync settles when the log changes.
+        .onChange(of: app.logRevision) { _, _ in
+            if model.discardAttempt != nil, case .discarded? = model.resolveDiscard() { discarded() }
+        }
+    }
+
+    func discarded() {
+        app.notice = "Session discarded"
+        onEnded()
     }
 
     var saved: Int { model.sets.filter { $0.receipt == .saved }.count }
