@@ -7,8 +7,22 @@ name: deploy
 # re-runs the no-op `db push` so an earlier failed one is retried, INFRA-2). If
 # the three deploy settings are missing, the job FAILS so Pages cannot publish
 # a client against a schema/function set that did not go out.
-# There is no wait on `ci.yml`: GitHub Actions CI billing currently fails that
-# workflow automatically, and a release must not wait on a job that cannot run.
+#
+# There is no wait on `ci.yml`, by trigger or by `needs`: its runs have been
+# dropped, billing-blocked (A-134) and flaky, and a release must not wait on a
+# job that may never run. Instead the `supabase` job runs the backend
+# checks ITSELF, before `db push` and before any function deploy (ST-66):
+# validate-db, check-selects, check-invariants, the write inventory, and
+# `deno check` + `deno test` for every function it deploys. Only deterministic
+# checks belong there, never a wall-clock budget such as view-perf. A failing
+# check fails the job, so nothing below it runs and Pages does not publish.
+#
+# The Supabase GitHub integration ALSO deploys on every push to main, on its
+# own and in parallel with this workflow: it applies pending migrations and
+# deploys the functions declared in supabase/config.toml (mcp-server,
+# push-alerts, endurance-sync). The checks here cannot hold those back while
+# the integration's production deploy is on. docs/deploy.md ("How a release
+# reaches production") has the evidence and the owner's decision.
 #
 # The installed app does NOT reload itself to pick up a Pages build: registerType
 # is "prompt", so main.tsx applies a waiting worker only when no session is open
@@ -82,6 +96,11 @@ jobs:
       SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # check-invariants diffs supabase/migrations against the previous
+          # main head to refuse an edit to an applied migration; a depth-1
+          # checkout has no base. The `changes` job fetches the same way.
+          fetch-depth: 0
       # `secrets` cannot be read in an `if:`, so the gate is a shell step that
       # turns "are all three set" into an output the later steps can test.
       - id: gate
@@ -94,6 +113,89 @@ jobs:
             echo "::error title=Supabase deploy blocked::SUPABASE_ACCESS_TOKEN and SUPABASE_DB_PASSWORD (repository secrets) and SUPABASE_PROJECT_REF (repository variable) are not all set. A change under supabase/ cannot publish without them — docs/deploy.md."
             exit 1
           fi
+      # ---- backend checks (ST-66) -------------------------------------------
+      # Everything from here to `supabase link` is the release gate. Each step
+      # keeps the default success() condition (an `if:` without a status
+      # function implies it), so the first failure skips every later step:
+      # no `db push`, no function deploy, and Pages sees a failed job. Never
+      # add continue-on-error or `|| true` here. The commands and flags are
+      # ci.yml's, so a local run of "Tests, by area" in AGENTS.md reproduces
+      # them; check-deploy-contract.test.mjs pins the order and the flags.
+      - if: steps.gate.outputs.on == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+      # validate-db loads the generated exercise seed when it exists, and its
+      # 800+ exercise assertion only runs then. Built from the checksum-pinned
+      # fixture; no network.
+      - name: "backend check: build the exercise seed"
+        if: steps.gate.outputs.on == 'true'
+        run: node scripts/build-exercise-seed.mjs
+      - name: "backend check: install script dependencies"
+        if: steps.gate.outputs.on == 'true'
+        run: npm --prefix scripts ci
+      - name: "backend check: validate-db (migrations, views, RLS in PGlite)"
+        if: steps.gate.outputs.on == 'true'
+        run: node scripts/validate-db.mjs
+      - name: "backend check: check-selects"
+        if: steps.gate.outputs.on == 'true'
+        run: node scripts/check-selects.mjs
+      # The base is the main head this push replaced, so "applied migrations
+      # unchanged" catches an edit in THIS push. It does not re-check pushes
+      # before it: an edit that failed an earlier run stays on main and is
+      # ci.yml's (and the reviewer's) to catch at merge. A workflow_dispatch,
+      # a first push or a force-push has no usable `before`; the first parent
+      # stands in (the previous main head for a PR merge).
+      - name: "backend check: check-invariants"
+        if: steps.gate.outputs.on == 'true'
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="$BEFORE"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base="$(git rev-parse HEAD^1)"
+          fi
+          echo "check-invariants base: $base"
+          node scripts/check-invariants.mjs --base "$base"
+      - name: "backend check: write inventory"
+        if: steps.gate.outputs.on == 'true'
+        run: node scripts/write-inventory.mjs --check
+      - if: steps.gate.outputs.on == 'true'
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+          # Keyed on the functions' deno.lock files.
+          cache: true
+      # One step per deployed function, same commands and permissions as
+      # ci.yml's deno job (see its comments for why each flag is there).
+      - name: "backend check: mcp-server (deno check + test)"
+        if: steps.gate.outputs.on == 'true'
+        working-directory: supabase/functions/mcp-server
+        run: |
+          deno check index.ts
+          deno test --allow-env --allow-net
+      - name: "backend check: coach (deno check + test)"
+        if: steps.gate.outputs.on == 'true'
+        working-directory: supabase/functions/coach
+        run: |
+          deno check index.ts
+          deno test --allow-env
+      - name: "backend check: push-alerts (deno check + test)"
+        if: steps.gate.outputs.on == 'true'
+        working-directory: supabase/functions/push-alerts
+        run: |
+          deno check index.ts
+          deno test --allow-env
+      - name: "backend check: endurance-sync (deno check + test)"
+        if: steps.gate.outputs.on == 'true'
+        working-directory: supabase/functions/endurance-sync
+        run: |
+          deno check index.ts
+          deno test --allow-env --allow-read
+      # ---- deploy -------------------------------------------------------------
       - if: steps.gate.outputs.on == 'true'
         uses: supabase/setup-cli@v3
         with:

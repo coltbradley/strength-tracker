@@ -58,8 +58,9 @@
 -- fire in name order: *_guard before *_open_cap). A pending row is only ever
 -- the service role's (the athlete's RLS insists on proposed_by = 'athlete',
 -- whose CHECK insists on a confirmation), and the service role takes none of
--- the per-athlete locks the annotation and phase guards hold for the athlete's
--- own confirmations, so the two never wait on each other in opposite orders.
+-- the per-athlete locks the annotation, debrief (20261208220000) and phase
+-- guards hold for the athlete's own confirmations, so the two never wait on
+-- each other in opposite orders.
 --
 -- No column changes, so no synced stream's shape changes (sync contract
 -- section 9): no sync.stream_changed.
