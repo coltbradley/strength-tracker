@@ -10257,7 +10257,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
                                     where event_id = $1 order by lessons`, [race])).rows;
     assertEq(all.map((r) => [r.lessons, r.superseded]), [["mac", false], ["phone", true], ["proposal", true]],
       "the earlier ones are kept, superseded");
-    // Withdrawing takes the lock too and leaves nothing live.
+    // A withdrawal (an athlete UPDATE, so it takes the statement lock) leaves nothing live.
     await asUser(LA, `update race_debriefs set superseded_at = now() where event_id = $1 and lessons = 'mac'`, [race]);
     assertEq(await live(LA, race), [], "withdrawn");
     assertEq((await asUser(LB, `select count(*)::int as n from race_debriefs`)).rows[0].n, 0, "isolation unchanged");
