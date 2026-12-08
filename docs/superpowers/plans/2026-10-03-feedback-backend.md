@@ -529,7 +529,7 @@ Acceptance assertions:
 
 Decision boundary: Colt chooses open shared edits, operator allowlist, or private copy flow; preserve actor and ownership invariant.
 
-- [ ] Produce a concrete comparison of current behavior and the proposed alternatives, with what each preserves/gives up and the assertions above as acceptance criteria.
+- [x] Produce a concrete comparison of current behavior and the proposed alternatives, with what each preserves/gives up and the assertions above as acceptance criteria. Done in [the ST-20 options memo](../specs/2026-12-08-st20-shared-exercise-edits-options.md) (2026-12-08).
 - [ ] Record Colt's choice in `docs/decisions.md`, including affected source aliases. Existing behavior remains the default until that choice is explicit.
 - [ ] If behavior changes, specify its failing regression in `supabase/functions/mcp-server/tools/manage_exercises.test.ts` and update this task to an approved implementation boundary. If retained, mark accepted behavior with that decision, not as a fixed bug.
 
