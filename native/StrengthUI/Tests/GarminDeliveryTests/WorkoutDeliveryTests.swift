@@ -55,3 +55,14 @@ struct WorkoutDeliveryTests {
         #expect(await d.deviceStatus() == .unavailable(reason: NotBuiltDelivery.reason))
     }
 }
+
+@Suite("Garmin preview robustness")
+struct WorkoutPreviewRobustnessTests {
+    @Test("an out-of-range duration previews instead of trapping")
+    func hugeDuration() throws {
+        let json = #"{"name":"x","target":"hr","steps":[{"kind":"active","duration":{"time_s":1e20}},{"kind":"rest","duration":{"time_s":90.5}}]}"#
+        let w = try JSONDecoder().decode(RunWorkout.self, from: Data(json.utf8))
+        #expect(w.stepLines.count == 2)
+        #expect(w.stepLines[1] == "Rest 90.5 s, open")
+    }
+}

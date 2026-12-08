@@ -37,9 +37,11 @@ public enum Dates {
     /// Days since 1970-01-01 for a "YYYY-MM-DD" day, or nil when malformed.
     public static func dayNumber(_ day: String) -> Int? {
         let parts = day.split(separator: "-")
-        guard parts.count == 3, let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
-              let date = gregorian(TimeZone(identifier: "UTC")!).date(from: DateComponents(year: y, month: m, day: d))
-        else { return nil }
+        guard parts.count == 3, let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+        // Calendar.date(from:) is lenient ("2026-02-30" becomes March 2): refuse impossible days.
+        let calendar = gregorian(TimeZone(identifier: "UTC")!)
+        let components = DateComponents(year: y, month: m, day: d)
+        guard components.isValidDate(in: calendar), let date = calendar.date(from: components) else { return nil }
         return Int((date.timeIntervalSince1970 / 86_400).rounded(.down))
     }
 
