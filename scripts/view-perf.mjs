@@ -34,6 +34,9 @@
 //     triggers read history (a set insert, a prescription insert into a
 //     future day). Anything that writes runs inside a transaction that is
 //     rolled back.
+//   - the native sync pull (ST-136): an initial page and a caught-up round;
+//     the write paths above include its capture triggers, and
+//     view-perf.test.mjs separately bounds what those triggers add.
 //   - A view is read in FULL for the user: `sum(length(t::text))` forces
 //     every column, so the planner cannot drop a per-row app_tz() call the
 //     way it would for count(*). Real callers filter further, so this is an
@@ -421,6 +424,14 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "insert set (rls)", object: "sets", role: "authenticated", writes: true,
       sql: `insert into public.sets (id, user_id, session_id, exercise_id, set_index, load_kg, reps)
             select gen_random_uuid(), ${U}, md5('${userId}open')::uuid, (select id from perf_seed.ex where n = 0), 0, 100, 5` },
+    // Native sync (ST-136). The first page of an initial sync (from nothing,
+    // 1000 entries, each row read back through RLS), and the round a device
+    // that is caught up runs after every ping: it must stay cheap however
+    // long the user's history is.
+    { name: "sync_pull initial page (rls)", object: "sync_pull", role: "authenticated",
+      sql: `select length(public.sync_pull('{}'::jsonb, 1000)::text)` },
+    { name: "sync_pull caught-up round (rls)", object: "sync_pull", role: "authenticated",
+      sql: `select length(public.sync_pull(jsonb_build_object('w', pg_snapshot_xmin(pg_current_snapshot())::text), 1000)::text)` },
     // A plan edit: one prescription into a future day. The guard trigger asks
     // whether any set was ever logged against the day's prescriptions.
     { name: "insert prescription (rls)", object: "prescriptions", role: "authenticated", writes: true,

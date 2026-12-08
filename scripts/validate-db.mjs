@@ -14,6 +14,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { SYNCED, NEVER_SYNC, pgliteAdapter, rlsReference, pullAll, diff } from "./lib/sync-harness.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const db = new PGlite();
@@ -8808,6 +8809,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     // lock taken first is what keeps it from deadlocking with a confirmation.
     const t = await db.query(`select tgname, (tgtype & 1) = 0 as per_statement, (tgtype & 2) <> 0 as before
                                 from pg_trigger where tgrelid = 'activity_annotations'::regclass and not tgisinternal
+                                 and tgname not like 'zz_sync_%' -- sync capture, AFTER STATEMENT (20261208010000)
                                order by tgname`);
     assertEq(t.rows.map((r) => [r.tgname, r.per_statement, r.before]),
       [["activity_annotations_guard", false, true], ["activity_annotations_writer_lock", true, true]],
@@ -8911,6 +8913,69 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       [...views].sort().map((v) => [v, true]), "security_invoker");
   });
 }
+
+// --- ST-136 native sync pull (20261208010000-0100) --------------------------
+// The full parity, paging, tombstone, ping and concurrency proofs are in
+// scripts/sync-pull.test.mjs; these are the catalog invariants, plus parity
+// on THIS script's dataset, which reaches more tables and edge rows.
+console.log("\nST-136 native sync pull:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+await check("ST-136: every public table is synced or never-synced, not both, and the registry equals the manifest", async () => {
+  const all = (await db.query(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r','p') order by 1`)).rows.map((r) => r.relname);
+  const synced = (await db.query(`select tbl from sync.tables order by 1`)).rows.map((r) => r.tbl);
+  const never = (await db.query(`select tbl from sync.never_sync order by 1`)).rows.map((r) => r.tbl);
+  assertEq(all.filter((t) => !synced.includes(t) && !never.includes(t)), [], "unclassified tables (add a sync.register call or a sync.never_sync row in a new migration)");
+  assertEq(synced.filter((t) => never.includes(t)), [], "classified twice");
+  assertEq(synced, Object.keys(SYNCED).sort(), "sync.tables vs scripts/lib/sync-harness.mjs SYNCED");
+  assertEq(never, [...NEVER_SYNC].sort(), "sync.never_sync vs NEVER_SYNC");
+});
+await check("ST-136: no sync function is a definer callable by anon/authenticated; the pull is invoker", async () => {
+  const r = await db.query(`
+    select n.nspname || '.' || p.proname as f, p.prosecdef as definer,
+           has_function_privilege('anon', p.oid, 'execute') as anon,
+           has_function_privilege('authenticated', p.oid, 'execute') as authed
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where (n.nspname = 'sync' or (n.nspname = 'public' and p.proname = 'sync_pull')) and p.prokind = 'f'
+     order by 1`);
+  assertEq(r.rows.filter((x) => x.definer && (x.anon || x.authed)).map((x) => x.f), [], "callable definers");
+  assertEq(r.rows.filter((x) => x.anon).map((x) => x.f), [], "anon executes nothing in sync");
+  const exec = r.rows.filter((x) => x.authed).map((x) => [x.f, x.definer]);
+  assertEq(exec, [["public.sync_pull", false], ["sync.everyone", false], ["sync.pull", false]],
+    "authenticated may execute only the invoker pull and the constant its RLS policy names");
+});
+await check("ST-136: each synced table has its three statement capture triggers; never-synced ones have none", async () => {
+  const t = await db.query(`select c.relname, array_agg(g.tgname order by g.tgname) trg
+                              from pg_trigger g join pg_class c on c.oid = g.tgrelid
+                             where c.relnamespace = 'public'::regnamespace and g.tgname like 'zz_sync_%'
+                               and (g.tgtype & 1) = 0 and (g.tgtype & 2) = 0
+                             group by 1 order by 1`);
+  const want = [...Object.keys(SYNCED), "exercise_owners"].sort().map((x) => [x, ["zz_sync_del", "zz_sync_ins", "zz_sync_upd"]]);
+  assertEq(t.rows.map((r) => [r.relname, r.trg]), want, "AFTER ... FOR EACH STATEMENT triggers");
+});
+await check("ST-136: the change log is RLS-guarded, client-read-only, and holds no row data", async () => {
+  const cols = (await db.query(`select array_agg(attname::text order by attnum) c from pg_attribute
+                                 where attrelid = 'sync.changes'::regclass and attnum > 0 and not attisdropped`)).rows[0].c;
+  assertEq(cols, ["user_id", "tbl", "pk", "txid", "seq", "changed_at"], "columns");
+  const g = (await db.query(`select relrowsecurity rls,
+       has_table_privilege('authenticated', 'sync.changes', 'insert') ins,
+       has_table_privilege('authenticated', 'sync.changes', 'update') upd,
+       has_table_privilege('authenticated', 'sync.changes', 'delete') del,
+       has_table_privilege('anon', 'sync.changes', 'select') anon
+       from pg_class where oid = 'sync.changes'::regclass`)).rows[0];
+  assertEq(g, { rls: true, ins: false, upd: false, del: false, anon: false }, "grants");
+});
+await check("ST-136: a pull from nothing equals what RLS shows, for the three busiest users here", async () => {
+  const users = (await db.query(`select user_id::text u from (
+      select user_id from sets union all select user_id from activities union all select user_id from planned_workouts
+      union all select user_id from checkins) x group by 1 order by count(*) desc, 1 limit 3`)).rows.map((r) => r.u);
+  assert(users.length === 3, "three users with data");
+  const a = pgliteAdapter(db);
+  for (const u of users) {
+    const got = await pullAll(a, u, { pageSize: 500 });
+    assertEq(diff(await rlsReference(a, u), got.state), [], `user ${u}`);
+    assert(got.rows > 50, `user ${u} pulled ${got.rows} rows`);
+  }
+});
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

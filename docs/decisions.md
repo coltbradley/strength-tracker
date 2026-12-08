@@ -5266,3 +5266,29 @@ PowerSync Sync Streams (A) is not adopted.
 - the `grant authenticated … with inherit true` note for `app_mutator`.
 
 The Swift client half was not run in the spike, so the production build verifies its client cost. If that cost proves high, this decision is revisited with numbers.
+
+## 2026-12-08: sync pull built; stream placement and retention (ST-136)
+
+**What shipped (server half):** `supabase/migrations/20261208010000_sync_changelog.sql` and
+`20261208010100_sync_pull.sql`, from the (B) spike. Client contract:
+`docs/superpowers/specs/2026-12-08-sync-pull-contract.md`.
+
+**Deviations from the spike and from native spec §6, and why:**
+- **Capture is per statement with transition tables**, through a generated function per table, not
+  a generic per-row trigger. A bulk statement then writes the log once. The capture's cost on the
+  set and prescription insert paths has a budget in `scripts/view-perf.test.mjs`.
+- **Composite keys are a JSON array of text**, not `|`-joined. A key value that contains the
+  separator can no longer collide with another row's key.
+- **`events`, `athlete_constraints`, `disruptions` and `phase_transitions` sync in `my_plan`.**
+  Spec §6 put them in `my_endurance`. Both halves read them, and a strength-only client must be
+  coherent without the endurance stream: the endurance half never becomes a dependency of the
+  strength half.
+- **Retention, which the spike left open:** live rows keep their entries forever, so a pull from
+  `{}` is always complete. Tombstone entries are pruned after 90 days (`sync.prune`, `pg_cron`
+  `sync-prune`). A cursor at or below the highest pruned transaction gets `reset: true` and
+  re-syncs from scratch.
+- **Every public table is classified**, in `sync.tables` or in `sync.never_sync` (with a reason).
+  validate-db fails on a table that is in neither.
+- **The concurrency proof runs in CI.** It uses a throwaway Postgres 16 cluster built from the
+  runner's preinstalled binaries, and it fails under `CI=true` rather than skipping. PGlite has one
+  backend and cannot show out-of-order commit.

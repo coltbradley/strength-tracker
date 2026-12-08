@@ -169,6 +169,10 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   DEFINER; validate-db DB-13.)
 - A PostgREST bulk insert fills missing keys with NULL, not the default: row builders emit every
   defaulted column on every row. (§ Bulk inserts.)
+- Native sync reads: every public table is in `sync.tables` (through `sync.register`) or
+  `sync.never_sync`, decided in the migration that adds it. `sync.changes` holds keys, never row
+  data, and the pull is SECURITY INVOKER: RLS is its only read boundary. (→
+  `docs/superpowers/specs/2026-12-08-sync-pull-contract.md`; validate-db, `scripts/sync-pull.test.mjs`.)
 - A migration needing an extension PGlite lacks is guarded via `pg_available_extensions`, not
   forked. Secrets come from Vault at run time, never a migration literal. Prompt delivery is
   `pg_cron` -> `push-alerts` (`verify_jwt = false`, `/sweep` checks `x-sweep-secret`); alert kinds
@@ -317,6 +321,7 @@ node scripts/build-exercise-seed.mjs
 npm --prefix scripts ci
 node scripts/validate-db.mjs
 node scripts/check-selects.mjs
+node --test scripts/sync-pull.test.mjs scripts/view-perf.test.mjs scripts/advisor-lints.test.mjs
 node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/check-invariants.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
 node scripts/check-release-ledger.mjs
 node scripts/check-invariants.mjs --base origin/main
