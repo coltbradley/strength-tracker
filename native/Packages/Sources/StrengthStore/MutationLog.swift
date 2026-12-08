@@ -139,6 +139,7 @@ public final class MutationLog: @unchecked Sendable {
     public convenience init(directory: URL, ownerId: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         Self.protect(directory)
+        Self.excludeFromBackup(directory)
         let url = directory.appendingPathComponent("log-\(ownerId).sqlite")
         var config = Configuration()
         config.prepareDatabase { db in
@@ -163,6 +164,18 @@ public final class MutationLog: @unchecked Sendable {
         self.db = queue
         self.ownerId = ownerId
         try Self.migrator.migrate(queue)
+    }
+
+    /// Spec section 10: no health data in iCloud. The data directory holds the
+    /// mutation log (check-ins with pain, injury episodes), the read cache and
+    /// the coach thread, and Application Support is backed up by default, so
+    /// the whole directory is excluded (audit A-16). A failure leaves backup on
+    /// and must not stop the log opening: a set that cannot be written is worse.
+    public static func excludeFromBackup(_ directory: URL) {
+        var url = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 
     static func protect(_ url: URL) {

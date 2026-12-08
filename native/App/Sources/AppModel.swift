@@ -30,10 +30,15 @@ final class Account {
     let plans: PlanSource
     /// The overnight sweep's server (nil in fixture mode: no server to sweep).
     let openSessions: OpenSessionPort?
+    /// Background time for uploads, so a set logged just before the phone
+    /// locks still reaches the server (audit A-12).
+    let grace: BackgroundGrace
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
-         drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil) {
+         drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil,
+         grace: BackgroundGrace = .none) {
         self.openSessions = openSessions
+        self.grace = grace
         self.proposals = proposals
         self.plans = plans
         self.ownerId = ownerId
@@ -44,7 +49,27 @@ final class Account {
         self.reads = reads
         self.drafts = drafts
     }
+
+    /// Flush the upload queue inside a background task (A-12); returns at once.
+    func flushSoon() {
+        let worker = self.worker, grace = self.grace
+        Task { await grace.run("upload") { await worker.flush() } }
+    }
+
+    /// The same, waiting for the flush (a discard reads its outcome after it).
+    func flushNow() async {
+        let worker = self.worker
+        await grace.run("upload") { await worker.flush() }
+    }
 }
+
+/// UIKit's background task API, for `BackgroundGrace` (A-12).
+let uploadGrace = BackgroundGrace(
+    begin: { name, expired in
+        let id = UIApplication.shared.beginBackgroundTask(withName: name) { expired() }
+        return id == .invalid ? nil : id.rawValue
+    },
+    end: { UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: $0)) })
 
 @MainActor @Observable
 final class AppModel {
@@ -190,7 +215,8 @@ final class AppModel {
                             proposals: InjuryProposalService(config: config, auth: client.auth),
                             plans: PlanEditService(config: config, auth: client.auth, build: build),
                             openSessions: SupabaseOpenSessions(config: config, auth: client.auth, log: log, build: build,
-                                                               useContract: { DeviceSettings.load().mutationsOn })))
+                                                               useContract: { DeviceSettings.load().mutationsOn }),
+                            grace: uploadGrace))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -219,6 +245,11 @@ final class AppModel {
         if let worker = account?.worker { Task { await worker.stop() } }
         account = nil
         activeSession = nil
+        // A server-side sign-out (revoked or deleted session) arrives while a
+        // workout may be on screen: the cover must go with the account, or it
+        // stays up blank over the sign-in screen (audit A-8). The log is durable.
+        presentedSession = nil
+        presentedSessionOpensAtEnd = false
         orphan = nil
         notice = nil
     }
@@ -230,8 +261,7 @@ final class AppModel {
     }
 
     func flush() {
-        guard let worker = account?.worker else { return }
-        Task { await worker.flush() }
+        account?.flushSoon()
     }
 
     func becameActive() {
@@ -301,7 +331,7 @@ final class AppModel {
         guard sweepGate.shouldRun(holdingLiveSession: held != nil) else { return }
         // Flush first, so a finish or discard queued offline is not mistaken
         // for an abandoned session; whatever is still queued is excluded.
-        await account.worker.flush()
+        await account.flushNow()
         do {
             let pending = try SessionWrites.pendingUpdateSessionIds(account.log)
             let r = try await OpenSessions.sync(activeId: held?.id, today: localDate, pendingUpdateIds: pending, port: port)
@@ -348,7 +378,7 @@ final class AppModel {
         guard let account else { return }
         do {
             let m = try SessionWrites.discard(account.log, sessionId: o.id)
-            await account.worker.flush()
+            await account.flushNow()
             switch try SessionWrites.discardOutcome(account.log, mutationId: m.mutationId) {
             case .refused:
                 notice = "The server won’t discard a session that has sets. Open it to finish it instead."

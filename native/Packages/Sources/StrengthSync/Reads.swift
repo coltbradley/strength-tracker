@@ -189,6 +189,9 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             throw ReadError.offline(m)
         case .token(.signedOut):
             throw ReadError.refused("signed out")
+        case .otherAccount(let m):
+            // Reads never pass an owner; unreachable, but never a silent answer.
+            throw ReadError.refused("token belongs to \(m)")
         case .token(.noAnswer(let m)):
             // Auth answered with an error (5xx, 429): not offline, "couldn't refresh".
             throw ReadError.refused(m)

@@ -361,7 +361,7 @@ final class SessionModel {
         // (Session.tsx); the decision above already counted it as unskipped.
         if skips[e.id]?.scope == .exercise { unskip(e) }
         refreshSets()
-        Task { await account.worker.flush() }
+        account.flushSoon()
 
         if isFinished(e) { drafts[e.id] = nil }
         // Next: the member still owing this round, else the next round's
@@ -431,7 +431,7 @@ final class SessionModel {
             return false
         }
         refreshSets()
-        Task { await account.worker.flush() }
+        account.flushSoon()
         return true
     }
 
@@ -480,7 +480,7 @@ final class SessionModel {
             self.error = error.localizedDescription
             return nil
         }
-        await account.worker.flush()
+        await account.flushNow()
         return resolveDiscard()
     }
 
@@ -521,7 +521,7 @@ final class SessionModel {
             return false
         }
         rest.stop(cancelNotification: true)
-        Task { await account.worker.flush() }
+        account.flushSoon()
         return true
     }
 }
@@ -567,7 +567,7 @@ extension SessionModel {
             return false
         }
         refreshSets()
-        Task { await account.worker.flush() }
+        account.flushSoon()
         return true
     }
 
