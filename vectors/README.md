@@ -139,6 +139,17 @@ What reads data (the 30-day baseline, gate evaluation, safety, the draft
 checks) is not vectored: it is proven against a database by the `ST-97`
 checks in `scripts/validate-db.mjs`.
 
+The `guardrail_catalogue` and `guardrail_override_valid` cases pin catalogue
+rows that no rule function reads yet: the training-picture rows (TP-1,
+ST-120). They fix each row's tag, precedence, defaults and bounds, and show
+that an override stays inside those bounds. Every number in those rows is a
+placeholder awaiting the owner's confirmation (ST-181). Each row's `source`
+starts `Unconfirmed placeholder (ST-181):`, and
+`scripts/guardrail-vectors.test.mjs` lists the rows. Confirming or changing
+one takes a new migration, a `docs/decisions.md` entry and the matching case
+here. When the rule functions that read a row land (TP-2, TP-6, TP-7,
+TP-11), they add cases of their own.
+
 ### Movement patterns (`server/exercise_pattern.json`)
 
 `exercise_pattern(name, primary_muscles, category)` (TP-3, ST-122) maps a

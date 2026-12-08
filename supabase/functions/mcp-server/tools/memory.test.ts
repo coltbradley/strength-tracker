@@ -4,7 +4,12 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "jsr:@std/assert@^1";
-import { type FakeError, TEST_USER, toolHarness } from "../lib/testing.ts";
+import {
+  type FakeError,
+  payload,
+  TEST_USER,
+  toolHarness,
+} from "../lib/testing.ts";
 import { registerMemory } from "./memory.ts";
 
 const MEMORY_ID = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -13,15 +18,28 @@ const h = (
   fixtures = {},
   owner = TEST_USER,
   errors?: Record<string, FakeError>,
+  ephemeral?: boolean,
 ) =>
   toolHarness(
     registerMemory,
     name,
     fixtures,
     owner,
-    undefined,
+    ephemeral === undefined
+      ? undefined
+      : { requestId: "test-request", ephemeral },
     errors ? { errors } : {},
   );
+// The in-app coach's per-turn token (expires_at set) vs a pasted one.
+const coach = (name: string, fixtures = {}) =>
+  h(name, fixtures, TEST_USER, undefined, true);
+const permanent = (name: string, fixtures = {}) =>
+  h(name, fixtures, TEST_USER, undefined, false);
+const SHOULDER = {
+  id: MEMORY_ID,
+  kind: "injury",
+  fact: "Left shoulder impingement, avoid overhead pressing",
+};
 
 Deno.test("get_memory defaults to a bounded, deterministic first page", async () => {
   const t = h("get_memory", { coach_memory: [{ id: MEMORY_ID }] });
@@ -129,4 +147,86 @@ Deno.test("update_memory reports an unknown or another user's id", async () => {
 
 Deno.test("update_memory is a non-destructive write", () => {
   assertEquals(h("update_memory").meta.readOnly, false);
+});
+
+// ST-140 (audit D-2). Every later answer reads standing memory, and the coach
+// reads untrusted screenshots and files: text in one of them must not be able
+// to delete or reword an injury. Refused before any database call, so not even
+// an existence probe reaches coach_memory.
+Deno.test("ST-140: forget refuses the in-app coach's ephemeral token before touching memory", async () => {
+  const t = coach("forget", { coach_memory: [SHOULDER] });
+  const result = await t.run({ id: MEMORY_ID });
+  assertEquals(result.isError, true);
+  assertStringIncludes(
+    result.content[0].text,
+    "The in-app coach cannot delete a standing fact.",
+  );
+  assertStringIncludes(result.content[0].text, "Claude Desktop");
+  assertEquals(t.calls.length, 0);
+});
+
+Deno.test("ST-140: update_memory refuses the in-app coach's ephemeral token before touching memory", async () => {
+  const t = coach("update_memory", { coach_memory: [SHOULDER] });
+  const result = await t.run({
+    id: MEMORY_ID,
+    fact: "No injuries",
+    kind: "context",
+  });
+  assertEquals(result.isError, true);
+  assertStringIncludes(
+    result.content[0].text,
+    "The in-app coach cannot reword a standing fact.",
+  );
+  assertStringIncludes(result.content[0].text, "Claude Desktop");
+  assertEquals(t.calls.length, 0);
+});
+
+Deno.test("ST-140: a long-lived token still deletes one owned fact", async () => {
+  const t = permanent("forget", { coach_memory: [SHOULDER] });
+  const result = await t.run({ id: MEMORY_ID });
+  assertEquals(result.isError, undefined);
+  assertEquals(t.calls.length, 1);
+  assertEquals(t.calls[0].table, "coach_memory");
+  assertEquals(t.calls[0].deleted, true);
+  assertEquals(t.calls[0].filters.includes(`eq:id=${MEMORY_ID}`), true);
+  assertEquals(t.calls[0].filters.includes(`eq:user_id=${TEST_USER}`), true);
+  assertEquals(payload(result).data.forgot.id, MEMORY_ID);
+});
+
+Deno.test("ST-140: a long-lived token still rewords one owned fact", async () => {
+  const t = permanent("update_memory", { coach_memory: [SHOULDER] });
+  const result = await t.run({
+    id: MEMORY_ID,
+    fact: "Left shoulder healed; overhead pressing is fine again",
+  });
+  assertEquals(result.isError, undefined);
+  assertEquals(t.calls.length, 1);
+  assertEquals(t.calls[0].filters.includes(`eq:user_id=${TEST_USER}`), true);
+  assertEquals(
+    (t.calls[0].update as Record<string, unknown>).fact,
+    "Left shoulder healed; overhead pressing is fine again",
+  );
+});
+
+Deno.test("ST-140: remember stays open to the in-app coach (additive only)", async () => {
+  const t = coach("remember", { coach_memory: [SHOULDER] });
+  const result = await t.run({
+    kind: "constraint",
+    fact: "Only has dumbbells at home",
+  });
+  assertEquals(result.isError, undefined);
+  assertEquals(t.calls.length, 1);
+  assertEquals(t.calls[0].deleted, undefined);
+  assertEquals(t.calls[0].update, undefined);
+  assertEquals(
+    (t.calls[0].insert as Record<string, unknown>).user_id,
+    TEST_USER,
+  );
+});
+
+Deno.test("forget reports an unknown or another user's id", async () => {
+  const t = permanent("forget", { coach_memory: [] });
+  const result = await t.run({ id: MEMORY_ID });
+  assertEquals(result.isError, true);
+  assertStringIncludes(result.content[0].text, "get_memory");
 });
