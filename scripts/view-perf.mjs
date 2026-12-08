@@ -22,9 +22,10 @@
 //     symptom episodes and reports, activities (with cross-source
 //     duplicates), coach_usage turns and extractions, and a training plan;
 //   - the December tables (ST-139, decemberSql): two years of Garmin
-//     activities with laps and streams, daily wellness, gear and post-run
-//     annotations, races and debriefs, disruptions, adaptations, weekly
-//     minimums, phase transitions, guardrail overrides and season drafts;
+//     activities with laps and streams, gear and post-run annotations, races
+//     and debriefs, disruptions, adaptations, weekly minimums, phase
+//     transitions, guardrail overrides and season drafts (daily wellness and
+//     weekly trail runs come with the history, from TP-4);
 //   - eight noise users at a tenth of that volume, so every view has other
 //     people's rows to filter out, as it does in production.
 //
@@ -475,7 +476,7 @@ const STREAM_STRIDE_S = 5;
  * the athlete in the app or as a coach proposal the athlete then decides.
  * Every guard trigger runs; nothing is inserted past one. Volumes, for a main
  * lifter: two years of Garmin (about 600 activities, 5,000 laps, 5,000
- * streams), three years of daily wellness, a dozen races with debriefs, and
+ * streams), a dozen more races with debriefs, and
  * the season's transitions, disruptions, adaptations and overrides.
  */
 function decemberSql({ id, tz, scale }) {
@@ -577,17 +578,8 @@ function decemberSql({ id, tz, scale }) {
             end)::float8 order by k) as samples
        from generate_series(0, least(20000, g.dur / ${STREAM_STRIDE_S}) - 1) k) x;
 
-  -- Wellness, one night a day for three years (a backfill fetches it all),
-  -- with the gaps a watch leaves. ON CONFLICT: another seed part may already
-  -- have written a night.
-  insert into wellness_daily (user_id, day, source, origin, resting_hr, hrv_overnight_ms, sleep_s, source_device, fetched_at)
-  select ${U}, current_date - d, 'garmin', 'garmin_api',
-         case when perf_seed.r('${K}wrhr' || d) < 0.93 then 47 + (d * 7) % 9 end,
-         case when perf_seed.r('${K}whrv' || d) < 0.9 then 52 + (d * 5) % 17 end,
-         case when perf_seed.r('${K}wslp' || d) < 0.96 then 23000 + (d * 13) % 6000 end,
-         'Forerunner 965', now() - d * interval '1 day'
-    from generate_series(0, ${Math.round(DAYS * scale)}) d
-  on conflict (user_id, day, source) do nothing;
+  -- (Wellness, a night a day for three years, is written with the history:
+  -- TP-4's block in userSql.)
   select set_config('app.user_id', '${id}', true);
 
   -- From here on, the athlete in the app. They discard a few copies: some
