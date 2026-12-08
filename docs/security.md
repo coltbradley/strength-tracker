@@ -86,6 +86,31 @@ existence oracle by slug, and the stranger's row then blocked the owner's
 with 42501 before the FK. `scripts/validate-db.mjs` asserts it, along with
 owner-only read, update, delete and insert. Existing rows are untouched.
 
+## Every row that names an exercise: the same visible-exercise rule
+
+The goals fix left five tables with the same hole until ST-137 (audit
+2026-12-08 C-1): the insert policies on `sets`, `prescriptions`,
+`training_maxes`, `exercise_notes` and `session_skips`, and the update policies
+on the three of those that have one, proved only `user_id = auth.uid()`. A
+guessed slug for another user's private exercise was accepted (an oracle, a row
+blocking the owner's delete, and a private name the MCP readers would print into
+the writer's coach context). `20261208020000_private_exercise_visibility.sql`
+adds the `exists (select 1 from exercises e where e.id = exercise_id)` clause to
+all eight, so a missing or invisible exercise is 42501 before the FK.
+
+- The mutations (`mutations.log_set_v1`, `skip_entries_v1`, the plan
+  functions) run as `app_mutator`, a member of `authenticated`, so the same
+  policies refuse inside them, ledgered as `rejected/42501`: the code a direct
+  write gets. The PWA outbox reads that as dead and 'blocked' on both paths,
+  exactly as it read the FK's 23503 for a missing exercise.
+- The service role bypasses RLS and keeps its own check (`requireExercise`,
+  `visibleExerciseIds`); the readers that label rows with names go through
+  `visibleExerciseNames`, so a row written before the fix cannot print another
+  account's private name.
+- validate-db asserts each table and mutation, and a structural check fails if
+  any `authenticated` insert or update policy on a table with a foreign key to
+  `exercises` lacks the clause, so a new table cannot reopen it.
+
 ## Threats considered
 
 - **Stolen bearer token**: worst realistic case. Attacker reads ONE user's

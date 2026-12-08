@@ -5290,3 +5290,33 @@ subscription and no sale.
 **Why:** the owner builds this to train on, and review, listing and billing
 work would buy nothing for a handful of people. Revisit only if the audience changes.
 
+
+## 2026-12-08: a row may only name an exercise its writer can see (ST-137)
+
+Audit 2026-12-08 C-1: `sets`, `prescriptions`, `training_maxes`,
+`exercise_notes` and `session_skips` accepted another user's private custom
+exercise, because their policies pinned only `user_id` and the foreign key
+checks as the table owner. `20261208020000` closes it. Choices made:
+
+- **Policies, not a trigger.** The `exists (select 1 from exercises e ...)`
+  clause goes into the existing insert and update policies, the shape
+  `goals`, `exercise_prefs`, `events` and `adaptation_proposals` already
+  have, so there is one rule and RLS stays the boundary. A trigger could have
+  checked only a changed `exercise_id`, but it would have been a second
+  mechanism for the same rule.
+- **The update arm is unconditional**, as on `goals_update`: an update of a
+  row whose exercise its owner cannot see is refused even when
+  `exercise_id` is unchanged. No legitimate row is in that state (unowned
+  custom rows were repaired in 20260901010000), and such a row is already
+  missing from the plan view.
+- **No named refusal in `log_set_v1`.** The mutation runs under these
+  policies, so it refuses with the policy's 42501, the code a direct write
+  gets, and the outbox classifies both alike (dead, 'blocked'). A named
+  MRREJ code would answer 422 ('rejected') on one path and 403 on the other.
+  `set_exercise_note_v1` keeps its existing `exercise_not_found`.
+- **The readers filter too.** Rows written before the fix still exist, so
+  the MCP readers that label sets with exercise names
+  (`get_recent_sessions`, `lastTimeFor`) go through `visibleExerciseNames`.
+- A validate-db structural check fails on any `authenticated` insert or
+  update policy, on a table with a foreign key to `exercises`, that lacks the
+  clause.
