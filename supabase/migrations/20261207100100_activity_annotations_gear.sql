@@ -136,6 +136,32 @@ $$;
 revoke all on function activity_copies(uuid, uuid) from public, anon;
 grant execute on function activity_copies(uuid, uuid) to authenticated, service_role;
 
+-- The athlete's next confirmation instant. The view below resolves two live
+-- annotations on one run (written on two copies before they were merged) by
+-- "most recently confirmed", so confirmed_at has to be a strict order per
+-- athlete. clock_timestamp() alone is not one: it has microsecond resolution
+-- on hosted Postgres but only millisecond resolution under PGlite, and either
+-- way two confirmations can land in one tick, which left the winner to heap
+-- order. Taken under the athlete lock (the same key the guard uses; a repeat
+-- take within the transaction is a no-op), the result is always later than
+-- every confirmation this athlete has already made.
+create or replace function next_annotation_confirmed_at(p_user_id uuid)
+returns timestamptz
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  latest timestamptz;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('activity_annotations:' || p_user_id::text, 0));
+  select max(confirmed_at) into latest from activity_annotations where user_id = p_user_id;
+  return greatest(clock_timestamp(), latest + interval '1 microsecond');
+end;
+$$;
+
+revoke all on function next_annotation_confirmed_at(uuid) from public, anon;
+grant execute on function next_annotation_confirmed_at(uuid) to authenticated;
+
 create or replace function guard_activity_annotation()
 returns trigger
 language plpgsql
@@ -161,7 +187,7 @@ begin
         raise exception 'only the athlete records a confirmed annotation'
           using errcode = '42501', hint = 'Propose it (proposed_by = ''coach'') instead.';
       end if;
-      new.confirmed_at := clock_timestamp();  -- not now(): two confirmations in one millisecond must still order
+      new.confirmed_at := next_annotation_confirmed_at(new.user_id);
       new.confirmed_by := auth.uid();
       -- The athlete's new word on this activity replaces the old one, on
       -- every copy. One confirmation at a time per athlete: two written
@@ -236,7 +262,7 @@ begin
          select 1 from gear g where g.id = new.gear_id and g.user_id = new.user_id and g.retired_at is not null) then
       raise exception 'that gear has been retired since this was proposed' using errcode = '23514';
     end if;
-    new.confirmed_at := clock_timestamp();  -- not now(): two confirmations in one millisecond must still order
+    new.confirmed_at := next_annotation_confirmed_at(new.user_id);
     new.confirmed_by := auth.uid();
     new.dismissed_at := null;
     perform pg_advisory_xact_lock(hashtextextended('activity_annotations:' || new.user_id::text, 0));

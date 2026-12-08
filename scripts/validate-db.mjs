@@ -8792,6 +8792,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await asService(`update activities set duplicate_of = $1 where id = $2`, [y, x]);
     const shown = (await asUser(WA, `select annotation_id, fluid_ml from v_activity_annotations where activity_id = '${y}'`)).rows;
     assertEq(shown.map((r) => r.fluid_ml), [750], "the newer confirmation is the fact");
+    // The order is strict, not a clock tick: two confirmations made inside one
+    // millisecond (PGlite's clock resolution) still rank, so the winner never
+    // depends on heap order.
+    assertEq((await db.query(`select count(distinct confirmed_at)::int as n from activity_annotations
+                               where activity_id in ('${x}', '${y}') and confirmed_at is not null`)).rows[0].n,
+      2, "confirmations of one athlete never tie");
     await asUser(WA, `update activity_annotations set superseded_at = now() where id = '${shown[0].annotation_id}'`);
     assertEq((await asUser(WA, `select count(*)::int as n from v_activity_annotations where activity_id = '${y}'`)).rows[0].n,
       0, "the older copy's annotation does not resurface");
