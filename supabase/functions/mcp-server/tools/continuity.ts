@@ -190,7 +190,9 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
         // the window, paged: the view counts them all, so a run cut off by the
         // row cap would leave its week's measurements visible.
         const runs: { id: string; started_at: string }[] = [];
-        for (let from = 0;; from += PAGE) {
+        // Advance by what came back and stop only on an empty page, so a
+        // server row cap below PAGE cannot end the scan early.
+        for (let from = 0;;) {
           const page = must(
             await db.client.from("v_live_activities").select("id, started_at")
               .eq("user_id", db.ownerId)
@@ -204,8 +206,9 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
               .range(from, from + PAGE - 1),
             "runs",
           ) as unknown as { id: string; started_at: string }[];
+          if (page.length === 0) break;
           runs.push(...page);
-          if (page.length < PAGE) break;
+          from += page.length;
         }
         const withheldRuns = new Map<string, Set<string>>();
         if (runs.length > 0) {

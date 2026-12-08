@@ -174,7 +174,7 @@ Deno.test("get_weekly_continuity finds a restricted run past the first page", as
   });
   const body = payload(await t.run({ from: "2026-11-30", to: "2026-12-13" }));
   const scans = t.calls.filter((c) => c.table === "v_live_activities").map((c) => c.range);
-  assertEquals(scans, [[0, 999], [1000, 1999]], "the second page is read");
+  assertEquals(scans, [[0, 999], [1000, 1999], [1001, 2000]], "read on until an empty page, whatever the row cap");
   assertEquals([body.data.weeks[0].withheld_runs, body.data.weeks[0].run_distance_m], [1, null]);
   assertEquals([body.data.weeks[1].run_distance_m, body.data.weeks[1].prev_run_distance_m], [20000, null]);
 });
