@@ -326,7 +326,7 @@ the PWA entirely and carry endurance and Garmin data as well as strength.
 | Finding                                          | Issue                   | Milestone or project |
 | ------------------------------------------------ | ----------------------- | -------------------- |
 | C-1 (= D-1) private exercise id accepted         | ST-137                  | Foundations          |
-| F-CI view-perf flake                             | ST-138                  | Foundations          |
+| F-CI view-perf flake (GitHub #85)                | ST-138                  | Foundations          |
 | F-CI deploy ignores CI                           | ST-66, ST-23 (comments) | Foundations          |
 | C-3 perf dataset lacks December tables           | ST-139                  | Foundations          |
 | D-2 coach forget and update_memory               | ST-140                  | Foundations          |

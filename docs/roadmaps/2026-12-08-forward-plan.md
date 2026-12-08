@@ -165,7 +165,8 @@ Starts now; it does not wait for lane A to exit.
    (view-perf flake), then ST-66 (deploy waits on backend CI; also closes
    ST-23).
 3. ST-139 (perf dataset for December tables), ST-150 (permission denied must
-   stay retryable before M5).
+   stay retryable before M5), ST-191 (a day edit can land on a program
+   confirmed after its check; GitHub #56, needs review before it merges).
 4. ST-183, ST-184, ST-185 (grouped low findings), ST-186 (docs drift and the
    issue register's role), ST-20, ST-37, ST-141 (endurance-sync quota; low
    once sign-up is closed).
