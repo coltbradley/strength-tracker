@@ -8,26 +8,91 @@ Supabase dashboard's migration list); the dated snapshot that used to open this
 file now lives in `docs/roadmaps/2026-09-19-consolidated-roadmap.md` ("Production
 snapshot, 2026-09-24").
 
-- **Migrations** apply on merge to `main` through the Supabase GitHub
-  integration. `deploy.yml` also runs `supabase db push --remote --yes`, which
-  then normally reports the remote database up to date.
-- **Edge Functions and the PWA** deploy from `.github/workflows/deploy.yml`:
-  all four functions on any `supabase/` change, then Pages. The Supabase CLI is
+Two systems deploy on every push to `main`, independently and at the same
+time. Neither waits for the other or for `ci.yml`.
+
+- **`.github/workflows/deploy.yml`** runs the backend checks first (ST-66):
+  the exercise seed build, `validate-db`, `check-selects`, `check-invariants`
+  (against the `main` head the push replaced), `write-inventory --check`, then
+  `deno check` and `deno test` for each of the four functions with `ci.yml`'s
+  flags. Only deterministic checks; view-perf and the server-backed tests stay
+  in `ci.yml`. A failing check fails the job before `supabase link`, so its
+  `db push`, its four function deploys and the Pages publish all stop. Then
+  `supabase db push`, all four functions, then Pages. The Supabase CLI is
   pinned to 3.5.0; CLI 3.x needs `--remote` on `db push` (it otherwise targets
   the local stack) and `--yes` on every hosted change (it otherwise waits for a
   confirmation CI cannot give). `db push` also takes `--include-all`: parallel
   branches reserve migration number ranges, so a lower-numbered migration can
   merge after a higher one was applied, and without the flag the CLI refuses it
   and the deploy stops.
+- **The Supabase GitHub integration** (Supabase Branching: the project's
+  default branch is linked to git `main`, since 2026-09-12). On every push to
+  `main` it applies pending migrations and deploys the functions declared in
+  `supabase/config.toml` (`mcp-server`, `push-alerts`, `endurance-sync`; not
+  `coach`). It runs no tests. It appears as the "Supabase Preview" check run
+  on the merge commit, about 30 to 40 seconds after the merge.
 - **CI is unreliable** (dropped push events, Actions billing, A-134). Run the
   local commands in `AGENTS.md` ("Tests, by area") before merging; a green or
   missing CI run is not evidence on its own.
 
+### Which path applies a migration (ST-66 finding, 2026-12-08)
+
+Both, whichever gets there first. Evidence from the deploy logs, the
+integration's check runs and the production function list:
+
+- Before ST-66, `deploy.yml` reached `db push` about 30 seconds after a merge
+  and usually won: run 48168429524 (#137) logged "Applying migration
+  20261208190100…" at 21:44:06 while the integration ran 21:44:02 to 21:44:19.
+- The integration applied them whenever `deploy.yml` was later or failing.
+  #134 added `20261208030000`; the integration ran 21:14:26 to 21:14:37 and
+  `deploy.yml`'s `db push` at 21:14:39 reported "Remote database is up to
+  date" (run 48162820960). On 2026-12-07 `db push` refused #46's out-of-order
+  files at 00:52:13 (run 47725203406), the integration ran 00:52:21 to
+  00:52:29, and the next `db push` at 00:53:51 was up to date. From
+  2026-12-06 18:44 to 2026-12-07 00:17 every `deploy.yml` run failed before
+  applying anything (an expired token at `supabase link`, then CLI 3.x
+  pushing to a local stack), yet the first `db push` that reached production
+  (run 47721422841) found #16's 18 migrations and the rest already applied.
+- Functions: production `mcp-server` was last deployed at 21:44:17.886 from
+  `file:///app/supabase/functions/…`, not the runner's
+  `/home/runner/work/…`, inside the integration's window; `deploy.yml`'s own
+  step then logged "No change found in Function: mcp-server" at 21:44:26.
+  `coach`, `push-alerts` and `endurance-sync` carry runner paths because
+  `deploy.yml` deployed them last. In that run no function source had
+  changed since the previous deploy, yet `deploy.yml` re-uploaded
+  `push-alerts` and `endurance-sync` ("Deploying Function") while `coach`
+  was "No change found": the integration had replaced those two in between
+  (its bundles carry different paths), and not `coach`.
+
+So the backend checks in `deploy.yml` hold back `coach`, the PWA and
+`deploy.yml`'s own pushes, but while the integration deploys to production
+they **cannot** hold back a migration or `mcp-server`, `push-alerts` and
+`endurance-sync`: the integration ships those within a minute of the merge,
+long before the checks finish. A red gate can therefore leave production on
+the new schema and those three new functions, with the previous `coach` and
+PWA. With the checks in front, `db push` now normally reports "Remote
+database is up to date".
+
+**Owner decision (not made in code):** to make `deploy.yml` the single, gated
+path, turn off the integration's production deploy in the Supabase dashboard
+(Project Settings → Integrations → GitHub; the setting that deploys to
+production on push to the production branch), keeping preview branches if
+they are wanted. The cost is that an expired `SUPABASE_ACCESS_TOKEN` (as on
+2026-12-06) then holds migrations back too, loudly, instead of the
+integration quietly covering for it. The other lever is the `main` ruleset
+("Protect main", active: pull request required, no force-push or deletion,
+admins may bypass, no required status checks); adding `ci.yml`'s checks there
+gates the merge itself, which is only useful once CI is reliable (ST-138).
+
 Check a release with `gh run list` and two log lines:
 
-- `migrations + edge functions`: "Remote database is up to date" or the
-  migrations it applied. A `supabase/` push without all three credentials
-  fails at the gate step; it does not skip with success.
+- `migrations + edge functions`: every `backend check:` step green, then
+  "Remote database is up to date" (normal while the integration applies
+  migrations first) or the migrations it applied. A `supabase/` push without
+  all three credentials fails at the gate step; it does not skip with
+  success. A failed `backend check:` step means nothing from `deploy.yml`
+  reached production; read the section above for what the integration may
+  have shipped anyway.
 - `publish PWA` → `smoke`: a `receipt sha=… served_sha=…` line. The smoke
   polls the served `build.json` until it names the pushed commit and fails the
   job otherwise (A-135), so `served_sha` equal to `sha` means Pages is serving
@@ -662,18 +727,21 @@ the repository's current Actions settings.
 | `VITE_SUPABASE_ANON_KEY` | variable | The public client key. RLS authorizes access; this key is included in the client bundle. |
 
 Add them under Settings → Secrets and variables → Actions. The next push that
-touches `supabase/` runs `supabase db push`, then deploys `mcp-server`
+touches `supabase/` runs the backend checks, then `supabase db push`, then
+deploys `mcp-server`
 (`--no-verify-jwt`), `coach`, `push-alerts` and `endurance-sync`, and only
 after all of them does the Pages job start when PWA files changed. A push
 touching only `supabase/` deploys the schema
 and functions and does NOT republish the client, so nobody's phone offers an
 update for a build that did not change.
 
-After merge, this workflow can apply migrations without another human gate.
-Operators must review each migration's data changes, locks and rollback path,
-and run
-`node scripts/validate-db.mjs` locally before merge (PGlite replays the
-migration chain); that is not GitHub Actions CI, which does not run here.
+After merge, migrations reach production without another human gate. This
+workflow runs `validate-db` and the other backend checks before its own
+`db push` (ST-66), but the Supabase GitHub integration applies migrations on
+merge without them (see "Which path applies a migration" above). So operators
+must still review each migration's data changes, locks and rollback path, and
+run `node scripts/validate-db.mjs` locally before merge (PGlite replays the
+migration chain); `ci.yml` does not gate the merge.
 Append-only migration files preserve history; they can still contain
 destructive SQL. `db push` applies only pending migrations, so re-running an
 already applied chain does not reapply those files. Schema-first publishing
@@ -1098,8 +1166,9 @@ project.
 5. **Clients:** point the PWA build (`VITE_SUPABASE_URL`, anon key) and the
    MCP clients at the new URL. MCP tokens survive (their digests are
    restored); only the URL changes.
-6. **Auth:** set the auth settings again (SMTP, redirect URLs, sign-up off;
-   "Known snags"). Everyone then signs in again with an emailed code.
+6. **Auth:** set the auth settings again. `scripts/push-auth-config.sh`
+   applies SMTP, redirect URLs and sign-up off from `config.toml` ("Known
+   snags"). Everyone then signs in again with an emailed code.
 7. **Devices (B-11):** before the native apps reconnect, run
    `select sync.rebase('<which backup, when, why>');` as "Rollback" below
    says (once ST-164 / PR #86 has merged). Each device then re-pulls once.

@@ -300,10 +300,12 @@ ordering and flags (read their inline comments first).
 
 - **CI is unreliable** (dropped push events, Actions billing). Run the local commands below; a green
   or missing CI run is not evidence on its own.
-- **Deploys:** migrations apply on merge to `main` via the Supabase GitHub integration; Edge
-  Functions and the PWA deploy from `.github/workflows/deploy.yml` (Supabase CLI pinned 3.5.0, which
-  needs `db push --remote` and `--yes` on every hosted change). Pushing `main` deploys to
-  production: work on a branch and open a PR. Runbook: `docs/deploy.md`.
+- **Deploys:** two paths run on every push to `main`, whichever is first: the Supabase GitHub
+  integration (migrations and the `supabase/config.toml` functions, no checks) and
+  `.github/workflows/deploy.yml` (backend checks, then `db push`, all four Edge Functions, then the
+  PWA; Supabase CLI pinned 3.5.0, which needs `db push --remote` and `--yes` on every hosted
+  change). Pushing `main` deploys to production: work on a branch and open a PR. Runbook:
+  `docs/deploy.md`.
 - **Node 22** (`.nvmrc`) for the PWA tests and scripts.
 
 ## Commands

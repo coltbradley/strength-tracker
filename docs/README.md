@@ -10,6 +10,7 @@ that fits, it is not answered in `docs/`.
 | Why something is the way it is | [`decisions.md`](decisions.md), the log of every deviation from the original [`spec.md`](spec.md) |
 | The target design | [Native local-first apps](superpowers/specs/2026-12-06-native-local-first-design.md), [adaptive training](superpowers/specs/2026-12-06-adaptive-training-design.md), and [the training picture and coach state](superpowers/specs/2026-12-07-training-picture-and-coach-state.md) (load chart, Today/Week/Trends, running intensity, the coach's state document, fuelling and screening) |
 | How the native apps read (sync pull: request, cursor, streams, ping) | [`superpowers/specs/2026-12-08-sync-pull-contract.md`](superpowers/specs/2026-12-08-sync-pull-contract.md) |
+| Who may edit a shared exercise-library row (open owner decision, ST-20) | [`superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md`](superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md) |
 | Bug status and evidence | [`roadmaps/issue-register.md`](roadmaps/issue-register.md) (and its JSON); the execution plan is [`superpowers/plans/2026-10-03-feedback-remediation.md`](superpowers/plans/2026-10-03-feedback-remediation.md) |
 | How to release | [`deploy.md`](deploy.md) (a runbook; it holds no production status) and the stop-release [`roadmaps/release-ledger.md`](roadmaps/release-ledger.md) |
 | One-time setup | [`setup.md`](setup.md); the owner's open setup steps are [`roadmaps/2026-12-06-setup-checklist.md`](roadmaps/2026-12-06-setup-checklist.md) |
