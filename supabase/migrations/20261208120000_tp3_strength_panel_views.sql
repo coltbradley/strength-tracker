@@ -77,8 +77,11 @@
 --     never shows a lifter another user's private custom exercise, even if a
 --     row points at one.
 --   * The user_id filter reaches v_live_sets on the service path: every
---     window partitions by user_id and every CTE is read once
---     (20261207053000's lesson). Budgets in scripts/view-perf.mjs.
+--     window partitions by user_id (on the columns it outputs) and every CTE
+--     is read once (20261207053000's lesson); app_tz runs once per lift, not
+--     per set. scripts/view-perf.mjs, ~28,000 sets for the lifter, PGlite:
+--     v_primary_lifts ~25 ms and v_primary_lift_trend ~70-90 ms through RLS
+--     and as the service role, inside the 500 ms default.
 
 create or replace function exercise_pattern(p_name text, p_primary_muscles text[], p_category text)
 returns text
@@ -159,6 +162,9 @@ with stream as (
     from v_resolved_prescriptions p
     join planned_workouts w on w.id = p.planned_workout_id
    where p.role = 'primary'
+     -- A day either side of any zone first (cheap, indexable), so app_tz runs
+     -- only for the days near the window, then the lifter's own calendar.
+     and w.scheduled_date between current_date - 57 and current_date + 1
      and w.scheduled_date <= (now() at time zone app_tz(p.user_id))::date
      and w.scheduled_date > (now() at time zone app_tz(p.user_id))::date - 56
   union all
@@ -256,14 +262,16 @@ select p.user_id,
            end as chart
   ) c
   left join lateral (
+    -- Only for a fixed-load lift: the chart test is a one-time filter here,
+    -- so the benchmark points are never read for an e1RM lift.
     select b.kind, b.load_kg
       from v_strength_benchmark_points b
-     where b.user_id = p.user_id and b.exercise_id = p.exercise_id
+     where c.chart = 'fixed_load' and b.user_id = p.user_id and b.exercise_id = p.exercise_id
      group by b.kind, b.load_kg
      order by count(*) filter (where b.performed_at > now() - interval '56 days') desc,
               count(*) desc, max(b.performed_at) desc, b.kind, b.load_kg
      limit 1
-  ) fx on c.chart = 'fixed_load';
+  ) fx on true;
 
 comment on view v_primary_lifts is
   'The Strength panel''s lifts: up to four, one per movement pattern '
@@ -277,11 +285,17 @@ comment on view v_primary_lifts is
 
 create view v_primary_lift_trend with (security_invoker = true) as
 with lifts as (
+  -- Grouped (one row per lift already) so the subquery is not flattened and
+  -- app_tz runs once per lift, not once per set; a user_id filter still
+  -- reaches it, user_id being a grouping column.
   select l.user_id, l.exercise_id, l.pattern, l.slot, l.pinned, app_tz(l.user_id) as tz
     from v_primary_lifts l
    where l.chart = 'e1rm'
+   group by l.user_id, l.exercise_id, l.pattern, l.slot, l.pinned
 ), points as (
-  select l.user_id, l.exercise_id, l.pattern, l.slot, l.pinned,
+  -- user_id and exercise_id from v_e1rm, the window's own partition columns,
+  -- so the caller's user_id filter passes the window (service path).
+  select v.user_id, v.exercise_id, l.pattern, l.slot, l.pinned,
          date_trunc('week', v.performed_at at time zone l.tz)::date as week_start,
          v.session_id,
          v.e1rm_kg,

@@ -221,8 +221,10 @@ function userSql({ id, tz, scale, roles = false }) {
   insert into training_maxes (user_id, exercise_id, value_kg, effective_date)
   select ${U}, e.id, 80 + e.n * 10 + p * 2.5, current_date - ${DAYS} + p * 42
   from perf_seed.ex e, generate_series(0, ${Math.floor(DAYS / 42)}) p where e.n < 4;
+  -- Pins: five main lifts, and one high-rep accessory (n = 20, always 15+
+  -- reps), which v_primary_lifts charts as a fixed-load lift.
   insert into goals (user_id, exercise_id, target_e1rm_kg, target_date)
-  select ${U}, id, 150 + n * 10, current_date + 90 from perf_seed.ex where n < 5;
+  select ${U}, id, 150 + n * 10, current_date + 90 from perf_seed.ex where n < 5 or n = 20;
   insert into exercise_prefs (user_id, exercise_id, bar_kg, rest_seconds, load_step_kg, load_style, updated_at)
   select ${U}, id, 20, 120, 2.5, 'plates', now() from perf_seed.ex where n < 10;
   insert into exercise_notes (user_id, exercise_id, note) select ${U}, id, 'cue ' || n from perf_seed.ex where n < 8;
