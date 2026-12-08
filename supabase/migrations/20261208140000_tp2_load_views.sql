@@ -90,16 +90,14 @@
 -- the caller's user_id filter still reaches the base tables on the service
 -- path). The calls are made only for athletes whose rows the caller can see,
 -- so guardrail_assert_caller holds under RLS.
--- v_weekly_load_vs_usual's frame looks back at most 12 weeks, the catalogue
--- maximum of load.usual weeks; validate-db asserts the two agree.
+-- Two frames are sized to a catalogue maximum, and validate-db asserts each
+-- still covers it: the estimate looks back 56 days (load.estimate
+-- window_days) and v_weekly_load_vs_usual 12 weeks (load.usual weeks).
 --
--- Performance (scripts/view-perf.mjs): under RLS a qual that calls a
--- function is not leakproof, so it cannot be an index condition and runs
--- after the policy, row by row. The estimate's window is therefore computed
--- as plain instants in a one-row aggregate before the scan, which then reads
--- only the window through (user_id, started_at). Every join that serves the
--- estimate is to one row, so a reader that never selects it (v_training_gaps)
--- has the joins removed by the planner.
+-- Performance (scripts/view-perf.mjs): every view here reads each athlete's
+-- sessions once; nothing runs a query per row. The estimate is a window over
+-- the session rows (section 1), and the rollups are window sums over a day or
+-- week grid.
 --
 -- Rules kept (AGENTS.md; docs/rules/database.md, record.md § RPE,
 -- endurance-and-wellbeing.md):
@@ -120,67 +118,65 @@
 
 -- 1. SESSION LOAD, EACH SIDE: + load_au_est -----------------------------------
 --
--- The estimate's window reads the same rows the view counts (a finished,
--- undiscarded lift with a live set; a live non-strength activity of the same
--- modality), from the base relation, because a view cannot read itself.
+-- One pass per side: the rows the view already counts (a finished,
+-- undiscarded lift with a live set; a live non-strength activity), each
+-- carrying, through a window, the dates and RPEs of the rated sessions of its
+-- modality in the 56 local days before it. 56 is the largest window_days
+-- load.estimate allows (validate-db holds the two together); the athlete's
+-- own window_days is applied to that list. The previous shape, an indexed
+-- read of the window per unrated session, cost several times more on the
+-- view-perf dataset and needed its bounds precomputed to stay indexable
+-- under RLS.
 
 create or replace view v_strength_session_load with (security_invoker = true) as
-select s.user_id,
+with lifts as (
+  select s.user_id, s.id, s.started_at, s.ended_at, s.session_rpe, s.session_rpe_updated_at,
+         (s.started_at at time zone app_tz(s.user_id))::date as local_date
+    from sessions s
+   where s.ended_at is not null
+     and s.discarded_at is null
+     and exists (select 1 from v_live_sets ls where ls.session_id = s.id and ls.user_id = s.user_id)
+), framed as (
+  select l.*,
+         array_agg(l.local_date)   filter (where l.session_rpe is not null) over before as prior_days,
+         array_agg(l.session_rpe)  filter (where l.session_rpe is not null) over before as prior_rpes
+    from lifts l
+  window before as (partition by l.user_id order by l.local_date
+                    range between interval '56 days' preceding and interval '1 day' preceding)
+)
+select f.user_id,
        'strength'::text as modality,
        'session'::text as source,
-       s.id as source_id,
-       (s.started_at at time zone app_tz(s.user_id))::date as local_date,
-       round(extract(epoch from s.ended_at - s.started_at) / 60.0, 1) as duration_min,
-       s.session_rpe as rpe,
-       s.session_rpe_updated_at as rpe_recorded_at,
-       case when s.session_rpe is null then null::numeric
-            else round(s.session_rpe::numeric * extract(epoch from s.ended_at - s.started_at) / 60.0, 0)
+       f.id as source_id,
+       f.local_date,
+       round(extract(epoch from f.ended_at - f.started_at) / 60.0, 1) as duration_min,
+       f.session_rpe as rpe,
+       f.session_rpe_updated_at as rpe_recorded_at,
+       case when f.session_rpe is null then null::numeric
+            else round(f.session_rpe::numeric * extract(epoch from f.ended_at - f.started_at) / 60.0, 0)
        end as load_au,
-       (s.ended_at - s.started_at) > '04:00:00'::interval as duration_over_4h,
+       (f.ended_at - f.started_at) > '04:00:00'::interval as duration_over_4h,
        -- Appended (TP-2). NULL unless the session is unrated and estimable.
-       round(est.rpe * extract(epoch from s.ended_at - s.started_at) / 60.0, 0) as load_au_est,
+       round(est.rpe * extract(epoch from f.ended_at - f.started_at) / 60.0, 0) as load_au_est,
        est.rpe as est_rpe,
        est.rated_sessions as est_rated_sessions
-  from sessions s
-  -- The athlete's zone and load.estimate, once per athlete: a grouped
-  -- subquery is not pulled up, so the calls are not repeated per row.
+  from framed f
+  -- load.estimate, once per athlete: a grouped subquery is not pulled up, so
+  -- the calls are not repeated per row.
   left join (select x.user_id,
-                    app_tz(x.user_id) as tz,
                     public.guardrail_param(x.user_id, 'load.estimate', 'window_days')::int as window_days,
                     public.guardrail_param(x.user_id, 'load.estimate', 'min_rated_sessions') as min_rated
                from sessions x
-              group by x.user_id) p on p.user_id = s.user_id
-  -- An unrated lift's window, [local day - window_days, local day), as two
-  -- instants. Computed in its own one-row aggregate so the scan below sees
-  -- plain values: under RLS a bound that still contains a function call is
-  -- not leakproof, could not be an index condition, and was filtered row by
-  -- row over the athlete's whole history.
+              group by x.user_id) p on p.user_id = f.user_id
   left join lateral (
-    select min(((z.at_ts at time zone z.tz)::date - z.window_days)::timestamp at time zone z.tz) as lo,
-           min(((z.at_ts at time zone z.tz)::date)::timestamp at time zone z.tz) as hi
-      from (select s.started_at as at_ts, p.tz, p.window_days where s.session_rpe is null) z
-  ) b on true
-  left join lateral (
-    -- One row; the scan runs only for an unrated lift (a one-time filter).
-    select case when count(r.id) >= p.min_rated
-                then (percentile_cont(0.5) within group (order by r.session_rpe))::numeric end as rpe,
-           case when b.lo is not null then count(r.id)::int end as rated_sessions
-      from sessions r
-     where b.lo is not null
-       and r.user_id = s.user_id
-       and r.started_at >= b.lo
-       and r.started_at < b.hi
-       and r.session_rpe is not null
-       and r.ended_at is not null
-       and r.discarded_at is null
-       and exists (select 1 from v_live_sets ls where ls.session_id = r.id and ls.user_id = r.user_id)
-  ) est on true
-  -- Every join above is to one row (a unique key, or an aggregate without
-  -- GROUP BY), so a reader that never asks for the estimate (v_training_gaps)
-  -- has them removed and does not pay for it.
- where s.ended_at is not null
-   and s.discarded_at is null
-   and exists (select 1 from v_live_sets ls where ls.session_id = s.id and ls.user_id = s.user_id);
+    -- One row; nothing is read for a rated lift (a one-time filter).
+    select case when count(*) >= p.min_rated
+                then (percentile_cont(0.5) within group (order by r.rpe))::numeric end as rpe,
+           case when f.session_rpe is null then count(*)::int end as rated_sessions
+      from unnest(f.prior_days, f.prior_rpes) as r(day, rpe)
+     where f.session_rpe is null
+       and r.day >= f.local_date - p.window_days
+  ) est on true;
 
 comment on view v_strength_session_load is
   'Session RPE x minutes per finished lift. Strength tables only: it never reads an '
@@ -191,56 +187,55 @@ comment on view v_strength_session_load is
   'never folded into load_au.';
 
 create or replace view v_endurance_session_load with (security_invoker = true) as
-select a.user_id,
-       case when is_running_sport(a.sport) then 'running'::text else 'other'::text end as modality,
+with efforts as (
+  select a.user_id, a.id, a.started_at, a.moving_s, a.elapsed_s, a.perceived_rpe, a.rpe_recorded_at,
+         (a.started_at at time zone app_tz(a.user_id))::date as local_date,
+         is_running_sport(a.sport) as running
+    from v_live_activities a
+   where not is_strength_activity_sport(a.sport)
+), framed as (
+  -- The RPE is the athlete's own tap, whatever the effort's origin, so every
+  -- rated effort of the modality informs the median; which efforts' LOAD
+  -- reaches the coach is decided by the rollups (model_eligible).
+  select e.*,
+         array_agg(e.local_date)    filter (where e.perceived_rpe is not null) over before as prior_days,
+         array_agg(e.perceived_rpe) filter (where e.perceived_rpe is not null) over before as prior_rpes
+    from efforts e
+  window before as (partition by e.user_id, e.running order by e.local_date
+                    range between interval '56 days' preceding and interval '1 day' preceding)
+)
+select f.user_id,
+       case when f.running then 'running'::text else 'other'::text end as modality,
        'activity'::text as source,
-       a.id as source_id,
-       (a.started_at at time zone app_tz(a.user_id))::date as local_date,
-       round(coalesce(a.moving_s, a.elapsed_s)::numeric / 60.0, 1) as duration_min,
-       a.perceived_rpe as rpe,
-       a.rpe_recorded_at,
-       case when a.perceived_rpe is null then null::numeric
-            else round((a.perceived_rpe * coalesce(a.moving_s, a.elapsed_s))::numeric / 60.0, 0)
+       f.id as source_id,
+       f.local_date,
+       round(coalesce(f.moving_s, f.elapsed_s)::numeric / 60.0, 1) as duration_min,
+       f.perceived_rpe as rpe,
+       f.rpe_recorded_at,
+       case when f.perceived_rpe is null then null::numeric
+            else round((f.perceived_rpe * coalesce(f.moving_s, f.elapsed_s))::numeric / 60.0, 0)
        end as load_au,
        false as duration_over_4h,
-       coalesce(e.model_eligible, false) as model_eligible,
+       coalesce(el.model_eligible, false) as model_eligible,
        -- Appended (TP-2). NULL unless the effort is unrated and estimable.
-       round(est.rpe * coalesce(a.moving_s, a.elapsed_s)::numeric / 60.0, 0) as load_au_est,
+       round(est.rpe * coalesce(f.moving_s, f.elapsed_s)::numeric / 60.0, 0) as load_au_est,
        est.rpe as est_rpe,
        est.rated_sessions as est_rated_sessions
-  from v_live_activities a
-  left join v_activity_model_eligibility e on e.activity_id = a.id and e.user_id = a.user_id
-  -- As in v_strength_session_load: zone and load.estimate once per athlete,
-  -- the window as plain values, every join to one row.
+  from framed f
+  left join v_activity_model_eligibility el on el.activity_id = f.id and el.user_id = f.user_id
   left join (select x.user_id,
-                    app_tz(x.user_id) as tz,
                     public.guardrail_param(x.user_id, 'load.estimate', 'window_days')::int as window_days,
                     public.guardrail_param(x.user_id, 'load.estimate', 'min_rated_sessions') as min_rated
                from v_live_activities x
-              group by x.user_id) p on p.user_id = a.user_id
+              group by x.user_id) p on p.user_id = f.user_id
   left join lateral (
-    select min(((z.at_ts at time zone z.tz)::date - z.window_days)::timestamp at time zone z.tz) as lo,
-           min(((z.at_ts at time zone z.tz)::date)::timestamp at time zone z.tz) as hi,
-           bool_and(is_running_sport(z.sport)) as running
-      from (select a.started_at as at_ts, a.sport, p.tz, p.window_days where a.perceived_rpe is null) z
-  ) b on true
-  left join lateral (
-    -- The RPE is the athlete's own tap, whatever the effort's origin, so
-    -- every rated effort of the modality informs the median; which efforts'
-    -- LOAD reaches the coach is decided by the rollups (model_eligible).
-    select case when count(r.id) >= p.min_rated
-                then (percentile_cont(0.5) within group (order by r.perceived_rpe))::numeric end as rpe,
-           case when b.lo is not null then count(r.id)::int end as rated_sessions
-      from v_live_activities r
-     where b.lo is not null
-       and r.user_id = a.user_id
-       and r.started_at >= b.lo
-       and r.started_at < b.hi
-       and r.perceived_rpe is not null
-       and not is_strength_activity_sport(r.sport)
-       and is_running_sport(r.sport) = b.running
-  ) est on true
- where not is_strength_activity_sport(a.sport);
+    select case when count(*) >= p.min_rated
+                then (percentile_cont(0.5) within group (order by r.rpe))::numeric end as rpe,
+           case when f.perceived_rpe is null then count(*)::int end as rated_sessions
+      from unnest(f.prior_days, f.prior_rpes) as r(day, rpe)
+     where f.perceived_rpe is null
+       and r.day >= f.local_date - p.window_days
+  ) est on true;
 
 comment on view v_endurance_session_load is
   'Session RPE x minutes per live activity (strength-like watch activities excluded: the '

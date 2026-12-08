@@ -8748,9 +8748,13 @@ console.log("\nTP-2 load views:");
     await revoke(TW, "load.coverage", c);
   });
 
-  await check("TP-2: the usual frame covers load.usual's largest weeks (the view looks back 12)", async () => {
-    const max = (await db.query(`select (guardrail_catalogue() -> 'load.usual' -> 'params' -> 'weeks' ->> 'max')::int as m`)).rows[0].m;
-    assert(max <= 12, `load.usual weeks may reach ${max}; widen v_weekly_load_vs_usual's frame (12 preceding) with it`);
+  await check("TP-2: the views' frames cover the catalogue's largest windows (estimate 56 days, usual 12 weeks)", async () => {
+    const max = async (rule, param) => (await db.query(
+      `select (guardrail_catalogue() -> $1 -> 'params' -> $2 ->> 'max')::int as m`, [rule, param])).rows[0].m;
+    const days = await max("load.estimate", "window_days");
+    assert(days <= 56, `load.estimate window_days may reach ${days}; widen the session-load views' frame (56 days) with it`);
+    const weeks = await max("load.usual", "weeks");
+    assert(weeks <= 12, `load.usual weeks may reach ${weeks}; widen v_weekly_load_vs_usual's frame (12 preceding) with it`);
   });
 
   await check("TP-2: RLS parity: the owner and the service role see the same rows, another athlete none", async () => {
