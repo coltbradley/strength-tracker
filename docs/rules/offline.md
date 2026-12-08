@@ -13,6 +13,13 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   retried, because the server ledgers a refusal under the old id and refuses
   the same id with other args (`mutation_id_reused`). The row's own UUID still
   makes a write that did land a no-op.
+- The ledger keeps 400 days (`client-mutations-purge`, ST-185), and no outbox
+  bounds how long it may resend, so the row's UUID is what keeps a resend past
+  the window safe: the server finds no ledger row, runs the mutation again,
+  changes nothing and answers `accepted` (`replayed: false`). That is why every
+  queued mutation inserts `on conflict do nothing` or updates last-write-wins
+  on a client stamp, and a new queued update mutation must too
+  (`docs/decisions.md` 2026-12-08, "Low database findings C-5 to C-7").
 
 ## Calendar days
 

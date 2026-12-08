@@ -239,6 +239,76 @@ describe("sync.pull on PGlite", () => {
     synced[A] = await pullAll(a, A, { state: synced[A].state, cursor: synced[A].cursor });
   });
 
+  test("ST-185 (C-6): a purged ledger row reaches a device as a tombstone; it is not an arrival, takes no data, and a resend re-ledgers", async () => {
+    // A device as the contract describes it: two groups, `my_mutations` first
+    // to done, then the data group; at the end of the pass it may drop the
+    // overlay of every mutation whose ledger row was in its store before the
+    // data round began. A tombstone (r: null) deletes a local ledger row and
+    // is never an arrival.
+    const device = { ledger: await pullAll(a, A, { streams: ["my_mutations"] }), data: await pullAll(a, A, { streams: ["my_training"] }) };
+    const overlays = new Set();
+    const pass = async () => {
+      const seen = { ledger: [], data: [] };
+      device.ledger = await pullAll(a, A, { state: device.ledger.state, cursor: device.ledger.cursor, streams: ["my_mutations"],
+        onPage: (r) => { seen.ledger.push(...r.changes); } });
+      const proven = [...overlays].filter((m) => has(device.ledger.state, "client_mutations", ledgerKey(A, m)));
+      device.data = await pullAll(a, A, { state: device.data.state, cursor: device.data.cursor, streams: ["my_training"],
+        onPage: (r) => { seen.data.push(...r.changes); } });
+      for (const m of proven) overlays.delete(m);
+      return seen;
+    };
+    const start = (m, session) => a.withUser(A, async (q) => (await q(`select public.apply_mutation($1::jsonb) r`, [JSON.stringify({
+      mutation_id: m, name: "start_session", version: 1, args: { session_id: session, started_at: "2026-12-01T07:00:00Z" } })]))[0].r);
+    const purgeOld = async (m) => {
+      await db.query(`update client_mutations set created_at = now() - interval '401 days' where user_id = $1 and mutation_id = $2`, [A, m]);
+      await db.query(`select public.purge_client_mutations()`);
+    };
+    const parity = async () => {
+      const ref = await rlsReference(a, A);
+      assert.deepEqual(diff(only(ref, "my_mutations"), device.ledger.state), [], "ledger group matches the server");
+      assert.deepEqual(diff(only(ref, "my_training"), device.data.state), [], "data group matches the server");
+    };
+
+    // 1. A mutation the device saw through to its overlay drop, purged later.
+    const m1 = randomUUID(), s1 = randomUUID();
+    overlays.add(m1);
+    assert.equal((await start(m1, s1)).status, "accepted");
+    await pass();
+    assert.ok(!overlays.has(m1) && has(device.data.state, "sessions", s1), "ledger row then data: overlay dropped, session in");
+    await purgeOld(m1);
+    const after = await pass();
+    assert.deepEqual(after.ledger.map((c) => [c.k, c.r]), [[ledgerKey(A, m1), null]],
+      "the purge arrives as one tombstone, for the purged ledger row");
+    assert.deepEqual(after.data, [], "and no data row is touched");
+    assert.ok(!has(device.ledger.state, "client_mutations", ledgerKey(A, m1)), "the local ledger row is gone");
+    assert.ok(has(device.data.state, "sessions", s1), "the session it proved stays");
+    assert.ok(!overlays.has(m1), "a dropped overlay stays dropped");
+    await parity();
+
+    // 2. A lost response on a device that never saw the ledger row before the
+    // purge: its overlay stays (a tombstone is not an arrival) until the
+    // resend, under the same id, is ledgered afresh and arrives.
+    const m2 = randomUUID(), s2 = randomUUID();
+    overlays.add(m2);
+    assert.equal((await start(m2, s2)).status, "accepted", "accepted, but the device never hears");
+    await purgeOld(m2);
+    const missed = await pass();
+    assert.deepEqual(missed.ledger.map((c) => [c.k, c.r]), [[ledgerKey(A, m2), null]],
+      "compaction leaves only the delete: a tombstone for a row the device never had");
+    assert.ok(overlays.has(m2), "so the overlay is not dropped by it");
+    assert.ok(has(device.data.state, "sessions", s2), "the data is in all the same");
+    const resend = await start(m2, s2);
+    assert.deepEqual([resend.status, resend.replayed, resend.data.created], ["accepted", false, false],
+      "the resend runs again and creates nothing");
+    await pass();
+    assert.ok(has(device.ledger.state, "client_mutations", ledgerKey(A, m2)), "the fresh ledger row arrives");
+    assert.ok(!overlays.has(m2), "and drops the overlay at the end of the pass");
+    const [{ n }] = await a.query(`select count(*)::int n from sessions where id = $1`, [s2]);
+    assert.equal(n, 1, "one session, not two");
+    await parity();
+    synced[A] = await pullAll(a, A, { state: synced[A].state, cursor: synced[A].cursor });
+  });
+
   test("streams: a pull limited to some streams returns only their tables", async () => {
     const got = await pullAll(a, A, { streams: ["my_config", "my_plan"] });
     const tables = new Set([...got.state.keys()].map((k) => k.split("\u0000")[0]));

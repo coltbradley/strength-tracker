@@ -10,6 +10,9 @@
 // transaction open, starts the other, proves from pg_stat_activity that it is
 // waiting on a lock, then commits the first.
 //
+// The same harness carries ST-185 (audit C-5): two race debrief
+// confirmations for one race, interleaved the same way (the cases at the end).
+//
 // Needs Postgres server binaries (initdb, pg_ctl) in PATH or
 // /usr/lib/postgresql/*/bin (GitHub's ubuntu runners ship them), or a server
 // in PLAN_RACE_PG_URL (a superuser URL; the test makes and drops its own
@@ -382,5 +385,123 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
     assert.deepEqual(violations, [], "every unapproved edit landed on a draft");
     for (const n of ["replace", "create", "repeat", "confirm", "replace refused"])
       assert.ok((counts[n] ?? 0) > 0, `${n} happened: ${JSON.stringify(counts)}`);
+  });
+
+  // --- ST-185 (audit C-5): race debrief confirmations, same harness ---------
+  // One live confirmed debrief per race. Before 20261208220000 two
+  // confirmations written at once each missed the other's uncommitted row and
+  // the second failed the live index with 23505, which a queue treats as
+  // final. Now each takes the athlete's advisory lock (per statement, then
+  // again before its supersede), so the second waits, sees the first, and
+  // supersedes it.
+  /** A race the owner has run, ten days ago. */
+  const pastRace = async () => (await admin.query(
+    `insert into events (user_id, kind, name, event_on, priority) values ($1, 'race', $2, current_date - 10, 'B') returning id`,
+    [OWNER, `Race ${randomUUID().slice(0, 8)}`])).rows[0].id;
+  const insertConfirmed = `insert into race_debriefs (user_id, event_id, lessons) values ($1, $2, $3) returning id`;
+  const liveDebriefs = async (event) => (await admin.query(
+    `select lessons from race_debriefs where event_id = $1 and confirmed_at is not null and superseded_at is null`, [event]))
+    .rows.map((r) => r.lessons);
+  /** Resolves once backend `pid` waits on an advisory lock (not a row or index). */
+  const waitingOnAdvisory = async (pid) => {
+    for (let i = 0; i < 200; i++) {
+      const r = await admin.query(`select wait_event_type, wait_event from pg_stat_activity where pid = $1`, [pid]);
+      if (r.rows[0]?.wait_event_type === "Lock" && r.rows[0]?.wait_event === "advisory") return true;
+      await new Promise((res) => setTimeout(res, 25));
+    }
+    return false;
+  };
+
+  test("race debriefs: two devices confirm one race at once; the second waits for the first, then supersedes it", async (t) => {
+    if (unavailable(t)) return;
+    const race = await pastRace();
+    const phone = await connect(), mac = await connect();
+    await beginAsOwner(phone);
+    await phone.query(insertConfirmed, [OWNER, race, "phone"]);
+    await beginAsOwner(mac);
+    const second = settle(mac.query(insertConfirmed, [OWNER, race, "mac"]));
+    assert.ok(await waitingOnAdvisory(mac.pid), "the second confirmation waits on the athlete lock");
+    await phone.query("commit");
+    const r = await second;
+    assert.ok(r.ok, `the second confirmation lands (it used to fail 23505): ${r.code} ${r.message}`);
+    await mac.query("commit");
+    assert.deepEqual(await liveDebriefs(race), ["mac"], "one live debrief, the later one");
+    const phoneRow = (await admin.query(`select superseded_at from race_debriefs where event_id = $1 and lessons = 'phone'`, [race])).rows[0];
+    assert.notEqual(phoneRow.superseded_at, null, "the first is kept, superseded");
+  });
+
+  test("race debriefs: a proposal confirmed on one device while another writes a revision; both land, the later is live", async (t) => {
+    if (unavailable(t)) return;
+    const race = await pastRace();
+    const proposal = (await admin.query(`insert into race_debriefs (user_id, event_id, lessons, proposed_by, confirmed_at)
+      values ($1, $2, 'proposal', 'coach', null) returning id`, [OWNER, race])).rows[0].id;
+    const confirmer = await connect(), writer = await connect();
+    await beginAsOwner(confirmer);
+    assert.equal((await confirmer.query(`update race_debriefs set confirmed_at = now() where id = $1`, [proposal])).rowCount, 1);
+    await beginAsOwner(writer);
+    const revision = settle(writer.query(insertConfirmed, [OWNER, race, "revision"]));
+    assert.ok(await waitingOnAdvisory(writer.pid), "the revision waits on the athlete lock the confirm holds");
+    await confirmer.query("commit");
+    const r = await revision;
+    assert.ok(r.ok, `${r.code} ${r.message}`);
+    await writer.query("commit");
+    assert.deepEqual(await liveDebriefs(race), ["revision"], "the revision supersedes the confirmed proposal");
+  });
+
+  test("race debriefs: no duplicate-key failure or deadlock among concurrent athlete and coach writes to one race", async (t) => {
+    if (unavailable(t)) return;
+    const race = await pastRace();
+    const workers = await Promise.all(Array.from({ length: 6 }, () => connect()));
+    const unexpected = [];
+    const counts = {};
+    const pending = `select id from race_debriefs where event_id = $1 and confirmed_at is null and dismissed_at is null
+                      order by created_at limit 1`;
+    const ops = {
+      // The athlete's typed debrief or revision, on any device.
+      async write(c, i) {
+        await beginAsOwner(c);
+        await c.query(insertConfirmed, [OWNER, race, `typed ${i}`]);
+      },
+      // The coach proposes (service role: no lock, supersedes nothing).
+      async propose(c, i) {
+        await beginAsService(c);
+        await c.query(`insert into race_debriefs (user_id, event_id, lessons, proposed_by, confirmed_at)
+                       values ($1, $2, $3, 'coach', null)`, [OWNER, race, `proposed ${i}`]);
+      },
+      // The athlete confirms the oldest waiting proposal (one tap).
+      async confirm(c) {
+        await beginAsOwner(c);
+        await c.query(`update race_debriefs set confirmed_at = now()
+          where event_id = $1 and confirmed_at is null and dismissed_at is null and id = (${pending})`, [race]);
+      },
+      async dismiss(c) {
+        await beginAsOwner(c);
+        await c.query(`update race_debriefs set dismissed_at = now()
+          where event_id = $1 and confirmed_at is null and dismissed_at is null and id = (${pending})`, [race]);
+      },
+      // The athlete withdraws the live debrief.
+      async withdraw(c) {
+        await beginAsOwner(c);
+        await c.query(`update race_debriefs set superseded_at = now()
+          where event_id = $1 and confirmed_at is not null and superseded_at is null`, [race]);
+      },
+    };
+    const names = Object.keys(ops);
+    await Promise.all(workers.map(async (c, w) => {
+      for (let i = 0; i < 30; i++) {
+        const name = names[(w * 3 + i * 7) % names.length];
+        try {
+          await ops[name](c, w * 100 + i);
+          await c.query("commit");
+          counts[name] = (counts[name] ?? 0) + 1;
+        } catch (e) {
+          await c.query("rollback").catch(() => {});
+          unexpected.push(`${name}: ${e.code} ${e.message}`);
+        }
+      }
+    }));
+    assert.deepEqual(unexpected, [], "no 23505 (live index), deadlock (40P01), lock timeout (55P03) or other failure");
+    for (const n of names) assert.ok((counts[n] ?? 0) > 0, `${n} happened: ${JSON.stringify(counts)}`);
+    assert.ok((await liveDebriefs(race)).length <= 1, "never two live debriefs");
   });
 });
