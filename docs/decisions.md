@@ -5398,4 +5398,4 @@ before its UPDATE, not under a lock. A Claude edit to the draft can still
 commit between that check and the confirm, and the card then activates days
 the lifter did not see. The edit landed on a draft, which needs no decision,
 so #56's rule holds. Closing that needs a revision the confirm compares in the
-same statement. Filed separately.
+same statement: GitHub #111.
