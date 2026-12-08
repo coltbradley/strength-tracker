@@ -10,9 +10,10 @@ parse, validate and write.
 | File | What it does |
 | --- | --- |
 | `register.sh` | One time: makes a device token, stores it in the Keychain and its sha256 in Supabase, and sets the connection's `pull_mode` to `mac`. `--status` and `--revoke` too. |
-| `run.sh` | One pull (the default) or `backfill [--since YYYY-MM-DD]`. Deno is limited to Garmin's host, the project host, `/usr/bin/security` and its own lock directory. It has no read access to the checkout, so it cannot read any `.env` file there. |
+| `run.sh` | One pull (the default) or `backfill [--since YYYY-MM-DD]`. Deno is limited to Garmin's host, the project host, `/usr/bin/security`, `/bin/ps` and the hostname (both for the lock), and its own lock directory. It has no read access to the checkout, so it cannot read any `.env` file there. |
 | `install.sh` | Installs the LaunchAgent: hourly at :07, at load, and once on wake for a missed hour. `--uninstall`, `--print`. |
-| `pull.ts` | The entry point: a lock, the backfill loop and JSON-line logging. |
+| `pull.ts` | The entry point: the lock, the backfill loop and JSON-line logging. |
+| `lock.ts` | One run at a time (below). `lock.test.ts` tests it, with real processes for crashes and signals. |
 | `keychain.ts` | Keychain reads through a pipe and writes through `security -i` on stdin. No secret ever goes in argv. |
 
 ## Order
@@ -31,6 +32,60 @@ parse, validate and write.
    day of wellness, plus one download per activity. It resumes if stopped.
 5. `scripts/garmin-mac/install.sh` from the main checkout, not a worktree.
 
+## One run at a time
+
+The hourly job, its run at wake, and a backfill started by hand (which takes
+hours) can overlap. `lock.ts` lets one run through and logs the others. Ingest
+is idempotent, so an overlap corrupts nothing, but it doubles the calls to
+Garmin.
+
+The lock is `~/Library/Application Support/strength-tracker/garmin-pull.lock`,
+one JSON line: the holder's PID, host, start time, mode and a random token. The
+holder refreshes the file's mtime every minute. That mtime is the heartbeat. A
+run that finds the lock applies these rules in order:
+
+1. The lock names this run's own PID. An earlier run died and this process got
+   its PID, so this run takes the lock over.
+2. `ps` finds no process with that PID: the holder crashed, was killed or lost
+   power. This run takes the lock over at once, however fresh the heartbeat.
+3. The PID is running but its process started after the lock was written: the
+   PID was reused by another program. This run takes the lock over at once.
+4. The PID is running and started before the lock: the lock is held, however
+   long ago that run started, unless its heartbeat is clearly dead.
+5. A lock that cannot be checked by PID (another host, unreadable content, or
+   `ps` unavailable) is held unless its heartbeat is clearly dead.
+
+A heartbeat is **clearly dead** when the mtime is more than 10 minutes old and
+it does not move during a further 2-minute wait. The wait is for a Mac that
+has just woken: launchd starts the missed hourly run at wake, when a live
+backfill's mtime is as old as the sleep, and the backfill beats again within a
+minute. A lock left by the version before ST-142 (`<pid> <time>`, no heartbeat)
+is held while its PID is alive, and taken over once it is dead.
+
+Takeovers are serialized by an flock on `garmin-pull.lock.guard`, a permanent
+empty file, so two runs never both take the same dead lock. A run whose lock
+was taken over (its heartbeat stopped for over 10 minutes) logs `lock_lost`,
+and a backfill stops at its next pass. The lock is released when the run ends,
+when it throws, and on Ctrl-C, `kill` (SIGTERM) or a closed terminal (SIGHUP).
+After `kill -9` or a crash, the next run takes it over at once by rule 2.
+
+Every decision is one JSON line. Under launchd it goes to
+`~/Library/Logs/strength-tracker/garmin-pull.log`, and a run started by hand
+prints it to its terminal:
+
+- `skipped`: another run holds the lock. It names the holder (`pid`, `mode`,
+  `started_at`), says what `ps` found, and gives the heartbeat age. Exit 0.
+- `lock_taken_over`: `why` is `holder_dead`, `pid_reused` or `heartbeat_dead`,
+  and the line names the previous holder.
+- `interrupted`: a signal ended the run, and the lock was released.
+- `lock_lost`, `backfill_stopped`: this run's lock was taken over.
+
+A live holder blocks other runs indefinitely. That is deliberate, because a
+first backfill runs for many hours. If `skipped` lines name the same
+`started_at` for longer than a backfill should take, check that process
+(`ps -p <pid>`) and stop it with `kill <pid>`. That releases the lock, and the
+next backfill resumes from the saved progress.
+
 ## Keychain items (account `$USER`)
 
 - `strength-tracker-garmin-key`: the Personal API key (owner-setup step 3).
@@ -46,7 +101,8 @@ LaunchAgent runs only in a logged-in session.
 
 The app's `v_integration_health` shows the Mac's last run, with
 `pulled_by = 'mac'`. `stale` means no successful pull for a day: check
-`~/Library/Logs/strength-tracker/garmin-pull.log` and
+`~/Library/Logs/strength-tracker/garmin-pull.log` (a run of `skipped` lines
+means a live run holds the lock, see above) and
 `launchctl print gui/$(id -u)/productions.graphite.strength.garmin-pull`.
 `register.sh --status` shows the device, `pull_mode` and the last error,
 read-only.

@@ -98,6 +98,16 @@ jobs:
       # --allow-read for the FIT fixture; no network.
       - run: deno test --allow-env --allow-read
         working-directory: supabase/functions/endurance-sync
+      # The Mac Garmin pull (scripts/garmin-mac) runs on the owner's Mac, not
+      # in Supabase, and nothing checked it. pull.ts imports endurance-sync, so
+      # it is typechecked against that import map. lock.test.ts (ST-142) proves
+      # one run at a time and that a dead holder's lock is taken over at once;
+      # it spawns real Deno processes (testdata/hold-lock.ts) for real PIDs,
+      # /bin/ps, flock and signals, hence --allow-run. No network permission.
+      - run: deno check --config ../../supabase/functions/endurance-sync/deno.json pull.ts
+        working-directory: scripts/garmin-mac
+      - run: deno test --allow-read --allow-write --allow-run --allow-sys=hostname lock.test.ts
+        working-directory: scripts/garmin-mac
 
   pwa:
     name: pwa build + tests

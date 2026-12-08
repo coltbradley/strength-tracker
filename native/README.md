@@ -81,6 +81,12 @@ macOS; the swift.org toolchain on Linux).
 cd native/StrengthCore && swift test
 ```
 
+CI runs every package here on macOS through `.github/workflows/swift.yml`
+(ST-146), only when `native/`, `vectors/` or a vectored TypeScript module
+changes. Each package goes through `native/scripts/swift-test.sh`, which is
+`swift test` plus one retry for the Swift Testing macro-plugin flake and
+nothing else; run it locally to reproduce CI exactly.
+
 The suite finds `/vectors` from its own source path. To point it elsewhere
 (a CI checkout layout, or a mutated copy when checking that the suite
 catches a divergence):

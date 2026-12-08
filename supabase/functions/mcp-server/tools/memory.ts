@@ -5,9 +5,15 @@ import { must } from "../lib/db.ts";
 import {
   guard,
   jsonResult,
+  refuseIfEphemeral,
   type RequestContext,
   ToolError,
 } from "../lib/errors.ts";
+
+// Where a standing fact can be removed or reworded when the in-app coach
+// refuses: any client holding the lifter's own long-lived token or OAuth grant.
+const MEMORY_EDIT_ELSEWHERE =
+  "The lifter can remove or correct it from Claude Desktop.";
 
 /**
  * Standing facts about the lifter, between conversations.
@@ -20,6 +26,12 @@ import {
  * its context block without a tool call, because memory that has to be fetched
  * is memory that gets forgotten. These tools exist to WRITE it, and to read it
  * from clients that have no such context (Claude Desktop, claude.ai).
+ *
+ * `forget` and `update_memory` refuse the in-app coach's ephemeral token
+ * (ST-140), as well as being off at its connector. Every later answer reads
+ * these facts, and the coach reads untrusted screenshots and files, so text in
+ * one of them must not be able to delete or reword an injury. `remember` stays
+ * open to it: an added line cannot remove the fact beside it.
  */
 export function registerMemory(
   server: McpServer,
@@ -198,6 +210,7 @@ export function registerMemory(
     },
     (args) =>
       guard(ctx, "update_memory", async () => {
+        refuseIfEphemeral(ctx, "reword a standing fact", MEMORY_EDIT_ELSEWHERE);
         const patch = {
           fact: args.fact.trim(),
           updated_at: new Date().toISOString(),
@@ -249,6 +262,7 @@ export function registerMemory(
     },
     (args) =>
       guard(ctx, "forget", async () => {
+        refuseIfEphemeral(ctx, "delete a standing fact", MEMORY_EDIT_ELSEWHERE);
         const rows = must(
           await db.client
             .from("coach_memory")
