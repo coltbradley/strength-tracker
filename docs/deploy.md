@@ -160,16 +160,10 @@ SMTP_PASS=<AgentMail API key, Dashboard → API Keys>
 
 Verify by requesting a sign-in code and reading where it came from.
 
-**2. The prompt sweep.** Two halves that must match, or the sweep 401s:
-
-```bash
-supabase secrets set SWEEP_SECRET="$(openssl rand -base64 32)"
-```
-
-```sql
-select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
-select vault.create_secret('<the same value as SWEEP_SECRET>', 'sweep_secret');
-```
+**2. The prompt sweep.** Two halves that must match, or the sweep 401s: the
+function secret `SWEEP_SECRET` and the Vault row `sweep_secret`, plus the Vault
+row `project_url`. Make the pair with the snippet under "Prompt delivery (the
+sweep)" below, which never puts the value in SQL text or on a command line.
 
 Set the secret **before** the deploy if you can; if not, nothing is lost —
 `/sweep` returns 503 until it exists rather than running unauthenticated.
@@ -381,17 +375,47 @@ minutes as the job `alert-sweep`.
 
 It deliberately does NOT contain the credentials. Those go in **Vault**, read at
 run time, because a secret in a committed migration is a secret in a public
-repository. Two rows, set once, in the SQL editor:
+repository. Two rows, set once. The project URL is not a secret:
 
 ```sql
 select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
-select vault.create_secret('<the same value as SWEEP_SECRET>', 'sweep_secret');
 ```
 
-and the matching function secret:
+The sweep secret is never typed, pasted into SQL or passed as an argument
+(audit D-11, the same pattern as `scripts/owner-setup.sh` step 6). A literal in
+SQL text can persist in `pg_stat_statements`, the SQL editor's history and a
+server log line that quotes a failing statement; an argument is visible in the
+process list and shell history. So Postgres generates the value in the
+statement that stores it in Vault and returns it once; the shell keeps it in a
+variable and pipes it to the function secret on stdin. Nothing prints it. Run
+it in bash or zsh after `supabase login`; it is safe to re-run, and a re-run
+replaces both halves together:
 
 ```bash
-supabase secrets set SWEEP_SECRET="$(openssl rand -base64 32)"
+PROJECT_REF=<project-ref>
+out=$(supabase db query --remote="$PROJECT_REF" --yes --file /dev/stdin 2>&1 <<'SQL'
+with s as (select replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '') as v),
+upd as (select vault.update_secret(x.id, s.v) from vault.secrets x, s where x.name = 'sweep_secret'),
+ins as (select vault.create_secret(s.v, 'sweep_secret', 'Shared secret for the push-alerts /sweep call') from s
+         where not exists (select 1 from vault.secrets where name = 'sweep_secret'))
+select 'V:' || s.v || ':' || (select count(*) from upd) || ':' || (select count(*) from ins) as r from s;
+SQL
+)
+value=$(printf '%s' "$out" | grep -oE 'V:[0-9a-f]{64}:(1:0|0:1)' | head -n 1 | cut -c3-66)
+if [[ $value =~ ^[0-9a-f]{64}$ ]] &&
+  printf 'SWEEP_SECRET=%s\n' "$value" |
+    supabase secrets set --remote="$PROJECT_REF" --yes --env-file /dev/stdin >/dev/null 2>&1; then
+  echo "sweep_secret and SWEEP_SECRET set to the same new value"
+else
+  # The SQL holds no secret; any long hex run in the output is masked.
+  echo "Not set; run it again. $(printf '%s' "$out" | sed -E 's/[0-9a-f]{32,}/<withheld>/g' | head -c 300)" >&2
+fi
+out="" value=""
+```
+
+Then deploy (or redeploy) the function:
+
+```bash
 supabase functions deploy push-alerts --no-verify-jwt
 ```
 
@@ -420,9 +444,10 @@ select kind, fire_at, sent_at, error from rest_alerts
 
 The gateway fix (INFRA-1, EDGE-1) is in code and in the deploy workflow, so
 nothing is blocking the sweep except these manual steps. Turning it on is still
-yours: set `SWEEP_SECRET`, create both Vault rows with the same secret value,
-then read `net._http_response` after a tick and expect a 200 with `sent`,
-`stale` and `failed` counts. Until you have seen that, the sweep is unproven.
+yours: create the `project_url` row, run the snippet above (it makes
+`sweep_secret` and `SWEEP_SECRET` with the same value), then read
+`net._http_response` after a tick and expect a 200 with `sent`, `stale` and
+`failed` counts. Until you have seen that, the sweep is unproven.
 
 ### Is the sweep alive?
 
@@ -471,18 +496,17 @@ with `x-sweep-secret`. `/poll`, `/backfill` and `/upload` call
 `auth.getUser` themselves, so they still refuse a request with no session.
 
 One function secret, the sweep's shared secret. The function refuses `/sweep`
-with 503 while it is unset, so an unset secret never means "open":
+with 503 while it is unset, so an unset secret never means "open".
+`ENDURANCE_SWEEP_SECRET` and its Vault row are made together by
+`scripts/owner-setup.sh --step 6` (below): Postgres generates the value, so it
+is never typed, in SQL text or on a command line (audit D-11). By hand, run the
+snippet under "Prompt delivery (the sweep)" with `endurance_sweep_secret` for
+`sweep_secret` and `ENDURANCE_SWEEP_SECRET` for `SWEEP_SECRET`.
 
-```bash
-supabase secrets set ENDURANCE_SWEEP_SECRET=<random, 32+ bytes>
-```
+Three Vault rows. Never in a migration, config file or chat:
 
-Three Vault rows (Dashboard -> Project Settings -> Vault, or
-`select vault.create_secret('<value>', '<name>')`). Never in a migration,
-config file or chat:
-
-- `endurance_sweep_secret`: the same value as `ENDURANCE_SWEEP_SECRET`.
-  `run_endurance_sweep()` sends it.
+- `endurance_sweep_secret`: the same value as `ENDURANCE_SWEEP_SECRET`, made
+  with it as above. `run_endurance_sweep()` sends it.
 - `project_url`: already there if the alert sweep is set up
   (`https://<ref>.supabase.co`).
 - `garmin_personal_api_key`: the owner's Personal API key, placed by the owner.
@@ -1061,10 +1085,10 @@ project.
    runs ANALYZE, uploads the files, and compares the counts with the manifest.
    Prefer typing the variables at a prompt, or using a 0600 env file, over
    leaving them in shell history.
-3. **Vault:** run `vault.create_secret` for `project_url` (the new URL),
-   `sweep_secret` (a new value, also set as the functions' `SWEEP_SECRET`)
-   and `integration_encryption_key` (the saved value). See "Prompt delivery"
-   above.
+3. **Vault:** run `vault.create_secret` for `project_url` (the new URL) and
+   `integration_encryption_key` (the saved value). Make `sweep_secret` and the
+   functions' `SWEEP_SECRET` with the snippet in "Prompt delivery" above (a new
+   value, generated inside Postgres, never typed).
 4. **Functions and secrets:** deploy every Edge Function to the new project
    and set its secrets ("MCP server changed", "Coach changed", and so on).
 5. **Clients:** point the PWA build (`VITE_SUPABASE_URL`, anon key) and the
