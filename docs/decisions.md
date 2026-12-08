@@ -5291,6 +5291,28 @@ subscription and no sale.
 work would buy nothing for a handful of people. Revisit only if the audience changes.
 
 
+## 2026-12-08: the Mac Garmin pull's lock checks its holder (ST-142)
+
+Audit finding D-6 (`docs/audits/2026-12-08-full-audit.md`). The ST-96 lock
+went stale after 12 hours, had no heartbeat and ignored its PID. A first
+backfill longer than 12 hours let the hourly run start beside it, and a crash
+made pulls skip silently for up to 12 hours.
+
+- **The rule** (`scripts/garmin-mac/lock.ts`; README, "One run at a time"): a
+  dead or reused PID's lock is taken over at once. A live PID's lock is held
+  whatever its age, unless its heartbeat (the mtime, refreshed every minute)
+  is more than 10 minutes old and stays still through a further 2-minute
+  wait. The wait covers a Mac waking from sleep, when a live backfill's mtime
+  is as old as the sleep. Every skip and takeover is a log line.
+- **Takeover is serialized** by an flock on a permanent guard file, so two
+  runs never both take one dead lock. The kernel drops the flock with its
+  process, so the guard cannot go stale.
+- **The Deno permissions widen by two**, both for the lock: `/bin/ps`, to tell
+  a live holder from a dead one (`Deno.kill(pid, 0)` needs unrestricted
+  `--allow-run`), and `--allow-sys=hostname`, written into the lock. This
+  supersedes the ST-96 entry's list. The process still cannot read the
+  checkout.
+
 ## 2026-12-08: the in-app coach cannot forget or reword standing memory (ST-140)
 
 **Decision:** `forget` and `update_memory` are off for the in-app coach at its
