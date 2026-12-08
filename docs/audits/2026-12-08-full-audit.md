@@ -3,7 +3,8 @@
 Read-only audit: nothing was edited or deployed during it. Detailed reports from
 the seven audit passes sit beside this file in `2026-12-08-full-audit/`
 (A iPhone, B Mac and sync, C database, D edge functions, E PWA, F project
-state, G external research, plus `tests.log`).
+state, G external research). The raw test log is not committed (`*.log` is
+gitignored); its results are in the "Clean results" table in section 5.
 
 Every finding is filed in Linear (team ST). Section 8 maps each finding to its
 issue, and `docs/roadmaps/2026-12-08-forward-plan.md` orders them. Production
