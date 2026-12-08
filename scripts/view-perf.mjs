@@ -68,12 +68,14 @@
 //     it) is timed before each round, and a runner slower than the reference
 //     gets proportionally more time, a faster one less (MIN_SCALE to
 //     MAX_SCALE), so a regression is as visible on a fast laptop as in CI.
-//     Measured 2026-12-08, it tracks CPU speed, views spreading a little
-//     more than it: four GitHub CPUs (calibration 0.76x, 0.88x, 1x, 1.30x;
-//     views 0.65x, 0.77x, 1x, 1.42-1.59x) and an M-series Mac's
-//     performance cores (0.61-0.66x; views 0.54-0.61x). So on the slowest
-//     GitHub CPU the closest probes sit at 83-87% of their scaled budget,
-//     where CI's run-to-run noise is about 1%. Not a starved
+//     Measured 2026-12-08, it tracks CPU speed: four GitHub CPUs
+//     (calibration 0.76x, 0.88x, 1x, 1.30x; views 0.65x, 0.77x, 1x,
+//     1.42-1.59x) and an M-series Mac's performance cores (0.61-0.66x;
+//     views 0.54-0.61x). It does not see everything: views are memory-bound
+//     and on GitHub's shared VMs ran up to 1.2 times slower than their
+//     calibration predicted (two runs at 88 and 90 ms differed 1.4x). That
+//     is what the budgets' twofold headroom is for; CI's run-to-run noise
+//     within one runner is about 1%. Not a starved
 //     process: under macOS background QoS (taskpolicy -b) beside a busy app
 //     views slowed 3 to 7 times while it slowed 3, so time budgets at
 //     normal priority.
@@ -109,13 +111,20 @@ export const BUDGETS = {
   ...both("v_weekly_volume", 1000, "app_tz per set row"),
   ...both("v_strength_gate_inputs", 2500, "one row per lift per session over all history (~3,900 here) from four linear passes over working sets; get_strength_status reads four weeks of it, timed separately"),
   "get_strength_status gate read": { ms: 2000, reason: "the baseline_date filter cannot reach below the windows (each baseline's inputs depend on the sessions after it), so this costs the same as the full service read" },
-  ...both("v_adherence", 1200, "every logged set against its prescription and training max"),
-  ...both("v_strength_fatigue_flags", 1200, "reads v_adherence in full"),
-  // ST-138 / #85: it had only the default, at 85% of it on the reference
-  // runner. Measured 2026-12-08 through RLS (the slower role): 425 ms on the
-  // reference runner, 350 ms and 605 ms on GitHub's faster and slowest CPUs
-  // seen, 259 ms on an M-series Mac. About twice the reference, as above.
+  // ST-138 / #85: re-measured 2026-12-08 against this table's own rule
+  // (about twice the slower role, on the reference runner), from five CI runs
+  // on four GitHub CPUs, each run's times divided by its median speed against
+  // the reference run, worst case kept: v_adherence 851 ms,
+  // v_strength_fatigue_flags 904, v_rep_capacity_at_load 448,
+  // v_strength_benchmarks 392, v_strength_benchmark_points 353 (all through
+  // RLS). Set on a faster container (the two at 1200) or left on the default,
+  // they had 1.27-1.42 times that, and at one calibration GitHub's VMs ran
+  // views up to 1.2 times apart: these were the probes failing CI.
+  ...both("v_adherence", 1700, "every logged set against its prescription and training max"),
+  ...both("v_strength_fatigue_flags", 1800, "reads v_adherence in full"),
   ...both("v_rep_capacity_at_load", 900, "v_strength_benchmarks for one kind: every working set through the exercise-name regex, grouped per session, then the baseline-vs-later windows over every (lift, load) series"),
+  ...both("v_strength_benchmarks", 800, "v_strength_benchmark_points, then the baseline-vs-later windows over every (lift, kind, load) series"),
+  ...both("v_strength_benchmark_points", 750, "every working set through the exercise-name regex, grouped per session and load, app_tz per point"),
   // ST-139, measured 2026-12-08 with the December data: 696 ms through RLS on
   // GitHub's runner, 411-422 ms on an M-series Mac. Callers read one activity
   // ("activity detail: descent", about 1 ms), held to the default.
