@@ -412,6 +412,10 @@ $$;
 -- heaviest one. Its load is the lowest working load at that prescription:
 -- the load every set carried. Sets come from v_live_sets (voids and
 -- discarded sessions excluded). Newest first, at most p_limit.
+--
+-- The per-set arrays are built only for the exposures returned: aggregating
+-- every exposure in the lift's history first cost the whole-panel call about
+-- 860 ms on view-perf's dataset (~28,000 sets, PGlite); this shape, ~240 ms.
 create or replace function public.guardrail_lift_exposures(
   p_user uuid, p_exercise_id text, p_limit int, p_target_rpe numeric default null)
 returns jsonb
@@ -426,9 +430,7 @@ begin
   with px as (
     select s.session_id, s.prescription_id,
            min(s.performed_at) as performed_at,
-           min(s.load_kg) as load_kg,
-           jsonb_agg(s.reps order by s.set_index, s.performed_at, s.id) as reps,
-           jsonb_agg(s.rpe order by s.set_index, s.performed_at, s.id) as rpe
+           min(s.load_kg) as load_kg
       from v_live_sets s
       join sessions ss on ss.id = s.session_id and ss.user_id = p_user
      where s.user_id = p_user
@@ -458,11 +460,18 @@ begin
            'sets', r.sets,
            'reps_min', r.reps_min,
            'reps_max', r.reps_max,
-           'reps', r.reps,
-           'rpe', r.rpe,
+           'reps', w.reps,
+           'rpe', w.rpe,
            'target_rpe', p_target_rpe) order by r.performed_at desc), '[]'::jsonb)
     into v_out
-    from recent r;
+    from recent r
+    cross join lateral (
+      select jsonb_agg(s.reps order by s.set_index, s.performed_at, s.id) as reps,
+             jsonb_agg(s.rpe order by s.set_index, s.performed_at, s.id) as rpe
+        from v_live_sets s
+       where s.user_id = p_user and s.session_id = r.session_id
+         and s.prescription_id = r.prescription_id and s.exercise_id = p_exercise_id
+         and s.set_type = 'working') w;
   return v_out;
 end
 $$;
