@@ -116,6 +116,19 @@ One migration, after Steps 1 to 3 have their evidence:
 5. Rollback is a forward migration that re-grants; write it in the same PR,
    unapplied, and rehearse both on a local `supabase start` stack.
 
+A grant this step forgets fails safe (ST-150, `20261208030000`): inside a
+mutation, a 42501 that is neither a row-level security refusal nor one of our
+own `raise ... '42501'` refusals is the engine refusing `app_mutator` a
+privilege, and `mutations.is_server_fault(sqlstate, message, context)` answers
+it `retry/42501`, never ledgered. The writes that hit it wait (the PWA parks
+them dead and 'blocked', Retry offered, the rest of the queue keeps flowing)
+and land under the same mutation id once the re-grant ships. RLS and RAISEd
+refusals stay ledgered `rejected/42501`. The M5-readiness test pins both: it
+revokes `app_mutator`'s own `set_voids` insert, sees `void_set` answered retry
+with no ledger row, re-grants, and replays the same id to `accepted`; the
+permanent form in item 4 keeps that case. The discriminator is described in
+`docs/rules/offline.md` ("The visible queue").
+
 **Not changed by M5:** RLS policies (the mutations rely on them), the coach's
 disabled tools, MCP's service-role writes, the sync's writes to `activities`.
 

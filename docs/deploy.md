@@ -1129,12 +1129,17 @@ must be added to `export_catalogue()` (a migration) or to the test's
   - **Pending** items go direct on the next flush.
   - **Dead and retryable** items (OutboxSheet offers Retry): a server fault
     (class 42 except 42501, 0A, 38, 39, 2F, P0 except P0001/P0002) is
-    answered `retry` and never ledgered, so these are dead and 'unknown';
+    answered `retry` and never ledgered, so these are dead and 'unknown'; a
+    missing grant (a 42501 that no RLS policy and no RAISE of ours produced,
+    ST-150) is answered `retry/42501`, also never ledgered, and is 'blocked';
     `parent_missing` and `mutation_id_reused` are 'blocked'. The lifter taps
     Retry (or opens the app with the queue visible and taps it there):
     `retryDead` re-queues them under a fresh mutation id and they go direct.
-  - **Dead and rejected** items (a ledgered 22/23/42501 or named refusal) are
-    a judgement on the row and are not offered Retry, by design. If the
+  - **Dead and rejected** items (a ledgered 22/23 or named refusal) are
+    a judgement on the row and are not offered Retry, by design. (A ledgered
+    42501, an RLS or RAISEd refusal, is 'blocked' and is offered Retry,
+    which sends it under a fresh id and gets the same verdict unless the
+    caller's access changed.) If the
     broken function refused rows it should have accepted, those rows stay
     dead and exportable on the device (OutboxSheet export); they are not
     lost, but recovering them is a manual replay from the export.
