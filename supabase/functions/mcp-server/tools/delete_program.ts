@@ -78,13 +78,31 @@ export function registerDeleteProgram(
         // whose whole principle is that the record survives. The row and its
         // workouts and prescriptions stay in Postgres; v_plan_workouts joins
         // through to programs, so they leave the calendar immediately.
-        const { error } = await db.client
+        let discard = db.client
           .from("programs")
           .update({ discarded_at: new Date().toISOString() })
           .eq("user_id", db.ownerId)
           .eq("id", args.program_id)
           .is("discarded_at", null);
+        // The decision above was taken on the program as read. A draft is
+        // discarded only while it is still a draft: if a confirm commits in
+        // between (ST-191), this matches nothing instead of taking a live plan
+        // off the calendar without the flag. One statement, so Postgres
+        // re-checks the filter under the row lock the UPDATE takes.
+        if (program.confirmed_at === null) {
+          discard = discard.is("confirmed_at", null);
+        }
+        const { data: discarded, error } = await discard.select("id");
         if (error) throw new Error(`delete program: ${error.message}`);
+        if (!discarded || discarded.length === 0) {
+          throw new ToolError(
+            `'${program.name}' changed after it was looked up: it was ` +
+              "confirmed or deleted in the meantime, so nothing was deleted. " +
+              "Call list_programs to see where it stands; if it is now " +
+              "confirmed, deleting it needs the user's approval and " +
+              "confirm_delete_confirmed=true.",
+          );
+        }
         return jsonResult({
           deleted: true,
           program_id: program.id,

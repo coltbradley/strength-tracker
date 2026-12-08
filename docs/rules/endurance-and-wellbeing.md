@@ -150,7 +150,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   PROPOSAL: `proposed_by = 'coach'`, `confirmed_at` null, invisible to
   `v_injury_state` / `v_symptom_episode_state` until the athlete confirms it,
   and a trigger refuses confirmation from anything but the owner's session.
-  Never read `symptom_episodes` as facts without that filter.
+  Never read `symptom_episodes` as facts without that filter. Pending coach
+  proposals are capped per athlete in the database (`cap_open_proposals()`,
+  ST-183: 10 injury, 10 disruption, 5 season drafts against the live plan),
+  so injected text cannot flood the athlete with cards; raise a cap there,
+  never by counting in a tool.
   `cycle_context` / `cycle_events` are OPT-IN and nothing anywhere infers a
   cycle from anything else. Phase is never computed and may not gate a rule (its
   performance effects are small and contested); absent menstruation screens and

@@ -4,6 +4,7 @@ import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
 import {
   guard,
+  isConfirmChangeRefusal,
   jsonResult,
   refuseIfEphemeral,
   type RequestContext,
@@ -437,16 +438,26 @@ export function registerUpsertProgram(
             ),
           })),
         };
-        const written = must(
-          await db.client.rpc("write_program_atomic", {
-            p_user_id: db.ownerId,
-            p_operation_id: operationId,
-            p_phase_id: args.phase_id ?? null,
-            p_confirm_change: args.confirm_change,
-            p_program: writePayload,
-          }),
-          "write program atomically",
-        ) as {
+        const writeRes = await db.client.rpc("write_program_atomic", {
+          p_user_id: db.ownerId,
+          p_operation_id: operationId,
+          p_phase_id: args.phase_id ?? null,
+          p_confirm_change: args.confirm_change,
+          p_program: writePayload,
+        });
+        // A phase append re-checks confirm_change under the program lock. The
+        // pre-check above passed, so the phase's program was confirmed in
+        // between (ST-191).
+        if (writeRes.error && isConfirmChangeRefusal(writeRes.error)) {
+          throw new ToolError(
+            `The live program for this phase was confirmed after this write ` +
+              "was checked, so days added to it would land on the user's " +
+              "calendar the moment they are written. Nothing was written. " +
+              "Show them the days you intend to add, get their approval in " +
+              "chat, then retry with confirm_change=true.",
+          );
+        }
+        const written = must(writeRes, "write program atomically") as {
           program_id: string;
           name: string;
           confirmed: boolean;

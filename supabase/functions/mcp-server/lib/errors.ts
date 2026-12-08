@@ -72,6 +72,26 @@ export function dbRefusal(
 }
 
 /**
+ * SQLSTATE 54000 from `cap_open_proposals()` (20261208080000, ST-183): the
+ * athlete already has the most coach proposals of that kind waiting. Its
+ * message and hint say how many and what to do, for the model, so the
+ * proposal tools pass it through `dbRefusal`.
+ */
+export const OPEN_PROPOSALS_FULL = "54000";
+
+/**
+ * The plan-writing functions refuse a CONFIRMED program when the caller's
+ * confirm_change is false, re-checked under the program lock
+ * (replace_planned_workout_prescriptions, repeat_planned_workout_atomic,
+ * write_program_atomic; ST-191). A tool pre-checks the same thing first, so
+ * reaching this means a confirm committed between the tool's read and its
+ * write: the model needs to ask the user, not see a server error.
+ */
+export function isConfirmChangeRefusal(error: DbErrorLike): boolean {
+  return error.code === "22023" && error.message.includes("requires confirm_change");
+}
+
+/**
  * Refuse a call from an ephemeral token (the in-app coach's per-turn token).
  * The code half of the coach's disabled tools: the connector turns them off
  * too, but a connector config that drifts or misspells a name must not reopen

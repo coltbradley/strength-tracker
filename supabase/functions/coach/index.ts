@@ -1123,6 +1123,10 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
     }
   }
 
+  // Built before the token exists (audit D-13): from the mint on, nothing that
+  // can throw runs outside a block that revokes the token on the way out.
+  const anthropic = new Anthropic({ apiKey });
+
   let mcpToken: string;
   let mcpTokenDigest: string;
   try {
@@ -1183,18 +1187,7 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
     }, 503);
   }
 
-  // Attached to the LATEST turn only, in the model's copy of the thread: it
-  // goes stale the moment another set is logged, so it is rebuilt per turn,
-  // and after the cache breakpoint so it never busts the cached prefix.
-  // `turns` (what record() stores) never carries it.
-  const thread = modelThread.turns.map((t, i, all) =>
-    i === all.length - 1 && t.role === "user"
-      ? { ...t, text: wrapCoachContext(context.text, t.text) }
-      : t
-  );
-
   const mcpUrl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/mcp-server`;
-  const anthropic = new Anthropic({ apiKey });
 
   const encoder = new TextEncoder();
   const startedAt = Date.now();
@@ -1207,7 +1200,7 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
   // For metering a turn that dies mid-stream (failedTurnAccounting, EDGE-8).
   // Text only: attachment bytes would overstate the tokens billed.
   let generationBegan = false;
-  const promptChars = thread.reduce((n, t) => n + t.text.length, 0);
+  let promptChars = 0;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -1236,6 +1229,19 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
         if (historyMetadata.omitted_pairs > 0) {
           send("history_trimmed", historyMetadata);
         }
+        // Attached to the LATEST turn only, in the model's copy of the thread:
+        // it goes stale the moment another set is logged, so it is rebuilt per
+        // turn, and after the cache breakpoint so it never busts the cached
+        // prefix. `turns` (what record() stores) never carries it. Built in
+        // here, not before the stream (audit D-13): a throw now is a failed
+        // turn whose token the finally revokes, not a live token left to its
+        // TTL and a reservation held in `generating`.
+        const thread = modelThread.turns.map((t, i, all) =>
+          i === all.length - 1 && t.role === "user"
+            ? { ...t, text: wrapCoachContext(context.text, t.text) }
+            : t
+        );
+        promptChars = thread.reduce((n, t) => n + t.text.length, 0);
         const messages = thread.map((t) => ({
           role: t.role,
           content: toContent(t),

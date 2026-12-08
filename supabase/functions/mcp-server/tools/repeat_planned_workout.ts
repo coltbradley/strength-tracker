@@ -34,6 +34,7 @@ import {
 import { assertIsoDate } from "../lib/dates.ts";
 import {
   guard,
+  isConfirmChangeRefusal,
   jsonResult,
   refuseIfEphemeral,
   type RequestContext,
@@ -416,28 +417,37 @@ export function registerRepeatPlannedWorkout(
           );
         }
 
-        const written = must(
-          await db.client.rpc("repeat_planned_workout_atomic", {
-            p_user_id: db.ownerId,
-            p_operation_id: operationId,
-            p_source_workout_id: day.id,
-            p_program_id: program.id,
-            p_confirm_change: args.confirm_change,
-            p_workout: {
-              label: day.label,
-              notes: day.notes,
-              scheduled_date: args.scheduled_date,
-              request: stableRequest,
-              tool_details: toolDetails,
-            },
-            p_prescriptions: prescriptionRows(
-              db.ownerId,
-              "00000000-0000-4000-8000-000000000000",
-              prescriptions,
-            ),
-          }),
-          "repeat planned workout atomically",
-        ) as {
+        const repeatRes = await db.client.rpc("repeat_planned_workout_atomic", {
+          p_user_id: db.ownerId,
+          p_operation_id: operationId,
+          p_source_workout_id: day.id,
+          p_program_id: program.id,
+          p_confirm_change: args.confirm_change,
+          p_workout: {
+            label: day.label,
+            notes: day.notes,
+            scheduled_date: args.scheduled_date,
+            request: stableRequest,
+            tool_details: toolDetails,
+          },
+          p_prescriptions: prescriptionRows(
+            db.ownerId,
+            "00000000-0000-4000-8000-000000000000",
+            prescriptions,
+          ),
+        });
+        // The function re-checks confirm_change under the program lock. The
+        // pre-check above passed, so a confirm committed in between (ST-191).
+        if (repeatRes.error && isConfirmChangeRefusal(repeatRes.error)) {
+          throw new ToolError(
+            `'${program.name}' was confirmed after this repeat was checked, ` +
+              "so the repeated day would be live on the user's calendar the " +
+              "moment it lands. Nothing was written. Tell them which day, " +
+              "which date and what changes, get their approval in chat, then " +
+              "retry with confirm_change=true.",
+          );
+        }
+        const written = must(repeatRes, "repeat planned workout atomically") as {
           planned_workout_id: string;
           program_id: string;
           day_index: number;
