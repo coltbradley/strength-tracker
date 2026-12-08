@@ -67,6 +67,15 @@ func fixtureLog() throws -> MutationLog {
                                         injuries: Injuries.withPending([], log: log), newId: { ids.next()! })
     try SessionWrites.checkIn(log, episode: second.episode, checkin: second.checkin)
     try SessionWrites.closeEpisode(log, id: "00000000-0000-4000-8000-000000000301", on: "2026-12-06")
+    // Exercise prefs (ST-153): a base weight, a convention and a rest, then
+    // the base weight cleared again (a tombstone: every value null).
+    let prefs = ExercisePrefStore(log: log)
+    try prefs.update("Barbell_Squat", now: ISOTime.date("2026-12-06T09:00:00.000Z")!) { $0.barKg = 15 }
+    try prefs.update("Dumbbell_Row", now: ISOTime.date("2026-12-06T09:01:00.000Z")!) {
+        $0.loadEntry = "total"
+        $0.restSeconds = 90
+    }
+    try prefs.clear("Barbell_Squat", now: ISOTime.date("2026-12-06T09:02:00.000Z")!)
     return log
 }
 

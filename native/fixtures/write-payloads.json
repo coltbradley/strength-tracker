@@ -257,6 +257,48 @@
         "id" : "00000000-0000-4000-8000-000000000301"
       },
       "name" : "close_symptom_episode"
+    },
+    {
+      "args" : {
+        "bar_kg" : 15,
+        "exercise_id" : "Barbell_Squat",
+        "load_entry" : null,
+        "load_step_kg" : null,
+        "load_style" : null,
+        "load_unit" : null,
+        "rest_seconds" : null,
+        "updated_at" : "2026-12-06T09:00:00.000Z",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "name" : "set_exercise_pref"
+    },
+    {
+      "args" : {
+        "bar_kg" : null,
+        "exercise_id" : "Dumbbell_Row",
+        "load_entry" : "total",
+        "load_step_kg" : null,
+        "load_style" : null,
+        "load_unit" : null,
+        "rest_seconds" : 90,
+        "updated_at" : "2026-12-06T09:01:00.000Z",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "name" : "set_exercise_pref"
+    },
+    {
+      "args" : {
+        "bar_kg" : null,
+        "exercise_id" : "Barbell_Squat",
+        "load_entry" : null,
+        "load_step_kg" : null,
+        "load_style" : null,
+        "load_unit" : null,
+        "rest_seconds" : null,
+        "updated_at" : "2026-12-06T09:02:00.000Z",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "name" : "set_exercise_pref"
     }
   ]
 }
