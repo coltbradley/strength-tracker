@@ -5267,6 +5267,29 @@ PowerSync Sync Streams (A) is not adopted.
 
 The Swift client half was not run in the spike, so the production build verifies its client cost. If that cost proves high, this decision is revisited with numbers.
 
+## 2026-12-08: the app is invite-only, not public and not for sale (ST-169)
+
+**Decision (owner):** the native apps are for the owner, the second lifter and
+a few people the owner invites. There is no App Store listing, no
+subscription and no sale.
+
+- **Distribution** is TestFlight. A build expires 90 days after upload, so a
+  build is cut on a schedule whether or not anything changed (ST-190).
+- **Sign-up is by invite.** Open sign-up is turned off in the dashboard and
+  the clients stop creating accounts for unknown emails (ST-173).
+- **Dropped:** App Store review work, including in-app account deletion
+  (ST-171). An invited person who leaves is removed by the owner.
+- **Kept:** anything that protects an invited person's data. RLS stays the
+  boundary, the coach allowlist stays, invited people are told what the coach
+  sends to Anthropic and who can read it (ST-172), and backups get a tested
+  restore (ST-189).
+- **Sync and PWA parity are in scope.** The bar is an excellent daily
+  experience for a handful of people, so most of the PWA is ported and the
+  apps sync without a refresh gesture (ST-167).
+
+**Why:** the owner builds this to train on, and review, listing and billing
+work would buy nothing for a handful of people. Revisit only if the audience changes.
+
 ## 2026-12-08: sync pull built; stream placement and retention (ST-136)
 
 **What shipped (server half):** `supabase/migrations/20261208010000_sync_changelog.sql` and
