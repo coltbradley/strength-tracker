@@ -3,6 +3,7 @@
 // no response serves the cache as "offline"; a read the server ANSWERED with
 // an error serves the cache as "couldn't refresh" (never as offline).
 
+import ErrorReports
 import Foundation
 import StrengthStore
 import Supabase
@@ -159,14 +160,18 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     let config: SupabaseConfig
     let cache: ReadCache
     let http: HTTPClient
+    /// Where a read the server refused is reported (ST-159); offline is not.
+    let reporter: ErrorReporter
 
-    public convenience init(config: SupabaseConfig, auth: AuthClient, cache: ReadCache, session: URLSession = .shared) {
+    public convenience init(config: SupabaseConfig, auth: AuthClient, cache: ReadCache, session: URLSession = .shared,
+                            reporter: ErrorReporter = NoErrorReporter()) {
         self.init(config: config, cache: cache, token: { try await auth.session.accessToken },
-                  load: { try await session.data(for: $0) })
+                  load: { try await session.data(for: $0) }, reporter: reporter)
     }
 
     init(config: SupabaseConfig, cache: ReadCache, token: @escaping HTTPClient.Token, load: @escaping HTTPClient.Load,
-         wait: @escaping HTTPClient.Wait = { try? await Task.sleep(for: $0) }) {
+         wait: @escaping HTTPClient.Wait = { try? await Task.sleep(for: $0) }, reporter: ErrorReporter = NoErrorReporter()) {
+        self.reporter = reporter
         self.config = config
         self.cache = cache
         self.http = HTTPClient(anonKey: config.anonKey, token: token, load: load, wait: wait)
@@ -174,7 +179,8 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
 
     enum ReadError: Error {
         case offline(String)
-        case refused(String)
+        /// `status` and `code` are what a report may carry; the message is not.
+        case refused(String, status: Int? = nil, code: String? = nil)
     }
 
     func get(_ path: String, _ query: [(String, String)]) async throws -> Data {
@@ -196,13 +202,18 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             // Auth answered with an error (5xx, 429): not offline, "couldn't refresh".
             throw ReadError.refused(m)
         case .response(let data, let status):
-            guard (200..<300).contains(status) else { throw ReadError.refused(postgrestError(data, status: status).message) }
+            guard (200..<300).contains(status) else {
+                let err = postgrestError(data, status: status)
+                throw ReadError.refused(err.message, status: status, code: err.code)
+            }
             return data
         }
     }
 
-    /// Fetch fresh; on failure serve the cache, saying why.
-    func cached<T: Codable & Sendable>(_ key: String, _ fetch: () async throws -> T) async -> Cached<T>? {
+    /// Fetch fresh; on failure serve the cache, saying why. `read` is the
+    /// read's fixed name, the only thing a failure report says about it; the
+    /// key (with its ids and dates) never leaves the device.
+    func cached<T: Codable & Sendable>(_ read: String, _ key: String, _ fetch: () async throws -> T) async -> Cached<T>? {
         do {
             let value = try await fetch()
             let now = Date()
@@ -211,9 +222,13 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
         } catch {
             let reason: StaleReason
             switch error {
-            case ReadError.refused(let m): reason = .refused(m)
+            case let ReadError.refused(m, status, code):
+                reason = .refused(m)
+                // Only a server's answer is a failure to report; signed out is a state.
+                if status != nil { reporter.report(ErrorEvents.failedRead(read: read, status: status, code: code)) }
             case DecodingError.dataCorrupted, DecodingError.keyNotFound, DecodingError.typeMismatch, DecodingError.valueNotFound:
                 reason = .refused("unreadable response")
+                reporter.report(ErrorEvents.failedRead(read: read, status: nil, code: nil, undecodable: true))
             default: reason = .offline
             }
             guard let (data, at) = try? cache.get(key), let value = try? JSONDecoder().decode(T.self, from: data) else {
@@ -228,7 +243,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     static func inList(_ ids: [String]) -> String { "in.(\(ids.joined(separator: ",")))" }
 
     public func week(from: String, to: String) async -> Cached<TodayPlan>? {
-        await cached("week:\(from):\(to)") {
+        await cached("week", "week:\(from):\(to)") {
             struct P: Codable { var id: String; var name: String? }
             let programs = try decode([P].self, try await get("programs", [
                 ("select", "id,name"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
@@ -255,7 +270,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     }
 
     public func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>? {
-        await cached("rx:\(plannedWorkoutId)") {
+        await cached("prescriptions", "rx:\(plannedWorkoutId)") {
             try decode([ResolvedPrescription].self, try await get("v_resolved_prescriptions", [
                 ("select", "*"), ("planned_workout_id", "eq.\(plannedWorkoutId)"), ("order", "position"),
             ]))
@@ -264,7 +279,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
 
     public func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>? {
         guard !ids.isEmpty else { return Cached(value: [], fetchedAt: Date(), stale: nil) }
-        return await cached("ex:\(ids.sorted().joined(separator: ","))") {
+        return await cached("exercises", "ex:\(ids.sorted().joined(separator: ","))") {
             try decode([ExerciseInfo].self, try await get("exercises", [
                 ("select", "id,name,equipment"), ("id", Self.inList(ids)),
             ]))
@@ -283,7 +298,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     }
 
     public func sessionSets(sessionId: String) async -> Cached<[SetRow]>? {
-        await cached("sets:\(sessionId)") {
+        await cached("session_sets", "sets:\(sessionId)") {
             try decode([SetRow].self, try await get("v_live_sets", [
                 ("select", "id,session_id,exercise_id,prescription_id,set_index,set_type,load_kg,reps,performed_at,rest_seconds_actual,load_entry,rpe,entered_load,entered_unit,duration_seconds"),
                 ("session_id", "eq.\(sessionId)"), ("order", "performed_at.asc,id.asc"), ("limit", "500"),
@@ -292,7 +307,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     }
 
     public func recentSessions() async -> Cached<[SessionSummary]>? {
-        await cached("recent-sessions") {
+        await cached("recent_sessions", "recent-sessions") {
             try decode([SessionSummary].self, try await get("sessions", [
                 ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
                 ("order", "started_at.desc"), ("limit", "60"),
@@ -302,7 +317,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
 
     public func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>? {
         guard !exerciseIds.isEmpty else { return Cached(value: [:], fetchedAt: Date(), stale: nil) }
-        return await cached("last:\(exerciseIds.sorted().joined(separator: ",")):\(excludingSession ?? "")") {
+        return await cached("last_actuals", "last:\(exerciseIds.sorted().joined(separator: ",")):\(excludingSession ?? "")") {
             var query: [(String, String)] = [
                 ("select", "id,session_id,exercise_id,prescription_id,set_index,set_type,load_kg,reps,performed_at,rest_seconds_actual,load_entry,rpe,entered_load,entered_unit,duration_seconds"),
                 ("exercise_id", Self.inList(exerciseIds)), ("order", "performed_at.desc,id.desc"), ("limit", "1000"),
@@ -314,7 +329,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     }
 
     public func injuries(ownerId: String) async -> Cached<[InjuryState]>? {
-        await cached("injuries:\(ownerId)") {
+        await cached("injuries", "injuries:\(ownerId)") {
             try decode([InjuryState].self, try await get("v_injury_state", [
                 ("select", "episode_id,body_region,side,opened_on,closed_on,last_reported_at,last_reported_on,reports,state"),
                 ("user_id", "eq.\(ownerId)"), ("order", "opened_on.desc"),
@@ -324,7 +339,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
 
     public func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>? {
         guard !ids.isEmpty else { return Cached(value: [], fetchedAt: Date(), stale: nil) }
-        return await cached("pw:\(ids.sorted().joined(separator: ","))") {
+        return await cached("planned_workouts", "pw:\(ids.sorted().joined(separator: ","))") {
             try decode([PlannedWorkout].self, try await get("planned_workouts", [
                 ("select", "id,program_id,day_index,label,notes,scheduled_date,plan_note,skipped_at"),
                 ("id", Self.inList(ids)),
