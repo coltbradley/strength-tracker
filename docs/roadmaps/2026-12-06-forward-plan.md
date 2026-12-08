@@ -26,7 +26,7 @@ does what.
 | 2 | Confirm `build.json` names `main` and the Edge Functions are current | Agent | ST-2 |
 | 2b | **Hotfix the live regression.** `app_tz()` scans `pg_timezone_names` on every row since today's migration apply, so 11 views time out (trends, week summary, coach spend, current TM). Add a new migration that validates timezones at write time only, plus a performance check in `validate-db`. Deploy it with step 1. | Agent | ST-107 |
 | 2c | Observability: mcp-server and coach errors and statement timeouts reach Sentry (they don't today), and early 400s are logged | Agent | ST-71 |
-| 3 | **Export intervals.icu history first** (it holds the only copy of 2026 scale weight, wellness and ground-contact data), then delete the personal key and disable its ingest **before 2026-12-30** | Colt's go, then an agent | ST-102 |
+| 3 | **Export intervals.icu history first** (it holds the only copy of 2026 scale weight, wellness and ground-contact data), then delete the personal key and disable its ingest **before 2026-12-31**, when its new terms take effect | Colt's go, then an agent | ST-102 |
 | 4 | Put the Garmin Personal API key into Supabase Vault, from the clipboard (it is 133 characters, and the hidden prompt truncates at 128) | Colt | ST-94 |
 | 5 | Make deploy run the backend checks itself and protect `main` | Agent, with Colt's go | ST-66, ST-23 |
 | 6 | Acceptance kit, then phone acceptance of the 212 fixes, data-integrity items first | Agent, then Colt on the phone | ST-76, ST-3–6 |
@@ -117,7 +117,7 @@ The setup steps for Colt are in `2026-12-06-setup-checklist.md`.
 | Item | When | Linear |
 | --- | --- | --- |
 | Rotate the Supabase access token | Now | ST-2 |
-| Go to delete the intervals.icu key | Before 2026-12-30 | ST-102 |
+| Go to delete the intervals.icu key | Before 2026-12-31 (its new terms take effect that day) | ST-102 |
 | Garmin key into Vault | Before the data-foundation track ships | ST-94 |
 | Approve protecting `main` and deploy gating | Now | ST-66 |
 | App Store Connect record, APNs key | Before M4 TestFlight | ST-86 |
