@@ -1102,6 +1102,26 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
   // throws. A section that cannot be read says so inside the block.
   const context = await buildCoachContextWithin({ db, userId, unit, weekStartsOn });
 
+  // Reported HERE, before the token is minted: a mint failure returns early,
+  // and a degraded block (a section that read "unknown", a timeout) must still
+  // reach the logs and Sentry on that path.
+  if (context.failures.length > 0 || context.truncated) {
+    console.error(JSON.stringify({
+      event: "coach_context_degraded",
+      user_id: userId,
+      turn_id: turnId,
+      failures: context.failures,
+      truncated: context.truncated,
+    }));
+    if (context.failures.length > 0) {
+      await captureError(new Error(`coach context: ${context.failures.join("; ")}`), {
+        stage: "coach_context",
+        user_id: userId,
+        turn_id: turnId,
+      });
+    }
+  }
+
   let mcpToken: string;
   let mcpTokenDigest: string;
   try {
@@ -1166,22 +1186,6 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
   // goes stale the moment another set is logged, so it is rebuilt per turn,
   // and after the cache breakpoint so it never busts the cached prefix.
   // `turns` (what record() stores) never carries it.
-  if (context.failures.length > 0 || context.truncated) {
-    console.error(JSON.stringify({
-      event: "coach_context_degraded",
-      user_id: userId,
-      turn_id: turnId,
-      failures: context.failures,
-      truncated: context.truncated,
-    }));
-    if (context.failures.length > 0) {
-      await captureError(new Error(`coach context: ${context.failures.join("; ")}`), {
-        stage: "coach_context",
-        user_id: userId,
-        turn_id: turnId,
-      });
-    }
-  }
   const thread = modelThread.turns.map((t, i, all) =>
     i === all.length - 1 && t.role === "user"
       ? { ...t, text: wrapCoachContext(context.text, t.text) }

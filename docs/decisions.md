@@ -4438,6 +4438,107 @@ migration needs `postgres` to create a role and grant it `authenticated`
 membership, which is documented Supabase practice but untested here against
 the hosted project.
 
+## 2026-12-07: The PWA outbox writes through mutations (ST-88, M2 step 5)
+
+Branch `feat/pwa-on-mutations`. Migrations `20261207070000` (args hash),
+`20261207070100` (training-record catalogue), `20261207070200` (plan
+wrappers). Plan for what is deliberately not done yet (M5 revoke, legacy
+drain): `docs/superpowers/plans/2026-12-07-m5-grant-revoke-and-legacy-drain.md`.
+
+**Catalogue.** Queued: `log_set`, `void_set`, `set_set_note`, `skip_entries`,
+`log_bodyweight`, `edit_bodyweight`, `delete_bodyweight`, `set_exercise_pref`,
+`set_exercise_note`. Online: `apply_plan_edit`, `swap_day_order`,
+`create_planned_workout`, each a wrapper that calls the existing locking
+function with the caller's identity, never a second implementation. Same
+pattern as the session lifecycle: strict args, `auth.uid()`, pinned
+search_path, direct grants to `app_mutator` only for what each touches
+(validate-db pins the list). The M5-readiness test now revokes
+INSERT/UPDATE/DELETE on EVERY public table from `authenticated` and runs every
+mutation.
+
+**A reused mutation id with other args is refused.** `client_mutations`
+stores `md5(args::text)` (jsonb normalises key order). Same id, same name,
+other args: `rejected/mutation_id_reused`, not cached. Ledger rows from before
+the column have no hash and replay on name alone. The PWA gives an item a new
+id whenever its bytes change (prescription link dropped, load repair) or a
+dead item is retried, because the server ledgered the refusal under the old one.
+
+**Choices that differ from the direct path:**
+
+- **A deleted prescription is dropped server-side.** `log_set` nulls a
+  `prescription_id` the caller cannot see and says so
+  (`prescription_dropped: true`), instead of the client's 23503 rewrite. The
+  client rewrite stays for the fallback path.
+- **The held void is enforced on the server too.** A correction's `void_set`
+  carries `replacement_set_id`; the server refuses the void (`parent_missing`,
+  never cached) until the replacement is there, and refuses a replacement at a
+  different `set_index` or `performed_at` (`not_a_correction`). The client's
+  queue order is unchanged. An atomic `correct_set` is deferred to the M5 plan.
+- **`parent_missing` is dead and "blocked".** The queue replays in order, so a
+  missing parent is dead, held for another account or never queued here; Retry
+  re-runs it with a new id, as it does for a direct write's 23503.
+- **A server fault is never a final refusal.** The dispatcher used to ledger
+  every non-transient SQLSTATE as `rejected`, so a bug in a mutation function
+  (an undefined column, an unsupported feature) became a permanent refusal
+  the PWA showed with no Retry, and a fixed server would still have replayed
+  it to the same id. `mutations.is_server_fault` (class 42 except 42501, 0A,
+  38, 39, 2F, P0 except the P0001/P0002 that existing functions raise as
+  refusals) is now answered `retry` with the SQLSTATE and never ledgered. The
+  PWA reads a server-fault code, under `retry` or (from an older server)
+  `rejected`, as dead, so it does not stall the writes behind it, and
+  'unknown', so OutboxSheet offers Retry (`outbox.ts isServerFaultCode`). A
+  failed ASSERT (P0004) cannot be caught in plpgsql; it surfaces as the RPC's
+  own error and is read the same way.
+- **`mutation_id_reused` is "blocked", not "rejected".** Nothing about the row
+  is wrong; Retry gives it a fresh id and the row's client UUID keeps a write
+  that already landed a no-op.
+- **`prescription_dropped` reaches the listeners.** An accepted `log_set` that
+  dropped its prescription is reported to `onSynced` and the synced listeners
+  with `prescription_id: null`, as the direct path's fk-prescription rewrite
+  was, so what the device believes landed matches the server.
+
+**Kill switch.** Until M5 revokes the direct grants, deleting a mutation's
+`mutation_versions` row turns it off server-side for every client: the
+dispatcher answers `unsupported/unknown_mutation` (never ledgered) and the PWA
+falls back to the direct write. Pending items go direct on the next flush;
+dead retryable ones (server faults, `parent_missing`, `mutation_id_reused`)
+go direct when the lifter taps Retry, under a fresh id; dead `rejected` ones
+stay dead and exportable, by design. Runbook: `docs/deploy.md` "Rollback".
+After M5 there is no direct path to fall back to, and a broken mutation is a
+forward fix while its writes wait as retryable server faults.
+
+**Transport, not outbox.** `mutationTransport.ts` turns each op into an
+envelope (`mutationOps.ts`, a literal mapping, payload in, args out) and the
+answer back into the `TransportError` the outbox already reads: a Postgres
+class gets PostgREST's status (42501 -> 403, 23503/23505 -> 409, other 22/23
+-> 400, a server fault -> 500), a named refusal gets 422. So `classify()`,
+`deadKind()` (which learn only `mutation_id_reused` and the server-fault
+classes, above), held voids,
+per-user holding, 401 refresh and OutboxSheet are untouched, and a test pins
+that a mutation's refusal and the direct write's refusal produce the same
+OutboxSheet entry. `unsupported` and a missing `apply_mutation` (PGRST202)
+fall back to the direct write, reported once per reason and table per page
+load. That fallback is sent after the `apply_mutation` round trip, and a
+direct write's `user_id` is the live session's `auth.uid()`, so it is made
+only while the signed-in account is still the one the outbox sent the item as;
+otherwise the transport answers retryable and the outbox keeps the item, held
+for its owner (a weigh-in has no `user_id` in its payload, so this is what
+stops an account switch mid-request from filing it under the new account).
+Ops with no mutation yet (check-ins, symptoms, pain checks, prompts,
+readiness, feedback) write directly.
+
+**Flag.** `mutationsEnabled()`, default on; off for demo builds (the mock has
+no `apply_mutation`), `VITE_PWA_MUTATIONS=off`, or localStorage
+`strength-log.mutations = off` on one device. The live load-sync gate runs the
+demo, so `scripts/replay-payloads.mjs` replays every captured op a second time
+through `apply_mutation` (twice per id: the second must answer `replayed`)
+and requires the same sets, sessions and notes as the direct pass.
+
+**Not switched yet:** the PWA's online plan edits, reconciliation
+complete/discard and bodyweight edit/delete still call their RPCs or tables
+directly; the mutations exist and are tested. Moving them is Step 1 of the M5
+plan.
+
 ## 2026-12-07: Session lifecycle mutations (ST-88, closes ST-26 server-side)
 
 Migration `20261207010100`. `start_session`, `patch_session`, `finish_session`
@@ -4471,7 +4572,8 @@ same rules a direct write meets. Choices made here:
 
 `pwa/src/lib/mutations.ts` is the typed client helper (envelope builder that
 refuses `invalid_args` before queueing, result-to-queue-state mapping). It is
-not called yet; the outbox moves onto it in M2 step 5.
+not called yet; the outbox moves onto it in M2 step 5 (done: see "The PWA
+outbox writes through mutations" above).
 
 ## 2026-12-06: Garmin workouts over USB, first slice (ST-99)
 
@@ -4912,3 +5014,233 @@ continuity and debriefs.
 - **`v_weekly_continuity` reads both halves.** EB-19 (strength views never read
   endurance tables) allowlists it: it is a read surface, and no strength view,
   trigger or write path reads it.
+
+## 2026-12-07: Listening and adaptation loop (ST-100)
+
+- **One proposal table, the ST-108 shape.** `adaptation_proposals` holds
+  deloads, load and volume adjustments, detraining replans and illness or
+  stress swaps. A coach row lands unconfirmed; a trigger refuses confirmation
+  from anything but the owner's own session; the row is fixed once decided;
+  there is no delete policy. An athlete can write one confirmed directly.
+  Phase changes stay with the existing `propose_phase_change`.
+- **Confirming records a decision, it does not edit the plan.** Applying a
+  confirmed adaptation goes through `update_planned_workout` with the
+  athlete's approval, as every other program change does. A proposal whose
+  window has passed can only be dismissed.
+- **Evidence is built by the server and frozen.** `get_adaptation_evidence`
+  and the propose tools read owner-scoped views; the model never supplies
+  evidence. The snapshot keeps items for the proposal's modality, is capped
+  at 32 KB, and lists what could not be evaluated (no rated sessions means
+  load is unknown, not low).
+- **Guardrails are a seam, not built here.** `GuardrailEngine` in
+  `mcp-server/lib/adaptation.ts` is the interface ST-97 implements;
+  `pendingEngine` stamps `not_evaluated`. A `refused` verdict can never be
+  stored (CHECK). The spec's deload band (volume -30 to -50%, intensity held,
+  5 to 7 days) and the detraining table are reported as notes, never
+  enforced, because they are CONVENTION and belong to ST-97.
+- **Listening never forces tracking.** Session load is RPE x minutes or NULL;
+  weekly counts carry `rated_sessions`. Check-in energy is compared only
+  within its time-of-day bucket and only after 42 days of history, 3 recent
+  and 14 baseline answers; otherwise `lower` is NULL. No composite score.
+  Cycle data is not read at all.
+- **One event ask a day, enforced where asks are chosen.** `v_event_ask_today`
+  returns at most one ask and none if an event-driven prompt already went out
+  today. `report_prompts` rows are never refused, since the PWA records skips.
+- **Session load is two views, one per side.** `v_strength_session_load`
+  reads sessions and `v_live_sets` only; `v_endurance_session_load` reads
+  `v_live_activities` and is on the EB-19 allowlist. `v_weekly_session_load`
+  and `v_training_gaps` are the places the two sides meet; strength views
+  never read an endurance view. `over_4h_sessions` counts lifts whose clock
+  ran past four hours (reported, never corrected) and rides on the weekly row
+  and the evidence item. A proposal's evidence is capped at 60 items (the
+  CHECK) as well as 28 KB, and `trimmed_items` counts both. A proposal may
+  cite only a CONFIRMED disruption.
+- **Deferred: the confirm/dismiss surface (`ST-100-CONFIRM`).** Nothing in
+  the PWA, the coach or the MCP server can confirm or dismiss an adaptation
+  proposal: a coach proposal lands unconfirmed, the trigger refuses anything
+  but the owner's own session, and the owner's session today means direct
+  PostgREST. The proposal tools and the coach context say so in plain words
+  (a pending proposal is NOT in effect; confirming comes in a later app
+  release) rather than send the lifter to a button that is not there. Built
+  in the native app (a confirm/dismiss sheet over `v_adaptation_proposals`
+  and `v_active_adaptations`, writing through `adaptation_proposals` as the
+  owner); the PWA is frozen to fixes and does not grow it. Until it ships,
+  proposals stay pending and nothing changes.
+- **Deferred, named seams:** the resting-HR/HRV flag over `wellness_daily`
+  (the table landed with PR #51; the flag is not built); arming `red_flag` and
+  `stage_check`; delivery
+  through push-alerts or native; extraction-driven proposals from coach
+  memory.
+
+## 2026-12-07: The owner's Garmin pull runs on the Mac mini (ST-96)
+
+Garmin's Personal API refuses the owner's valid key from Supabase. The token
+call returns HTTP 500 from the edge function and from the database's pg_net,
+and 401 for a dummy key, so Garmin knows the key and refuses the caller. From
+the owner's Mac mini the same key returns 200. The key in Vault and the one in
+the Keychain have the same sha256. So Garmin blocks datacenter egress for
+valid keys, and a server-side pull for this owner can only fail.
+
+- **The Mac pulls, the cloud stores and validates.** The Mac runs
+  endurance-sync's own `runGarmin` (`ingest.ts`), not a copy. The run is
+  written against a `GarminTarget`. On the server that is the Store
+  (`storeTarget`). On the Mac it is `remote_target.ts`: the key and the
+  24-hour Garmin bearer come from the Mac's Keychain, and every database step
+  goes through endurance-sync's `/mac` routes (`mac.ts`). Those routes are
+  coarse. The Mac hands over a Garmin original FIT, a Garmin summary, or
+  parsed wellness and weight values. The server parses the FIT itself, holds
+  the summary with its own `summaryRow`, bounds-checks every wellness and
+  weight value, sets `source`, `origin` and `fidelity` itself, and writes
+  through the same `ingestParsed` and Store as a server pull. The endurance
+  rules carry over unchanged: activities are written only by the sync, dedupe
+  stays in SQL, NULL ascent means unknown, and scale weight goes to
+  `bodyweight_log` with origin `garmin_api`.
+- **Credential: a per-device ingest token, not the owner's Supabase
+  session.** A refresh token on the Mac would carry everything the owner's
+  account can do, including writing sets. The ingest token
+  (`stgd_<64 hex>`, header `x-ingest-token`) does one thing: it writes this
+  user's Garmin rows through `/mac`, and only while that connection's
+  `pull_mode` is `mac`. `ingest_devices` stores only its sha256, with RLS on
+  and no policies (service role only, the `push_config` pattern). Revoking
+  sets `revoked_at`, so the row keeps the record of which device wrote.
+  `scripts/garmin-mac/register.sh` makes the token locally, puts it in the
+  Keychain through `security -i` on stdin, and sends Supabase only the hash,
+  through `supabase db query --remote` as owner-setup step 6 does.
+  The design has one Mac per owner. Registering, and `--revoke`, revoke
+  every live Garmin device of that user, so a renamed Mac cannot leave an
+  old token live. Every token also lapses after a year (`expires_at`,
+  checked on each request). The Mac never holds the service-role key, a
+  database password or a Supabase session. The pull's Deno process cannot
+  read the checkout, where gitignored `.env` files hold server secrets.
+  `supabase login` is project-admin, so the README says to `supabase logout`
+  on the Mac mini once registration is done.
+- **`integration_credentials.pull_mode`** is `server` by default and `mac`
+  for this owner. The sweep (`garminUsers`) selects only `server`
+  connections, and `/poll` and `/backfill` answer `mac_pull` without calling
+  Garmin. A future user whose key works from Supabase keeps the cloud pull
+  with no change.
+- **Health stays honest.** The Mac's runs write `integration_status` through
+  `/mac`, so `last_success_at`, `last_error` and the progress checkpoints are
+  the Mac's. The server stamps `pulled_by = 'mac'` on those writes and never
+  takes it from the client. `v_integration_health` gains `pulled_by`, so
+  "stale" now reads as "the Mac has not pulled for a day". The view's other
+  columns are unchanged.
+- **Schedule:** a launchd LaunchAgent runs hourly at :07 and at load. launchd
+  runs a missed calendar interval once on wake, which gives the at-wake run.
+  It writes JSON lines to `~/Library/Logs/strength-tracker/garmin-pull.log`,
+  holds a lock so the hourly run and a backfill never overlap, and runs with
+  Deno permissions limited to Garmin's host, the project host and
+  `/usr/bin/security`.
+- **Backfill** runs the same `runGarmin` with larger limits (`RunLimits`):
+  no 400-day floor, 300 downloads and 400 wellness days per pass, and weight
+  fetched a year per call (`weightChunkDays`; the server still makes one
+  call). It repeats until every stage's checkpoint is clear. Its start is
+  the oldest activity Garmin lists unless `--since` says otherwise.
+
+## 2026-12-07: The training picture: load lines, estimates, fuel prompt and screening (owner decisions)
+
+Design: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`.
+Evidence: `docs/research/2026-12-07-unified-load.md` and
+`docs/research/2026-12-07-methods-evidence-fuelling.md`.
+
+**The owner decided:**
+
+1. **The load chart.**
+   - It shows two EWMA lines of the athlete's own session-RPE × minutes,
+     with the same maths as CTL and ATL (42 and 7 days).
+   - They are labelled "6-week load" and "7-day load", never Fitness,
+     Fatigue or Form.
+   - Lifting and running are stacked by colour beneath them, with "this week
+     vs your usual": the range of the prior 6 complete weeks, uncoupled from
+     this week.
+   - **Still refused:**
+     - the TSB/Form number and its bands;
+     - any acute:chronic ratio;
+     - per-athlete Banister fitting.
+   - The refusal list in `docs/endurance-research.md` is amended by a dated
+     revision. Nothing in it is deleted.
+2. **Unrated sessions** show as a hatched estimate.
+   - The estimate is minutes × the athlete's median session RPE for that
+     modality over 28 days, and needs at least 5 rated sessions.
+   - "Vs usual" is hidden when fewer than 70% of sessions are rated.
+   - `load_au` stays NULL when unrated. The estimate is a separate column,
+     `load_au_est`, never written back and never summed into a printed real
+     number.
+   - The EWMA lines do include estimates, because a line over rated sessions
+     only would read an unrated session as zero. They are drawn dashed where
+     coverage is under 70%.
+3. **Fuel prompt after runs of more than 90 minutes.**
+   - Carbohydrate is one gram total, built by tapping athlete-defined
+     presets, with an optional 0–3 gut-symptom tap.
+   - g/h is derived from the run's duration. Blank means not reported.
+   - This builds on ST-111's `activity_annotations.carbs_g`.
+4. **Screening (REDs yes/no items).** The in-app coach may read the full
+   answers.
+   - Capture is opt-in. The menstrual and libido items have their own
+     opt-in.
+   - The answers are never summed, scored or stratified. A yes produces a
+     referral to a sports physician, naming the item.
+   - **The privacy cost is accepted, and the opt-in sheet states it:**
+     - the answers go to the model provider on every coach turn;
+     - a coach reply that mentions them is logged in `coach_usage` unless
+       `COACH_LOG_CONTENT=off`.
+   - Withdrawing stamps `withdrawn_at`, and every read excludes withdrawn
+     rows. Whether withdrawal should hard-delete is an open question.
+
+**Decided with them, in the spec:**
+
+- **Classic view refused.** The "classic view" that relabels the lines with
+  TrainingPeaks names is refused, because those names are Fitness and
+  Fatigue. Garmin Training Status and load ratio are never displayed or given
+  to the coach as a judgement.
+- **Protein** is shown as a target (1.6–1.8 g/kg/day from `v_bodyweight`)
+  and never captured, including the weekly tap the fuel research offered.
+- **Fuel presets sync** through an owner table, `fuel_presets`. This is a
+  second exception to "settings are device-local", after `ExercisePref`,
+  because a race plan needs them on every device.
+- **`athlete_training_prefs`** holds the athlete's one power source and the
+  screening opt-ins server-side, because server views and the coach read
+  them.
+- **Evidence policy.**
+  - `CONVENTION` keeps its code tag. It is called PRACTICE-ONLY in docs and
+    "Common coaching practice, not tested in studies" to the athlete.
+  - `PERSONAL` (at least 3 comparable exposures) is a basis on
+    `guardrail_overrides`, never a catalogue tag. It may tune a CONVENTION
+    default only.
+  - A heuristic becomes a default only if it passes four tests: no evidence
+    against it, low and reversible risk, two independent lineages, and
+    plausible and cheap to check.
+  - Conflicts resolve as follows: safety first, then NEGATIVE > STRONG >
+    MODERATE > PERSONAL > CONVENTION > WEAK, and population match beats one
+    tag level.
+- **The model chooses, code decides what is allowed.**
+  - `guardrail_allowed_actions` returns the closed list.
+  - Progression arithmetic is a visible CONVENTION table. Its one change from
+    the load research: all sets at `reps_max` with no RPE still progresses
+    (double progression), because reaching the rep ceiling is a measurement,
+    not an inference.
+  - Every coach proposal stores the state-document hash, its version, the
+    prompt version, the model id and the allowed actions.
+  - Outcomes are evaluated on a check-back date into an append-only
+    `adaptation_outcomes`, so the proposal row stays fixed.
+- **The Z2/Z3 boundary** moves to a confirmed AeT HR. The built default is
+  0.90 × LTHR (`gr_zones`), not the 85% the research text says.
+- **Anchors** (CS, AeT, LTHR, CP) are proposed by a nightly job from
+  candidate views, never changed silently. `confirm_zone_set` is OFF for the
+  in-app coach.
+- **The under-fuelling observation** fires on the count alone (at least 3 of
+  the last 5 reported runs of 2 h or more under 30 g/h), at most once every
+  6 weeks. The research's "performance drifting" condition is dropped: drift
+  has no measure yet, and the observation never acts.
+
+**Placeholders, pending the owner's coach:**
+- progression steps: +2.5%, +1.25%, −5%;
+- zone-change thresholds: CS 2.5%, HR 3 bpm;
+- the 70% coverage cutoff;
+- the estimate window;
+- the usual-range weeks;
+- gut-training steps: start 45 g/h, ±10;
+- the under-fuelling cutoff.
+
+Each is a CONVENTION catalogue row. Changing one is a migration and a new
+entry here.

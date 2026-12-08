@@ -84,6 +84,12 @@ import {
   registerProposeSeason,
   registerRecordDisruption,
 } from "../tools/seasons.ts";
+import {
+  registerGetAdaptationEvidence,
+  registerGetAdaptationProposals,
+  registerProposeAdjustment,
+  registerProposeDeload,
+} from "../tools/adaptation.ts";
 import { registerCalculateZones, registerGetGuardrails } from "../tools/guardrails.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
@@ -175,6 +181,15 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   registerProposeActivityAnnotation(server, db, ctx);
   registerGetRaceDebriefs(server, db, ctx);
   registerProposeRaceDebrief(server, db, ctx);
+  // ST-100 listening and adaptation. Two reads and two writes that are
+  // PROPOSALS (unconfirmed adaptation_proposals rows, whose trigger refuses a
+  // confirmation from anything but the athlete's own session), so they stay
+  // ON for the in-app coach like propose_phase_change. The guardrails engine
+  // (ST-97) plugs in as the fourth argument of the two proposal tools.
+  registerGetAdaptationEvidence(server, db, ctx);
+  registerGetAdaptationProposals(server, db, ctx);
+  registerProposeDeload(server, db, ctx);
+  registerProposeAdjustment(server, db, ctx);
   // ST-97 guardrails engine: reads only. The checks that refuse a draft run
   // inside propose_season, propose_phase_change, upsert_program and
   // update_planned_workout.

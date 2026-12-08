@@ -466,6 +466,11 @@ const EXPECTED_ANNOTATIONS: Record<
   propose_activity_annotation: { readOnly: false, destructive: false },
   get_race_debriefs: { readOnly: true, destructive: false },
   propose_race_debrief: { readOnly: false, destructive: false },
+  // ST-100: two reads, and two proposals the athlete confirms in the app.
+  get_adaptation_evidence: { readOnly: true, destructive: false },
+  get_adaptation_proposals: { readOnly: true, destructive: false },
+  propose_deload: { readOnly: false, destructive: false },
+  propose_adjustment: { readOnly: false, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },

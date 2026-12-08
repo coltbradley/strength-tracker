@@ -49,6 +49,8 @@ type StandingFactKind = (typeof STANDING_FACTS_KINDS)[number];
 
 /** Coach conclusions due for a look. */
 export const OBSERVATIONS_CAP = 5;
+/** Adaptations shown (confirmed and proposed together); the rest are counted. */
+export const ADAPTATIONS_CAP = 6;
 /** Exercise names one week line shows before it counts the rest. */
 const WEEK_NAME_CAP = 10;
 /** Planned days read for one week: several programs can share a date. */
@@ -703,6 +705,110 @@ async function observations(db: Client, userId: string, today: string): Promise<
 }
 
 // ---------------------------------------------------------------------------
+// adaptations (ST-100)
+
+export interface AdaptationLine {
+  id: string;
+  kind: string;
+  modality: string;
+  exercise_id: string | null;
+  starts_on: string;
+  ends_on: string;
+  status: "in_effect" | "upcoming" | "pending" | "stale";
+}
+
+// One literal per view, so scripts/check-selects.mjs checks the columns.
+const ACTIVE_ADAPTATION_COLUMNS =
+  "adaptation_id, kind, modality, exercise_id, starts_on, ends_on, in_effect";
+const PENDING_ADAPTATION_COLUMNS =
+  "proposal_id, kind, modality, exercise_id, starts_on, ends_on, stale";
+
+/**
+ * ADAPTATIONS: what the lifter decided and what is waiting for them, one line
+ * each, names sides and dates only (the evidence and explanation stay behind
+ * get_adaptation_proposals, so this block cannot grow with them). A pending
+ * proposal is NOT in effect and says so; and the app cannot take their yes or
+ * no yet, so the block does not send the coach to ask them to confirm it there.
+ * `labels` maps an exercise id to what the block may say for it.
+ */
+export function formatAdaptations(items: AdaptationLine[], labels: Map<string, string>): string[] {
+  if (items.length === 0) return ["\nADAPTATIONS: none confirmed or proposed."];
+  const label: Record<AdaptationLine["status"], string> = {
+    in_effect: "in effect (they confirmed)",
+    upcoming: "confirmed, not started yet",
+    pending: "proposed, waiting for their yes or no; NOT in effect",
+    stale: "proposed, window over; NOT in effect",
+  };
+  const lines = ["\nADAPTATIONS:"];
+  for (const a of items.slice(0, ADAPTATIONS_CAP)) {
+    const ex = a.exercise_id === null ? "" : `, ${labels.get(a.exercise_id) ?? HIDDEN_EXERCISE}`;
+    const what = `${oneLine(a.kind, 40).replace(/_/g, " ")} (${oneLine(a.modality, 20)}${ex})`;
+    lines.push(`  - ${what} ${a.starts_on} to ${a.ends_on}: ${label[a.status]} [id ${a.id}]`);
+  }
+  if (items.length > ADAPTATIONS_CAP) {
+    lines.push(`  (${items.length - ADAPTATIONS_CAP} more: get_adaptation_proposals)`);
+  }
+  if (items.some((a) => a.status === "pending" || a.status === "stale")) {
+    lines.push(
+      "  (A proposal changes nothing until they confirm it, and the app cannot take that yes " +
+        "or no yet: confirming comes in a later app release. Do not describe a proposal as done.)",
+    );
+  }
+  return lines;
+}
+
+/**
+ * Both reads are filtered to the caller in code (service role), and either
+ * failing throws: the section is then "unknown" and reported, never "none".
+ */
+async function adaptations(db: Client, userId: string): Promise<string[]> {
+  const [active, pending] = await Promise.all([
+    rows<Record<string, unknown>>(
+      db.from("v_active_adaptations")
+        .select(ACTIVE_ADAPTATION_COLUMNS)
+        .eq("user_id", userId)
+        .order("starts_on", { ascending: true }),
+      "v_active_adaptations",
+    ),
+    rows<Record<string, unknown>>(
+      db.from("v_adaptation_proposals")
+        .select(PENDING_ADAPTATION_COLUMNS)
+        .eq("user_id", userId)
+        .order("starts_on", { ascending: true }),
+      "v_adaptation_proposals",
+    ),
+  ]);
+  const items: AdaptationLine[] = [
+    ...active.map((a): AdaptationLine => ({
+      id: String(a.adaptation_id),
+      kind: String(a.kind),
+      modality: String(a.modality),
+      exercise_id: (a.exercise_id as string | null) ?? null,
+      starts_on: String(a.starts_on),
+      ends_on: String(a.ends_on),
+      status: a.in_effect ? "in_effect" : "upcoming",
+    })),
+    ...pending.map((p): AdaptationLine => ({
+      id: String(p.proposal_id),
+      kind: String(p.kind),
+      modality: String(p.modality),
+      exercise_id: (p.exercise_id as string | null) ?? null,
+      starts_on: String(p.starts_on),
+      ends_on: String(p.ends_on),
+      status: p.stale ? "stale" : "pending",
+    })),
+  ];
+  // Only the lines shown can name an exercise, so only those ids are checked.
+  const shown = items.slice(0, ADAPTATIONS_CAP);
+  const labels = await exerciseLabels(
+    db,
+    userId,
+    shown.map((a) => a.exercise_id).filter((x): x is string => x !== null),
+  );
+  return formatAdaptations(items, labels);
+}
+
+// ---------------------------------------------------------------------------
 // exercise visibility
 
 /** What the block says in place of an exercise the caller may not see. */
@@ -734,6 +840,30 @@ async function hiddenExerciseIds(db: Client, userId: string, ids: string[]): Pro
   );
   const mine = new Set(owned.map((o) => o.exercise_id));
   return new Set(custom.map((c) => c.id).filter((id) => !mine.has(id)));
+}
+
+/**
+ * What the block may call each of `ids`: HIDDEN_EXERCISE for another account's
+ * private exercise (hiddenExerciseIds, above), otherwise the library name from
+ * ONE read of the ids that remain, so a hidden row's name is never even
+ * fetched. An id the library does not hold keeps the id itself. Names are
+ * cross-user input (AGENTS.md): one line, bounded. Throws on a failed read.
+ */
+async function exerciseLabels(db: Client, userId: string, ids: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  const out = new Map<string, string>();
+  if (unique.length === 0) return out;
+  const hidden = await hiddenExerciseIds(db, userId, unique);
+  const visible = unique.filter((id) => !hidden.has(id));
+  for (const id of hidden) out.set(id, HIDDEN_EXERCISE);
+  if (visible.length === 0) return out;
+  const named = await rows<{ id: string; name: string | null }>(
+    db.from("exercises").select("id, name").in("id", visible),
+    "exercises",
+  );
+  const names = new Map(named.map((n) => [n.id, oneLine(n.name, 80)]));
+  for (const id of visible) out.set(id, names.get(id) || id);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -782,7 +912,7 @@ async function runningSession(
       .limit(SESSION_SETS_SHOWN),
     "v_live_sets",
   );
-  const hidden = await hiddenExerciseIds(db, userId, recent.map((x) => x.exercise_id));
+  const labels = await exerciseLabels(db, userId, recent.map((x) => x.exercise_id));
   const label = (s.planned_workout_id && labelFor(s.planned_workout_id)) || "unplanned";
   const lines = [`\nA SESSION IS IN PROGRESS (${label}), started ${s.started_at}.`];
   if (recent.length === 0) {
@@ -796,7 +926,7 @@ async function runningSession(
       const work = x.duration_seconds !== null && x.duration_seconds !== undefined
         ? `${x.duration_seconds}s`
         : `${formatLoad(x.load_kg, unit, x)} x ${x.reps}`;
-      const name = hidden.has(x.exercise_id) ? HIDDEN_EXERCISE : x.exercise_id;
+      const name = labels.get(x.exercise_id) ?? HIDDEN_EXERCISE;
       lines.push(`  - ${name}: ${work} (${x.set_type})`);
     }
   }
@@ -1001,7 +1131,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
   const days = weekDates(today, weekStartsOn);
 
   const unknown = (what: string) => [`\n(Could not read ${what} just now; do not read its absence as "none".)`];
-  const [memory, prof, hurt, seasonLines, summaryLines, trendLine, obs, week] = await Promise.all([
+  const [memory, prof, hurt, seasonLines, summaryLines, trendLine, obs, adapt, week] = await Promise.all([
     attempt("memory", () => standingFacts(db, userId), null as string | null),
     attempt("profile", () => profile(db, userId, today), ["Training constraints on record: could not be read."]),
     attempt("injuries", () => injuries(db, userId), unknown("current injuries")),
@@ -1009,6 +1139,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
     attempt("summary", () => summary(db, userId, today), unknown("recent training counts")),
     attempt("trends", () => trends(db, userId, unit), "\nTRENDS: could not be read just now."),
     attempt("observations", () => observations(db, userId, today), unknown("open coach observations")),
+    attempt("adaptations", () => adaptations(db, userId), unknown("adaptations (confirmed or proposed)")),
     attempt("week", () => readWeek(db, userId, days), null as WeekRead | null),
   ]);
   const labelFor = (id: string) => {
@@ -1056,6 +1187,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
     ...summaryLines,
     trendLine,
     ...obs,
+    ...adapt,
   );
   if (week !== null) {
     lines.push(

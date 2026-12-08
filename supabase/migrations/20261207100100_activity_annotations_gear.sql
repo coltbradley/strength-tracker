@@ -161,7 +161,7 @@ begin
         raise exception 'only the athlete records a confirmed annotation'
           using errcode = '42501', hint = 'Propose it (proposed_by = ''coach'') instead.';
       end if;
-      new.confirmed_at := now();
+      new.confirmed_at := clock_timestamp();  -- not now(): two confirmations in one millisecond must still order
       new.confirmed_by := auth.uid();
       -- The athlete's new word on this activity replaces the old one, on
       -- every copy. One confirmation at a time per athlete: two written
@@ -236,7 +236,7 @@ begin
          select 1 from gear g where g.id = new.gear_id and g.user_id = new.user_id and g.retired_at is not null) then
       raise exception 'that gear has been retired since this was proposed' using errcode = '23514';
     end if;
-    new.confirmed_at := now();
+    new.confirmed_at := clock_timestamp();  -- not now(): two confirmations in one millisecond must still order
     new.confirmed_by := auth.uid();
     new.dismissed_at := null;
     perform pg_advisory_xact_lock(hashtextextended('activity_annotations:' || new.user_id::text, 0));

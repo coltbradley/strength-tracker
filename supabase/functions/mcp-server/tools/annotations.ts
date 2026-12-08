@@ -23,7 +23,7 @@ import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors
 import { trimmedText } from "../lib/writeValidation.ts";
 import { withheldNote } from "../lib/originPolicy.ts";
 
-const UUID = z.string().uuid();
+const UUID = z.string().guid();
 export const HR_SOURCES = ["chest_strap", "wrist", "arm_band", "none"] as const;
 
 function maybe<T>(res: { data: T | null; error: { message: string } | null }, what: string): T | null {

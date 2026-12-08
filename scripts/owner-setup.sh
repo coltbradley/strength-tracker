@@ -17,10 +17,10 @@
 # clipboard through a pipe and print only pass or fail.
 #
 # The one exception is step 6, which MAKES a secret rather than moving one: the
-# Garmin sweep secret is generated inside Postgres (so it never appears in SQL
-# text), read back once into a local variable, and piped to `supabase secrets
-# set` (printf is a builtin, so it is never in an argument list). It is never
-# printed, exported, logged or written to a file.
+# Garmin sweep secret is generated locally (openssl rand), held in a local
+# variable only, and handed to `supabase secrets set` and to Vault through
+# pipes (printf is a builtin, so it is never in an argument list). It is never
+# printed, exported or written to a file.
 #
 # macOS only (open, pbcopy, pbpaste, security). Written for the bash 3.2 that
 # ships with macOS as well as a newer Homebrew bash.
@@ -565,31 +565,17 @@ fn_secret_present() { # 0 present, 1 absent, 2 could not list (names only, never
 # Generate once, write to the function secret and to Vault, print nothing. The
 # value is hex, so it needs no SQL quoting; its shape is checked first.
 set_sweep_secret() {
-  # The value is generated INSIDE Postgres (gen_random_uuid is a CSPRNG; two
-  # of them are 244 random bits as 64 hex characters), so it never appears in
-  # SQL text that statement logs could keep. It is then read back once into a
-  # local variable and piped to `supabase secrets set`; never printed or
-  # written to a file.
-  if ! printf '%s\n' \
-    "do \$\$ declare v_id uuid; v_val text := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''); begin" \
-    "  select id into v_id from vault.secrets where name = '$SWEEP_VAULT_NAME';" \
-    "  if v_id is null then" \
-    "    perform vault.create_secret(v_val, '$SWEEP_VAULT_NAME', 'Shared secret for the hourly endurance-sync /sweep call (owner-setup step 6)');" \
-    "  else perform vault.update_secret(v_id, v_val); end if;" \
-    "end \$\$;" | db_write "Vault $SWEEP_VAULT_NAME"; then
-    return 1
-  fi
-  ok "Generated Vault $SWEEP_VAULT_NAME inside the database."
-  local out value
-  out=$(db_read "select 'V:' || decrypted_secret from vault.decrypted_secrets where name = '$SWEEP_VAULT_NAME'" 2>/dev/null) || {
-    err "Could not read $SWEEP_VAULT_NAME back to set the function secret."
-    return 1
-  }
-  value=$(printf '%s' "$out" | grep -oE 'V:[0-9a-f]{64}' | head -1 | cut -c3-)
-  out=""
+  # Generated locally (openssl), held in a local variable, piped to
+  # `supabase secrets set` and to Vault (SQL on stdin; printf is a builtin, so
+  # it is never in argv). Production's Vault will not decrypt for the CLI's
+  # query role, so the value cannot be made inside Postgres and read back; it
+  # reaches Supabase in the SQL text instead (only Supabase, which holds both
+  # copies anyway). Never printed, exported or written to a file.
+  local value
+  value=$(openssl rand -hex 32)
   if [[ ! $value =~ ^[0-9a-f]{64}$ ]]; then
     value=""
-    err "$SWEEP_VAULT_NAME did not read back as a 64-character hex value."
+    err "openssl did not produce a 64-character hex secret."
     return 1
   fi
   if ! printf '%s=%s\n' "$SWEEP_FN_SECRET" "$value" |
@@ -598,8 +584,20 @@ set_sweep_secret() {
     err "supabase secrets set $SWEEP_FN_SECRET failed. Re-run this step: it regenerates both."
     return 1
   fi
+  ok "Set the Edge Function secret $SWEEP_FN_SECRET."
+  if ! printf '%s\n' \
+    "do \$\$ declare v_id uuid; begin" \
+    "  select id into v_id from vault.secrets where name = '$SWEEP_VAULT_NAME';" \
+    "  if v_id is null then" \
+    "    perform vault.create_secret('$value', '$SWEEP_VAULT_NAME', 'Shared secret for the hourly endurance-sync /sweep call (owner-setup step 6)');" \
+    "  else perform vault.update_secret(v_id, '$value'); end if;" \
+    "end \$\$;" | db_write "Vault $SWEEP_VAULT_NAME"; then
+    value=""
+    err "Re-run this step: it regenerates both."
+    return 1
+  fi
   value=""
-  ok "Set the Edge Function secret $SWEEP_FN_SECRET to the same value."
+  ok "Stored the same value as Vault $SWEEP_VAULT_NAME."
 }
 
 garmin_default_expiry() {
@@ -611,9 +609,9 @@ step_6_dry() {
   dry "read-only SQL: which of $GARMIN_VAULT_SECRET, $SWEEP_VAULT_NAME, project_url exist in vault.secrets"
   dry "supabase secrets list --remote=$PROJECT_REF   (names only: is $SWEEP_FN_SECRET set)"
   dry "if both sweep secrets exist: leave alone (unless --rotate); otherwise:"
-  dry "  SQL on stdin: generate the value inside Postgres, vault.create_secret / update_secret $SWEEP_VAULT_NAME"
-  dry "  read it back once into a local variable, never printed"
+  dry "  value=\$(openssl rand -hex 32)   local variable, never printed"
   dry "  printf '$SWEEP_FN_SECRET=%s\\n' \"\$value\" | supabase secrets set --remote=$PROJECT_REF --yes --env-file /dev/stdin"
+  dry "  SQL on stdin: vault.create_secret / update_secret $SWEEP_VAULT_NAME with the same value"
   dry "if project_url is missing: vault.create_secret('https://$PROJECT_REF.supabase.co', 'project_url')"
   dry "ask: sign-in email [$(git config user.email 2>/dev/null || echo you@example.com)]; key expiry [$(garmin_default_expiry)]"
   dry "SQL: find the user in auth.users by email; skip if the garmin row is already enabled with that expiry, else upsert"
@@ -747,6 +745,17 @@ step_6() {
     return 1
   fi
   ok "Found the account for $email."
+  # integration_credentials rows are encrypted with Vault
+  # integration_encryption_key (20260921030000). It is only ever read inside
+  # Postgres, so it is generated there and never leaves the database. Created
+  # once; never rotated here (rotating would orphan every encrypted row).
+  printf '%s\n' \
+    "do \$\$ begin" \
+    "  if not exists (select 1 from vault.secrets where name = 'integration_encryption_key') then" \
+    "    perform vault.create_secret(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''), 'integration_encryption_key', 'Key for integration_credentials.secret_enc (owner-setup step 6)');" \
+    "  end if;" \
+    "end \$\$;" | db_write "Vault integration_encryption_key" || return 1
+  ok "Vault integration_encryption_key is present (generated inside the database if it was missing)."
   existing=$(db_read "select 'C:' || enabled::text || ':' || coalesce(key_expires_at::date::text, '') from integration_credentials where user_id = '$user_id' and provider = 'garmin'") || return 1
   existing=$(printf '%s' "$existing" | grep -Eo 'C:(true|false):[0-9-]*' | head -1 || true)
   if [[ $existing == "C:true:$expiry" ]]; then

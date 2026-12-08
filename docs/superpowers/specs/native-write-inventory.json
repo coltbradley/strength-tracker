@@ -8,6 +8,12 @@
   "note": "Every direct write path. Regenerate with `node scripts/write-inventory.mjs`; CI runs --check. A new entry is a write the mutation catalogue (native spec section 5) must account for.",
   "entries": [
     {
+      "file": "pwa/src/lib/adaptationProposals.ts",
+      "kind": "update",
+      "target": "adaptation_proposals",
+      "count": 1
+    },
+    {
       "file": "pwa/src/lib/checkins.ts",
       "kind": "outbox_insert",
       "target": "checkins",
@@ -153,6 +159,24 @@
     },
     {
       "file": "pwa/src/lib/mutations.ts",
+      "kind": "rpc",
+      "target": "apply_mutation",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "outbox_insert",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "outbox_update",
+      "target": "<dynamic:table>",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/mutationTransport.ts",
       "kind": "rpc",
       "target": "apply_mutation",
       "count": 1
@@ -393,6 +417,12 @@
     },
     {
       "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "update",
+      "target": "ingest_devices",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
       "target": "activities",
       "count": 1
@@ -455,6 +485,12 @@
       "file": "supabase/functions/mcp-server/lib/originPolicy.ts",
       "kind": "rpc",
       "target": "origin_model_eligible",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/adaptation.ts",
+      "kind": "insert",
+      "target": "adaptation_proposals",
       "count": 1
     },
     {

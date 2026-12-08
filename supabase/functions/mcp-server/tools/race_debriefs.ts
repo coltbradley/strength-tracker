@@ -20,7 +20,7 @@ import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
 import { trimmedSingleLineName, trimmedText } from "../lib/writeValidation.ts";
 
-const UUID = z.string().uuid();
+const UUID = z.string().guid();
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function maybe<T>(res: { data: T | null; error: { message: string } | null }, what: string): T | null {
