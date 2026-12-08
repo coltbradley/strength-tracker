@@ -5290,3 +5290,73 @@ subscription and no sale.
 **Why:** the owner builds this to train on, and review, listing and billing
 work would buy nothing for a handful of people. Revisit only if the audience changes.
 
+
+## 2026-12-08: Backups are an encrypted copy outside Supabase, restored by a drill; the personal export reads as the lifter (ST-189)
+
+**Decision:** three layers, each for a different failure.
+
+1. **Supabase's own backups,** for a bad write while the project still
+   exists. The owner records the schedule, the retention and PITR in
+   `docs/deploy.md`.
+2. **A daily encrypted copy outside the account,** for losing the project
+   or the account:
+   - `scripts/backup/backup.mjs`, scheduled by launchd on the Mac mini;
+   - restored by `restore.mjs`;
+   - proven by `restore-drill.mjs`, which runs the same restore code into a
+     fresh local stack.
+3. **A personal export,** for a lifter's own copy:
+   - server side, `public.export_catalogue()`, SECURITY INVOKER;
+   - client side, a CLI that pages PostgREST and Storage with the lifter's
+     own token.
+
+**The copy:**
+
+- **Encryption.** It is encrypted with age to public keys only. The
+  identities stay off the machine taking backups.
+- **Contents.** Roles, schema, every row (auth accounts and Storage
+  metadata included), Storage policies, pg_cron jobs and every raw file.
+- **Left out on purpose.** Vault, whose values are encrypted with the
+  project's own key; sessions and refresh tokens, since a copy lives for
+  months; and pg_net's queue, which would replay HTTP calls.
+- **Procedure.** It mirrors `supabase db dump`, and fixes what the drill
+  found that procedure loses or breaks: cron jobs, the `app_mutator`
+  membership, Storage policies, and default privileges that re-grant `anon`.
+
+**Why launchd on the Mac mini, not a GitHub Actions schedule:**
+
+- **The repo is public.** A scheduled workflow would hold the production
+  database URL and a service-level Storage key as Actions secrets. Any
+  workflow change merged to `main` could read them.
+- **Actions is unreliable here** (billing, dropped events; AGENTS.md,
+  Operations). A backup that silently stops is worse than none, because it
+  looks like one.
+- **The copy must live outside the Supabase account.** From Actions it
+  would need another cloud credential, or would land in GitHub artifacts,
+  which expire.
+- **The Mac mini is already set up for this.** It runs the owner's Garmin
+  LaunchAgent, with secrets in the Keychain (2026-12-07). It is
+  owner-controlled hardware, and launchd runs a missed night once on wake.
+
+The cost: the Mac must stay on and logged in, and its health is a log line
+the owner has to look at. A stale-backup alert is a follow-up.
+
+**Why the export is an invoker function plus paging, not one call:**
+
+- **A SECURITY DEFINER function returning the caller's rows** would bypass
+  RLS. A missed filter would be a leak, and AGENTS.md forbids
+  `anon`/`authenticated`-callable definers in `public`.
+- **An Edge Function with the service role** would make the code, not RLS,
+  the boundary.
+- **One invoker function returning a single JSON document** would hit
+  `authenticated`'s 8 s statement timeout for a lifter with years of sets
+  (about 50,000 rows).
+- **Instead,** the catalogue lists each table, its page key and its count.
+  The CLI pages each table under RLS, then re-checks every count so an
+  export taken mid-workout fails rather than lies.
+- **Coverage is a test.** A new table with a `user_id` must be in the
+  catalogue (a migration) or in `personal-export.test.mjs`'s `EXCLUDED`
+  list with its reason.
+
+**B-11** (ST-164, PR #86): a restore rewinds transaction ids. The runbook
+runs `sync.rebase` before devices reconnect, and the drill runs it on every
+restored copy once the function exists. The fix itself is ST-164's.

@@ -8,6 +8,7 @@ pwa/node_modules
 !.env.example
 supabase/.env
 supabase/functions/.env
+scripts/backup/backup.env
 
 # build output
 pwa/dist/
