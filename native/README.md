@@ -215,9 +215,8 @@ Owner steps for TestFlight for Mac:
 1. App Store Connect → Apps → New App → **macOS**, bundle ID
    `productions.graphite.strength.mac`. Register the bundle ID first in
    Certificates, IDs & Profiles if it is not listed.
-2. Give the Mac target an app icon (an `AppIcon` asset catalog in
-   `native/Mac`, reusing the iPhone's artwork). App Store Connect refuses a
-   Mac build without one.
+2. The Mac app icon is in place (`native/Mac/Assets.xcassets`, from the
+   iPhone's Stride artwork by `native/Mac/make-icon.swift`).
 3. `BUILD_NUMBER=1 native/Mac/archive.sh testflight` on a Mac signed in to
    Xcode with the team's Apple ID. Then add the testers to the Mac build in
    TestFlight.
