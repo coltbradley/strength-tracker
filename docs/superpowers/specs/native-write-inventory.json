@@ -692,6 +692,24 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/zone_sets.ts",
+      "kind": "insert",
+      "target": "zone_sets",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/zone_sets.ts",
+      "kind": "rpc",
+      "target": "zone_set_resolve",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/zone_sets.ts",
+      "kind": "rpc",
+      "target": "zone_set_zones",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/push-alerts/index.ts",
       "kind": "insert",
       "target": "push_config",

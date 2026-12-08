@@ -14,6 +14,8 @@ export const SYNCED = {
   data_origin_policy: { stream: "my_config", pk: ["origin"], global: true },
   data_origin_overrides: { stream: "my_config", pk: ["user_id", "origin"] },
   integration_status: { stream: "my_config", pk: ["user_id", "provider"] },
+  // TP-6: one config row per athlete (power source, screening opt-ins).
+  athlete_training_prefs: { stream: "my_config", pk: ["user_id"] },
 
   training_plans: { stream: "my_plan", pk: ["id"] },
   plan_phases: { stream: "my_plan", pk: ["id"] },
@@ -60,6 +62,8 @@ export const SYNCED = {
   gear: { stream: "my_endurance", pk: ["id"] },
   race_plans: { stream: "my_endurance", pk: ["id"] },
   race_debriefs: { stream: "my_endurance", pk: ["id"] },
+  // TP-6: running anchors and their proposals (the app shows and confirms them).
+  zone_sets: { stream: "my_endurance", pk: ["id"] },
 
   exercises: { stream: "library", pk: ["id"] },
 };
@@ -205,6 +209,7 @@ export const ids = (u) => ({
   act: id("80", u), actDiscarded: id("81", u), annotation: id("82", u), gear: id("83", u),
   event: id("84", u), racePlan: id("85", u), debrief: id("86", u), constraint: id("87", u), disruption: id("88", u),
   memory: id("90", u), obs: id("91", u), skip: id("92", u), mutation: id("93", u),
+  zoneSet: id("94", u), zoneSetProposal: id("95", u),
 });
 
 export const customOf = (u) => (u === A ? "Custom_A_Press" : u === B ? "Custom_B_Row" : "Custom_C_Secret");
@@ -279,6 +284,11 @@ export function fixtureSql() {
       insert into activity_annotations (id, user_id, activity_id, carbs_g, proposed_by, confirmed_at) values ('${x.annotation}','${u}','${x.act}', 40, 'athlete', now());
       insert into race_plans (id, user_id, event_id, pacing) values ('${x.racePlan}','${u}','${x.event}','[]');
       insert into race_debriefs (id, user_id, event_id, finish_s, proposed_by, confirmed_at) values ('${x.debrief}','${u}','${x.event}', 2700, 'athlete', now());
+      insert into athlete_training_prefs (user_id, power_source) values ('${u}', 'native');
+      insert into zone_sets (id, user_id, anchor, method, value, measured_on, inputs) values
+        ('${x.zoneSet}','${u}','lthr','tt_30min', 171, current_date - 10, '{"tt_minutes": 30, "avg_hr_last_20": 171}');
+      insert into zone_sets (id, user_id, anchor, method, value, measured_on, inputs, proposed_by, confirmed_at) values
+        ('${x.zoneSetProposal}','${u}','lthr','race_effort', 175, current_date - 3, '{"races": [{"minutes": 41, "avg_hr": 175}]}', 'coach', null);
       insert into checkins (id, user_id, kind, energy, note) values ('${x.checkin}','${u}','spontaneous',4,'ok');
       insert into exercise_prefs (user_id, exercise_id, bar_kg, updated_at) values ('${u}','Barbell_Squat',20, now());
       insert into exercise_notes (user_id, exercise_id, note) values ('${u}','Barbell_Squat','brace');
@@ -318,6 +328,10 @@ export function mutationWaves() {
     `insert into sessions (id, user_id, started_at) values ('00000099-0000-4000-8000-0000000000a1', '${A}', now())`,
     `update coach_observations set status = 'resolved', evidence = '{"e1rm":[150]}' where id = '${b.obs}'`,
     `update user_config set tz = 'Europe/Oslo' where user_id = '${B}'`,
+    // TP-6: the athlete confirms a coach's anchor proposal, which supersedes
+    // the live one in the same statement (two rows change, both reach the log)
+    `select set_config('app.user_id', '${A}', true);
+     update zone_sets set confirmed_at = now() where id = '${a.zoneSetProposal}'`,
     // the athlete dismisses a coach proposal (the guard asks auth.uid())
     `select set_config('app.user_id', '${A}', true);
      update phase_transitions set dismissed_at = now() where id = '${a.transition}'`,

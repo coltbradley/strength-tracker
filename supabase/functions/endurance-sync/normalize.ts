@@ -72,7 +72,10 @@ export interface LapRow {
 export type Channel =
   | "time" | "distance" | "heart_rate" | "speed" | "power" | "cadence"
   | "altitude" | "gct" | "gct_balance" | "vertical_oscillation"
-  | "vertical_ratio" | "step_length" | "temperature";
+  | "vertical_ratio" | "step_length" | "temperature"
+  // Beat-to-beat intervals (ms), one per heartbeat: the one channel NOT
+  // index-aligned with "time" (20261208160000).
+  | "rr";
 
 export interface StreamRow {
   channel: Channel;
