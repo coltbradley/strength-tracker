@@ -117,3 +117,26 @@ jobs:
       - name: iPhone packages (native/Packages)
         if: ${{ !cancelled() && hashFiles('native/Packages/Package.swift') != '' }}
         run: native/scripts/swift-test.sh native/Packages
+      # The Mac app (native/Mac, ST-168): generated with XcodeGen and built
+      # unsigned, so "the Mac target builds" has evidence on every change
+      # (audit B: it had never been built anywhere). XcodeGen is not on the
+      # runner image; the release zip is pinned by version AND by the sha256
+      # GitHub publishes for that asset, so a moved tag cannot change it.
+      # Bump both together, deliberately.
+      - name: Mac app (native/Mac, unsigned)
+        if: ${{ !cancelled() }}
+        env:
+          XCODEGEN_VERSION: "2.49.0"
+          XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          XCODEGEN="$RUNNER_TEMP/xcodegen/bin/xcodegen"
+          "$XCODEGEN" --version
+          cd native/Mac
+          "$XCODEGEN" generate
+          xcodebuild -project StrengthMac.xcodeproj -scheme StrengthMac -configuration Debug \
+            -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/mac" \
+            CODE_SIGNING_ALLOWED=NO build
