@@ -114,8 +114,8 @@ struct SessionView: View {
             VStack(alignment: .leading, spacing: Tokens.s6) {
                 if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
                 if let e = focus {
-                    if let ss = model.supersetPosition(e) {
-                        Text("\(ss.label) · superset").eyebrow(Theme.accent, weight: .bold)
+                    if let label = model.supersetLabel(e) {
+                        Text("\(label) · superset").eyebrow(Theme.accent, weight: .bold)
                     }
                     Text(e.name).font(Typeface.sans(32, .heavy, relativeTo: .largeTitle))
                         .tracking(32 * Tokens.trackTight).foregroundStyle(Theme.text)
@@ -352,8 +352,8 @@ struct EntryCard: View {
         let planned = max(entry.plannedSets, logged.count)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                if let ss = model.supersetPosition(entry) {
-                    Text(ss.label).font(Typeface.mono(14, .bold)).foregroundStyle(Theme.accent)
+                if let label = model.supersetLabel(entry) {
+                    Text(label).font(Typeface.mono(14, .bold)).foregroundStyle(Theme.accent)
                 }
                 Text(entry.name).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
                 Spacer()
@@ -535,7 +535,7 @@ struct Dock: View {
 
     func eyebrowText(_ e: Entry) -> String {
         let n = model.setsFor(e).count + 1
-        let label = model.supersetPosition(e).map { "\($0.label) · " } ?? ""
+        let label = model.supersetLabel(e).map { "\($0) · " } ?? ""
         if e.plannedSets > 0 {
             return n > e.plannedSets ? "\(label)Extra set \(n)" : "\(label)Next set · set \(n) of \(e.plannedSets)"
         }
