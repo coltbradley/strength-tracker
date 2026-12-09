@@ -18,6 +18,12 @@
 // The engine's own methods (training_bests, cp_bests) are not offered here:
 // the nightly job proposes those from the athlete's runs (v_anchor_candidates).
 //
+// #189: a proposal stores how it was made, as an adaptation proposal does
+// (TP-9, lib/provenance.ts): the training state's fingerprint and the turn's
+// prompt and model, written by the server, never the model. It cites nothing:
+// the value is computed from the numbers the athlete gave, frozen in `inputs`.
+// The nightly job stores the same fingerprint in SQL, with no prompt or model.
+//
 // Everything is scoped to db.ownerId in code: the service role bypasses RLS.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
@@ -26,6 +32,7 @@ import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { dbRefusal, guard, jsonResult, OPEN_PROPOSALS_FULL, type RequestContext, ToolError } from "../lib/errors.ts";
+import { proposalProvenance } from "../lib/provenance.ts";
 import { trimmedText } from "../lib/writeValidation.ts";
 
 export const ANCHORS = ["critical_speed", "aet_hr", "lthr", "critical_power"] as const;
@@ -255,6 +262,10 @@ export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestCo
         if (!verdict) throw new Error("resolve: no verdict");
         if (verdict.outcome !== "ok") throw new ToolError(`Not proposed: ${verdict.reason}`);
 
+        // #189: how the proposal was made. A state that cannot be read
+        // refuses it (NULL means written before #189, never "could not read").
+        const provenance = await proposalProvenance(db, ctx);
+
         let pendingQuery = db.client.from("v_zone_set_proposals")
           .select("zone_set_id, method, value, power_source")
           .eq("user_id", db.ownerId).eq("anchor", anchor);
@@ -278,6 +289,8 @@ export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestCo
             note: args.note ?? null,
             proposed_by: "coach",
             confirmed_at: null,
+            // #189 provenance, every key on every row (the bulk-insert rule).
+            ...provenance.columns,
           }).select("id");
           if (inserted.error) {
             throw dbRefusal(inserted.error, "This zone set proposal", [OPEN_PROPOSALS_FULL, "23514"]);
@@ -308,6 +321,9 @@ export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestCo
           },
           metadata: {
             already_proposed: duplicate !== undefined,
+            provenance_note: duplicate
+              ? "The identical proposal already waiting keeps the provenance it was stored with."
+              : provenance.note,
             note: "Proposed, NOT confirmed. It is not the athlete's anchor until they confirm it in the app; " +
               "confirming replaces current_anchor. You cannot confirm it.",
           },

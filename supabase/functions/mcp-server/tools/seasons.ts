@@ -20,6 +20,13 @@
 // for the in-app coach (docs/decisions.md 2026-12-06: the coach may draft
 // seasons and phase changes; the athlete confirms in the app).
 //
+// #189: a season draft and a phase change store how they were made, as an
+// adaptation proposal does (TP-9, lib/provenance.ts): the training state's
+// fingerprint and the turn's prompt and model. A phase change also cites the
+// ids it rests on (evidence_ids), each present in what it freezes: a gate of
+// the phase it moves from (gate_evidence, #109), a warned rule, or a rule id
+// from the training state's evidence, frozen with it.
+//
 // Everything is scoped to db.ownerId in code: the service role bypasses RLS.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
@@ -62,8 +69,22 @@ import {
   type TransitionKind,
 } from "../lib/seasons.ts";
 import { checkGuardrails, guardrailSummary, refuseIfBlocked } from "../lib/guardrails.ts";
+import { checkCitations, proposalProvenance } from "../lib/provenance.ts";
 
 const UUID = z.string().guid();
+
+/** Where a phase change's citable ids come from, for its refusal (#189). */
+const PHASE_CHANGE_CITATION_SOURCES =
+  "Gate ids are the exit gates of the phase it moves from, as get_guardrails evaluates them; rule ids are " +
+  "the rules a warning here names or the training state's evidence.";
+
+/** The evidence_ids input propose_phase_change takes (#189). */
+const PHASE_CHANGE_EVIDENCE_IDS = z.array(z.string().min(1).max(120)).max(10).describe(
+  "The evidence this change rests on, by id (1 to 10): a gate of the phase it moves from (e.g. " +
+    "'working_sets_done', 'time_in_phase', 'long_run_reached'; get_guardrails evaluates them), a rule a " +
+    "warning on this change names, or a rule id from the training state's evidence. Every id must be in " +
+    "what the server freezes with the proposal, or it is refused with the ids it could cite.",
+);
 
 function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -891,6 +912,11 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
         });
         refuseIfBlocked(guardrails, "This season draft");
 
+        // #189: how the draft was made, written by the server, never the
+        // model. A state that cannot be read refuses the draft (NULL means
+        // written before #189, never "could not read").
+        const provenance = await proposalProvenance(db, ctx);
+
         const live = await livePlan(db);
         const content = {
           objective: args.objective,
@@ -937,6 +963,8 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
               ...content,
               rationale: args.rationale ?? null,
               source_note: args.source_note ?? null,
+              // #189 provenance, every key on every row (the bulk-insert rule).
+              ...provenance.columns,
             })
             .select("id");
           // At the open-draft cap (ST-183), or with two leads in one block
@@ -972,6 +1000,9 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
             already_proposed: duplicate !== undefined,
             other_pending_drafts: pending.filter((p) => p.id !== id).length,
             guardrails: guardrailSummary(guardrails),
+            provenance_note: duplicate
+              ? "The identical draft already waiting keeps the provenance it was stored with."
+              : provenance.note,
             note:
               "Drafted, NOT confirmed. The current plan stays in force until the " +
               "athlete confirms this in the app; do not describe it as their plan. " +
@@ -997,10 +1028,13 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
         "give revised_ends_on), repeat, drop_back or restart. It lands as a " +
         "PROPOSAL the athlete confirms in the app; until then the current " +
         "phase is unchanged. Base it on what get_season and the training data " +
-        "show, and say why in reason. Pass evidence (the numbers you looked " +
-        "at) and it is stored as a snapshot of what you saw, never as a live " +
-        "metric. For a phase that trains both sides, or extend/repeat when " +
-        "both sides have a phase, pass track.",
+        "show, and say why in reason. Name the evidence it rests on in " +
+        "evidence_ids (a gate of the phase it moves from, a warned rule, or a " +
+        "rule id from the training state). Pass evidence (the numbers you " +
+        "looked at) and it is stored as a snapshot of what you saw, never as a " +
+        "live metric; the server freezes the gate evaluation too and stores " +
+        "how the proposal was made. For a phase that trains both sides, or " +
+        "extend/repeat when both sides have a phase, pass track.",
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         kind: z.enum(TRANSITION_KINDS),
@@ -1017,6 +1051,7 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
         ),
         reason: trimmedText(500, "reason"),
         evidence: z.record(z.string(), z.unknown()).optional(),
+        evidence_ids: PHASE_CHANGE_EVIDENCE_IDS,
       },
     },
     (args) =>
@@ -1070,10 +1105,21 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
         });
         refuseIfBlocked(guardrails, `This ${kind}`);
 
+        // #189: the gate evaluation of the phase it moves from is frozen for
+        // every move from a phase, not only the advance and skip the engine
+        // checks, so the proposal can cite the gates it rests on (an extend
+        // cites the gates that have not passed). The same evaluation
+        // get_guardrails shows; a 'start' moves from nothing.
+        const gates = guardrails.evaluation ??
+          (from === null ? null : must(
+            await db.client.rpc("evaluate_phase_gates", { p_user: db.ownerId, p_phase_id: from.id }),
+            "phase gates",
+          ));
+
         const snapshot = {
           source: "coach_proposal",
           proposed_on: today,
-          gates: guardrails.evaluation ?? null,
+          gates,
           guardrails: guardrailSummary(guardrails).warnings,
           // The warned rules' {tag, source, population, risk} as the engine
           // said them at proposal time (TP-13): frozen, never re-read as live.
@@ -1086,7 +1132,20 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
           })),
           evidence: args.evidence ?? null,
         };
-        if (new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > 12000) {
+
+        // #189 provenance: the training state's fingerprint, read now, and
+        // the ids the proposal cites, each present in what it freezes. A rule
+        // id from the state's evidence is frozen with its evidence
+        // (rule_evidence), TP-9's way.
+        const provenance = await proposalProvenance(db, ctx);
+        const { frozen, cited } = await checkCitations(
+          db,
+          snapshot,
+          args.evidence_ids,
+          provenance.state.evidence_ids,
+          PHASE_CHANGE_CITATION_SOURCES,
+        );
+        if (new TextEncoder().encode(JSON.stringify(frozen)).byteLength > 12000) {
           throw new ToolError("evidence is too large; keep it to the numbers that decided this.");
         }
 
@@ -1119,11 +1178,14 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
               effective_on,
               revised_ends_on: args.revised_ends_on ?? null,
               reason: args.reason,
-              snapshot,
+              snapshot: frozen,
               proposed_by: "coach",
               // Explicit: the column default confirms, and only the athlete's
               // own session may write a confirmed row.
               confirmed_at: null,
+              // #189 provenance, every key on every row (the bulk-insert rule).
+              ...provenance.columns,
+              cited_evidence_ids: cited,
             })
             .select("id");
           // At the open-proposal cap (#116) the database's own words go back.
@@ -1142,12 +1204,17 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
               to_phase_id: to.id,
               effective_on,
               revised_ends_on: args.revised_ends_on ?? null,
+              // What THIS call cited; an identical proposal already waiting keeps its own.
+              ...(duplicate ? {} : { cited_evidence_ids: cited }),
             },
-            gates: guardrails.evaluation ?? null,
+            gates,
           },
           metadata: {
             already_proposed: duplicate !== undefined,
             guardrails: guardrailSummary(guardrails),
+            provenance_note: duplicate
+              ? "The identical proposal already waiting keeps the provenance and citations it was stored with."
+              : `${provenance.note} The gate evaluation and the evidence ids it cites are frozen with it.`,
             note:
               "Proposed, NOT confirmed. The athlete's current phase is unchanged " +
               "until they confirm this in the app; do not describe it as done.",

@@ -7490,3 +7490,111 @@ of "Proposal provenance and outcome check-back (TP-9, ST-128)" above. Spec
   spec 5.4's measurement set instead of a decision.
 - *An empty list when there is none.* `[]` reads as "nothing happened";
   `"none"` says nothing was measured yet.
+
+## 2026-12-09: Provenance on season, phase-change and zone-set proposals (#189)
+
+GitHub issue #189, a TP-9 follow-up. It closes the second "Not done here" item
+of "Proposal provenance and outcome check-back (TP-9, ST-128)" above. Spec 5.4
+("the same shape on `season_proposals`, phase-change proposals and `zone_sets`
+proposals") and 8. Migration
+`20261209160000_proposal_provenance_other_tables.sql`. Branch
+`feat/provenance-other-proposals`.
+
+**What changed.**
+- **Columns.** `season_proposals`, `phase_transitions` and `zone_sets` gain
+  `state_doc_sha256`, `state_version`, `prompt_version` and `model_id`;
+  `phase_transitions` also gains `cited_evidence_ids`. All nullable with no
+  default: NULL means written before #189. The CHECKs are TP-9's, word for
+  word, plus `phase_change_evidence_cites` (below).
+- **The writers.** `propose_season`, `propose_phase_change` and
+  `propose_zone_set` fill the four on every row they write, through
+  `lib/provenance.ts` `proposalProvenance` (TP-9's `stateProvenance` and the
+  token's prompt and model). A state that cannot be read refuses the proposal.
+  Each result says what was stored (`provenance_note`).
+- **Phase changes cite.** `propose_phase_change` takes a required
+  `evidence_ids` (up to 10) and runs it through TP-9's `checkCitations`. An id
+  may be:
+  - a gate in the frozen gate evaluation's `gate_evidence` (#109);
+  - a rule a warning on the change names (`guardrail_evidence`, TP-13);
+  - a rule id the training state lists, read from the catalogue and frozen
+    into the snapshot's `rule_evidence`, TP-9's way.
+  An id it does not freeze is refused with the ids it could cite, and so is an
+  empty list. The CHECK `phase_change_evidence_cites` holds each stored id
+  present in the snapshot.
+- **The gate evaluation is frozen for every move from a phase.** Until now
+  only an advance or a skip froze one (`guardrail_check_phase_change` evaluates
+  the gates for those). An extend, repeat, drop_back or restart now freezes
+  `evaluate_phase_gates` of the phase it leaves: the same evaluation
+  `get_guardrails` shows, read for the owner. An extend can then cite the gates
+  that have not passed. A start moves from nothing and freezes none.
+- **The guards** (`guard_season_proposal` from #199's body,
+  `guard_phase_transition` and `guard_zone_set`, both never replaced) are
+  rebuilt from `pg_get_functiondef` of the replayed chain. Each pins its new
+  columns once written. An athlete's own phase change or anchor carrying any of
+  them is refused. An engine row carrying a prompt or a model is refused.
+  `cap_open_proposals()` is not touched.
+- **The nightly job** `propose_zone_set_candidates()` (rebuilt from its
+  replayed body) stores the state's fingerprint on every engine row, with
+  `prompt_version` and `model_id` NULL. It reads `coach_state` once per
+  athlete per run, before their first row.
+- **Sync.** `stream_changed('my_plan', false, …)` and
+  `stream_changed('my_endurance', false, …)`: nullable columns with no default
+  read as absent, so no re-pull.
+
+**Choices, each the conservative reading:**
+- **One fingerprint, two runtimes.** The nightly job is SQL and cannot call
+  `stateDocSha256`. `canonical_json()`, `canonical_json_number()` and
+  `state_doc_sha256()` write `canonicalJson`'s exact bytes: keys sorted, no
+  whitespace, strings as `JSON.stringify` escapes them, and each number as
+  JavaScript writes the double `JSON.parse` reads (`float8out`'s shortest
+  digits, laid out by ECMA-262's rules). validate-db imports
+  `trainingState.ts` and requires byte-identical answers. It checks real
+  `coach_state` documents, a list of awkward numbers (trailing zeros, 17-digit
+  doubles, both exponent switches, -0, beyond a double's range) and a document
+  of every string escape. It also reruns the job and hashes each athlete's
+  state with the TypeScript. That is the `setLoad` precedent: two copies, one
+  rule, a test that fails when they part. Keys sort by code point, which
+  matches JavaScript's UTF-16 order for every key without a character above
+  U+FFFF (`coach_state`'s keys are ASCII).
+- **Once per athlete per run** is the same document as once per row:
+  `coach_state` reads confirmed anchors only (`v_zone_sets`), so a pending
+  proposal written in the run changes nothing in it. The job's validate-db
+  check hashes the state after the run and finds the stored value.
+- **A failed state read fails the job, visibly,** as any other error there
+  does: a row is never written without its fingerprint.
+- **No `allowed_actions` or `chosen_action_id` here.** `guardrail_allowed_actions`
+  lists actions for the strength and running sides only. None of these
+  proposals is chosen from that list:
+  - a season is a draft of the athlete's priorities, checked by
+    `guardrail_check_season`;
+  - a phase move is judged by its exit gates, frozen in the snapshot with the
+    engine's `proposal` (advance, extend_repeat_or_drop_back, continue);
+  - an anchor is computed from a test (`zone_set_resolve`).
+  A column nothing can fill would read "not recorded" forever.
+- **Who cites.** Citations are for a proposal that freezes evidence. A phase
+  change does, so it cites. A season draft freezes none, and its basis is the
+  athlete's stated priorities. An anchor rests on the athlete's own numbers,
+  frozen in `inputs`. The engine is code, not a model, so its rows cite
+  nothing.
+- **`evidence_ids` accepts an empty list in the schema.** An empty list then
+  reaches `checkCitations`, whose refusal lists the citable ids, instead of a
+  bare schema error. It is still refused.
+- **No athlete check on `season_proposals`.** The table has no insert policy:
+  every row is a server draft. validate-db shows an athlete's insert refused by
+  RLS, with or without provenance.
+
+**Not done here:**
+- Reading the new columns back. `get_season` and `get_zone_sets` show
+  proposals as before; `get_adaptation_proposals` is still the only tool that
+  shows provenance.
+
+**Rejected:**
+- *Hashing `coach_state(...)::text` in SQL.* jsonb's text form is not
+  `canonicalJson`. Keys sort by length first, it has spaces, and numbers keep
+  their trailing zeros. The same document would get two fingerprints.
+- *Moving the hash into SQL for every writer.* The coach's turn log line
+  hashes the document its block was built from, in TypeScript (TP-9), and a
+  proposal's fingerprint must keep matching it. One canonical form, held equal
+  by a test, serves both runtimes.
+- *Leaving the engine's fingerprint NULL.* NULL means "written before #189";
+  an engine row from today without one would claim to be older than it is.

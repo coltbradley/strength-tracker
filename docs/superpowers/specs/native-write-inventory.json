@@ -686,6 +686,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/seasons.ts",
+      "kind": "rpc",
+      "target": "evaluate_phase_gates",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/set_goal.ts",
       "kind": "upsert",
       "target": "goals",

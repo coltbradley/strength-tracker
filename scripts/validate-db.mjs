@@ -13976,6 +13976,317 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- #189 provenance on season, phase-change and zone-set proposals (20261209160000)
+// TP-9's provenance on the other proposals the server writes: the training
+// state's fingerprint, the coach turn's prompt and model, and on a phase change
+// the ids it cites from what it freezes (its gate_evidence, #109). Written at
+// insert by the server, pinned by the guards, refused on an athlete's own row;
+// the nightly zone-set job stores the fingerprint with no prompt or model. The
+// job's fingerprint is SQL (state_doc_sha256()); it is TP-9's only if it is
+// byte-identical to lib/trainingState.ts, so the TypeScript is imported here
+// and both hash the same documents.
+console.log("\n#189 provenance on season, phase-change and zone-set proposals:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const { canonicalJson, stateDocSha256 } = await import("../supabase/functions/mcp-server/lib/trainingState.ts");
+  const VA = "00000000-0000-4000-8000-0000000f1891"; // the athlete under test
+  const VB = "00000000-0000-4000-8000-0000000f1892"; // someone else
+  await db.exec(`
+    insert into auth.users (id, email) values ('${VA}', 'va189@example.test'), ('${VB}', 'vb189@example.test');
+    insert into user_config (user_id, tz) values ('${VA}', 'UTC'), ('${VB}', 'UTC');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [VA])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const HASH = "a".repeat(64);
+  const PROMPT = "2026-12-09.1";
+  const MODEL = "claude-sonnet-5";
+  const EV = { tag: "CONVENTION", source: "s", population: "p", risk: "fitness" };
+
+  // A live season: a strength phase with two gates, the next one, and a
+  // running phase; the athlete started both current phases themselves.
+  const plan = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+                           values ($1, '#189 season', $2, $3, now()) returning id`, [VA, day(-30), day(90)])).id;
+  const phase = async (pos, name, modality, kind, s, e, gates) => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [VA, plan, pos, name, modality, kind, s, e, JSON.stringify(gates ?? { all: [], any: [] })])).id;
+  const strength = await phase(0, "Accumulation", "strength", "accumulation", day(-14), day(30), {
+    all: [{ gate: "working_sets_done", min_sets: 3 }, { gate: "time_in_phase", min_weeks: 1, max_weeks: 8 }], any: [],
+  });
+  const next = await phase(1, "Intensification", "strength", "intensification", day(31), day(60));
+  const running = await phase(2, "Base", "running", "base", day(-14), day(60));
+  for (const p of [strength, running]) {
+    await asUser(VA, `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on)
+                      values ($1, $2, $3, 'start', $4)`, [VA, plan, p, day(-14)]);
+  }
+  // The gate evaluation propose_phase_change freezes (the service role's read).
+  const gates = (await asService(`select evaluate_phase_gates($1, $2) as e`, [VA, strength])).rows[0].e;
+
+  await check("#189 fingerprint: SQL state_doc_sha256 is TP-9's stateDocSha256, byte for byte, on real and awkward documents", async () => {
+    assertEq(Object.keys(gates.gate_evidence).sort(), ["time_in_phase", "working_sets_done"], "the fixture's gates");
+    // Real coach_state documents: the main fixture lifter, TP-9's lifter (sets,
+    // check-ins, pain, outcomes) and this athlete. One statement per document,
+    // so both sides hash the very same one.
+    for (const uid of [OWNER, "00000000-0000-4000-8000-0000000f0901", VA]) {
+      const r = await one(`with s as (select coach_state($1::uuid) as d)
+                           select d, canonical_json(d) as c, state_doc_sha256(d) as h from s`, [uid]);
+      assertEq(r.d.state_version, 1, `${uid}: a v1 document`);
+      assert(r.c === canonicalJson(r.d), `${uid}: canonical JSON differs\n  sql ${r.c}\n  ts  ${canonicalJson(r.d)}`);
+      assertEq(r.h, await stateDocSha256(r.d), `${uid}: the fingerprint`);
+    }
+    // Numbers as JSON.parse then JSON.stringify leave them: trailing zeros, the
+    // shortest digits of the nearest double, both exponent switches, -0, and
+    // beyond a double's range.
+    const nums = ["0", "-0", "1", "-1", "1.50", "100.0", "0.1", "0.30000000000000004", "2.3333333333333333333", "4.355",
+      "0.000001", "0.0000001", "0.00001", "-0.00001234", "123456789012345.6", "1e15", "1e16", "1e20", "1e21",
+      "999999999999999999999", "123456789012345678901234", "9007199254740993", "1.7976931348623157e308", "5e-324",
+      "1e400", "-1e400", "1e-400"];
+    const sqlNums = (await db.query(`select canonical_json(x::jsonb) as t from unnest($1::text[]) with ordinality u(x, n) order by n`,
+      [nums])).rows.map((r) => r.t);
+    assertEq(sqlNums, nums.map((n) => JSON.stringify(JSON.parse(n))), "every number as JavaScript writes it");
+    // Strings with every escape JSON.stringify writes, keys that sort
+    // differently by length and by byte, non-ASCII text, empty containers.
+    const awkward = `{"b": 1, "a": [1.50, "q\\"b\\\\s\\n\\t\\r\\b\\f\\u0001\\u001f/", null, true, false, {"z": {}, "y": []}],
+      "aa": "é — ☃ 😀", "B": 0.0001, "_": -0.0, "": 2, "a_b": {"x": [[]]}}`;
+    const r = await one(`select canonical_json($1::jsonb) as c, state_doc_sha256($1::jsonb) as h, $1::jsonb as d`, [awkward]);
+    assertEq(r.c, canonicalJson(r.d), "the awkward document's canonical JSON");
+    assertEq(r.h, await stateDocSha256(r.d), "and its fingerprint");
+  });
+
+  await check("#189 season_proposals: the server's draft stores its provenance; every column is pinned; deciding still works", async () => {
+    const draft = (x = {}) => asService(
+      `insert into season_proposals (user_id, objective, starts_on, ends_on, phases, live_plan_id,
+                                     state_doc_sha256, state_version, prompt_version, model_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+      [VA, x.objective ?? "#189 draft", day(100), day(140),
+       JSON.stringify([{ name: "Next block", kind: "accumulation", modality: "strength", starts_on: day(100), ends_on: day(140) }]),
+       plan, "sha" in x ? x.sha : HASH, "version" in x ? x.version : 1, "prompt" in x ? x.prompt : PROMPT,
+       "model" in x ? x.model : MODEL]).then((res) => res.rows[0].id);
+    const p = await draft();
+    const row = await one(`select state_doc_sha256, state_version, prompt_version, model_id from season_proposals where id = $1`, [p]);
+    assertEq(row, { state_doc_sha256: HASH, state_version: 1, prompt_version: PROMPT, model_id: MODEL }, "stored as written");
+    for (const [col, val] of [["state_doc_sha256", `'${"b".repeat(64)}'`], ["state_version", "2"],
+      ["prompt_version", "'x'"], ["model_id", "null"]]) {
+      assertEq(await codeOf(() => asUser(VA, `update season_proposals set ${col} = ${val} where id = '${p}'`)), "23514",
+        `${col} is fixed for the athlete`);
+      assertEq(await codeOf(() => asService(`update season_proposals set ${col} = ${val} where id = $1`, [p])), "23514",
+        `${col} is fixed for the service role`);
+    }
+    await asUser(VA, `update season_proposals set dismissed_at = now() where id = '${p}'`);
+    assertEq((await one(`select model_id, dismissed_at is not null as gone from season_proposals where id = $1`, [p])),
+      { model_id: MODEL, gone: true }, "dismissed, provenance as it was");
+    // Shapes, TP-9's CHECKs.
+    assertEq(await codeOf(() => draft({ objective: "a", sha: "nothex" })), "23514", "a hash is 64 hex");
+    assertEq(await codeOf(() => draft({ objective: "b", version: null })), "23514", "a hash comes with its version");
+    assertEq(await codeOf(() => draft({ objective: "c", model: "Claude Sonnet!" })), "23514", "a model id is an id");
+    assertEq(await codeOf(() => draft({ objective: "d", prompt: "a version with spaces" })), "23514", "a prompt version is a version");
+    // Written before #189 (or by Claude Desktop, prompt and model unknown).
+    assertEq(typeof await draft({ objective: "e", sha: null, version: null, prompt: null, model: null }), "string", "NULL provenance");
+    assertEq(typeof await draft({ objective: "f", prompt: null, model: null }), "string", "a fingerprint with no model");
+  });
+
+  await check("#189 season_proposals: an athlete writes no draft, so none carries their provenance; another athlete and anon see none", async () => {
+    const own = (cols, vals) => codeOf(() => asUser(VA,
+      `insert into season_proposals (user_id, objective, starts_on, ends_on, phases, live_plan_id${cols})
+       values ('${VA}', 'mine', '${day(100)}', '${day(140)}',
+               '[{"name": "Mine", "kind": "accumulation", "modality": "strength", "starts_on": "${day(100)}", "ends_on": "${day(140)}"}]',
+               '${plan}'${vals})`));
+    assertEq(await own(", model_id", `, '${MODEL}'`), "42501", "no athlete row, with provenance");
+    assertEq(await own("", ""), "42501", "or without: only the server drafts");
+    assertEq((await asUser(VB, `select count(*)::int as n from season_proposals where user_id = '${VA}'`)).rows[0].n, 0,
+      "another athlete sees none");
+    const upd = await asUser(VB, `update season_proposals set model_id = null where user_id = '${VA}'`);
+    assertEq(upd.affectedRows ?? 0, 0, "and changes none");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select model_id from season_proposals`));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon reads none");
+  });
+
+  // A coach phase change as propose_phase_change writes it: its gate
+  // evaluation, a warned rule and a state rule frozen with their evidence.
+  const SNAPSHOT = JSON.stringify({
+    source: "coach_proposal", proposed_on: today, gates, guardrails: [],
+    guardrail_evidence: { "detraining.running": EV }, state_then: [], evidence: null,
+    rule_evidence: [{ rule: "detraining", ...EV }],
+  });
+  const change = (x = {}) => asService(
+    `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on,
+                                    reason, snapshot, proposed_by, confirmed_at,
+                                    state_doc_sha256, state_version, prompt_version, model_id, cited_evidence_ids)
+     values ($1, $2, $3, $3, 'extend', $4, $5, '#189 extend', $6, 'coach', null, $7, $8, $9, $10, $11) returning id`,
+    [VA, plan, strength, today, x.ends ?? day(40), x.snapshot ?? SNAPSHOT, "sha" in x ? x.sha : HASH,
+     "version" in x ? x.version : 1, "prompt" in x ? x.prompt : PROMPT, "model" in x ? x.model : MODEL,
+     "cited" in x ? x.cited : ["time_in_phase"]]).then((res) => res.rows[0].id);
+
+  await check("#189 phase_transitions: a coach change stores its provenance and cites ids from its frozen gate_evidence; pinned", async () => {
+    const t = await change({ cited: ["time_in_phase", "detraining.running", "detraining"] });
+    const row = await one(`select state_doc_sha256, state_version, prompt_version, model_id, cited_evidence_ids
+                             from phase_transitions where id = $1`, [t]);
+    assertEq(row, { state_doc_sha256: HASH, state_version: 1, prompt_version: PROMPT, model_id: MODEL,
+                    cited_evidence_ids: ["time_in_phase", "detraining.running", "detraining"] },
+      "a gate, a warned rule and a frozen state rule");
+    for (const [col, val] of [["state_doc_sha256", `'${"b".repeat(64)}'`], ["model_id", "'claude-opus-5-5'"],
+      ["prompt_version", "'x'"], ["cited_evidence_ids", "'{working_sets_done}'"], ["state_version", "null"]]) {
+      assertEq(await codeOf(() => asUser(VA, `update phase_transitions set ${col} = ${val} where id = '${t}'`)), "23514",
+        `${col} is fixed for the athlete`);
+      assertEq(await codeOf(() => asService(`update phase_transitions set ${col} = ${val} where id = $1`, [t])), "23514",
+        `${col} is fixed for the service role`);
+    }
+    await asUser(VA, `update phase_transitions set dismissed_at = now() where id = '${t}'`);
+    assertEq((await one(`select cited_evidence_ids, dismissed_at is not null as gone from phase_transitions where id = $1`, [t])),
+      { cited_evidence_ids: ["time_in_phase", "detraining.running", "detraining"], gone: true }, "dismissed as written");
+  });
+
+  await check("#189 phase_transitions: an id its snapshot does not hold is refused; shapes are TP-9's; NULL is a row from before", async () => {
+    assertEq(await codeOf(() => change({ cited: ["e1rm_gain"] })), "23514", "a gate this phase does not have");
+    assertEq(await codeOf(() => change({ cited: ["spike_cap"] })), "23514", "a rule nothing froze");
+    assertEq(await codeOf(() => change({ cited: [] })), "23514", "one to ten ids, or nothing");
+    assertEq(await codeOf(() => change({ cited: Array(11).fill("time_in_phase") })), "23514", "at most ten");
+    assertEq(await codeOf(() => change({ cited: ["time_in_phase"], snapshot: JSON.stringify({ source: "coach_proposal", gates: null }) })),
+      "23514", "a start's snapshot froze no gates to cite");
+    assertEq(await codeOf(() => change({ sha: "nothex" })), "23514", "a hash is 64 hex");
+    assertEq(await codeOf(() => change({ version: null })), "23514", "a hash comes with its version");
+    assertEq(await codeOf(() => change({ model: "Claude Sonnet!" })), "23514", "a model id is an id");
+    assertEq(typeof await change({ ends: day(41), sha: null, version: null, prompt: null, model: null, cited: null }), "string",
+      "NULL provenance");
+  });
+
+  await check("#189 phase_transitions: an athlete's own transition carries none; another athlete and anon see none", async () => {
+    const own = (cols, vals) => codeOf(() => asUser(VA,
+      `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on${cols})
+       values ('${VA}', '${plan}', '${running}', '${running}', 'extend', '${today}', '${day(70)}'${vals})`));
+    assertEq(await own(", model_id", `, '${MODEL}'`), "23514", "no model on an athlete row");
+    assertEq(await own(", state_doc_sha256, state_version", `, '${HASH}', 1`), "23514", "no fingerprint on an athlete row");
+    assertEq(await own(", snapshot, cited_evidence_ids", `, '${SNAPSHOT}', '{time_in_phase}'`), "23514", "no citation on an athlete row");
+    assertEq(await own("", ""), null, "the athlete's own extend lands");
+    assertEq((await asUser(VB, `select count(*)::int as n from phase_transitions where user_id = '${VA}'`)).rows[0].n, 0,
+      "another athlete sees none");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select cited_evidence_ids from phase_transitions`));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon reads none");
+  });
+
+  await check("#189 zone_sets: a coach proposal stores its provenance, pinned; an athlete's anchor carries none; an engine row no model", async () => {
+    const proposal = (by, x = {}) => asService(
+      `insert into zone_sets (user_id, anchor, method, value, measured_on, inputs, proposed_by, confirmed_at,
+                              state_doc_sha256, state_version, prompt_version, model_id)
+       values ($1, 'aet_hr', $2, $3, $4, '{"bpm": 148}', $5, null, $6, $7, $8, $9) returning id`,
+      [VA, x.method ?? "lab", x.value ?? 148, today, by, "sha" in x ? x.sha : HASH, "version" in x ? x.version : 1,
+       "prompt" in x ? x.prompt : PROMPT, "model" in x ? x.model : MODEL]).then((res) => res.rows[0].id);
+    const z = await proposal("coach");
+    assertEq(await one(`select state_doc_sha256, state_version, prompt_version, model_id from zone_sets where id = $1`, [z]),
+      { state_doc_sha256: HASH, state_version: 1, prompt_version: PROMPT, model_id: MODEL }, "stored as written");
+    for (const [col, val] of [["state_doc_sha256", `'${"b".repeat(64)}'`], ["model_id", "null"], ["prompt_version", "'x'"],
+      ["state_version", "2"]]) {
+      assertEq(await codeOf(() => asUser(VA, `update zone_sets set ${col} = ${val} where id = '${z}'`)), "23514",
+        `${col} is fixed for the athlete`);
+      assertEq(await codeOf(() => asService(`update zone_sets set ${col} = ${val} where id = $1`, [z])), "23514",
+        `${col} is fixed for the service role`);
+    }
+    await asUser(VA, `update zone_sets set dismissed_at = now() where id = '${z}'`);
+    assertEq((await one(`select model_id, dismissed_at is not null as gone from zone_sets where id = $1`, [z])),
+      { model_id: MODEL, gone: true }, "dismissed, provenance as it was");
+    assertEq(await codeOf(() => proposal("coach", { model: "Claude Sonnet!" })), "23514", "a model id is an id");
+    assertEq(await codeOf(() => proposal("coach", { version: null })), "23514", "a hash comes with its version");
+    // The engine is not a model.
+    assertEq(await codeOf(() => proposal("engine", { method: "hr_drift" })), "23514", "an engine row claims no model");
+    assertEq(await codeOf(() => proposal("engine", { method: "hr_drift", model: null })), "23514", "nor a prompt");
+    assertEq(typeof await proposal("engine", { method: "hr_drift", value: 149, prompt: null, model: null }), "string",
+      "an engine row with its fingerprint lands");
+    // The athlete's own anchor.
+    const own = (cols, vals) => codeOf(() => asUser(VA,
+      `insert into zone_sets (user_id, anchor, method, value, measured_on${cols})
+       values ('${VA}', 'lthr', 'tt_30min', 172, '${today}'${vals})`));
+    assertEq(await own(", model_id", `, '${MODEL}'`), "23514", "no model on an athlete row");
+    assertEq(await own(", state_doc_sha256, state_version", `, '${HASH}', 1`), "23514", "no fingerprint on an athlete row");
+    assertEq(await own("", ""), null, "the athlete's own anchor lands");
+    assertEq((await asUser(VB, `select count(*)::int as n from zone_sets where user_id = '${VA}'`)).rows[0].n, 0,
+      "another athlete sees none");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select model_id from zone_sets`));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon reads none");
+  });
+
+  await check("#189 nightly job: every engine row carries the state's fingerprint, as stateDocSha256 computes it, and no prompt or model", async () => {
+    // TP-6's section ran the job; its rows carry a fingerprint of the state then.
+    const before = (await db.query(`select state_doc_sha256, state_version, prompt_version, model_id from zone_sets
+                                     where proposed_by = 'engine' and inputs ? 'supporting_runs'`)).rows;
+    assert(before.length >= 4, `${before.length} engine rows`);
+    assert(before.every((x) => /^[0-9a-f]{64}$/.test(x.state_doc_sha256) && x.state_version === 1
+      && x.prompt_version === null && x.model_id === null), "a fingerprint, no prompt, no model");
+    // Run it again from nothing (rolled back), and fingerprint each athlete's
+    // state in the same transaction: the job's hash is the TypeScript one.
+    await db.exec(`begin`);
+    try {
+      await db.query(`delete from zone_sets where proposed_by = 'engine'`);
+      const n = (await one(`select propose_zone_set_candidates() as n`)).n;
+      assert(n >= 4, `the job wrote ${n}`);
+      const rows = (await db.query(`select user_id, array_agg(distinct state_doc_sha256) as h, array_agg(distinct state_version) as v,
+                                           count(*) filter (where prompt_version is not null or model_id is not null)::int as models
+                                      from zone_sets where proposed_by = 'engine' group by user_id`)).rows;
+      for (const r of rows) {
+        const s = await one(`select coach_state($1::uuid) as d`, [r.user_id]);
+        assertEq([r.h, r.v, r.models], [[await stateDocSha256(s.d)], [1], 0],
+          `${r.user_id}: one fingerprint, the state's as TypeScript hashes it, no model`);
+      }
+    } finally {
+      await db.exec(`rollback`);
+    }
+    assertEq(await codeOf(() => asUser(VA, `select propose_zone_set_candidates()`)), "42501", "still the scheduler's alone");
+  });
+
+  await check("#189 nothing new is callable by clients or a definer; cap_open_proposals is as #116 left it; sync records the shape", async () => {
+    const fns = (await db.query(`
+      select p.proname, p.prosecdef as definer,
+             has_function_privilege('anon', p.oid, 'execute') as anon,
+             has_function_privilege('authenticated', p.oid, 'execute') as authed,
+             has_function_privilege('service_role', p.oid, 'execute') as svc
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public'
+         and p.proname in ('canonical_json', 'canonical_json_number', 'state_doc_sha256', 'guard_season_proposal',
+                           'guard_phase_transition', 'guard_zone_set', 'propose_zone_set_candidates')
+       order by p.proname`)).rows;
+    assertEq(fns, [
+      { proname: "canonical_json", definer: false, anon: false, authed: false, svc: true },
+      { proname: "canonical_json_number", definer: false, anon: false, authed: false, svc: true },
+      { proname: "guard_phase_transition", definer: false, anon: false, authed: false, svc: false },
+      { proname: "guard_season_proposal", definer: false, anon: false, authed: false, svc: false },
+      { proname: "guard_zone_set", definer: false, anon: false, authed: false, svc: false },
+      { proname: "propose_zone_set_candidates", definer: false, anon: false, authed: false, svc: true },
+      { proname: "state_doc_sha256", definer: false, anon: false, authed: false, svc: true },
+    ], "invoker only; the fingerprint is the job's, not a client's");
+    const cap = (await one(`select pg_get_functiondef('public.cap_open_proposals()'::regprocedure) as d`)).d;
+    assert(!cap.includes("#189") && cap.includes("'phase_transitions'") && cap.includes("'zone_sets'"), "the cap is untouched");
+    const shape = (await db.query(`select tbl, array_agg(col order by col) filter (where col in
+                                     ('state_doc_sha256', 'state_version', 'prompt_version', 'model_id', 'cited_evidence_ids')) as cols
+                                     from (select table_name as tbl, column_name as col from information_schema.columns
+                                            where table_schema = 'public'
+                                              and table_name in ('season_proposals', 'phase_transitions', 'zone_sets')) c
+                                    group by tbl order by tbl`)).rows;
+    assertEq(shape, [
+      { tbl: "phase_transitions", cols: ["cited_evidence_ids", "model_id", "prompt_version", "state_doc_sha256", "state_version"] },
+      { tbl: "season_proposals", cols: ["model_id", "prompt_version", "state_doc_sha256", "state_version"] },
+      { tbl: "zone_sets", cols: ["model_id", "prompt_version", "state_doc_sha256", "state_version"] },
+    ], "the columns, nothing else");
+  });
+}
+
 // --- #199 one lead per block (20261209130000) -------------------------------
 // Phases of one plan that share a day are one block, and a block has one lead:
 // two different non-null block_lead values in it are refused on every write

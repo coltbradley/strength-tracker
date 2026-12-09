@@ -18,12 +18,21 @@
 // The prompt version and the model come from the turn's token (lib/auth.ts),
 // and are null for any caller that is not the in-app coach.
 //
+// #189: the same record on the other proposals the server writes. A season
+// draft (propose_season), a phase change (propose_phase_change) and a zone set
+// (propose_zone_set) store the state's fingerprint and the prompt and model
+// (proposalProvenance); a phase change also cites ids from what it freezes,
+// through the same checkCitations (its gates and warned rules, citableIds).
+// The nightly zone-set job is SQL and stores the same fingerprint through
+// state_doc_sha256() (20261209160000), held byte-identical to stateDocSha256
+// by validate-db.
+//
 // Everything is a frozen snapshot: never re-read as today's numbers.
 // Every read is scoped to db.ownerId: the service role bypasses RLS.
 
 import type { Db } from "./db.ts";
 import { must } from "./db.ts";
-import { ToolError } from "./errors.ts";
+import { type RequestContext, ToolError } from "./errors.ts";
 import { type CitedRule, readRuleEvidence } from "./evidence.ts";
 import {
   type ActionCheck,
@@ -110,14 +119,34 @@ export function withEvidenceIds<T extends EvidenceItem>(items: readonly T[]): (T
   });
 }
 
-/** The ids a frozen snapshot carries: its items' and its rules'. */
+/**
+ * The ids a frozen snapshot carries: its items' and its rules'. An
+ * adaptation's evidence has `items` and `rule_evidence`. A phase change's
+ * snapshot (#189) has the gate evaluation it froze, whose gates (the keys of
+ * `gates.gate_evidence`, #109) are its items, and the warned rules' evidence
+ * (`guardrail_evidence`, TP-13) beside any `rule_evidence` a citation froze.
+ * The CHECKs adaptation_evidence_cites and phase_change_evidence_cites read
+ * the same places.
+ */
 export function citableIds(frozen: Obj): { items: string[]; rules: string[] } {
-  const items = (Array.isArray(frozen.items) ? frozen.items : [])
-    .map((i) => (isObj(i) ? i.id : null)).filter((x): x is string => typeof x === "string");
-  const rules = (Array.isArray(frozen.rule_evidence) ? frozen.rule_evidence : [])
-    .map((r) => (isObj(r) ? r.rule : null)).filter((x): x is string => typeof x === "string");
-  return { items, rules };
+  const gates = isObj(frozen.gates) && isObj(frozen.gates.gate_evidence) ? Object.keys(frozen.gates.gate_evidence) : [];
+  const items = [
+    ...(Array.isArray(frozen.items) ? frozen.items : [])
+      .map((i) => (isObj(i) ? i.id : null)).filter((x): x is string => typeof x === "string"),
+    ...gates,
+  ];
+  const rules = [
+    ...(Array.isArray(frozen.rule_evidence) ? frozen.rule_evidence : [])
+      .map((r) => (isObj(r) ? r.rule : null)).filter((x): x is string => typeof x === "string"),
+    ...(isObj(frozen.guardrail_evidence) ? Object.keys(frozen.guardrail_evidence) : []),
+  ];
+  return { items: [...new Set(items)], rules: [...new Set(rules)] };
 }
+
+/** Where an adaptation's citable ids come from, for its refusal. */
+export const ADAPTATION_CITATION_SOURCES =
+  "Item ids come from get_adaptation_evidence; rule ids from the training state's evidence or the " +
+  "chosen action's bounded_by.";
 
 /**
  * Check the ids a proposal cites against what it freezes, and return the
@@ -126,13 +155,15 @@ export function citableIds(frozen: Obj): { items: string[]; rules: string[] } {
  * lists as evidence, or the rules that bound the chosen action); a rule cited
  * from `extraRules` has its evidence read from the catalogue and frozen too,
  * so the stored snapshot holds every id the proposal cites. Refused, with the
- * ids it could cite, otherwise.
+ * ids it could cite, otherwise. `sources` ends the refusal: where the model
+ * finds those ids for this kind of proposal.
  */
 export async function checkCitations(
   db: Db,
   frozen: Obj,
   cited: readonly string[],
   extraRules: readonly string[],
+  sources: string = ADAPTATION_CITATION_SOURCES,
 ): Promise<{ frozen: Obj; cited: string[] }> {
   const ids = [...new Set(cited)];
   const { items, rules } = citableIds(frozen);
@@ -146,10 +177,11 @@ export async function checkCitations(
         ? "A proposal cites at least one evidence id."
         : `evidence_ids ${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} not in the evidence this ` +
           "proposal freezes.") +
-        ` Cite the ids it rests on: ${offer.join(", ")}` +
-        (frozen.trimmed_items ? ". Some items were trimmed to fit the snapshot; cite one that was kept." : ".") +
-        " Item ids come from get_adaptation_evidence; rule ids from the training state's evidence or the " +
-        "chosen action's bounded_by.",
+        (offer.length === 0
+          ? " There is nothing in it to cite."
+          : ` Cite the ids it rests on: ${offer.join(", ")}` +
+            (frozen.trimmed_items ? ". Some items were trimmed to fit the snapshot; cite one that was kept." : ".")) +
+        ` ${sources}`,
     );
   }
   const fromCatalogue = ids.filter((id) => extra.has(id));
@@ -189,6 +221,40 @@ export async function stateProvenance(db: Db): Promise<StateProvenance> {
     state_version: state.state_version,
     evidence_ids: evidence.map((e) => (isObj(e) ? e.id : null)).filter((x): x is string => typeof x === "string"),
   };
+}
+
+/** The four provenance columns every server-written proposal stores (TP-9; #189). */
+export interface ProvenanceColumns {
+  state_doc_sha256: string;
+  state_version: number;
+  prompt_version: string | null;
+  model_id: string | null;
+}
+
+/**
+ * The training state's fingerprint (read now, through stateProvenance) and
+ * the turn's prompt version and model (from the token; null for any caller
+ * that is not the in-app coach), as the columns a proposal row stores, with
+ * the line the tool result says about them. #189's writers use it;
+ * adaptation proposals (TP-9) store the same four.
+ */
+export async function proposalProvenance(
+  db: Db,
+  ctx: RequestContext,
+): Promise<{ state: StateProvenance; columns: ProvenanceColumns; note: string }> {
+  const state = await stateProvenance(db);
+  const columns: ProvenanceColumns = {
+    state_doc_sha256: state.state_doc_sha256,
+    state_version: state.state_version,
+    prompt_version: ctx.promptVersion ?? null,
+    model_id: ctx.modelId ?? null,
+  };
+  const note = `Stored with the training state's fingerprint (state_version ${state.state_version}). ` +
+    (columns.prompt_version === null && columns.model_id === null
+      ? "This connection is not the in-app coach, so the prompt version and the model are not known and are " +
+        "stored as null rather than guessed."
+      : `Prompt ${columns.prompt_version ?? "unknown"}, model ${columns.model_id ?? "unknown"}.`);
+  return { state, columns, note };
 }
 
 // ---------------------------------------------------------------------------
