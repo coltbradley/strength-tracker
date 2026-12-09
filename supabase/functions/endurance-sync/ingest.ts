@@ -371,6 +371,22 @@ export interface GarminRunResult {
     repaired: number;
     upgraded: number;
     summary_only: number;
+    /**
+     * Activities this run found with no original file (the download was HTTP
+     * 404: a manually entered activity, say), each held as its summary. Not
+     * an error: the summary stands in for the effort and is upgraded in place
+     * if a file ever appears. The ids are in the run's
+     * garmin_activity_no_file log line (#162).
+     */
+    no_file: number;
+    /**
+     * Activities whose original is not a FIT (the download is a ZIP holding a
+     * GPX or TCX: an activity imported into Garmin from a file), each held as
+     * its summary, on the same terms as no_file: not an error, upgraded in
+     * place if a FIT ever appears. The ids and extensions are in the run's
+     * garmin_activity_non_fit_file log line.
+     */
+    non_fit_file: number;
     deferred: number;
   };
   wellness_days?: number;
@@ -545,14 +561,50 @@ export function summaryRow(s: GarminActivitySummary): NormalizedActivity | null 
   };
 }
 
-/** The FIT inside Garmin's download (a ZIP holding `<id>_ACTIVITY.fit`), or the bytes as they came. */
+/**
+ * Garmin's download is a readable ZIP whose files include no FIT: the original
+ * was a GPX or TCX (an activity imported into Garmin from a file), which this
+ * sync does not parse. Like a 404, nothing is wrong on either side, so once
+ * its summary is held it is counted (activities.non_fit_file), not an error.
+ * Its own class, and not a ParseError, so it is never confused with a FIT
+ * that will not parse: that is our parser's bug and stays an error.
+ */
+export class NonFitOriginal extends Error {
+  /**
+   * Each file's extension, lowercased, distinct and sorted ("(none)" for a
+   * file without one, "(other)" for one that is not short and alphanumeric).
+   * Never a file name or a byte of content: this goes to the log.
+   */
+  readonly extensions: string[];
+  constructor(readonly garminId: string, names: string[]) {
+    const extensions = [...new Set(names.map(fileExtension))].sort();
+    super(`download for ${garminId} held no .fit file, only ${extensions.map((x) => x.startsWith("(") ? x : `.${x}`).join(", ")}`);
+    this.extensions = extensions;
+  }
+}
+
+function fileExtension(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  if (dot < 0 || dot === base.length - 1) return "(none)";
+  const ext = base.slice(dot + 1).toLowerCase();
+  return /^[a-z0-9]{1,10}$/.test(ext) ? ext : "(other)";
+}
+
+/**
+ * The FIT inside Garmin's download (a ZIP holding `<id>_ACTIVITY.fit`), or the
+ * bytes as they came. A ZIP of files with no FIT among them is a
+ * NonFitOriginal; one with no files at all is a ParseError, as is a FIT that
+ * will not parse, and a corrupt archive is a ZipError.
+ */
 export async function fitFromDownload(bytes: Uint8Array, id: string): Promise<Uint8Array> {
   if (!isZip(bytes)) return bytes;
   const entries = await unzip(bytes);
   const fit = entries.find((e) => e.name.toLowerCase() === `${id}_activity.fit`) ??
     entries.find((e) => e.name.toLowerCase().endsWith(".fit"));
-  if (!fit) throw new ParseError(`download for ${id} held no .fit file`);
-  return fit.bytes;
+  if (fit) return fit.bytes;
+  if (entries.length === 0) throw new ParseError(`download for ${id} held no files`);
+  throw new NonFitOriginal(id, entries.map((e) => e.name));
 }
 
 /**
@@ -565,11 +617,22 @@ function authRefused(e: unknown): boolean {
 }
 
 /**
- * The file is honestly unavailable (Garmin has none, or what it has is not a
- * readable FIT): only then is the summary held in its place.
+ * The file is honestly unavailable (Garmin has none, its original is not a
+ * FIT, or what it has is not a readable FIT): only then is the summary held
+ * in its place.
  */
 function noUsableFile(e: unknown): boolean {
-  return e instanceof ParseError || e instanceof ZipError || (e instanceof GarminError && e.status === 404);
+  return e instanceof ParseError || e instanceof ZipError || e instanceof NonFitOriginal || noOriginalFile(e);
+}
+
+/**
+ * Garmin keeps no original file for the activity (HTTP 404 on its download; a
+ * manually entered activity has none). Unlike a file that will not parse,
+ * nothing is wrong on either side, so once its summary is held it is counted
+ * (activities.no_file), not an error (#162).
+ */
+function noOriginalFile(e: unknown): boolean {
+  return e instanceof GarminError && e.status === 404;
 }
 
 async function bearer(t: GarminTarget, key: string, deps: GarminDeps): Promise<{ token: string; renew: () => Promise<string> }> {
@@ -753,8 +816,13 @@ export async function runGarmin(
   // --- activities
   const acts = {
     listed: 0, list_pages: 0, list_capped: false,
-    inserted: 0, duplicates: 0, already_held: 0, repaired: 0, upgraded: 0, summary_only: 0, deferred: 0,
+    inserted: 0, duplicates: 0, already_held: 0, repaired: 0, upgraded: 0, summary_only: 0, no_file: 0, non_fit_file: 0,
+    deferred: 0,
   };
+  /** The Garmin ids behind acts.no_file, for the log line only (last_result has a size cap). */
+  const noFileIds: string[] = [];
+  /** What acts.non_fit_file counts, for its log line only: Garmin ids and file extensions. */
+  const nonFit: { activity_id: string; extensions: string[] }[] = [];
   const progress = await t.readProgress();
 
   // Rows whose details never landed are rebuilt from their own stored file,
@@ -843,15 +911,41 @@ export async function runGarmin(
           stoppedAt ??= whenUtc(s.startTimeGMT);
           throw e;
         }
+        // A summary this activity already holds in place of its file.
+        let summaryHeld = held?.needs_file === true;
         if (noUsableFile(e) && !held) {
           // No usable file: hold the summary so the effort still counts, at
           // the lowest fidelity, and say so. A later run that gets the file
           // upgrades this row (needs_file).
           try {
-            if (await t.holdSummary(s)) acts.summary_only++;
+            if (await t.holdSummary(s)) {
+              acts.summary_only++;
+              summaryHeld = true;
+            }
           } catch (insertErr) {
             await record("activities", insertErr, `activity ${id} summary: `);
           }
+        }
+        // Garmin has no original file and the summary is held: counted, not
+        // an error, so the run (and a Mac backfill pass) is not failed by it.
+        // A held summary stays needs_file, so every run that lists it asks
+        // again (an hourly poll lists only its overlap window) and picks the
+        // file up the day one appears; each ask is counted again, never failed.
+        // Not held (the summary has no start or duration, or the insert
+        // failed): still the error below, since nothing stands in for it.
+        if (noOriginalFile(e) && summaryHeld) {
+          acts.no_file++;
+          noFileIds.push(id);
+          continue;
+        }
+        // The same for an original that is not a FIT (a GPX or TCX imported
+        // into Garmin): this sync does not parse those, and the summary stands
+        // in. A FIT that will not parse and a corrupt archive are not this
+        // case: they fall through to the error below.
+        if (e instanceof NonFitOriginal && summaryHeld) {
+          acts.non_fit_file++;
+          nonFit.push({ activity_id: id, extensions: e.extensions });
+          continue;
         }
         // Anything else (a row the database refused, a bug) is this activity's
         // alone: recorded, and the loop moves on. A row already written stays
@@ -875,6 +969,15 @@ export async function runGarmin(
     // The stage stopped: everything from `since` is still pending, unless a
     // later start was already noted.
     stoppedAt ??= since.toISOString();
+  }
+  if (noFileIds.length > 0) {
+    // The owner's view of what acts.no_file counts: Garmin ids only, never a body.
+    deps.log?.({ event: "garmin_activity_no_file", user_id: opts.userId, count: noFileIds.length, activity_ids: noFileIds });
+  }
+  if (nonFit.length > 0) {
+    // The owner's view of what acts.non_fit_file counts: Garmin ids and each
+    // original's extension, never a file name or content.
+    deps.log?.({ event: "garmin_activity_non_fit_file", user_id: opts.userId, count: nonFit.length, activities: nonFit });
   }
   // Save where unfinished work starts, or clear it once a run got through.
   try {
