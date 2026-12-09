@@ -28,6 +28,7 @@ vi.mock("../lib/errors", () => ({ reportError: vi.fn(), toast: vi.fn() }));
 import { reportError } from "../lib/errors";
 
 import { OAuthConsent } from "./OAuthConsent";
+import { viWaitFor } from "../test-wait";
 
 const DETAILS = {
   authorization_id: "auth-1",
@@ -110,7 +111,7 @@ describe("OAuthConsent", () => {
     });
     render(<OAuthConsent email="val@example.com" />);
     fireEvent.click(await screen.findByRole("button", { name: "Allow" }));
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(h.assign).toHaveBeenCalledWith(
         "https://chatgpt.com/cb?code=x&state=y",
       ),
@@ -128,7 +129,7 @@ describe("OAuthConsent", () => {
     });
     render(<OAuthConsent email="val@example.com" />);
     fireEvent.click(await screen.findByRole("button", { name: "Deny" }));
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(h.assign).toHaveBeenCalledWith(
         "https://chatgpt.com/cb?error=access_denied",
       ),
@@ -141,7 +142,7 @@ describe("OAuthConsent", () => {
       error: null,
     });
     render(<OAuthConsent email="val@example.com" />);
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(h.assign).toHaveBeenCalledWith("https://chatgpt.com/cb?code=z"),
     );
   });

@@ -18,6 +18,7 @@ import { TrainingMaxSheet } from "./TrainingMaxSheet";
 import { onPlanChanged } from "../lib/planChanges";
 import { notifyCoachDataChanged } from "../lib/coachChanges";
 import { resetDbForTests } from "../lib/db";
+import { viWaitFor } from "../test-wait";
 
 const h = vi.hoisted(() => ({ setTrainingMax: vi.fn(), getTrainingMaxes: vi.fn() }));
 
@@ -62,7 +63,7 @@ async function setBenchTm() {
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "SET TM" }));
   });
-  await vi.waitFor(() => expect(h.setTrainingMax).toHaveBeenCalled());
+  await viWaitFor(() => expect(h.setTrainingMax).toHaveBeenCalled());
 }
 
 describe("TrainingMaxSheet", () => {
@@ -136,6 +137,6 @@ describe("TrainingMaxSheet", () => {
     expect(h.getTrainingMaxes).toHaveBeenCalledTimes(1);
 
     await act(async () => notifyCoachDataChanged(["trainingMaxes"]));
-    await vi.waitFor(() => expect(h.getTrainingMaxes).toHaveBeenCalledTimes(2));
+    await viWaitFor(() => expect(h.getTrainingMaxes).toHaveBeenCalledTimes(2));
   });
 });
