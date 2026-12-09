@@ -597,6 +597,32 @@ To see who is near a limit, in the SQL editor (no client can read the table):
 `select * from endurance_sync_usage order by day desc, bytes desc limit 20;`.
 Raising a limit needs no migration and no counter reset.
 
+What the routes answer besides that (ST-43 to ST-46,
+`docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no
+setting to change:
+
+- Any path but `/sweep`, `/poll`, `/backfill`, `/upload`, `/mac` and
+  `/mac/file` is **404** (a POST to the function root used to run a poll).
+- A `/poll` or `/backfill` body over 4 KiB is **413**; one that is not empty or
+  a JSON object, a field `/poll` does not take, or a `/backfill` field other
+  than `since` is **400**. A `since` outside 400 days back through tomorrow is
+  **400**, not clamped; no `since` is still the 400-day default.
+- One server run per athlete at a time: a `/poll` or `/backfill` while the
+  athlete's last run started under 150 s ago is **429** with `Retry-After` and
+  `result.status = "busy"`, and calls no one; the sweep skips that athlete for
+  the hour.
+- A run whose data landed but a status write failed is `partial`: **503**,
+  retryable, `last_error` begins "Status bookkeeping failed" and
+  `last_success_at` is not stamped. The next run repeats the bookkeeping and
+  imports nothing twice.
+- Each run's Garmin work has a deadline (120 s in all; activities 40 s,
+  wellness 60 s, weight 15 s); a Garmin request it cuts off is a retryable
+  error naming the deadline. The sweep runs four athletes at a time.
+- A key Garmin rejects at the token exchange is marked in
+  `last_result.credential_rejected`, and the hourly sweep stops asking with
+  that same key (it records `sweep_skipped_at` each hour instead). Changing
+  the key resumes the sweep; `/poll`, `/backfill` and the Mac pull always try.
+
 Three Vault rows. Never in a migration, config file or chat:
 
 - `endurance_sweep_secret`: the same value as `ENDURANCE_SWEEP_SECRET`, made

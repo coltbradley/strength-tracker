@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 216,
+    "completed_code": 220,
     "decision": 20,
     "needs_reproduction": 17,
-    "deferred": 15
+    "deferred": 11
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -13971,20 +13971,26 @@
         "G12-F06",
         "A-77"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/endurance-sync/providers.ts:65 fetch lacks timeout; second provider runs after first at supabase/functions/endurance-sync/index.ts:253.",
-        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). Every Garmin call now carries AbortSignal.timeout(30 s) (supabase/functions/endurance-sync/garmin.ts:24, used at :99 and :135), the wellness stage has a 60 s budget (ingest.ts:442; sync.test.ts:742 \"a slow Garmin stops the wellness stage within one request of its budget\"), and with one API provider the serial second-provider wait no longer exists. Not re-triaged here: no test drives a hanging activity listing or download."
+        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). Every Garmin call now carries AbortSignal.timeout(30 s) (supabase/functions/endurance-sync/garmin.ts:24, used at :99 and :135), the wellness stage has a 60 s budget (ingest.ts:442; sync.test.ts:742 \"a slow Garmin stops the wellness stage within one request of its budget\"), and with one API provider the serial second-provider wait no longer exists. Not re-triaged here: no test drives a hanging activity listing or download.",
+        "2026-12-09 (ST-43): every Garmin request runs under its stage's deadline as well as its own 30 s timeout (supabase/functions/endurance-sync/garmin.ts:56 startDeadline, :65 requestSignal, GarminClient.setDeadline :198; the token exchange and the 401 re-mint too). runGarmin gives each stage the smaller of its budget and what is left of a 120 s run budget (ingest.ts:573 RUN_BUDGET_MS, :575 ACTIVITY_BUDGET_MS 40 s, WELLNESS_BUDGET_MS 60 s, :577 WEIGHT_BUDGET_MS 15 s; beginStage :1043). A request the deadline cuts off is a retryable GarminDeadlineError (garmin.ts:49) recorded like any retryable failure: the stage stops, its pending start is kept, later stages still run. A deadline passing between downloads (our side slow, not Garmin) defers the rest without an error (ingest.ts:1169, log garmin_stage_deadline :1252). The sweep runs athletes in a pool of four (handler.ts:70 SWEEP_CONCURRENCY, :230 pooled, :206 sweepOne), each under its own run deadline and with its own result. The Mac's hourly pull and backfill pass carry their own budgets (scripts/garmin-mac/pull.ts:60 PULL_LIMITS, :49 BACKFILL_LIMITS). Spec: docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
+        "2026-12-09 (ST-43), supabase/functions/endurance-sync/hardening.test.ts: \"BE-076: a hanging activity list fails the run retryably within its deadline; wellness and weight still land\"; \"BE-076: a wellness request in flight is cut off at the stage deadline, and weight still runs\"; \"BE-076: a deadline passing between downloads defers the rest without an error\"; \"BE-076: the sweep returns a healthy athlete's result while another athlete's Garmin hangs\" (the healthy run's success is written before the hung run's deadline). Deno 2.9.8: supabase/functions/endurance-sync deno check index.ts and deno test --allow-env --allow-read 142 passed, 0 failed (121 before; 21 new in hardening.test.ts, one sync.test.ts test rewritten); scripts/garmin-mac deno check pull.ts and lock.test.ts 22 passed, 0 failed."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Bound per-provider fetch and page work; isolate provider timeout and add appropriate concurrency.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet exercised against the hosted function or a real Garmin account.",
+      "next_action": "Live acceptance: read a sweep or Mac pull log after a slow or failed Garmin run; the failure names its deadline and the run ends within its budget.",
       "files": [
         "supabase/functions/endurance-sync/index.ts",
         "supabase/functions/endurance-sync/garmin.ts",
-        "supabase/functions/endurance-sync/ingest.ts"
+        "supabase/functions/endurance-sync/ingest.ts",
+        "supabase/functions/endurance-sync/handler.ts",
+        "supabase/functions/endurance-sync/hardening.test.ts",
+        "scripts/garmin-mac/pull.ts",
+        "docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md"
       ],
       "acceptance": [
         "Hanging provider produces bounded retryable failure and does not prevent other provider result."
@@ -14007,13 +14013,13 @@
           "title": "Provider fetches have no deadline and run serially"
         }
       ],
-      "notes": "Phase 5 prerequisite. 2026-12-08 (ST-186): candidate for re-triage; the Garmin adapter has per-call timeouts and there is no second provider.",
+      "notes": "Phase 5 prerequisite. 2026-12-08 (ST-186): candidate for re-triage; the Garmin adapter has per-call timeouts and there is no second provider. 2026-12-09 (ST-43): the owner gave the go. With one provider left, \"another provider\" is the run's other stages and the sweep's other athletes; both are covered. Residual: more than four server-pulled athletes whose Garmin all hang at once could outlast one worker (the later ones are reached by the next hourly sweep); today the server sweep pulls no one.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Bound per-provider fetch and page work; isolate provider timeout and add appropriate concurrency.",
+      "implementation_boundary": "Implemented 2026-12-09 (ST-43): stage and run deadlines on every Garmin request; the sweep pooled four at a time. Live acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -14026,6 +14032,11 @@
           "date": "2026-12-08",
           "status": "deferred",
           "reason": "ST-186 (#96): providers.ts removed (5133b38); file references now point at the Garmin adapter's per-call timeouts. State unchanged; re-triage is an owner call."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-43: stage deadlines within a 120 s run budget cut off a hanging Garmin request (retryable) without costing the other stages; the sweep runs athletes in a pool of four, each isolated. hardening.test.ts covers a hung listing, a hung wellness request, a deadline between downloads and a hung athlete in the sweep. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-076"
@@ -14038,17 +14049,24 @@
         "A-22",
         "EDGE-14"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/functions/endurance-sync/index.ts:168 success status update result ignored; failure update at 191 also ignored."
+        "supabase/functions/endurance-sync/index.ts:168 success status update result ignored; failure update at 191 also ignored.",
+        "2026-12-09 (ST-44): every integration_status write in a run, and the token cache save and drop, goes through one checked helper that never throws (supabase/functions/endurance-sync/ingest.ts:975 bookkeep, :963 noteBookkeeping, bearer's cacheFailed :765). A failed write is reported in bookkeeping_errors (and to Sentry when ours), its fields are re-sent with the run's outcome write (the repair), and the run is `partial` (:1471): retryable, status_saved saying whether the outcome landed, last_error recorded and last_success_at never stamped (:1452), so v_integration_health shows it failing until a clean run. /poll and /backfill answer 503 for partial (handler.ts:95). The sweep's own failure record is checked, not .catch(() => {}) (handler.ts:206 sweepOne). Token-cache failures carry no error text (a failed encrypt can quote the bearer). The Mac backfill treats partial like a retryable failure (scripts/garmin-mac/pull.ts:138, :196). Spec: docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
+        "2026-12-09 (ST-44), supabase/functions/endurance-sync/hardening.test.ts: \"BE-077: a failed attempt write does not stop the run, is repaired in the outcome write, and is partial\"; \"BE-077: every status write failing is a 503 partial with the counts saved; the retry imports nothing twice\" (one activity, one weigh-in, the same wellness rows, no second download); \"BE-077: a failed outcome write never stamps success\"; \"BE-077: a token cache that cannot be saved is partial, says nothing of the token, and the next run mints again\"; \"BE-077: the sweep's own failure record is checked, never swallowed\"; \"BE-077: the Mac backfill backs off after a partial pass and carries on to the end\". Deno 2.9.8: supabase/functions/endurance-sync deno check index.ts and deno test --allow-env --allow-read 142 passed, 0 failed (121 before; 21 new in hardening.test.ts, one sync.test.ts test rewritten); scripts/garmin-mac deno check pull.ts and lock.test.ts 22 passed, 0 failed."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Check bookkeeping write results and report partial data-versus-status outcome with repair retry.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet exercised against the hosted function or a real Garmin account.",
+      "next_action": "Live acceptance: none can be forced safely in production; read integration_status after any run whose last_error begins \"Status bookkeeping failed\" and confirm the next run cleared it.",
       "files": [
-        "supabase/functions/endurance-sync/index.ts"
+        "supabase/functions/endurance-sync/index.ts",
+        "supabase/functions/endurance-sync/ingest.ts",
+        "supabase/functions/endurance-sync/handler.ts",
+        "supabase/functions/endurance-sync/hardening.test.ts",
+        "scripts/garmin-mac/pull.ts",
+        "docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md"
       ],
       "acceptance": [
         "Failed status write never presents fully successful sync; retained imports not duplicated on retry."
@@ -14079,13 +14097,13 @@
           "title": "endurance-sync swallows bookkeeping errors; no paging (A-75 still present)"
         }
       ],
-      "notes": "Distinct from pagination, despite shared EDGE-14 aggregate source.",
+      "notes": "Distinct from pagination, despite shared EDGE-14 aggregate source. 2026-12-09 (ST-44): the owner gave the go. `partial` is a run status, not a register status.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Check bookkeeping write results and report partial data-versus-status outcome with repair retry.",
+      "implementation_boundary": "Implemented 2026-12-09 (ST-44): checked bookkeeping with an in-run repair and a partial outcome. Live acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -14093,6 +14111,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-44: every status and token-cache write is checked; a failed one is repaired in the outcome write and the run is partial (503, retryable, never last_success_at). hardening.test.ts proves the counts are kept, the retry imports nothing twice, and the sweep and Mac backfill handle it. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-077"
@@ -14105,17 +14128,22 @@
         "G12-F11",
         "A-142"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/functions/endurance-sync/index.ts:207 every POST except suffix backfill becomes poll; req.json unbounded and malformed body catch ignored at 211."
+        "supabase/functions/endurance-sync/index.ts:207 every POST except suffix backfill becomes poll; req.json unbounded and malformed body catch ignored at 211.",
+        "2026-12-09 (ST-45): only known routes exist (supabase/functions/endurance-sync/handler.ts:87 routeOf: /sweep, /poll, /backfill, /upload, /mac, /mac/file); any other path is 404 before sign-in, the budget or Garmin, and the function root no longer runs a poll. /poll and /backfill bodies are read to 4 KiB (:72 OPTIONS_MAX_BYTES, :107 readOptions: a declared Content-Length over it is 413 before reading, a streamed body over it is 413), must be empty or a UTF-8 JSON object (400 otherwise), /poll takes no fields and /backfill only since (:175 runOptions), all before the run claims its slot or calls Garmin. /upload, /mac and /mac/file were already bounded; /sweep never reads its body. Spec: docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
+        "2026-12-09 (ST-45), supabase/functions/endurance-sync/hardening.test.ts: \"BE-078: only known routes exist; anything else is 404 before sign-in, budget or Garmin\"; \"BE-078: oversized or malformed /poll and /backfill bodies are 413 or 400 before any Garmin call\" (ten cases, each with no Garmin call, status write or claim); \"BE-078: a bodyless poll and curl's -d '{}' backfill (form content type) both run\". Deno 2.9.8: supabase/functions/endurance-sync deno check index.ts and deno test --allow-env --allow-read 142 passed, 0 failed (121 before; 21 new in hardening.test.ts, one sync.test.ts test rewritten); scripts/garmin-mac deno check pull.ts and lock.test.ts 22 passed, 0 failed."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Bound body reader, whitelist routes, validate optional JSON and explicit backfill dates before provider work.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet exercised against the hosted function or a real Garmin account.",
+      "next_action": "Live acceptance: POST the deployed function's root and an unknown path (404), and a /backfill with a malformed body (400), with a TEST account's JWT.",
       "files": [
-        "supabase/functions/endurance-sync/index.ts"
+        "supabase/functions/endurance-sync/index.ts",
+        "supabase/functions/endurance-sync/handler.ts",
+        "supabase/functions/endurance-sync/hardening.test.ts",
+        "docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md"
       ],
       "acceptance": [
         "Unknown POST path returns 404; malformed/oversized backfill returns 400/413 before fetch; bodyless poll supported."
@@ -14146,13 +14174,13 @@
           "title": "Every authenticated POST path other than `/backfill` silently runs a poll"
         }
       ],
-      "notes": "Shared endpoint boundary, three separately checkable consequences.",
+      "notes": "Shared endpoint boundary, three separately checkable consequences. 2026-12-09 (ST-45): the owner gave the go. Validation runs after the ST-141 budget charge, as that change ordered it.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Bound body reader, whitelist routes, validate optional JSON and explicit backfill dates before provider work.",
+      "implementation_boundary": "Implemented 2026-12-09 (ST-45): route whitelist, 4 KiB option bodies, validation before provider work. Live acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -14160,6 +14188,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-45: unknown paths are 404; /poll and /backfill bodies are bounded at 4 KiB and validated (400/413) before any Garmin call; a bodyless poll and curl's -d '{}' still run. Covered in hardening.test.ts. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-078"
@@ -14171,17 +14204,25 @@
         "G12-F09",
         "A-157"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/functions/endurance-sync/index.ts:225 arbitrary parsed past/future since accepted; no per-user lock/rate budget."
+        "supabase/functions/endurance-sync/index.ts:225 arbitrary parsed past/future since accepted; no per-user lock/rate budget.",
+        "2026-12-09 (ST-46): a /backfill since must be a real day or zoned ISO instant whose UTC day lies between 400 days back (FLOOR_DAYS) and tomorrow (supabase/functions/endurance-sync/handler.ts:154 parseSince, backfillWindow); outside is 400 naming the window, no longer clamped; no since is the 400-day default. scripts/garmin-mac/pull.ts:88 parseArgs refuses a --since outside 2000-01-01..tomorrow. Frequency: ST-141 (#193) already caps each athlete at 200 requests a local day across /poll, /backfill and /upload, and overlap dedup makes a sequential repeat cheap. What was missing was synchronized repeats (N concurrent runs each mint, list and download the same activities, and race checkpoint writes): one server run per athlete at a time now, by an atomic claim on integration_status.last_attempt_at (ingest.ts:904, store.ts:226 claimRun: insert-if-missing then one conditional UPDATE) with a 150 s lease (ingest.ts:584 RUN_LEASE_MS); the rest are 429 busy with Retry-After and call no one (handler.ts:372). The sweep claims too. Spec: docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
+        "2026-12-09 (ST-46), supabase/functions/endurance-sync/hardening.test.ts: \"BE-079: since is a real day or zoned instant within 400 days back through tomorrow\"; \"BE-079: ten polls at once start one run; the rest are 429 busy and call no one\" (one token, one listing, one download; the lease ends at 150 s); \"BE-079: supabaseStore.claimRun is one conditional update after an insert-if-missing, and an error never claims\"; \"BE-079: the sweep skips an athlete whose run is in flight\"; \"BE-079: the Mac backfill refuses a --since outside 2000-01-01..tomorrow, and takes one inside\"; sync.test.ts \"handler: backfill reaches 400 days; an older since is refused, not clamped (BE-079)\". The Mac backfill path stays covered by mac.test.ts and \"BE-077: the Mac backfill backs off after a partial pass and carries on to the end\". Deno 2.9.8: supabase/functions/endurance-sync deno check index.ts and deno test --allow-env --allow-read 142 passed, 0 failed (121 before; 21 new in hardening.test.ts, one sync.test.ts test rewritten); scripts/garmin-mac deno check pull.ts and lock.test.ts 22 passed, 0 failed."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Clamp historical/future window and reserve per-user sync budget with overlap dedup before Phase 5.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet exercised against the hosted function or a real Garmin account.",
+      "next_action": "Live acceptance: with a TEST account, a /backfill since older than 400 days is 400, and two /poll calls at once give one 200 and one 429 with Retry-After.",
       "files": [
-        "supabase/functions/endurance-sync/index.ts"
+        "supabase/functions/endurance-sync/index.ts",
+        "supabase/functions/endurance-sync/handler.ts",
+        "supabase/functions/endurance-sync/ingest.ts",
+        "supabase/functions/endurance-sync/store.ts",
+        "supabase/functions/endurance-sync/hardening.test.ts",
+        "scripts/garmin-mac/pull.ts",
+        "docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md"
       ],
       "acceptance": [
         "Out-of-range since refused and synchronized repeats cannot exhaust provider quota; authorized bounded backfill works."
@@ -14212,13 +14253,13 @@
           "title": "Endurance backfill window"
         }
       ],
-      "notes": "Poll default now bounded, explicit backfill still not.",
+      "notes": "Poll default now bounded, explicit backfill still not. 2026-12-09 (ST-46): the owner gave the go. The per-user budget half of the next action shipped as ST-141 (#193); this change adds the window and the single-flight claim, with no migration.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Clamp historical/future window and reserve per-user sync budget with overlap dedup before Phase 5.",
+      "implementation_boundary": "Implemented 2026-12-09 (ST-46): since refused outside 400 days back..tomorrow; one server run per athlete (150 s lease) on top of ST-141's daily budget. Live acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -14226,6 +14267,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-46: an out-of-range since is refused (400) instead of clamped; synchronized repeats start one run per athlete (atomic claim, 150 s lease, 429 busy) on top of ST-141's daily budget and overlap dedup. Covered in hardening.test.ts and sync.test.ts. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-079"

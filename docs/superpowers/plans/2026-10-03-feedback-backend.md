@@ -1511,7 +1511,7 @@ Proposed work: Reject malformed shape as provider failure and validate row rejec
 
 ### BE-076: Provider reads no deadline and serial
 
-Status: `deferred`. Sources: `G12-F06, A-77`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F06, A-77`.
 
 Files:
 
@@ -1537,7 +1537,7 @@ Proposed work: Bound per-provider fetch and page work; isolate provider timeout 
 
 ### BE-077: Endurance credential bookkeeping still swallows errors
 
-Status: `deferred`. Sources: `G12-F07, A-22, EDGE-14`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F07, A-22, EDGE-14`.
 
 Files:
 
@@ -1562,7 +1562,7 @@ Proposed work: Check bookkeeping write results and report partial data-versus-st
 
 ### BE-078: Endurance request size/malformed JSON/default routes
 
-Status: `deferred`. Sources: `G12-F08, G12-F11, A-142`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F08, G12-F11, A-142`.
 
 Files:
 
@@ -1587,7 +1587,7 @@ Proposed work: Bound body reader, whitelist routes, validate optional JSON and e
 
 ### BE-079: Endurance backfill window and request frequency unbounded
 
-Status: `deferred`. Sources: `G12-F09, A-157`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F09, A-157`.
 
 Files:
 

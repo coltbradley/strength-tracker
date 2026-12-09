@@ -158,6 +158,34 @@ same way.
   claim). No migration: a missing status row is created first with
   `on conflict do nothing`.
 
+## Added in review: the sweep stops asking with a key Garmin rejected
+
+Found while specifying ST-48 (`docs/superpowers/specs/2026-12-09-endurance-provider-lifecycle.md`,
+PR #214): `store.ts` `garminUsers` selects every enabled server connection
+whatever its last error, so the hourly sweep calls Garmin forever with a key
+Garmin refuses. This takes the narrow part of that spec's retry policy ("the
+schedule skips the connection until its key fingerprint changes or the
+athlete taps Try again"), and nothing else of the lifecycle.
+
+- **Only a refused key counts:** HTTP 401 or 403 at the token exchange
+  (`GarminKeyRejected`), not a refused bearer on a data call (a fresh mint can
+  cure that) and not a transient failure.
+- **The mark:** the refused run's outcome write carries
+  `last_result.credential_rejected = { at, http_status, key_tag, note }`. The
+  status row is owner-readable, so it holds a 16-hex tag of the key
+  (`rejectedKeyTag`: SHA-256 domain-separated from the token cache's
+  fingerprint), never the key or that fingerprint.
+- **The skip:** the sweep (`syncGarmin` with `scheduled`) reads the configured
+  key from Vault (a database read, not a Garmin call) and, while its tag
+  matches the mark, returns `skipped` without claiming a run or calling
+  Garmin, and writes `sweep_skipped_at` into the mark, so the skip is visible
+  in `integration_status.last_result` every hour and `last_error` still says
+  why. A changed key (a new Vault value or secret name) runs at once.
+- **Retry stays possible:** `/poll`, `/backfill` and the Mac pull never pass
+  `scheduled`. Any run that gets past the key exchange writes a new
+  `last_result` and clears the mark; a run refused again re-marks it.
+- No migration. ST-48's P1 can move the mark into its lifecycle state.
+
 ## Tests
 
 `supabase/functions/endurance-sync/hardening.test.ts` (new), fixtures and
@@ -183,10 +211,21 @@ mocks only, no network:
 - BE-079: a `since` older than 400 days, in the future, not a real day or not a
   date is 400 before any Garmin call; the earliest day and an ISO instant are
   accepted; ten simultaneous polls start one run (one token, one listing) and
-  nine get 429 with `Retry-After`; after the lease another run starts; the
-  sweep skips a busy athlete; the Mac backfill path still completes.
-- `sync.test.ts` "handler: backfill is clamped to 400 days" becomes the window
-  test above (refused, not clamped).
+  nine get 429 with `Retry-After`; after the lease another run starts;
+  `supabaseStore.claimRun` is an insert-if-missing and one conditional update,
+  and a database error never claims; the sweep skips a busy athlete; the Mac
+  backfill refuses an out-of-range `--since` and its path still completes.
+- Rejected key: the sweep marks a key refused at the token exchange, skips it
+  an hour later without a Garmin call and records the skip; a manual /poll
+  still asks, and once Garmin takes the key it clears the mark and the sweep
+  runs again; a changed key runs at once; a 503 at the token exchange is never
+  marked; the Mac's `runGarmin` path keeps trying.
+- `sync.test.ts` "handler: backfill is clamped to 400 days" becomes "handler:
+  backfill reaches 400 days; an older since is refused, not clamped (BE-079)".
+
+Register: BE-076 to BE-079 move to `completed_code` (the register has no
+`partial` status) with live acceptance pending, each with an operator channel
+in `scripts/acceptance/manifest.mjs`; ledger row A-157 is `fixed with test`.
 
 Commands (run in the foreground, `nice -n 19 taskpolicy -b`):
 
