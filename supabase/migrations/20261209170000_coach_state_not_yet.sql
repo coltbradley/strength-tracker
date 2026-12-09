@@ -26,9 +26,10 @@
 --                    phase_not_yet_on, asked under the same condition as
 --                    before (the phase is ready, a gate passed, a next phase
 --                    exists). The JSON is unchanged: validate-db compares it
---                    with #156's body at every step of the #156 and #206
---                    fixtures, and view-perf's #175 parity test compares it
---                    with TP-12's. #175's two fenced statements are untouched.
+--                    with #156's body at every step of the #206 fixtures and
+--                    for #156's athletes, and view-perf's #175 parity test
+--                    compares it with TP-12's. #175's two fenced statements
+--                    are untouched.
 --   coach_state(uuid)  #188's body (20261209120000, not replaced since).
 --                    It gains `not_yet`: each current phase of the confirmed
 --                    season whose Not yet stands, {phase_id, track, on}, or
@@ -52,9 +53,10 @@
 -- season; carried inside gates, their coach would lose the Not yet first.
 -- coach_state_capped's body is unchanged: it cuts only the keys it names.
 --
--- Security invoker, nothing SECURITY DEFINER, nothing stored. Each function
--- calls guardrail_assert_caller and filters every read on p_user (the service
--- role bypasses RLS). anon executes none of them.
+-- Security invoker, nothing SECURITY DEFINER, nothing stored. Every read is
+-- behind guardrail_assert_caller (phase_not_yet_on's through
+-- phase_not_yet_said_on) and filtered on p_user (the service role bypasses
+-- RLS). anon executes none of them.
 
 -- 1. THE RULE, ONCE ----------------------------------------------------------------
 --
