@@ -259,7 +259,10 @@ Deno.test("TP-13 get_adaptation_evidence: a gap's band names its rule, and the r
   const gaps = (body.data.items as Record<string, unknown>[]).filter((i) => i.source === "v_training_gaps" && i.side);
   assertEquals(gaps.map((g) => g.rule), ["detraining", "detraining"]);
   // The fixture's fatigue flag cites its own rule (#184): one call asks for both.
-  assertEquals(t.rpcCalls, [
+  // Catalogue calls only: the tool also reads app_tz once per request (BE-037),
+  // which these assertions used to miss only because an earlier test had
+  // cached the zone at module scope.
+  assertEquals(t.rpcCalls.filter((c) => c.name === "guardrail_rules_evidence"), [
     { name: "guardrail_rules_evidence", args: { p_rules: ["detraining", "strength.fatigue_flags"] } },
   ], "asked once, for the cited rules");
   assertEquals(body.data.rule_evidence, [
@@ -275,7 +278,7 @@ Deno.test("TP-13 get_adaptation_evidence: nothing cites a rule, so nothing is as
     listening({ v_training_gaps: [], v_strength_fatigue_flags: [] }),
   );
   const body = payload(await t.run({}));
-  assertEquals(t.rpcCalls, []);
+  assertEquals(t.rpcCalls.filter((c) => c.name === "guardrail_rules_evidence"), []);
   assertEquals(body.data.rule_evidence, []);
 });
 
@@ -356,7 +359,7 @@ Deno.test("#184 get_adaptation_evidence: every fatigue-flag item names strength.
     ["flag.barbell_squat.rpe_up_at_load", "strength.fatigue_flags"],
   ]);
   // Asked of the catalogue once, with the gap's rule, each rule once.
-  assertEquals(t.rpcCalls, [
+  assertEquals(t.rpcCalls.filter((c) => c.name === "guardrail_rules_evidence"), [
     { name: "guardrail_rules_evidence", args: { p_rules: ["detraining", "strength.fatigue_flags"] } },
   ]);
   assertEquals(
