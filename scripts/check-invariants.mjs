@@ -13,6 +13,8 @@
 //   5. every plan/spec carries status front matter and sits in the right folder
 //   6. REDs screening answers reach an Edge Function only through coach_safety,
 //      called by the coach's context block (TP-12)
+//   7. GPS routes (activity_routes) are named by no Edge Function but
+//      endurance-sync, so no MCP tool or coach context reads one (ST-178)
 //
 // Schema-level rules that need the replayed database (views read v_live_sets,
 // no adherence ratio, no callable SECURITY DEFINER) live in validate-db.mjs.
@@ -261,6 +263,28 @@ export function screeningAnswerReads(files) {
 }
 
 // ---------------------------------------------------------------------------
+// 7. GPS routes (ST-178) are never sent to the coach or any model (the owner's
+// ST-177 decision). activity_routes is written and re-derived by
+// endurance-sync alone, and no other Edge Function may name it: the MCP server
+// and the coach run as the service role, which bypasses the owner-only RLS, so
+// a single read there would put a location trace into a tool result or a
+// context block. The SQL side (no view, and no function but export_catalogue,
+// reads the table) is validate-db's.
+export const ROUTE_TABLE_DIR = "supabase/functions/endurance-sync/";
+
+/** files: [{ path, text }]. Returns "path:line activity_routes" findings outside endurance-sync. */
+export function routeTableReads(files) {
+  const found = [];
+  for (const { path, text } of files) {
+    if (path.startsWith(ROUTE_TABLE_DIR)) continue;
+    const code = stripJsComments(text);
+    const lineOf = (i) => code.slice(0, i).split("\n").length;
+    for (const m of code.matchAll(/\bactivity_routes\b/g)) found.push(`${path}:${lineOf(m.index)} ${m[0]}`);
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------
 // CLI
 const root = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -332,6 +356,9 @@ export function runAll({ base = "origin/main", log = console.log } = {}) {
   // 6
   report("screening answers reach an Edge Function only through coach_safety, in the coach's context",
     screeningAnswerReads(fnFiles));
+
+  // 7
+  report("GPS routes (activity_routes) are named by no Edge Function but endurance-sync", routeTableReads(fnFiles));
 
   return failures;
 }

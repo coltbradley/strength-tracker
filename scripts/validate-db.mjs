@@ -100,6 +100,18 @@ const tp9OutcomePrivileges = (await db.query(`select
   has_table_privilege('service_role','adaptation_outcomes','update') as svc_upd,
   has_table_privilege('service_role','adaptation_outcomes','delete') as svc_del`)).rows[0];
 
+// ST-178: activity_routes' grants as the migration leaves them (owner select,
+// the service role derives and replaces, no client write and no anon at all).
+const routeMigrationPrivileges = (await db.query(`select
+  has_table_privilege('anon','activity_routes','select') as anon_sel,
+  has_table_privilege('authenticated','activity_routes','select') as auth_sel,
+  has_table_privilege('authenticated','activity_routes','insert') as auth_ins,
+  has_table_privilege('authenticated','activity_routes','update') as auth_upd,
+  has_table_privilege('authenticated','activity_routes','delete') as auth_del,
+  has_table_privilege('service_role','activity_routes','insert') as svc_ins,
+  has_table_privilege('service_role','activity_routes','update') as svc_upd,
+  has_table_privilege('service_role','activity_routes','delete') as svc_del`)).rows[0];
+
 // platform-equivalent grants (Supabase grants these to `authenticated`)
 await db.exec(`
   grant usage on schema public, auth to authenticated;
@@ -16439,6 +16451,180 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const ref = await rlsReference(pgliteAdapter(db), E.owner);
     const mine = (m) => new Map([...m].filter(([key]) => key.startsWith("screening_answers\u0000")));
     assertEq(diff(mine(ref), mine(device2.state)), [], "device 2 equals what RLS lets the owner see");
+  });
+}
+
+// --- ST-178: GPS routes (20261209270000) -----------------------------------------
+// docs/decisions.md 2026-12-09 "Owner decisions, taken as recommended", GPS
+// routes (ST-177): one simplified route per activity, owner-only by RLS, start
+// and end trimmed for privacy, never sent to the coach or any model. The
+// trimming itself is endurance-sync's (route.test.ts); here, the boundary.
+console.log("\nGPS routes (ST-178):");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const { createHash } = await import("node:crypto");
+  const u = (n) => `00000000-0000-4000-8000-0000000e78${String(n).padStart(2, "0")}`;
+  const E = { owner: u(1), other: u(2), bare: u(3) };
+  await db.exec(`
+    insert into auth.users (id, email) values
+      ('${E.owner}', 'st178-1@example.test'), ('${E.other}', 'st178-2@example.test'), ('${E.bare}', 'st178-3@example.test');
+    insert into user_config (user_id, tz) values ('${E.owner}', 'UTC'), ('${E.other}', 'UTC');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const sha = (tag) => createHash("sha256").update(`st178-${tag}`).digest("hex");
+  // Activities as the sync writes them: a raw file, its hash.
+  const activity = async (uid, tag) => (await asService(
+    `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, origin, raw_file_path, raw_sha256)
+     values ($1, 'fit_upload', $2, 'run', now() - interval '1 day', 3600, 'athlete_file', $4, $3)
+     returning id`, [uid, `st178-${tag}`, sha(tag), `${uid}/${sha(tag)}.fit`])).rows[0].id;
+  // Google's published example polyline: a synthetic route, nobody's.
+  const POLY = "_p~iF~ps|U_ulLnnqC_mqNvxq`@";
+  const routeSql = `insert into activity_routes (activity_id, user_id, segments, point_count, min_lat, max_lat, min_lon, max_lon,
+                      km_markers, source_points, trim_radius_m, source_sha256, derivation_version)
+                    values ($1, $2, $3, 3, 38.5, 43.252, -126.453, -120.2, '[[1, 40.7, -120.95]]', 1200, $4, $5, 1)`;
+  const route = (activityId, uid, o = {}) => asService(routeSql,
+    [activityId, uid, o.segments ?? [POLY], o.trim ?? 200, o.sha ?? sha("a")]);
+  const A = await activity(E.owner, "a");
+  const B = await activity(E.other, "b");
+  await route(A, E.owner);
+  await route(B, E.other, { sha: sha("b") });
+
+  await check("ST-178: user_config.route_privacy_radius_m defaults to 200 m, is the owner's to change, and stays within 100 to 2,000 m", async () => {
+    assertEq((await one(`select column_default from information_schema.columns
+                          where table_schema = 'public' and table_name = 'user_config' and column_name = 'route_privacy_radius_m'`)).column_default,
+      "200", "the default, mirrored by route.ts DEFAULT_PRIVACY_RADIUS_M");
+    assertEq((await asUser(E.owner, `select route_privacy_radius_m as r from user_config`)).rows, [{ r: 200 }], "the owner reads it");
+    assertEq((await asUser(E.owner, `update user_config set route_privacy_radius_m = 500`)).affectedRows, 1, "and changes it");
+    assertEq((await asUser(E.other, `update user_config set route_privacy_radius_m = 1000 where user_id = '${E.owner}'`)).affectedRows ?? 0, 0,
+      "never another athlete's");
+    for (const bad of [0, 99, 2001]) {
+      assertEq(await codeOf(() => asUser(E.owner, `update user_config set route_privacy_radius_m = ${bad}`)), "23514", `${bad} m refused`);
+    }
+    assertEq((await one(`select route_privacy_radius_m as r from user_config where user_id = $1`, [E.owner])).r, 500, "kept");
+  });
+
+  await check("ST-178: activity_routes is owner-only: the owner reads their route; another athlete and anon read nothing", async () => {
+    assertEq((await asUser(E.owner, `select activity_id, segments from activity_routes`)).rows, [{ activity_id: A, segments: [POLY] }],
+      "the owner, their own only");
+    assertEq((await asUser(E.other, `select activity_id from activity_routes where activity_id = '${A}'`)).rows, [], "another athlete: none of it");
+    assertEq((await asUser(E.bare, `select count(*)::int as n from activity_routes`)).rows[0].n, 0, "an athlete with no routes: nothing");
+    await db.exec(`set role anon`);
+    let anon;
+    try {
+      anon = (await db.query(`select count(*)::int as n from activity_routes`)).rows[0].n;
+    } catch (e) {
+      anon = e.code;
+    } finally {
+      await db.exec(`reset role`);
+    }
+    assert(anon === "42501" || anon === 0, `anon: ${anon}`);
+    assertEq(routeMigrationPrivileges, {
+      anon_sel: false, auth_sel: true, auth_ins: false, auth_upd: false, auth_del: false,
+      svc_ins: true, svc_upd: true, svc_del: true,
+    }, "the migration's grants");
+    const pol = (await db.query(`select policyname, cmd, roles::text[] as roles from pg_policies
+                                  where schemaname = 'public' and tablename = 'activity_routes'`)).rows;
+    assertEq(pol, [{ policyname: "activity_routes_select", cmd: "SELECT", roles: ["authenticated"] }], "one policy: the owner's select");
+    assertEq((await one(`select relrowsecurity as rls from pg_class where oid = 'public.activity_routes'::regclass`)).rls, true, "RLS on");
+  });
+
+  await check("ST-178: a client cannot insert, update or delete a route, not even its own", async () => {
+    const C = await activity(E.owner, "c");
+    assert(await codeOf(() => asUser(E.owner, routeSql.replaceAll("$1", `'${C}'`).replaceAll("$2", `'${E.owner}'`)
+      .replaceAll("$3", `array['${POLY}']`).replaceAll("$4", "200").replaceAll("$5", `'${sha("c")}'`)), "a client insert is refused");
+    const upd = await codeOf(async () => {
+      const r = await asUser(E.owner, `update activity_routes set trim_radius_m = 2000, segments = array['??'] where activity_id = '${A}'`);
+      if ((r.affectedRows ?? 0) !== 0) throw Object.assign(new Error("updated"), { code: "UPDATED" });
+    });
+    assert(upd !== "UPDATED", "a client update changes nothing");
+    const del = await codeOf(async () => {
+      const r = await asUser(E.owner, `delete from activity_routes where activity_id = '${A}'`);
+      if ((r.affectedRows ?? 0) !== 0) throw Object.assign(new Error("deleted"), { code: "DELETED" });
+    });
+    assert(del !== "DELETED", "a client delete removes nothing");
+    assertEq(await one(`select trim_radius_m, segments from activity_routes where activity_id = $1`, [A]),
+      { trim_radius_m: 200, segments: [POLY] }, "the row is as the sync wrote it");
+    assertEq((await one(`select count(*)::int as n from activity_routes where activity_id = $1`, [C])).n, 0, "no client-made route");
+  });
+
+  await check("ST-178: one route per activity, owned by its activity's owner (composite FK), gone with the activity", async () => {
+    assertEq(await codeOf(() => route(A, E.owner)), "23505", "a second row for the activity");
+    const F = await activity(E.other, "f");
+    assertEq(await codeOf(() => route(F, E.owner, { sha: sha("f") })), "23503", "a route naming someone else's activity as yours");
+    const D = await activity(E.owner, "d");
+    await route(D, E.owner, { sha: sha("d") });
+    await db.exec(`delete from activities where id = '${D}'`);
+    assertEq((await one(`select count(*)::int as n from activity_routes where activity_id = $1`, [D])).n, 0, "cascades");
+    const idx = (await db.query(`select indexdef from pg_indexes where schemaname = 'public' and tablename = 'activity_routes' order by indexname`))
+      .rows.map((r) => r.indexdef.replace(/^.* USING btree /, ""));
+    assertEq(idx, ["(activity_id, user_id)", "(activity_id)", "(user_id)"], "both foreign keys indexed (advisor lint 0001), and the key");
+  });
+
+  await check("ST-178: the table refuses an untrimmed or malformed route", async () => {
+    const E2 = await activity(E.owner, "e");
+    const cases = [
+      [{ trim: 99 }, "a radius under the 100 m floor (untrimmed)"],
+      [{ trim: 2001 }, "a radius over 2,000 m"],
+      [{ segments: [] }, "no segment"],
+      [{ segments: [""] }, "an empty segment"],
+      [{ segments: ["has space"] }, "a character outside the polyline alphabet"],
+      [{ segments: [POLY, null] }, "a null segment"],
+      [{ sha: "abc" }, "a file hash that is not a sha256"],
+      [{ segments: Array(51).fill(POLY) }, "more than 50 segments"],
+    ];
+    for (const [o, what] of cases) assertEq(await codeOf(() => route(E2, E.owner, o)), "23514", what);
+    for (const [col, val, what] of [
+      ["point_count", "1", "one point is not a line"],
+      ["point_count", "501", "over 500 points"],
+      ["min_lat", "44", "a box whose south edge is north of its north edge"],
+      ["km_markers", "'{}'::jsonb", "markers that are not an array"],
+      ["source_points", "2", "fewer points read than stored"],
+      ["derivation_version", "0", "version 0"],
+    ]) {
+      // The valid row of routeSql with one column made bad.
+      const v = { point_count: "3", min_lat: "38.5", km_markers: "'[[1, 40.7, -120.95]]'", source_points: "1200", derivation_version: "1", [col]: val };
+      const q = `insert into activity_routes (activity_id, user_id, segments, point_count, min_lat, max_lat, min_lon, max_lon,
+                   km_markers, source_points, trim_radius_m, source_sha256, derivation_version)
+                 values ($1, $2, $3, ${v.point_count}, ${v.min_lat}, 43.252, -126.453, -120.2, ${v.km_markers},
+                         ${v.source_points}, 200, $4, ${v.derivation_version})`;
+      assertEq(await codeOf(() => asService(q, [E2, E.owner, [POLY], sha("e")])), "23514", what);
+    }
+    await route(E2, E.owner, { sha: sha("e"), trim: 100 });
+    assertEq((await one(`select trim_radius_m from activity_routes where activity_id = $1`, [E2])).trim_radius_m, 100, "the floor itself is legal");
+  });
+
+  await check("ST-178: no view, and no SQL function but export_catalogue, reads activity_routes; never synced", async () => {
+    const views = (await db.query(`select distinct v.relname::text as name
+                                     from pg_depend d
+                                     join pg_rewrite r on r.oid = d.objid
+                                     join pg_class v on v.oid = r.ev_class
+                                    where d.refobjid = 'public.activity_routes'::regclass
+                                      and v.oid <> 'public.activity_routes'::regclass`)).rows.map((r) => r.name);
+    assertEq(views, [], "no view exposes a route (a view reaches the coach, MCP and every client)");
+    const fns = (await db.query(`select n.nspname || '.' || p.proname as name
+                                   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                  where n.nspname not in ('pg_catalog', 'information_schema')
+                                    and p.prosrc ~ '\\mactivity_routes\\M'
+                                  order by 1`)).rows.map((r) => r.name);
+    assertEq(fns, ["public.export_catalogue"], "only the personal export counts it, under the caller's RLS");
+    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'activity_routes'`)).n, 1, "listed as never synced");
+    assertEq((await one(`select count(*)::int as n from sync.tables where tbl = 'activity_routes'`)).n, 0, "in no stream");
+  });
+
+  await check("ST-178: the personal export lists the owner's routes, counted under their RLS", async () => {
+    const row = async (uid) => (await asUser(uid, `select ordinal, key_columns, row_count::int as n from export_catalogue()
+                                                   where table_name = 'activity_routes'`)).rows[0];
+    assertEq(await row(E.owner), { ordinal: 53, key_columns: ["activity_id"], n: 2 }, "the owner's two (A and E2)");
+    assertEq((await row(E.other)).n, 1, "the other athlete's one");
+    assertEq((await row(E.bare)).n, 0, "none");
   });
 }
 

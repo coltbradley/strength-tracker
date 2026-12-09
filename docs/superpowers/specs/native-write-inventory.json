@@ -394,6 +394,12 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "delete",
+      "target": "activity_routes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "delete",
       "target": "integration_tokens",
       "count": 1
     },
@@ -455,6 +461,12 @@
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
       "target": "activity_laps",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "activity_routes",
       "count": 1
     },
     {

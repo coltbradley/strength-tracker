@@ -7,7 +7,17 @@
 // here so the run logic it serves and its tests stay in one place; the Mac's
 // entry point is scripts/garmin-mac/pull.ts.
 import { type CachedToken, type Fetch, type GarminActivitySummary, GarminError, type WeightSample } from "./garmin.ts";
-import type { GarminConnection, GarminTarget, HeldActivity, IngestResult, Progress, RepairResult, StatusPatch, WellnessRow } from "./ingest.ts";
+import type {
+  GarminConnection,
+  GarminTarget,
+  HeldActivity,
+  IngestResult,
+  Progress,
+  RepairResult,
+  RouteBackfillPage,
+  StatusPatch,
+  WellnessRow,
+} from "./ingest.ts";
 import type { ParsedActivity } from "./normalize.ts";
 import { ParseError } from "./parse.ts";
 import { INGEST_TOKEN_HEADER } from "./mac.ts";
@@ -39,13 +49,18 @@ export class RemoteError extends GarminError {
 
 const REQUEST_TIMEOUT_MS = 120_000;
 
+/** The route backfill (ST-178) through /mac: the server derives, the Mac only pages. */
+export interface RouteBackfillTarget {
+  backfillRoutes(after: string | null, limit: number): Promise<RouteBackfillPage>;
+}
+
 export function remoteTarget(opts: {
   /** e.g. https://<ref>.supabase.co/functions/v1/endurance-sync */
   functionUrl: string;
   ingestToken: string;
   fetchFn: Fetch;
   secrets: MacSecrets;
-}): GarminTarget {
+}): GarminTarget & RouteBackfillTarget {
   const base = opts.functionUrl.replace(/\/+$/, "");
 
   async function send(path: string, init: RequestInit, what: string): Promise<unknown> {
@@ -123,6 +138,9 @@ export function remoteTarget(opts: {
     },
     async repairPending(limit) {
       return (await op("repair", { limit })) as unknown as RepairResult;
+    },
+    async backfillRoutes(after, limit) {
+      return (await op("routes", { after, limit })) as unknown as RouteBackfillPage;
     },
     async upsertWellness(rows: Omit<WellnessRow, "user_id">[]) {
       await op("wellness", { rows });
