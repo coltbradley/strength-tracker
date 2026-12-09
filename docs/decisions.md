@@ -6204,7 +6204,7 @@ Migration `20261208170000_tp5_today_verdict.sql`. Branch
   answers "Not yet" to a row-7 card that fires from gates alone. There is no
   place to record that answer without a schema change (an athlete-written
   dismissal, or a `report_prompts` kind), so it waits for that spec's approval
-  (#156).
+  (#156; done: see "Row 7 stays quiet after Not yet (#156)" below).
 - Fatigue flags as a catalogue rule, so row 8 can carry evidence (#155; done:
   see "Fatigue flags are a catalogue rule (#155)" below).
 
@@ -7610,3 +7610,93 @@ the 0-3 scale's own words: the rule's definition, as TP-7's one-RPE margin.
   rule.
 - *Counting the readable runs alone* toward under-fuelling. See "What a model
   may read".
+
+## 2026-12-09: Row 7 stays quiet after Not yet (#156)
+
+Approved: native-focus decision 6 (entry above, "Native focus and Garmin
+frames approved"); spec `docs/superpowers/specs/2026-12-08-native-focus-and-garmin-frames.md`
+§4 X4. Training-picture spec §3.1, row 7. Migration
+`20261209140000_row7_not_yet_quiet.sql`. Branch `fix/row7-not-yet-quiet`.
+Closes TP-5's "Left open" item (#156).
+
+**Where a "Not yet" is recorded.**
+- **A coach's proposal:** `phase_transitions.dismissed_at`, as before (only
+  the athlete dismisses, `guard_phase_transition`). It is now read.
+- **A card that fired from the gates alone:** a `report_prompts` row of the
+  new kind `phase_advance`, `skipped = true`, naming the phase in the new
+  column `report_prompts.phase_id`. No new table, no per-user setting.
+  - `report_prompts` already records asks and skips, and TP-10's fuel prompt
+    uses it the same way: a recorded skip keeps a prompt from repeating.
+  - The column is needed. Two tracks can each have a phase ready on the same
+    day and the card names one of them; the time alone cannot say which.
+    `phase_id` is a composite key to the athlete's own phase (`on delete
+    cascade`). A CHECK holds that a `phase_advance` prompt names a phase and
+    no other kind does. The kind CHECK is rebuilt from TP-10's replayed list
+    with `phase_advance` appended; TP-10's "only a fuel prompt names a run"
+    is untouched and keeps `activity_id` null here.
+  - Not an athlete-written dismissed transition: an athlete's
+    `phase_transitions` row is confirmed on insert
+    (`phase_transitions_athlete_confirmed`), and that table is phase state.
+    A "Not yet" changes no state.
+  - Only from the athlete's own session (`guard_phase_advance_prompt`, as
+    for a dismissal): the service role, so the MCP server and the coach,
+    cannot answer "Not yet" for them or change the answer.
+  - `skipped = false` is an ask, not an answer; only a skip quiets row 7.
+  - `phase_id` is nullable with no default, so a PostgREST bulk insert of
+    any other kind that omits it writes NULL, which is right. No row builder
+    changes.
+- **Sync: none.** `report_prompts` is in `sync.never_sync` (20261208010000,
+  "server-side prompt scheduling"; TP-10 kept it there). No stream's shape
+  changes, so the migration has no `sync.stream_changed`. The device that
+  wrote the Not yet holds it in its outbox until it lands; every device
+  reads the quiet through `training_picture_today`.
+
+**"Something changes", precisely.** A Not yet counts for a current phase
+when it names that phase and was said in the phase's current run: after the
+confirmation of the transition that began the run (the confirmed transition
+into the phase, other than an extension, effective on `v_phase_state`'s
+`phase_started_on`), and on or after that day. A prompt is said at
+`responded_at`, else `scheduled_for`, never later than now; a dismissal at
+`dismissed_at`. The newest such Not yet stands, and row 7 stays quiet for the
+phase until:
+1. **a new phase starts:** the phase is no longer current (an advance, skip
+   or drop back, or a new season), or a new run of it (repeat, restart, drop
+   back into it) is confirmed after the Not yet and in effect; or
+2. **a new gate passes:** a gate of the phase passes today that did not pass
+   on the day the Not yet was said, as `evaluate_phase_gates` measures that
+   day (the same gates, matched by list and position, from the same run
+   start).
+
+Not a change: time passing, the same gates still passing, a gate that passed
+then failing and passing again, an extension, a deadline (`at_max`). Gates
+are measured by the day, so a gate that first passes later on the same day
+as the Not yet is not new. A Not yet said after row 7 returns starts again
+from its own day.
+
+**The verdict.** `training_picture_verdict` (from #155's replayed body): a
+phase fact whose `not_yet_on` is set (the day of the standing Not yet, or
+null) never matches row 7. The phase is quiet, not ranked lower, and is not
+in `rows` or `also`. `vectors/server/training_picture_verdict.json` gains
+five cases. `training_picture_today` (from #175's replayed body) sets
+`not_yet_on`; only its ROW 7 loop changes, and #175's two fenced statements
+are untouched. The Today JSON gains no key: the season sub-line keeps the
+phase, and the season card still reads `evaluate_phase_gates`. Rows 1-6, 8
+and 9 read nothing new; validate-db shows a red flag still winning over a
+quiet phase.
+
+**Choices:**
+- **Which coach proposals count:** a dismissed `advance` from the phase,
+  on the live plan. A dismissed extension, repeat, drop back or skip says
+  something else (stay longer, go back, jump ahead), so row 7 still fires
+  after one (validate-db, for an extension).
+- **Re-measured, never stored.** What passed on the day of the Not yet is
+  `evaluate_phase_gates` as of that day, not a snapshot: no derived value is
+  stored, and the client never says what passed. It costs one more
+  evaluation, only when row 7 would fire and a Not yet stands. Two index
+  probes per current phase run on every read, so view-perf's
+  `training_picture_today` probes time them.
+- **Known limit.** `key_session_done` passes on a race's linked activity, or
+  a strength test's sets on its day, whatever date it is evaluated for, so a
+  key session done after the Not yet reads as passing on its day too, and
+  does not bring row 7 back. The gate evaluator, not this rule, is the
+  place to fix that (#203).
