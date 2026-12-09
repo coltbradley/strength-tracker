@@ -43,6 +43,8 @@ struct TodayView: View {
                 } else {
                     ForEach(todays) { w in dayBlock(w) }
                 }
+                // A weigh-in on any day, mostly the ones with no session (BodyweightRow).
+                if model.activeSession == nil { BodyweightCard() }
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, Tokens.s9)

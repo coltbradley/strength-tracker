@@ -35,6 +35,8 @@ final class Account {
     /// Background time for uploads, so a set logged just before the phone
     /// locks still reaches the server (audit A-12).
     let grace: BackgroundGrace
+    /// Training maxes, read and set online (nil in fixture mode: no server).
+    let trainingMaxes: TrainingMaxService?
     /// The lifter's per-exercise prefs, kept in this account's own log (ST-153).
     let prefs: ExercisePrefStore
     /// Their cross-device sync (nil in fixture mode: no server).
@@ -42,7 +44,9 @@ final class Account {
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
          drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil,
-         grace: BackgroundGrace = .none, prefSync: ExercisePrefsSync? = nil) {
+         grace: BackgroundGrace = .none, trainingMaxes: TrainingMaxService? = nil,
+         prefSync: ExercisePrefsSync? = nil) {
+        self.trainingMaxes = trainingMaxes
         self.prefs = ExercisePrefStore(log: log)
         self.prefSync = prefSync
         self.openSessions = openSessions
@@ -233,7 +237,9 @@ final class AppModel {
                             plans: PlanEditService(config: config, auth: client.auth, build: build, log: log),
                             openSessions: SupabaseOpenSessions(config: config, auth: client.auth, log: log, build: build,
                                                                useContract: { DeviceSettings.load().mutationsOn }),
-                            grace: uploadGrace, prefSync: prefSync))
+                            grace: uploadGrace,
+                            trainingMaxes: TrainingMaxService(config: config, auth: client.auth, cache: cache),
+                            prefSync: prefSync))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }

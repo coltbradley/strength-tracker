@@ -251,6 +251,9 @@ struct QueueView: View {
         case .swapDayOrder: "Day order"
         case .createPlannedWorkout: "New day"
         case .setExercisePref: "Exercise setting"
+        case .logBodyweight: "Weigh-in"
+        case .editBodyweight: "Weigh-in correction"
+        case .deleteBodyweight: "Weigh-in removed"
         }
     }
 
@@ -295,6 +298,12 @@ struct SettingsView: View {
                         value: $model.settings.defaultRestSeconds, in: 30...600, step: 15)
                 NavigationLink("Gym: plates, bars, load step") { GymSettingsView() }
                     .accessibilityIdentifier("settings-gym")
+            }
+            Section {
+                NavigationLink("Training maxes") { TrainingMaxView() }
+                    .accessibilityIdentifier("settings-training-maxes")
+            } footer: {
+                Text("The number a “% TM” prescription resolves against.")
             }
             Section("Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }

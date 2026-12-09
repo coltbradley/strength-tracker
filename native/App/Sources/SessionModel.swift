@@ -728,14 +728,15 @@ final class SessionModel {
         return outcome
     }
 
-    func finish(sessionRpe: Double?) -> Bool {
+    func finish(sessionRpe: Double?, bodyweightKg: Double? = nil) -> Bool {
         do {
             // One row per entry STILL skipped when Finish is tapped (End.tsx).
             let rows = skips.values.sorted { $0.exerciseId < $1.exerciseId }.map {
                 SessionSkipInsert(sessionId: session.id, prescriptionId: $0.prescriptionId, exerciseId: $0.exerciseId,
                                   scope: $0.scope, reason: $0.reason)
             }
-            try SessionWrites.finish(account.log, sessionId: session.id, endedAt: Date(), sessionRpe: sessionRpe, skips: rows)
+            try SessionWrites.finish(account.log, sessionId: session.id, endedAt: Date(), sessionRpe: sessionRpe,
+                                     bodyweightKg: bodyweightKg, skips: rows)
         } catch {
             self.error = error.localizedDescription
             return false

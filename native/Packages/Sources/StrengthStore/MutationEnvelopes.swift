@@ -16,6 +16,7 @@ public enum MutationEnvelopes {
         "log_set": 1, "void_set": 1, "set_set_note": 1, "skip_entries": 1,
         "apply_plan_edit": 1, "swap_day_order": 1, "create_planned_workout": 1,
         "set_exercise_pref": 1,
+        "log_bodyweight": 1, "edit_bodyweight": 1, "delete_bodyweight": 1,
     ]
 
     static let patchOnly: Set<String> = ["session_rpe", "bodyweight_kg", "notes"]
@@ -72,6 +73,10 @@ public enum MutationEnvelopes {
             // (mutationOps.ts: `defined({ ...p })` keeps null). `user_id`
             // must be the caller; the server refuses another account's.
             return ("set_exercise_pref", a)
+        case .logBodyweight, .editBodyweight, .deleteBodyweight:
+            // The queued row IS the args ({id, measured_at, weight_kg};
+            // {id, weight_kg}; {id}), exactly the keys the server allows.
+            return (m.name.rawValue, a)
         }
     }
 

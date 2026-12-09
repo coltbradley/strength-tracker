@@ -154,6 +154,13 @@ public protocol StrengthSync: Sendable {
     func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>?
     /// Confirmed injury episodes (v_injury_state), cached like every read.
     func injuries(ownerId: String) async -> Cached<[InjuryState]>?
+    /// The recent bodyweight series, BOTH homes (v_bodyweight), newest first.
+    func bodyweight(ownerId: String) async -> Cached<[BodyweightPoint]>?
+}
+
+public extension StrengthSync {
+    /// A read source with no bodyweight series (fixtures) answers nothing.
+    func bodyweight(ownerId: String) async -> Cached<[BodyweightPoint]>? { nil }
 }
 
 public final class SupabaseReads: StrengthSync, @unchecked Sendable {
@@ -303,6 +310,18 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             if got.count < page { return rows }
         }
         throw ReadError.refused("exercise_prefs: more rows than one sync will read")
+    }
+
+    /// `v_bodyweight` only, never one table (docs/rules/record.md): a read of
+    /// the standalone log alone goes blank for a lifter who only ever weighs
+    /// in before training. The owner filter is the PWA's (data.ts getBodyweight).
+    public func bodyweight(ownerId: String) async -> Cached<[BodyweightPoint]>? {
+        await cached("bodyweight", "bodyweight:\(ownerId)") {
+            try decode([BodyweightPoint].self, try await get("v_bodyweight", [
+                ("select", "measured_at,weight_kg,source,source_id,user_id"), ("user_id", "eq.\(ownerId)"),
+                ("order", "measured_at.desc"), ("limit", "\(Bodyweight.window)"),
+            ]))
+        }
     }
 
     public func searchExercises(_ query: String) async -> [ExerciseInfo] {

@@ -316,9 +316,12 @@ public struct SessionPatch: Codable, Equatable, Sendable {
     public var sessionRpe: Double?
     public var notes: String?
     public var discardedAt: String?
+    /// The weigh-in on this session (`sessions.bodyweight_kg`), kg, two decimals.
+    public var bodyweightKg: Double?
     public init(sessionId: String, endedAt: String? = nil, sessionRpe: Double? = nil, notes: String? = nil,
-                discardedAt: String? = nil) {
+                discardedAt: String? = nil, bodyweightKg: Double? = nil) {
         self.sessionId = sessionId
+        self.bodyweightKg = bodyweightKg
         self.endedAt = endedAt
         self.sessionRpe = sessionRpe
         self.notes = notes
@@ -332,6 +335,7 @@ public struct SessionPatch: Codable, Equatable, Sendable {
         if let sessionRpe { out["session_rpe"] = sessionRpe }
         if let notes { out["notes"] = notes }
         if let discardedAt { out["discarded_at"] = discardedAt }
+        if let bodyweightKg { out["bodyweight_kg"] = bodyweightKg }
         return out
     }
 }
