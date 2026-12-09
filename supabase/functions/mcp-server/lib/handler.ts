@@ -370,6 +370,8 @@ async function handleScoped(
     userLabel = caller.label;
     userId = caller.userId;
     ctx.ephemeral = caller.ephemeral;
+    ctx.promptVersion = caller.promptVersion ?? null;
+    ctx.modelId = caller.modelId ?? null;
 
     // Stateless streamable HTTP: POST only. There is no session to resume, so
     // there is no SSE stream to GET and nothing for DELETE to tear down. 405

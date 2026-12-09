@@ -181,7 +181,11 @@ const adaptationFixtures = (pending: unknown[] = []) => ({
 Deno.test("#116: propose_deload at the cap says how many adaptations are waiting and what to do", async () => {
   const t = toolHarness(registerProposeDeload, "propose_deload", adaptationFixtures(), TEST_USER, EPHEMERAL);
   failInsert(t, "adaptation_proposals", capError(8, "adaptation proposals"));
-  const res = await t.run({ modality: "strength", explanation: "Squat e1RM 142 -> 139 -> 136." });
+  const res = await t.run({
+    modality: "strength",
+    explanation: "Squat e1RM 142 -> 139 -> 136.",
+    evidence_ids: ["flag.barbell_squat.e1rm_down"],
+  });
   assertEquals(res.isError, true);
   assertStringIncludes(res.content[0].text, "This adaptation proposal was refused");
   assertStringIncludes(res.content[0].text, "already has 8 adaptation proposals waiting");
@@ -197,6 +201,7 @@ Deno.test("#116: propose_adjustment shares the path and the refusal", async () =
     modality: "running",
     change: { volume_pct: -20 },
     explanation: "Three hard weeks in a row.",
+    evidence_ids: [`load.${day(-7)}.running`],
   });
   assertEquals(res.isError, true);
   assertStringIncludes(res.content[0].text, "This adaptation proposal was refused");
@@ -220,7 +225,11 @@ Deno.test("#116: propose_deload answers an exact repeat at the cap without writi
     }]),
   );
   failInsert(t, "adaptation_proposals", capError(8, "adaptation proposals"));
-  const body = payload(await t.run({ modality: "strength", explanation: "Squat e1RM 142 -> 139 -> 136." }));
+  const body = payload(await t.run({
+    modality: "strength",
+    explanation: "Squat e1RM 142 -> 139 -> 136.",
+    evidence_ids: ["flag.barbell_squat.e1rm_down"],
+  }));
   assertEquals([body.metadata.already_proposed, body.data.proposal.proposal_id], [true, "p1"]);
   assertEquals(t.calls.some((c) => c.insert), false);
 });
@@ -353,7 +362,7 @@ Deno.test("#116: any other insert failure on the new writers stays an unexpected
       debrief.run({ event_id: RACE, finish_s: 21600 }),
       notes.run({ activity_id: ACT, carbs_g: 60 }),
       phase.run(EXTEND),
-      deload.run({ modality: "strength", explanation: "x" }),
+      deload.run({ modality: "strength", explanation: "x", evidence_ids: ["flag.barbell_squat.e1rm_down"] }),
     ])
   );
   for (const res of results) {

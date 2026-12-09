@@ -518,6 +518,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/lib/provenance.ts",
+      "kind": "rpc",
+      "target": "coach_state",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/adaptation.ts",
       "kind": "insert",
       "target": "adaptation_proposals",

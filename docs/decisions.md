@@ -7096,3 +7096,163 @@ same message and hint); `propose_deload`, `propose_adjustment`,
 **Residual:** the ST-183 one. The hint says to confirm or dismiss in the app;
 the PWA has no screen for these proposals (native renders them), so until
 native ships one the owner dismisses rows directly.
+
+## 2026-12-09: Proposal provenance and outcome check-back (TP-9, ST-128)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`
+sections 5.1, 5.4 and 8. Migration
+`20261209080000_proposal_provenance_outcomes.sql`. Branch
+`feat/tp9-provenance`. Deferred parts: #188 (outcomes in the state
+document), #189 (provenance on the other proposal tables).
+
+**What landed.**
+- **Provenance on `adaptation_proposals`**, written by the server at insert:
+  `state_doc_sha256` and `state_version`, `prompt_version`, `model_id`,
+  `allowed_actions`, `chosen_action_id`, `cited_evidence_ids` and
+  `check_back_on`. Nullable with no defaults (spec 8): NULL means written
+  before TP-9. The guard (`guard_adaptation_proposal`, rebuilt from the
+  replayed chain) pins every one once written, refuses any of them on an
+  athlete's own adaptation, and sets `check_back_on` to `ends_on + 7` unless
+  the writer gives one (bounded to `ends_on + 2 .. + 56`).
+- **The guardrails seam is real.** `lib/provenance.ts` `allowedActionsEngine`
+  replaces the `not_evaluated` stub. Every side a draft changes is checked
+  against `guardrail_allowed_actions`:
+  - a one-lift load change must fall inside the lift's actions (TP-7's
+    match, moved inside the engine);
+  - a safety hold (block or refer) refuses any increase on its side;
+  - a reduction under a hold, and any warning, is `warned`;
+  - nothing held is `passed`.
+  The stored `guardrail` says what the check found. The list it was checked
+  against is stored compactly (ids, bounds, rules; no names, no prose; 32
+  actions a side) as `allowed_actions`, with `chosen_action_id`.
+- **Evidence ids.** Every evidence item carries a stable id, built from what
+  identifies it (`gap.running`, `flag.<lift>.<flag>`, `load.<week>.<side>`,
+  `episode.<id8>`), never its position. Both `get_adaptation_evidence` and the
+  proposal tools give them. A proposal names the ids it rests on in a new
+  required `evidence_ids` (1 to 10). The CHECK `adaptation_evidence_cites`
+  holds each one present in the frozen evidence.
+- **The prompt version and the model.** The in-app coach writes its
+  `PROMPT_VERSION` and `MODEL` on the turn's short-lived token
+  (`mcp_tokens.prompt_version`, `model_id`). The MCP server reads them with
+  the token, so a proposal made during the turn stores them.
+  - A long-lived token cannot carry them (CHECK), and an OAuth client has
+    none. Claude Desktop and every other client store NULL and the tool
+    result says so: the server does not know their model.
+  - `coach_usage.prompt_version` records the turn's prompt (TP-8 left it in
+    the log).
+  - The turn's log line carries `state_doc_sha256`, so a proposal can be
+    matched to the turn that made it.
+- **`adaptation_outcomes`**, append-only. One row per confirmed proposal:
+  `proposal_id`, `evaluated_on` and a frozen `outcome`.
+  - Reads: owner select.
+  - Writers: the check-back job only, as the scheduler. `insert` is granted
+    to `service_role` so an operator can run the job; no role has `update`
+    or `delete`.
+  - A trigger refuses any update, and any delete that is not an account
+    deletion cascading (`pg_trigger_depth() > 1`).
+  - Synced in `my_plan` (new table, backfilled; no re-pull) and exported
+    (ordinal 51).
+- **The check-back job**, `evaluate_adaptation_outcomes()`. pg_cron runs it
+  daily at 10:41 UTC, guarded like TP-6's job. It refuses a signed-in
+  session, runs as invoker, and neither function is callable by a client.
+  Each confirmed adaptation whose `check_back_on` has come gets
+  `adaptation_outcome_measures(proposal)`, frozen. At most 500 a run.
+- **MCP** `get_adaptation_proposals` returns each confirmed decided proposal's
+  outcome (or null until measured), and one proposal's provenance in full.
+  Every entry naming an exercise the caller may not see is dropped
+  (`visibleExerciseIds`).
+
+**The measurement set (spec 5.4), version 1.** Windows in the athlete's dates:
+`before` the 28 days before `starts_on`, `during` the window, `after` the
+complete days to `check_back_on - 1`.
+- Every kind: sessions done per window. On a lifting side, finished sessions
+  with a live set. On a running side, readable runs, with withheld ones
+  counted apart.
+- `deload`: per affected lift, the best e1RM in `before` and in `after`,
+  their session counts, ±5% of `before` (TP-3's band) and where `after` sits
+  (`below`, `inside`, `above`). Also RPE at a fixed load, energy and pain.
+- `load_adjustment`: the rep floor as two counts per window (working sets at
+  a reps prescription that reached `reps_min`, and all of them), and RPE at a
+  fixed load.
+- `volume_adjustment`: working sets per window (lifting), readable run
+  minutes per window (running), and energy.
+- `detraining_replan`: the long run (below), and pain.
+- `illness_swap`, `stress_swap`: energy.
+
+**Choices, each the conservative reading:**
+- **Citations are a structured list, not text parsed from the explanation.**
+  "The explanation must cite at least one id" (5.4) would need a regex over
+  prose to enforce, which turns wording into a gate. The ids go in
+  `evidence_ids`, the explanation stays the coach's words, and the database
+  checks the ids.
+- **What may be cited:** an item id or a rule in the frozen evidence, a rule
+  id the training state lists as evidence (TP-8 made them catalogue keys for
+  this), or a rule bounding the chosen action. A rule from the last two is
+  read from the catalogue and frozen with the proposal, so every cited id is
+  present in the snapshot.
+- **The fingerprint is of the raw document,** as `coach_state` returned it,
+  before a reader drops a hidden exercise. Both readers hash the same canonical
+  JSON (`canonicalJson`: keys sorted, no whitespace, numbers as JSON writes
+  them). A state that cannot be read, or of an unknown version, refuses the
+  proposal: NULL means "before TP-9", never "could not read".
+- **The model id is the one the coach requests.** Spec 5.4 says "from the API
+  response". The proposal tool runs inside that response, before the coach
+  has it. `claude-sonnet-5` is a complete model id with no alias and no
+  fallback configured, so the response names the same id. A coach that adds a
+  fallback must write the answering model instead.
+- **`passed` never claims a rule bounded the numbers.** The catalogue has no
+  action for a deload, a volume adjustment, a replan or a swap (TP-7). For
+  those the check is the safety holds, and the stored note says so. A human's
+  draft is warned where a model's is refused (spec 7).
+- **Only confirmed adaptations are measured.** A pending or dismissed one was
+  never in effect. A row written before TP-9 has no `check_back_on` and is
+  never measured. Nothing is backfilled: the guard refuses edits to a
+  dismissed row, and the app cannot confirm one yet.
+- **One outcome per proposal**, measured once and never re-measured: the job
+  skips a proposal that has one, so a set logged later changes nothing stored.
+- **The affected lifts:** the proposal's lift, else the four lifts with the
+  most e1RM sets in `before`. Each is visible to the athlete under the one SQL
+  rule, so the set is fixed by the window, not by today's panel.
+- **RPE at a fixed load** is the heaviest load with a rated working set both
+  before and since `starts_on`. It reports the hardest and the latest rating
+  and how many sets were rated. An RPE is never averaged, and an unrated set
+  is never read as easy.
+- **The long run** compares the longest readable run since `starts_on` with
+  the longest in the 56 days before it. `completed` is yes or no. It is null
+  (not evaluable, said) when there is no earlier run, or when a withheld run
+  since might be the long run. Never false on a guess.
+- **Running measurements use only runs the model may read.** Outcomes reach
+  the model through MCP, so a withheld run is counted, never measured
+  (`data_origin_policy`, TP-8's rule).
+- **Timing the measurements.** `adaptation_outcome_measures` reads
+  `v_activity_model_eligibility` three times, each in the LATERAL `OFFSET 0`
+  form (#140), so #175's view-perf test finds it. It is timed as the service
+  role on the main lifter's latest replan, both sides, under the default
+  500 ms budget. It has no RLS probe because no client may execute it.
+  #175's test now asks for an RLS probe only from functions anon or
+  authenticated can execute, read from the grants, and still requires both
+  probes for `training_picture_today`. Granting the function to clients just
+  to time it would widen the surface for a read no app makes.
+- **Energy** is a mean with its n per time-of-day bucket (TP-4's buckets).
+  An empty window is `{mean: null, n: 0}`, never zero.
+- **Pain** covers confirmed episodes only: the last check before, and the
+  first, the last and the count since. No trend word.
+
+**Not done here:**
+- The last three outcomes in the state document (#188). `coach_state` still
+  says `"outcomes": "unknown"`.
+- Provenance on `season_proposals`, phase-change proposals and `zone_sets`
+  proposals (#189). A phase change would cite its `gate_evidence` (#109).
+- Temperature 0 for proposal turns: still #179 (the model rejects it).
+- Showing outcomes in the app's proposal history waits for the native
+  proposal screens. The app cannot confirm a proposal yet.
+
+**Rejected:**
+- *Passing the prompt version and model in the MCP URL or a header.* The
+  connector sends only the URL and the token, and a query parameter is not
+  bound to the token.
+- *Storing the whole state document on the proposal.* The fingerprint ties it
+  to the turn's log, and the frozen evidence already holds what it cites.
+- *An outcome verdict ("worked", "improved") or a percentage change.* Spec 5.4
+  and rule 2 forbid both. `below`, `inside` and `above` place a number against
+  TP-3's band; they judge nothing.

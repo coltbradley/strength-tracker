@@ -26,6 +26,13 @@ export interface Caller {
   userId: string;
   label: string;
   ephemeral: boolean;
+  /**
+   * TP-9: what the in-app coach wrote on the turn's short-lived token: its
+   * PROMPT_VERSION and the model it called. Null on every other credential
+   * (a long-lived token cannot carry them: mcp_tokens_provenance_short_lived).
+   */
+  promptVersion?: string | null;
+  modelId?: string | null;
 }
 
 async function sha256Hex(value: string): Promise<string> {
@@ -123,7 +130,7 @@ export async function resolveCaller(
     // A permanent token must keep working exactly as before, so the filter has
     // to accept null rather than compare it.
     .or(`expires_at.is.null,expires_at.gt.${now}`)
-    .select("user_id, label, expires_at")
+    .select("user_id, label, expires_at, prompt_version, model_id")
     .maybeSingle();
 
   if (error) {
@@ -151,10 +158,14 @@ export async function resolveCaller(
     user_id: string;
     label: string;
     expires_at: string | null;
+    prompt_version?: string | null;
+    model_id?: string | null;
   };
   return {
     userId: row.user_id,
     label: row.label,
     ephemeral: row.expires_at != null,
+    promptVersion: row.prompt_version ?? null,
+    modelId: row.model_id ?? null,
   };
 }
