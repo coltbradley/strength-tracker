@@ -53,6 +53,20 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   worker that dies mid-read leaves only a reclaimable reservation. It is
   attached only to the model's copy of the latest turn,
   so `record()` stores what the lifter typed.
+- The block also carries the TRAINING STATE (TP-8): `coach_state(p_user)`,
+  the same versioned JSON MCP `get_training_state` returns, one field per
+  line in the spec's order. It sits after the prose and before the week lines.
+  - Numbers come from the engine. The coach chooses among `allowed_today` and
+    never writes outside an action's range.
+  - The document withholds what `data_origin_policy` keeps from the model and
+    is capped at 4 KB in SQL, with the cut sections named under `truncated`.
+  - It never carries the screening answers. `safety` is `coach_safety`
+    without them, and in the block it points at the SAFETY section rather
+    than repeating it.
+  - Exercise ids in it pass `hiddenExerciseIds`, and an entry naming a
+    hidden one is dropped: an id is a slug of its name.
+  - Both readers refuse a `state_version` they do not know.
+  (decisions.md 2026-12-09.)
 - Not yet: the spec's live-state payload (sets still queued on the device).
   The block shows the sets that have reached the server and says so. Taking
   set data from the client needs its own validation and bounds; it is a
