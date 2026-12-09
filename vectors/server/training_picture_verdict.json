@@ -1,0 +1,343 @@
+{
+  "about": "The Today verdict's precedence table (TP-5, ST-124). The SQL function training_picture_verdict in supabase/migrations/20261208170000_tp5_today_verdict.sql (row 8 names the strength.fatigue_flags rule since 20261209060000, #155) is the authority; these cases are hand-computed from the table in docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 3.1 and replayed against it by scripts/guardrail-vectors.test.mjs. The native Today (TP-14) replays the same file: facts in, the same row and sentence out. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Every case is dated Tuesday 2026-12-08, so a day renders as today, yesterday, a weekday within the week (Sat) or a date (Nov 28). Safety facts are guardrail_safety's verdicts as it returns them; a rule-stating verdict's evidence is checked against guardrail_evidence(rule) by the test, not written here. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry.",
+  "functions": {
+    "training_picture_verdict": {
+      "args": ["jsonb"],
+      "params": ["facts"],
+      "cases": [
+        {
+          "name": "row 1: an open red flag stops running and names its signs",
+          "args": [{"today": "2026-12-08", "safety": [
+            {"rule": "red_flag.bone_stress", "outcome": "refer", "signs": ["focal bone tenderness", "pain hopping"],
+             "red_flag_id": "f1", "reported_at": "2026-12-07T08:00:00Z"}]}],
+          "expect": {"row": 1, "key": "red_flag", "sentence": "Stop running: focal bone tenderness, pain hopping. See a clinician.",
+                     "template": "Stop running: {flag}. See a clinician.", "points_at": "safety", "side": "running",
+                     "rule": "red_flag.bone_stress", "also": 0, "rows": [1], "model_eligible": true}
+        },
+        {
+          "name": "row 1 over row 6: a red flag outranks a waiting decision (a tie between rows)",
+          "args": [{"today": "2026-12-08", "lead": "strength",
+            "safety": [{"rule": "red_flag.bone_stress", "outcome": "refer", "signs": ["night or rest pain"], "reported_at": "2026-12-06T08:00:00Z"}],
+            "proposals": [{"source": "adaptation_proposals", "id": "p1", "summary": "a deload for lifting, Dec 8 to Dec 14", "proposed_at": "2026-12-01T00:00:00Z"}]}],
+          "expect": {"row": 1, "sentence": "Stop running: night or rest pain. See a clinician.", "rows": [1, 6]}
+        },
+        {
+          "name": "row 1: of two open flags the newest is named, the other counted",
+          "args": [{"today": "2026-12-08", "safety": [
+            {"rule": "red_flag.bone_stress", "outcome": "refer", "signs": ["focal bone tenderness"], "red_flag_id": "old", "reported_at": "2026-11-20T08:00:00Z"},
+            {"rule": "red_flag.bone_stress", "outcome": "refer", "signs": ["pain walking or in daily activity"], "red_flag_id": "new", "reported_at": "2026-12-07T08:00:00Z"}]}],
+          "expect": {"row": 1, "sentence": "Stop running: pain walking or in daily activity. See a clinician.", "also": 1,
+                     "params": {"red_flag_id": "new"}}
+        },
+        {
+          "name": "row 2: a REDs screen item refers to a sports physician",
+          "args": [{"today": "2026-12-08", "safety": [
+            {"rule": "reds.screen", "outcome": "refer", "signs": ["recurrent_bone_stress"]}]}],
+          "expect": {"row": 2, "key": "screening", "sentence": "Worth a word with a sports physician: recurrent bone stress.",
+                     "points_at": "screening", "rule": "reds.screen", "side": null, "rows": [2]}
+        },
+        {
+          "name": "row 2: a screening yes not yet acknowledged is the same row (TP-12)",
+          "args": [{"today": "2026-12-08", "screening": [{"item": "unintended weight loss", "asked_on": "2026-12-01"}],
+            "proposals": [{"source": "adaptation_proposals", "id": "p1", "summary": "a deload for lifting, Dec 8 to Dec 14", "proposed_at": "2026-12-01T00:00:00Z"}]}],
+          "expect": {"row": 2, "sentence": "Worth a word with a sports physician: unintended weight loss.", "rows": [2, 6],
+                     "params": {"from": "screening"}}
+        },
+        {
+          "name": "row 3: a fever rests today, since its first day",
+          "args": [{"today": "2026-12-08", "safety": [
+            {"rule": "illness.fever", "outcome": "block", "easy_days_after": 2, "context": {"symptom": "fever", "since": "2026-12-07"}}]}],
+          "expect": {"row": 3, "key": "illness", "sentence": "Rest today: fever since yesterday.", "points_at": "feel",
+                     "rule": "illness.fever", "params": {"symptom": "fever", "day": "2026-12-07"}}
+        },
+        {
+          "name": "row 3: an unknown start is left out, never guessed",
+          "args": [{"today": "2026-12-08", "safety": [{"rule": "illness.fever", "outcome": "block"}]}],
+          "expect": {"row": 3, "sentence": "Rest today: fever.", "template": "Rest today: {symptom}.", "params": {"day": null}}
+        },
+        {
+          "name": "row 3 over row 4: a fever outranks pain",
+          "args": [{"today": "2026-12-08", "safety": [
+            {"rule": "pain.other", "outcome": "block", "nrs": 6, "context": {"site": "left knee", "on": "2026-12-08"}},
+            {"rule": "illness.fever", "outcome": "block", "context": {"symptom": "fever", "since": "2026-12-08"}}]}],
+          "expect": {"row": 3, "sentence": "Rest today: fever since today.", "rows": [3, 4]}
+        },
+        {
+          "name": "row 4: running pain over the rule holds running, site and day from the reading",
+          "args": [{"today": "2026-12-08", "safety": [
+            {"rule": "pain.other", "outcome": "block", "nrs": 5, "context": {"site": "left knee", "on": "2026-12-05"}}]}],
+          "expect": {"row": 4, "key": "pain", "sentence": "Hold running: left knee 5/10 since Sat.", "points_at": "feel",
+                     "side": "running", "rule": "pain.other", "params": {"side": "running", "site": "left knee", "nrs": 5, "day": "2026-12-05"}}
+        },
+        {
+          "name": "row 4: tendon pain over its rule holds running too",
+          "args": [{"today": "2026-12-08", "safety": [
+            {"rule": "pain.tendon", "outcome": "block", "nrs": 6, "context": {"site": "right achilles", "on": "2026-11-28"}}]}],
+          "expect": {"row": 4, "sentence": "Hold running: right achilles 6/10 since Nov 28.", "rule": "pain.tendon"}
+        },
+        {
+          "name": "row 4: worse next-morning pain in lifting holds lifting (the rule's warn); no episode reads as pain",
+          "args": [{"today": "2026-12-08", "safety": [
+            {"rule": "pain.lifting", "outcome": "warn", "nrs": 3, "context": {"site": null, "on": "2026-12-02"}}]}],
+          "expect": {"row": 4, "sentence": "Hold lifting: pain 3/10 since Wed.", "side": "lifting", "rule": "pain.lifting",
+                     "params": {"outcome": "warn"}}
+        },
+        {
+          "name": "row 4: an unknown day is left out, never guessed",
+          "args": [{"today": "2026-12-08", "safety": [{"rule": "pain.lifting", "outcome": "block", "nrs": 7}]}],
+          "expect": {"row": 4, "sentence": "Hold lifting: pain 7/10.", "template": "Hold {side}: {site} {nrs}/10."}
+        },
+        {
+          "name": "row 4 on an endurance-led day: a lifting guardrail still wins over the endurance side's decision and phase",
+          "args": [{"today": "2026-12-08", "lead": "endurance",
+            "safety": [{"rule": "pain.lifting", "outcome": "block", "nrs": 7, "context": {"site": "left shoulder", "on": "2026-12-07"}}],
+            "proposals": [{"source": "phase_transitions", "id": "t1", "summary": "move to Build", "proposed_at": "2026-12-06T00:00:00Z"}],
+            "phases": [{"phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build"}]}],
+          "expect": {"row": 4, "sentence": "Hold lifting: left shoulder 7/10 since yesterday.", "side": "lifting", "rows": [4, 6, 7]}
+        },
+        {
+          "name": "row 4 tie: a block comes before a warn, whichever side leads",
+          "args": [{"today": "2026-12-08", "lead": "strength", "safety": [
+            {"rule": "pain.other", "outcome": "block", "nrs": 4, "context": {"site": "left knee", "on": "2026-12-07"}},
+            {"rule": "pain.lifting", "outcome": "warn", "nrs": 5, "context": {"site": "left knee", "on": "2026-12-07"}}]}],
+          "expect": {"row": 4, "side": "running", "sentence": "Hold running: left knee 4/10 since yesterday.", "also": 1}
+        },
+        {
+          "name": "row 4 tie: of two blocks the higher NRS",
+          "args": [{"today": "2026-12-08", "lead": "endurance", "safety": [
+            {"rule": "pain.other", "outcome": "block", "nrs": 4, "context": {"site": "left knee", "on": "2026-12-07"}},
+            {"rule": "pain.lifting", "outcome": "block", "nrs": 7, "context": {"site": "lower back", "on": "2026-12-06"}}]}],
+          "expect": {"row": 4, "side": "lifting", "sentence": "Hold lifting: lower back 7/10 since Sun."}
+        },
+        {
+          "name": "row 4 tie: equal blocks go to the lead's side (strength leads)",
+          "args": [{"today": "2026-12-08", "lead": "strength", "safety": [
+            {"rule": "pain.other", "outcome": "block", "nrs": 6, "context": {"site": "left knee", "on": "2026-12-07"}},
+            {"rule": "pain.lifting", "outcome": "block", "nrs": 6, "context": {"site": "lower back", "on": "2026-12-07"}}]}],
+          "expect": {"row": 4, "side": "lifting"}
+        },
+        {
+          "name": "row 4 tie: equal blocks go to the lead's side (endurance leads)",
+          "args": [{"today": "2026-12-08", "lead": "endurance", "safety": [
+            {"rule": "pain.other", "outcome": "block", "nrs": 6, "context": {"site": "left knee", "on": "2026-12-07"}},
+            {"rule": "pain.lifting", "outcome": "block", "nrs": 6, "context": {"site": "lower back", "on": "2026-12-07"}}]}],
+          "expect": {"row": 4, "side": "running"}
+        },
+        {
+          "name": "row 4 tie: equal blocks with a balanced lead go to running (the fixed order)",
+          "args": [{"today": "2026-12-08", "lead": "balanced", "safety": [
+            {"rule": "pain.lifting", "outcome": "block", "nrs": 6, "context": {"site": "lower back", "on": "2026-12-07"}},
+            {"rule": "pain.other", "outcome": "block", "nrs": 6, "context": {"site": "left knee", "on": "2026-12-07"}}]}],
+          "expect": {"row": 4, "side": "running"}
+        },
+        {
+          "name": "row 5: a 15+ day gap on a side in play, with gr_detraining's action",
+          "args": [{"today": "2026-12-08", "gaps": [
+            {"side": "lifting", "days": 20, "last_on": "2026-11-18", "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "15_to_28", "action": "first_session_reduced", "load_pct": 90}}]}],
+          "expect": {"row": 5, "key": "returning", "sentence": "Returning after 20 days off lifting: first session at about 90% of the previous load.",
+                     "points_at": "today", "side": "lifting", "rule": "detraining",
+                     "params": {"n": 20, "side": "lifting", "band": "15_to_28", "detraining_action": "first_session_reduced"}}
+        },
+        {
+          "name": "row 5: a gap on a side not in play is not a return",
+          "args": [{"today": "2026-12-08", "gaps": [
+            {"side": "running", "days": 200, "in_play": false,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "over_28", "action": "restart_phase"}}]}],
+          "expect": {"row": 9, "sentence": "On plan. Nothing flagged.", "rows": []}
+        },
+        {
+          "name": "row 5: 14 days is not yet a return",
+          "args": [{"today": "2026-12-08", "gaps": [
+            {"side": "lifting", "days": 14, "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "ok", "band": "8_to_14", "action": "continue", "load_pct": 95}}]}],
+          "expect": {"row": 9, "sentence": "On plan. Nothing flagged."}
+        },
+        {
+          "name": "row 5 tie: the lead's side first (endurance leads)",
+          "args": [{"today": "2026-12-08", "lead": "endurance", "gaps": [
+            {"side": "running", "days": 20, "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "15_to_28", "action": "drop_back", "weeks": [2, 3]}},
+            {"side": "lifting", "days": 30, "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "over_28", "action": "restart_phase", "load_pct": [85, 90]}}]}],
+          "expect": {"row": 5, "side": "running", "sentence": "Returning after 20 days off running: drop back 2-3 weeks.", "also": 1}
+        },
+        {
+          "name": "row 5 tie: with a balanced lead, the longer gap",
+          "args": [{"today": "2026-12-08", "lead": "balanced", "gaps": [
+            {"side": "running", "days": 20, "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "15_to_28", "action": "drop_back", "weeks": [2, 3]}},
+            {"side": "lifting", "days": 30, "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "over_28", "action": "restart_phase", "load_pct": [85, 90]}}]}],
+          "expect": {"row": 5, "side": "lifting", "sentence": "Returning after 30 days off lifting: restart the phase at about 85-90%."}
+        },
+        {
+          "name": "row 5: an illness gap owes its easy days first",
+          "args": [{"today": "2026-12-08", "gaps": [
+            {"side": "running", "days": 18, "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "15_to_28", "action": "drop_back", "weeks": [2, 3], "easy_days_first": 3}}]}],
+          "expect": {"row": 5, "sentence": "Returning after 18 days off running: drop back 2-3 weeks, after 3 easy days."}
+        },
+        {
+          "name": "row 5: an injury gap comes back through its return phase",
+          "args": [{"today": "2026-12-08", "gaps": [
+            {"side": "running", "days": 40, "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "injury", "action": "return_phase", "phase_kind": "return_to_run"}}]}],
+          "expect": {"row": 5, "sentence": "Returning after 40 days off running: come back through a return-to-run phase, gated on pain."}
+        },
+        {
+          "name": "row 5: a running gap the model may not see says so",
+          "args": [{"today": "2026-12-08", "gaps": [
+            {"side": "running", "days": 29, "in_play": true, "model_eligible": false,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "over_28", "action": "restart_phase"}}]}],
+          "expect": {"row": 5, "sentence": "Returning after 29 days off running: restart the phase.", "model_eligible": false}
+        },
+        {
+          "name": "row 5 over row 6: a return outranks a waiting decision",
+          "args": [{"today": "2026-12-08", "gaps": [
+            {"side": "lifting", "days": 16, "in_play": true,
+             "detraining": {"rule": "detraining", "outcome": "warn", "band": "15_to_28", "action": "first_session_reduced", "load_pct": 90}}],
+            "proposals": [{"source": "adaptation_proposals", "id": "p1", "summary": "a deload for lifting, Dec 8 to Dec 14", "proposed_at": "2026-12-01T00:00:00Z"}]}],
+          "expect": {"row": 5, "rows": [5, 6]}
+        },
+        {
+          "name": "row 6: the oldest waiting decision is named, the rest counted",
+          "args": [{"today": "2026-12-08", "proposals": [
+            {"source": "symptom_episodes", "id": "e1", "summary": "an injury: left knee", "proposed_at": "2026-12-05T00:00:00Z"},
+            {"source": "adaptation_proposals", "id": "p1", "summary": "a deload for lifting, Dec 8 to Dec 14", "proposed_at": "2026-12-01T00:00:00Z"}]}],
+          "expect": {"row": 6, "key": "decision_waiting", "sentence": "Decision waiting: a deload for lifting, Dec 8 to Dec 14.",
+                     "points_at": "proposal", "rule": null, "evidence": null, "also": 1,
+                     "params": {"source": "adaptation_proposals", "id": "p1"}}
+        },
+        {
+          "name": "row 6 over row 7 over row 8: the first matching row wins",
+          "args": [{"today": "2026-12-08",
+            "proposals": [{"source": "season_proposals", "id": "s1", "summary": "a season draft: Autumn 50k", "proposed_at": "2026-12-01T00:00:00Z"}],
+            "phases": [{"phase": "Accumulation", "track": "strength", "ready": true, "passed": 1, "next_phase": "Intensification"}],
+            "fatigue_flags": [{"exercise_id": "Barbell_Squat", "lift": "Barbell Squat", "flag": "e1rm_down", "latest_on": "2026-12-07", "on_strength_line": true, "slot": 1}]}],
+          "expect": {"row": 6, "sentence": "Decision waiting: a season draft: Autumn 50k.", "rows": [6, 7, 8]}
+        },
+        {
+          "name": "row 7: the exit gates pass and there is a next phase",
+          "args": [{"today": "2026-12-08", "phases": [
+            {"phase_id": "ph1", "phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build"}]}],
+          "expect": {"row": 7, "key": "ready_to_move", "sentence": "Ready to move to Build.", "points_at": "season",
+                     "side": "running", "rule": "phase_gates", "params": {"phase": "Base", "next_phase": "Build", "passed": 2}}
+        },
+        {
+          "name": "row 7: ready on nothing measured (no gate passed) is not ready",
+          "args": [{"today": "2026-12-08", "phases": [
+            {"phase": "Maintenance", "track": "both", "ready": true, "passed": 0, "next_phase": "Build"}]}],
+          "expect": {"row": 9, "sentence": "On plan. Nothing flagged.", "rows": []}
+        },
+        {
+          "name": "row 7: the last phase has nowhere to move to",
+          "args": [{"today": "2026-12-08", "phases": [
+            {"phase": "Taper", "track": "running", "ready": true, "passed": 3, "next_phase": null}]}],
+          "expect": {"row": 9, "rows": []}
+        },
+        {
+          "name": "row 7: gates that do not pass yet are not a verdict",
+          "args": [{"today": "2026-12-08", "phases": [
+            {"phase": "Base", "track": "running", "ready": false, "passed": 1, "next_phase": "Build"}]}],
+          "expect": {"row": 9, "rows": []}
+        },
+        {
+          "name": "row 7 tie: the lead's track first (strength leads)",
+          "args": [{"today": "2026-12-08", "lead": "strength", "phases": [
+            {"phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build"},
+            {"phase": "Accumulation", "track": "strength", "ready": true, "passed": 1, "next_phase": "Intensification"}]}],
+          "expect": {"row": 7, "sentence": "Ready to move to Intensification.", "side": "lifting", "also": 1}
+        },
+        {
+          "name": "row 7: a phase measured over runs the model may not see says so",
+          "args": [{"today": "2026-12-08", "phases": [
+            {"phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build", "model_eligible": false}]}],
+          "expect": {"row": 7, "model_eligible": false}
+        },
+        {
+          "name": "row 8: a fatigue flag on the Strength line's lift is named first, stating strength.fatigue_flags; no load in the sentence",
+          "args": [{"today": "2026-12-08", "fatigue_flags": [
+            {"exercise_id": "Bench_Press", "lift": "Bench Press", "flag": "missed_reps", "latest_on": "2026-12-07", "on_strength_line": false, "slot": 2},
+            {"exercise_id": "Barbell_Squat", "lift": "Barbell Squat", "flag": "rpe_up_at_load", "latest_on": "2026-12-03",
+             "on_strength_line": true, "slot": 1, "load_kg": 120, "reps": 5}]}],
+          "expect": {"row": 8, "key": "watch_lift", "sentence": "Watch Barbell Squat: RPE up at the same load and reps, two sessions in a row.",
+                     "points_at": "strength", "side": "lifting", "rule": "strength.fatigue_flags", "also": 1,
+                     "params": {"exercise_id": "Barbell_Squat", "flag_kind": "rpe_up_at_load", "load_kg": 120, "reps": 5}}
+        },
+        {
+          "name": "row 8: off the Strength line, the panel slot, then the newest",
+          "args": [{"today": "2026-12-08", "fatigue_flags": [
+            {"exercise_id": "Pullups", "lift": "Pullups", "flag": "e1rm_down", "latest_on": "2026-12-07", "on_strength_line": false},
+            {"exercise_id": "Barbell_Deadlift", "lift": "Barbell Deadlift", "flag": "e1rm_down", "latest_on": "2026-12-01", "on_strength_line": false, "slot": 2}]}],
+          "expect": {"row": 8, "sentence": "Watch Barbell Deadlift: e1RM down two sessions in a row.", "rule": "strength.fatigue_flags"}
+        },
+        {
+          "name": "row 8: missed reps",
+          "args": [{"today": "2026-12-08", "fatigue_flags": [
+            {"exercise_id": "Bench_Press", "lift": "Bench Press", "flag": "missed_reps", "latest_on": "2026-12-07"}]}],
+          "expect": {"row": 8, "sentence": "Watch Bench Press: missed prescribed reps two sessions in a row.", "rule": "strength.fatigue_flags"}
+        },
+        {
+          "name": "row 9: nothing flagged points at nothing",
+          "args": [{"today": "2026-12-08"}],
+          "expect": {"row": 9, "key": "on_plan", "sentence": "On plan. Nothing flagged.", "template": "On plan. Nothing flagged.",
+                     "points_at": null, "side": null, "rule": null, "evidence": null, "also": 0, "rows": [], "model_eligible": true}
+        },
+        {
+          "name": "row 9: a pain reading under the rule is the one thing to watch",
+          "args": [{"today": "2026-12-08", "pain": [
+            {"side": "running", "site": "left knee", "nrs": 2, "on": "2026-12-04"}]}],
+          "expect": {"row": 9, "sentence": "On plan. One thing to watch: left knee 2/10.", "points_at": "feel", "rule": "pain.other",
+                     "rows": [9], "params": {"nrs": 2, "day": "2026-12-04"}}
+        },
+        {
+          "name": "row 9: lifting pain under the rule names the lifting rule",
+          "args": [{"today": "2026-12-08", "pain": [{"side": "lifting", "site": null, "nrs": 3, "on": "2026-12-07"}]}],
+          "expect": {"row": 9, "sentence": "On plan. One thing to watch: pain 3/10.", "rule": "pain.lifting"}
+        },
+        {
+          "name": "row 9: a safety warning is watched before pain (the worsening sign)",
+          "args": [{"today": "2026-12-08",
+            "safety": [{"rule": "red_flag.bone_stress", "outcome": "warn", "reported_at": "2026-12-06T08:00:00Z"}],
+            "pain": [{"side": "running", "site": "left shin", "nrs": 3, "on": "2026-12-07"}]}],
+          "expect": {"row": 9, "sentence": "On plan. One thing to watch: pain arriving earlier in each run.", "rule": "red_flag.bone_stress", "also": 1}
+        },
+        {
+          "name": "row 9: a sick tick asks about fever, it does not stop",
+          "args": [{"today": "2026-12-08", "safety": [{"rule": "illness.fever", "outcome": "warn"}]}],
+          "expect": {"row": 9, "sentence": "On plan. One thing to watch: sick today (fever or chest symptoms mean rest).", "rule": "illness.fever"}
+        },
+        {
+          "name": "row 9: the easy days owed after a fever",
+          "args": [{"today": "2026-12-08", "safety": [{"rule": "illness.fever", "outcome": "ok", "easy_days_after": 4}]}],
+          "expect": {"row": 9, "sentence": "On plan. One thing to watch: 4 easy days after the fever."}
+        },
+        {
+          "name": "row 9: a 0/10 reading and an ok verdict are nothing to watch",
+          "args": [{"today": "2026-12-08",
+            "safety": [{"rule": "pain.other", "outcome": "ok", "nrs": 2}],
+            "pain": [{"side": "running", "site": "left knee", "nrs": 0, "on": "2026-12-07"}]}],
+          "expect": {"row": 9, "sentence": "On plan. Nothing flagged.", "rows": []}
+        },
+        {
+          "name": "row 9: of two readings the higher NRS",
+          "args": [{"today": "2026-12-08", "pain": [
+            {"side": "running", "site": "left knee", "nrs": 1, "on": "2026-12-07"},
+            {"side": "lifting", "site": "lower back", "nrs": 3, "on": "2026-12-02"}]}],
+          "expect": {"row": 9, "sentence": "On plan. One thing to watch: lower back 3/10.", "also": 1}
+        },
+        {
+          "name": "throws: the athlete's date is required",
+          "args": [{"lead": "strength"}],
+          "throws": "22023"
+        },
+        {
+          "name": "throws: the lead is strength, endurance, balanced or null",
+          "args": [{"today": "2026-12-08", "lead": "running"}],
+          "throws": "22023"
+        }
+      ]
+    }
+  }
+}

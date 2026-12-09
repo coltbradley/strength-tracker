@@ -70,6 +70,7 @@ vi.mock("./supabase", () => ({
 }));
 
 import { getOwnerWeekCheckins } from "./checkinHistory";
+import { viWaitFor } from "../test-wait";
 
 beforeEach(() => {
   h.owner = "A";
@@ -153,7 +154,7 @@ describe("owner-scoped check-in history cache", () => {
     h.result = { data: [{ episode_id: "a-episode", reports: "1" }], error: null };
     const { getInjuries } = await import("./checkinHistory");
     const pending = getInjuries("A");
-    await vi.waitFor(() => expect(h.cacheSet).toHaveBeenCalled());
+    await viWaitFor(() => expect(h.cacheSet).toHaveBeenCalled());
     switchOwner("B");
     finishOpen();
     await expect(pending).rejects.toThrow("account changed");
@@ -177,7 +178,7 @@ describe("owner-scoped check-in history cache", () => {
     h.cacheBarrier = new Promise<void>((resolve) => { finishOpen = resolve; });
     h.result = { data: [{ id: "a-row", recorded_at: "2026-09-09T10:00:00Z", note: null, energy: 4, tags: [], training_impact: null, episode_id: null }], error: null };
     const pending = getOwnerWeekCheckins("2026-09-07", "A");
-    await vi.waitFor(() => expect(h.cacheSet).toHaveBeenCalled());
+    await viWaitFor(() => expect(h.cacheSet).toHaveBeenCalled());
     switchOwner("B");
     finishOpen();
     await expect(pending).rejects.toThrow("account changed");

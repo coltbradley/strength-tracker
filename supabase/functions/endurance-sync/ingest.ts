@@ -348,18 +348,45 @@ export interface GarminDeps {
   base?: string;
   /** Report an error that is OURS (the database, a bug), never Garmin saying no. */
   capture?: (e: unknown, tags: Record<string, string | undefined>) => Promise<void> | void;
+  /** One structured log line (counts and dates only, never a body, key or token). */
+  log?: (fields: Record<string, unknown>) => void;
 }
 
 export interface GarminRunResult {
   status: "not_connected" | "disabled" | "mac_pull" | "ok" | "failed";
   activities?: {
+    /** Activities read from list windows listed to their end. */
     listed: number;
+    /** Activity-list requests this run made. */
+    list_pages: number;
+    /**
+     * The run's list pages ran out before the window reached today. What was
+     * not listed is pending from activities_pending_from, and the next run
+     * lists on from there (A-75).
+     */
+    list_capped: boolean;
     inserted: number;
     duplicates: number;
     already_held: number;
     repaired: number;
     upgraded: number;
     summary_only: number;
+    /**
+     * Activities this run found with no original file (the download was HTTP
+     * 404: a manually entered activity, say), each held as its summary. Not
+     * an error: the summary stands in for the effort and is upgraded in place
+     * if a file ever appears. The ids are in the run's
+     * garmin_activity_no_file log line (#162).
+     */
+    no_file: number;
+    /**
+     * Activities whose original is not a FIT (the download is a ZIP holding a
+     * GPX or TCX: an activity imported into Garmin from a file), each held as
+     * its summary, on the same terms as no_file: not an error, upgraded in
+     * place if a FIT ever appears. The ids and extensions are in the run's
+     * garmin_activity_non_fit_file log line.
+     */
+    non_fit_file: number;
     deferred: number;
   };
   wellness_days?: number;
@@ -426,8 +453,21 @@ const OVERLAP_MS = 48 * 3_600_000;
 const FIRST_SYNC_DAYS = 30;
 /** Days re-read behind a stage's progress: Garmin fills a night's data in late. */
 const STAGE_OVERLAP_DAYS = 2;
-const PAGE = 100;
+/** Rows asked for per activity-list request. */
+export const LIST_PAGE = 100;
+/** Activity-list requests per run (the Mac backfill passes more). */
 const MAX_PAGES = 20;
+/**
+ * Days per activity-list window. Garmin lists newest first by offset, so a
+ * run whose pages ran out part-way through ONE window over the whole range
+ * would have read only its newest end, and the next run, starting from the
+ * same day, would read that same end again and never reach the rest. The
+ * range is therefore listed a window at a time, oldest window first, and only
+ * a window listed to its end is used: a capped run leaves only newer windows
+ * for the next one, which starts at the first window it did not finish (A-75).
+ * Wide enough that an hourly poll and a first 30-day sync are one window.
+ */
+export const LIST_WINDOW_DAYS = 90;
 /** Downloads per run. Oldest first, so the next run resumes where this stopped. */
 export const MAX_DOWNLOADS_PER_RUN = 25;
 /** The server's reach (an edge worker's budget); the Mac backfill may pass more. */
@@ -446,6 +486,50 @@ const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
 const addDays = (d: string, n: number) => isoDate(new Date(dayMs(d) + n * DAY_MS));
 const daysBetween = (a: string, b: string) => Math.round((dayMs(b) - dayMs(a)) / DAY_MS);
 const maxDay = (a: string, b: string) => (a > b ? a : b);
+const minDay = (a: string, b: string) => (a < b ? a : b);
+
+interface ActivityListing {
+  /** Every activity of the windows listed to their end. */
+  rows: GarminActivitySummary[];
+  pages: number;
+  /** The first window the pages ran out in, or null when the whole range was listed. */
+  capped: { from: string; to: string; resumeFrom: string } | null;
+}
+
+/**
+ * The activity list from `since` through `endDay`, a window at a time, oldest
+ * window first, within `maxPages` requests. A window is complete at its first
+ * short page; the rows of a window the pages ran out in are not returned, so
+ * every row returned is older than `capped.resumeFrom`, where the next run
+ * starts. A malformed page throws (GarminClient.listActivities).
+ */
+async function listActivityWindows(client: GarminClient, since: Date, endDay: string, maxPages: number): Promise<ActivityListing> {
+  const out: ActivityListing = { rows: [], pages: 0, capped: null };
+  let from = isoDate(since);
+  let resumeFrom = since.toISOString();
+  while (from <= endDay) {
+    const to = minDay(addDays(from, LIST_WINDOW_DAYS - 1), endDay);
+    const rows: GarminActivitySummary[] = [];
+    let complete = false;
+    for (let start = 0; out.pages < maxPages; start += LIST_PAGE) {
+      const page = await client.listActivities(start, LIST_PAGE, from, to);
+      out.pages++;
+      rows.push(...page);
+      if (page.length < LIST_PAGE) {
+        complete = true;
+        break;
+      }
+    }
+    if (!complete) {
+      out.capped = { from, to, resumeFrom };
+      break;
+    }
+    out.rows.push(...rows);
+    from = addDays(to, 1);
+    resumeFrom = `${from}T00:00:00.000Z`;
+  }
+  return out;
+}
 
 /** The column bounds of `activities` (20260907030000), as in parse.ts. */
 export function summaryRow(s: GarminActivitySummary): NormalizedActivity | null {
@@ -477,14 +561,50 @@ export function summaryRow(s: GarminActivitySummary): NormalizedActivity | null 
   };
 }
 
-/** The FIT inside Garmin's download (a ZIP holding `<id>_ACTIVITY.fit`), or the bytes as they came. */
+/**
+ * Garmin's download is a readable ZIP whose files include no FIT: the original
+ * was a GPX or TCX (an activity imported into Garmin from a file), which this
+ * sync does not parse. Like a 404, nothing is wrong on either side, so once
+ * its summary is held it is counted (activities.non_fit_file), not an error.
+ * Its own class, and not a ParseError, so it is never confused with a FIT
+ * that will not parse: that is our parser's bug and stays an error.
+ */
+export class NonFitOriginal extends Error {
+  /**
+   * Each file's extension, lowercased, distinct and sorted ("(none)" for a
+   * file without one, "(other)" for one that is not short and alphanumeric).
+   * Never a file name or a byte of content: this goes to the log.
+   */
+  readonly extensions: string[];
+  constructor(readonly garminId: string, names: string[]) {
+    const extensions = [...new Set(names.map(fileExtension))].sort();
+    super(`download for ${garminId} held no .fit file, only ${extensions.map((x) => x.startsWith("(") ? x : `.${x}`).join(", ")}`);
+    this.extensions = extensions;
+  }
+}
+
+function fileExtension(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  if (dot < 0 || dot === base.length - 1) return "(none)";
+  const ext = base.slice(dot + 1).toLowerCase();
+  return /^[a-z0-9]{1,10}$/.test(ext) ? ext : "(other)";
+}
+
+/**
+ * The FIT inside Garmin's download (a ZIP holding `<id>_ACTIVITY.fit`), or the
+ * bytes as they came. A ZIP of files with no FIT among them is a
+ * NonFitOriginal; one with no files at all is a ParseError, as is a FIT that
+ * will not parse, and a corrupt archive is a ZipError.
+ */
 export async function fitFromDownload(bytes: Uint8Array, id: string): Promise<Uint8Array> {
   if (!isZip(bytes)) return bytes;
   const entries = await unzip(bytes);
   const fit = entries.find((e) => e.name.toLowerCase() === `${id}_activity.fit`) ??
     entries.find((e) => e.name.toLowerCase().endsWith(".fit"));
-  if (!fit) throw new ParseError(`download for ${id} held no .fit file`);
-  return fit.bytes;
+  if (fit) return fit.bytes;
+  if (entries.length === 0) throw new ParseError(`download for ${id} held no files`);
+  throw new NonFitOriginal(id, entries.map((e) => e.name));
 }
 
 /**
@@ -497,11 +617,22 @@ function authRefused(e: unknown): boolean {
 }
 
 /**
- * The file is honestly unavailable (Garmin has none, or what it has is not a
- * readable FIT): only then is the summary held in its place.
+ * The file is honestly unavailable (Garmin has none, its original is not a
+ * FIT, or what it has is not a readable FIT): only then is the summary held
+ * in its place.
  */
 function noUsableFile(e: unknown): boolean {
-  return e instanceof ParseError || e instanceof ZipError || (e instanceof GarminError && e.status === 404);
+  return e instanceof ParseError || e instanceof ZipError || e instanceof NonFitOriginal || noOriginalFile(e);
+}
+
+/**
+ * Garmin keeps no original file for the activity (HTTP 404 on its download; a
+ * manually entered activity has none). Unlike a file that will not parse,
+ * nothing is wrong on either side, so once its summary is held it is counted
+ * (activities.no_file), not an error (#162).
+ */
+function noOriginalFile(e: unknown): boolean {
+  return e instanceof GarminError && e.status === 404;
 }
 
 async function bearer(t: GarminTarget, key: string, deps: GarminDeps): Promise<{ token: string; renew: () => Promise<string> }> {
@@ -683,7 +814,15 @@ export async function runGarmin(
   };
 
   // --- activities
-  const acts = { listed: 0, inserted: 0, duplicates: 0, already_held: 0, repaired: 0, upgraded: 0, summary_only: 0, deferred: 0 };
+  const acts = {
+    listed: 0, list_pages: 0, list_capped: false,
+    inserted: 0, duplicates: 0, already_held: 0, repaired: 0, upgraded: 0, summary_only: 0, no_file: 0, non_fit_file: 0,
+    deferred: 0,
+  };
+  /** The Garmin ids behind acts.no_file, for the log line only (last_result has a size cap). */
+  const noFileIds: string[] = [];
+  /** What acts.non_fit_file counts, for its log line only: Garmin ids and file extensions. */
+  const nonFit: { activity_id: string; extensions: string[] }[] = [];
   const progress = await t.readProgress();
 
   // Rows whose details never landed are rebuilt from their own stored file,
@@ -713,13 +852,32 @@ export async function runGarmin(
   }
   let stoppedAt: string | null = null;
   try {
-    const listed: GarminActivitySummary[] = [];
-    for (let page = 0; page < lim.maxListPages; page++) {
-      const rows = await client.listActivities(page * PAGE, PAGE, isoDate(since), isoDate(new Date(now.getTime() + 86_400_000)));
-      listed.push(...rows);
-      if (rows.length < PAGE) break;
-    }
+    const listing = await listActivityWindows(client, since, isoDate(new Date(now.getTime() + DAY_MS)), lim.maxListPages);
+    const listed = listing.rows;
     acts.listed = listed.length;
+    acts.list_pages = listing.pages;
+    if (listing.capped) {
+      // Not silent: flagged in the result and logged. Where the next run
+      // starts is saved below, after this run's downloads.
+      const c = listing.capped;
+      acts.list_capped = true;
+      deps.log?.({
+        event: "garmin_activity_list_capped", user_id: opts.userId, pages: listing.pages, listed: listed.length,
+        window: `${c.from}..${c.to}`, resume_from: c.resumeFrom,
+      });
+      // Stalled: the pages ran out in the run's first window, or no further on
+      // than where the last run's ran out. The next run starts no later than
+      // this one did and stops here the same way, so say so rather than
+      // report a capped run, hourly, that never moves. (pendingMs is NaN when
+      // nothing was pending, and no comparison with NaN holds.)
+      if (c.resumeFrom === since.toISOString() || Date.parse(c.resumeFrom) <= pendingMs) {
+        errors.push(new GarminError(
+          `Garmin's activity list from ${isoDate(since)} to ${c.to} needs more than the ${lim.maxListPages} list pages one run may use, so the activity import cannot get past ${c.from}.`,
+          null,
+          false,
+        ));
+      }
+    }
     // Oldest first, so a capped run leaves only NEWER work for the next one,
     // which resumes from the newest row held.
     listed.sort((a, b) => String(a.startTimeGMT ?? "").localeCompare(String(b.startTimeGMT ?? "")));
@@ -753,15 +911,41 @@ export async function runGarmin(
           stoppedAt ??= whenUtc(s.startTimeGMT);
           throw e;
         }
+        // A summary this activity already holds in place of its file.
+        let summaryHeld = held?.needs_file === true;
         if (noUsableFile(e) && !held) {
           // No usable file: hold the summary so the effort still counts, at
           // the lowest fidelity, and say so. A later run that gets the file
           // upgrades this row (needs_file).
           try {
-            if (await t.holdSummary(s)) acts.summary_only++;
+            if (await t.holdSummary(s)) {
+              acts.summary_only++;
+              summaryHeld = true;
+            }
           } catch (insertErr) {
             await record("activities", insertErr, `activity ${id} summary: `);
           }
+        }
+        // Garmin has no original file and the summary is held: counted, not
+        // an error, so the run (and a Mac backfill pass) is not failed by it.
+        // A held summary stays needs_file, so every run that lists it asks
+        // again (an hourly poll lists only its overlap window) and picks the
+        // file up the day one appears; each ask is counted again, never failed.
+        // Not held (the summary has no start or duration, or the insert
+        // failed): still the error below, since nothing stands in for it.
+        if (noOriginalFile(e) && summaryHeld) {
+          acts.no_file++;
+          noFileIds.push(id);
+          continue;
+        }
+        // The same for an original that is not a FIT (a GPX or TCX imported
+        // into Garmin): this sync does not parse those, and the summary stands
+        // in. A FIT that will not parse and a corrupt archive are not this
+        // case: they fall through to the error below.
+        if (e instanceof NonFitOriginal && summaryHeld) {
+          acts.non_fit_file++;
+          nonFit.push({ activity_id: id, extensions: e.extensions });
+          continue;
         }
         // Anything else (a row the database refused, a bug) is this activity's
         // alone: recorded, and the loop moves on. A row already written stays
@@ -775,11 +959,25 @@ export async function runGarmin(
       else if (result.status === "upgraded") acts.upgraded++;
       else acts.already_held++;
     }
+    // Every row handled above is older than the window the pages ran out in,
+    // so the next run starts there (or at an older deferred download).
+    if (listing.capped) stoppedAt ??= listing.capped.resumeFrom;
   } catch (e) {
+    // A failed or malformed list page lands here too: nothing listed this run
+    // is used, and the pending start stays where it was (A-76).
     await record("activities", e);
     // The stage stopped: everything from `since` is still pending, unless a
     // later start was already noted.
     stoppedAt ??= since.toISOString();
+  }
+  if (noFileIds.length > 0) {
+    // The owner's view of what acts.no_file counts: Garmin ids only, never a body.
+    deps.log?.({ event: "garmin_activity_no_file", user_id: opts.userId, count: noFileIds.length, activity_ids: noFileIds });
+  }
+  if (nonFit.length > 0) {
+    // The owner's view of what acts.non_fit_file counts: Garmin ids and each
+    // original's extension, never a file name or content.
+    deps.log?.({ event: "garmin_activity_non_fit_file", user_id: opts.userId, count: nonFit.length, activities: nonFit });
   }
   // Save where unfinished work starts, or clear it once a run got through.
   try {

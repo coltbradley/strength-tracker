@@ -5290,6 +5290,173 @@ subscription and no sale.
 **Why:** the owner builds this to train on, and review, listing and billing
 work would buy nothing for a handful of people. Revisit only if the audience changes.
 
+## 2026-12-08: sync pull built; stream placement and retention (ST-136)
+
+**What shipped (server half):** `supabase/migrations/20261208010000_sync_changelog.sql` and
+`20261208010100_sync_pull.sql`, from the (B) spike. Client contract:
+`docs/superpowers/specs/2026-12-08-sync-pull-contract.md`.
+
+**Deviations from the spike and from native spec §6, and why:**
+- **Capture is per statement with transition tables**, through a generated function per table, not
+  a generic per-row trigger. A bulk statement then writes the log once. The capture's cost on the
+  set and prescription insert paths has a budget in `scripts/view-perf.test.mjs`.
+- **Composite keys are a JSON array of text**, not `|`-joined. A key value that contains the
+  separator can no longer collide with another row's key.
+- **`events`, `athlete_constraints`, `disruptions` and `phase_transitions` sync in `my_plan`.**
+  Spec §6 put them in `my_endurance`. Both halves read them, and a strength-only client must be
+  coherent without the endurance stream: the endurance half never becomes a dependency of the
+  strength half.
+- **Retention, which the spike left open:** live rows keep their entries forever, so a pull from
+  `{}` is always complete. Tombstone entries are pruned after 90 days (`sync.prune`, `pg_cron`
+  `sync-prune`). A cursor at or below the highest pruned transaction gets `reset: true` and
+  re-syncs from scratch.
+- **Every public table is classified**, in `sync.tables` or in `sync.never_sync` (with a reason).
+  validate-db fails on a table that is in neither.
+- **The concurrency proof runs in CI**, against a pinned `postgres:16` service container
+  (`SYNC_PG_URL`), and fails under `CI=true` rather than skipping. Locally it starts a throwaway
+  cluster from the machine's server binaries. PGlite has one backend and cannot show out-of-order
+  commit.
+
+**Audit fixes before merge (ST-164; `docs/audits/2026-12-08-full-audit/B-mac-sync.md` B-10 to
+B-14):**
+- **A ledger row is not proof on arrival (B-10).** Compaction moves a row's entry to the last
+  transaction that touched it, so a `client_mutations` row can page before its data, and a separate
+  `my_mutations` group can see a mutation its data group has not. The server cannot keep them
+  together without giving up compaction. The contract states the client rule instead: pull
+  `my_mutations` first, and drop an overlay only at the end of a round (one group) or a pass (ledger
+  first, then every data group to `done`). The old "same page" sentence is gone. Writing that rule
+  exposed one server gap, now closed: compaction stamped an entry with the LAST recorder's txid, so
+  an older transaction rewriting a row moved its entry backward, possibly behind a running round's
+  scan; that round could deliver a mutation's ledger row and finish without its data, even though it
+  began after the mutation committed. Compaction now keeps `greatest(old, new)` txid, so entries
+  only move forward; the watermark proof is unchanged (a recorder during a round still has txid >=
+  the round's `nw`). A real-Postgres test reproduces the old failure.
+- **The cursor carries a server epoch and a schema version (B-11).** The epoch digests the cluster's
+  system identifier, its WAL timeline and a `sync.epoch` uuid; a mismatch answers `reset`. The
+  identifier and timeline catch a new cluster and point-in-time recovery by themselves. A restore
+  that keeps both (a disk snapshot, a dump into the same project) cannot be detected from inside the
+  database, because the epoch row is restored with the data, so the restore runbook runs
+  `sync.rebase`, which rebuilds the log in the current xids and starts a new epoch. The pull also
+  resets a cursor whose xids the server has not issued, which catches an unrebased rewind until
+  writes catch up; the test shows the silent stall after that, which is why the runbook step is
+  required. Considered and not done: restarting the epoch on every server start
+  (`pg_postmaster_start_time`), which would full-resync every device after routine restarts.
+- **Schema versions are per stream, and their shape is enforced (B-11).** A column added with a
+  default touches no row, so it writes no change entry. Each stream has a version in `sync.streams`
+  (the cursor carries the sum over its streams, so a bump resets only groups that cover it) and a
+  recorded shape digest. validate-db fails while a stream's shape differs from the recorded one, so a
+  migration that changes a synced table must call `sync.stream_changed(stream, repull, reason)` and
+  decide. This follows the classification rule: a decision the next migration cannot skip. The
+  guard's first catch was on `main`: `20261208130000_evidence_policy` added
+  `guardrail_overrides.basis` with a default. Deploy pushes with `--include-all`, so in production
+  that migration applies before sync and needs no re-pull. On a fresh database it runs after, so
+  `20261208135000_sync_shapes_after_main.sql`, dated after it, records `repull = false`. That date is
+  outside the 20261208010200–010999 range this PR was given for new migrations: a decision has to
+  run after the change it decides.
+- **A first round is checked against retention too (B-12).** It used to be exempt (`w = 0`), so a
+  first sync paused across the 90-day prune could keep a row whose tombstone was pruned. The cursor
+  now records the horizon the round began under, and the round resets only if a later prune removed
+  an entry at or above the round's start snapshot. This does not reset a first round over a routine
+  daily prune of older tombstones, and cannot loop: a fresh `{}` never resets for retention.
+- **An empty `p_streams` is refused (B-14)**, as is a null entry: it selected nothing, answered
+  `done`, and a group that committed that cursor skipped its changes.
+- **Capture cost is measured, not changed (B-13).** The PR records the local Postgres number; the
+  hosted number (with `realtime.send`) can only be measured after deploy.
+
+## 2026-12-08: Training-picture catalogue rows land as unconfirmed placeholders (ST-120, TP-1)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 8 and 10. Migration `20261208110000_training_picture_catalogue.sql`.
+Branch `feat/tp1-catalogue-rows`.
+
+**What landed.** `guardrail_catalogue()` is replaced. The 29 existing rules
+are unchanged (jsonb-equal), and twelve CONVENTION rows are added in the
+existing row shape (tag, precedence, domain, summary, source, params with
+`default`, `min` and `max`):
+
+| Row | Default | Bounds |
+| --- | --- | --- |
+| `load.coverage` | `min_rated_pct` 70 | 50–100 |
+| `load.estimate` | `window_days` 28, `min_rated_sessions` 5 | 14–56, 3–10 |
+| `load.usual` | `weeks` 6, `min_weeks` 3 | 4–12, 2–4 |
+| `progression.add` | `lower_pct` 2.5, `upper_pct` 1.25 | 1.25–5, 0.5–2.5 |
+| `progression.double`, `.hold`, `.unrated` | no parameters | not overridable |
+| `progression.back_off` | `cut_pct` 5, `exposures` 2 | 2.5–10, 1–3 |
+| `fuel.gut_training` | `start_g_per_h` 45, `step_g_per_h` 10 | 30–60, 5–15 |
+| `fuel.under_fuelling` | `under_g_per_h` 30, `runs_under` 3, `of_last_runs` 5, `min_run_min` 120 | 20–60, 2–4, 4–8, 90–180 |
+| `zones.change_threshold` | `cs_pct` 2.5, `hr_bpm` 3, `min_runs` 2 | 1–5, 2–6, 2–4 |
+| `zones.aet_bands` | `z2_width_pct` 10 | 5–15 |
+
+**Every number is a placeholder.** That covers defaults and bounds alike.
+They wait for the owner's confirmation (Linear ST-181). The owner asked that
+that review not block the build, so they land now, marked:
+- each row's `source` starts `Unconfirmed placeholder (ST-181):`, and
+  `get_guardrails` shows it to the athlete and the coach as it is;
+- `scripts/guardrail-vectors.test.mjs` lists the twelve rows and fails if
+  one loses its marker or is tagged anything but CONVENTION.
+
+**Confirming or changing one** takes all of these, in one change:
+- a new migration that replaces `guardrail_catalogue()`, starting from its
+  live definition (`pg_get_functiondef` of the replayed chain);
+- a new entry here;
+- the matching `vectors/server/guardrails.json` cases.
+
+The confirmed row drops the marker and leaves the test's list. Nothing here
+is edited in place.
+
+**Choices made while landing them:**
+- **Precedence.** Every row is 6 (defaults) except `fuel.gut_training`, which
+  shares `ultra.fuelling`'s 3. It is that rule's practice block before an A
+  race, as `spike_cap.duration` shares the spike cap's precedence.
+- **Bounds never contradict.** `guardrail_override_valid` checks one parameter
+  at a time. So `load.usual.min_weeks` tops out at 4, where `weeks` starts, and
+  `fuel.under_fuelling.runs_under` tops out at 4, where `of_last_runs` starts.
+  No pair of overrides inside the bounds asks for more weeks or runs than the
+  window holds.
+- **Three progression rows have no parameters.** These are
+  `progression.double`, `.hold` and `.unrated`, so no override can move them
+  or switch them off. For `.unrated` that is the point: RPE nulls are
+  permanent, and absence is never read as easy (AGENTS.md, RPE).
+  `.double` takes `.add`'s step.
+- **Only the numbers spec section 10 lists are parameters.** These stay in
+  the summaries until the piece that computes them needs them:
+  - the one-RPE margin of `progression.back_off`;
+  - the last-3-runs median of `fuel.gut_training`;
+  - the 6-week repeat of `fuel.under_fuelling`.
+- **No `population` or `risk` fields yet.** Spec section 7's evidence fields
+  are TP-13's (ST-132).
+
+**Open for ST-181 and TP-7.** Spec section 5.3, like the load research
+before it, sends "every rated set at or below target RPE" to
+`progression.add` and "at target RPE" to `progression.hold`. At exactly
+target RPE both match. The rows keep the spec's words. Which one wins is
+for TP-7 to settle with the owner, not for a catalogue row to decide.
+
+**Nothing reads the rows yet.** TP-2 (load), TP-6 (zones), TP-7
+(progression) and TP-11 (fuel) read them through `guardrail_param`, so an
+athlete's override reaches them with no change to the catalogue.
+
+## 2026-12-08: the Mac Garmin pull's lock checks its holder (ST-142)
+
+Audit finding D-6 (`docs/audits/2026-12-08-full-audit.md`). The ST-96 lock
+went stale after 12 hours, had no heartbeat and ignored its PID. A first
+backfill longer than 12 hours let the hourly run start beside it, and a crash
+made pulls skip silently for up to 12 hours.
+
+- **The rule** (`scripts/garmin-mac/lock.ts`; README, "One run at a time"): a
+  dead or reused PID's lock is taken over at once. A live PID's lock is held
+  whatever its age, unless its heartbeat (the mtime, refreshed every minute)
+  is more than 10 minutes old and stays still through a further 2-minute
+  wait. The wait covers a Mac waking from sleep, when a live backfill's mtime
+  is as old as the sleep. Every skip and takeover is a log line.
+- **Takeover is serialized** by an flock on a permanent guard file, so two
+  runs never both take one dead lock. The kernel drops the flock with its
+  process, so the guard cannot go stale.
+- **The Deno permissions widen by two**, both for the lock: `/bin/ps`, to tell
+  a live holder from a dead one (`Deno.kill(pid, 0)` needs unrestricted
+  `--allow-run`), and `--allow-sys=hostname`, written into the lock. This
+  supersedes the ST-96 entry's list. The process still cannot read the
+  checkout.
 
 ## 2026-12-08: the in-app coach cannot forget or reword standing memory (ST-140)
 
@@ -5348,3 +5515,1744 @@ legitimate paths, so the second layer costs nothing:
 **Residual:** an injected `remember` can add a contradicting fact. It cannot
 delete one, the coach says when it relaxes an injury, and the `<untrusted_files>`
 rules still apply.
+
+## 2026-12-08: Backups are an encrypted copy outside Supabase, restored by a drill; the personal export reads as the lifter (ST-189)
+
+**Decision:** three layers, each for a different failure.
+
+1. **Supabase's own backups,** for a bad write while the project still
+   exists. The owner records the schedule, the retention and PITR in
+   `docs/deploy.md`.
+2. **A daily encrypted copy outside the account,** for losing the project
+   or the account:
+   - `scripts/backup/backup.mjs`, scheduled by launchd on the Mac mini;
+   - restored by `restore.mjs`;
+   - proven by `restore-drill.mjs`, which runs the same restore code into a
+     fresh local stack.
+3. **A personal export,** for a lifter's own copy:
+   - server side, `public.export_catalogue()`, SECURITY INVOKER;
+   - client side, a CLI that pages PostgREST and Storage with the lifter's
+     own token.
+
+**The copy:**
+
+- **Encryption.** It is encrypted with age to public keys only. The
+  identities stay off the machine taking backups.
+- **Contents.** Roles, schema, every row (auth accounts and Storage
+  metadata included), Storage policies, pg_cron jobs and every raw file.
+- **Left out on purpose.** Vault, whose values are encrypted with the
+  project's own key; sessions and refresh tokens, since a copy lives for
+  months; and pg_net's queue, which would replay HTTP calls.
+- **Procedure.** It mirrors `supabase db dump`, and fixes what the drill
+  found that procedure loses or breaks: cron jobs, the `app_mutator`
+  membership, Storage policies, and default privileges that re-grant `anon`.
+
+**Why launchd on the Mac mini, not a GitHub Actions schedule:**
+
+- **The repo is public.** A scheduled workflow would hold the production
+  database URL and a service-level Storage key as Actions secrets. Any
+  workflow change merged to `main` could read them.
+- **Actions is unreliable here** (billing, dropped events; AGENTS.md,
+  Operations). A backup that silently stops is worse than none, because it
+  looks like one.
+- **The copy must live outside the Supabase account.** From Actions it
+  would need another cloud credential, or would land in GitHub artifacts,
+  which expire.
+- **The Mac mini is already set up for this.** It runs the owner's Garmin
+  LaunchAgent, with secrets in the Keychain (2026-12-07). It is
+  owner-controlled hardware, and launchd runs a missed night once on wake.
+
+The cost: the Mac must stay on and logged in, and its health is a log line
+the owner has to look at. A stale-backup alert is a follow-up.
+
+**Why the export is an invoker function plus paging, not one call:**
+
+- **A SECURITY DEFINER function returning the caller's rows** would bypass
+  RLS. A missed filter would be a leak, and AGENTS.md forbids
+  `anon`/`authenticated`-callable definers in `public`.
+- **An Edge Function with the service role** would make the code, not RLS,
+  the boundary.
+- **One invoker function returning a single JSON document** would hit
+  `authenticated`'s 8 s statement timeout for a lifter with years of sets
+  (about 50,000 rows).
+- **Instead,** the catalogue lists each table, its page key and its count.
+  The CLI pages each table under RLS, then re-checks every count so an
+  export taken mid-workout fails rather than lies.
+- **Coverage is a test.** A new table with a `user_id` must be in the
+  catalogue (a migration) or in `personal-export.test.mjs`'s `EXCLUDED`
+  list with its reason.
+
+**B-11** (ST-164, PR #86): a restore rewinds transaction ids. The runbook
+runs `sync.rebase` before devices reconnect, and the drill runs it on every
+restored copy once the function exists. The fix itself is ST-164's.
+
+## 2026-12-08: a plan edit on the user's behalf carries confirm_change into the locked write (ST-191, #56)
+
+**Decision:** `replace_planned_workout_prescriptions` takes the caller's
+`p_confirm_change` (default false) and re-checks `programs.confirmed_at` under
+a lock on the program row, taken before the day's (`20261208070000`). Parent
+first, as `create_planned_workout_atomic`, `repeat_planned_workout_atomic` and
+`write_program_atomic` already did. It returns the confirmed state it saw, so
+`update_planned_workout` reports where the edit actually landed.
+
+**Why:** `update_planned_workout` read `confirmed_at` at lookup and the
+replacement never looked at the program. An edit admitted against a draft
+could commit after a confirm (Claude Desktop's `confirm_program`, the ST-65
+card) and change a live calendar without approval. A confirm is an UPDATE of
+the program row, and an UPDATE's row lock conflicts with the edit's, so the
+two now serialise: whichever commits second sees the other.
+
+**Every path that changes a program's days, traced:**
+- *On the user's behalf (service role):* the replacement (fixed here),
+  repeat and phase append (already checked under `FOR UPDATE`). Also
+  `create_planned_workout_atomic`, whose service-role branch had no decision
+  to carry and no caller: it now refuses a confirmed target and the
+  confirmed default plan. `delete_program` discards a draft only while it is
+  still a draft, in the same UPDATE. Under-lock refusals reach the model as a
+  "confirmed since you checked, ask and retry" ToolError, not a server error.
+- *By the owner:* `apply_plan_edit[_with_delete]`, `swap_planned_workout_order`,
+  the owner path of create, bare owner-RLS writes, and their `mutations.*`
+  wrappers. They require `auth.uid()` to be the owner. The confirm-change rule
+  stops Claude changing a plan the lifter did not approve, so an owner's own
+  edit is its own approval. Unchanged.
+
+**Lock mode:** `FOR SHARE` on the program, not `FOR UPDATE`. It conflicts
+with a confirm, a discard and the `FOR UPDATE` that create/repeat/append take
+(they compute `max(day_index) + 1`). It does not conflict with another edit's
+`FOR SHARE` or with the `KEY SHARE` an insert's foreign key takes, so edits to
+two days of one program still run side by side. Nothing locks a day and then
+its program, so there is no deadlock order. `scripts/plan-confirm-race.test.mjs`
+proves each interleaving on a throwaway Postgres (PGlite has one connection).
+
+**Deploy window:** the signature changes (fifth argument, `void` to `jsonb`),
+so the 4-argument function is dropped rather than left as an overload
+PostgREST cannot choose between. The default is false, so until the
+mcp-server redeploy lands after the migration, the old tool's edits to
+CONFIRMED programs are refused. Draft edits keep working.
+
+**Residual (not this change):** the ST-65 card checks the draft's revision
+before its UPDATE, not under a lock. A Claude edit to the draft can still
+commit between that check and the confirm, and the card then activates days
+the lifter did not see. The edit landed on a draft, which needs no decision,
+so #56's rule holds. Closing that needs a revision the confirm compares in the
+same statement: GitHub #111.
+
+## 2026-12-08: Evidence policy wiring (ST-132, TP-13)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+section 7 ("every rule in tool output and in `evidence` carries {tag,
+source, population, risk}") and section 8 (`guardrail_overrides.basis`).
+Migration `20261208130000_evidence_policy.sql`. Branch
+`feat/tp13-evidence-policy`.
+
+**What landed.**
+- **Population and risk** for every guardrail rule, in an overlay function,
+  `guardrail_catalogue_evidence()`, keyed like `guardrail_catalogue()`.
+  `guardrail_evidence(rule)` joins the four; `guardrail_rules_evidence(rules)`
+  answers several at once for the MCP server.
+- **`risk` is a closed vocabulary**, the words of the CONVENTION admission
+  test 2: `fitness` (low and reversible), `tissue`, `health`, `race`. It says
+  what following the rule wrongly, or ignoring it, costs at worst.
+- **`population`** says who the source studied, or starts "Not studied" for
+  a practice-only rule (a test holds that such a rule is CONVENTION).
+- **Every verdict** carries `evidence` (`gr_verdict`, appended after the rule
+  function's own keys so no rule relabels itself). `get_guardrails` rules
+  carry `population` and `risk` beside `tag` and `source`.
+- **`guardrail_overrides.basis`**: `athlete_choice` (default, NOT NULL) or
+  `personal_evidence`, CHECKed. Policies, the append-only guard and the
+  CONVENTION-only override trigger are unchanged, so PERSONAL never overrides
+  STRONG or MODERATE by construction. `v_active_guardrail_overrides` and
+  `guardrail_effective` report it.
+- **The MCP server passes the labels on and freezes them** where it writes a
+  snapshot: guardrail summaries (`evidence` by rule) and refusal text, the
+  program review on the confirm card, the phase-change snapshot, adaptation
+  proposals (the rules their items cite), and `record_observation`, which
+  takes `rules` and a PERSONAL basis (at least 3 exposures, CONVENTION rules
+  only). The model never types a label: `evidence.rule_evidence`, `basis` and
+  `exposures` are server-written keys.
+- **The coach prompt** gives the plain-word label for each tag, claims
+  research only for STRONG or MODERATE, names the lineage for PRACTICE-ONLY,
+  and carries the conflict order.
+
+**Why an overlay, not new catalogue fields.** Any change that adds a rule
+replaces `guardrail_catalogue()` whole; TP-1 (#92) was doing so in parallel.
+Two changes replacing one 41-row body would conflict on every rule. The
+overlay changes only with this policy. Tests fail when a catalogue rule has
+no overlay entry, so a new rule cannot ship unlabelled. The overlay already
+labels TP-1's twelve rows; `scripts/guardrail-vectors.test.mjs` lists them as
+awaiting the catalogue, and fails once they land so the list is deleted.
+
+**The values are the repository's own reading of its research docs**
+(`docs/endurance-research.md`, `docs/research/2026-12-07-*`), not new
+research. Like a catalogue default, changing one is a migration and an entry
+here.
+
+**Not done here:**
+- Exit gates (`exit_gate_catalogue()`) carry their own tag prose and no
+  population or risk. They are evaluated under the `phase_gates` rule, which
+  does carry evidence.
+- The state document's `evidence` field (TP-8) and evidence ids (TP-9) build
+  on this.
+- Program reviews stored before this change hold warnings without `evidence`.
+  A later identical warning is not de-duplicated against one of those, so it
+  can appear twice on that program's confirm card.
+
+**Rejected:**
+- *A per-tag default population* ("recreational runners" for every running
+  rule). It would state a population no source studied.
+- *A nested `evidence` object on every `get_guardrails` rule.* It would
+  repeat `tag` and `source` 41 times in an answer the coach already reads
+  whole.
+- *An FK from an override to the observation behind its personal evidence.*
+  Section 8 asks for the basis column only. The observation is the evidence
+  snapshot; linking the two can follow when the app shows it.
+
+## 2026-12-08: a row may only name an exercise its writer can see (ST-137)
+
+Audit 2026-12-08 C-1: `sets`, `prescriptions`, `training_maxes`,
+`exercise_notes` and `session_skips` accepted another user's private custom
+exercise, because their policies pinned only `user_id` and the foreign key
+checks as the table owner. `20261208020000` closes it. Choices made:
+
+- **Policies, not a trigger.** The `exists (select 1 from exercises e ...)`
+  clause goes into the existing insert and update policies, the shape
+  `goals`, `exercise_prefs`, `events` and `adaptation_proposals` already
+  have, so there is one rule and RLS stays the boundary. A trigger could have
+  checked only a changed `exercise_id`, but it would have been a second
+  mechanism for the same rule.
+- **The update arm is unconditional**, as on `goals_update`: an update of a
+  row whose exercise its owner cannot see is refused even when
+  `exercise_id` is unchanged. No legitimate row is in that state (unowned
+  custom rows were repaired in 20260901010000), and such a row is already
+  missing from the plan view.
+- **No named refusal in `log_set_v1`.** The mutation runs under these
+  policies, so it refuses with the policy's 42501, the code a direct write
+  gets, and the outbox classifies both alike (dead, 'blocked'). A named
+  MRREJ code would answer 422 ('rejected') on one path and 403 on the other.
+  `set_exercise_note_v1` keeps its existing `exercise_not_found`.
+- **The readers filter too.** Rows written before the fix still exist, so
+  the MCP readers that label sets with exercise names
+  (`get_recent_sessions`, `lastTimeFor`) go through `visibleExerciseNames`.
+- A validate-db structural check fails on any `authenticated` insert or
+  update policy, on a table with a foreign key to `exercises`, that lacks the
+  clause.
+
+## 2026-12-08: open coach proposals are capped per athlete in the database (ST-183)
+
+Audit finding D-10 (`docs/audits/2026-12-08-full-audit/D-functions.md`).
+`propose_season`, `propose_injury_episode` and `record_disruption` dedupe only
+an exact repeat, so a coach steered by injected text could write proposals
+without end, each a card the athlete dismisses by hand, none ever deleted.
+
+**Decision:** a BEFORE INSERT trigger, `cap_open_proposals()`
+(20261208080000), refuses a new PENDING row once the athlete has 5 season
+drafts, 10 injury proposals or 10 disruption proposals waiting, with SQLSTATE
+54000 and a message and hint written for the model. The tools pass that through
+`dbRefusal`, so the coach is told how many are waiting and to ask the athlete
+to confirm or dismiss some in the app. In the database, not the tools, because
+the service role bypasses RLS and a tool-side count binds one writer only.
+
+- **What counts:** confirmed_at and dismissed_at both null, which only a coach
+  row can be (an athlete's own write is confirmed by writing it, so the app is
+  never refused). A season draft counts only while it was drafted against the
+  live plan: one made stale by a plan change can only be dismissed and must
+  not block the next season.
+- **The numbers:** drafts are immutable, so each revision in one conversation
+  is a new draft; 5 covers a draft, an alternative and some revisions. An
+  injury history told at once can name several episodes (ST-108 began with
+  three in one message); 10 covers a full history and is still one screen of
+  cards. Backdated disruptions follow the same reasoning.
+- **Concurrency:** a transaction advisory lock per table and athlete, so two
+  racing inserts cannot both pass at cap - 1.
+- **Unchanged:** a coach proposal is still invisible to the fact views until
+  confirmed, and an exact repeat is still answered with the existing row, at
+  the cap too.
+
+**Residual:** no client shows season or disruption proposals yet (native will),
+so until then the cap is reached and stays reached; the coach says why, and
+the owner can dismiss rows directly. Other coach-proposal tables
+(`adaptation_proposals`, `phase_transitions`, annotation and debrief
+proposals) have the same shape and are not capped here; the trigger can be
+attached to them (#116).
+
+## 2026-12-08: The Strength panel's reads: movement patterns, primary lifts, e1RM band (TP-3, ST-122)
+
+**Decision:** the Strength panel (training-picture spec section 3.5) reads two
+new `security_invoker` views and one immutable function, all in
+`20261208120000_tp3_strength_panel_views.sql`. Nothing is stored.
+
+- **`exercise_pattern(name, primary_muscles, category)`** is an IMMUTABLE SQL
+  function of its arguments: name rules first (ordered, so "Leg Press" is a
+  squat, "Pallof Press" is core and "Single Leg Calf Raise" is a calf raise),
+  then the library category, then the first primary muscle. It is never a
+  column and never per viewer (spec section 10 Q6). 102 hand-reviewed cases
+  are in `vectors/server/exercise_pattern.json`, replayed by `validate-db`.
+  The views are read by RPC and cache on native, so it is not ported.
+- **`v_primary_lifts`**: one lift per pattern, at most four, filled squat,
+  hinge, single_leg, calf, then push and pull by exposures; carry, core and
+  other never take a slot. Pins (`goals`) are added without a slot. `chart`
+  says what to draw: `e1rm`, `fixed_load` (with the benchmark kind and load,
+  from `v_strength_benchmark_points`, so a set is classified once) or
+  `no_data`.
+- **`v_primary_lift_trend`**: per `e1rm` panel lift and local week, the best
+  e1RM from `v_e1rm` with its set and session counts, rep PRs, a 3-point
+  rolling median and a ±5% band. `status` compares the median with the median
+  as of 4 weeks earlier: inside ±5% is `steady`, outside is `up` or `down`.
+
+**Readings the spec left open, chosen here:**
+- **"No roles anywhere"** is read as "no `role = 'primary'` prescription dated
+  in the last 8 weeks". A lifter whose coach labelled an old block, or labels
+  only accessories, still gets the most-trained fallback instead of an empty
+  panel. "Dated in the last 8 weeks" is the lifter's own calendar, today
+  included, future days excluded; templates are dateless and never count;
+  discarded days and programs never count (`v_resolved_prescriptions`).
+- **An exposure** is a session with a working set of the lift (a done tick
+  is not one). For the fallback, candidates and their ranking use sessions
+  with a 1–8 rep working set, which is the spec's "most trained in 1–8 rep
+  working sets".
+- **Status needs two full 3-point medians.** With fewer points the median is
+  still drawn, with its count, and status is `not_enough_data`, spelled out.
+  "4 weeks earlier" is the newest week at least 28 days before. The band is
+  inclusive: exactly +5% is steady.
+- **A rep PR** is a set with more reps than every earlier e1RM set of the lift
+  at the same load. The first set at a load is never one.
+- **Visibility is per row owner, not only per caller.** A candidate or pin
+  counts only if its exercise is public or owned by the row's user
+  (`exercise_owners`), in addition to RLS. So the service role (MCP) cannot
+  show one lifter another lifter's private custom exercise, even through a
+  row that points at one. ST-137 (20261208020000) now refuses such a row on
+  new client writes, but it leaves existing rows alone and the service role
+  bypasses RLS, so this read-side filter stays.
+
+**Why:** the spec fixes the rules and the ±5% (1RM test-retest CV, STRONG);
+these choices keep the panel from going empty on partial labelling, keep a
+missing number spelled out, and keep the MCP path as strict as RLS.
+
+**Revisit:** if the name rules misplace lifts in real use, make the pattern a
+seed-generator column on `exercises` (spec Q6), never a per-user override.
+Changing a vector's expected output is a behaviour change and needs an entry
+here.
+
+## 2026-12-08: Legs and feel views (TP-4, ST-123)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 3.1-3.3, 3.6, 5.2 and 8. Migration
+`20261208150000_legs_and_feel_views.sql`. Branch `feat/tp4-legs-feel-views`.
+
+**What landed.** Two `security_invoker` views, both on the EB-19 allowlist,
+neither read by any strength view:
+- `v_legs_weekly` (cross-side rollup): per local week, run volume, the long run
+  against the spike cap in force on its day, ascent and descent against their
+  usual range, and lower-body fractional hard sets per muscle (quadriceps,
+  glutes, hamstrings, calves, adductors) from `v_weekly_fractional_sets`.
+- `v_wellness_signals` (endurance): resting HR, HRV and sleep, each its own
+  row: 7-day mean (n) against the athlete's 28-day band, mean +/- 0.5 SD (n).
+
+**Choices made while building them:**
+- **Unknown is counted, never summed.** Distance, ascent and descent are sums
+  of the known values with `runs_without_*` beside them, so a week with an
+  unknown is a floor. NULL when every run's value is unknown; 0 only when
+  there were no runs at all.
+- **The cap is the engine's.** The long run (non-event runs only, as
+  `spike_cap.exclude_events` says) is held against `gr_spike_cap_allowed` over
+  the longest non-event run in the window before its own day, in
+  `guardrail_runs`' units, with the athlete's effective `spike_cap`,
+  `spike_cap.duration` and `spike_cap.floor` parameters. validate-db shows it
+  equals `guardrail_run_baseline` for the same day. Races are in the volume.
+- **"Usual" is `load.usual`, reused.** Ascent and descent bands are min, median
+  and max over the `load.usual.weeks` before, with the count beside them and no
+  band under `min_weeks`. A week qualifies only when it had a run and every
+  run's value is known: the analogue of `load.coverage`, since a floor week
+  would drag the band down.
+- **Two numbers come from the catalogue directly**, because a window frame
+  offset must be a constant: `spike_cap.window_days` (MODERATE, so
+  `guardrail_param` returns the default for everyone; validate-db fails if it
+  ever becomes overridable) and `load.usual.weeks`' max bound (the widest
+  window an override may ask for, narrowed per athlete at the top). Every
+  other parameter goes through `guardrail_param`, asked only for rows the
+  caller can see.
+- **Runs only.** Walks and hikes are not counted, as in `v_weekly_continuity`.
+  Raw running descent stands in for the weighted eccentric dose (spec 10.3).
+- **Complete reads, with the origin carried.** Both views are the athlete's own
+  reads (spec 3.6: Garmin values are shown, with attribution), as
+  `v_weekly_continuity` and the annotation views are. A coach read withholds:
+  `v_legs_weekly` carries `withheld_runs` (per effort, through
+  `v_activity_model_eligibility`) and `basis_withheld_runs` (the earlier weeks
+  its caps and bands rest on); `v_wellness_signals` is one row per item and
+  origin, with `attribution` and `model_eligible`, so origins never share a
+  mean. `v_weekly_session_load` stays the exception it was (eligible-only sums,
+  because the listening loop read it directly); TP-2 and TP-5 decide whether the
+  athlete-facing load line follows it.
+- **Evaluable needs 6 weeks.** The 28-day band follows spec 3.6; a `position`
+  ('below', 'within', 'above') needs 6 weeks of history (adaptive spec section
+  9), 3 of the last 7 nights, 14 of the 28 before and a non-zero SD. The 0.5 SD
+  is the spec's number, not a catalogue row, as for check-in energy.
+
+**ST-100's seam is closed.** `get_adaptation_evidence` and the propose tools
+read `v_wellness_signals`: model-eligible rows become evidence items, withheld
+ones are counted in `not_evaluable`, and the section 9 flag (resting HR or HRV
+outside its band AND a check-in energy bucket `lower`) becomes an evidence
+item, `flag: 'wellness_and_energy'`, naming the signals that moved. It is a
+suggestion, never a gate or a score.
+
+**Left open:** `guardrail_safety` (ST-97) still passes a NULL resting HR to
+`gr_illness`, so `illness.resting_hr` never fires. `v_wellness_signals` now has
+`latest_value` and `baseline_mean` for it; wiring it is a separate change
+(#132), because the verdict reaches the model and needs the same origin rule.
+
+## 2026-12-08: a missing privilege inside a mutation is a server fault, never a ledgered refusal (ST-150)
+
+Audit finding C-2 (`docs/audits/2026-12-08-full-audit/C-database.md`).
+`mutations.is_server_fault` read the SQLSTATE alone and treated every 42501 as
+"the policy judging the caller", so once M5 revokes `authenticated`'s writes, a
+mutation path reaching a table `app_mutator` was never granted would be
+ledgered `rejected/42501` and replayed that way to the same id after the grant
+was fixed (probed: revoke, `void_set` rejected; re-grant; still rejected,
+`replayed: true`).
+
+**Decision:** `mutations.is_server_fault(sqlstate, message, context)`
+(20261208030000) amends the 2026-12-07 "A server fault is never a final
+refusal" entry. A 42501 is a verdict, ledgered as before, when its message says
+`violates row-level security policy` or the innermost PG_EXCEPTION_CONTEXT line
+is a PL/pgSQL `at RAISE` (our own refusals: "planned workout not found", "only
+the athlete ..."). Every other 42501 is the engine refusing the server's own
+code a privilege, answered `retry/42501` and never ledgered.
+
+- **Verdicts are recognised, not faults:** the verdict side is RLS plus our own
+  RAISEs, closed and owned here; the engine's privilege wording ("permission
+  denied for ...", "must be owner of ...", "must be able to SET ROLE ...") is
+  open and changes across majors. The audit's sketch (a `permission denied`
+  prefix means fault) would ledger any wording it missed, the data-loss
+  direction; this rule misreads only towards `retry`, where nothing is lost.
+- **The PWA** reads `retry/42501` as the direct write reads the same missing
+  grant (42501, 403): dead and 'blocked', Retry offered, the queue not stalled
+  (`mutationTransport.ts`). `rejected/42501` is unchanged.
+- **Unchanged:** ST-137's private-exercise refusal and the plan functions'
+  42501s stay `rejected/42501`, ledgered; validate-db pins all three kinds on
+  real mutation paths inside the M5-readiness simulation.
+
+## 2026-12-08: the deploy runs the backend checks itself, before `db push` (ST-66)
+
+Audit F-state (`docs/audits/2026-12-08-full-audit/F-state.md`): `deploy.yml`
+never waited on `ci.yml`, so 12 of 30 `main` pushes with red CI deployed, and
+the 2026-09 "Migrations apply from CI, in front of the client" entry rested on
+"CI already runs the entire chain in PGlite before a merge", which had stopped
+being true.
+
+**Decision:** the `supabase` job in `deploy.yml` runs the deterministic backend
+checks itself, after the secrets gate and before `supabase link`: the exercise
+seed, `validate-db`, `check-selects`, `check-invariants` (base: the `main` head
+the push replaced, else the first parent), `write-inventory --check`, and
+`deno check` + `deno test` for each deployed function with `ci.yml`'s flags.
+The first failure skips `db push`, every function deploy and Pages.
+`check-deploy-contract.test.mjs` pins the order, the flags matching `ci.yml`,
+and fail-closed (no `continue-on-error`, no `|| true`, no status function).
+
+- **Still no wait on `ci.yml`:** a dropped or billing-blocked CI run must not
+  hold a release, and view-perf's wall-clock budget, the Postgres-backed tests
+  and the PWA suite stay out of the deploy (the PWA's tests already run in the
+  Pages job before publish). One job, so ordering and `concurrency` are as
+  before; npm and Deno caches keep it to a few minutes.
+- **Found, not decided:** the Supabase GitHub integration also deploys on every
+  push to `main`, applying migrations and deploying the `config.toml` functions
+  (`mcp-server`, `push-alerts`, `endurance-sync`) with no checks, racing this
+  workflow (evidence in `docs/deploy.md`, "Which path applies a migration").
+  While it does, these checks gate `coach`, the PWA and `deploy.yml`'s own
+  pushes, not the migration. Turning the integration's production deploy off
+  so `deploy.yml` is the single gated path is the owner's call.
+
+## 2026-12-08: Low database findings C-5 to C-7 (ST-185)
+
+Audit findings C-5, C-6 and C-7 (`docs/audits/2026-12-08-full-audit/C-database.md`). Branch
+`fix/aud-low-db`; migrations `20261208220000`, `20261208220100`.
+
+**C-5, fixed: race debrief confirmations take the athlete lock.** One live confirmed debrief per
+race (`idx_race_debriefs_live`). Two confirmations written at once each missed the other's
+uncommitted row in their supersede, so the second failed the index with 23505, which the outbox
+treats as final: a queued debrief would die though nothing about it was wrong. The fix is the one
+`activity_annotations` already had: `guard_race_debrief` (its live definition, lock takes added)
+takes `pg_advisory_xact_lock('race_debriefs:' || user_id)` before each supersede, and a BEFORE
+STATEMENT trigger takes the same key for every athlete write, before any row lock, so every athlete
+write orders the same way. The second confirmation now waits, sees the first and supersedes it; the
+later write is live. The service role only proposes and takes no lock. Proof on a real server:
+`scripts/plan-confirm-race.test.mjs` (same harness), where without the migration the concurrent
+case fails with exactly that 23505; validate-db pins the trigger shape and the lock held to commit.
+
+**C-6, fixed: the `client_mutations` ledger keeps 400 days.** `public.purge_client_mutations()`
+(invoker, no client role or service role may call it, never shorter than 400 days) runs daily as the
+pg_cron job `client-mutations-purge`, guarded like the other jobs.
+- **No client bounds how long it may resend a write.** The PWA outbox holds an item until it is sent
+  and answered (indefinitely when held for another identity; a dead item is retried under a new id)
+  and the native mutation log never deletes a row and retries pending ones under the same id. So
+  the window cannot be "longer than any outbox"; safety past it rests on the mutations. Every
+  queued mutation is idempotent when run again: client UUIDs with `on conflict do nothing`, and
+  last-write-wins stamps for every update. A resend whose ledger row was purged runs again, changes
+  nothing, answers `accepted` with `replayed: false` and is ledgered afresh. It answers from
+  today's state, which is the true answer. Lost past the window: `mutation_id_reused` detection for
+  that id. The one table a resend can change is `bodyweight_log`, the only one with a delete: a
+  resent `log_bodyweight` puts back a weigh-in deleted since (as the direct outbox insert always
+  could), and `edit_bodyweight` is not stamped. No client queues the edit or the delete today.
+  A future queued update mutation carries a field stamp.
+- **Why 400 days:** more than a year of refusals to look back over (the ledger is the only
+  server-side record of one); thirteen times the 30 days a device keeps ledger rows; longer than the
+  90 days after which a device that has not synced resets anyway. It bounds the ledger, its live
+  sync change entries and a device's initial `my_mutations` pull at about 11,000 rows per active
+  lifter, instead of growing forever.
+- **On a device a purge is a tombstone, and a tombstone is not an arrival.** It deletes the local
+  ledger row only: it neither acks a mutation nor drops an overlay, and an overlay already dropped
+  stays dropped. A device that never saw the row before it was purged keeps the overlay until its
+  resend is ledgered afresh and that row arrives. The contract says so
+  (`docs/superpowers/specs/2026-12-08-sync-pull-contract.md`, "Ledger rows and overlays"); native
+  spec section 4's "last 30 days" stream is superseded by it. `scripts/sync-pull.test.mjs` runs
+  both cases.
+
+**C-7, kept as designed: a discarded duplicate copy still decides the effort's eligibility.**
+`v_activity_model_eligibility` takes the most restrictive origin over every copy, discarded copies
+included, and says so in its definition (20261207020100). That is right, so the view is unchanged:
+- `discarded_at` is the athlete's to set. Excluding discarded copies would let the athlete clear a
+  Garmin-withheld run by discarding its (already hidden) Garmin copy: a switch the subject can flip,
+  over a third party's terms, which is exactly what `data_origin_overrides` refuses to be. The
+  2026-12-07 E-B entry chose the most restrictive copy over spec section 3.3's "own upload is
+  eligible"; the operator's per-athlete override is the only way to clear it.
+- Discarding a hidden copy does not change where the effort's data came from, and withholding is
+  the safe failure (a withheld run is counted, never described).
+- A discarded row is not a matching candidate for new copies, and a copy the matcher never joined is
+  not in the view at all; the view only reads copies already marked `duplicate_of` the canonical
+  row. validate-db "ST-185 C-7" pins it; the view, its join and the view-perf budgets are untouched.
+
+## 2026-12-08: The load views: estimates, daily and weekly rollups, the two lines, vs usual (TP-2, ST-121)
+
+**Decision:** the load chart and the Today load line (training-picture spec
+3.1 and 3.4) read `security_invoker` views in
+`20261208140000_tp2_load_views.sql`. Nothing is stored.
+
+- **`load_au_est`** is appended to `v_strength_session_load` and
+  `v_endurance_session_load`, each on its own side, with `est_rpe` and
+  `est_rated_sessions` (the count the median rests on). It is set only for an
+  unrated session: minutes × the median session RPE of the athlete's rated
+  sessions of that modality in the `load.estimate` window of local days
+  before it, given `min_rated_sessions` of them. The window ends the day
+  before, so an estimate does not move with today. `load_au` stays NULL.
+  `v_weekly_session_load` gains `load_au_est` and `estimated_sessions`.
+- **Cross-side rollups** `v_daily_session_load`, `v_load_trend` and
+  `v_weekly_load_vs_usual`, all model-eligible efforts only (the basis of
+  `v_weekly_session_load` since 20261207080200), so bars, band and lines
+  agree. `withheld_sessions` counts the rest.
+- **The lines** are the spec's recursion, computed as its closed form (one
+  running window sum over a day grid), not a recursive CTE. Shown for 400
+  days; the sum starts 126 days (3 × 42) earlier, from zero, so the oldest
+  day shown is within about 5% of the full-history value and a 52-week chart
+  does not open on a fake ramp. The spec's 400-day bound is a cost bound on
+  the recursion: the grid and sums here are bounded to 526 days, and the
+  daily rollup under them is read once over the athlete's history (a bound
+  on `local_date` cannot use an index, and pushed into the session views it
+  measured slower than one read).
+  Per-modality parts (lift, run, other) sum to each line. The lines are never
+  differenced, divided or banded, and no column is named for fitness,
+  fatigue or form.
+- **Coverage** is `rated × 100 >= load.coverage × (sessions + withheld)`,
+  never output as a percentage. A withheld effort counts as a session whose
+  load the reader cannot use, like an unrated one, so the coach never sees a
+  band or a solid line over efforts it cannot see. A window with no session
+  is met: its zeros are real.
+- **Your usual** is min, median and max over the qualifying weeks among the
+  `load.usual` weeks before each week, a week's value being the bar's full
+  height (rated + estimated). A week with no session after the athlete's
+  first is a real zero week and qualifies. Under `min_weeks` the band is
+  NULL beside its count. The week is shown beside the band, never divided by
+  it, and nothing grades it.
+- **The estimate's median uses every rated effort of the modality**,
+  withheld ones included: the RPE is the athlete's own tap, not the source's
+  measurement. Which efforts' load reaches the coach is decided at the
+  rollups.
+- **EB-19 follows dependencies through views.** The direct check never saw a
+  view that reads `v_endurance_session_load`; the allowlist now names
+  `v_weekly_session_load` and `v_training_gaps` (the ST-100 meeting points)
+  and the three TP-2 rollups, so a strength view that reads any of them
+  fails.
+
+**Residual:** the athlete's own chart reads the same model-eligible basis, so
+for an athlete whose Garmin data is not cleared for the model (no
+`data_origin_overrides` row) the Garmin-only runs are counted as withheld,
+not drawn. That is the ST-100 basis, unchanged here; drawing them for the
+athlete while hiding them from the coach would need a second, unfiltered
+series.
+
+## 2026-12-08: The Today verdict (TP-5, ST-124)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 3.1 (the precedence table and the five lines), 3.7, 7, 8 and 9.
+Migration `20261208170000_tp5_today_verdict.sql`. Branch
+`feat/tp5-today-verdict`.
+
+**What landed.** Nothing stored, nothing SECURITY DEFINER:
+- `training_picture_verdict(facts jsonb)`: the precedence table as a PURE
+  function (immutable, reads no table). Facts in, one row and one sentence
+  out. Replayed from `vectors/server/training_picture_verdict.json` by
+  `scripts/guardrail-vectors.test.mjs`, so the native Today (TP-14) can be
+  held to the same answers.
+- `training_picture_today(uuid)`: an invoker read behind
+  `guardrail_assert_caller`, granted to `authenticated` and `service_role`. It
+  gathers the facts from the existing reads (`guardrail_safety`,
+  `gr_detraining`, the proposal views, `evaluate_phase_gates`,
+  `v_strength_fatigue_flags`), asks the pure function, and returns the verdict,
+  the five lines (Today, Load, Legs, Strength, Feel), the season sub-line of the
+  3.7 mockup and the list of what is not known.
+- Not exposed to MCP: the spec gives TP-5 no tool. TP-8's `get_training_state`
+  builds on it.
+
+**The table as implemented.** The first matching row wins:
+
+| # | Fires on | Sentence |
+| --- | --- | --- |
+| 1 | `guardrail_safety`: `red_flag.bone_stress`, outcome refer | Stop running: {flag}. See a clinician. |
+| 2 | `reds.screen` refer (data); screening yes not acknowledged (TP-12) | Worth a word with a sports physician: {item}. |
+| 3 | `illness.fever` block | Rest today: {symptom} since {day}. |
+| 4 | `pain.other` / `pain.tendon` block (running); `pain.lifting` block or warn (lifting) | Hold {side}: {site} {nrs}/10 since {day}. |
+| 5 | a logged gap of 15+ days on a side in play | Returning after {n} days off {side}: {action}. |
+| 6 | a coach proposal waiting for the athlete | Decision waiting: {summary}. |
+| 7 | `evaluate_phase_gates` ready, at least one gate passed, and a next phase | Ready to move to {next phase}. |
+| 8 | `v_strength_fatigue_flags` on a lift trained in the last 8 weeks | Watch {lift}: {flag}. |
+| 9 | otherwise | On plan. Nothing flagged. / On plan. One thing to watch: {item}. |
+
+**Choices the spec left open, each the conservative reading:**
+- **Rows 1-4 are the engine's verdicts, never re-judged.** They are
+  classified by rule and outcome. The safety rules' own non-stopping outcomes
+  are row 9 watch items, ahead of pain: the worsening sign (pain earlier in each
+  run, `red_flag.bone_stress` warn), a 'sick' tick without a fever
+  (`illness.fever` warn: "ask about fever"), and the easy days owed after a
+  fever. "Stop running" or "Rest today" for those would say more than the rule
+  does. `pain.lifting` warn (worse next morning) is row 4, as the spec's row
+  says.
+- **Either side's safety wins placement; the lead only breaks ties inside a
+  row.** An endurance-led day with lifting pain over its rule reads "Hold
+  lifting" ahead of the running side's waiting decision and ready phase
+  (validate-db). Inside a row: 1 the newest flag; 4 block before warn, then the
+  higher NRS, then the lead's side, then running; 5 the lead's side, then the
+  longer gap, then running; 6 the oldest proposal; 7 the lead's track, then
+  running, strength, both; 8 the Strength line's lift, then panel slot, then
+  the newest; 9 safety watch items, then the higher NRS, then the newest. The
+  block lead is the current phases' `block_lead` when they agree, else the
+  plan's `lead`.
+- **Row 2 without TP-12.** `screening_answers` does not exist yet, so row 2
+  fires on the data-derived REDs items (`reds.screen` refer: recurrent bone
+  stress). The pure function already takes screening answers as
+  `facts.screening`; the read lists `screening` under `unknown` until TP-12.
+- **Row 4's site and day are the reading the verdict quotes**: the most
+  recent check at the verdict's NRS, of the kind `guardrail_safety` read. A
+  site is named only from a CONFIRMED episode ("pain" otherwise); a coach's
+  proposed episode is not a fact.
+- **Row 5, "in play".** A gap is a return only on a side the athlete has
+  committed to: a current phase on that track, or (lifting) a planned day today.
+  Without either, a side the athlete does not train would read "Returning after
+  300 days off running" for ever. The gap kind and action are `gr_detraining`'s,
+  read as `guardrail_check_phase_change` reads them (a confirmed illness or
+  injury overlapping the gap names it). Every live run counts, races included.
+- **Row 6's set is the proposal cap's** (ST-183, #151): adaptations,
+  phase changes and season drafts against the live plan, disruptions, injury
+  episodes, post-run notes and race debriefs. A stale adaptation (its window
+  over) is not waiting, as `v_adaptation_proposals` says. A coach's pending
+  phase change is row 6 here, per the approved table; the native-focus draft
+  (#106) puts a proposed advance on row 7, which would move it down one row
+  once approved.
+- **Row 7 is never "ready" on nothing.** `evaluate_phase_gates` calls a phase
+  with no gates, or only athlete-confirmed (`not_evaluable`) gates, ready. Row
+  7 also needs at least one gate measured as pass, and a next phase on that
+  side to move to; the last phase stays quiet.
+- **Row 8 is recent and carries no evidence object.** A flag on a lift not
+  trained in the last 8 weeks (the Strength panel's window) is stale. Fatigue
+  flags are CONVENTION in the adaptive spec (section 7, Bell 2023) but not a
+  catalogue rule, so, as TP-13 reads them, they cite no rule; inventing a
+  label here would be a second home for it. A catalogue row is a follow-up
+  (#155).
+- **No load is ever written into a sentence.** kg is converted client-side;
+  a load rides in `params`. Days are rendered in English ("today",
+  "yesterday", "Sat", "Nov 28"), with the ISO date in `params` so a client
+  can render its own. An unknown day is left out of the sentence, never
+  guessed.
+- **The five lines.** Today: the planned lift days (`v_plan_workouts`) and the
+  days since each side's last session; planned runs and Garmin delivery
+  receipts (adaptive section 12) are not built, so `run_state` is `unknown`,
+  never "none". Load: `v_weekly_load_vs_usual`'s current week, rated AU and
+  estimate apart, the counts, the band only when coverage is met ("vs usual:
+  not enough rated sessions" otherwise). Legs: this week's long run against
+  `guardrail_run_baseline`'s next allowed run, descent against its usual band,
+  unknown descent counted. Strength: today's first primary prescription when
+  it is on the panel, else the panel's first slot, with
+  `v_primary_lift_trend`'s newest week. Feel: energy in the current
+  time-of-day bucket, mean (n), and open confirmed episodes with their worst
+  NRS in 14 days and next-morning trend. Each line that states a rule carries
+  `{rule, tag, source, population, risk}` (`guardrail_rules_evidence`).
+- **Origins.** It is the athlete's complete read (Garmin values shown, with
+  attribution), like `v_legs_weekly`, and carries what a coach read (TP-8)
+  must withhold: the Legs line's `withheld_runs`, `basis_withheld_runs`,
+  `baseline_withheld_runs`, `attribution` and `model_eligible`, and
+  `model_eligible` on the verdict (false when row 5 or 7 rests on a run the
+  model may not see). The engine itself judges every effort. The Load line
+  follows TP-2's model-eligible basis, with `withheld_sessions` counted (the
+  TP-2 residual above).
+- **"On plan." is the spec's word** even for a lifter with no season and no
+  program; row 9 is "otherwise", not a claim about a plan.
+- **Every row's facts are read every time.** The verdict's `rows` then lists
+  everything that matched (what the winner outranked), and the view-perf probe
+  times the whole read whatever the winning row. Skipping the later rows once
+  an earlier one matched would save the fatigue-flag read only on a flagged
+  day, and leave that path untimed.
+
+**Left open:**
+- The native-focus draft (#106, X4) asks TP-5 to stay quiet after the athlete
+  answers "Not yet" to a row-7 card that fires from gates alone. There is no
+  place to record that answer without a schema change (an athlete-written
+  dismissal, or a `report_prompts` kind), so it waits for that spec's approval
+  (#156).
+- Fatigue flags as a catalogue rule, so row 8 can carry evidence (#155; done:
+  see "Fatigue flags are a catalogue rule (#155)" below).
+
+## 2026-12-08: sign-up is pinned off in config.toml, and the auth push refuses to reopen it (#93)
+
+**Problem:** `scripts/push-auth-config.sh` runs `supabase config push`, and
+`supabase/config.toml` left `[auth] enable_signup` unset, so its CLI default
+(`true`) applied. CLI 2.x pushed that default to the hosted project as
+`disable_signup: false`, which reopened sign-up after the owner had closed it
+(ST-169, ST-173).
+
+**Decision:** pin `[auth] enable_signup = false` in the base config, so it
+applies to every stack, local and hosted. The push also guards against
+reopening it. Of the options in #93, this is (1) plus (3):
+- **(2) rejected:** a `[remotes.<name>]` block pinning only the hosted project.
+  It puts the project ref in the public config, and it fails open: if the block
+  does not match the linked project, the base value (sign-up on) is pushed.
+- **Local stacks now match production.** The one harness that used public
+  sign-up, `receipts.mjs --local-signup`, now makes its throwaway user through
+  the local admin API, as `pwa/e2e/phase2.spec.mjs` already did, and deletes it
+  afterwards. The admin key comes from `supabase status` for this repo's stack,
+  refused unless it is on loopback (`scripts/backup/local-stack.mjs`, already
+  used by the restore drill and the export isolation check). It is never read
+  from the environment. `SUPABASE_ANON_KEY` and `ACCEPTANCE_ACCESS_TOKEN` still
+  refuse privileged keys, so the remote path cannot hold one.
+- **The push refuses**, before it contacts anything:
+  - a config without the pin, or with `enable_signup` anywhere else (a
+    `[remotes.*]` override, a dotted or inline key, an `env()` value);
+  - anonymous sign-ins switched on;
+  - the Email provider switched off;
+  - a `config.json` or `config.jsonc` beside the TOML;
+  - a CLI older than 3.
+
+  `scripts/push-auth-config.test.mjs` runs the real script with a stub CLI.
+- **`[auth.email] enable_signup` is not a second sign-up switch.** In CLI 3.x it
+  is the deprecated name of `[auth.email] enabled`, the Email provider, and
+  false stops every sign-in. It stays unset.
+- **`[auth.email] enable_confirmations` stays unset.** This is the "same trap"
+  #93 names. CLI 3.x pushes only the properties the file declares (`supabase
+  config push --help`, 3.4.0), so the hosted value is left as it is. 2.x pushed
+  its default (`false`, autoconfirm on), which is one reason the push now needs
+  CLI 3. Pinning it would change a hosted value nobody has read, and with
+  sign-up off nothing gains from the change.
+
+## 2026-12-08: Running intensity (TP-6, ST-125)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 4.1-4.5, 8 and 10. Migrations `20261208160000_rr_stream_channel.sql`,
+`20261208161000_zone_sets_and_training_prefs.sql` and
+`20261208162000_run_intensity_views.sql`. Branch `feat/tp6-running-intensity`
+(PR #142).
+
+**What landed.**
+- `activity_streams.channel` gains `rr`: beat-to-beat intervals in ms, written
+  by the sync from FIT `hrv` messages. It is the one channel not index-aligned
+  with `time` (its clock is its own running sum), so it has no stride.
+- `zone_sets`: the running anchors (CS with D', AeT HR, LTHR, CP with W' per
+  power source) with method, confidence, inputs and the day measured. The
+  disruptions proposal pattern: a coach or engine row lands unconfirmed; only
+  the athlete's own session confirms, dismisses or withdraws; content is fixed;
+  confirming supersedes the live anchor of that kind (and power source);
+  nothing is deleted.
+- `athlete_training_prefs`: the one power source, and the two screening
+  opt-ins spec 8 puts in the same row (TP-12 reads them).
+- `v_run_best_efforts`, `v_run_domain_time`, `v_anchor_candidates`,
+  `v_zone_sets`, `v_zone_set_proposals`; `zone_set_resolve`, `gr_cs_fit`,
+  `gr_cp_fit`, `gr_hr_zones`, `zone_set_zones`; the nightly
+  `propose_zone_set_candidates()` (pg_cron `zone-set-proposals`, 09:23 UTC).
+- MCP `get_zone_sets` (read) and `propose_zone_set` (proposal only).
+
+**Choices made while building it** (each the conservative reading where the
+spec left room):
+- **There is no `confirm_zone_set` tool.** Spec 4.3 turns it off for the
+  in-app coach at the connector. The trigger accepts a confirmation only from
+  the owner's session, which no service-role caller has, so neither the coach
+  nor Claude Desktop can confirm an anchor; the athlete confirms in the app.
+  `coachSurface.test.ts` fails if a zone-set confirm tool is ever registered.
+- **Numbers come from SQL.** `zone_set_resolve` turns an anchor, a method and
+  the athlete's measurements into the value; the MCP tool, the app and the
+  nightly job all compute through it, and the tool has no `value` argument.
+  The method vocabulary is spec 4.3's table, closed per anchor; `confidence`
+  is a generated column of the method. 0.90 x LTHR is not stored: it is the
+  labelled fallback the zones and domain reads use when no AeT is confirmed.
+  MAF (180 - age) is refused once an LTHR is live, on write and on confirm.
+  The engine's own methods (`training_bests`, `cp_bests`) are not offered to
+  the coach.
+- **CP is per power source.** One live CP per source; only the designated
+  source's is `in_use`, and only its runs' watts feed the CP candidate.
+  Changing source never converts: the other source's CP stays, unused. The
+  catalogue has no CP noise number, so the CP change threshold reuses
+  `zones.change_threshold.cs_pct` (a percentage of the live CP).
+- **Domain time reads the anchors live now**, not the ones in force on the
+  run's day: the best current estimate of the athlete's boundaries describes
+  the last 8 weeks better than an older one, and the row names the zone set
+  each boundary came from. Without an AeT the lower boundary is 0.90 x LTHR,
+  `lower_basis = 'lthr_default'` (spec 4.3's labelled low-confidence AeT);
+  with neither, the boundary is not evaluable. A sample without a heart rate,
+  a run without streams, and a run with no anchor are counted in
+  `not_evaluable_s`, never in moderate. Per sample: at or above the upper
+  anchor is severe; a heart rate below AeT is moderate; below the upper anchor
+  and at or above AeT is heavy; anything else is not evaluable.
+- **Bounded to 56 days.** Every stream read is of a run started in the last 8
+  weeks, inside a per-run LATERAL so a caller's `user_id` filter reaches the
+  run before any array is unnested. So the Trends load chart's domain shading
+  (spec 3.4) has 8 weeks of domain minutes, not 26; extending it is TP-15's
+  call (a stored or windowed read), not this view's.
+- **Best efforts** are 2, 3, 5, 10, 12 and 15 minutes over 5-second buckets.
+  An effort spans whole buckets, so a pause inside it counts as time and speed
+  is never inflated; power needs 90% of the window recorded. Over 7.5 m/s or
+  1,500 W is a sensor jump, not a best. CS candidates use road, track and
+  treadmill runs only (speed is a boundary there only).
+- **The drift test** (Uphill Athlete, PRACTICE-ONLY): road, track or treadmill
+  runs of 40+ minutes; flat (track, treadmill, or a known ascent of at most
+  10 m/km: unknown is not flat); steady (per-minute speed within 10% of its
+  mean); not a race (a hard 40 minutes can drift little far above AeT). After
+  a 10-minute warm-up, up to 60 minutes in two halves; Pa:Hr drift under 5%
+  (the spec's number) puts AeT at or above the first half's HR. The candidate
+  is the highest such HR; the runs supporting it are those within the HR noise
+  (`zones.change_threshold.hr_bpm`) of it.
+- **DFA-alpha1 is not computed yet.** The rr channel is captured for it; the
+  computation (windowing, detrending, artefact handling) needs its own method
+  write-up and a home that fits the perf budget (#145). An AeT the athlete
+  brings from a DFA analysis is entered as method `dfa_a1`.
+- **LTHR from racing** is the median average HR of `events`-linked races of
+  30-60 minutes in the last 8 weeks.
+- **The nightly job** proposes each candidate that differs from the live
+  anchor by more than the noise and is supported by `min_runs` runs, never
+  while a proposal for that anchor is waiting (whoever made it), and never a
+  value within the noise of one the athlete dismissed in the last 8 weeks. At
+  the open-proposal cap it skips and tries the next night; any other error
+  fails the run visibly. It runs as the scheduler and refuses a signed-in
+  caller.
+- **The open-proposal cap** (`cap_open_proposals`, ST-183) gains `zone_sets`:
+  8 waiting per athlete, the four anchors with a proposal and a revision each.
+- **rr parsing.** A message's trailing invalid slots are padding and are
+  dropped; an invalid or impossible (outside 200-3000 ms) beat inside the
+  sequence stays NULL so every later beat keeps its place; the first 20,000
+  beats are kept, never decimated (DFA needs consecutive intervals).
+- **Stale** is the spec's display rule as constants: measured more than 12
+  weeks ago, or a 14+ day stretch without a counted run since.
+- **Z3's top is 0.95 x LTHR**, fixed by spec 4.2; only the Z2 width
+  (`zones.aet_bands.z2_width_pct`) is the athlete's to override.
+- **Sync and export.** `zone_sets` is in `my_endurance` (the strength app never
+  needs it), `athlete_training_prefs` in `my_config` beside `user_config`; both
+  are appended to `export_catalogue()`.
+- **Origin.** The views are the athlete's complete reads: each run row carries
+  `model_eligible`, each candidate `withheld_runs`. The MCP tools never return
+  a zone set's `inputs` (an engine proposal's are run-level measurements).
+- **Not here:** spec 5.4's provenance columns on zone-set proposals are TP-9's;
+  TP-8's state document reads `v_zone_sets` for `anchors` and
+  `v_run_domain_time` for `run_domains_7d`.
+
+**Unverified:** real FIT files with `hrv` messages (the tests encode them with
+Garmin's SDK); hosted-Postgres timings (view-perf is PGlite); spec 10's Q4
+(chest strap often enough for DFA) and Q5 (Stryd or Garmin native power) are
+still the owner's.
+
+## 2026-12-08: Allowed actions and the progression table (TP-7, ST-126)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`
+sections 5.1–5.3, 7, 8 and 10. Migration
+`20261208200000_allowed_actions_progression.sql`. Branch
+`feat/tp7-allowed-actions`.
+
+**What landed.**
+- **`gr_progression`**, the progression table as a pure function: the steps
+  are arguments, the newest exposure decides, earlier ones count bad
+  exposures in a row. Cases are in `vectors/server/guardrails.json` with
+  `gr_load_range` (the loads on the lifter's step), replayed by
+  `scripts/guardrail-vectors.test.mjs`.
+- **`guardrail_progression_table(user)`**, the visible table: the five rows
+  in the spec's order, what triggers each, what it offers in the athlete's own
+  numbers, the rule's evidence and every parameter's default, effective value
+  and bounds.
+- **`guardrail_allowed_actions(user, kind, scope)`**, the closed list. For
+  `strength`: per lift (one lift in scope, or every Strength panel lift from
+  `v_primary_lifts`) `.next` (the table), `.hold`, `.gap_return` and
+  `.pain_return`, the first being the lift's default. Each action carries its
+  rule's verdict fields and evidence, `bounded_by` and a load range in kg and
+  as a percentage of the last load. For `running`: `long_run`, the spike
+  cap's allowance from `guardrail_run_baseline`.
+- **The MCP check** (`lib/guardrails.ts`, `checkLiftLoadChoice`). A
+  `propose_adjustment` load change for one lift must fall inside one of that
+  lift's actions, or it is refused through `refuseIfBlocked`. The refusal
+  lists the allowed loads with their evidence. The result names the action
+  matched. A whole-side load increase is refused: progression is per lift.
+
+**The tie at target RPE: a set at exactly target holds.** Section 5.3 (and
+the load research before it) sends "every rated set at or below target RPE"
+to `progression.add` and "at target RPE" to `progression.hold`, so at exactly
+target both match (TP-1's entry left it open). The conservative reading wins:
+`add` needs every rated set **below** target, and the hardest rated set at
+target, or under 1 RPE over it, holds. "1 RPE or more over target" (the
+`progression.back_off` summary) is passed to the pure function as a margin of
+1. It defines the rule, it is not a section 10 placeholder, so it is not a
+catalogue parameter. The catalogue summaries keep the spec's words. The
+visible table's `when` column says the tie as settled. **For the owner
+(ST-181):** confirm this reading when the progression placeholders are
+confirmed, and reword `progression.add`'s summary in that migration.
+
+**Readings the table left open, chosen here (each the conservative one):**
+- **Target RPE has no home.** `prescriptions` has no target RPE column; a
+  coach's "@8" lives in `prescriptions.notes` as text. The target is a scope
+  input (`target_rpe`, 5–10 in half points), and without one a rating is not
+  compared with anything. The rep rows decide: double progression at
+  `reps_max`, else hold (`progression.unrated`, "no target RPE"). Ratings
+  without a target never block double progression, so rating a set is never
+  worse than not rating it. The MCP check passes no target, so the model
+  cannot widen its own range by naming one. A column for it is #143.
+- **An exposure** is one finished session's working sets of the lift at a
+  working, reps-tracked prescription of that lift (`v_live_sets`, so voids and
+  discarded sessions are out). Open sessions, warm-ups, timed and done
+  prescriptions and unprescribed sets never count. A session with several
+  prescriptions of the lift counts the heaviest. Its load is the lowest
+  working load there, the load every set carried.
+- **Fewer sets than prescribed** (no set under the floor) holds under
+  `progression.hold`. Add and double both need every set.
+- **One bad exposure** holds under `progression.back_off`, counting 1 of 2.
+- **Lower body** is `exercise_pattern()` squat, hinge, single-leg or calf;
+  every other pattern takes the smaller upper-body step.
+- **The step** is `scope.step_kg`, else 2.5 kg (the server's plate rounding in
+  `v_resolved_prescriptions`). `exercise_prefs.load_step_kg` is presentation
+  only and no derived read uses it (2026-10-01 entry), so it is not read.
+- **Loads on the step.** An increase is offered as the two loads either side
+  of its target, as the spec says, never below the last load. A reduction
+  (back-off, gap return, pain return) rounds both ends **down**, so it never
+  offers more than its rule's percentage and is always under the last load.
+  Hold is the last load as it was.
+- **Precedence inside the list.** Safety first: a fever leaves no strength or
+  running action, pain in lifting removes every increase (and, when it
+  blocks, offers its verdict's return ramp), and a running red flag holds
+  `long_run`. Then the lift's own gap (`gr_detraining` on the days since its
+  last exposure, read as total inactivity, the conservative band): from 15
+  days the return load replaces the table, and at 8–14 days about 95% is
+  offered beside it. Then the table. Hold is offered beside any increase or
+  back-off: CONVENTION rows are visible defaults (spec 7), and holding never
+  raises a load.
+- **A lift the table cannot judge** (no exposure at a prescription, or
+  bodyweight) is listed in `not_evaluable` under `progression.unrated`. The
+  MCP check refuses an increase for it, because unknown is never read as
+  ready. A hold or reduction passes, said as unchecked.
+
+**Not done here:**
+- No deload action: there is no deload row in the catalogue, and its numbers
+  must not be hard-coded. `propose_deload` keeps its spec notes.
+- The match covers one-lift strength load changes. Running proposals have no
+  long-run path to match yet; TP-8 shows the list (`allowed_today`), and TP-9
+  stores `allowed_actions` and `chosen_action_id` on the proposal. Until then
+  the stored `guardrail` column still says `not_evaluated` (the ST-97
+  follow-up in `lib/adaptation.ts`).
+- No new MCP tool: the refusal and the result say the ids. TP-8's
+  `get_training_state` carries the list.
+
+**Rejected:**
+- *Reading a target RPE from `prescriptions.notes`.* Free text is the
+  coach's cue; a regex would turn prose into a gate.
+- *Letting the model pass `target_rpe` to the check.* It would let the model
+  unlock `progression.add` by naming a high target.
+- *Refusing every reduction outside the list for a lift the table cannot
+  judge.* Lifters who log without a program would lose load proposals
+  entirely, and a reduction costs fitness at worst.
+- *Adding `rpe_margin` as a catalogue parameter.* It replaces the 41-row
+  catalogue body while other pieces read it in parallel, and the margin is the
+  rule's definition, not a placeholder.
+
+## 2026-12-08: REDs screening, server side (TP-12, ST-131)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 1 (D4), 3.1 (verdict row 2), 5.2 (`safety`), 6.4 and 8. Migration
+`20261209010000_reds_screening.sql`. Branch `feat/tp12-reds-screening`. The
+UI (the opt-in sheet, the questions, the screening card) is native work for
+ST-89 and ST-101; this is the server half.
+
+**What landed.**
+- `screening_answers`: one row per answer set of one opt-in group, `general`
+  (unintended weight loss, recurrent illness, a bone stress injury ever,
+  fatigue or a performance drop rest has not fixed) or `sensitive` (menstrual
+  change, libido change). One boolean column per item; NULL is "not
+  answered"; a set must answer at least one item (an all-blank screen is a
+  skip, recorded in `report_prompts`, whose `kind` gains `screening`). Owner
+  select, insert and update; no delete policy.
+- The opt-ins stay TP-6's two columns on `athlete_training_prefs`; there is no
+  second opt-in home.
+- `screening_catalogue()`: the closed item list with the questions, the
+  referral copy (the sentence, the card, the acknowledge button) and the
+  privacy sheet. The app renders it, and every read labels items from it.
+- `v_screening_answers`: the live sets (not withdrawn, the group's opt-in on),
+  `is_current` per group and `screen_positive` (any yes) per set.
+  `screening_referral(uuid)`: the yes items of the current, unacknowledged
+  sets, labelled.
+- `training_picture_today`: row 2 now reads the athlete's own answers beside
+  the data-derived REDs items; "screening" leaves `unknown`. Replayed from
+  TP-5's body; only those lines changed.
+- `coach_safety(uuid)`: the state document's `safety` field (spec 5.2),
+  built now: the guardrail engine's safety verdicts with their evidence,
+  open pain episodes (site, since, worst NRS in 14 days with its count of
+  checks, next-morning trend), and the screening answers per group. The
+  in-app coach renders it every turn as the SAFETY and REDS SCREENING
+  sections of its context block, after the injuries; TP-8's `coach_state`
+  embeds it unchanged. The coach prompt gains a short `<safety>` section.
+- Sync: `screening_answers` is in `my_body` (beside `red_flags` and
+  `cycle_context`), with the stream predicate `withdrawn_at is null`, so a
+  withdrawn set arrives on every device as a tombstone. Export: appended to
+  `export_catalogue()` (ordinal 50), withdrawn sets included.
+
+**Decisions (orchestrator, 2026-12-08).**
+- **Withdrawing stamps `withdrawn_at`; nothing is hard-deleted.** AGENTS.md
+  forbids hard deletes of user data without an explicit ask. Once withdrawn,
+  a set is excluded from every view (`v_screening_answers`), the Today
+  verdict, the coach's context and safety field, and every device (sync
+  tombstone). The row stays in the table, in backups and in the athlete's
+  personal export, marked withdrawn, until the account is deleted, and the
+  privacy sheet says so.
+- **Never scored.** Nothing sums, counts, grades or stratifies the answers. A
+  screen positive is a boolean per answer set (one set is one opt-in group),
+  never a number. The Today verdict names every yes item in ONE fact, so its
+  `also` never counts answers; the coach reads each item as yes, no or not
+  answered. validate-db walks every answer for a number or a count-like key.
+
+**Choices made while building it** (each the conservative reading):
+- **The answers do not enter `guardrail_safety`.** The spec says
+  `gr_reds_screen` "reads the yes items alongside what the data already
+  shows". It does not, on purpose: `guardrail_safety`'s `refer` blocks the
+  `no_red_flags` and `no_reported_pain` phase gates, its verdicts are what MCP
+  `get_guardrails` returns to every client (Claude Desktop included), and
+  phase-change proposals freeze its warnings into their snapshot. A screening
+  answer would then gate a rule (the menstrual item is cycle data, which never
+  gates: AGENTS.md), reach an MCP client the opt-in sheet does not name, and
+  outlive a withdrawal in a frozen snapshot. The answers sit beside the data's
+  REDs items where the athlete and the coach read them live: row 2 of the
+  Today verdict and the coach's safety field. Both are the same rule
+  (`reds.screen`, STRONG, IOC 2023) with its evidence.
+- **One row per opt-in group.** The spec says "one row per answer set";
+  an answer set is one group's answers at one time. Splitting by group lets
+  turning off the menstrual and libido opt-in withdraw those two answers alone,
+  with the spec's single `withdrawn_at` stamp, instead of a second stamp column
+  or nulling answers (a hard delete by another name).
+- **Consent is the athlete's own act.** Turning an opt-in on, writing an
+  answer and acknowledging a referral are accepted only from the owner's
+  session (`auth.uid()`), as a zone-set confirmation is: the MCP server and
+  the coach can do none of them, so an injected instruction cannot opt an
+  athlete in, author an answer or silence a referral. Turning an opt-in off
+  is accepted from anyone (it only withdraws), and so is a direct withdrawal
+  (an operator honouring a request).
+- **Opting out withdraws** every set of that group, by trigger. Opting in
+  again does not bring them back: consent given again starts from new
+  answers. A withdrawn set is never acknowledged or un-withdrawn; an
+  acknowledgement is never taken back; what was answered is fixed (answer
+  again to revise).
+- **The current screen decides.** Only the newest live set of each group can
+  refer; a newer all-no screen supersedes an older yes, and a new set with a
+  yes refers afresh even after an earlier acknowledgement.
+- **No MCP tool reads or writes the answers.** D4 is "the in-app coach reads
+  the full answers", and the privacy sheet names that coach. The coach reads
+  them only through `coach_safety` in its context block, which `record()`
+  never stores (only the lifter's typed message is logged). A tool would reach
+  Claude Desktop too. `coachSurface.test.ts` fails if a screening tool is
+  registered, and `scripts/check-invariants.mjs` (check 6) fails if any Edge
+  Function names the table or its view, or calls `coach_safety` outside
+  `coach/context.ts`. TP-8's `get_training_state` will carry `safety`; when it
+  does, the privacy sheet must add the clients it reaches.
+- **No catalogue row.** The referral is the existing `reds.screen` rule; no
+  new guardrail row, so nothing here waits on TP-7.
+- **The privacy sheet** (in `screening_catalogue()`) says the answers go to
+  the AI model provider (Anthropic) with every message to the in-app coach
+  while opted in; that replies mentioning an answer are stored with the
+  conversation; that memory extraction does not read them; that they are the
+  athlete's alone and never in shared rows or frozen evidence; that they are
+  never scored and the app never diagnoses; and what withdrawing keeps.
+- **Not here:** the native sheet, questions and card (ST-89, ST-101); when the
+  offer appears (onboarding and each season start) is the app's to schedule,
+  recording a skip in `report_prompts`.
+
+**Open owner question.** Should withdrawing hard-delete the answers (spec 10,
+Q7)? Health data may warrant a real delete. Today withdrawal stamps
+`withdrawn_at`, and the row stays in the table, backups and the personal
+export until the account is deleted. A hard delete would be a delete policy
+(the second after `bodyweight_log`) or a withdraw function, plus a sync
+tombstone that already works, and `check-invariants` lists
+`screening_answers` as no-delete until then.
+
+## 2026-12-08: guardrail_safety reads resting HR (#132)
+
+GitHub issue #132; closes the seam the TP-4 entry above left open. Migration
+`20261209050000_guardrail_safety_resting_hr.sql`. Branch
+`fix/guardrail-resting-hr`.
+
+**What changed.** `guardrail_safety` passed a NULL resting HR to `gr_illness`
+(20261207060200: "nothing records resting HR now"), so the CONVENTION rule
+`illness.resting_hr` (more than `bpm_above_baseline`, default 10, above the
+athlete's baseline is a flag, never a stop on its own) could never fire. It
+now reads `v_wellness_signals` (item `resting_hr_bpm`) and passes
+`latest_value - baseline_mean` to `gr_illness`. Replayed from
+`pg_get_functiondef` of the chain (20261207060200's body; TP-5, TP-6, TP-7 and
+TP-12 call it and never replaced it); only the resting-HR lines changed.
+`gr_illness`, the catalogue and the vectors are as they were.
+
+**Decisions.**
+- **Only model-eligible rows feed it** (the issue's open question). The
+  output reaches the model through MCP `get_guardrails`, the season, program
+  and phase-change checks and the snapshots they freeze, the listening loop
+  and `coach_safety`. Filtering at the source means nothing downstream has to
+  withhold a verdict, and no frozen snapshot can carry a Garmin-derived flag
+  the athlete's terms never cleared. The cost: an athlete whose Garmin data is
+  not cleared (`data_origin_policy`, `data_origin_overrides`) gets no flag in
+  their own Today either. The other option, reading every row and withholding
+  the verdict on the model path, would split one function's answer by caller,
+  and every caller above would have to know which verdict to strip.
+- **Stale.** A night counts only when its day is today or yesterday in the
+  athlete's `app_tz`, and only when the check is for the athlete's today
+  (`p_on` is today): `v_wellness_signals` anchors its windows on today, so a
+  check for another day does not read this morning's night. Yesterday is
+  allowed because a watch dates a night by the morning it ends and the pull
+  may not have run yet; anything older says nothing about this morning.
+- **Evaluable.** TP-4's rule unchanged: 6 weeks of history, 3 of the last 7
+  nights, 14 of the 28 before, a non-zero SD. A thinner baseline cannot say
+  "above".
+- **Which origin.** Of the rows that qualify, the NEWEST night wins whatever
+  its origin, compared only with its own origin's baseline (origins never
+  share a mean, TP-4). Illness raises resting HR within a day or two, so the
+  freshest night is the evidence. A typed night (`manual`) with no evaluable
+  typed history of its own is never held against the watch's baseline: the
+  two are measured differently, and a 10 bpm gap between methods is not a
+  fever. On the same night, the watch wins over a typed entry, because it
+  measures the same way every night, asleep. Today that tie cannot occur
+  (`wellness_daily`'s key is user, day, source, and the only source is
+  `garmin`); it decides once a second source exists.
+- **The flag only adds.** It is its own `gr_illness` call. `gr_illness`
+  returns one verdict and checks a raised resting HR before a past fever's
+  easy days, so the delta in the fever call would have swapped "N easy days
+  after the fever" for the flag. During a fever the flag is not asked: the
+  fever's block already says no training (gr_illness's own order).
+- **What reaches the text.** The verdict quotes the bpm delta (`gr_illness`'s
+  reason and `resting_hr_delta`), never the resting HR or the baseline.
+- **Strength never waits.** An athlete with no wellness rows gets exactly the
+  output before this change (validate-db compares it). The read is the one
+  owner-filtered view; `blocks_running` and `blocks_training` never consider
+  the flag.
+
+**Not changed:** `training_picture_today` (TP-5) already words an
+`illness.resting_hr` verdict as a watch item ("resting HR above your
+baseline", row 9), so the Today verdict shows the flag with no change there.
+
+## 2026-12-08: Fatigue flags are a catalogue rule (#155)
+
+GitHub issue #155, a TP-5 / TP-13 follow-up: it closes the "Left open" item of
+"The Today verdict (TP-5, ST-124)" above. Migration
+`20261209060000_fatigue_flag_rule.sql`. Branch `fix/fatigue-flag-evidence`.
+
+**What changed.**
+- `guardrail_catalogue()` gains `strength.fatigue_flags`: CONVENTION,
+  precedence 6, domain strength, no parameters, source "Bell 2023 (coach
+  consensus)" (adaptive spec section 7, Strength table). Its summary states the
+  like-with-like comparisons `v_strength_fatigue_flags` makes, and that flags
+  propose a conversation and never act. The 41 existing rules are byte for byte
+  the replayed chain's.
+- `guardrail_catalogue_evidence()` gains its population, "Not studied as a
+  threshold; a Delphi consensus of strength and physique coaches on
+  deloading", and its risk, `fitness`.
+- `training_picture_verdict` row 8 states the rule. The Today verdict's
+  "Watch {lift}: {flag}." now returns `rule: "strength.fatigue_flags"` and
+  that rule's `guardrail_evidence()`, as every rule-stating row already did.
+  This is an output change: the row 8 cases in
+  `vectors/server/training_picture_verdict.json` expect the rule, and the test
+  checks the evidence against `guardrail_evidence()`.
+- Each body is `pg_get_functiondef` of the replayed chain (TP-1's catalogue,
+  TP-13's overlay and TP-5's verdict, none replaced since). Only the added row,
+  the added entry and row 8's two lines differ.
+
+**Decisions.**
+- **No parameter.** The numbers (two sessions in a row; RPE up 1 or more at
+  one load and reps) are the adaptive spec's, and the view computes them with
+  no per-athlete input. A catalogue parameter the view does not read would
+  accept an athlete's override and change nothing. Making them movable means
+  the view reads `guardrail_param` per athlete; that is a separate change, made
+  only if the owner wants these thresholds overridable. With no parameter,
+  `guardrail_override_valid` refuses every override, as for
+  `progression.hold`.
+- **It never gates.** No rule function returns a verdict for it. The view
+  still computes the flags; row 8 is a watch line.
+- **Key and precedence.** `strength.fatigue_flags` (the issue's key), domain
+  `strength`, precedence 6 with the other volume and intensity defaults.
+- **Population and risk** are the repository's reading, as TP-13's are.
+  Bell 2023 (Sports Medicine Open 9:87) is an international Delphi consensus
+  of strength and physique coaches on deloading. It does not name these
+  thresholds, so the population starts "Not studied as a threshold", and the
+  evidence test holds such a rule to CONVENTION. The risk is `fitness`, the
+  CONVENTION admission test's "costs fitness at worst": acting on a flag is a
+  conversation or a proposed deload, never an automatic change. The wording is
+  the owner's to confirm.
+- **No ST-181 marker.** This change adds no number. The source keeps the
+  spec's words.
+
+**Not changed:**
+- `training_picture_today` (#175 is replacing it) passes the verdict through,
+  so the Today read carries the evidence with no change there. validate-db
+  reads row 8 through it.
+- `v_strength_fatigue_flags` keeps its own `evidence` column: the data series
+  a flag was read from. The rule's evidence rides on the reader that states
+  the flag.
+- The MCP listening loop (`get_adaptation_evidence`, `propose_deload`) still
+  lists fatigue-flag items with no `rule`. A proposal's frozen
+  `rule_evidence` does not cite this rule yet; that is a follow-up. TP-8's
+  state document can cite it for its `flags` when it lands.
+
+## 2026-12-09: The coach state document (TP-8, ST-127)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`
+sections 5.1, 5.2, 5.4 and 5.5. Migration `20261209030000_coach_state.sql`.
+Branch `feat/tp8-coach-state`. Deferred parts: #179.
+
+**What landed.** Nothing is stored and nothing is SECURITY DEFINER.
+- `coach_state(uuid)` is an invoker read behind `guardrail_assert_caller`,
+  granted to `authenticated` and `service_role`. It returns versioned JSON
+  (`state_version` 1) with every field in spec 5.2's table.
+- `coach_goal_lens(text)` is spec 5.5's row as data, for 5k, half, ultra and
+  strength. It is pure.
+- `coach_state_capped(jsonb, int)` is the 4 KB cap, also pure.
+- `coach/context.ts` renders the document as a fixed-order TRAINING STATE
+  section: one line per field, each value compact JSON. It sits after the
+  adaptations and before the week lines, and the prose sections stay.
+- MCP `get_training_state` returns the same JSON. It is a read, on for the
+  in-app coach.
+- `PROMPT_VERSION` is a constant in `coach/prompt.ts`. `prompt.test.ts` pins
+  the prompt's SHA-256 to it, so an edit without a bump fails. The turn's
+  structured log carries it until TP-9 adds the column.
+- The prompt's `<context_block>` tells the coach to choose among
+  `allowed_today` and never write a number outside an action's range.
+- view-perf probes cover `coach_state` (5 s budget, with its reason) and
+  `guardrail_allowed_actions` (default 500 ms), because the coach calls them
+  every turn.
+
+**Composed, never recomputed.** Every number is read from the view or engine
+function that already derives it. The function selects, rounds for display
+and withholds; it computes nothing new. The sources are:
+- load: `v_weekly_session_load`, `v_weekly_load_vs_usual`, `v_load_trend`;
+- running and legs: `v_legs_weekly`, `guardrail_run_baseline`,
+  `v_run_domain_time`;
+- anchors: `v_zone_sets`;
+- strength: `v_primary_lifts`, `v_primary_lift_trend`,
+  `v_strength_benchmarks`;
+- flags and gates: `v_strength_fatigue_flags`, `evaluate_phase_gates`;
+- feel: `v_wellbeing_signals`, `v_checkin_tag_counts`, `v_wellness_signals`;
+- the rest: `v_training_gaps` (gaps), `v_active_adaptations` and
+  `v_adaptation_proposals` (adaptations), `coach_safety` (safety),
+  `guardrail_allowed_actions` (allowed_today), `guardrail_rules_evidence`
+  (evidence).
+
+validate-db holds the counts, the panel lift, the allowed actions, the gaps,
+the episodes and the verdicts equal to those reads.
+
+**Choices, each the conservative reading:**
+- **Screening is not carried.** `safety` is TP-12's `coach_safety` without
+  `screening`, which the document marks `"not_carried"`. TP-12's entry
+  expected the state to embed `coach_safety` unchanged. That would put the
+  answers in `get_training_state`, which reaches Claude Desktop and every
+  other MCP client, and the opt-in sheet names only the in-app coach. So the
+  answers still reach a model only through `coach_safety` in the coach's own
+  block (check-invariants check 6), and `screening_catalogue()`'s privacy
+  sheet is unchanged.
+  - Each verdict drops its tag and evidence object; the rule's evidence is in
+    `evidence`, once.
+  - In the coach's block, the state's `safety` line points at the SAFETY
+    section above rather than repeating it. When that section's read failed,
+    the line carries the verdicts and episodes itself.
+- **What a model read withholds** comes from `v_legs_weekly.withheld_runs` per
+  week, never from a join of `v_activity_model_eligibility` here (#140, #177).
+  - This week's running measurements are withheld when the week holds a
+    withheld run.
+  - The usual descent band is withheld when `basis_withheld_runs > 0`.
+  - The next long run allowed (in `run` and in the `long_run` action, whose
+    id and bounding rules stay) is withheld when any week overlapping
+    `guardrail_run_baseline`'s window holds one.
+  - A running phase's gate results are withheld when any week since the
+    phase began holds one.
+  - Whole weeks are the conservative side.
+  - Domain minutes and wellness rows are counted, not shown, when not
+    eligible.
+  - The running gap follows `v_training_gaps.running_withheld`.
+  - Counts always reach the model.
+- **Goal lens.** The lens is chosen from the confirmed season's A goal: the
+  earliest upcoming A race, else an A strength test or hypertrophy goal. With
+  no confirmed season, it comes from the next A event.
+  - A race within 10% of 5 km or 21.1 km takes the 5k or half lens.
+  - A race at or above `ultra.descent`'s `min_race_km` (the catalogue's own
+    42.2) takes ultra.
+  - Anything else is `not_evaluable`, with the reason. A 10 km race and the
+    marathon have no lens yet (#179).
+  - A lens never relaxes a rule. Its `rules` (`quality_cap`, `spike_cap`,
+    `ultra.*`, `concurrent.interference`) join `evidence`.
+- **The 4 KB cap is enforced in SQL**, on jsonb's own text (longer than
+  compact JSON, the conservative measure). Lists are capped: four panel lifts
+  with the rest counted (`more_lifts`), four allowed-action lifts with the
+  rest named in `not_shown`, four flags, four adaptations, three benchmarks
+  with two or more sessions at their load.
+  - When the document is still over, `coach_state_capped` takes steps in a
+    fixed order and names them under `truncated`. The order is
+    `evidence.detail` (each rule keeps id, tag and risk and loses the
+    catalogue's citation text, which `get_guardrails` has), then feel, run
+    domains, anchors, legs, load trend, adaptations, gates, flags, strength,
+    season and goal lens.
+  - `safety`, `load_week`, `run`, `gaps`, `allowed_today` and the evidence ids
+    are never cut: a proposal stands on them.
+  - Measured: an athlete with a season and a lift or two loses only the
+    citation text. View-perf's two-year athlete (8.9 KB uncapped) keeps only
+    the core (#179).
+- **Evidence** lists the rules a proposal can stand on: the listed actions'
+  bounds, held and not-evaluable verdicts, safety verdicts and the lens's
+  rules. Display rules (`load.*`, `phase_gates`) are left to the tools that
+  show those numbers. Each id is a catalogue key, so TP-9 can check that an
+  explanation cites one that is present.
+- **The load line's 4-week change is two ends** (`au42_per_day` and
+  `au42_per_day_28d_ago`). The document gives no slope figure, no direction
+  word and no target. Rated AU and the estimate stay apart, per modality.
+- **Exercise names** follow the one visibility rule in SQL. Another
+  account's private lift is never listed, not even by id, because an id is a
+  slug of its name and an action id embeds it. The readers check again
+  (`visibleExerciseIds` in MCP, `hiddenExerciseIds` in the coach) and drop any
+  entry that names one.
+- **Missing is spelled out:** `unknown` (not built, or no data, listed by name
+  under `unknown`), `not_evaluable`, `withheld`, `none` (no season, no A goal)
+  and `truncated`. `fuel` (TP-10), `outcomes` (TP-9) and `planned_runs` are
+  `unknown`.
+- **Versioning.** A field moving from `unknown` to present is additive and
+  keeps version 1. A change to an existing field's shape or meaning bumps it.
+  Both readers refuse a version they do not know rather than guess.
+
+**Not done here (#179):**
+- Temperature 0 for proposal turns cannot ship as written. `claude-sonnet-5`
+  rejects `temperature` (the sampling parameters are removed on it, and on
+  every model from API version 2026-10-21). A "proposal turn" is also not
+  known before the model calls a proposal tool. Spec 5.4 itself says
+  temperature 0 does not make the model deterministic, which is why numbers
+  come from code (TP-7's check) and the coach chooses among actions.
+- Lenses for 10 km and the marathon.
+- The cap's measured cost for a rich athlete.
+- A bounded read of the fatigue flags and benchmarks to cut the per-turn time.
+
+## 2026-12-09: Exit gates carry catalogue evidence (#109)
+
+GitHub issue #109, a TP-13 follow-up: it closes the first "Not done here" item
+of "Evidence policy wiring (ST-132, TP-13)" above. Migration
+`20261209090000_exit_gate_evidence.sql`. Branch `fix/exit-gate-evidence`.
+
+**What changed.**
+- `exit_gate_catalogue()` gives each of the twelve gates an `evidence`
+  object, `{tag, source, population, risk}`, in TP-13's vocabulary: `tag` one
+  of STRONG, MODERATE or CONVENTION, and `risk` one of fitness, tissue, health
+  or race. Modality, parameters, bounds and groups are unchanged, so
+  `exit_gate_valid()` and the `plan_phases` CHECK accept what they did.
+- `exit_gate_evidence(gate)` answers one gate in `guardrail_evidence()`'s
+  shape, and NULL for an unknown gate. It is pure, like the catalogue, and
+  readable by anyone, as `guardrail_evidence()` is: it holds no athlete data.
+- `evaluate_phase_gates()` adds `gate_evidence`, `{gate: evidence}`, for each
+  distinct gate it evaluated. `get_guardrails` (through `guardrail_status`)
+  and `propose_phase_change` (the `evaluation`, frozen into the transition's
+  snapshot) pass it on unchanged.
+- The MCP copy (`lib/seasons.ts`, `CATALOGUE_JSON`) carries the same
+  evidence, and validate-db's parity check holds the two equal.
+  `GATE_SEMANTICS` loses its prose `tag`. `get_season`'s gate definitions
+  carry `evidence` in place of `evidence_tag`.
+- Each body is `pg_get_functiondef` of the replayed chain. Neither function
+  had been replaced since 20261207030000 and 20261207060200; only the added
+  evidence and the added key differ.
+
+**Decisions.**
+- **In the catalogue, not an overlay.** TP-13 used an overlay because TP-1
+  was replacing the 41-row guardrail catalogue in parallel. Nothing replaces
+  the gate catalogue, and a gate had no tag or source in SQL to join to. The
+  four sit with the gate they describe, and the TS copy carries them through
+  the parity check that already exists.
+- **A map per evaluation, not evidence on every result.** A phase may hold 24
+  gates, often the same gate for several lifts. Stamped on each result, the
+  evidence would repeat per lift. It could push a phase change's frozen
+  snapshot past its 12,000-byte limit, and the refusal would then blame the
+  model's own `evidence`. Keyed by gate, the map is bounded by the
+  vocabulary, as TP-8 keeps a rule's evidence once in the state document.
+- **Every gate is CONVENTION.** No study tested any gate as the rule for
+  ending a phase. Every population starts "Not studied as an exit gate", and
+  the tests hold such a gate to CONVENTION, as for the guardrail rules. Where
+  the adaptive spec's section 6 named supporting evidence, the source keeps
+  it: Relph 2023 for `stage_completed`, the spike cap for
+  `long_run_reached`, Grgic 2020's noise floor for `e1rm_gain`, and the
+  refer rules for `no_red_flags`.
+- **`long_run_reached` is CONVENTION, not "MODERATE (distance)".** The
+  MODERATE part is the spike cap that the gate counts within (Frandsen 2025).
+  That cap is its own rule, `spike_cap`, with its own evidence on its own
+  verdicts. Taking a target long run as the signal to move on is coaching
+  practice. One tag per gate (the issue) means the lower one, never an
+  upgrade. The source still names the cap and both of its tags.
+- **Risk** is what following the gate wrongly, or ignoring it, costs at
+  worst:
+  - `tissue` for `stage_completed`, `long_run_reached`, `no_reported_pain`
+    and `no_red_flags`;
+  - `race` for `key_session_done`;
+  - `fitness` for the other seven.
+  - `no_red_flags` reads `guardrail_safety`'s `refer`, which is a bone-stress
+    red flag or the data's REDs item (recurrent bone stress). Both are about
+    bone, so it is `tissue`, not `health`.
+- **No number is added**, and no gate, default or bound changes. The gates
+  still decide only through `phase_gates`.
+- **The values are the repository's reading**, like TP-13's. The wording is
+  the owner's to confirm. Changing a value is a migration and an entry here.
+
+**Not changed:**
+- `coach_state` (TP-8) and `training_picture_today` (#175) read
+  `evaluate_phase_gates` for counts only. They list no gate by name, so a
+  gate's evidence has nothing to attach to there.
+  - The state document's `gates` field is counts by status.
+  - Its `evidence` leaves display rules (`phase_gates`) to the tools that show
+    them.
+  - Today's row 7 already states `phase_gates` with that rule's evidence.
+  - If either starts naming gates, it should carry `gate_evidence` for those
+    names.
+- `evaluate_gate()` returns what it did; a result carries no copy of its
+  gate's evidence.
+- Transition snapshots stored before this change hold gate results without
+  `gate_evidence`. They are memories of what the engine said then, and are
+  never re-labelled.
+
+## 2026-12-09: the draft confirm compares programs.revision in its own UPDATE (#111)
+
+Closes the residual of the 2026-12-08 ST-191 entry above. Migration
+`20261209070000_draft_confirm_revision.sql`, branch `fix/draft-confirm-revision`.
+Supersedes that entry's **Lock mode** paragraph (see below).
+
+**Decision:** `programs.revision integer not null default 0` counts the
+changes made to a program's content on the user's behalf. Every function that
+changes a program's days, rows or guardrail review bumps it by one, in its own
+transaction, on the program row it locks:
+
+- `replace_planned_workout_prescriptions` (`update_planned_workout`): the bump
+  IS its program lock now, where it took `FOR SHARE`;
+- `repeat_planned_workout_atomic` (`repeat_planned_workout`), under the
+  `FOR UPDATE` it already held;
+- `write_program_atomic`'s phase append (`upsert_program` with a `phase_id`),
+  in the same UPDATE that merges the review;
+- `create_planned_workout_atomic` into a chosen program (on the user's behalf
+  only ever a draft; the owner path bumps too, under its existing lock);
+- `record_program_guardrail_review`, in the UPDATE that writes the review.
+
+The PWA card reads `revision` with the program, before the days, and confirms
+in one statement: `update programs set confirmed_at = now() where id = $1 and
+confirmed_at is null and discarded_at is null and revision = <loaded>`. Zero
+rows is a refusal. The card then reads the row back only to choose its words
+("The coach changed this draft since you opened it" while it is still pending,
+"no longer waiting for an answer" once decided or gone) and reloads.
+
+**Why it holds under concurrency:** under READ COMMITTED an UPDATE that meets
+an uncommitted edit's row lock waits, then re-evaluates its WHERE on the
+committed row. An edit that commits before the confirm, or while it waits, has
+moved the revision, so the confirm matches nothing. The card reads the
+revision first: an edit landing mid-load shows new days under an old revision
+(refused), never old days under a new one (accepted).
+`scripts/plan-confirm-race.test.mjs` proves each order on real Postgres:
+committed between read and confirm; each Claude door in flight while the
+confirm waits; and the confirm in flight while an edit waits (ST-191's rule,
+unchanged).
+
+**draftRevision is retired.** Its two jobs were the pre-write comparison
+(now the UPDATE's) and the key of the "this is my coach's program"
+attestation (ST-184). The server revision moves with every change the card
+could show (days, dates, labels, rows, the review), so the attestation keys on
+it. `DraftDay.rows` existed only for `draftRevision` and went with it. Nothing
+computes content in SQL, so there is nothing to hold to shared vectors.
+
+**Lock mode (supersedes ST-191's):** the replacement's `FOR SHARE` cannot be
+upgraded to the bump's UPDATE safely: two edits each holding SHARE would each
+wait for the other, a deadlock Postgres breaks by failing one. So the bump is
+the lock (`FOR NO KEY UPDATE`), taken first, where `FOR SHARE` was. Two Claude
+edits to one program now queue on its row for the milliseconds each takes,
+instead of running side by side; neither fails and neither bump is lost (the
+race test's "queue on the program row" case). It still conflicts with a
+confirm and a discard, still does not conflict with the `KEY SHARE` an
+insert's foreign key takes, and lock order is still program, then day. The
+soak test (six writers, every door, 240 operations) passes with no deadlock or
+lock timeout.
+
+**Not bumped, deliberately:**
+- *The owner's own day edits* (`apply_plan_edit[_with_delete]`,
+  `swap_planned_workout_order`, bare owner-RLS writes). They lock the day and
+  never the program, so a bump would lock day-then-program against the
+  replacement's program-then-day. An owner's edit is their own approval
+  (ST-191).
+- *A new program* from `write_program_atomic` starts at 0; no card loaded it
+  before it existed. The same-name draft it supersedes is discarded, which
+  refuses a confirm sent for it.
+- *A replayed operation* (a receipt hit): nothing changes.
+- *The confirm and the discard*: a confirm needs a pending row whatever the
+  revision; the discard keeps no revision filter (saying no to a draft the
+  coach has since changed again is still no, and it is recoverable).
+
+**MCP `confirm_program` is unchanged.** What the lifter approved there is the
+model's summary in chat, not a revision a client read; the same model made the
+edits it summarised. Residual: an edit from another client (the in-app coach)
+landing between Claude Desktop's summary and its `confirm_program` is
+confirmed with it. Closing that needs `get_program` to return the revision and
+`confirm_program` to take it, which changes the tool's contract; not done here.
+
+**The column:** NOT NULL DEFAULT 0. Nothing inserts programs through PostgREST
+(they are inserted in SQL by the two functions above), so no row builder
+changes. A future bulk insert that omits the key fails 23502 instead of
+storing a NULL no confirm could match; its builder emits `revision` (AGENTS.md,
+Bulk inserts). Owner RLS lets the owner write the column like any other of
+their own program's: the rule protects the lifter from unseen Claude edits,
+not from their own device.
+
+**Sync:** `programs` is in `my_plan`. The column arrived with a default, so
+existing rows changed without change entries, and a device would not learn a
+program's revision until its next change. The migration ends with
+`sync.stream_changed('my_plan', true, ...)`: every device re-pulls the plan
+stream once. No native build that syncs has shipped (#43 is unmerged), so in
+practice nobody pays it.
+
+**Native must do the same (the #43 branch, not edited here).**
+`StrengthSync/CoachDrafts.swift` today re-reads the draft, compares its own
+`CoachDrafts.revision(...)`, and then PATCHes; that has the same window. It
+must:
+1. decode `revision` (an integer) in `ProgramRow` (its `drafts()` already
+   selects `*`) and carry it on `CoachDraft`, read before the days;
+2. confirm with one PATCH filtered `id=eq.<id>`, `confirmed_at=is.null`,
+   `discarded_at=is.null`, `revision=eq.<loaded>`, `Prefer:
+   return=representation`, and treat zero rows as refused: read the row back
+   only for the message, then reload the drafts;
+3. drop the separate re-read and the client-side revision comparison, and key
+   the attestation on the server revision;
+4. after this migration, expect one `my_plan` reset on its first pull.
+
+**Rejected:**
+- *A confirm RPC that computes `draftRevision` in SQL under the program lock*
+  (the issue's option 2). It duplicates the PWA's (and native's) content hash
+  in a third language, needs shared vectors to keep them equal, and a
+  confirm RPC callable by `authenticated` is one more function to keep off the
+  SECURITY DEFINER allowlist.
+- *Keeping `FOR SHARE` and bumping at the end of the edit.* The lock upgrade
+  deadlocks two edits of one program (above).
+- *Bumping from triggers on `planned_workouts`/`prescriptions`.* The trigger
+  would UPDATE the program after the function had locked the day, inverting
+  the lock order, and it would bump for the owner's own edits, which take no
+  program lock at all.
+
+## 2026-12-08: the open-proposal cap covers adaptations, phase changes, annotations and debriefs (#116)
+
+The residual of the ST-183 entry above. `adaptation_proposals`,
+`phase_transitions`, `activity_annotations` and `race_debriefs` take coach
+proposals in the same shape and were uncapped: `uq_adaptation_proposals_pending`
+dedupes only an identical scope, `propose_phase_change` and
+`propose_activity_annotation` only an identical row, `propose_race_debrief`
+nothing.
+
+**Decision:** the same trigger, `cap_open_proposals()`, rebuilt from its live
+definition (TP-6's, which added `zone_sets` at 8) with four more branches
+(20261208230000). Same refusal (54000, the
+same message and hint); `propose_deload`, `propose_adjustment`,
+`propose_phase_change`, `propose_activity_annotation` and
+`propose_race_debrief` pass it through `dbRefusal` like the ST-183 tools.
+
+- **The numbers, per athlete:** 8 adaptation proposals (one card per scope by
+  the pending index; a deload, a load change per main lift and a running
+  change); 6 phase changes (the tool dates up to 90 days ahead: two or three
+  planned moves on each side of one season); 10 annotations (a week of
+  activities, doubles included, told after a trip: the injury and disruption
+  bound); 5 race debriefs (a few races told at once, or one revised twice
+  before it was confirmed).
+- **What counts is what the athlete sees waiting**, each table's proposals
+  view. An adaptation whose window has ended still counts until dismissed
+  (`v_adaptation_proposals` lists it as stale): time, not the athlete, makes
+  one stale, so excluding them would make the cap a daily rate. A phase change
+  counts only against the live plan and a debrief only on a race not discarded,
+  because the views hide the rest and nothing could clear them; the guards
+  refuse a new row against a superseded plan or a discarded race, so a writer
+  cannot step around the count.
+- **Exact repeats:** each tool still answers one with the stored row before
+  inserting. For adaptations the trigger also lets an insert of a waiting
+  scope through uncounted, so `uq_adaptation_proposals_pending` refuses it
+  with 23505 and the concurrent-retry path reads the same at the cap.
+- **One function, many writers:** parallel branches replace
+  `cap_open_proposals()` (TP-6 did, for `zone_sets`, while this was open), and
+  deploy applies migrations in merge order, not file order. A validate-db
+  check fails when any table the trigger is attached to has no branch in the
+  live body, so whichever lands second rebuilds the function, after the other
+  in file order, from `pg_get_functiondef`; TP-6's behavioural check (8 zone
+  set proposals, then 54000) runs on the chain after this migration.
+- **Unchanged:** coach rows stay invisible to every fact view until confirmed;
+  the athlete's own writes (confirmed by writing them) are never counted or
+  refused; no update path is touched; no column changes, so no synced
+  stream's shape changes.
+
+**Residual:** the ST-183 one. The hint says to confirm or dismiss in the app;
+the PWA has no screen for these proposals (native renders them), so until
+native ships one the owner dismisses rows directly.
+
+## 2026-12-09: Proposal provenance and outcome check-back (TP-9, ST-128)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`
+sections 5.1, 5.4 and 8. Migration
+`20261209080000_proposal_provenance_outcomes.sql`. Branch
+`feat/tp9-provenance`. Deferred parts: #188 (outcomes in the state
+document), #189 (provenance on the other proposal tables).
+
+**What landed.**
+- **Provenance on `adaptation_proposals`**, written by the server at insert:
+  `state_doc_sha256` and `state_version`, `prompt_version`, `model_id`,
+  `allowed_actions`, `chosen_action_id`, `cited_evidence_ids` and
+  `check_back_on`. Nullable with no defaults (spec 8): NULL means written
+  before TP-9. The guard (`guard_adaptation_proposal`, rebuilt from the
+  replayed chain) pins every one once written, refuses any of them on an
+  athlete's own adaptation, and sets `check_back_on` to `ends_on + 7` unless
+  the writer gives one (bounded to `ends_on + 2 .. + 56`).
+- **The guardrails seam is real.** `lib/provenance.ts` `allowedActionsEngine`
+  replaces the `not_evaluated` stub. Every side a draft changes is checked
+  against `guardrail_allowed_actions`:
+  - a one-lift load change must fall inside the lift's actions (TP-7's
+    match, moved inside the engine);
+  - a safety hold (block or refer) refuses any increase on its side;
+  - a reduction under a hold, and any warning, is `warned`;
+  - nothing held is `passed`.
+  The stored `guardrail` says what the check found. The list it was checked
+  against is stored compactly (ids, bounds, rules; no names, no prose; 32
+  actions a side) as `allowed_actions`, with `chosen_action_id`.
+- **Evidence ids.** Every evidence item carries a stable id, built from what
+  identifies it (`gap.running`, `flag.<lift>.<flag>`, `load.<week>.<side>`,
+  `episode.<id8>`), never its position. Both `get_adaptation_evidence` and the
+  proposal tools give them. A proposal names the ids it rests on in a new
+  required `evidence_ids` (1 to 10). The CHECK `adaptation_evidence_cites`
+  holds each one present in the frozen evidence.
+- **The prompt version and the model.** The in-app coach writes its
+  `PROMPT_VERSION` and `MODEL` on the turn's short-lived token
+  (`mcp_tokens.prompt_version`, `model_id`). The MCP server reads them with
+  the token, so a proposal made during the turn stores them.
+  - A long-lived token cannot carry them (CHECK), and an OAuth client has
+    none. Claude Desktop and every other client store NULL and the tool
+    result says so: the server does not know their model.
+  - `coach_usage.prompt_version` records the turn's prompt (TP-8 left it in
+    the log).
+  - The turn's log line carries `state_doc_sha256`, so a proposal can be
+    matched to the turn that made it.
+- **`adaptation_outcomes`**, append-only. One row per confirmed proposal:
+  `proposal_id`, `evaluated_on` and a frozen `outcome`.
+  - Reads: owner select.
+  - Writers: the check-back job only, as the scheduler. `insert` is granted
+    to `service_role` so an operator can run the job; no role has `update`
+    or `delete`.
+  - A trigger refuses any update, and any delete that is not an account
+    deletion cascading (`pg_trigger_depth() > 1`).
+  - Synced in `my_plan` (new table, backfilled; no re-pull) and exported
+    (ordinal 51).
+- **The check-back job**, `evaluate_adaptation_outcomes()`. pg_cron runs it
+  daily at 10:41 UTC, guarded like TP-6's job. It refuses a signed-in
+  session, runs as invoker, and neither function is callable by a client.
+  Each confirmed adaptation whose `check_back_on` has come gets
+  `adaptation_outcome_measures(proposal)`, frozen. At most 500 a run.
+- **MCP** `get_adaptation_proposals` returns each confirmed decided proposal's
+  outcome (or null until measured), and one proposal's provenance in full.
+  Every entry naming an exercise the caller may not see is dropped
+  (`visibleExerciseIds`).
+
+**The measurement set (spec 5.4), version 1.** Windows in the athlete's dates:
+`before` the 28 days before `starts_on`, `during` the window, `after` the
+complete days to `check_back_on - 1`.
+- Every kind: sessions done per window. On a lifting side, finished sessions
+  with a live set. On a running side, readable runs, with withheld ones
+  counted apart.
+- `deload`: per affected lift, the best e1RM in `before` and in `after`,
+  their session counts, ±5% of `before` (TP-3's band) and where `after` sits
+  (`below`, `inside`, `above`). Also RPE at a fixed load, energy and pain.
+- `load_adjustment`: the rep floor as two counts per window (working sets at
+  a reps prescription that reached `reps_min`, and all of them), and RPE at a
+  fixed load.
+- `volume_adjustment`: working sets per window (lifting), readable run
+  minutes per window (running), and energy.
+- `detraining_replan`: the long run (below), and pain.
+- `illness_swap`, `stress_swap`: energy.
+
+**Choices, each the conservative reading:**
+- **Citations are a structured list, not text parsed from the explanation.**
+  "The explanation must cite at least one id" (5.4) would need a regex over
+  prose to enforce, which turns wording into a gate. The ids go in
+  `evidence_ids`, the explanation stays the coach's words, and the database
+  checks the ids.
+- **What may be cited:** an item id or a rule in the frozen evidence, a rule
+  id the training state lists as evidence (TP-8 made them catalogue keys for
+  this), or a rule bounding the chosen action. A rule from the last two is
+  read from the catalogue and frozen with the proposal, so every cited id is
+  present in the snapshot.
+- **The fingerprint is of the raw document,** as `coach_state` returned it,
+  before a reader drops a hidden exercise. Both readers hash the same canonical
+  JSON (`canonicalJson`: keys sorted, no whitespace, numbers as JSON writes
+  them). A state that cannot be read, or of an unknown version, refuses the
+  proposal: NULL means "before TP-9", never "could not read".
+- **The model id is the one the coach requests.** Spec 5.4 says "from the API
+  response". The proposal tool runs inside that response, before the coach
+  has it. `claude-sonnet-5` is a complete model id with no alias and no
+  fallback configured, so the response names the same id. A coach that adds a
+  fallback must write the answering model instead.
+- **`passed` never claims a rule bounded the numbers.** The catalogue has no
+  action for a deload, a volume adjustment, a replan or a swap (TP-7). For
+  those the check is the safety holds, and the stored note says so. A human's
+  draft is warned where a model's is refused (spec 7).
+- **Only confirmed adaptations are measured.** A pending or dismissed one was
+  never in effect. A row written before TP-9 has no `check_back_on` and is
+  never measured. Nothing is backfilled: the guard refuses edits to a
+  dismissed row, and the app cannot confirm one yet.
+- **One outcome per proposal**, measured once and never re-measured: the job
+  skips a proposal that has one, so a set logged later changes nothing stored.
+- **The affected lifts:** the proposal's lift, else the four lifts with the
+  most e1RM sets in `before`. Each is visible to the athlete under the one SQL
+  rule, so the set is fixed by the window, not by today's panel.
+- **RPE at a fixed load** is the heaviest load with a rated working set both
+  before and since `starts_on`. It reports the hardest and the latest rating
+  and how many sets were rated. An RPE is never averaged, and an unrated set
+  is never read as easy.
+- **The long run** compares the longest readable run since `starts_on` with
+  the longest in the 56 days before it. `completed` is yes or no. It is null
+  (not evaluable, said) when there is no earlier run, or when a withheld run
+  since might be the long run. Never false on a guess.
+- **Running measurements use only runs the model may read.** Outcomes reach
+  the model through MCP, so a withheld run is counted, never measured
+  (`data_origin_policy`, TP-8's rule).
+- **Timing the measurements.** `adaptation_outcome_measures` reads
+  `v_activity_model_eligibility` three times, each in the LATERAL `OFFSET 0`
+  form (#140), so #175's view-perf test finds it. It is timed as the service
+  role on the main lifter's latest replan, both sides, under the default
+  500 ms budget. It has no RLS probe because no client may execute it.
+  #175's test now asks for an RLS probe only from functions anon or
+  authenticated can execute, read from the grants, and still requires both
+  probes for `training_picture_today`. Granting the function to clients just
+  to time it would widen the surface for a read no app makes.
+- **Energy** is a mean with its n per time-of-day bucket (TP-4's buckets).
+  An empty window is `{mean: null, n: 0}`, never zero.
+- **Pain** covers confirmed episodes only: the last check before, and the
+  first, the last and the count since. No trend word.
+
+**Not done here:**
+- The last three outcomes in the state document (#188). `coach_state` still
+  says `"outcomes": "unknown"`.
+- Provenance on `season_proposals`, phase-change proposals and `zone_sets`
+  proposals (#189). A phase change would cite its `gate_evidence` (#109).
+- Temperature 0 for proposal turns: still #179 (the model rejects it).
+- Showing outcomes in the app's proposal history waits for the native
+  proposal screens. The app cannot confirm a proposal yet.
+
+**Rejected:**
+- *Passing the prompt version and model in the MCP URL or a header.* The
+  connector sends only the URL and the token, and a query parameter is not
+  bound to the token.
+- *Storing the whole state document on the proposal.* The fingerprint ties it
+  to the turn's log, and the frozen evidence already holds what it cites.
+- *An outcome verdict ("worked", "improved") or a percentage change.* Spec 5.4
+  and rule 2 forbid both. `below`, `inside` and `above` place a number against
+  TP-3's band; they judge nothing.

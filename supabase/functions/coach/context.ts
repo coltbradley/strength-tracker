@@ -26,6 +26,9 @@
 //  - The season and phase come from v_phase_state, which derives state from
 //    confirmed transitions only; plan_phases dates are the PLAN, not state.
 //  - Recent training is counts from v_weekly_summary, never a ratio.
+//  - Safety (red flags, illness, pain, REDs screening) comes only from
+//    coach_safety, which reads screening answers only while the athlete is
+//    opted in and never a withdrawn one (TP-12).
 //  - The block is bounded (CONTEXT_CHAR_LIMIT), with the safety-relevant
 //    sections first so a truncation can only ever cost the week lines.
 //  - A failed read is "unknown", said in so many words, never "none".
@@ -34,6 +37,15 @@
 // so this reads as "what the screen says" rather than a second data format.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  exerciseIdsIn,
+  parseTrainingState,
+  stateDocSha256,
+  TRAINING_STATE_FIELDS,
+  TRAINING_STATE_READING,
+  type TrainingState,
+  withoutHiddenExercises,
+} from "../mcp-server/lib/trainingState.ts";
 
 export type Unit = "kg" | "lb";
 
@@ -88,6 +100,12 @@ export interface BuiltContext {
   /** Sections whose read failed; logged by the caller, never shown as "none". */
   failures: string[];
   truncated: boolean;
+  /**
+   * TP-9: SHA-256 of the canonical JSON of the coach_state document the block
+   * was built from (before hidden exercises are dropped), the same fingerprint
+   * a proposal made during the turn stores. Null when the read failed.
+   */
+  stateDocSha256?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -429,6 +447,145 @@ async function injuries(db: Client, userId: string): Promise<string[]> {
 }
 
 // ---------------------------------------------------------------------------
+// safety: the state document's `safety` field (coach_safety, TP-12)
+//
+// One read, built in SQL (`coach_safety`): the guardrail engine's safety
+// verdicts, open pain episodes, and the REDs screening answers the athlete has
+// opted in to share (owner decision D4: the coach reads the full answers). An
+// answer the athlete withdrew, or a group they never opted in to, never
+// leaves the database; this side only renders what came back. Never a count
+// or a score: each item is said as yes, no or not answered.
+
+const SAFETY_VERDICTS_CAP = 12;
+type ScreeningAnswer = "yes" | "no" | "not_answered";
+interface ScreeningItem {
+  item: string;
+  label: string;
+  answer: ScreeningAnswer;
+}
+type ScreeningGroup =
+  | { status: "not_shared" }
+  | { status: "not_answered_yet" }
+  | {
+    status: "answered";
+    asked_on: string;
+    screen_positive: boolean;
+    referral_acknowledged: boolean;
+    items: ScreeningItem[];
+  };
+interface SafetyVerdict {
+  rule: string;
+  tag?: string;
+  outcome: string;
+  reason: string;
+}
+interface SafetyEpisode {
+  body_region: string;
+  side: string | null;
+  opened_on: string;
+  worst_nrs_14d: number | null;
+  pain_checks_14d: number;
+  next_morning: string | null;
+}
+export interface SafetyField {
+  safety_version: number;
+  blocks_running: boolean;
+  blocks_training: boolean;
+  verdicts: SafetyVerdict[];
+  open_episodes: SafetyEpisode[];
+  screening: { general: ScreeningGroup; sensitive: ScreeningGroup };
+}
+
+const SCREENING_GROUPS = [
+  ["general", "Health screen (weight, illness, bone stress, fatigue)"],
+  ["sensitive", "Periods and libido (their own opt-in)"],
+] as const;
+
+function isGroup(g: unknown): g is ScreeningGroup {
+  if (!g || typeof g !== "object") return false;
+  const x = g as Record<string, unknown>;
+  if (x.status === "not_shared" || x.status === "not_answered_yet") return true;
+  return x.status === "answered" && Array.isArray(x.items) &&
+    (x.items as unknown[]).every((i) => {
+      const it = i as Record<string, unknown> | null;
+      return !!it && typeof it.label === "string" &&
+        (it.answer === "yes" || it.answer === "no" || it.answer === "not_answered");
+    });
+}
+
+/** The RPC's answer, checked: a shape we do not recognise is a failed read, never "nothing flagged". */
+export function parseSafety(data: unknown): SafetyField {
+  const d = data as Record<string, unknown> | null;
+  const screening = d?.screening as Record<string, unknown> | undefined;
+  if (
+    !d || typeof d !== "object" || d.safety_version !== 1 || !Array.isArray(d.verdicts) ||
+    !Array.isArray(d.open_episodes) || !screening || !isGroup(screening.general) || !isGroup(screening.sensitive)
+  ) {
+    throw new Error("coach_safety: unexpected shape");
+  }
+  return d as unknown as SafetyField;
+}
+
+function formatScreeningGroup(title: string, g: ScreeningGroup): string[] {
+  if (g.status === "not_shared") return [`  - ${title}: not shared (they have not opted in).`];
+  if (g.status === "not_answered_yet") return [`  - ${title}: opted in, nothing answered yet.`];
+  const state = !g.screen_positive
+    ? "no yes"
+    : g.referral_acknowledged
+    ? "a yes; they acknowledged the referral in the app"
+    : "a yes; the app shows a referral on their Today screen until they acknowledge it";
+  const answers = g.items
+    .map((i) => `${oneLine(i.label, 80)}: ${i.answer === "not_answered" ? "not answered" : i.answer}`)
+    .join("; ");
+  return [`  - ${title}, answered ${oneLine(g.asked_on, 10)} (${state}):`, `    ${answers}`];
+}
+
+export function formatSafety(s: SafetyField): string[] {
+  const lines = ["\nSAFETY (the guardrail engine's read today; a REFER means suggest a clinician, never a diagnosis):"];
+  if (s.verdicts.length === 0) {
+    lines.push("  - Nothing flagged: no open red flag, illness, pain over its rule or REDs item in their data.");
+  }
+  for (const v of s.verdicts.slice(0, SAFETY_VERDICTS_CAP)) {
+    lines.push(
+      `  - ${oneLine(v.outcome, 10).toUpperCase()} ${oneLine(v.rule, 40)}${v.tag ? ` [${oneLine(v.tag, 12)}]` : ""}: ${
+        oneLine(v.reason)
+      }`,
+    );
+  }
+  if (s.verdicts.length > SAFETY_VERDICTS_CAP) {
+    lines.push(`  (+${s.verdicts.length - SAFETY_VERDICTS_CAP} more: get_guardrails lists them.)`);
+  }
+  lines.push(
+    `  Holds running: ${s.blocks_running ? "yes" : "no"}. Holds all training: ${s.blocks_training ? "yes" : "no"}.`,
+  );
+  if (s.open_episodes.length > 0) {
+    lines.push("  Pain on open episodes, last 14 days:");
+    for (const e of s.open_episodes.slice(0, INJURIES_CAP)) {
+      const where = e.side && e.side !== "n/a" ? `${e.side} ${e.body_region}` : e.body_region;
+      const worst = e.worst_nrs_14d === null
+        ? "no pain check"
+        : `worst ${e.worst_nrs_14d}/10 over ${e.pain_checks_14d} check${e.pain_checks_14d === 1 ? "" : "s"}`;
+      const morning = e.next_morning ? `; next morning ${oneLine(e.next_morning, 10)}` : "";
+      lines.push(`  - ${oneLine(where, 80)}, since ${oneLine(e.opened_on, 10)}: ${worst}${morning}`);
+    }
+    if (s.open_episodes.length > INJURIES_CAP) {
+      lines.push(`  (+${s.open_episodes.length - INJURIES_CAP} more: get_injuries lists them.)`);
+    }
+  }
+  lines.push(
+    "\nREDS SCREENING (yes/no answers the athlete chose to share in the app; never add them up, score or grade them):",
+  );
+  for (const [key, title] of SCREENING_GROUPS) lines.push(...formatScreeningGroup(title, s.screening[key]));
+  return lines;
+}
+
+async function safety(db: Client, userId: string): Promise<string[]> {
+  const { data, error } = await db.rpc("coach_safety", { p_user: userId });
+  if (error) throw new Error(`coach_safety: ${error.message}`);
+  return formatSafety(parseSafety(data));
+}
+
+// ---------------------------------------------------------------------------
 // season and phase
 
 interface SeasonPlan {
@@ -625,6 +782,8 @@ export interface TrendDigest {
   energy_14d_mean: number | null;
   energy_14d_n: number;
   lifts: {
+    exercise_id: string;
+    /** The library name, or HIDDEN_EXERCISE once trends() has checked it (#167). */
     name: string;
     e1rm_latest_kg: number | null;
     e1rm_4w_ago_kg: number | null;
@@ -642,9 +801,10 @@ export function formatTrendsLine(d: TrendDigest | null, unit: Unit): string {
     if (d.bw_7d_n > 0 && d.bw_7d_mean_kg !== null) {
       bw += ` (7d avg ${formatLoad(d.bw_7d_mean_kg, unit)}, n=${d.bw_7d_n}`;
       if (d.bw_28d_n > 0 && d.bw_28d_mean_kg !== null) {
-        const slope = d.bw_28d_slope_kg_per_week ?? 0;
+        // regr_slope is NULL under two weigh-ins: unknown, never flat (#170).
+        const slope = d.bw_28d_slope_kg_per_week;
         bw += `; 28d avg ${formatLoad(d.bw_28d_mean_kg, unit)}, n=${d.bw_28d_n}, ` +
-          `${slope >= 0 ? "+" : "-"}${formatLoad(Math.abs(slope), unit)}/wk`;
+          (slope === null ? "slope unknown" : `${slope >= 0 ? "+" : "-"}${formatLoad(Math.abs(slope), unit)}/wk`);
       }
       bw += ")";
     }
@@ -670,7 +830,16 @@ async function trends(db: Client, userId: string, unit: Unit): Promise<string> {
     db.from("v_trend_digest").select("*").eq("user_id", userId).limit(1),
     "v_trend_digest",
   );
-  return formatTrendsLine(list[0] ?? null, unit);
+  const d = list[0] ?? null;
+  if (d === null) return formatTrendsLine(null, unit);
+  // The view's lifts join `exercises` by id with no visibility check, and this
+  // handle is the service role: a set of theirs naming another account's custom
+  // exercise would print that account's private name. Such a lift keeps its
+  // line and its numbers and reads as HIDDEN_EXERCISE, the same as every other
+  // section (#167). A failed check throws, so the section fails closed.
+  const hidden = await hiddenExerciseIds(db, userId, (d.lifts ?? []).map((l) => l.exercise_id));
+  const lifts = d.lifts?.map((l) => hidden.has(l.exercise_id) ? { ...l, name: HIDDEN_EXERCISE } : l) ?? null;
+  return formatTrendsLine({ ...d, lifts }, unit);
 }
 
 interface DueObservation {
@@ -806,6 +975,54 @@ async function adaptations(db: Client, userId: string): Promise<string[]> {
     shown.map((a) => a.exercise_id).filter((x): x is string => x !== null),
   );
   return formatAdaptations(items, labels);
+}
+
+// ---------------------------------------------------------------------------
+// training state (TP-8, ST-127): the engine's numbers, in a fixed order
+
+/**
+ * coach_state(p_user) as the block carries it (training-picture spec 5.2):
+ * one line per field in the spec's order, each value compact JSON, so the
+ * model reads the same document get_training_state returns and user text
+ * inside it (a phase or lift name) is escaped by JSON, never able to end a
+ * line. It sits beside the prose sections, never replacing them. A field the
+ * document lacks is said to be unknown, never left out.
+ *
+ * `safety` is TP-12's coach_safety without its screening answers. When the
+ * SAFETY section above rendered (`safetyShown`), the line points there rather
+ * than carrying the same verdicts and episodes twice; otherwise it carries
+ * them, so a failed SAFETY read never leaves the block without them.
+ */
+export function formatTrainingState(state: TrainingState, safetyShown = false): string[] {
+  const lines = [
+    `\nTRAINING STATE (coach_state v${state.state_version}, as of ${oneLine(state.as_of, 20)} ` +
+      `${oneLine(state.tz, 64)}). ${TRAINING_STATE_READING}`,
+  ];
+  for (const field of TRAINING_STATE_FIELDS) {
+    if (field === "safety" && safetyShown && field in state) {
+      lines.push('safety: "the SAFETY section above (the same verdicts and open episodes)"');
+      continue;
+    }
+    lines.push(`${field}: ${field in state ? JSON.stringify(state[field]) : '"unknown"'}`);
+  }
+  return lines;
+}
+
+/**
+ * The service role bypasses RLS, so the call names the caller and nothing
+ * else; coach_state filters every read on p_user. Exercise ids are checked
+ * again with hiddenExerciseIds (the SQL already applies the rule), and any
+ * entry naming a hidden one is dropped. A failed read or check throws, so the
+ * section is "unknown", never "none".
+ */
+async function trainingState(db: Client, userId: string): Promise<{ state: TrainingState; sha: string }> {
+  const { data, error } = await db.rpc("coach_state", { p_user: userId });
+  if (error) throw new Error(`coach_state: ${error.message}`);
+  const state = parseTrainingState(data);
+  // TP-9: fingerprinted as returned, the way a proposal fingerprints it.
+  const sha = await stateDocSha256(state);
+  const hidden = await hiddenExerciseIds(db, userId, exerciseIdsIn(state));
+  return { state: withoutHiddenExercises(state, (id) => hidden.has(id)), sha };
 }
 
 // ---------------------------------------------------------------------------
@@ -996,12 +1213,18 @@ export function formatToday(
   return lines;
 }
 
-/** Consecutive repeats collapse: three rows of one lift in a row are a ramp. */
+/**
+ * Consecutive repeats collapse: three rows of one lift in a row are a ramp.
+ * "One lift" is the exercise id, not the name: two different exercises that
+ * both read as HIDDEN_EXERCISE are two entries, never merged into one.
+ */
 function namesByDay(rx: RxRow[]): Map<string, string[]> {
   const map = new Map<string, string[]>();
+  const lastId = new Map<string, string>();
   for (const r of [...rx].sort((a, b) => a.position - b.position)) {
     const list = map.get(r.planned_workout_id) ?? [];
-    if (list[list.length - 1] !== r.exercise_name) list.push(r.exercise_name);
+    if (lastId.get(r.planned_workout_id) !== r.exercise_id) list.push(r.exercise_name);
+    lastId.set(r.planned_workout_id, r.exercise_id);
     map.set(r.planned_workout_id, list);
   }
   return map;
@@ -1131,10 +1354,21 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
   const days = weekDates(today, weekStartsOn);
 
   const unknown = (what: string) => [`\n(Could not read ${what} just now; do not read its absence as "none".)`];
-  const [memory, prof, hurt, seasonLines, summaryLines, trendLine, obs, adapt, week] = await Promise.all([
+  // The training state (TP-8) reads beside the other sections, in its own slot.
+  const stateRead = attempt(
+    "training_state",
+    () => trainingState(db, userId),
+    null as { state: TrainingState; sha: string } | null,
+  );
+  const [memory, prof, hurt, safe, seasonLines, summaryLines, trendLine, obs, adapt, week] = await Promise.all([
     attempt("memory", () => standingFacts(db, userId), null as string | null),
     attempt("profile", () => profile(db, userId, today), ["Training constraints on record: could not be read."]),
     attempt("injuries", () => injuries(db, userId), unknown("current injuries")),
+    attempt(
+      "safety",
+      () => safety(db, userId),
+      unknown("safety (red flags, illness, pain, REDs screening answers)"),
+    ),
     attempt("season", () => season(db, userId, today), unknown("the season")),
     attempt("summary", () => summary(db, userId, today), unknown("recent training counts")),
     attempt("trends", () => trends(db, userId, unit), "\nTRENDS: could not be read just now."),
@@ -1155,7 +1389,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
   if (week !== null) failures.push(...week.errors.map((e) => `week: ${e}`));
 
   // Order is priority: a truncation cuts from the end, so what must never be
-  // lost (standing facts, injuries, the session and today's plan) comes first
+  // lost (standing facts, injuries, safety, the session and today's plan) comes first
   // and the week lines last.
   const lines: string[] = [
     `Today is ${today} (${tz}${tzKnown ? "" : ", their time zone could not be read"}). ` +
@@ -1172,6 +1406,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
   }
   lines.push(
     ...hurt,
+    ...safe,
     `\nPROFILE: prefers ${unit}; weeks start on ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekStartsOn]}.`,
     ...prof,
     ...session,
@@ -1188,6 +1423,13 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
     trendLine,
     ...obs,
     ...adapt,
+  );
+  // After the prose it complements, ahead of the week lines a cut takes first.
+  const stateDoc = await stateRead;
+  lines.push(
+    ...(stateDoc === null
+      ? unknown("the training state (coach_state: allowed actions and the engine's numbers)")
+      : formatTrainingState(stateDoc.state, !failures.some((f) => f.startsWith("safety:")))),
   );
   if (week !== null) {
     lines.push(
@@ -1209,7 +1451,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
       "week, or anything you are unsure of.",
   );
   const bounded = boundContext(lines.join("\n"));
-  return { text: bounded.text, failures, truncated: bounded.truncated };
+  return { text: bounded.text, failures, truncated: bounded.truncated, stateDocSha256: stateDoc?.sha ?? null };
 }
 
 /** How long a turn waits for the block before going on without it. */

@@ -5,14 +5,17 @@
 // The database is the authority: exit_gate_catalogue(), exit_gates_valid(),
 // phase_kind_fits() and season_phases_valid() in
 // supabase/migrations/20261207030000_* and 20261207030300_*. The catalogue
-// below is a COPY of exit_gate_catalogue()'s JSON, written as strict JSON
-// between the markers so scripts/validate-db.mjs can parse it and fail if the
-// two ever differ. Change both together.
+// below is a COPY of exit_gate_catalogue()'s JSON (its latest body is
+// 20261209090000_*), written as strict JSON between the markers so
+// scripts/validate-db.mjs can parse it and fail if the two ever differ.
+// Change both together. Each gate's `evidence` ({tag, source, population,
+// risk}, #109) is part of that copy, so a gate's label here is the database's.
 //
 // Gate EVALUATION is not here and not in this change: that is the guardrails
 // engine, in SQL. This file only says what a gate is.
 
 import { ToolError } from "./errors.ts";
+import type { RuleEvidence } from "./evidence.ts";
 
 export type Modality = "strength" | "running" | "both";
 export type GateModality = "strength" | "running" | "either";
@@ -100,47 +103,73 @@ interface GateSpec {
   exactly_one?: string[];
   at_least_one?: string[];
   ordered?: [string, string];
+  /** {tag, source, population, risk}, as exit_gate_evidence() returns it (#109). */
+  evidence: RuleEvidence;
 }
 
 // BEGIN EXIT GATE CATALOGUE (strict JSON; must equal exit_gate_catalogue())
 const CATALOGUE_JSON = `{
   "sessions_done": {"modality": "either", "params": {
     "count":        {"t": "int", "min": 1, "max": 60, "req": true},
-    "window_weeks": {"t": "int", "min": 1, "max": 12}}},
+    "window_weeks": {"t": "int", "min": 1, "max": 12}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6",
+      "population": "Not studied as an exit gate; periodisation practice", "risk": "fitness"}},
   "stage_completed": {"modality": "running", "params": {
-    "max_session_rpe": {"t": "num", "min": 1, "max": 10}}},
+    "max_session_rpe": {"t": "num", "min": 1, "max": 10}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6 (supported by Relph 2023)",
+      "population": "Not studied as an exit gate; novice runners on a run-walk couch-to-5k plan", "risk": "tissue"}},
   "long_run_reached": {"modality": "running", "params": {
     "distance_km":  {"t": "num", "min": 0.1, "max": 400},
     "duration_min": {"t": "int", "min": 1, "max": 3000}},
-    "exactly_one": ["distance_km", "duration_min"]},
+    "exactly_one": ["distance_km", "duration_min"],
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6; counted within the spike cap (Frandsen 2025: MODERATE by distance, CONVENTION by duration)",
+      "population": "Not studied as an exit gate; the cap within it: recreational runners by distance, extrapolated by duration", "risk": "tissue"}},
   "no_reported_pain": {"modality": "either", "params": {
     "max_pain": {"t": "int", "min": 0, "max": 10},
-    "days":     {"t": "int", "min": 1, "max": 60}}},
+    "days":     {"t": "int", "min": 1, "max": 60}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6",
+      "population": "Not studied as an exit gate; return-from-pain practice", "risk": "tissue"}},
   "retest_not_regressed": {"modality": "running", "params": {
-    "test": {"t": "enum", "values": ["critical_speed", "time_trial"], "req": true}}},
+    "test": {"t": "enum", "values": ["critical_speed", "time_trial"], "req": true}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6",
+      "population": "Not studied as an exit gate; runners retesting critical speed or a time trial", "risk": "fitness"}},
   "e1rm_gain": {"modality": "strength", "params": {
     "exercise_id":  {"t": "id", "req": true},
     "min_gain_pct": {"t": "num", "min": 5, "max": 50},
-    "max_reps":     {"t": "int", "min": 1, "max": 8}}},
+    "max_reps":     {"t": "int", "min": 1, "max": 8}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6; its 5% floor is 1RM test-retest noise (Grgic 2020, CV about 4%)",
+      "population": "Not studied as an exit gate; the floor is from 1RM test-retest studies", "risk": "fitness"}},
   "rep_pr_at_load": {"modality": "strength", "params": {
     "exercise_id": {"t": "id", "req": true},
-    "load_kg":     {"t": "num", "min": 0.5, "max": 1000, "req": true}}},
+    "load_kg":     {"t": "num", "min": 0.5, "max": 1000, "req": true}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6",
+      "population": "Not studied as an exit gate; lifters progressing at a fixed load", "risk": "fitness"}},
   "rpe_drop_at_load": {"modality": "strength", "params": {
     "exercise_id": {"t": "id", "req": true},
     "load_kg":     {"t": "num", "min": 0.5, "max": 1000, "req": true},
     "reps":        {"t": "int", "min": 1, "max": 30, "req": true},
-    "min_drop":    {"t": "num", "min": 1, "max": 5}}},
+    "min_drop":    {"t": "num", "min": 1, "max": 5}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6",
+      "population": "Not studied as an exit gate; lifters who rate sets by RPE", "risk": "fitness"}},
   "working_sets_done": {"modality": "strength", "params": {
-    "min_sets": {"t": "int", "min": 1, "max": 500}}},
+    "min_sets": {"t": "int", "min": 1, "max": 500}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6",
+      "population": "Not studied as an exit gate; block periodisation practice", "risk": "fitness"}},
   "key_session_done": {"modality": "either", "params": {
     "label":    {"t": "text", "max": 120, "req": true},
-    "event_id": {"t": "uuid"}}},
-  "no_red_flags": {"modality": "either", "params": {}},
+    "event_id": {"t": "uuid"}},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6",
+      "population": "Not studied as an exit gate; race and test-day rehearsal practice", "risk": "race"}},
+  "no_red_flags": {"modality": "either", "params": {},
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6 (a refer rule: Hoenig 2025, IOC 2023; CONVENTION as a gate)",
+      "population": "Not studied as an exit gate; the referrals behind it are consensus statements", "risk": "tissue"}},
   "time_in_phase": {"modality": "either", "params": {
     "min_weeks": {"t": "int", "min": 0, "max": 52},
     "max_weeks": {"t": "int", "min": 1, "max": 52}},
     "at_least_one": ["min_weeks", "max_weeks"],
-    "ordered": ["min_weeks", "max_weeks"]}
+    "ordered": ["min_weeks", "max_weeks"],
+    "evidence": {"tag": "CONVENTION", "source": "Spec section 6",
+      "population": "Not studied as an exit gate; periodisation practice", "risk": "fitness"}}
 }`;
 // END EXIT GATE CATALOGUE
 
@@ -150,21 +179,21 @@ export const GATE_CATALOGUE: Record<string, GateSpec> = JSON.parse(
 export const GATE_NAMES = Object.keys(GATE_CATALOGUE);
 
 /**
- * What each gate MEANS, from spec section 6: its default, what a missing
- * answer means, and its evidence tag. Returned beside every gate definition so
- * a reader never has to guess whether silence passes or blocks. Keyed by the
- * same names as the catalogue (checked by the test).
+ * What each gate MEANS, from spec section 6: its default and what a missing
+ * answer means. Returned beside every gate definition so a reader never has to
+ * guess whether silence passes or blocks. Keyed by the same names as the
+ * catalogue (checked by the test). The gate's evidence is the catalogue's
+ * (`evidence`), never prose here (#109).
  */
 export const GATE_SEMANTICS: Record<
   string,
-  { means: string; missing_answer_means: string; tag: string }
+  { means: string; missing_answer_means: string }
 > = {
   sessions_done: {
     means:
       "At least `count` completed sessions in the last `window_weeks` " +
       "(default 3), shown as a count ('11 of 12'), never a percentage.",
     missing_answer_means: "A session not logged counts as not completed.",
-    tag: "CONVENTION",
   },
   stage_completed: {
     means:
@@ -172,14 +201,12 @@ export const GATE_SEMANTICS: Record<
       "or under `max_session_rpe` (default 6) when given.",
     missing_answer_means:
       "A missing RPE does not block. Reported pain blocks.",
-    tag: "CONVENTION (supported by Relph 2023)",
   },
   long_run_reached: {
     means:
       "Target long run reached within the spike cap: `distance_km` (road) or " +
       "`duration_min` (trail), exactly one.",
     missing_answer_means: "Not reached until a run shows it.",
-    tag: "MODERATE (distance) / CONVENTION (duration)",
   },
   no_reported_pain: {
     means:
@@ -187,12 +214,10 @@ export const GATE_SEMANTICS: Record<
       "next-morning pain, for `days` (default 14).",
     missing_answer_means:
       "Not reported counts as not blocking. A red flag or reported pain blocks.",
-    tag: "CONVENTION",
   },
   retest_not_regressed: {
     means: "The critical-speed or time-trial retest is at or above the previous one.",
     missing_answer_means: "The gate waits for a retest.",
-    tag: "CONVENTION",
   },
   e1rm_gain: {
     means:
@@ -200,40 +225,33 @@ export const GATE_SEMANTICS: Record<
       "rises >= `min_gain_pct` (default and floor 5%) from block start to end. " +
       "Single-session changes under 5% are noise.",
     missing_answer_means: "The gate waits.",
-    tag: "CONVENTION (noise floor: 1RM test-retest CV about 4%, Grgic 2020)",
   },
   rep_pr_at_load: {
     means: "More reps at `load_kg` than at block start.",
     missing_answer_means: "Not met until a set shows it.",
-    tag: "CONVENTION",
   },
   rpe_drop_at_load: {
     means:
       "RPE at `load_kg` x `reps` down by >= `min_drop` (default 1) since block start.",
     missing_answer_means: "RPE missing: not evaluable, never failed.",
-    tag: "CONVENTION",
   },
   working_sets_done: {
     means: "Prescribed working sets completed, as a count (optionally >= `min_sets`).",
     missing_answer_means: "A set not logged counts as not completed.",
-    tag: "CONVENTION",
   },
   key_session_done: {
     means: "The named race-specific session or test-day rehearsal (`label`) completed.",
     missing_answer_means: "Not met until it is logged.",
-    tag: "CONVENTION",
   },
   no_red_flags: {
     means: "No open red flag.",
     missing_answer_means: "Not reported counts as not blocking.",
-    tag: "Refer rule; CONVENTION as a gate",
   },
   time_in_phase: {
     means:
       "At least `min_weeks` in the phase before it may exit; at `max_weeks` " +
       "the engine proposes extend, repeat or drop back instead of waiting.",
     missing_answer_means: "Counted from the confirmed transition dates.",
-    tag: "CONVENTION",
   },
 };
 
@@ -452,7 +470,8 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** A gate definition with its meaning, as get_season returns it. */
+/** A gate definition with its meaning and its evidence ({tag, source,
+ *  population, risk}, #109), as get_season returns it. */
 export function describeGate(g: GateInput) {
   const spec = GATE_CATALOGUE[g.gate];
   const sem = GATE_SEMANTICS[g.gate];
@@ -463,6 +482,6 @@ export function describeGate(g: GateInput) {
     modality: spec?.modality ?? null,
     means: sem?.means ?? null,
     missing_answer_means: sem?.missing_answer_means ?? null,
-    evidence_tag: sem?.tag ?? null,
+    evidence: spec?.evidence ?? null,
   };
 }

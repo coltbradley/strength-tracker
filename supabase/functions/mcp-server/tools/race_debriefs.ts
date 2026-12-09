@@ -17,7 +17,14 @@ import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
 import { inChunksPaged } from "../lib/chunk.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
-import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
+import {
+  dbRefusal,
+  guard,
+  jsonResult,
+  OPEN_PROPOSALS_FULL,
+  type RequestContext,
+  ToolError,
+} from "../lib/errors.ts";
 import { trimmedSingleLineName, trimmedText } from "../lib/writeValidation.ts";
 
 const UUID = z.string().guid();
@@ -147,17 +154,16 @@ export function registerProposeRaceDebrief(server: McpServer, db: Db, ctx: Reque
           lessons: args.lessons ?? null,
         };
         const id = crypto.randomUUID();
-        must(
-          await db.client.from("race_debriefs").insert({
-            id,
-            user_id: db.ownerId,
-            event_id: ev.id,
-            ...row,
-            proposed_by: "coach",
-            confirmed_at: null,
-          }).select("id"),
-          "propose debrief",
-        );
+        const inserted = await db.client.from("race_debriefs").insert({
+          id,
+          user_id: db.ownerId,
+          event_id: ev.id,
+          ...row,
+          proposed_by: "coach",
+          confirmed_at: null,
+        }).select("id");
+        // At the open-proposal cap (#116) the database's own words go back.
+        if (inserted.error) throw dbRefusal(inserted.error, "This race debrief", [OPEN_PROPOSALS_FULL]);
         return jsonResult({
           data: { proposal: { debrief_id: id, status: "proposed_unconfirmed", event_id: ev.id, event_name: ev.name, ...row } },
           metadata: {

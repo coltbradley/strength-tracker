@@ -7,9 +7,21 @@
 // reason. Warnings ride along in the tool's result so the model can say them.
 // The model cannot change a threshold: only CONVENTION parameters are
 // overridable, by the athlete, in guardrail_overrides.
+//
+// Every verdict carries its rule's evidence, {tag, source, population, risk}
+// (TP-13, lib/evidence.ts), stamped by the engine. Summaries and refusals pass
+// it on, so the model cites the catalogue's label rather than its own.
+//
+// ALLOWED ACTIONS (TP-7, spec 5.1-5.3). The engine also returns the closed
+// list of actions the rules allow (guardrail_allowed_actions, 20261208200000):
+// per lift, the progression table applied to its last exposure, capped by
+// safety and the lift's gap. The model chooses; checkLiftLoadChoice matches
+// the choice against the list, so a one-lift load change outside it is
+// refused at this same seam, in the same verdict shape.
 import type { Db } from "./db.ts";
 import { must } from "./db.ts";
 import { ToolError } from "./errors.ts";
+import { type CitedRule, describeEvidence, evidenceByRule, type RuleEvidence } from "./evidence.ts";
 
 export type GuardrailOutcome = "ok" | "warn" | "block" | "refer";
 
@@ -19,6 +31,8 @@ export interface GuardrailVerdict {
   precedence: number;
   outcome: GuardrailOutcome;
   reason: string;
+  /** The rule's evidence as the engine stamped it (gr_verdict). */
+  evidence?: RuleEvidence;
   [k: string]: unknown;
 }
 
@@ -69,8 +83,13 @@ export function refuseIfBlocked(check: GuardrailCheck, what: string): void {
   if (!check.refused) return;
   const lines = refusals(check).map(describeVerdict);
   const refer = refusals(check).some((v) => v.outcome === "refer");
+  const evidence = Object.entries(evidenceByRule(refusals(check)))
+    .map(([rule, e]) => describeEvidence(rule, e));
   throw new ToolError(
     `${what} was refused by the guardrails:\n- ${lines.join("\n- ")}\n` +
+      (evidence.length === 0
+        ? ""
+        : `Evidence (tag; source; population; risk):\n- ${evidence.join("\n- ")}\n`) +
       "These thresholds are fixed evidence-based rules or the athlete's own " +
       "settings; you cannot change them. Revise the draft so it no longer " +
       "breaks them" +
@@ -84,14 +103,18 @@ export function refuseIfBlocked(check: GuardrailCheck, what: string): void {
 /** The compact form a tool result carries. */
 export function guardrailSummary(check: GuardrailCheck, authoredBy?: AuthoredBy): {
   warnings: string[];
+  /** {rule: {tag, source, population, risk}} for each rule warned about. */
+  evidence?: Record<string, RuleEvidence>;
   authored_by?: AuthoredBy;
   downgraded?: number;
   note?: string;
 } {
   const w = warnings(check);
   const downgraded = w.filter((v) => v.downgraded_from === "block").length;
+  const evidence = evidenceByRule(w);
   return {
     warnings: w.map(describeVerdict),
+    ...(Object.keys(evidence).length === 0 ? {} : { evidence }),
     ...(authoredBy === undefined ? {} : { authored_by: authoredBy }),
     ...(downgraded === 0 ? {} : { downgraded }),
     ...(authoredBy === "human_coach"
@@ -164,4 +187,168 @@ export async function checkProgramDays(
   });
   refuseIfBlocked(check, "This program");
   return check;
+}
+
+// ---------------------------------------------------------------------------
+// Allowed actions (TP-7)
+
+/** One action the rules allow, as guardrail_allowed_actions returns it. */
+export interface AllowedAction {
+  /** `<exercise_id>.next | .hold | .gap_return | .pain_return`, or `long_run`. */
+  id: string;
+  modality: "strength" | "running";
+  /** The rule that decided it, with its verdict fields and evidence. */
+  rule: string;
+  tag: GuardrailVerdict["tag"];
+  precedence: number;
+  outcome: GuardrailOutcome;
+  reason: string;
+  evidence?: RuleEvidence;
+  /** Every rule whose numbers set this action. */
+  bounded_by: string[];
+  /** The first action of a lift (or the only running one) is its default. */
+  default: boolean;
+  exercise_id?: string;
+  exercise_name?: string;
+  move?: "add" | "hold" | "reduce";
+  from_load_kg?: number;
+  /** [low, high] on the step. */
+  load_kg?: [number, number];
+  /** The same range relative to from_load_kg, rounded outward to 0.01. */
+  load_pct?: [number, number];
+  max_km?: number;
+  max_min?: number;
+  [k: string]: unknown;
+}
+
+export interface AllowedActions {
+  kind: "strength" | "running";
+  on: string;
+  actions: AllowedAction[];
+  /** Safety verdicts that removed or capped actions. */
+  held: GuardrailVerdict[];
+  /** One verdict per lift the table could not judge, with the reason. */
+  not_evaluable: (GuardrailVerdict & { exercise_id?: string; exercise_name?: string })[];
+  /** {rule, tag, source, population, risk} for every rule the answer names. */
+  evidence: CitedRule[];
+  [k: string]: unknown;
+}
+
+/**
+ * The allowed actions for the token's owner. A null answer is an error, never
+ * an empty list: an empty list would read as "nothing allowed" or, to a
+ * careless caller, as nothing to check.
+ */
+export async function allowedActions(
+  db: Db,
+  kind: "strength" | "running",
+  scope: Record<string, unknown> = {},
+): Promise<AllowedActions> {
+  const res = must(
+    await db.client.rpc("guardrail_allowed_actions", { p_user: db.ownerId, p_kind: kind, p_scope: scope }),
+    "guardrail_allowed_actions",
+  ) as AllowedActions;
+  return {
+    ...res,
+    actions: res.actions ?? [],
+    held: res.held ?? [],
+    not_evaluable: res.not_evaluable ?? [],
+    evidence: res.evidence ?? [],
+  };
+}
+
+/** A one-lift load change the model chose: load_pct relative to the lift's last exposure. */
+export interface LiftLoadChoice {
+  exercise_id: string;
+  load_pct: number;
+}
+
+export interface ActionCheck extends GuardrailCheck {
+  /** The allowed action the choice falls inside; null when it matched none. */
+  allowed_action: AllowedAction | null;
+  allowed: AllowedActions;
+  /** Said when the choice passed without a rule judging it. */
+  note?: string;
+}
+
+const fmtPct = (n: number) => `${n > 0 ? "+" : ""}${n}%`;
+const fmtKg = (lo: number, hi: number) => (lo === hi ? `${lo} kg` : `${lo}-${hi} kg`);
+
+/** One line per allowed action, as a refusal lists them. */
+export function describeAction(a: AllowedAction): string {
+  const load = a.load_kg && a.load_pct
+    ? ` ${fmtKg(a.load_kg[0], a.load_kg[1])} (${
+      a.load_pct[0] === a.load_pct[1]
+        ? fmtPct(a.load_pct[0])
+        : `${fmtPct(a.load_pct[0])} to ${fmtPct(a.load_pct[1])}`
+    })`
+    : "";
+  return `${a.id}${load}, ${a.rule} [${a.tag}]${a.default ? ", the default" : ""}`;
+}
+
+/**
+ * Match a one-lift load change against the allowed list. Pure: the list is
+ * the engine's. Inside one of the lift's actions (both ends inclusive) passes
+ * and names it; outside all of them is refused. With no action for the lift:
+ * a safety hold refuses any change; a lift the table could not judge (no
+ * exposure at a prescription, bodyweight) refuses an increase, because
+ * nothing supports one and unknown is never read as ready, and lets a hold or
+ * a reduction through, said as unchecked.
+ */
+export function matchLiftLoad(allowed: AllowedActions, choice: LiftLoadChoice): ActionCheck {
+  const pass = (action: AllowedAction | null, note?: string): ActionCheck => ({
+    refused: false,
+    verdicts: [],
+    allowed_action: action,
+    allowed,
+    ...(note === undefined ? {} : { note }),
+  });
+  const refuse = (verdicts: GuardrailVerdict[]): ActionCheck => ({
+    refused: true,
+    verdicts,
+    allowed_action: null,
+    allowed,
+  });
+  const lift = allowed.actions.filter((a) =>
+    a.exercise_id === choice.exercise_id && Array.isArray(a.load_pct) && a.load_pct.length === 2
+  );
+  if (lift.length > 0) {
+    const hit = lift.find((a) => choice.load_pct >= a.load_pct![0] && choice.load_pct <= a.load_pct![1]);
+    if (hit) return pass(hit);
+    const def = lift.find((a) => a.default) ?? lift[0];
+    const name = def.exercise_name ?? choice.exercise_id;
+    return refuse([{
+      rule: def.rule,
+      tag: def.tag,
+      precedence: def.precedence,
+      outcome: "block",
+      reason: `${name} at ${fmtPct(choice.load_pct)} from ${def.from_load_kg} kg is outside every allowed ` +
+        `action for this lift. Allowed: ${lift.map(describeAction).join("; ")}.`,
+      ...(def.evidence ? { evidence: def.evidence } : {}),
+    }]);
+  }
+  const held = allowed.held.filter((v) => v.outcome === "block" || v.outcome === "refer");
+  if (held.length > 0) return refuse(held);
+  const unjudged = allowed.not_evaluable.find((v) => v.exercise_id === choice.exercise_id);
+  const why = unjudged?.reason ?? "The progression table has no action for this lift.";
+  if (choice.load_pct > 0) {
+    return refuse([{
+      rule: unjudged?.rule ?? "progression.unrated",
+      tag: unjudged?.tag ?? "CONVENTION",
+      precedence: unjudged?.precedence ?? 6,
+      outcome: "block",
+      reason: `${why} A load increase needs an exposure to progress from; unknown is never read as ready.`,
+      ...(unjudged?.evidence ? { evidence: unjudged.evidence } : {}),
+    }]);
+  }
+  return pass(
+    null,
+    `${why} A hold or a reduction is not checked against the progression table; the athlete's ` +
+      "confirmation is the check.",
+  );
+}
+
+/** The allowed actions for one lift, and the choice matched against them. */
+export async function checkLiftLoadChoice(db: Db, choice: LiftLoadChoice): Promise<ActionCheck> {
+  return matchLiftLoad(await allowedActions(db, "strength", { exercise_id: choice.exercise_id }), choice);
 }

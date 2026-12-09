@@ -40,19 +40,66 @@ export interface HarnessOptions {
   errors?: Record<string, FakeError>;
   /**
    * Handlers for `client.rpc(name, args)`; default resolves `{data:null}`,
-   * except guardrail_check_*, which default to a clean pass.
+   * except guardrail_check_*, which default to a clean pass, and
+   * guardrail_rules_evidence, which defaults to FAKE_RULE_EVIDENCE per key.
    */
   rpc?: Record<
     string,
     (args: unknown) => { data?: unknown; error?: FakeError | null }
   >;
+  /**
+   * Rows an `.update()` chain on this table resolves with, instead of its
+   * fixture rows: `[]` is a conditional update that matched nothing.
+   */
+  updates?: Record<string, unknown[]>;
 }
+
+/**
+ * What the harness answers for each rule guardrail_rules_evidence is asked
+ * about, unless a test says otherwise. Obviously fake, so a test that cares
+ * about the real labels reads them from Postgres (guardrail-vectors).
+ */
+export const FAKE_RULE_EVIDENCE = {
+  tag: "CONVENTION",
+  source: "test source",
+  population: "test population",
+  risk: "fitness",
+} as const;
+
+function defaultRpc(name: string, args: unknown): { data?: unknown; error?: FakeError | null } {
+  // The guardrails engine answers "nothing to refuse" unless a test says
+  // otherwise; a null answer would (correctly) fail the tool.
+  if (name.startsWith("guardrail_check_")) return { data: { refused: false, verdicts: [] } };
+  if (name === "guardrail_rules_evidence") {
+    const rules = (args as { p_rules?: string[] } | null)?.p_rules ?? [];
+    return { data: rules.map((rule) => ({ rule, ...FAKE_RULE_EVIDENCE })) };
+  }
+  // TP-9: a proposal reads the allowed actions for every side it changes and
+  // fingerprints the training state. Nothing allowed, nothing held, and a
+  // minimal state, unless a test says otherwise.
+  if (name === "guardrail_allowed_actions") {
+    const kind = (args as { p_kind?: string } | null)?.p_kind ?? "strength";
+    return { data: { kind, on: FAKE_TODAY, actions: [], held: [], not_evaluable: [], evidence: [] } };
+  }
+  if (name === "coach_state") return { data: FAKE_TRAINING_STATE };
+  return { data: null };
+}
+
+const FAKE_TODAY = new Date().toISOString().slice(0, 10);
+/** What coach_state answers unless a test says otherwise: version 1, one rule id as evidence. */
+export const FAKE_TRAINING_STATE = {
+  state_version: 1,
+  as_of: FAKE_TODAY,
+  tz: "UTC",
+  evidence: [{ id: "detraining", tag: "CONVENTION", risk: "fitness" }],
+} as const;
 
 class FakeQuery {
   constructor(
     private readonly rec: Recorded,
     private readonly rows: unknown[],
     private readonly error: FakeError | null = null,
+    private readonly updateRows: unknown[] | null = null,
   ) {}
   upsert(row: unknown, _opts?: unknown) {
     this.rec.insert = row;
@@ -153,7 +200,9 @@ class FakeQuery {
     if (this.error) {
       return Promise.resolve({ data: null, error: this.error }).then(resolve);
     }
-    let rows = this.rows;
+    let rows = this.rec.update !== undefined && this.updateRows !== null
+      ? this.updateRows
+      : this.rows;
     for (const [c, v] of this.inFilters) {
       rows = rows.filter((r) => {
         const val = (r as Record<string, unknown>)[c];
@@ -186,10 +235,7 @@ export function toolHarness(
   const client = {
     rpc(name: string, args: unknown) {
       rpcCalls.push({ name, args });
-      const r = opts.rpc?.[name]?.(args) ??
-        // The guardrails engine answers "nothing to refuse" unless a test
-        // says otherwise; a null answer would (correctly) fail the tool.
-        (name.startsWith("guardrail_check_") ? { data: { refused: false, verdicts: [] } } : { data: null });
+      const r = opts.rpc?.[name]?.(args) ?? defaultRpc(name, args);
       return Promise.resolve({ data: r.data ?? null, error: r.error ?? null });
     },
     from(table: string) {
@@ -205,6 +251,7 @@ export function toolHarness(
         rec,
         fixtures[table] ?? [],
         opts.errors?.[table] ?? null,
+        opts.updates?.[table] ?? null,
       );
     },
   };
@@ -212,14 +259,18 @@ export function toolHarness(
   let schema: z.ZodTypeAny | null = null;
   let handler: ((args: Record<string, unknown>) => Promise<ToolResult>) | null =
     null;
-  const meta = { description: "", readOnly: undefined as boolean | undefined };
+  const meta = {
+    description: "",
+    readOnly: undefined as boolean | undefined,
+    destructive: undefined as boolean | undefined,
+  };
   const server = {
     registerTool(
       toolName: string,
       config: {
         inputSchema: z.ZodRawShape;
         description?: string;
-        annotations?: { readOnlyHint?: boolean };
+        annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
       },
       fn: (args: Record<string, unknown>) => Promise<ToolResult>,
     ) {
@@ -228,6 +279,7 @@ export function toolHarness(
       handler = fn;
       meta.description = config.description ?? "";
       meta.readOnly = config.annotations?.readOnlyHint;
+      meta.destructive = config.annotations?.destructiveHint;
     },
   };
   register(server, db, ctx);

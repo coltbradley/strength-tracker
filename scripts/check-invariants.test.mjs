@@ -9,6 +9,7 @@ import {
   edgeWritesToPwaTables,
   planFrontMatterProblems,
   runAll,
+  screeningAnswerReads,
   sqlStatements,
 } from "./check-invariants.mjs";
 
@@ -141,6 +142,28 @@ test("plan front matter: missing, wrong folder and dangling superseded_by fire",
     exists,
   );
   assert.equal(bad.length, 6);
+});
+
+test("screening: an Edge Function naming the answers, or calling coach_safety outside the coach's context, fires", () => {
+  const bad = screeningAnswerReads([
+    { path: "supabase/functions/mcp-server/tools/x.ts", text: `db.client.from("screening_answers").select("*")` },
+    { path: "supabase/functions/mcp-server/tools/y.ts", text: "const q = `select * from v_screening_answers`;" },
+    { path: "supabase/functions/mcp-server/tools/z.ts", text: `await db.client.rpc("coach_safety", { p_user: id })` },
+    { path: "supabase/functions/coach/index.ts", text: `await db.rpc("screening_referral", { p_user: id })` },
+  ]);
+  assert.deepEqual(bad, [
+    "supabase/functions/mcp-server/tools/x.ts:1 screening_answers",
+    "supabase/functions/mcp-server/tools/y.ts:1 v_screening_answers",
+    "supabase/functions/mcp-server/tools/z.ts:1 coach_safety",
+    "supabase/functions/coach/index.ts:1 screening_referral",
+  ]);
+});
+
+test("screening: the coach's context read, and the words in a comment, pass", () => {
+  assert.deepEqual(screeningAnswerReads([
+    { path: "supabase/functions/coach/context.ts", text: `const r = await db.rpc("coach_safety", { p_user: userId });` },
+    { path: "supabase/functions/mcp-server/tools/w.ts", text: "// never reads screening_answers\n/* nor coach_safety */" },
+  ]), []);
 });
 
 test("the repository passes every check", () => {

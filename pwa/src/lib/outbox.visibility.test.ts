@@ -8,10 +8,11 @@
 
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { createOutbox, type OutboxTransport } from "./outbox";
 import { getDb, resetDbForTests } from "./db";
 import type { SetInsert } from "./types";
+import { viWaitFor } from "../test-wait";
 
 function makeSet(id: string): SetInsert {
   return {
@@ -72,7 +73,7 @@ describe("outbox: flush on visibilitychange", () => {
     setVisibility("visible");
     document.dispatchEvent(new Event("visibilitychange"));
 
-    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await viWaitFor(() => expect(calls).toHaveLength(1));
   });
 
   it("does nothing on a visibilitychange to hidden", async () => {
@@ -98,7 +99,7 @@ describe("outbox: flush on visibilitychange", () => {
       table: "sets",
       payload: makeSet("bbbb9999-1111-4111-8111-111111111111"),
     });
-    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await viWaitFor(() => expect(calls).toHaveLength(1));
 
     calls.length = 0;
     setVisibility("hidden");

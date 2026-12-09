@@ -8,9 +8,15 @@ import { must } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 
 export const GUARDRAIL_READING_RULES =
-  "Each rule carries its evidence tag: STRONG and MODERATE thresholds are " +
+  "Each rule carries its evidence: tag, source, population (who it was " +
+  "studied in, or 'Not studied' for coaching practice) and risk (what being " +
+  "wrong costs: fitness, tissue, health or race); every verdict carries the " +
+  "same as `evidence`, and each evaluated phase's `gate_evidence` gives its " +
+  "exit gates' four, by gate. STRONG and MODERATE thresholds are " +
   "fixed and you cannot change them; CONVENTION ones are the athlete's to " +
-  "set within bounds in the app. A 'refer' outcome means a clinician: say so " +
+  "set within bounds in the app, and an overridden parameter's basis says " +
+  "whether that was their choice (athlete_choice) or their own response " +
+  "(personal_evidence). A 'refer' outcome means a clinician: say so " +
   "plainly and never diagnose. Gates are counts and measured changes (N of " +
   "M), never a percentage; 'not_evaluable' (for example RPE never logged) is " +
   "not a failure, and 'waiting' means the data is not there yet.";

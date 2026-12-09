@@ -39,6 +39,8 @@ Against a local stack (`supabase start`), with a throwaway local user:
 SUPABASE_ANON_KEY=<local anon key> node scripts/acceptance/receipts.mjs --target http --local-signup
 ```
 
+Sign-up is off on every stack, local included (`supabase/config.toml`, #93), so `--local-signup` makes the user with the local admin API and deletes it afterwards. The admin key is the one `supabase status` reports for this repo's stack, refused unless it is on loopback. The script never reads one from the environment, and still refuses a privileged `SUPABASE_ANON_KEY` or `ACCEPTANCE_ACCESS_TOKEN`.
+
 Against the deployment, read-only, as a TEST user (never a service-role key; the script refuses one):
 
 ```bash

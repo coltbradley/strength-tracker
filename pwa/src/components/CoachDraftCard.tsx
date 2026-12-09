@@ -9,7 +9,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   confirmCoachDraft,
   discardCoachDraft,
-  draftRevision,
   DraftNotAsReviewed,
   getCoachDrafts,
   type CoachDraft,
@@ -43,7 +42,15 @@ function DraftItem({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [askDiscard, setAskDiscard] = useState(false);
-  const [attested, setAttested] = useState(false);
+  // What the lifter is looking at, as the revision a confirm sends: the
+  // database's count of coach changes to this draft, read with it (#111).
+  const revision = draft.revision;
+  // The attestation belongs to the revision it was given for, not to the
+  // program id: a coach rewrite of the same pending program (new rows, a new
+  // authorship claim, new warnings) arrives as the same card, and a box ticked
+  // for the old content must not stay ticked for the new (ST-184).
+  const [attestedFor, setAttestedFor] = useState<number | null>(null);
+  const attested = attestedFor === revision;
   const saving = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -66,8 +73,7 @@ function DraftItem({
       setBusy(true);
       setError(null);
       try {
-        if (kind === "confirm")
-          await confirmCoachDraft(draft.id, draftRevision(draft.days));
+        if (kind === "confirm") await confirmCoachDraft(draft.id, revision);
         else await discardCoachDraft(draft.id);
         toast(kind === "confirm" ? `${draft.name} is on your plan` : "Draft discarded");
         // Clears the cached plan and tells Today to read it again.
@@ -98,7 +104,7 @@ function DraftItem({
     },
     // The whole draft, not just its id: after a reload the same program can
     // carry new days, and Confirm must send the revision now on screen.
-    [draft, onDone],
+    [draft, revision, onDone],
   );
 
   return (
@@ -169,7 +175,7 @@ function DraftItem({
                 type="checkbox"
                 checked={attested}
                 disabled={busy}
-                onChange={(e) => setAttested(e.target.checked)}
+                onChange={(e) => setAttestedFor(e.target.checked ? revision : null)}
               />{" "}
               This is the program my coach wrote
             </label>

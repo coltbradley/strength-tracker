@@ -7,8 +7,8 @@
 //
 //   deno test prompt.test.ts
 
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
-import { systemPrompt } from "./prompt.ts";
+import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
+import { PROMPT_VERSION, systemPrompt } from "./prompt.ts";
 
 const PROMPT = systemPrompt("2026-09-16", "kg");
 
@@ -101,6 +101,51 @@ Deno.test(
   },
 );
 
+// TP-13 (ST-132): the evidence policy, spec section 7. Tool output carries
+// {tag, source, population, risk}; the prompt says how to speak it and how to
+// resolve a conflict.
+Deno.test("TP-13: the coach is told every rule carries tag, source, population and risk", () => {
+  assertStringIncludes(PROMPT, "<evidence>");
+  assertStringIncludes(PROMPT, "tag, source,\npopulation (who it was studied in) and risk");
+});
+
+Deno.test("TP-13: tags are said in plain words, PRACTICE-ONLY named as untested practice", () => {
+  assertStringIncludes(PROMPT, 'STRONG "well established"');
+  assertStringIncludes(PROMPT, 'MODERATE "supported"');
+  assertStringIncludes(PROMPT, 'CONVENTION "common coaching\npractice, not tested in studies" (PRACTICE-ONLY)');
+  assertStringIncludes(PROMPT, 'WEAK "mixed evidence"');
+  assertStringIncludes(PROMPT, `NEGATIVE "evidence says don't"`);
+  assertStringIncludes(PROMPT, '"your own response"');
+});
+
+Deno.test("TP-13: research is claimed only for STRONG or MODERATE; practice-only names its lineage", () => {
+  assertStringIncludes(PROMPT, 'Say "research shows" only for\nSTRONG or MODERATE.');
+  assertStringIncludes(PROMPT, "For PRACTICE-ONLY, name the lineage");
+  assertStringIncludes(PROMPT, "One elite athlete's result is never evidence.");
+  assertStringIncludes(PROMPT, "A WEAK finding is\nmentioned, never acted on.");
+});
+
+Deno.test("TP-13: the conflict order is safety, then tag rank, then population match", () => {
+  assertStringIncludes(PROMPT, "safety first (red flags, pain, a referral)");
+  assertStringIncludes(PROMPT, "NEGATIVE > STRONG > MODERATE > PERSONAL > CONVENTION > WEAK");
+  assertStringIncludes(PROMPT, "a study in their population beats one tag level from another");
+  assertStringIncludes(PROMPT, "default to the one that fits the block's lead, and let them choose");
+  assertStringIncludes(PROMPT, "A human coach's program is warned about, never rewritten.");
+  // Safety is stated before the tag order, as the spec orders them.
+  assert(PROMPT.indexOf("safety first") < PROMPT.indexOf("NEGATIVE > STRONG"));
+});
+
+Deno.test("TP-13: PERSONAL is recorded as an observation and never outranks STRONG, MODERATE or NEGATIVE", () => {
+  assertStringIncludes(PROMPT, "basis personal_evidence");
+  assertStringIncludes(PROMPT, "at least 3 comparable exposures");
+  assertStringIncludes(PROMPT, "It never outranks STRONG, MODERATE or NEGATIVE");
+});
+
+Deno.test("TP-13: the evidence section stays short (it rides on every turn)", () => {
+  const section = PROMPT.slice(PROMPT.indexOf("<evidence>"), PROMPT.indexOf("</evidence>"));
+  assert(section.length > 0 && section.length < 2000, `evidence section is ${section.length} chars`);
+});
+
 // ST-140 (audit D-2): forget and update_memory are off at the connector and
 // refuse the coach's token in code, so the prompt must not send the coach to
 // them, and must make an injury being relaxed visible rather than silent.
@@ -113,4 +158,44 @@ Deno.test("ST-140: coach is told it cannot delete or reword standing memory", ()
   assertStringIncludes(PROMPT, "save the change with 'remember'");
   assertStringIncludes(PROMPT, "say in a few words which one you are going by");
   assertEquals(/'forget' it/.test(PROMPT), false);
+});
+
+// TP-12 (spec 6.4, D4): the coach reads the screening answers in full and
+// never scores them, pushes for them, or acknowledges for the athlete.
+Deno.test("TP-12: the coach never scores screening answers, never asks for unshared ones, and refers kindly", () => {
+  const section = PROMPT.slice(PROMPT.indexOf("<safety>"), PROMPT.indexOf("</safety>"));
+  assert(section.length > 0 && section.length < 1200, `safety section is ${section.length} chars`);
+  assertStringIncludes(section, "Never\nadd them up, score, grade or rank them");
+  assertStringIncludes(section, "never infer an answer from their\ntraining");
+  assertStringIncludes(section, "A yes means a word with a sports physician is worth having");
+  assertStringIncludes(section, '"Not shared" means they have not opted in: do not ask\nfor the answers.');
+  assertStringIncludes(section, "Only they acknowledge a\nreferral, in the app.");
+  assertStringIncludes(section, "replies are stored with the conversation");
+});
+
+// TP-8 (ST-127): the coach reads the training state's allowed actions and
+// stays inside them, and PROMPT_VERSION names the prompt a turn ran under.
+Deno.test("TP-8: the context block's training state is chosen from, never written outside", () => {
+  assertStringIncludes(PROMPT, "TRAINING STATE");
+  assertStringIncludes(PROMPT, "choose one of those actions, cite its rule ids");
+  assertStringIncludes(PROMPT, "never write a number outside its range");
+  assertStringIncludes(PROMPT, '"withheld" there means a data source not');
+});
+
+// The hash of the prompt under fixed inputs, per version. An edit to the
+// prompt changes the hash: bump PROMPT_VERSION and add its line here. Old
+// lines stay, so a version is never reused for different text.
+const PROMPT_HASHES: Record<string, string> = {
+  "2026-12-09.1": "3b124b0cc8fe6aea86409bee60cbe1292370eb08ba8aa9a41fadc544f3ee94e8",
+};
+
+Deno.test("TP-8: PROMPT_VERSION is bumped with every change to the prompt's text", async () => {
+  const bytes = new TextEncoder().encode(systemPrompt("2000-01-01", "kg") + "\u0000" + systemPrompt("2000-01-01", "lb"));
+  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  assertEquals(
+    PROMPT_HASHES[PROMPT_VERSION],
+    hex,
+    `the prompt's text is ${hex}: bump PROMPT_VERSION in prompt.ts and pin the new hash here`,
+  );
 });

@@ -36,7 +36,6 @@ vi.mock("./data", () => ({
 import {
   confirmCoachDraft,
   DraftNotAsReviewed,
-  draftRevision,
   discardCoachDraft,
   findOverlaps,
   getCoachDrafts,
@@ -56,7 +55,6 @@ const day = (
   label,
   scheduled_date: date,
   exercise_count: ids.length,
-  rows: ids.map((x, i) => `r${i}:${x}`),
   exercises: ids.map((x) => ({ exercise_id: x, name: x.toUpperCase() })),
 });
 
@@ -66,88 +64,86 @@ beforeEach(() => {
 });
 
 describe("confirm and discard", () => {
-  // What the card showed: one day, on the 9th, with a two-row ramp.
-  const dayRow = { id: "w1", scheduled_date: "2026-12-09", label: "Lower" };
-  const rxRows = [
-    { id: "r1", planned_workout_id: "w1", exercise_id: "sq", exercise_name: "Squat", position: 1 },
-    { id: "r2", planned_workout_id: "w1", exercise_id: "sq", exercise_name: "Squat", position: 2 },
-  ];
-  const reviewed = draftRevision([{ ...dayRow, rows: ["r1:sq", "r2:sq"] }]);
-  const asReviewed = () => {
-    results.v_plan_workouts = [{ data: [dayRow], error: null }];
-    results.v_resolved_prescriptions = [{ data: rxRows, error: null }];
+  // #111: the card loaded revision 7 with what it showed. Which edits bump
+  // it (day appended, moved, replaced; review rewritten) is the database's
+  // job, proved in validate-db and scripts/plan-confirm-race.test.mjs.
+  const reviewed = 7;
+  /** The UPDATE answers `updated`; a refusal then reads the row back
+   *  (`after`) only to choose its words. */
+  const programs = (updated: unknown[], after?: unknown[]) => {
+    results.programs = [
+      { data: updated, error: null },
+      ...(after === undefined ? [] : [{ data: after, error: null }]),
+    ];
   };
-  const refusedWithoutWrite = async () => {
-    const err = await confirmCoachDraft("p1", reviewed).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(DraftNotAsReviewed);
-    expect(String(err)).toMatch(/changed this draft/);
-    expect(log.some((l) => l[0] === "update")).toBe(false);
-  };
+  const updates = () => log.filter((l) => l[0] === "update");
 
-  it("confirms only a live, still-unconfirmed draft by setting confirmed_at", async () => {
-    asReviewed();
-    results.programs = [{ data: [{ id: "p1" }], error: null }];
+  it("confirms a live, still-unconfirmed draft at the reviewed revision, in ONE statement", async () => {
+    programs([{ id: "p1" }]);
     await confirmCoachDraft("p1", reviewed);
-    expect(log[0]).toEqual(["from", "v_plan_workouts"]);
-    expect(log).toContainEqual(["from", "programs"]);
-    const update = log.find((l) => l[0] === "update")!;
-    expect(Object.keys(update[1] as object)).toEqual(["confirmed_at"]);
-    expect(log).toContainEqual(["eq", "id", "p1"]);
-    expect(log).toContainEqual(["is", "confirmed_at", null]);
-    expect(log).toContainEqual(["is", "discarded_at", null]);
+    // No read before the write: the comparison is the UPDATE's own.
+    expect(log[0]).toEqual(["from", "programs"]);
+    expect(log[1]![0]).toBe("update");
+    expect(Object.keys(log[1]![1] as object)).toEqual(["confirmed_at"]);
+    // Every filter belongs to that one statement, which ends in its select.
+    expect(log.slice(2)).toEqual([
+      ["eq", "id", "p1"],
+      ["is", "confirmed_at", null],
+      ["is", "discarded_at", null],
+      ["eq", "revision", 7],
+      ["select", "id"],
+    ]);
   });
 
-  it("discards with discarded_at (soft delete), never a delete", async () => {
-    results.programs = [{ data: [{ id: "p1" }], error: null }];
-    await discardCoachDraft("p1");
-    const update = log.find((l) => l[0] === "update")!;
-    expect(Object.keys(update[1] as object)).toEqual(["discarded_at"]);
-    expect(log.some((l) => l[0] === "delete")).toBe(false);
-    expect(log).toContainEqual(["is", "confirmed_at", null]);
+  it("refuses, writing nothing more, when the coach changed the draft since it was reviewed", async () => {
+    // The UPDATE matched nothing and the row is still a pending draft: its
+    // revision moved on.
+    programs([], [{ confirmed_at: null, discarded_at: null }]);
+    const err = await confirmCoachDraft("p1", reviewed).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DraftNotAsReviewed);
+    expect(String(err)).toMatch(/The coach changed this draft since you opened it/);
+    expect(updates()).toHaveLength(1);
   });
 
   it("says so when the draft was already decided rather than claiming success", async () => {
-    asReviewed();
-    results.programs = [{ data: [], error: null }];
-    const err = await confirmCoachDraft("gone", reviewed).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(DraftNotAsReviewed);
-    expect(String(err)).toMatch(/no longer waiting/);
+    programs([], [{ confirmed_at: "2026-12-08T10:00:00Z", discarded_at: null }]);
+    const decided = await confirmCoachDraft("p1", reviewed).catch((e: unknown) => e);
+    expect(decided).toBeInstanceOf(DraftNotAsReviewed);
+    expect(String(decided)).toMatch(/no longer waiting/);
+    // Gone or not ours: the read-back finds no row either.
+    programs([], []);
+    const gone = await confirmCoachDraft("gone", reviewed).catch((e: unknown) => e);
+    expect(gone).toBeInstanceOf(DraftNotAsReviewed);
+    expect(String(gone)).toMatch(/no longer waiting/);
   });
 
-  it("refuses a day appended after the lifter looked", async () => {
-    results.v_plan_workouts = [
-      { data: [dayRow, { id: "w9", scheduled_date: null, label: null }], error: null },
+  it("a read-back that fails is an error, never a success", async () => {
+    results.programs = [
+      { data: [], error: null },
+      { data: null, error: { message: "offline" } },
     ];
-    results.v_resolved_prescriptions = [{ data: rxRows, error: null }];
-    await refusedWithoutWrite();
+    const err = await confirmCoachDraft("p1", reviewed).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(DraftNotAsReviewed);
+    expect(String(err)).toMatch(/offline/);
   });
 
-  it("refuses a day moved to another date (no rows touched)", async () => {
-    results.v_plan_workouts = [{ data: [{ ...dayRow, scheduled_date: "2026-12-10" }], error: null }];
-    results.v_resolved_prescriptions = [{ data: rxRows, error: null }];
-    await refusedWithoutWrite();
-  });
-
-  it("refuses a day replaced wholesale with the same count and exercises", async () => {
-    // update_planned_workout deletes and re-inserts: new row ids, same shape.
-    results.v_plan_workouts = [{ data: [dayRow], error: null }];
-    results.v_resolved_prescriptions = [
-      { data: rxRows.map((r) => ({ ...r, id: `${r.id}-new` })), error: null },
-    ];
-    await refusedWithoutWrite();
-  });
-
-  it("refuses a row whose exercise was swapped in place", async () => {
-    results.v_plan_workouts = [{ data: [dayRow], error: null }];
-    results.v_resolved_prescriptions = [
-      { data: [rxRows[0], { ...rxRows[1], exercise_id: "fs" }], error: null },
-    ];
-    await refusedWithoutWrite();
+  it("discards with discarded_at (soft delete), never a delete, whatever the revision", async () => {
+    programs([{ id: "p1" }]);
+    await discardCoachDraft("p1");
+    const update = updates()[0]!;
+    expect(Object.keys(update[1] as object)).toEqual(["discarded_at"]);
+    expect(log.some((l) => l[0] === "delete")).toBe(false);
+    expect(log).toContainEqual(["is", "confirmed_at", null]);
+    expect(log.some((l) => l[0] === "eq" && l[1] === "revision")).toBe(false);
+    programs([]);
+    await expect(discardCoachDraft("p1")).rejects.toThrow(/no longer waiting/);
   });
 
   it("surfaces an RLS refusal", async () => {
     results.programs = [{ data: null, error: { message: "denied", code: "42501" } }];
     await expect(discardCoachDraft("p1")).rejects.toThrow("denied");
+    results.programs = [{ data: null, error: { message: "denied", code: "42501" } }];
+    await expect(confirmCoachDraft("p1", reviewed)).rejects.toThrow("denied");
   });
 });
 
@@ -216,8 +212,8 @@ describe("getCoachDrafts", () => {
     results.programs = [
       {
         data: [
-          { id: "d1", name: "Block B", created_at: "2", confirmed_at: null },
-          { id: "c1", name: "block b ", created_at: "1", confirmed_at: "t" },
+          { id: "d1", name: "Block B", created_at: "2", confirmed_at: null, revision: 3 },
+          { id: "c1", name: "block b ", created_at: "1", confirmed_at: "t", revision: 0 },
         ],
         error: null,
       },
@@ -246,6 +242,11 @@ describe("getCoachDrafts", () => {
     const [draft, ...rest] = await getCoachDrafts("u1");
     expect(rest).toEqual([]);
     expect(draft.name).toBe("Block B");
+    // #111: the revision a confirm sends, read with the program and BEFORE
+    // any day or row, so an edit landing mid-load can only make it stale.
+    expect(draft.revision).toBe(3);
+    expect(log[0]).toEqual(["from", "programs"]);
+    expect(log[1]).toEqual(["select", "id,name,created_at,confirmed_at,guardrail_review,revision"]);
     expect(draft.same_name_as).toBe("block b ");
     expect(draft.days.map((d) => d.id)).toEqual(["w1", "w2"]);
     // A ramp (two Squat rows) is one exercise.

@@ -20,6 +20,7 @@ import {
   getCheckinMemoryRetryStatus,
   notifyCheckinMemory,
 } from "./checkinMemory";
+import { viWaitFor } from "../test-wait";
 
 beforeEach(() => {
   resetDbForTests();
@@ -51,7 +52,7 @@ async function settle() {
 describe("notifyCheckinMemory", () => {
   it("posts to the coach function's checkin-memory route with a bearer token", async () => {
     notifyCheckinMemory();
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     const [url, init] = vi.mocked(fetch).mock.calls[0];
     expect(String(url)).toContain("/functions/v1/coach/checkin-memory");
     expect(init?.method).toBe("POST");
@@ -70,7 +71,7 @@ describe("notifyCheckinMemory", () => {
   it("never throws and reports without a toast when the request fails", async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
     expect(() => notifyCheckinMemory()).not.toThrow();
-    await vi.waitFor(() => expect(reportError).toHaveBeenCalled());
+    await viWaitFor(() => expect(reportError).toHaveBeenCalled());
     expect(reportError).toHaveBeenCalledWith(
       expect.anything(),
       expect.stringContaining("checkin"),
@@ -97,13 +98,13 @@ describe("notifyCheckinMemory", () => {
         }),
     );
     notifyCheckinMemory();
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     notifyCheckinMemory();
     notifyCheckinMemory();
     notifyCheckinMemory();
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     release();
-    await vi.waitFor(async () =>
+    await viWaitFor(async () =>
       expect((await getCheckinMemoryRetryStatus("owner-a"))?.state).toBe(
         "retry",
       )
@@ -115,8 +116,8 @@ describe("notifyCheckinMemory", () => {
 it("persists transient HTTP failure for recovery without another check-in", async () => {
   vi.mocked(fetch).mockResolvedValue(new Response("{}", { status: 503 }));
   notifyCheckinMemory();
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-  await vi.waitFor(async () =>
+  await viWaitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  await viWaitFor(async () =>
     expect(
       (await (await getDb()).get("kv", "checkinMemoryRetry:owner-a") as {
         state?: string;

@@ -47,9 +47,6 @@ export interface DraftDay {
   scheduled_date: string | null;
   /** Prescription rows on the day (v_plan_workouts.exercise_count). */
   exercise_count: number;
-  /** Every prescription row, in order, as `row_id:exercise_id`. Part of the
-   *  revision the lifter reviewed; see `draftRevision`. */
-  rows: string[];
   /** Distinct exercises in performed order (a ramp is one exercise). */
   exercises: DraftExercise[];
 }
@@ -93,6 +90,10 @@ export interface CoachDraft {
   overlaps: DraftOverlap[];
   /** Null when nothing was recorded: Claude's own program with no warning. */
   review: GuardrailReview | null;
+  /** `programs.revision` when the card loaded: what a confirm compares (#111).
+   *  Every change the coach makes to the draft's days, rows or review bumps it
+   *  in the database, so it also keys the lifter's attestation (ST-184). */
+  revision: number;
 }
 
 interface ProgramRow {
@@ -101,6 +102,7 @@ interface ProgramRow {
   created_at: string;
   confirmed_at: string | null;
   guardrail_review?: unknown;
+  revision: number;
 }
 
 /** Read `programs.guardrail_review` defensively: it is jsonb written by
@@ -153,8 +155,8 @@ const PAGE = 500;
 
 /** Thrown when the draft is no longer what the lifter was looking at: it was
  *  already decided (maybe by a retry whose first answer was lost), discarded,
- *  or the coach changed its days since the card loaded. Not a success, and
- *  not worth retrying: the card reloads and shows what is there now. */
+ *  or the coach changed it since the card loaded. Not a success, and not
+ *  worth retrying: the card reloads and shows what is there now. */
 export class DraftNotAsReviewed extends Error {
   constructor(message: string) {
     super(message);
@@ -162,24 +164,8 @@ export class DraftNotAsReviewed extends Error {
   }
 }
 
-type RevisionDay = Pick<DraftDay, "id" | "scheduled_date" | "label" | "rows">;
-
-/**
- * The content the lifter reviewed, as one comparable string: every day's id,
- * date and label, and every prescription row's id and exercise. A phase append
- * adds a day; moving a day changes its date; `update_planned_workout` replaces
- * a day's rows wholesale, which mints new row ids even when the count and the
- * exercises are the same. Each of those changes the revision.
- */
-export function draftRevision(days: readonly RevisionDay[]): string {
-  return days
-    .map(
-      (d) =>
-        `${d.id}|${d.scheduled_date ?? ""}|${d.label ?? ""}|${d.rows.join(";")}`,
-    )
-    .sort()
-    .join("\n");
-}
+const NOT_WAITING = "That draft is no longer waiting for an answer";
+const COACH_CHANGED = "The coach changed this draft since you opened it";
 
 /** Read every row of a filtered, uniquely ordered query, page by page. Any
  *  failed page throws: a partial list is never shown. */
@@ -221,16 +207,6 @@ async function readRows(dayIds: string[]): Promise<RxRow[]> {
           .range(from, to),
       )),
     );
-  }
-  return out;
-}
-
-function rowsByDay(rows: RxRow[]): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const r of rows) {
-    const list = out.get(r.planned_workout_id) ?? [];
-    list.push(`${r.id}:${r.exercise_id}`);
-    out.set(r.planned_workout_id, list);
   }
   return out;
 }
@@ -285,9 +261,13 @@ export function findOverlaps(
  *  contains and what it would double up on. RLS scopes every read to the
  *  caller; `user_id` is filtered too so a mistake there cannot widen it. */
 export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
+  // The revision is read FIRST, with the review, before any day or row. An
+  // edit that lands between this read and the days shows new days under an
+  // old revision, whose confirm is refused; never old days under a new
+  // revision, which a confirm would accept (#111).
   const { data: progData, error: pErr } = await supabase
     .from("programs")
-    .select("id,name,created_at,confirmed_at,guardrail_review")
+    .select("id,name,created_at,confirmed_at,guardrail_review,revision")
     .eq("user_id", ownerId)
     .is("discarded_at", null)
     .order("created_at", { ascending: false });
@@ -342,7 +322,6 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
     }
     exercisesByDay.set(r.planned_workout_id, list);
   }
-  const revisionRows = rowsByDay(rxRows);
 
   const toDay = (d: DayRow): DraftDay => ({
     id: d.id,
@@ -350,7 +329,6 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
     label: d.label,
     scheduled_date: d.scheduled_date,
     exercise_count: d.exercise_count,
-    rows: revisionRows.get(d.id) ?? [],
     exercises: exercisesByDay.get(d.id) ?? [],
   });
   const byOrder = (a: DraftDay, b: DraftDay) =>
@@ -381,65 +359,63 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
       same_name_as: confirmed.find((c) => sameName(c.name, p.name))?.name ?? null,
       overlaps: findOverlaps(mine, liveDays, today),
       review: parseGuardrailReview(p.guardrail_review),
+      revision: p.revision,
     };
   });
 }
 
+/** One UPDATE, of a still-pending draft only: never re-confirm, never confirm
+ *  a discarded program back into existence (the same guard as
+ *  confirm_program), and given a revision, only at that revision. True when it
+ *  changed the row. RLS and the filters answer "not yours / already decided /
+ *  changed since" with zero rows, not an error. */
 async function decide(
   programId: string,
   column: "confirmed_at" | "discarded_at",
-): Promise<void> {
-  const { data, error } = await supabase
+  revision: number | null,
+): Promise<boolean> {
+  let update = supabase
     .from("programs")
     .update({ [column]: new Date().toISOString() })
     .eq("id", programId)
-    // Only a still-pending draft: never re-confirm, never confirm a discarded
-    // program back into existence (the same guard as confirm_program).
     .is("confirmed_at", null)
-    .is("discarded_at", null)
-    .select("id");
+    .is("discarded_at", null);
+  if (revision !== null) update = update.eq("revision", revision);
+  const { data, error } = await update.select("id");
   throwIf(error);
-  // RLS and the pending filters answer "not yours / already decided" with
-  // zero rows, not an error. Say so rather than claiming it worked.
-  if (!data || data.length === 0) {
-    throw new DraftNotAsReviewed("That draft is no longer waiting for an answer");
-  }
+  return !!data && data.length > 0;
 }
 
 /**
  * The lifter says yes: the program goes onto their calendar.
  *
- * `reviewed` is `draftRevision` of the days the card showed. If the coach
- * added, moved or rewrote days on this pending program since (an MCP phase
- * append writes under the same id), confirming would activate content nobody
- * looked at, so it is refused and the card reloads. This is a check before
- * the write, not a lock: a coach write landing between the re-read and the
- * update is not caught (see the PR discussion on ST-65).
+ * `reviewed` is the draft's `revision` as the card loaded it with what it
+ * showed. Every coach change to the draft's days, rows or guardrail review
+ * bumps it in the database under the program row lock (#111), and the confirm
+ * compares it in its own UPDATE. A coach edit that commits before the
+ * confirm, or while the confirm waits on that lock, leaves it nothing to
+ * update: refused, and the card reloads. There is no separate check first.
  */
 export async function confirmCoachDraft(
   programId: string,
-  reviewed: string,
+  reviewed: number,
 ): Promise<void> {
-  const days = await readAll<Pick<DayRow, "id" | "scheduled_date" | "label">>(
-    (from, to) =>
-      supabase
-        .from("v_plan_workouts")
-        .select("id,scheduled_date,label")
-        .eq("program_id", programId)
-        .order("id")
-        .range(from, to),
-  );
-  const rows = rowsByDay(await readRows(days.map((d) => d.id)));
-  const now = draftRevision(
-    days.map((d) => ({ ...d, rows: rows.get(d.id) ?? [] })),
-  );
-  if (now !== reviewed) {
-    throw new DraftNotAsReviewed("The coach changed this draft since you opened it");
-  }
-  return decide(programId, "confirmed_at");
+  if (await decide(programId, "confirmed_at", reviewed)) return;
+  // Refused. Reading the row back only chooses the words; the decision was
+  // the UPDATE's. Still pending means its revision moved on.
+  const { data, error } = await supabase
+    .from("programs")
+    .select("confirmed_at,discarded_at")
+    .eq("id", programId);
+  throwIf(error);
+  const row = ((data ?? []) as { confirmed_at: string | null; discarded_at: string | null }[])[0];
+  const pending = row !== undefined && row.confirmed_at === null && row.discarded_at === null;
+  throw new DraftNotAsReviewed(pending ? COACH_CHANGED : NOT_WAITING);
 }
 
 /** The lifter says no: soft delete, recoverable from SQL, never a DELETE. */
-export function discardCoachDraft(programId: string): Promise<void> {
-  return decide(programId, "discarded_at");
+export async function discardCoachDraft(programId: string): Promise<void> {
+  if (!(await decide(programId, "discarded_at", null))) {
+    throw new DraftNotAsReviewed(NOT_WAITING);
+  }
 }

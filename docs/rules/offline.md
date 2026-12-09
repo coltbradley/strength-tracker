@@ -13,6 +13,13 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   retried, because the server ledgers a refusal under the old id and refuses
   the same id with other args (`mutation_id_reused`). The row's own UUID still
   makes a write that did land a no-op.
+- The ledger keeps 400 days (`client-mutations-purge`, ST-185), and no outbox
+  bounds how long it may resend, so the row's UUID is what keeps a resend past
+  the window safe: the server finds no ledger row, runs the mutation again,
+  changes nothing and answers `accepted` (`replayed: false`). That is why every
+  queued mutation inserts `on conflict do nothing` or updates last-write-wins
+  on a client stamp, and a new queued update mutation must too
+  (`docs/decisions.md` 2026-12-08, "Low database findings C-5 to C-7").
 
 ## Calendar days
 
@@ -43,6 +50,17 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   network token refresh. Treating null as permission is how one person's set
   reaches another's log. Because holding is only safe if something un-holds
   it, `start()` also re-runs the queue when identity arrives.
+- The identity check and the token are one decision (audit A-7, #124). The
+  flusher checks the identity mirror, but supabase-js reads the token later,
+  inside the request, so a session that flipped in between would carry one
+  account's queued write under another's token. Both transports (the direct
+  write and `apply_mutation`) therefore read the session once, compare the
+  access token's own `sub` with the item's owner, and send with exactly that
+  token as an explicit Authorization header (`pwa/src/lib/ownerToken.ts`). A
+  mismatch sends nothing and answers `other_account`, retryable, so the next
+  pass HOLDS the item; it is never dead and never acknowledged. A token that
+  is not a readable JWT is left to the server. The iPhone does the same
+  (`HTTPClient.send(_:owner:)`, ST-160).
 
 ## A 401 whose refresh threw
 
@@ -147,6 +165,75 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   server answers differently (ST-88; the mutation dispatcher never ledgers
   one). Retry looks only at DEAD items, which is what structurally keeps
   it from replaying a HELD one under the wrong identity.
+- 42501 is two things, and the code alone cannot tell them apart. A
+  row-level security policy refusing the row (ST-137's private exercise) or
+  this repo's own `raise ... using errcode = '42501'` ("planned workout not
+  found") is a VERDICT: ledgered `rejected/42501`, and the same id replays it.
+  Any other 42501 is the engine refusing the SERVER's own code a privilege
+  ("permission denied for table ...", "... for function ...", "must be owner
+  of ..."): after M5, that is what a mutation path reaching a table
+  `app_mutator` was never granted looks like. The dispatcher
+  (`mutations.is_server_fault(sqlstate, message, context)`, 20261208030000,
+  ST-150) answers it `retry/42501`, never ledgered, so the same mutation id
+  lands once a migration restores the grant; ledgering it would have killed
+  that write on every phone that sent it, for good. It tells them apart by HOW
+  the error was raised, not by a list of privilege messages: a 42501 whose
+  message says `violates row-level security policy`, or whose innermost
+  PG_EXCEPTION_CONTEXT line is a PL/pgSQL `at RAISE`, is a verdict; every
+  other 42501 is a fault. The verdict side is ours and closed, the engine's
+  privilege wording is open and changes across Postgres majors, and a misread
+  verdict is only retried, never lost. Keep a re-throw a bare `raise;`, which
+  keeps the original context; a new `raise ... '42501'` makes anything a
+  verdict. The PWA transport reads `retry/42501` exactly as the direct write
+  reads the same missing grant (42501, 403): dead and 'blocked', so the queue
+  keeps moving past it and Retry runs it once the grant is back.
+
+## unsupported: the PWA falls back, native holds
+
+- `apply_mutation` answers `unsupported`, never ledgered, when it will not
+  run a mutation's name and version: too old, too new, unknown, or switched
+  off by deleting its `mutation_versions` row (the operator's kill switch).
+  The PWA transport answers `unsupported`, and a missing `apply_mutation`
+  (PGRST202), by sending the same write straight to the table, and only while
+  the signed-in account is still the item's owner
+  (`pwa/src/lib/mutationTransport.ts`). So in the PWA the kill switch
+  REROUTES writes around a broken mutation function; it does not stop them.
+  That is intended (`docs/decisions.md` 2026-12-07, "Kill switch"): until M5
+  revokes the table grants, the direct write is the path the PWA used before
+  mutations, and the switch exists to take a broken mutation function out of
+  the path, not to stop lifters logging. It ends at M5, when no direct path is
+  left. The header of `pwa/src/lib/mutations.ts` once said the PWA HOLDS an
+  `unsupported` write; it never did (audit E-1, ST-184).
+- The native apps have no direct-write path, so they decide this up front, and
+  the decision is HELD: an `unsupported` mutation stays in the log as `held`
+  with its code (and `min_version` / `max_version` when the server sends
+  them), visible in the queue sheet and included in export, never `dead` and
+  never deleted. It is retried without a tap, under the SAME mutation id (the
+  server ledgered nothing): on every app update, on return to the foreground,
+  and on a capped backoff. Mutations that do not depend on it keep flowing,
+  as they do past a dead one. Its copy says what will fix it (an app update
+  when the server says the version is too old; the server otherwise), never
+  that it failed.
+- Why held and not the alternatives:
+  - Not a direct write: native has no table path to fall back to, and building
+    one means a second write path whose grants M5 removes, which skips the
+    checks a mutation function exists for (strict args, parent checks,
+    `not_a_correction`, owner match). With no path around it, the kill switch
+    means "stop and wait" on native, and held is exactly that.
+  - Not dead: nothing about the row is wrong. Dead is a judgement on the
+    write, and its only recovery is a manual Retry that rotates the id. A
+    version gap or a paused mutation is the SERVER's state and changes without
+    the lifter, so dead would park every queued write behind a button nobody
+    knows to press (audit E-1's M5 failure mode).
+  - Held is what the native spec's versioning rule already says ("a client too
+    old to upcast holds them and asks for an update") and what held already
+    means here: safe, not sendable yet, waiting on a condition outside the
+    payload.
+- The PWA loses its fallback at M5. The M5 plan
+  (`docs/superpowers/plans/2026-12-07-m5-grant-revoke-and-legacy-drain.md`,
+  step 3 of the revoke) currently makes `unsupported` a dead "blocked" item
+  there; the reasoning above argues for held in the PWA too, and that plan is
+  where it is decided.
 
 ## Sign-out copy
 

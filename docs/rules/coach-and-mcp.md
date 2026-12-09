@@ -53,6 +53,20 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   worker that dies mid-read leaves only a reclaimable reservation. It is
   attached only to the model's copy of the latest turn,
   so `record()` stores what the lifter typed.
+- The block also carries the TRAINING STATE (TP-8): `coach_state(p_user)`,
+  the same versioned JSON MCP `get_training_state` returns, one field per
+  line in the spec's order. It sits after the prose and before the week lines.
+  - Numbers come from the engine. The coach chooses among `allowed_today` and
+    never writes outside an action's range.
+  - The document withholds what `data_origin_policy` keeps from the model and
+    is capped at 4 KB in SQL, with the cut sections named under `truncated`.
+  - It never carries the screening answers. `safety` is `coach_safety`
+    without them, and in the block it points at the SAFETY section rather
+    than repeating it.
+  - Exercise ids in it pass `hiddenExerciseIds`, and an entry naming a
+    hidden one is dropped: an id is a slug of its name.
+  - Both readers refuse a `state_version` they do not know.
+  (decisions.md 2026-12-09.)
 - Not yet: the spec's live-state payload (sets still queued on the device).
   The block shows the sets that have reached the server and says so. Taking
   set data from the client needs its own validation and bounds; it is a
@@ -127,6 +141,34 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   out; the TTL is the backstop for a function that dies mid-turn. Permanent
   tokens (anything a person pastes into a client) have `expires_at` NULL and
   must keep working untouched.
+- The per-turn token also carries the turn's `prompt_version` and `model_id`
+  (TP-9). The MCP server reads them with the token and stamps them on any
+  adaptation proposal the turn makes. A long-lived token cannot carry them
+  (CHECK `mcp_tokens_provenance_short_lived`), and an OAuth client has none.
+  So a proposal from Claude Desktop or any other client stores NULL: the
+  server does not know which model is behind it and never guesses.
+
+### Coach: proposal provenance (TP-9)
+
+- A proposal records how it was made, written by the server at insert and
+  never by the model:
+  - the training state's fingerprint: SHA-256 of `coach_state`'s canonical
+    JSON, the raw document. The turn's log line carries the same hash for the
+    document its block was built from;
+  - the prompt version and the model, from the token;
+  - the allowed actions it was checked against and the one it chose;
+  - the evidence ids it cites (`evidence_ids`, required). Each is an item id
+    from `get_adaptation_evidence`, a rule in its evidence, a rule id the
+    training state lists, or a rule bounding the chosen action, and each must
+    be present in what the proposal freezes (CHECK `adaptation_evidence_cites`).
+- A state that cannot be read refuses the proposal rather than storing it
+  without its fingerprint.
+- Every proposal is checked against the safety holds on each side it changes
+  (`lib/provenance.ts` `allowedActionsEngine`), so the stored `guardrail` is
+  the engine's answer, never `not_evaluated`.
+- Outcomes reach the model only as frozen rows, through
+  `get_adaptation_proposals`, with every entry that names a hidden exercise
+  dropped. decisions.md 2026-12-09 has the measurement set.
 
 ### Coach: disabled tools
 
@@ -151,6 +193,10 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   cannot remove the fact beside it. The lifter's in-chat correction lands
   additively (`remember`, and the extraction pass); deleting a stale fact needs
   a long-lived token until an app memory screen exists.
+- Spec 4.3 of the training picture turns `confirm_zone_set` off for the coach.
+  No such tool exists: `zone_sets` accepts a confirmation only from the
+  athlete's own session, so `propose_zone_set` stays on and only proposes
+  (TP-6; `coachSurface.test.ts` fails if a zone-set confirm tool appears).
 - The list lives in `supabase/functions/coach/lib/disabledTools.ts`.
   `mcp-server/lib/coachSurface.test.ts` fails when a disabled name is not a
   registered tool (the connector ignores a misspelled name, leaving the real

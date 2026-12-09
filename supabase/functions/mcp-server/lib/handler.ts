@@ -91,6 +91,8 @@ import {
   registerProposeDeload,
 } from "../tools/adaptation.ts";
 import { registerCalculateZones, registerGetGuardrails } from "../tools/guardrails.ts";
+import { registerGetZoneSets, registerProposeZoneSet } from "../tools/zone_sets.ts";
+import { registerGetTrainingState } from "../tools/training_state.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
 // C · the loop
@@ -195,6 +197,15 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   // update_planned_workout.
   registerGetGuardrails(server, db, ctx);
   registerCalculateZones(server, db, ctx);
+  // TP-6 running anchors. get_zone_sets is a read; propose_zone_set writes an
+  // unconfirmed zone_sets row whose trigger refuses a confirmation from
+  // anything but the athlete's own session, so it stays ON for the in-app
+  // coach. There is no confirm tool: no service-role caller can confirm.
+  registerGetZoneSets(server, db, ctx);
+  registerProposeZoneSet(server, db, ctx);
+  // TP-8 the coach's state document: a read of coach_state for db.ownerId,
+  // the same JSON the in-app coach's per-turn block renders.
+  registerGetTrainingState(server, db, ctx);
   return server;
 }
 
@@ -359,6 +370,8 @@ async function handleScoped(
     userLabel = caller.label;
     userId = caller.userId;
     ctx.ephemeral = caller.ephemeral;
+    ctx.promptVersion = caller.promptVersion ?? null;
+    ctx.modelId = caller.modelId ?? null;
 
     // Stateless streamable HTTP: POST only. There is no session to resume, so
     // there is no SSE stream to GET and nothing for DELETE to tear down. 405

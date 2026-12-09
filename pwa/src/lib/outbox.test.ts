@@ -1,10 +1,11 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { openDB } from "idb";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createOutbox,
   deadKind,
+  isRetryable,
   type OutboxTransport,
   type TransportError,
 } from "./outbox";
@@ -18,6 +19,7 @@ import {
   type OutboxOp,
 } from "./db";
 import type { SessionInsert, SetInsert } from "./types";
+import { viWaitFor } from "../test-wait";
 
 interface Call {
   kind: "insert" | "update";
@@ -106,6 +108,26 @@ const roundOps: readonly OutboxOp[] = [
   { kind: "insert", table: "sets", payload: setA },
   { kind: "insert", table: "sets", payload: setB },
 ];
+
+// #147: no test's outbox may act inside a later test. An outbox built with the
+// default retryDelaysMs leaves a 5 s retry timer behind any retryable failure,
+// and a flush in progress keeps a lease heartbeat interval. getDb() is
+// module-level, so a real retry timer that fires during a LATER test flushes
+// that test's fresh database: it replays the later test's queue through the
+// old test's transport (so the later outbox's onSynced never fires), or holds
+// the IndexedDB flush lease (no Web Locks in Node) so the later test's own
+// flush() returns having done nothing. On a loaded machine the file runs long
+// enough for that. So every test runs on fake setTimeout/setInterval
+// (IndexedDB is unaffected: fake-indexeddb schedules with setImmediate), and
+// whatever a test left pending is dropped before the next one starts. A test
+// that needs time to pass advances it.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+});
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
 
 describe("outbox", () => {
   let online: boolean;
@@ -1622,6 +1644,54 @@ describe("outbox", () => {
 
     // ...but it still shows up in pendingSets (the UI must reflect it)
     expect(await outbox.pendingSets(session.id)).toEqual([setA]);
+  });
+
+  it("ST-137: a set or skip naming an exercise the caller cannot see is dead, kept and blocked, never stripped or discarded", async () => {
+    // 20261208020000: the insert policies refuse an exercise that is missing
+    // or another account's private one with 42501 before the FK. That must
+    // land exactly where the FK's 23503 for a missing exercise did: dead
+    // (the flush goes on), visible in the outbox, Retry offered. A linked
+    // set must not take the prescription-FK path (strip the link, resend),
+    // and only an exercise_prefs row is ever discarded for it.
+    const policy = (table: string): TransportError => ({
+      message: `new row violates row-level security policy for table "${table}"`,
+      code: "42501",
+      status: 403,
+    });
+    const linked = makeSet(setA.id, 0, "44444444-4444-4444-8444-444444444444");
+    const skip = {
+      id: "55555555-5555-4555-8555-555555555555",
+      session_id: session.id,
+      prescription_id: null,
+      exercise_id: "Their_Private_Lift",
+      scope: "exercise" as const,
+      reason: null,
+    };
+    const { calls, transport } = makeTransport([policy("sets"), policy("session_skips"), null]);
+    const outbox = build(transport);
+    await seed(outbox, [
+      { kind: "insert", table: "sets", payload: linked },
+      { kind: "insert", table: "session_skips", payload: skip },
+      { kind: "insert", table: "sets", payload: setB },
+    ]);
+
+    online = true;
+    await outbox.flush();
+
+    // each sent once, in order, and the refusals did not stop the queue
+    expect(calls.map((c) => c.table)).toEqual(["sets", "session_skips", "sets"]);
+    expect(outbox.getStatus()).toMatchObject({ pending: 0, dead: 2, state: "idle" });
+    const items = await (await getDb()).getAll("outbox");
+    expect(items.map((i) => [i.op.table, i.status, i.last_code, i.last_status])).toEqual([
+      ["sets", "dead", "42501", 403],
+      ["session_skips", "dead", "42501", 403],
+    ]);
+    // the set keeps its prescription link: nothing was rewritten
+    expect(items[0].op).toEqual({ kind: "insert", table: "sets", payload: linked });
+    for (const item of items) {
+      expect(deadKind(item.last_code, item.last_status)).toBe("blocked");
+      expect(isRetryable(item)).toBe(true);
+    }
   });
 
   it("retryDead re-queues dead items and flushes them", async () => {
@@ -3168,7 +3238,7 @@ describe("successful operation subscribers", () => {
       events.push({ op: syncedOp, ownerId }),
     );
     const flush = box.flush();
-    await vi.waitFor(() => expect(finishRequest).toBeTypeOf("function"));
+    await viWaitFor(() => expect(finishRequest).toBeTypeOf("function"));
     who = BOB;
     finishRequest?.(null);
     await flush;

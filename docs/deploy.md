@@ -8,26 +8,91 @@ Supabase dashboard's migration list); the dated snapshot that used to open this
 file now lives in `docs/roadmaps/2026-09-19-consolidated-roadmap.md` ("Production
 snapshot, 2026-09-24").
 
-- **Migrations** apply on merge to `main` through the Supabase GitHub
-  integration. `deploy.yml` also runs `supabase db push --remote --yes`, which
-  then normally reports the remote database up to date.
-- **Edge Functions and the PWA** deploy from `.github/workflows/deploy.yml`:
-  all four functions on any `supabase/` change, then Pages. The Supabase CLI is
+Two systems deploy on every push to `main`, independently and at the same
+time. Neither waits for the other or for `ci.yml`.
+
+- **`.github/workflows/deploy.yml`** runs the backend checks first (ST-66):
+  the exercise seed build, `validate-db`, `check-selects`, `check-invariants`
+  (against the `main` head the push replaced), `write-inventory --check`, then
+  `deno check` and `deno test` for each of the four functions with `ci.yml`'s
+  flags. Only deterministic checks; view-perf and the server-backed tests stay
+  in `ci.yml`. A failing check fails the job before `supabase link`, so its
+  `db push`, its four function deploys and the Pages publish all stop. Then
+  `supabase db push`, all four functions, then Pages. The Supabase CLI is
   pinned to 3.5.0; CLI 3.x needs `--remote` on `db push` (it otherwise targets
   the local stack) and `--yes` on every hosted change (it otherwise waits for a
   confirmation CI cannot give). `db push` also takes `--include-all`: parallel
   branches reserve migration number ranges, so a lower-numbered migration can
   merge after a higher one was applied, and without the flag the CLI refuses it
   and the deploy stops.
+- **The Supabase GitHub integration** (Supabase Branching: the project's
+  default branch is linked to git `main`, since 2026-09-12). On every push to
+  `main` it applies pending migrations and deploys the functions declared in
+  `supabase/config.toml` (`mcp-server`, `push-alerts`, `endurance-sync`; not
+  `coach`). It runs no tests. It appears as the "Supabase Preview" check run
+  on the merge commit, about 30 to 40 seconds after the merge.
 - **CI is unreliable** (dropped push events, Actions billing, A-134). Run the
   local commands in `AGENTS.md` ("Tests, by area") before merging; a green or
   missing CI run is not evidence on its own.
 
+### Which path applies a migration (ST-66 finding, 2026-12-08)
+
+Both, whichever gets there first. Evidence from the deploy logs, the
+integration's check runs and the production function list:
+
+- Before ST-66, `deploy.yml` reached `db push` about 30 seconds after a merge
+  and usually won: run 48168429524 (#137) logged "Applying migration
+  20261208190100…" at 21:44:06 while the integration ran 21:44:02 to 21:44:19.
+- The integration applied them whenever `deploy.yml` was later or failing.
+  #134 added `20261208030000`; the integration ran 21:14:26 to 21:14:37 and
+  `deploy.yml`'s `db push` at 21:14:39 reported "Remote database is up to
+  date" (run 48162820960). On 2026-12-07 `db push` refused #46's out-of-order
+  files at 00:52:13 (run 47725203406), the integration ran 00:52:21 to
+  00:52:29, and the next `db push` at 00:53:51 was up to date. From
+  2026-12-06 18:44 to 2026-12-07 00:17 every `deploy.yml` run failed before
+  applying anything (an expired token at `supabase link`, then CLI 3.x
+  pushing to a local stack), yet the first `db push` that reached production
+  (run 47721422841) found #16's 18 migrations and the rest already applied.
+- Functions: production `mcp-server` was last deployed at 21:44:17.886 from
+  `file:///app/supabase/functions/…`, not the runner's
+  `/home/runner/work/…`, inside the integration's window; `deploy.yml`'s own
+  step then logged "No change found in Function: mcp-server" at 21:44:26.
+  `coach`, `push-alerts` and `endurance-sync` carry runner paths because
+  `deploy.yml` deployed them last. In that run no function source had
+  changed since the previous deploy, yet `deploy.yml` re-uploaded
+  `push-alerts` and `endurance-sync` ("Deploying Function") while `coach`
+  was "No change found": the integration had replaced those two in between
+  (its bundles carry different paths), and not `coach`.
+
+So the backend checks in `deploy.yml` hold back `coach`, the PWA and
+`deploy.yml`'s own pushes, but while the integration deploys to production
+they **cannot** hold back a migration or `mcp-server`, `push-alerts` and
+`endurance-sync`: the integration ships those within a minute of the merge,
+long before the checks finish. A red gate can therefore leave production on
+the new schema and those three new functions, with the previous `coach` and
+PWA. With the checks in front, `db push` now normally reports "Remote
+database is up to date".
+
+**Owner decision (not made in code):** to make `deploy.yml` the single, gated
+path, turn off the integration's production deploy in the Supabase dashboard
+(Project Settings → Integrations → GitHub; the setting that deploys to
+production on push to the production branch), keeping preview branches if
+they are wanted. The cost is that an expired `SUPABASE_ACCESS_TOKEN` (as on
+2026-12-06) then holds migrations back too, loudly, instead of the
+integration quietly covering for it. The other lever is the `main` ruleset
+("Protect main", active: pull request required, no force-push or deletion,
+admins may bypass, no required status checks); adding `ci.yml`'s checks there
+gates the merge itself, which is only useful once CI is reliable (ST-138).
+
 Check a release with `gh run list` and two log lines:
 
-- `migrations + edge functions`: "Remote database is up to date" or the
-  migrations it applied. A `supabase/` push without all three credentials
-  fails at the gate step; it does not skip with success.
+- `migrations + edge functions`: every `backend check:` step green, then
+  "Remote database is up to date" (normal while the integration applies
+  migrations first) or the migrations it applied. A `supabase/` push without
+  all three credentials fails at the gate step; it does not skip with
+  success. A failed `backend check:` step means nothing from `deploy.yml`
+  reached production; read the section above for what the integration may
+  have shipped anyway.
 - `publish PWA` → `smoke`: a `receipt sha=… served_sha=…` line. The smoke
   polls the served `build.json` until it names the pushed commit and fails the
   job otherwise (A-135), so `served_sha` equal to `sha` means Pages is serving
@@ -160,16 +225,10 @@ SMTP_PASS=<AgentMail API key, Dashboard → API Keys>
 
 Verify by requesting a sign-in code and reading where it came from.
 
-**2. The prompt sweep.** Two halves that must match, or the sweep 401s:
-
-```bash
-supabase secrets set SWEEP_SECRET="$(openssl rand -base64 32)"
-```
-
-```sql
-select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
-select vault.create_secret('<the same value as SWEEP_SECRET>', 'sweep_secret');
-```
+**2. The prompt sweep.** Two halves that must match, or the sweep 401s: the
+function secret `SWEEP_SECRET` and the Vault row `sweep_secret`, plus the Vault
+row `project_url`. Make the pair with the snippet under "Prompt delivery (the
+sweep)" below, which never puts the value in SQL text or on a command line.
 
 Set the secret **before** the deploy if you can; if not, nothing is lost —
 `/sweep` returns 503 until it exists rather than running unauthenticated.
@@ -381,17 +440,47 @@ minutes as the job `alert-sweep`.
 
 It deliberately does NOT contain the credentials. Those go in **Vault**, read at
 run time, because a secret in a committed migration is a secret in a public
-repository. Two rows, set once, in the SQL editor:
+repository. Two rows, set once. The project URL is not a secret:
 
 ```sql
 select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
-select vault.create_secret('<the same value as SWEEP_SECRET>', 'sweep_secret');
 ```
 
-and the matching function secret:
+The sweep secret is never typed, pasted into SQL or passed as an argument
+(audit D-11, the same pattern as `scripts/owner-setup.sh` step 6). A literal in
+SQL text can persist in `pg_stat_statements`, the SQL editor's history and a
+server log line that quotes a failing statement; an argument is visible in the
+process list and shell history. So Postgres generates the value in the
+statement that stores it in Vault and returns it once; the shell keeps it in a
+variable and pipes it to the function secret on stdin. Nothing prints it. Run
+it in bash or zsh after `supabase login`; it is safe to re-run, and a re-run
+replaces both halves together:
 
 ```bash
-supabase secrets set SWEEP_SECRET="$(openssl rand -base64 32)"
+PROJECT_REF=<project-ref>
+out=$(supabase db query --remote="$PROJECT_REF" --yes --file /dev/stdin 2>&1 <<'SQL'
+with s as (select replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '') as v),
+upd as (select vault.update_secret(x.id, s.v) from vault.secrets x, s where x.name = 'sweep_secret'),
+ins as (select vault.create_secret(s.v, 'sweep_secret', 'Shared secret for the push-alerts /sweep call') from s
+         where not exists (select 1 from vault.secrets where name = 'sweep_secret'))
+select 'V:' || s.v || ':' || (select count(*) from upd) || ':' || (select count(*) from ins) as r from s;
+SQL
+)
+value=$(printf '%s' "$out" | grep -oE 'V:[0-9a-f]{64}:(1:0|0:1)' | head -n 1 | cut -c3-66)
+if [[ $value =~ ^[0-9a-f]{64}$ ]] &&
+  printf 'SWEEP_SECRET=%s\n' "$value" |
+    supabase secrets set --remote="$PROJECT_REF" --yes --env-file /dev/stdin >/dev/null 2>&1; then
+  echo "sweep_secret and SWEEP_SECRET set to the same new value"
+else
+  # The SQL holds no secret; any long hex run in the output is masked.
+  echo "Not set; run it again. $(printf '%s' "$out" | sed -E 's/[0-9a-f]{32,}/<withheld>/g' | head -c 300)" >&2
+fi
+out="" value=""
+```
+
+Then deploy (or redeploy) the function:
+
+```bash
 supabase functions deploy push-alerts --no-verify-jwt
 ```
 
@@ -420,9 +509,10 @@ select kind, fire_at, sent_at, error from rest_alerts
 
 The gateway fix (INFRA-1, EDGE-1) is in code and in the deploy workflow, so
 nothing is blocking the sweep except these manual steps. Turning it on is still
-yours: set `SWEEP_SECRET`, create both Vault rows with the same secret value,
-then read `net._http_response` after a tick and expect a 200 with `sent`,
-`stale` and `failed` counts. Until you have seen that, the sweep is unproven.
+yours: create the `project_url` row, run the snippet above (it makes
+`sweep_secret` and `SWEEP_SECRET` with the same value), then read
+`net._http_response` after a tick and expect a 200 with `sent`, `stale` and
+`failed` counts. Until you have seen that, the sweep is unproven.
 
 ### Is the sweep alive?
 
@@ -471,18 +561,46 @@ with `x-sweep-secret`. `/poll`, `/backfill` and `/upload` call
 `auth.getUser` themselves, so they still refuse a request with no session.
 
 One function secret, the sweep's shared secret. The function refuses `/sweep`
-with 503 while it is unset, so an unset secret never means "open":
+with 503 while it is unset, so an unset secret never means "open".
+`ENDURANCE_SWEEP_SECRET` and its Vault row are made together by
+`scripts/owner-setup.sh --step 6` (below): Postgres generates the value, so it
+is never typed, in SQL text or on a command line (audit D-11). By hand, run the
+snippet under "Prompt delivery (the sweep)" with `endurance_sweep_secret` for
+`sweep_secret` and `ENDURANCE_SWEEP_SECRET` for `SWEEP_SECRET`.
+
+Two optional settings, the athlete's daily budget for `/upload`, `/poll` and
+`/backfill` (ST-141, audit D-5). Each athlete's day is their own `app_tz`, so it
+resets at their midnight:
+
+- `ENDURANCE_SYNC_DAILY_REQUESTS`: requests a day across the three routes
+  together. Default 200.
+- `ENDURANCE_SYNC_DAILY_BYTES`: bytes a day that `/upload` may receive (the
+  request body as sent, multipart framing included). Default 268435456
+  (256 MiB, ten full-size 25 MiB uploads).
+
+Unset or not a whole number means the default; `0` closes the routes for
+everyone until it is raised. Each request is charged before its body is read,
+and an upload's bytes before any parser runs; over either limit is **429**
+with `Retry-After` (seconds to the athlete's midnight), and one upload larger
+than a whole day's bytes is **413**. `/sweep` and `/mac` (the cron and the
+owner's Mac pull) are never charged. The counter is `endurance_sync_usage`
+(migration `20261209110000`, service role only, five weeks kept), written only
+by `charge_endurance_sync_budget`, so that migration must be pushed before the
+function that calls it: without it every user route answers 503. Not secrets,
+but set like one, and read at boot (so set first, then deploy):
 
 ```bash
-supabase secrets set ENDURANCE_SWEEP_SECRET=<random, 32+ bytes>
+supabase secrets set --remote="$PROJECT_REF" --yes ENDURANCE_SYNC_DAILY_REQUESTS=200 ENDURANCE_SYNC_DAILY_BYTES=268435456
 ```
 
-Three Vault rows (Dashboard -> Project Settings -> Vault, or
-`select vault.create_secret('<value>', '<name>')`). Never in a migration,
-config file or chat:
+To see who is near a limit, in the SQL editor (no client can read the table):
+`select * from endurance_sync_usage order by day desc, bytes desc limit 20;`.
+Raising a limit needs no migration and no counter reset.
 
-- `endurance_sweep_secret`: the same value as `ENDURANCE_SWEEP_SECRET`.
-  `run_endurance_sweep()` sends it.
+Three Vault rows. Never in a migration, config file or chat:
+
+- `endurance_sweep_secret`: the same value as `ENDURANCE_SWEEP_SECRET`, made
+  with it as above. `run_endurance_sweep()` sends it.
 - `project_url`: already there if the alert sweep is set up
   (`https://<ref>.supabase.co`).
 - `garmin_personal_api_key`: the owner's Personal API key, placed by the owner.
@@ -522,6 +640,10 @@ minute 17, and read `select * from v_integration_health` as that user.
 `last_error` says what Garmin answered otherwise. A first run fetches 30 days
 of wellness; a `/backfill` with an older `since` continues the older wellness
 range 30 days per hourly run (`integration_status.wellness_backfill_next`).
+After the first backfill of an account (this route or the Mac's
+`run.sh backfill`), run `analyze public.activities, public.activity_laps,
+public.activity_streams, public.wellness_daily;` so the planner is not left
+without statistics on a bulk load (`scripts/garmin-mac/README.md`, step 4; ST-139).
 
 One command does the secret, `project_url` and the connection row below, then
 verifies and reports `last_success_at` / `last_error` (names and flags only, no
@@ -634,18 +756,21 @@ the repository's current Actions settings.
 | `VITE_SUPABASE_ANON_KEY` | variable | The public client key. RLS authorizes access; this key is included in the client bundle. |
 
 Add them under Settings → Secrets and variables → Actions. The next push that
-touches `supabase/` runs `supabase db push`, then deploys `mcp-server`
+touches `supabase/` runs the backend checks, then `supabase db push`, then
+deploys `mcp-server`
 (`--no-verify-jwt`), `coach`, `push-alerts` and `endurance-sync`, and only
 after all of them does the Pages job start when PWA files changed. A push
 touching only `supabase/` deploys the schema
 and functions and does NOT republish the client, so nobody's phone offers an
 update for a build that did not change.
 
-After merge, this workflow can apply migrations without another human gate.
-Operators must review each migration's data changes, locks and rollback path,
-and run
-`node scripts/validate-db.mjs` locally before merge (PGlite replays the
-migration chain); that is not GitHub Actions CI, which does not run here.
+After merge, migrations reach production without another human gate. This
+workflow runs `validate-db` and the other backend checks before its own
+`db push` (ST-66), but the Supabase GitHub integration applies migrations on
+merge without them (see "Which path applies a migration" above). So operators
+must still review each migration's data changes, locks and rollback path, and
+run `node scripts/validate-db.mjs` locally before merge (PGlite replays the
+migration chain); `ci.yml` does not gate the merge.
 Append-only migration files preserve history; they can still contain
 destructive SQL. `db push` applies only pending migrations, so re-running an
 already applied chain does not reapply those files. Schema-first publishing
@@ -854,6 +979,255 @@ set UUID (`v_live_sets` for that session; expect 5 live rows with
 `entered_unit` 'lb' at 145, 75, 100 and 115) and the phone's post-repair queue
 count. Treat the phone data as repaired-by-report until that readback is run.
 
+## Backups and the restore drill
+
+The database is the only copy of each lifter's training record. There are
+three layers, each for a different failure:
+
+| Layer | Protects against | Where |
+| --- | --- | --- |
+| Supabase's own backups (and PITR, if on) | a bad migration or a bad write, with the project still there | the dashboard: Database > Backups |
+| An independent encrypted copy, daily | losing the project or the account | `scripts/backup/` on the Mac mini |
+| A personal export, per lifter | a lifter wanting their own data, or leaving | `scripts/export/personal-export.mjs` |
+
+### Owner TODO (ST-189, owner half)
+
+These need the dashboard or the owner's hardware. Fill in each line and delete
+the TODO.
+
+- [ ] **Supabase backup schedule and retention.** TODO: plan ____, daily
+  backups kept ____ days (Dashboard > Database > Backups).
+- [ ] **Point-in-time recovery.** TODO: on / off. If off, a platform restore
+  loses up to a day of writes. Phones still hold queued writes that have not
+  synced; the independent copy is a day old at worst.
+- [ ] **Where the independent copy lives** (`BACKUP_DEST`). TODO: ____. It
+  must be outside the Supabase account. The copy is encrypted, so the
+  location only needs to be durable and private.
+- [ ] **age identities.** Make the primary and recovery identities
+  (`scripts/backup/README.md`, "Keys: age"), store them in the password
+  manager, and print the recovery one. Put only the public keys on the Mac
+  mini.
+- [ ] **Vault values.** Keep `integration_encryption_key` in the password
+  manager. A backup cannot carry Vault (below), and without that value the
+  restored `integration_credentials` stay encrypted. Every endurance source
+  would then need reconnecting.
+- [ ] **Install the schedule** on the Mac mini (`scripts/backup/README.md`,
+  "Set up the Mac mini"), then run the first drill on a copy of production.
+
+### The independent copy
+
+`scripts/backup/backup.mjs` takes one complete, encrypted copy. It reads
+only: roles, schema, every row, the Storage policies, the pg_cron jobs, and
+every raw activity file. It also writes a manifest with each table's row
+count as dumped. `run.sh` and `install.sh` schedule it daily at 03:41 on the
+Mac mini.
+
+What a copy holds and leaves out is in `scripts/backup/README.md`. In short:
+
+- **In it:** auth accounts.
+- **Out:** sessions, refresh tokens and Vault.
+- **After a restore:** everyone signs in again, and the owner re-enters the
+  Vault values.
+
+### When to drill
+
+A backup nobody has restored is not a backup. Run the drill:
+
+- **monthly**, on the newest copy;
+- **after any migration that changes the sync change log** (B-11, ST-164 /
+  PR #86). A restore rewinds transaction ids, so `sync.rebase` must work on a
+  restored copy. Once that function exists, the drill runs it and checks it;
+  until then the drill notes the gap;
+- **after any migration that changes** roles, grants or default privileges,
+  pg_cron jobs, Storage policies or what lives in Vault;
+- **after a Postgres major upgrade**, and after any change to
+  `scripts/backup/`.
+
+### Running the drill
+
+On a machine with Docker and the Supabase CLI, with an age identity in a
+0600 file that is deleted afterwards:
+
+```bash
+BACKUP_AGE_IDENTITY=/path/to/identity.key node scripts/backup/restore-drill.mjs --backup <BACKUP_DEST> --report /tmp/drill.json
+```
+
+It restores the newest complete copy into a new, empty local stack
+(project `strength-tracker-drill`, ports 55320-55329), then checks:
+
+- the counts against the manifest;
+- the schema, grants, cron jobs and migration history against the source;
+- the AGENTS.md invariants;
+- `sync.rebase` on the restored copy, once that function exists (B-11);
+- every view, RLS and a personal export, as a restored lifter;
+- every raw file, byte for byte.
+
+Exit 0 means all of it passed. Afterwards, record the date and the result
+under "Drill log" below.
+
+To drill without production data, seed the repo's local stack like
+production and back that up:
+
+```bash
+supabase start && supabase db reset
+```
+```bash
+node scripts/backup/seed-drill-source.mjs
+```
+
+Then run `backup.mjs` with the local stack's URL and key from
+`supabase status`.
+
+### Recorded drill, 2026-12-08 (local, seeded)
+
+Run on the schema as of `main` 9d569a9 plus this change: 125 migrations.
+
+| Item | Detail |
+| --- | --- |
+| Source | the repo's local stack, seeded by `seed-drill-source.mjs` (17.8 s): 12 users, 91,564 sets, 1,944 sessions, 1,460 activities, 42 raw files; 85 tables, 164,624 rows |
+| Backup | 6.4 s: 38.6 MB of SQL, 6.8 MB once compressed and encrypted, plus 1.8 MB of files |
+| Restore and check | 48.7 s, over half of it starting the stack |
+| Tools | Postgres 17.11 tools from `public.ecr.aws/supabase/postgres:17.11.0.006`, Supabase CLI 2.122.1, age 1.1.1 |
+
+The restore itself (one transaction, then ANALYZE) took 4.1 s.
+`restore.mjs`, which runs the same code against a project, did it in 5.1 s.
+A hosted restore adds network time; expect minutes, not hours, at this size.
+
+```
+restore drill: strength-backup-2026-12-08T18-08-05Z
+  ok    encrypted files match COMPLETE (6)
+  ok    the drill stack starts empty (no public tables, users or objects)
+  ok    decrypted files match the manifest (5)
+  ok    row counts match the dump (85 tables, 164,624 rows)
+  ok    schema matches the source (2 schemas, 64 tables, 61 views, 175 functions, 147 policies, 42 triggers, 230 indexes, 532 constraints, 1 roles, 305 acls)
+  ok    every source extension is installed
+  ok    cron jobs restored (2: alert-sweep, endurance-sweep)
+  ok    migration history restored (125, last 20261208130000)
+  ok    every migration in the backup exists in this checkout
+  ok    RLS is on for every public table
+  ok    every public view is security_invoker
+  ok    no public SECURITY DEFINER function is callable by anon or authenticated
+  ok    every public function pins search_path
+  ok    append-only: no update/delete policy on sets, set_voids, session_skips; no delete on sessions
+  ok    only v_live_sets reads sets directly
+  ok    every view answers as a restored lifter (61 views; slowest v_strength_gate_inputs 676 ms)
+  ok    RLS: the lifter sees their own 28,778 sets and nobody else's sets or sessions
+  ok    storage objects back byte for byte (42, 1,810,464 bytes)
+  ok    export as 00000000-0000-4000-8000-00000000b001: 47 tables, 51,286 rows, 20 files, all theirs
+  ok    export as 00000000-0000-4000-8000-00000000a001: 47 tables, 50,265 rows, 20 files, all theirs
+
+  phase                                   seconds
+  start a fresh stack                        26.1
+  restore database                            3.5
+  analyze (planner statistics)                0.6
+  restore 42 storage objects                  0.9
+  compare with the manifest                   3.3
+  invariants                                  1.3
+  every view as a restored lifter             4.9
+  RLS as a restored lifter                    0.3
+  storage objects read back                   0.2
+  personal export through PostgREST           4.2
+  stop the drill stack                        2.0
+  total                                      48.7
+
+  20 of 20 checks passed: OK
+```
+
+### What the drills found
+
+Each item below broke a restore, or would have restored something unsafe.
+The scripts now handle all of them. The plain `supabase db dump` procedure
+has the first four problems.
+
+1. **pg_cron jobs are lost.** pg_dump leaves out `cron.job`, because the
+   extension lives in `pg_catalog`. The alert and endurance sweeps would
+   silently stop. The copy now carries them as `cron.schedule` calls.
+2. **The CLI's roles filter loses `grant app_mutator to postgres`.** Every
+   `ALTER ... OWNER TO app_mutator` then fails, so the restore stops. The
+   filter also keeps `GRANT SET ON PARAMETER ... TO supabase_realtime_admin`,
+   which fails wherever Realtime is off. The roles filter now keeps the
+   project's memberships and drops all grants to platform roles.
+3. **A new project's default privileges re-open functions to `anon`.**
+   pg_dump writes no `revoke ... from anon` for a function that never had
+   the grant. So restored functions such as `export_catalogue` and
+   `purge_expired_mcp_tokens` came back callable by `anon`, a security
+   regression. The restore now revokes `postgres`'s default privileges first.
+   It compares every owner and grant with the source (the `acls` line of the
+   fingerprint).
+4. **Storage policies are dropped.** They live on `storage.objects`, a
+   platform schema the dump leaves out. Without
+   `activity_files_owner_read`, no lifter could read their own files. The
+   copy now carries them separately.
+5. **No planner statistics.** pg_dump carries none. Straight after the
+   restore, one view took over 60 s for a lifter with 29,000 sets, and timed
+   out in `app_tz`. ANALYZE is now part of the restore; with it, the slowest
+   view takes under 1 s.
+6. **Owner changes need CREATE on the schema.** The restore grants it for
+   the load and takes it back where the source did not have it.
+7. **Storage file metadata comes back before the files.** `storage.objects`
+   rows are in the data dump. A database-only restore therefore lists files
+   that answer HTTP 500 until `restore.mjs --files-only` uploads them.
+
+### Restoring for real
+
+**Project still there:** use the platform first. Restore a daily backup, or
+PITR if it is on, from the dashboard. That is the fastest path.
+
+**Project or account lost:** restore from the independent copy into a new
+project.
+
+1. Create a project in the same region on Postgres 17 or newer. Leave it
+   empty, and do not run migrations.
+2. With an identity in a 0600 file:
+   ```bash
+   RESTORE_DB_URL='postgresql://...new project...' RESTORE_STORAGE_URL=https://<new-ref>.supabase.co RESTORE_STORAGE_KEY='<new secret key>' BACKUP_AGE_IDENTITY=/path/to/identity.key node scripts/backup/restore.mjs --backup <BACKUP_DEST> --confirm <new db host>
+   ```
+   It refuses a project that is not empty. It restores in one transaction,
+   runs ANALYZE, uploads the files, and compares the counts with the manifest.
+   Prefer typing the variables at a prompt, or using a 0600 env file, over
+   leaving them in shell history.
+3. **Vault:** run `vault.create_secret` for `project_url` (the new URL) and
+   `integration_encryption_key` (the saved value). Make `sweep_secret` and the
+   functions' `SWEEP_SECRET` with the snippet in "Prompt delivery" above (a new
+   value, generated inside Postgres, never typed).
+4. **Functions and secrets:** deploy every Edge Function to the new project
+   and set its secrets ("MCP server changed", "Coach changed", and so on).
+5. **Clients:** point the PWA build (`VITE_SUPABASE_URL`, anon key) and the
+   MCP clients at the new URL. MCP tokens survive (their digests are
+   restored); only the URL changes.
+6. **Auth:** set the auth settings again. `scripts/push-auth-config.sh`
+   applies SMTP, redirect URLs and sign-up off from `config.toml` ("Known
+   snags"). Everyone then signs in again with an emailed code.
+7. **Devices (B-11):** before the native apps reconnect, run
+   `select sync.rebase('<which backup, when, why>');` as "Rollback" below
+   says (once ST-164 / PR #86 has merged). Each device then re-pulls once.
+   `restore.mjs` prints this step when the copy has a sync schema.
+8. **Drill the new project's first backup** within a week.
+
+### Drill log
+
+| Date | Copy | Where | Result |
+| --- | --- | --- | --- |
+| 2026-12-08 | local seeded stack, 125 migrations | cloud session (ST-189) | 20 of 20, 48.7 s (above) |
+
+### A lifter's own export
+
+`scripts/export/personal-export.mjs` exports one lifter's data. It covers the
+47 tables `export_catalogue()` lists, plus their raw activity files, as JSON
+with a manifest. It runs as that lifter: an emailed sign-in code, or their
+own access token. RLS and the Storage policy decide what comes back, and both
+the CLI and the server refuse the service role. The owner can run it for a
+lifter who asks; the in-app button is ST-91.
+
+```bash
+STRENGTH_SUPABASE_URL=https://<ref>.supabase.co STRENGTH_SUPABASE_ANON_KEY=<anon key> node scripts/export/personal-export.mjs --email <their address> --out ./export-<name> --zip
+```
+
+`scripts/export/check-isolation-local.mjs` proves on a local stack that one
+lifter's export holds none of another's rows. A new table with a `user_id`
+must be added to `export_catalogue()` (a migration) or to the test's
+`EXCLUDED` list with a reason; `personal-export.test.mjs` fails until it is.
+
 ## Rollback
 
 - **PWA:** revert the `gh-pages` commit, or revert the `main` commit that
@@ -862,6 +1236,23 @@ count. Treat the phone data as repaired-by-report until that readback is run.
 - **Migrations:** do not roll back. Add a new numbered migration. Applied
   migrations are append-only; a database undo is not a release lever this
   project has.
+- **After any database restore** (a Supabase backup, point-in-time recovery,
+  or a dump loaded into a new or the same project), first bring the restored
+  database up to the deployed schema: a backup taken before a migration
+  shipped lacks it, and one taken before native sync (`20261208010000`) has
+  neither `sync.rebase` nor `public.sync_pull`. `supabase migration list
+  --linked` shows the gap; `supabase db push --remote --yes` from the deployed
+  SHA closes it. Then, before the native apps reconnect, run:
+
+  ```sql
+  select sync.rebase('restored <which backup> to <when>, <why>');
+  ```
+
+  Transaction ids rewind or restart in a restore, and a native device's sync
+  watermark would then skip every new write without an error. `sync.rebase`
+  rebuilds the sync change log in the restored database's ids and starts a new
+  sync epoch, so each device re-pulls once
+  (`docs/superpowers/specs/2026-12-08-sync-pull-contract.md` §6, §9).
 - **Functions:** `supabase functions deploy <name>` from the previous
   known-good SHA (`mcp-server`, `coach`, `push-alerts`, `endurance-sync`).
   `mcp-server` stays `--no-verify-jwt`.
@@ -881,12 +1272,17 @@ count. Treat the phone data as repaired-by-report until that readback is run.
   - **Pending** items go direct on the next flush.
   - **Dead and retryable** items (OutboxSheet offers Retry): a server fault
     (class 42 except 42501, 0A, 38, 39, 2F, P0 except P0001/P0002) is
-    answered `retry` and never ledgered, so these are dead and 'unknown';
+    answered `retry` and never ledgered, so these are dead and 'unknown'; a
+    missing grant (a 42501 that no RLS policy and no RAISE of ours produced,
+    ST-150) is answered `retry/42501`, also never ledgered, and is 'blocked';
     `parent_missing` and `mutation_id_reused` are 'blocked'. The lifter taps
     Retry (or opens the app with the queue visible and taps it there):
     `retryDead` re-queues them under a fresh mutation id and they go direct.
-  - **Dead and rejected** items (a ledgered 22/23/42501 or named refusal) are
-    a judgement on the row and are not offered Retry, by design. If the
+  - **Dead and rejected** items (a ledgered 22/23 or named refusal) are
+    a judgement on the row and are not offered Retry, by design. (A ledgered
+    42501, an RLS or RAISEd refusal, is 'blocked' and is offered Retry,
+    which sends it under a fresh id and gets the same verdict unless the
+    caller's access changed.) If the
     broken function refused rows it should have accepted, those rows stay
     dead and exportable on the device (OutboxSheet export); they are not
     lost, but recovering them is a manual replay from the export.

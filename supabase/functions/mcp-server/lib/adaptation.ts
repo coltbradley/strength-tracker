@@ -19,15 +19,22 @@
 //   * cycle data and custom readiness items are never read here;
 //   * strength and running are equals: both sides are read the same way.
 //
-// THE SEAM (ST-97). The guardrails engine is built in parallel. It plugs in as
-// a GuardrailEngine; until then `pendingEngine` answers not_evaluated, the
-// proposal is stored with that status, and the coach is told plainly that no
-// rule has checked it. The detraining table below is the spec's text, served
-// as a labelled REFERENCE so the coach can cite it; it decides nothing and is
-// replaced by the engine's catalogue when that lands.
+// THE SEAM (ST-97). The guardrails engine plugs in as a GuardrailEngine. The
+// tools' default is lib/provenance.ts allowedActionsEngine (TP-9): every side
+// a draft changes is checked against guardrail_allowed_actions, and the
+// stored verdict says what that found; rows written before TP-9 say
+// not_evaluated. The detraining table below is the spec's text, served as a
+// labelled REFERENCE so the coach can cite it; it decides nothing.
+//
+// EVIDENCE POLICY (TP-13). An item that applies a catalogue rule names it
+// (`rule`, e.g. a gap's detraining band), and the evidence lists each cited
+// rule's {tag, source, population, risk} from the catalogue under
+// `rule_evidence`. A proposal freezes the rules its kept items cite, so the
+// label it was proposed under is part of the snapshot.
 
 import type { Db } from "./db.ts";
 import { must } from "./db.ts";
+import { type CitedRule, readRuleEvidence } from "./evidence.ts";
 
 export const ADAPTATION_KINDS = [
   "deload",
@@ -132,22 +139,10 @@ export interface GuardrailEngine {
   ): Promise<GuardrailVerdict>;
 }
 
-// TODO(ST-97 follow-up: adapt checkAdaptation onto the #65 verdict shape):
-// PR #65's guardrails engine has landed with its own verdict shape. Until a
-// follow-up maps `checkAdaptation` onto it, this stub stays the default and
-// stamps `not_evaluated`. Do not wire the new engine in without that mapping.
-export const pendingEngine: GuardrailEngine = {
-  checkAdaptation(): Promise<GuardrailVerdict> {
-    return Promise.resolve({
-      status: "not_evaluated",
-      engine: null,
-      rules: [],
-      note:
-        "The guardrails engine (ST-97) has not landed; no rule has checked this " +
-        "proposal. The athlete's confirmation is the only check.",
-    });
-  },
-};
+// The ST-97 follow-up that mapped checkAdaptation onto the #65 verdict shape
+// is lib/provenance.ts allowedActionsEngine (TP-9). The `not_evaluated` stub
+// that stood here until then is gone; `not_evaluated` stays a valid stored
+// status for the rows it wrote.
 
 /**
  * Where the draft sits against the spec's published ranges, said back to the
@@ -197,6 +192,8 @@ const PAIN_COLUMNS = "episode_id, phase, nrs_0_10, captured_at";
 const SIGNAL_COLUMNS =
   "item, recent_mean, recent_n, baseline_mean, baseline_sd, baseline_n, history_days, evaluable, lower";
 const TAG_COLUMNS = "tag, last_7d, prior_8w";
+const WELLNESS_COLUMNS =
+  "item, source, origin, attribution, model_eligible, recent_mean, recent_n, baseline_mean, baseline_sd, baseline_n, band_low, band_high, history_days, evaluable, position, latest_day, latest_value";
 const PHASE_COLUMNS =
   "track, phase_id, phase_name, phase_kind, phase_started_on, current_ends_on, days_in_phase";
 const ACTIVE_COLUMNS =
@@ -209,6 +206,8 @@ export interface Evidence {
   items: EvidenceItem[];
   /** What could not be read or evaluated, and why. Never silently empty. */
   not_evaluable: string[];
+  /** Each catalogue rule an item cites (`item.rule`), with its evidence. */
+  rule_evidence?: CitedRule[];
   reference: {
     detraining: typeof DETRAINING_REFERENCE;
     source: typeof DETRAINING_SOURCE;
@@ -247,6 +246,7 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
     tags,
     phases,
     active,
+    wellness,
   ] = await Promise.all([
     rows(c.from("v_training_gaps").select(GAP_COLUMNS).eq("user_id", me), "training gaps"),
     rows(
@@ -286,6 +286,11 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
     rows(c.from("v_checkin_tag_counts").select(TAG_COLUMNS).eq("user_id", me), "check-in tags"),
     rows(c.from("v_phase_state").select(PHASE_COLUMNS).eq("user_id", me), "phase state"),
     rows(c.from("v_active_adaptations").select(ACTIVE_COLUMNS).eq("user_id", me), "active adaptations"),
+    rows(
+      c.from("v_wellness_signals").select(WELLNESS_COLUMNS).eq("user_id", me)
+        .order("item", { ascending: true }).order("origin", { ascending: true }),
+      "wellness signals",
+    ),
   ]);
 
   const items: EvidenceItem[] = [];
@@ -314,6 +319,7 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
         days_since: side === "strength" ? g.days_since_lift : g.days_since_run,
         band,
         reference: DETRAINING_REFERENCE[side][band],
+        rule: "detraining",
       });
     }
     items.push({ source: "v_training_gaps", logged_gap: g.logged_gap });
@@ -354,18 +360,84 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
   for (const p of phases) items.push({ source: "v_phase_state", ...p });
   for (const a of active) items.push({ source: "v_active_adaptations", ...a });
 
-  notEvaluable.push(
-    "Resting-HR / HRV flag: not evaluated yet. wellness_daily holds resting HR and HRV, " +
-      "but the flag over it is not built; the spec's flag also needs a worse subjective " +
-      "signal and 6 weeks of data.",
-  );
+  // Resting HR, HRV and sleep (v_wellness_signals, TP-4): each its own item,
+  // never combined into a score. Only origins cleared for the model reach it
+  // (data_origin_policy); the rest are counted, never described.
+  const shownWellness = wellness.filter((w) => w.model_eligible === true);
+  for (const w of shownWellness) {
+    // The row's own `source` is the device's ("garmin"); the evidence item's
+    // `source` names the view, as every other item's does.
+    const { model_eligible: _eligible, source: device, ...item } = w;
+    items.push({ source: "v_wellness_signals", ...item, recorded_by: device });
+  }
+  const withheldWellness = wellness.length - shownWellness.length;
+  if (withheldWellness > 0) {
+    notEvaluable.push(
+      `${withheldWellness} wellness signal(s) (resting HR, HRV or sleep) come from a data source ` +
+        "the athlete's data-origin policy keeps from the model: withheld, not normal and not missing.",
+    );
+  }
+  notEvaluable.push(...wellnessFlag(shownWellness, signals, items));
 
+  const cited = items.map((i) => i.rule).filter((r): r is string => typeof r === "string");
   return {
     as_of: today,
     items,
     not_evaluable: notEvaluable,
+    rule_evidence: await readRuleEvidence(db, cited),
     reference: { detraining: DETRAINING_REFERENCE, source: DETRAINING_SOURCE },
   };
+}
+
+/**
+ * The adaptive spec's section 9 flag, over what the model may read: a 7-day
+ * resting-HR or HRV mean beyond 0.5 x the athlete's own SD (v_wellness_signals
+ * `position` outside the band, which already needs 6 weeks of history) AND a
+ * worse subjective signal (a check-in energy bucket `lower`) produce a
+ * suggestion. A flag to raise, never a gate and never a score: the signals stay
+ * separate items, and the flag only names which ones moved. Pushes the flag
+ * item when both halves hold; returns what could not be evaluated.
+ */
+export function wellnessFlag(wellness: Row[], energy: Row[], items: EvidenceItem[]): string[] {
+  const objective = wellness.filter((w) => w.item === "resting_hr_bpm" || w.item === "hrv_overnight_ms");
+  const judged = objective.filter((w) => w.evaluable === true);
+  if (judged.length === 0) {
+    return [
+      objective.length === 0
+        ? "Resting-HR / HRV flag: not evaluable. No resting HR or HRV the model may read has been synced."
+        : "Resting-HR / HRV flag: not evaluable yet. It needs 6 weeks of history, 3 of the last 7 " +
+          "nights and 14 of the 28 before. Missing nights are not read as normal.",
+    ];
+  }
+  const moved = judged.filter((w) => w.position === "above" || w.position === "below");
+  if (moved.length === 0) return [];
+  const lower = energy.filter((s) => s.lower === true);
+  if (lower.length > 0) {
+    items.push({
+      source: "v_wellness_signals",
+      flag: "wellness_and_energy",
+      objective: moved.map((w) => ({
+        item: w.item,
+        position: w.position,
+        recent_mean: w.recent_mean,
+        recent_n: w.recent_n,
+        band_low: w.band_low,
+        band_high: w.band_high,
+        baseline_n: w.baseline_n,
+      })),
+      subjective: lower.map((s) => s.item),
+      note: "Adaptive spec section 9: a suggestion to raise with the athlete, never a gate. " +
+        "Each signal moved on its own; nothing here is a combined score.",
+    });
+    return [];
+  }
+  if (!energy.some((s) => s.evaluable === true)) {
+    return [
+      `Resting-HR / HRV flag: ${moved.map((w) => `${w.item} is ${w.position} its band`).join(", ")}, ` +
+        "but check-in energy is not evaluable, so the flag's subjective half cannot be judged.",
+    ];
+  }
+  return [];
 }
 
 /** Bytes of the evidence as stored (the column allows 32 KiB). */
@@ -406,12 +478,17 @@ export function freezeEvidence(
     return s === undefined || s === modality || s === "other" || s === "both";
   };
   const ordered = [...pinned, ...ev.items.filter(side)];
+  // The rules the kept items cite, with the evidence they carried today.
+  const citedBy = (items: EvidenceItem[]) =>
+    (ev.rule_evidence ?? []).filter((r) => items.some((i) => i.rule === r.rule));
   const out: Record<string, unknown> = {
     as_of: ev.as_of,
     items: ordered,
     not_evaluable: ev.not_evaluable,
     frozen: true,
   };
+  const rules = citedBy(ordered);
+  if (rules.length > 0) out.rule_evidence = rules;
   const size = () => new TextEncoder().encode(JSON.stringify(out)).byteLength;
   let trimmed = 0;
   while (
@@ -421,6 +498,13 @@ export function freezeEvidence(
     ordered.pop();
     trimmed++;
   }
-  if (trimmed > 0) out.trimmed_items = trimmed;
+  if (trimmed > 0) {
+    out.trimmed_items = trimmed;
+    // A rule only its trimmed items cited is no longer cited (smaller, so the
+    // snapshot still fits).
+    const kept = citedBy(ordered);
+    if (kept.length > 0) out.rule_evidence = kept;
+    else delete out.rule_evidence;
+  }
   return out;
 }

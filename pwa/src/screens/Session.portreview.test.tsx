@@ -12,6 +12,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { viWaitFor } from "../test-wait";
 import { MemoryRouter } from "react-router-dom";
 import { cacheDelete, cacheGet, cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
 import { resetAllSettings } from "../lib/settings";
@@ -171,7 +172,6 @@ afterEach(() => {
   resetAllSettings();
 });
 
-
 const pause = (ms = 260) =>
   act(async () => {
     await new Promise((r) => setTimeout(r, ms));
@@ -179,7 +179,7 @@ const pause = (ms = 260) =>
 
 async function logMember(tag: string, expectedWrites: number) {
   fireEvent.click(await screen.findByRole("button", { name: `Log ${tag}` }));
-  await vi.waitFor(() => expect(queuedSets()).toHaveLength(expectedWrites));
+  await viWaitFor(() => expect(queuedSets()).toHaveLength(expectedWrites));
   // the duplicate-tap lock holds for 200 ms
   await pause();
 }
@@ -187,7 +187,6 @@ async function logMember(tag: string, expectedWrites: number) {
 const exList = () => equipment(
   ["bench-press","Bench Press","barbell"],["barbell-row","Barbell Row","barbell"],
   ["back-squat","Back Squat","barbell"],["fly","Dumbbell Fly","dumbbell"]);
-
 
 const today = () => fireEvent.click(screen.getByRole("button", { name: /^Today's workout/ }));
 
@@ -208,7 +207,7 @@ describe("N1 staged warmup never leaks into another exercise", () => {
     await screen.findByText("round 1 of 2");
     await pause(150);
     fireEvent.click(screen.getByRole("button", { name: "Log A1" }));
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     expect(queuedSets()[0].exercise_id).toBe("bench-press");
     expect(queuedSets()[0].set_type).toBe("working");
   });
@@ -232,7 +231,7 @@ describe("N1 staged warmup never leaks into another exercise", () => {
     await go(/^Back Squat/);
     await go(/^Bench Press/);
     fireEvent.click(document.querySelector(".focus-log") as HTMLElement);
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     expect(queuedSets()[0].exercise_id).toBe("bench-press");
     expect(queuedSets()[0].set_type).toBe("working");
   });
@@ -425,7 +424,7 @@ describe("N3 Add exercise in Focus moves the dock to the new exercise", () => {
     fireEvent.click(screen.getByRole("button", { name: "increase load by 2.5 kg" }));
     await pause(50);
     fireEvent.click(screen.getByRole("button", { name: /^LOG SET/ }));
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     expect(queuedSets()[0]).toMatchObject({ exercise_id: "back-squat", load_kg: 102.5 });
   });
 
@@ -443,7 +442,7 @@ describe("N3 Add exercise in Focus moves the dock to the new exercise", () => {
     expect(await screen.findByRole("heading", { name: "Dumbbell Fly" })).toBeTruthy();
     await pause(120);
     fireEvent.click(screen.getByRole("button", { name: /^LOG SET/ }));
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     expect(queuedSets()[0]).toMatchObject({ exercise_id: "fly" });
   });
 });
@@ -460,7 +459,7 @@ describe("N5 RPE reaches the A1 set just logged, mid-round", () => {
     fireEvent.click(screen.getByRole("button", { name: "RPE" }));
     const dialog = await screen.findByRole("dialog", { name: /^Rate .*A1|^Rate .*set 1/ });
     fireEvent.click(within(dialog).getByRole("button", { name: "rpe 8" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     const [, replacement, original] = vi.mocked(outbox.enqueueCorrection).mock.calls[0]!;
     expect(original).toBe(originalId);
     expect(replacement).toMatchObject({ rpe: 8, exercise_id: "bench-press" });
@@ -503,13 +502,13 @@ describe("N6 bodyweight + Add load stays reachable during a rest", () => {
     await screen.findByRole("heading", { name: "Push Up" });
     await pause(120);
     fireEvent.click(screen.getByRole("button", { name: /^LOG SET/ }));
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     expect(await screen.findByRole("timer", { name: /^rest timer/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "+ Add load (belt or vest)" }));
     fireEvent.click(screen.getByRole("button", { name: /^increase added load/ }));
     await pause(260);
     fireEvent.click(screen.getByRole("button", { name: /^LOG SET/ }));
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(2));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(2));
     expect(queuedSets()[1]!.load_kg).toBeGreaterThan(0);
   });
 });

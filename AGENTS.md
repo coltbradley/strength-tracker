@@ -133,8 +133,11 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   programs.)
 - Every plan mutation goes through a locking, atomic database function. Once any session points at a
   day, its structure and prescriptions are locked for good; `sessions.planned_workout_id` is
-  immutable. Never bypass with bare PostgREST updates or relax the triggers. (§ Plan locks;
-  validate-db.)
+  immutable. Never bypass with bare PostgREST updates or relax the triggers. An edit on the user's
+  behalf passes `confirm_change` into that function, which checks it under the program lock (program,
+  then day). Each such change bumps `programs.revision` under that lock, and the app's draft confirm
+  compares it in its own UPDATE, never in a read before. (§ Plan locks; validate-db,
+  `scripts/plan-confirm-race.test.mjs`.)
 - Structure is adjacency: a ramp (same exercise consecutively), `superset_group`, `section`. The
   unit of grouping and reordering is the ENTRY, never one row. Main work is the null section,
   rendered as a label in both the plan editor and the session screen. A fourth grouping mechanism
@@ -162,13 +165,21 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   (check.)
 - Derived metrics (e1RM, volume, adherence, rest) live in `security_invoker` SQL views only, never
   stored, and set-derived views read `v_live_sets`, never `sets` (endurance: `v_live_activities`).
-  `coach_observations.evidence` is a frozen snapshot, never a current metric. (§ Derived metrics;
+  `coach_observations.evidence`, a proposal's provenance and `adaptation_outcomes` (append-only,
+  written by the check-back job) are frozen snapshots, never a current metric. (§ Derived metrics;
   validate-db.)
 - No SECURITY DEFINER function in `public` is callable by `anon` or `authenticated`; widening the
   empty allowlist needs a decision entry. A view rewrite starts from `pg_get_viewdef`. (§ SECURITY
   DEFINER; validate-db DB-13.)
 - A PostgREST bulk insert fills missing keys with NULL, not the default: row builders emit every
   defaulted column on every row. (§ Bulk inserts.)
+- Native sync reads: every public table is in `sync.tables` (through `sync.register`) or
+  `sync.never_sync`, decided in the migration that adds it. `sync.changes` holds keys, never row
+  data, and the pull is SECURITY INVOKER: RLS is its only read boundary. A migration that changes a
+  synced table's columns or registration ends with `sync.stream_changed(stream, repull, reason)`;
+  after any database restore, run `sync.rebase`. (→
+  `docs/superpowers/specs/2026-12-08-sync-pull-contract.md` §6, §9; validate-db,
+  `scripts/sync-pull.test.mjs`.)
 - A migration needing an extension PGlite lacks is guarded via `pg_available_extensions`, not
   forked. Secrets come from Vault at run time, never a migration literal. Prompt delivery is
   `pg_cron` -> `push-alerts` (`verify_jwt = false`, `/sweep` checks `x-sweep-secret`); alert kinds
@@ -180,7 +191,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   `= 'custom'`. Ownership lives only in `exercise_owners`; `exercises` never gains a per-viewer
   column (sole carve-out: `updated_at`/`updated_by`, an audit trail nothing branches on). Every MCP
   read of `exercises` scopes by owner (`requireExercise`). `delete_exercise` removes only
-  unreferenced custom rows. (§ Library sources.)
+  unreferenced custom rows. Every insert/update policy on a table referencing `exercises` requires
+  the exercise visible to the writer; the FK alone is an oracle. (§ Library sources; validate-db.)
 - `exercises.name` is untrusted cross-user input: 80 characters, single-line, no control or
   invisible characters. `images` holds upstream paths, never URLs. (§ Library sources; § Images.)
 
@@ -244,10 +256,14 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   invisible until the athlete confirms. Custom readiness items may never gate a rule. OSTRC is
   scored per instrument version and escalates on persistence; red flags are separate booleans. Cycle
   data is opt-in, never inferred, never gates a rule. (§ Subjective capture.)
-- Activity annotations, gear and race debriefs are the athlete's own tables, never columns on
-  `activities`; a coach row is a proposal hidden from fact views until the athlete confirms it, and a
-  revision supersedes. `v_weekly_continuity` is counts per week, never a ratio. (§ Annotations, gear,
-  continuity and debriefs; validate-db.)
+- REDs screening answers are opt-in yes/no items, never scored, written only from the athlete's
+  session, read only through `v_screening_answers` and, for the coach, `coach_safety`; withdrawal
+  stamps `withdrawn_at`, never deletes. (§ REDs screening; validate-db, check.)
+- Activity annotations, gear, race debriefs and running anchors (`zone_sets`) are the athlete's own
+  tables, never columns on `activities`; a coach or engine row is a proposal hidden from fact views
+  until the athlete confirms it (no tool can), and a revision supersedes. `v_weekly_continuity` is
+  counts per week, never a ratio. (§ Annotations, gear, continuity and debriefs; § Running
+  intensity; validate-db.)
 
 ## Security boundaries
 
@@ -290,10 +306,12 @@ ordering and flags (read their inline comments first).
 
 - **CI is unreliable** (dropped push events, Actions billing). Run the local commands below; a green
   or missing CI run is not evidence on its own.
-- **Deploys:** migrations apply on merge to `main` via the Supabase GitHub integration; Edge
-  Functions and the PWA deploy from `.github/workflows/deploy.yml` (Supabase CLI pinned 3.5.0, which
-  needs `db push --remote` and `--yes` on every hosted change). Pushing `main` deploys to
-  production: work on a branch and open a PR. Runbook: `docs/deploy.md`.
+- **Deploys:** two paths run on every push to `main`, whichever is first: the Supabase GitHub
+  integration (migrations and the `supabase/config.toml` functions, no checks) and
+  `.github/workflows/deploy.yml` (backend checks, then `db push`, all four Edge Functions, then the
+  PWA; Supabase CLI pinned 3.5.0, which needs `db push --remote` and `--yes` on every hosted
+  change). Pushing `main` deploys to production: work on a branch and open a PR. Runbook:
+  `docs/deploy.md`.
 - **Node 22** (`.nvmrc`) for the PWA tests and scripts.
 
 ## Commands
@@ -320,15 +338,20 @@ node scripts/build-exercise-seed.mjs
 npm --prefix scripts ci
 node scripts/validate-db.mjs
 node scripts/check-selects.mjs
+node --test scripts/view-perf.test.mjs scripts/advisor-lints.test.mjs
+node --test scripts/sync-pull.test.mjs   # on its own: beside view-perf it skews the timed budgets
 node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/check-invariants.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
+node --test scripts/plan-confirm-race.test.mjs   # throwaway Postgres (initdb, pg_ctl); skips locally without them
 node scripts/check-release-ledger.mjs
+node --test scripts/export/personal-export.test.mjs scripts/backup/backup.test.mjs
 node scripts/check-invariants.mjs --base origin/main
 
-# edge functions (Deno)
+# edge functions and the Mac Garmin pull (Deno)
 cd supabase/functions/mcp-server && deno check index.ts && deno test --allow-env --allow-net
 cd supabase/functions/coach && deno check index.ts && deno test --allow-env
 cd supabase/functions/push-alerts && deno check index.ts && deno test --allow-env
-cd supabase/functions/endurance-sync && deno check index.ts && deno test normalize.test.ts
+cd supabase/functions/endurance-sync && deno check index.ts && deno test --allow-env --allow-read
+cd scripts/garmin-mac && deno check --config ../../supabase/functions/endurance-sync/deno.json pull.ts && deno test --allow-read --allow-write --allow-run --allow-sys=hostname lock.test.ts
 
 # pwa (Node 22)
 cd pwa && npm ci && npm run build && npm test -- --run

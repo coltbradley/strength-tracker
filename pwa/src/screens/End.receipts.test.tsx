@@ -48,6 +48,7 @@ vi.mock("../lib/sync", () => ({
 
 import { End, endReceipts } from "./End";
 import { cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
+import { viWaitFor } from "../test-wait";
 
 const ACTIVE = {
   id: "sess-r",
@@ -123,7 +124,7 @@ describe("End screen (Version D)", () => {
       await screen.findByRole("heading", { name: "That’s the session." }),
     ).toBeTruthy();
     await screen.findByText(/3 SETS LOGGED/);
-    await vi.waitFor(() => {
+    await viWaitFor(() => {
       const t = within(tiles());
       expect(t.getByText("✓ ON SERVER").nextElementSibling?.textContent).toBe("2");
       expect(t.getByText("◐ ON PHONE").nextElementSibling?.textContent).toBe("1");
@@ -158,7 +159,7 @@ describe("End screen (Version D)", () => {
     h.proof.mockResolvedValue(null);
     renderEnd();
     await screen.findByText(/3 SETS LOGGED/);
-    await vi.waitFor(() => expect(screen.getByText("can’t confirm yet")).toBeTruthy());
+    await viWaitFor(() => expect(screen.getByText("can’t confirm yet")).toBeTruthy());
     expect(
       within(tiles()).getByText("✓ ON SERVER").nextElementSibling?.textContent,
     ).toBe("—");

@@ -5,6 +5,7 @@ import { must } from "../lib/db.ts";
 import { assertIsoDate } from "../lib/dates.ts";
 import { MCP_MAX_REQUEST_BODY_BYTES } from "../lib/requestBody.ts";
 import { assertEvidenceWithinRequestLimit, trimmedText } from "../lib/writeValidation.ts";
+import { type CitedRule, readRuleEvidence, RULE_KEY } from "../lib/evidence.ts";
 import {
   guard,
   jsonResult,
@@ -71,6 +72,77 @@ export function assertResolveShape(
   }
 }
 
+/**
+ * Keys of an observation's evidence the SERVER writes (TP-13): the cited
+ * rules' catalogue evidence and a PERSONAL basis. The model passes `rules`,
+ * `basis` and `exposures` instead, so it can never type a rule's label itself.
+ */
+export const SERVER_EVIDENCE_KEYS = ["rule_evidence", "basis", "exposures"] as const;
+
+/**
+ * The evidence policy's rules for an observation, before any read: reserved
+ * keys stay the server's, and a PERSONAL basis (spec section 7: the athlete's
+ * own response over at least 3 comparable exposures) names its exposure count
+ * and the rules it would tune. Pure, and exported for the test.
+ */
+export function assertObservationEvidenceShape(args: {
+  evidence?: Record<string, unknown>;
+  rules?: string[];
+  basis?: "personal_evidence";
+  exposures?: number;
+}): void {
+  const typed = SERVER_EVIDENCE_KEYS.filter((k) => args.evidence !== undefined && k in args.evidence);
+  if (typed.length > 0) {
+    throw new ToolError(
+      `evidence.${typed.join(", evidence.")} is written by the server. Pass the rule keys as ` +
+        "`rules` (and a personal finding as `basis` with `exposures`); the server stamps each " +
+        "rule's tag, source, population and risk from the catalogue.",
+    );
+  }
+  if (args.basis !== undefined && (args.exposures === undefined || (args.rules ?? []).length === 0)) {
+    throw new ToolError(
+      "basis 'personal_evidence' needs exposures (at least 3 comparable exposures in the " +
+        "evidence) and rules: the CONVENTION default(s) this finding would tune.",
+    );
+  }
+  if (args.exposures !== undefined && args.basis === undefined) {
+    throw new ToolError("exposures is only meaningful with basis 'personal_evidence'.");
+  }
+}
+
+/**
+ * The cited rules as the catalogue labels them, refusing a key it does not
+ * have and, for a PERSONAL basis, any rule that is not CONVENTION: the
+ * athlete's own response may tune a practice default, never override STRONG,
+ * MODERATE or NEGATIVE evidence (spec section 7).
+ */
+async function citedRules(
+  db: Db,
+  rules: string[],
+  basis: "personal_evidence" | undefined,
+): Promise<CitedRule[]> {
+  const found = await readRuleEvidence(db, rules);
+  const known = new Set(found.map((r) => r.rule));
+  const unknown = [...new Set(rules)].filter((r) => !known.has(r));
+  if (unknown.length > 0) {
+    throw new ToolError(
+      `Unknown guardrail rule(s): ${unknown.join(", ")}. get_guardrails lists every rule key.`,
+    );
+  }
+  if (basis === "personal_evidence") {
+    const fixed = found.filter((r) => r.tag !== "CONVENTION");
+    if (fixed.length > 0) {
+      throw new ToolError(
+        `Personal evidence may tune a CONVENTION default only: ${
+          fixed.map((r) => `${r.rule} is ${r.tag}`).join(", ")
+        }, which the athlete's own response never overrides. Record it without basis, or ` +
+          "cite only the CONVENTION rule it would tune.",
+      );
+    }
+  }
+  return found;
+}
+
 export function registerCoachObservations(
   server: McpServer,
   db: Db,
@@ -88,7 +160,13 @@ export function registerCoachObservations(
         "worth revisiting later. evidence should be the relevant slice of " +
         "get_trends' output, frozen at the moment of this call: it is read " +
         "back only for a then-vs-now comparison in resolve_observation, " +
-        "never as a live number.",
+        "never as a live number. When the conclusion applies a guardrail " +
+        "rule (an under-fuelling pattern, a gut-training step), pass its key " +
+        "in rules: the server freezes the rule's tag, source, population and " +
+        "risk with it. When it is the athlete's own response over 3 or more " +
+        "comparable exposures, pass basis 'personal_evidence' with exposures: " +
+        "that may tune a CONVENTION default only, and the athlete decides in " +
+        "the app whether to.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -122,6 +200,32 @@ export function registerCoachObservations(
             "When to revisit this, YYYY-MM-DD. Omit if this needs no " +
               "follow-up.",
           ),
+        rules: z
+          .array(z.string().min(1).max(80).regex(RULE_KEY))
+          .min(1)
+          .max(6)
+          .optional()
+          .describe(
+            "Guardrail rule keys this observation applies or would tune " +
+              "(get_guardrails lists them), e.g. ['fuel.under_fuelling']. " +
+              "Their evidence is frozen into this observation's evidence as " +
+              "rule_evidence; cite the tag from there.",
+          ),
+        basis: z
+          .enum(["personal_evidence"])
+          .optional()
+          .describe(
+            "'personal_evidence' when this observation is the athlete's own " +
+              "logged response (spec: PERSONAL). Needs exposures and rules, " +
+              "and every rule must be CONVENTION.",
+          ),
+        exposures: z
+          .number()
+          .int()
+          .min(3)
+          .max(500)
+          .optional()
+          .describe("With basis: how many comparable exposures the evidence covers (at least 3)."),
       },
     },
     (args) =>
@@ -132,6 +236,15 @@ export function registerCoachObservations(
         if (args.evidence !== undefined) {
           assertEvidenceWithinRequestLimit(args.evidence, MCP_MAX_REQUEST_BODY_BYTES);
         }
+        assertObservationEvidenceShape(args);
+        const ruleEvidence = args.rules === undefined ? [] : await citedRules(db, args.rules, args.basis);
+        // The model's numbers, then what the server read: a frozen snapshot of
+        // the labels as they were, never re-read as current (TP-13).
+        const evidence: Record<string, unknown> = {
+          ...(args.evidence ?? {}),
+          ...(ruleEvidence.length === 0 ? {} : { rule_evidence: ruleEvidence }),
+          ...(args.basis === undefined ? {} : { basis: args.basis, exposures: args.exposures }),
+        };
         const rows = must(
           await db.client
             .from("coach_observations")
@@ -140,7 +253,7 @@ export function registerCoachObservations(
               topic: args.topic,
               observation: args.observation,
               recommendation: args.recommendation ?? null,
-              evidence: args.evidence ?? {},
+              evidence,
               check_back_on: args.check_back_on ?? null,
               status: "open",
             })
@@ -149,7 +262,10 @@ export function registerCoachObservations(
         ) as unknown as ObservationRow[];
 
         return jsonResult({
-          data: { observation: rows[0] ?? null },
+          data: {
+            observation: rows[0] ?? null,
+            ...(ruleEvidence.length === 0 ? {} : { rule_evidence: ruleEvidence }),
+          },
           metadata: {
             note:
               "Recorded. When check_back_on arrives, compare the evidence " +

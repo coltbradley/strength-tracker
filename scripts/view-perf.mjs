@@ -21,6 +21,11 @@
 //     set notes, skips, training maxes, goals, bodyweight, check-ins,
 //     symptom episodes and reports, activities (with cross-source
 //     duplicates), coach_usage turns and extractions, and a training plan;
+//   - the December tables (ST-139, decemberSql): two years of Garmin
+//     activities with laps and streams, gear and post-run annotations, races
+//     and debriefs, disruptions, adaptations, weekly minimums, phase
+//     transitions, guardrail overrides and season drafts (daily wellness and
+//     weekly trail runs come with the history, from TP-4);
 //   - eight noise users at a tenth of that volume, so every view has other
 //     people's rows to filter out, as it does in production.
 //
@@ -34,12 +39,48 @@
 //     triggers read history (a set insert, a prescription insert into a
 //     future day). Anything that writes runs inside a transaction that is
 //     rolled back.
+//   - the native sync pull (ST-136): an initial page and a caught-up round;
+//     the write paths above include its capture triggers, and
+//     view-perf.test.mjs separately bounds what those triggers add.
+//   - ST-139: one activity's detail as the MCP endurance tool reads it (the
+//     stream views), the guardrail checks the MCP runs before writing a
+//     program, a season or a phase change, and a post-run annotation insert.
 //   - A view is read in FULL for the user: `sum(length(t::text))` forces
 //     every column, so the planner cannot drop a per-row app_tz() call the
 //     way it would for count(*). Real callers filter further, so this is an
 //     upper bound, which is what a budget should be.
-//   - Each probe runs once to warm, then RUNS times; the median is compared
-//     with the budget.
+//
+// How a probe is judged (ST-138). Wall-clock budgets on a shared runner were
+// most of CI's red: the same commit failed and then passed on a rerun, because
+// other test files (node --test runs them in parallel) or a noisy neighbour
+// slowed some runs by up to about 1.6x. Noise only ever ADDS time; a
+// regression raises every run, the fastest included. So:
+//   - each probe runs once to warm, then RUNS times, and the FASTEST run is
+//     compared with the budget (the median is reported beside it);
+//   - a probe over budget is timed again after the sweep, up to RETRIES more
+//     rounds, and fails only if it is over in every round. A probe more than
+//     ABORT_FACTOR times its budget on its warm-up and its first timed run is
+//     not timed further nor retried: that is a regression, not a busy
+//     runner, and a quadratic view would hold the suite for minutes;
+//   - budgets are in milliseconds on the reference runner (GitHub's
+//     ubuntu-latest), and scaled by this runner's speed: a calibration query
+//     that touches no migration (builtins only, so no schema change can move
+//     it) is timed before each round, and a runner slower than the reference
+//     gets proportionally more time, a faster one less (MIN_SCALE to
+//     MAX_SCALE), so a regression is as visible on a fast laptop as in CI.
+//     Measured 2026-12-08, it tracks CPU speed: four GitHub CPUs
+//     (calibration 0.76x, 0.88x, 1x, 1.30x; views 0.65x, 0.77x, 1x,
+//     1.42-1.59x) and an M-series Mac's performance cores (0.61-0.66x;
+//     views 0.54-0.61x). It does not see everything: views are memory-bound
+//     and on GitHub's shared VMs ran up to 1.2 times slower than their
+//     calibration predicted (two runs at 88 and 90 ms differed 1.4x). That
+//     is what the budgets' twofold headroom is for; CI's run-to-run noise
+//     within one runner is about 1%. Not a starved
+//     process: under macOS background QoS (taskpolicy -b) beside a busy app
+//     views slowed 3 to 7 times while it slowed 3, so time budgets at
+//     normal priority.
+// A deliberately slowed view still fails: the ST-107 test in view-perf.test.mjs
+// puts back the pre-fix app_tz and asserts it is caught.
 //
 // Budgets: PGlite (WASM, single connection, no parallelism) is several times
 // slower than the hosted Postgres, so a PGlite budget is not a production
@@ -70,8 +111,56 @@ export const BUDGETS = {
   ...both("v_weekly_volume", 1000, "app_tz per set row"),
   ...both("v_strength_gate_inputs", 2500, "one row per lift per session over all history (~3,900 here) from four linear passes over working sets; get_strength_status reads four weeks of it, timed separately"),
   "get_strength_status gate read": { ms: 2000, reason: "the baseline_date filter cannot reach below the windows (each baseline's inputs depend on the sessions after it), so this costs the same as the full service read" },
-  ...both("v_adherence", 1200, "every logged set against its prescription and training max"),
-  ...both("v_strength_fatigue_flags", 1200, "reads v_adherence in full"),
+  // ST-138 / #85: re-measured 2026-12-08 against this table's own rule
+  // (about twice the slower role, on the reference runner), from five CI runs
+  // on four GitHub CPUs, each run's times divided by its median speed against
+  // the reference run, worst case kept: v_adherence 851 ms,
+  // v_strength_fatigue_flags 904, v_rep_capacity_at_load 448,
+  // v_strength_benchmarks 392, v_strength_benchmark_points 353 (all through
+  // RLS). Set on a faster container (the two at 1200) or left on the default,
+  // they had 1.27-1.42 times that, and at one calibration GitHub's VMs ran
+  // views up to 1.2 times apart: these were the probes failing CI.
+  ...both("v_adherence", 1700, "every logged set against its prescription and training max"),
+  ...both("v_strength_fatigue_flags", 1800, "reads v_adherence in full"),
+  ...both("v_rep_capacity_at_load", 900, "v_strength_benchmarks for one kind: every working set through the exercise-name regex, grouped per session, then the baseline-vs-later windows over every (lift, load) series"),
+  ...both("v_strength_benchmarks", 800, "v_strength_benchmark_points, then the baseline-vs-later windows over every (lift, kind, load) series"),
+  ...both("v_strength_benchmark_points", 750, "every working set through the exercise-name regex, grouped per session and load, app_tz per point"),
+  // ST-139, measured 2026-12-08 with the December data: 696 ms through RLS on
+  // GitHub's runner, 411-422 ms on an M-series Mac. Callers read one activity
+  // ("activity detail: descent", about 1 ms), held to the default.
+  ...both("v_activity_descent", 1500, "every altitude sample of the athlete's two years of Garmin runs, walks and hikes (~370,000 at a 5 s stride) through a 5-point moving average and a lag"),
+  // TP-4. Measured 2026-12-08 on the owner's Mac mini under background QoS
+  // (nice 19, taskpolicy -b), where v_wellbeing_signals also reads 600-750:
+  // rls 550-740, service 430.
+  ...both("v_legs_weekly", 1500, "reads v_weekly_fractional_sets (app_tz per set row) for five lower-body muscles; the muscle filter reaches the set scan, so about half that view's cost, plus one row per run"),
+  // TP-6. The stream scans spec 8 names as the risk, bounded as it asks: every
+  // read is of runs started in the last 56 days (here ~40 runs of 45-75 min,
+  // 1 s samples, up to four channels unnested per run), inside a per-run
+  // LATERAL after the user filter, so the cost is linear in the athlete's last
+  // 8 weeks of samples and never in their history or in other users'.
+  // Measured 2026-12-08 with this harness on the owner's Mac mini under
+  // background QoS, beside a CPU-heavy app and other suites (runner scale
+  // 1.37-2.76, which understates QoS's slowdown of views): v_run_best_efforts
+  // fastest 1.75-1.84 s at scale 1.37; v_run_domain_time and
+  // v_anchor_candidates under half their scaled budgets in the same runs.
+  // Real callers filter further ("run domains 7d" below is the Today and
+  // coach-state read) and the candidates are read nightly.
+  ...both("v_run_best_efforts", 2500, "per run: time, distance and power unnested into 5 s buckets, then each of six durations' best window; 8 weeks of runs"),
+  ...both("v_run_domain_time", 2500, "per run: time (twice, shifted), heart rate and the upper channel unnested and classified sample by sample; 8 weeks of runs"),
+  ...both("v_anchor_candidates", 5000, "reads v_run_best_efforts in full, plus the drift test's per-minute HR and speed for every flat run of 40+ minutes; 8 weeks of runs; read by the nightly job"),
+  // TP-5. Measured 2026-12-08 on the owner's Mac mini at nice 5, beside other
+  // suites, runner scale 0.70: rls 913-935 ms, service 631-693 (about 1,330
+  // and 990 on the reference; more, since this Mac's views run faster than
+  // its calibration says). Every row's facts are read every time, so this is
+  // the whole read whatever the verdict.
+  ...both("training_picture_today", 3000, "one athlete's Today: v_strength_fatigue_flags (v_adherence in full, most of the cost), v_legs_weekly, v_wellbeing_signals, the load band, the Strength panel, and the guardrail engine (safety, phase gates, the spike-cap baseline)"),
+  // TP-8. Read on every in-app coach turn, in parallel with the other context
+  // sections (under CONTEXT_TIMEOUT_MS) and by get_training_state. Measured
+  // 2026-12-09 on the owner's Mac at nice 5, runner scale 0.60: rls 1,562 ms,
+  // service 1,157 (about 2,600 and 1,930 on the reference). The probes for
+  // guardrail_allowed_actions, which it calls for both kinds, are 91 and 48 ms
+  // (rls, service; running 23) and keep the default.
+  ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates and guardrail_allowed_actions for both kinds, every one read in full for the athlete"),
 };
 
 function both(view, ms, reason) {
@@ -79,15 +168,48 @@ function both(view, ms, reason) {
 }
 
 export const RUNS = Number(process.env.VIEW_PERF_RUNS ?? 3);
+/** Extra rounds for a probe over budget, after the sweep (ST-138). */
+export const RETRIES = Number(process.env.VIEW_PERF_RETRIES ?? 2);
+/** A probe this many times over its budget is a regression, not noise: no retry. */
+export const ABORT_FACTOR = 4;
+/** The most a slow runner's budgets are stretched, and a fast one's shrunk. */
+export const MAX_SCALE = 3;
+export const MIN_SCALE = 0.5;
 
+/**
+ * The runner-speed yardstick: PGlite's executor on builtins only (a series,
+ * md5, a time-zone conversion, a sort for the distinct), so no migration can
+ * change its cost. About as much work per row as the views do.
+ */
+export const CALIBRATION_SQL = `
+  select count(distinct (t at time zone 'America/Denver')::date)::int days, sum(length(md5(i::text)))::bigint chars
+    from (select i, timestamptz '2026-01-01 00:00+00' - i * interval '17 minutes' t
+            from generate_series(1, 100000) i) x`;
+/**
+ * CALIBRATION_SQL's fastest run on the reference runner: GitHub's
+ * ubuntu-latest, where CI holds the budgets, on the slower of the two CPUs it
+ * handed out on 2026-12-08 that budgets were set against (115.9 to 117 ms
+ * over three rounds, run 48140467970; the others 88, 101.6 and 151 ms, runs
+ * 48153847960, 48140444416 and 48144234760). An M-series Mac's performance
+ * cores run it in about 71-87 ms.
+ * Re-measure it whenever the budgets are re-measured on another machine:
+ * `node scripts/view-perf.mjs` and the test both print it.
+ */
+export const CALIBRATION_REFERENCE_MS = 116;
+
+// `roles`: the user's coach labels each day's first two working lifts
+// primary and the accessory block accessory (prescriptions.role); the others
+// leave role NULL, so both v_primary_lifts paths (role candidates, and the
+// most-trained fallback) are timed, the second through MAIN_USERS[1].
 export const MAIN_USERS = [
-  { id: "00000000-0000-4000-8000-00000000a001", tz: "America/Denver", scale: 1 },
-  { id: "00000000-0000-4000-8000-00000000b001", tz: "Europe/London", scale: 1 },
+  { id: "00000000-0000-4000-8000-00000000a001", tz: "America/Denver", scale: 1, roles: true },
+  { id: "00000000-0000-4000-8000-00000000b001", tz: "Europe/London", scale: 1, roles: false },
 ];
 export const NOISE_USERS = Array.from({ length: 8 }, (_, i) => ({
   id: `00000000-0000-4000-8000-00000000c${String(i).padStart(3, "0")}`,
   tz: ["Australia/Sydney", "America/New_York", "UTC", "Asia/Tokyo"][i % 4],
   scale: 0.1,
+  roles: i % 2 === 0,
 }));
 const DAYS = 1095; // three years
 
@@ -134,8 +256,72 @@ const HELPERS = `
   grant select on perf_seed.ex to authenticated, service_role;
 `;
 
+/**
+ * TP-6 (v_run_best_efforts, v_run_domain_time, v_anchor_candidates,
+ * v_zone_sets): the athlete's anchors and native power source, and a steady
+ * 45-minute treadmill run each week for 10 weeks (so the 56-day bound has
+ * runs on both sides of it) with 1 s streams: time, distance, heart rate,
+ * speed and native power. Those runs take the power boundary and the drift
+ * test; the road runs of the last 56 days are the December data's canonical
+ * Garmin copies (decemberSql: 5 s streams, no power), which take the speed
+ * boundary and feed the best efforts. Main users only: the stream views read
+ * a run's streams inside a per-run LATERAL after the user filter, so another
+ * user's streams are never touched, and seeding them would only cost time.
+ */
+function tp6Sql(U) {
+  // Steady 2.9 m/s and 230 W; HR 138 rising 3 bpm every 25 minutes (a drift
+  // of about 2%, so each run is a drift test).
+  const streams = (where) => `
+  insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s, power_source)
+  select a.id, a.user_id, c.channel, c.unit, c.samples, cardinality(c.samples), 1, c.src
+    from activities a
+   cross join lateral (
+     select array_agg(g::float8 order by g) t, array_agg((g + 1) * 2.9::float8 order by g) d,
+            array_agg((138 + (g / 1500) * 3)::float8 order by g) h, array_agg(2.9::float8 order by g) v,
+            array_agg(230::float8 order by g) p
+       from generate_series(0, a.elapsed_s - 1) g
+   ) s
+   cross join lateral (values ('time', 's', s.t, null::text), ('distance', 'm', s.d, null), ('heart_rate', 'bpm', s.h, null),
+                              ('speed', 'm/s', s.v, null), ('power', 'W', s.p, 'native')) c(channel, unit, samples, src)
+   where a.user_id = ${U} and ${where};`;
+  return `
+  insert into athlete_training_prefs (user_id, power_source) values (${U}, 'native');
+  insert into zone_sets (user_id, anchor, method, value, power_source, measured_on, inputs) values
+    (${U}, 'aet_hr', 'lab', 145, null, current_date - 20, '{}'),
+    (${U}, 'lthr', 'tt_30min', 172, null, current_date - 20, '{}'),
+    (${U}, 'critical_speed', 'time_trials', 4.0, null, current_date - 20, '{}'),
+    (${U}, 'critical_power', 'cp_efforts', 300, 'native', current_date - 20, '{}');
+  insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m)
+  select ${U}, 'manual', 'tm' || i, 'treadmill running', now() - (i * interval '7 days') - interval '50 hours', 2700, 2700, 8100
+  from generate_series(0, 9) i;
+  ${streams(`a.source = 'manual' and a.external_id like 'tm%'`)}
+  `;
+}
+
+/**
+ * TP-12 (v_screening_answers, coach_safety, training_picture_today's row 2):
+ * both opt-ins on and two years of screens, one per season start, each group
+ * answered, a yes in the newest general set (the referral), the oldest
+ * sensitive set withdrawn. Seeded as the athlete: answers and opt-ins are
+ * accepted only from their own session.
+ */
+function tp12Sql(U) {
+  return `
+  update athlete_training_prefs set screening_opt_in = true, screening_sensitive_opt_in = true where user_id = ${U};
+  insert into screening_answers (user_id, item_group, unintended_weight_loss, recurrent_illness, bone_stress_injury_ever,
+                                 persistent_fatigue, asked_at)
+  select ${U}, 'general', i = 0, false, null, i % 2 = 0, now() - (i * interval '91 days')
+  from generate_series(0, 7) i;
+  insert into screening_answers (user_id, item_group, menstrual_change, libido_change, asked_at)
+  select ${U}, 'sensitive', false, null, now() - (i * interval '91 days')
+  from generate_series(0, 7) i;
+  update screening_answers set withdrawn_at = now()
+   where user_id = ${U} and item_group = 'sensitive' and asked_at < now() - interval '600 days';
+  `;
+}
+
 /** One user's three years, all set-based SQL. `scale` thins the schedule. */
-function userSql({ id, tz, scale }) {
+function userSql({ id, tz, scale, roles = false }) {
   const U = `'${id}'::uuid`;
   const T = `perf_seed.t${id.slice(-4)}`; // this user's scratch tables
   const K = id; // key prefix for hashes
@@ -192,7 +378,7 @@ function userSql({ id, tz, scale }) {
            ((dd.ord % 4) * 5 + slot) % 24 as exn
     from ${T}_days dd, generate_series(0, 6) slot, (values (0), (1)) k(kind);
   insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max,
-                             load_kg, load_pct_tm, rest_seconds, notes, superset_group, set_type, section, tracking)
+                             load_kg, load_pct_tm, rest_seconds, notes, superset_group, set_type, section, tracking, role)
   select perf_seed.u('${K}rx' || d || '.' || slot || '.' || kind), ${U}, perf_seed.u('${K}pw' || d), exercise_id,
          slot * 2 + kind,
          case when kind = 0 then 2 else 5 end,
@@ -205,7 +391,8 @@ function userSql({ id, tz, scale }) {
          case when slot in (4, 5) and kind = 1 then 1 end,
          case when kind = 0 then 'warmup' else 'working' end::set_type,
          case when slot = 6 then 'Accessories' end,
-         'reps'::tracking_mode
+         'reps'::tracking_mode,
+         case when not ${roles} or kind = 0 then null when slot < 2 then 'primary' when slot = 6 then 'accessory' end
   from ${T}_rx;
   insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg)
   select perf_seed.u('${K}trx' || i || '.' || p), ${U}, perf_seed.u('${K}tw' || i), (select id from perf_seed.ex where n = p),
@@ -215,8 +402,10 @@ function userSql({ id, tz, scale }) {
   insert into training_maxes (user_id, exercise_id, value_kg, effective_date)
   select ${U}, e.id, 80 + e.n * 10 + p * 2.5, current_date - ${DAYS} + p * 42
   from perf_seed.ex e, generate_series(0, ${Math.floor(DAYS / 42)}) p where e.n < 4;
+  -- Pins: five main lifts, and one high-rep accessory (n = 20, always 15+
+  -- reps), which v_primary_lifts charts as a fixed-load lift.
   insert into goals (user_id, exercise_id, target_e1rm_kg, target_date)
-  select ${U}, id, 150 + n * 10, current_date + 90 from perf_seed.ex where n < 5;
+  select ${U}, id, 150 + n * 10, current_date + 90 from perf_seed.ex where n < 5 or n = 20;
   insert into exercise_prefs (user_id, exercise_id, bar_kg, rest_seconds, load_step_kg, load_style, updated_at)
   select ${U}, id, 20, 120, 2.5, 'plates', now() from perf_seed.ex where n < 10;
   insert into exercise_notes (user_id, exercise_id, note) select ${U}, id, 'cue ' || n from perf_seed.ex where n < 8;
@@ -321,7 +510,41 @@ function userSql({ id, tz, scale }) {
   select ${U}, 'strava', 's' || i, 'run', now() - (i * interval '56 hours') + interval '30 seconds', 3600 + i % 900, 3400 + i % 800,
          10000 + (i % 50) * 100, 100 + i % 300
   from generate_series(0, ${Math.round((DAYS / 7) * 3 * scale)}) i where i % 10 = 0;
+  -- TP-2: efforts the coach may see (the athlete's own files: origin
+  -- athlete_file), runs and every third a hike, about two in three with an
+  -- RPE tap, so the load views' estimate path (an unrated effort's median RPE
+  -- over the window before it) is timed on both modalities. Offset by 3 h 17 m
+  -- from the intervals.icu runs so the dedup matcher never pairs them.
+  insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, ascent_m,
+                          descent_m, perceived_rpe, rpe_recorded_at)
+  select ${U}, 'fit_upload', 'tp2-' || i, case when i % 3 = 2 then 'hike' else 'run' end,
+         now() - (i * interval '61 hours') - interval '3 hours 17 minutes', 2400 + i % 1200, 2300 + i % 1100,
+         8000 + (i % 40) * 100, 50 + i % 200, 50 + i % 190,
+         case when perf_seed.r('${K}arpe' || i) < 0.65 then 3 + i % 5 end,
+         case when perf_seed.r('${K}arpe' || i) < 0.65 then now() - (i * interval '61 hours') end
+  from generate_series(0, ${Math.round((DAYS / 7) * 3 * scale)}) i;
 
+  -- TP-4 (v_legs_weekly, v_wellness_signals): a weekly trail run, a third of
+  -- them with vert unknown, one in twenty a race linked to an event; and a
+  -- night of watch wellness every day, some measurements missing.
+  insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, ascent_m, descent_m)
+  select ${U}, 'manual', 't' || i, 'TrailRun', now() - (i * interval '7 days') - interval '30 hours', 5400 + i % 1800,
+         5000 + i % 1500, 14000 + (i % 30) * 200,
+         case when i % 3 = 0 then null else 400 + i % 500 end, case when i % 3 = 0 then null else 420 + i % 480 end
+  from generate_series(0, ${Math.round((DAYS / 7) * scale)}) i;
+  insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)
+  select ${U}, 'race', 'Race ' || a.i, a.started_at::date, 'B', 21, a.id
+  from (select id, started_at, row_number() over (order by started_at) as i
+          from activities where user_id = ${U} and external_id like 't%') a
+  where a.i % 20 = 0;
+  insert into wellness_daily (user_id, day, source, origin, resting_hr, hrv_overnight_ms, sleep_s)
+  select ${U}, current_date - d, 'garmin', 'garmin_api',
+         case when perf_seed.r('${K}rhr' || d) < 0.92 then 48 + d % 7 end,
+         case when perf_seed.r('${K}hrv' || d) < 0.9 then 55 + d % 11 end,
+         case when perf_seed.r('${K}slp' || d) < 0.95 then 23400 + (d % 9) * 600 end
+  from generate_series(0, ${Math.round(DAYS * scale)}) d;
+${scale >= 1 ? tp6Sql(U) : ""}
+${scale >= 1 ? tp12Sql(U) : ""}
   -- The coach: several turns on most days, each followed by an extraction.
   insert into coach_usage (user_id, created_at, model, input_tokens, output_tokens, cache_read_tokens, latency_ms,
                            tools_used, stop_reason, prompt, response, turn_id, kind)
@@ -340,21 +563,438 @@ function userSql({ id, tz, scale }) {
 }
 
 /**
+ * ST-139: the December tables. Until these were seeded, every view and
+ * guardrail function over them was timed on empty tables, so an ST-107-style
+ * regression there could not show. `decemberViews` lists the views over them;
+ * view-perf.test.mjs asserts each December table has rows for the main lifter
+ * and each of those views reads some.
+ */
+export const DECEMBER_TABLES = [
+  "activity_laps", "activity_streams", "wellness_daily", "events", "disruptions", "adaptation_proposals",
+  "activity_annotations", "gear", "race_debriefs", "weekly_minimums", "phase_transitions", "guardrail_overrides",
+  "season_proposals",
+];
+
+/** Public views that read a December table, directly or through another view. */
+export async function decemberViews(db) {
+  const tables = DECEMBER_TABLES.map((t) => `'${t}'`).join(", ");
+  return (
+    await db.query(`
+      with recursive uses(view_name, table_name) as (
+        select view_name::text, table_name::text from information_schema.view_table_usage where view_schema = 'public'
+        union
+        select u.view_name, v.table_name::text
+          from uses u join information_schema.view_table_usage v on v.view_schema = 'public' and v.view_name = u.table_name)
+      select distinct view_name from uses where table_name in (${tables}) order by 1`)
+  ).rows.map((r) => r.view_name);
+}
+
+/** Samples per stream: one every STREAM_STRIDE_S seconds (a watch's smart recording is 1 to 7 s). */
+const STREAM_STRIDE_S = 5;
+
+/**
+ * One user's December rows, written the way each arrives in production: the
+ * Garmin pull (endurance-sync /mac) as the service role, everything else as
+ * the athlete in the app or as a coach proposal the athlete then decides.
+ * Every guard trigger runs; nothing is inserted past one. Volumes, for a main
+ * lifter: two years of Garmin (about 600 activities, 5,000 laps, 5,000
+ * streams), a dozen more races with debriefs, and
+ * the season's transitions, disruptions, adaptations and overrides.
+ */
+function decemberSql({ id, tz, scale }) {
+  const U = `'${id}'::uuid`;
+  const K = id;
+  const T = `perf_seed.t${id.slice(-4)}`;
+  const n = (x) => Math.max(1, Math.round(x * scale)); // a count, thinned for a noise user
+  const main = scale >= 1;
+  const shoes = n(7); // the newest shoe's index; one every 140 days
+  const evidence = `jsonb_build_object('as_of', (current_date - 1)::text, 'items',
+    jsonb_build_array(jsonb_build_object('source', 'v_weekly_session_load', 'sessions', 3)))`;
+  return `
+  -- Garmin, as the Mac pull writes it: the service role, so no auth.uid() and
+  -- the ingest trigger keeps source garmin, origin garmin_api and the FIT
+  -- fidelity (30). Two years of it. Every intervals.icu run in that time
+  -- arrives again from Garmin: the dedup matcher pairs them and the
+  -- higher-fidelity copy becomes canonical, with the intervals.icu row (and
+  -- its Strava copy) now duplicates of it. Then the walks and hikes and the
+  -- strength sessions the watch recorded, which intervals.icu never had.
+  -- raw_file_path stays null: no view reads it, and the backup drill
+  -- (scripts/backup/seed-drill-source.mjs) uploads an object per row naming one.
+  select set_config('app.user_id', '', true), set_config('request.jwt.claims', '', true);
+  insert into activities (user_id, source, external_id, sport, sport_raw, started_at, elapsed_s, moving_s, distance_m,
+                          ascent_m, descent_m, avg_hr, max_hr, avg_cadence, name, origin, source_device, fit_file_id,
+                          fidelity, details_written_at)
+  select ${U}, 'garmin', 'g' || i.external_id, 'run', 'running', i.started_at + interval '4 seconds', i.elapsed_s, i.moving_s,
+         i.distance_m + 12, i.ascent_m, i.descent_m, i.avg_hr, i.avg_hr + 18, 164 + i.elapsed_s % 9, 'Run', 'garmin_api',
+         'Forerunner 965', 'fit-' || left(md5('${K}fit' || i.external_id), 24), 30, i.started_at + interval '2 hours'
+    from activities i
+   where i.user_id = ${U} and i.source = 'intervals_icu' and i.started_at > now() - interval '730 days'
+   order by i.started_at;
+  insert into activities (user_id, source, external_id, sport, sport_raw, started_at, elapsed_s, moving_s, distance_m,
+                          ascent_m, descent_m, avg_hr, max_hr, avg_cadence, name, origin, source_device, fit_file_id,
+                          fidelity, details_written_at)
+  select ${U}, 'garmin', 'gw' || j, w.sport, w.raw, now() - j * interval '103 hours' - interval '9 hours 41 minutes',
+         2400 + (j % 7) * 400, 2300 + (j % 7) * 380, 3000 + (j % 7) * 900,
+         case when w.sport = 'hike' then 280 + j % 400 else 15 + j % 40 end,
+         case when w.sport = 'hike' then 270 + j % 380 else 14 + j % 40 end,
+         104 + j % 15, 128 + j % 15, 108 + j % 10, initcap(w.sport), 'garmin_api',
+         'Forerunner 965', 'fit-' || left(md5('${K}fitw' || j), 24), 30, now() - j * interval '103 hours'
+    from generate_series(0, ${n(170)}) j
+   cross join lateral (select case when j % 3 = 0 then 'hike' else 'walk' end as sport,
+                              case when j % 3 = 0 then 'hiking' else 'walking' end as raw) w;
+  insert into activities (user_id, source, external_id, sport, sport_raw, started_at, elapsed_s, avg_hr, max_hr, name,
+                          origin, source_device, fit_file_id, fidelity, details_written_at)
+  select ${U}, 'garmin', 'gs' || s.id, 'strength', 'strength_training', s.started_at + interval '2 minutes',
+         extract(epoch from s.ended_at - s.started_at)::int - 240, 108, 151, 'Strength', 'garmin_api', 'Forerunner 965',
+         'fit-' || left(md5('${K}fits' || s.id), 24), 30, s.ended_at + interval '1 hour'
+    from sessions s
+   where s.user_id = ${U} and s.ended_at is not null and s.started_at > now() - interval '730 days'
+     and perf_seed.r('${K}gs' || s.id) < 0.3;
+
+  -- Each Garmin activity's laps (one a kilometre, a strength session one) and
+  -- streams (running dynamics on runs only; a strength session has time and
+  -- heart rate), with the gaps a watch leaves: heart-rate dropouts (null) and
+  -- zero ground contact when stopped, which the views filter out.
+  create table ${T}_g as
+    select id, started_at, sport, coalesce(moving_s, elapsed_s) as dur, distance_m as dist,
+           coalesce(ascent_m, 0) as up, coalesce(descent_m, 0) as down,
+           greatest(1, ceil(coalesce(distance_m, 0) / 1000.0))::int as laps
+      from activities where user_id = ${U} and source = 'garmin';
+  insert into activity_laps (activity_id, user_id, lap_index, started_at, elapsed_s, moving_s, distance_m, ascent_m,
+                             descent_m, avg_hr, max_hr, avg_speed_mps, avg_power_w, avg_cadence_spm, avg_gct_ms,
+                             avg_gct_balance_left_pct, avg_vertical_oscillation_mm, avg_vertical_ratio_pct,
+                             avg_step_length_mm, avg_temperature_c, intensity, lap_trigger)
+  select g.id, ${U}, k, g.started_at + (k * g.dur / g.laps) * interval '1 second',
+         round(g.dur::numeric / g.laps, 2), round(g.dur::numeric / g.laps * 0.97, 2),
+         case when g.dist is not null then round(least(1000, g.dist - k * 1000), 1) end,
+         round(g.up / g.laps, 1), round(g.down / g.laps, 1), 132 + (k * 3) % 25, 148 + (k * 3) % 25,
+         case when g.dist is not null then round(g.dist / g.dur, 3) end, null,
+         case when g.sport <> 'strength' then 160 + k % 12 end,
+         case when g.sport = 'run' then 236 + k % 20 end, case when g.sport = 'run' then 49.6 + (k % 9) / 10.0 end,
+         case when g.sport = 'run' then 84 + k % 9 end, case when g.sport = 'run' then 7.2 + (k % 8) / 10.0 end,
+         case when g.sport = 'run' then 1120 + (k * 7) % 90 end, 16 + k % 6,
+         'active', case when g.sport = 'strength' then 'manual' else 'distance' end
+    from ${T}_g g cross join lateral generate_series(0, g.laps - 1) k;
+  insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s, power_source)
+  select g.id, ${U}, c.channel, c.unit, x.samples, cardinality(x.samples), ${STREAM_STRIDE_S}, null
+    from ${T}_g g
+    join (values ('time', 's', 0), ('heart_rate', 'bpm', 0), ('distance', 'm', 1), ('speed', 'm/s', 1),
+                 ('cadence', 'spm', 1), ('altitude', 'm', 1), ('temperature', 'C', 1), ('gct', 'ms', 2),
+                 ('gct_balance', '%', 2), ('vertical_oscillation', 'mm', 2), ('vertical_ratio', '%', 2),
+                 ('step_length', 'mm', 2)) c(channel, unit, tier)
+      on c.tier <= case g.sport when 'run' then 2 when 'strength' then 0 else 1 end
+   cross join lateral (
+     select array_agg((case c.channel
+              when 'time' then k * ${STREAM_STRIDE_S}
+              when 'heart_rate' then case when k % 211 = 17 then null else 126 + 22 * sin(k / 37.0) + k % 7 end
+              when 'distance' then k * ${STREAM_STRIDE_S} * g.dist / g.dur
+              when 'speed' then g.dist / g.dur + 0.25 * sin(k / 7.0)
+              when 'cadence' then case when g.sport = 'run' then 166 else 112 end + 4 * sin(k / 11.0)
+              when 'altitude' then 1580 + 35 * sin(k / 53.0) + 6 * sin(k / 5.0)
+              when 'temperature' then 14 + 4 * sin(k / 300.0)
+              when 'gct' then case when k % 149 = 0 then 0 else 240 + 14 * sin(k / 13.0) end
+              when 'gct_balance' then 49.8 + 1.2 * sin(k / 17.0)
+              when 'vertical_oscillation' then 86 + 5 * sin(k / 19.0)
+              when 'vertical_ratio' then 7.4 + 0.4 * sin(k / 23.0)
+              when 'step_length' then 1130 + 60 * sin(k / 29.0)
+            end)::float8 order by k) as samples
+       from generate_series(0, least(20000, g.dur / ${STREAM_STRIDE_S}) - 1) k) x;
+
+  -- (Wellness, a night a day for three years, is written with the history:
+  -- TP-4's block in userSql.)
+  select set_config('app.user_id', '${id}', true);
+
+  -- From here on, the athlete in the app. They discard a few copies: some
+  -- Strava duplicates (a discarded copy still counts toward its run's model
+  -- eligibility) and a few old runs.
+  update activities set discarded_at = now() - interval '30 days'
+   where user_id = ${U}
+     and ((source = 'strava' and perf_seed.r('${K}dis' || external_id) < 0.3)
+       or (source = 'intervals_icu' and started_at < now() - interval '800 days' and perf_seed.r('${K}dis' || external_id) < 0.03));
+
+  -- Shoes, one every 140 days (the old ones retired below, after the runs
+  -- they wore are annotated: a retired shoe takes no new annotation), and a vest.
+  insert into gear (id, user_id, kind, name, initial_km, retire_at_km, created_at)
+  select perf_seed.u('${K}gear' || g), ${U}, 'shoe', 'Road shoe ' || (g + 1), case when g % 3 = 0 then 40 else 0 end, 700,
+         now() - (${DAYS} - g * 140) * interval '1 day'
+    from generate_series(0, ${shoes}) g;
+  insert into gear (id, user_id, kind, name, initial_km, created_at)
+  values (perf_seed.u('${K}gearv'), ${U}, 'other', 'Trail vest', 0, now() - interval '400 days');
+
+  -- The athlete's post-run log on about half the runs and walks: the shoe,
+  -- the HR source, fuel on long runs. Some revised later (the revision
+  -- supersedes), some written on the intervals.icu copy before the Garmin one
+  -- arrived; coach proposals waiting, and some dismissed.
+  insert into activity_annotations (user_id, activity_id, carbs_g, sodium_mg, fluid_ml, gear_id, hr_source, note, proposed_by)
+  select ${U}, a.id,
+         case when a.distance_m > 13500 then 40 + (a.distance_m::int / 100) % 30 end,
+         case when a.distance_m > 13500 then 300 + (a.distance_m::int / 10) % 400 end,
+         case when a.distance_m > 13500 then 500 + (a.distance_m::int / 10) % 500 end,
+         case when a.sport = 'run' then perf_seed.u('${K}gear' ||
+           least(${shoes}, greatest(0, floor((${DAYS} - extract(epoch from now() - a.started_at) / 86400) / 140)::int))) end,
+         case when perf_seed.r('${K}hrs' || a.id) < 0.7 then 'wrist' else 'chest_strap' end,
+         case when perf_seed.r('${K}ann' || a.id) < 0.05 then 'legs heavy' end, 'athlete'
+    from activities a
+   where a.user_id = ${U} and a.discarded_at is null and a.duplicate_of is null and a.sport in ('run', 'walk', 'hike')
+     and perf_seed.r('${K}ann' || a.id) < 0.5
+   order by a.started_at;
+  insert into activity_annotations (user_id, activity_id, carbs_g, fluid_ml, gear_id, hr_source, note, proposed_by)
+  select ${U}, n.activity_id, n.carbs_g, n.fluid_ml, n.gear_id, n.hr_source, 'corrected: ' || coalesce(n.note, 'fuel'), 'athlete'
+    from activity_annotations n
+   where n.user_id = ${U} and n.superseded_at is null and perf_seed.r('${K}rev' || n.id) < 0.06;
+  insert into activity_annotations (user_id, activity_id, hr_source, note, proposed_by)
+  select ${U}, d.id, 'chest_strap', 'logged before the watch synced', 'athlete'
+    from activities d
+   where d.user_id = ${U} and d.source = 'intervals_icu' and d.duplicate_of is not null
+     and perf_seed.r('${K}dup' || d.id) < 0.05;
+  -- The coach's proposals on the latest runs, oldest first, each answered
+  -- before the next is written the way the open cap (10 waiting, #116)
+  -- requires: all but the latest ten dismissed, and some of those too.
+  do $anp$
+  declare
+    v record;
+  begin
+    for v in select a.id, row_number() over (order by a.started_at) as k, count(*) over () as total
+               from (select id, started_at from activities
+                      where user_id = ${U} and duplicate_of is null and discarded_at is null and sport = 'run'
+                      order by started_at desc limit ${n(20)}) a
+              order by a.started_at
+    loop
+      insert into activity_annotations (id, user_id, activity_id, carbs_g, fluid_ml, note, proposed_by, confirmed_at)
+      values (perf_seed.u('${K}anp' || v.id), ${U}, v.id, 60, 750, 'You mentioned two gels and a bottle', 'coach', null);
+      if v.k <= v.total - 10 or perf_seed.r('${K}dsm' || perf_seed.u('${K}anp' || v.id)) < 0.4 then
+        update activity_annotations set dismissed_at = now() where id = perf_seed.u('${K}anp' || v.id);
+      end if;
+    end loop;
+  end
+  $anp$;
+  update gear set retired_at = now() - interval '10 days'
+   where user_id = ${U} and kind = 'shoe' and created_at < now() - interval '500 days';
+
+  -- Races, about one a quarter, each linked to the run it was: after the
+  -- backfill that is the Garmin copy, except where the link was made before
+  -- (the intervals.icu copy, now a duplicate, which v_race_lap_splits follows
+  -- to the canonical run). One discarded; two ahead; strength test days.
+  insert into events (id, user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m, terrain, activity_id,
+                      created_at, discarded_at)
+  select perf_seed.u('${K}race' || i.external_id), ${U}, 'race', 'Race ' || i.external_id,
+         (i.started_at at time zone '${tz}')::date, (array['A', 'B', 'C'])[1 + (x.i / 26) % 3],
+         round(i.distance_m / 1000.0, 2), round(i.ascent_m)::int, round(i.descent_m)::int,
+         case when (x.i / 26) % 2 = 0 then 'road' else 'trail' end,
+         case when x.i % 52 = 13 or g.id is null then i.id else g.id end,
+         i.started_at - interval '60 days', case when x.i % 260 = 169 then now() end
+    from activities i
+   cross join lateral (select substr(i.external_id, 2)::int as i) x
+    left join activities g on g.user_id = i.user_id and g.source = 'garmin' and g.external_id = 'g' || i.external_id
+   where i.user_id = ${U} and i.source = 'intervals_icu' and x.i % 26 = 13;
+  insert into events (id, user_id, kind, name, event_on, priority, distance_km, terrain, created_at)
+  values (perf_seed.u('${K}raceB'), ${U}, 'race', 'Spring half', current_date + 45, 'B', 21.1, 'road', now() - interval '90 days'),
+         (perf_seed.u('${K}raceA'), ${U}, 'race', 'Autumn marathon', current_date + 160, 'A', 42.195, 'road', now() - interval '120 days');
+  insert into events (id, user_id, kind, name, event_on, priority, exercise_id, attempts, created_at)
+  select perf_seed.u('${K}test' || t), ${U}, 'strength_test', 'Test day ' || (t + 1), current_date - 1050 + t * 180, 'B',
+         (select id from perf_seed.ex where n = t % 4), 3, now() - interval '1100 days'
+    from generate_series(0, 6) t;
+
+  -- A debrief for each past race (a DNF among them), a third revised later;
+  -- the coach's drafts for the two latest, one of them dismissed.
+  insert into race_debriefs (user_id, event_id, outcome, finish_s, place_overall, place_category, category, stopped_at_km,
+                             splits, conditions, temperature_c, carbs_g, sodium_mg, fluid_ml, fuelling_notes, problems,
+                             lessons, proposed_by)
+  select ${U}, e.id, case when e.k % 7 = 3 then 'dnf' else 'finished' end,
+         case when e.k % 7 <> 3 then a.elapsed_s end, case when e.k % 7 <> 3 then 40 + e.k * 3 end,
+         case when e.k % 7 <> 3 then 5 + e.k end, 'M35-39', case when e.k % 7 = 3 then round(e.distance_km * 0.6, 1) end,
+         jsonb_build_array(
+           jsonb_build_object('label', 'First third', 'at_km', round(e.distance_km / 3, 1), 'elapsed_s', a.elapsed_s / 3),
+           jsonb_build_object('label', 'Second third', 'at_km', round(e.distance_km * 2 / 3, 1), 'elapsed_s', a.elapsed_s * 2 / 3),
+           jsonb_build_object('label', 'Finish', 'at_km', e.distance_km, 'elapsed_s', a.elapsed_s)),
+         'cool and dry', 12, 60, 900, 1000, 'two gels', case when e.k % 4 = 0 then 'side stitch' end, 'start slower', 'athlete'
+    from (select e.*, row_number() over (order by e.event_on)::int as k
+            from events e
+           where e.user_id = ${U} and e.kind = 'race' and e.discarded_at is null and e.event_on < current_date) e
+    join activities a on a.id = e.activity_id and a.user_id = e.user_id;
+  insert into race_debriefs (user_id, event_id, outcome, finish_s, splits, lessons, proposed_by)
+  select d.user_id, d.event_id, d.outcome, d.finish_s, d.splits, 'on reflection: ' || d.lessons, 'athlete'
+    from race_debriefs d
+   where d.user_id = ${U} and perf_seed.r('${K}drev' || d.event_id) < 0.35;
+  insert into race_debriefs (id, user_id, event_id, outcome, finish_s, splits, problems, proposed_by, confirmed_at)
+  select perf_seed.u('${K}rdp' || e.id), ${U}, e.id, 'finished', a.elapsed_s, '[]', 'You said the hills hurt', 'coach', null
+    from (select * from events
+           where user_id = ${U} and kind = 'race' and discarded_at is null and event_on < current_date
+           order by event_on desc limit 2) e
+    join activities a on a.id = e.activity_id and a.user_id = e.user_id;
+  update race_debriefs set dismissed_at = now()
+   where id = (select id from race_debriefs where user_id = ${U} and proposed_by = 'coach' order by event_id limit 1);
+
+  -- Disruptions: illness, travel, stress and gaps over three years, injuries
+  -- tied to their symptom episodes, one ongoing; coach proposals waiting and
+  -- dismissed (under the cap of ten open).
+  insert into disruptions (user_id, kind, starts_on, ends_on, fever_days, note, proposed_by, created_at)
+  select ${U}, x.kind, current_date - 1080 + k * 37, current_date - 1080 + k * 37 + 3 + k % 6,
+         case when x.kind = 'illness' then k % 4 end, case when k % 5 = 0 then 'noted in the app' end, 'athlete',
+         now() - (1080 - k * 37) * interval '1 day'
+    from generate_series(0, ${n(27)}) k
+   cross join lateral (select (array['illness', 'travel', 'travel', 'stress', 'illness', 'travel', 'total_inactivity',
+                                     'running_gap', 'travel'])[1 + k % 9] as kind) x;
+  insert into disruptions (user_id, kind, starts_on, ends_on, episode_id, proposed_by)
+  select ${U}, 'injury', current_date - 900 + e * 150, current_date - 900 + e * 150 + 21, perf_seed.u('${K}ep' || e), 'athlete'
+    from generate_series(0, 2) e;
+  insert into disruptions (user_id, kind, starts_on, note, proposed_by)
+  values (${U}, 'travel', current_date - 2, 'work trip', 'athlete');
+  insert into disruptions (id, user_id, kind, starts_on, ends_on, note, proposed_by, confirmed_at)
+  select perf_seed.u('${K}drp' || k), ${U}, (array['illness', 'stress', 'running_gap'])[1 + k % 3],
+         current_date - 20 - k * 30, current_date - 15 - k * 30, 'From chat ' || k, 'coach', null
+    from generate_series(0, 6) k;
+  update disruptions set dismissed_at = now()
+   where user_id = ${U} and id in (select perf_seed.u('${K}drp' || k) from generate_series(3, 6) k);
+
+  -- Adaptations: the coach's proposals every six weeks, the old ones
+  -- dismissed or left to go stale (a window that has ended can no longer be
+  -- confirmed), and three in force now, confirmed by the athlete. Each old one
+  -- is answered before the next is written, newest first, and at most four
+  -- are left stale: with the four current ones that stays inside the open
+  -- cap (8 waiting, #116), which counts a stale proposal until it is dismissed.
+  do $ad$
+  declare
+    waiting int := 0;
+  begin
+    for i in reverse ${n(24)}..0 loop
+      insert into adaptation_proposals (id, user_id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on,
+                                        change, explanation, evidence, proposed_by, confirmed_at, created_at)
+      select perf_seed.u('${K}ad' || k), ${U}, x.kind, x.modality,
+             case when x.kind = 'load_adjustment' then (select id from perf_seed.ex where n = k % 4) end,
+             perf_seed.u('${K}ph' || least(3, (k * 42) / 289)),
+             case when x.kind = 'illness_swap' then (select id from disruptions where user_id = ${U} and kind = 'illness' order by starts_on limit 1) end,
+             current_date - 1050 + k * 42, current_date - 1044 + k * 42, x.change, 'Proposal ' || k, ${evidence}, 'coach', null,
+             now() - (1051 - k * 42) * interval '1 day'
+        from generate_series(i, i) k
+       cross join lateral (select (array['deload', 'load_adjustment', 'volume_adjustment', 'stress_swap', 'detraining_replan',
+                                         'illness_swap'])[1 + k % 6] as kind) y
+       cross join lateral (select y.kind,
+                                  case when y.kind in ('deload', 'load_adjustment') then 'strength'
+                                       when y.kind in ('volume_adjustment', 'illness_swap') then 'running' else 'both' end as modality,
+                                  case y.kind when 'deload' then '{"volume_pct": -40}'
+                                              when 'load_adjustment' then '{"load_pct": -5}'
+                                              when 'volume_adjustment' then '{"volume_pct": 10}'
+                                              when 'stress_swap' then '{"swap": "easy_for_quality"}'
+                                              when 'detraining_replan' then '{"repeat_last_week": true}'
+                                              else '{"swap": "rest_for_session", "easy_days": 2}' end::jsonb as change) x;
+      if waiting >= 4 or perf_seed.r('${K}add' || perf_seed.u('${K}ad' || i)) < 0.85 then
+        update adaptation_proposals set dismissed_at = now() where id = perf_seed.u('${K}ad' || i);
+      else
+        waiting := waiting + 1;
+      end if;
+    end loop;
+  end
+  $ad$;
+  insert into adaptation_proposals (id, user_id, kind, modality, exercise_id, starts_on, ends_on, change, explanation, evidence,
+                                    proposed_by, confirmed_at)
+  values (perf_seed.u('${K}adc1'), ${U}, 'deload', 'strength', null, current_date - 3, current_date + 4,
+          '{"volume_pct": -40}', 'Deload week', ${evidence}, 'coach', null),
+         (perf_seed.u('${K}adc2'), ${U}, 'load_adjustment', 'strength', (select id from perf_seed.ex where n = 1),
+          current_date - 1, current_date + 13, '{"load_pct": -5}', 'Ease the bench back', ${evidence}, 'coach', null),
+         (perf_seed.u('${K}adc3'), ${U}, 'volume_adjustment', 'running', null, current_date + 7, current_date + 20,
+          '{"volume_pct": 10}', 'Build the mileage', ${evidence}, 'coach', null),
+         (perf_seed.u('${K}adp1'), ${U}, 'stress_swap', 'both', null, current_date, current_date + 6,
+          '{"swap": "shorter_session"}', 'A busy week', ${evidence}, 'coach', null);
+  update adaptation_proposals set confirmed_at = now()
+   where id in (perf_seed.u('${K}adc1'), perf_seed.u('${K}adc2'), perf_seed.u('${K}adc3'));
+
+  -- The weekly minimum, reset a few times.
+  insert into weekly_minimums (user_id, effective_from, min_lifts, min_runs, created_at)
+  select ${U}, current_date - 1090 + w * 300, (array[3, 3, 4, 3])[w + 1], (array[2, 3, 3, null])[w + 1],
+         now() - (1090 - w * 300) * interval '1 day'
+    from generate_series(0, ${main ? 3 : 0}) w;
+
+  -- The season's phase history on the live plan, confirmed one step at a
+  -- time (each confirmation must start from the phase the athlete is in), an
+  -- extension the coach proposed waiting, and a drop back dismissed.
+  ${[
+    ["start", null, 0, 0, null],
+    ["advance", 0, 1, 289, null],
+    ["extend", 1, 1, 489, 591],
+    ["advance", 1, 2, 578, null],
+    ["repeat", 2, 2, 728, null],
+    ["advance", 2, 3, 867, null],
+  ]
+    .map(
+      ([kind, from, to, on, revised]) => `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on,
+                               revised_ends_on, reason, proposed_by, created_at)
+  values (${U}, perf_seed.u('${K}tp1'), ${from === null ? "null" : `perf_seed.u('${K}ph${from}')`}, perf_seed.u('${K}ph${to}'),
+          '${kind}', current_date - ${DAYS} + ${on}, ${revised === null ? "null" : `current_date - ${DAYS} + ${revised}`},
+          'Phase ${kind}', 'athlete', now() - (${DAYS} - ${on}) * interval '1 day');`,
+    )
+    .join("\n  ")}
+  insert into phase_transitions (id, user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on,
+                                 reason, snapshot, proposed_by, confirmed_at)
+  values (perf_seed.u('${K}pte'), ${U}, perf_seed.u('${K}tp1'), perf_seed.u('${K}ph3'), perf_seed.u('${K}ph3'), 'extend',
+          current_date, current_date + 74, 'Two more weeks before the race', '{"ready": false}', 'coach', null),
+         (perf_seed.u('${K}ptd'), ${U}, perf_seed.u('${K}tp1'), perf_seed.u('${K}ph3'), perf_seed.u('${K}ph2'), 'drop_back',
+          current_date - 30, null, 'Missed a week', '{"ready": false}', 'coach', null);
+  update phase_transitions set dismissed_at = now() where id = perf_seed.u('${K}ptd');
+
+  -- The athlete's own thresholds on CONVENTION rules (read from the
+  -- catalogue, so this follows it), one scoped to the current phase, one
+  -- withdrawn later.
+  insert into guardrail_overrides (id, user_id, rule_key, phase_id, value, reason, basis, created_at)
+  select perf_seed.u('${K}go' || r.n), ${U}, r.key, case when r.n = 2 then perf_seed.u('${K}ph3') end,
+         jsonb_build_object(r.param, ((r.bounds ->> 'min')::numeric + (r.bounds ->> 'max')::numeric) / 2),
+         'My own call ' || r.n, case when r.n % 2 = 0 then 'personal_evidence' else 'athlete_choice' end,
+         now() - (400 - r.n * 50) * interval '1 day'
+    from (select c.key, p.key as param, p.value as bounds, row_number() over (order by c.key)::int as n
+            from jsonb_each(public.guardrail_catalogue()) c
+           cross join lateral (select key, value from jsonb_each(c.value -> 'params')
+                                where value ? 'min' order by key limit 1) p
+           where c.value ->> 'tag' = 'CONVENTION') r
+   where r.n <= ${main ? 5 : 1};
+  insert into guardrail_overrides (user_id, rule_key, value, reason, revokes_id, created_at)
+  select ${U}, rule_key, null, 'Back to the default', id, now() - interval '20 days'
+    from guardrail_overrides where id = perf_seed.u('${K}go1');
+
+  -- The coach's drafts of next season against the live plan, under the cap
+  -- of five open: some dismissed, two waiting.
+  insert into season_proposals (id, user_id, objective, starts_on, ends_on, lead, goals, phases, events, rationale,
+                                source_note, live_plan_id, created_at)
+  select perf_seed.u('${K}sp' || k), ${U}, 'Next season, draft ' || (k + 1), current_date + 61, current_date + 300, 'balanced',
+         jsonb_build_array(jsonb_build_object('kind', 'race', 'priority', 'A', 'label', 'Autumn marathon', 'event_index', 0)),
+         jsonb_build_array(
+           jsonb_build_object('name', 'Base', 'kind', 'base', 'modality', 'running', 'sessions_per_week', 4,
+                              'starts_on', (current_date + 61)::text, 'ends_on', (current_date + 160)::text),
+           jsonb_build_object('name', 'Build', 'kind', 'build', 'modality', 'running',
+                              'starts_on', (current_date + 161)::text, 'ends_on', (current_date + 280)::text),
+           jsonb_build_object('name', 'Taper', 'kind', 'taper', 'modality', 'running',
+                              'starts_on', (current_date + 281)::text, 'ends_on', (current_date + 300)::text),
+           jsonb_build_object('name', 'Keep strength', 'kind', 'maintenance', 'modality', 'strength',
+                              'starts_on', (current_date + 61)::text, 'ends_on', (current_date + 300)::text)),
+         jsonb_build_array(jsonb_build_object('kind', 'race', 'name', 'Autumn marathon', 'priority', 'A',
+                                              'event_on', (current_date + 300)::text, 'distance_km', 42.195)),
+         'Draft ' || (k + 1), 'coach chat', perf_seed.u('${K}tp1'), now() - k * interval '30 days'
+    from generate_series(0, ${main ? 4 : 1}) k;
+  update season_proposals set dismissed_at = now()
+   where id in (select perf_seed.u('${K}sp' || k) from generate_series(2, 4) k);
+  `;
+}
+
+/**
  * Plans for everyone first, then history. The order matters for seeding
  * speed only: each prescription insert's guard trigger asks whether any set
  * was logged against its day, and with 30,000 freshly inserted, never
  * ANALYZEd sets the cached plan for that question scans them all, so a second
  * user's plan seeded after a first user's history took minutes. Production
  * has statistics; the "insert prescription" probe measures the real path
- * after ANALYZE.
+ * after ANALYZE. The December tables come last (they build on the history).
+ * `analyze: false` leaves the tables without statistics, as right after a
+ * bulk load (the C-3 case: scripts/garmin-mac/README.md, step 4); everything
+ * timed for a budget runs after ANALYZE, except view-perf.test.mjs's #140
+ * probes, which time the eligibility readers before it.
  */
-export async function seedDataset(db, { users = [...MAIN_USERS, ...NOISE_USERS], log = () => {} } = {}) {
+export async function seedDataset(db, { users = [...MAIN_USERS, ...NOISE_USERS], log = () => {}, analyze = true } = {}) {
   await db.exec(HELPERS);
+  const PARTS = ["plan", "history", "december"];
   const jobs = users.flatMap((u) => {
     const { plan, history } = userSql(u);
-    return [{ u, part: "plan", sql: plan }, { u, part: "history", sql: history }];
+    return [{ u, part: "plan", sql: plan }, { u, part: "history", sql: history }, { u, part: "december", sql: decemberSql(u) }];
   });
-  jobs.sort((a, b) => (a.part === b.part ? 0 : a.part === "plan" ? -1 : 1));
+  jobs.sort((a, b) => PARTS.indexOf(a.part) - PARTS.indexOf(b.part));
   for (const { u, part, sql } of jobs) {
     const t0 = performance.now();
     // auth.uid() is the owner while seeding: some triggers (an athlete's own
@@ -367,7 +1007,7 @@ export async function seedDataset(db, { users = [...MAIN_USERS, ...NOISE_USERS],
     }
     log(`  seeded ${u.id} ${part} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   }
-  await db.exec(`analyze;`);
+  if (analyze) await db.exec(`analyze;`);
   const counts = (
     await db.query(`
       select (select count(*) from sets)::int sets,
@@ -380,7 +1020,70 @@ export async function seedDataset(db, { users = [...MAIN_USERS, ...NOISE_USERS],
              (select count(*) from coach_usage)::int coach_usage,
              (select count(*) from activities)::int activities`)
   ).rows[0];
+  // The main lifter's rows in each December table (ST-139).
+  counts.december = (
+    await db.query(`select ${DECEMBER_TABLES.map(
+      (t) => `(select count(*) from public.${t} where user_id = '${MAIN_USERS[0].id}')::int ${t}`,
+    ).join(", ")}`)
+  ).rows[0];
   return counts;
+}
+
+/**
+ * ST-139: the reads and checks over the December tables, the way their
+ * callers make them (the full-view reads are in listProbes with every view).
+ */
+async function decemberProbes(db, userId) {
+  const U = `'${userId}'::uuid`;
+  const read = (view, where) =>
+    `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.${view} t where t.user_id = ${U} and ${where}`;
+  // The newest Garmin run: what the MCP endurance tool opens (tools/endurance.ts).
+  const [run] = (
+    await db.query(`select id from public.activities where user_id = ${U} and source = 'garmin' and sport = 'run'
+                       and duplicate_of is null and discarded_at is null order by started_at desc limit 1`)
+  ).rows;
+  const probes = [];
+  if (run) {
+    probes.push(
+      { name: "activity detail: running dynamics (service)", object: "v_activity_running_dynamics", role: "service_role",
+        sql: read("v_activity_running_dynamics", `t.activity_id = '${run.id}'`) },
+      { name: "activity detail: descent (service)", object: "v_activity_descent", role: "service_role",
+        sql: read("v_activity_descent", `t.activity_id = '${run.id}'`) },
+      // The post-run log: the guard stamps a confirmation time from the
+      // athlete's history and supersedes the live note on every copy.
+      { name: "insert annotation (rls)", object: "activity_annotations", role: "authenticated", writes: true,
+        sql: `insert into public.activity_annotations (user_id, activity_id, carbs_g, fluid_ml, hr_source, proposed_by)
+              values (${U}, '${run.id}', 45, 600, 'wrist', 'athlete')` },
+    );
+  }
+  // The guardrail checks the MCP server runs before it writes (lib/guardrails.ts).
+  probes.push(
+    { name: "guardrail_check_program (service)", object: "guardrail_check_program", role: "service_role",
+      sql: `select length(public.guardrail_check_program(${U}, (
+              select jsonb_agg(jsonb_build_object('scheduled_date', (current_date + d)::text, 'prescriptions',
+                       (select jsonb_agg(jsonb_build_object('exercise_id', id, 'sets', 4)) from perf_seed.ex where n < 6)))
+                from generate_series(8, 14) d))::text)` },
+    { name: "guardrail_check_season (service)", object: "guardrail_check_season", role: "service_role",
+      sql: `select length(public.guardrail_check_season(${U}, jsonb_build_object(
+              'goals', jsonb_build_array(jsonb_build_object('kind', 'race', 'priority', 'A', 'label', 'Autumn marathon',
+                                                            'event_id', perf_seed.u('${userId}raceA')::text)),
+              'events', '[]'::jsonb,
+              'phases', jsonb_build_array(
+                jsonb_build_object('name', 'Base', 'kind', 'base', 'modality', 'running',
+                                   'starts_on', (current_date + 7)::text, 'ends_on', (current_date + 120)::text),
+                jsonb_build_object('name', 'Lift', 'kind', 'accumulation', 'modality', 'strength',
+                                   'starts_on', (current_date + 7)::text, 'ends_on', (current_date + 120)::text))))::text)` },
+    { name: "guardrail_check_phase_change (service)", object: "guardrail_check_phase_change", role: "service_role",
+      sql: `select length(public.guardrail_check_phase_change(${U}, 'extend', perf_seed.u('${userId}ph3'),
+              perf_seed.u('${userId}ph3'))::text)` },
+    { name: "guardrail_safety (service)", object: "guardrail_safety", role: "service_role",
+      sql: `select length(public.guardrail_safety(${U})::text)` },
+    // #132: it reads v_wellness_signals for resting HR. The athlete's own
+    // reads (Today, allowed actions) call it through RLS.
+    { name: "guardrail_safety (rls)", object: "guardrail_safety", role: "authenticated",
+      sql: `select length(public.guardrail_safety(${U})::text)` },
+  );
+  return probes;
 }
 
 /** Every probe: a name, the SQL to time, the role to run it as, and whether it writes. */
@@ -394,6 +1097,7 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     probes.push({ name: `${v} (rls)`, object: v, role: "authenticated", sql: read });
     probes.push({ name: `${v} (service)`, object: v, role: "service_role", sql: `${read} where t.user_id = '${userId}'` });
   }
+  probes.push(...(await decemberProbes(db, userId)));
   const U = `'${userId}'::uuid`;
   probes.push(
     // MCP get_strength_status, as the tool asks: one user, baselines from the
@@ -403,6 +1107,22 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
               select * from public.v_strength_gate_inputs
                where user_id = ${U} and baseline_date >= current_date - 28
                order by exercise_id, baseline_date, baseline_session_id) t` },
+  );
+  probes.push(
+    // The Strength panel's newest week per lift, as the Today line and the
+    // coach state read it (TP-3): one user, is_latest. is_latest is a window
+    // result, so this costs the full service read; it is here to say so.
+    { name: "strength panel latest", object: "v_primary_lift_trend", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_primary_lift_trend t
+             where t.user_id = ${U} and t.is_latest` },
+  );
+  probes.push(
+    // TP-6: this week's domain minutes, as the Today line and the coach state
+    // (run_domains_7d) read them: the started_at filter reaches the runs before
+    // any stream is unnested, so this stays well under the full read.
+    { name: "run domains 7d", object: "v_run_domain_time", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_run_domain_time t
+             where t.user_id = ${U} and t.started_at >= now() - interval '7 days'` },
   );
   probes.push(
     { name: "app_tz(uuid) x1000", object: "app_tz", role: "service_role",
@@ -421,6 +1141,25 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "insert set (rls)", object: "sets", role: "authenticated", writes: true,
       sql: `insert into public.sets (id, user_id, session_id, exercise_id, set_index, load_kg, reps)
             select gen_random_uuid(), ${U}, md5('${userId}open')::uuid, (select id from perf_seed.ex where n = 0), 0, 100, 5` },
+    // Native sync (ST-136). The first page of an initial sync (from nothing,
+    // 1000 entries, each row read back through RLS), and the round a device
+    // that is caught up runs after every ping: it must stay cheap however
+    // long the user's history is.
+    { name: "sync_pull initial page (rls)", object: "sync_pull", role: "authenticated",
+      sql: `select length(public.sync_pull('{}'::jsonb, 1000)::text)` },
+    // The caught-up cursor is built the way the pull stamps one (epoch,
+    // schema version of every stream, watermark now). A reset would time the
+    // wrong path, so it fails instead, naming the reason. Not `1 / 0`: the
+    // planner folds that constant and raises it whether or not the branch runs.
+    { name: "sync_pull caught-up round (rls)", object: "sync_pull", role: "authenticated",
+      sql: `select case when (p->>'reset')::boolean
+                    then ('sync_pull reset: ' || coalesce(p->>'reset_reason', '?'))::int
+                    else length(p::text) end
+              from (select public.sync_pull(jsonb_build_object(
+                'e', (select md5(concat_ws(':', s.system_identifier, c.timeline_id, e.epoch))
+                        from pg_control_system() s, pg_control_checkpoint() c, sync.epoch e),
+                'v', (select sum(version)::int from sync.streams),
+                'w', pg_snapshot_xmin(pg_current_snapshot())::text), 1000) p) x` },
     // A plan edit: one prescription into a future day. The guard trigger asks
     // whether any set was ever logged against the day's prescriptions.
     { name: "insert prescription (rls)", object: "prescriptions", role: "authenticated", writes: true,
@@ -429,45 +1168,167 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
             from public.planned_workouts w where w.user_id = ${U} and w.scheduled_date > current_date
             order by w.scheduled_date limit 1` },
   );
+  probes.push(
+    // TP-2: the load chart and the Today line, as they read. The Trends card
+    // reads 26 weeks of the lines (the Mac 52); the Today line and the coach
+    // state read this week beside its usual.
+    { name: "load trend 26 weeks (rls)", object: "v_load_trend", role: "authenticated",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_load_trend t
+             where t.local_date >= current_date - 182` },
+    { name: "load trend 26 weeks (service)", object: "v_load_trend", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_load_trend t
+             where t.user_id = ${U} and t.local_date >= current_date - 182` },
+    { name: "this week vs usual (service)", object: "v_weekly_load_vs_usual", role: "service_role",
+      sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_weekly_load_vs_usual t
+             where t.user_id = ${U} and t.in_progress` },
+  );
+  probes.push(
+    // TP-5: the Today glance, as the native Today asks for it (the athlete,
+    // through RLS) and as a service read does (the coach state, TP-8, builds
+    // on it). The whole answer is serialized, so nothing is skipped.
+    { name: "training_picture_today (rls)", object: "training_picture_today", role: "authenticated",
+      sql: `select length(public.training_picture_today(${U})::text)` },
+    { name: "training_picture_today (service)", object: "training_picture_today", role: "service_role",
+      sql: `select length(public.training_picture_today(${U})::text)` },
+    // TP-12: the coach's safety field, read on every coach turn by the service
+    // role (coach/context.ts); the athlete may read their own.
+    { name: "coach_safety (rls)", object: "coach_safety", role: "authenticated",
+      sql: `select length(public.coach_safety(${U})::text)` },
+    { name: "coach_safety (service)", object: "coach_safety", role: "service_role",
+      sql: `select length(public.coach_safety(${U})::text)` },
+  );
+  probes.push(
+    // TP-7 and TP-8: read on EVERY in-app coach turn (the per-turn block reads
+    // coach_state, which calls guardrail_allowed_actions for both kinds) and by
+    // MCP get_training_state and propose_adjustment's check. The whole answer
+    // is serialized, so nothing is skipped.
+    { name: "guardrail_allowed_actions strength (rls)", object: "guardrail_allowed_actions", role: "authenticated",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'strength', '{}'::jsonb)::text)` },
+    { name: "guardrail_allowed_actions strength (service)", object: "guardrail_allowed_actions", role: "service_role",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'strength', '{}'::jsonb)::text)` },
+    { name: "guardrail_allowed_actions running (service)", object: "guardrail_allowed_actions", role: "service_role",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'running', '{}'::jsonb)::text)` },
+    { name: "coach_state (rls)", object: "coach_state", role: "authenticated",
+      sql: `select length(public.coach_state(${U})::text)` },
+    { name: "coach_state (service)", object: "coach_state", role: "service_role",
+      sql: `select length(public.coach_state(${U})::text)` },
+  );
+  probes.push(
+    // TP-9: the check-back job measures one confirmed adaptation a call, once,
+    // daily (evaluate_adaptation_outcomes). Timed on the athlete's latest
+    // replan, which spans both sides: lifting sessions, every running read
+    // (each run's eligibility through the LATERAL OFFSET 0 probe), the long
+    // run against the 8 weeks before, and the pain trend. Execute is revoked
+    // from clients, so there is no RLS path: the service role is the role an
+    // operator runs it as, and the scheduler bypasses RLS like it.
+    { name: "adaptation_outcome_measures (service)", object: "adaptation_outcome_measures", role: "service_role",
+      sql: `select length(public.adaptation_outcome_measures(
+              (select id from public.adaptation_proposals
+                where user_id = ${U} and kind = 'detraining_replan' order by starts_on desc, id limit 1))::text)` },
+  );
   return probes;
 }
 
+/** One timed run, rolled back. `rows` is the probe's `n` column when it has one. */
 async function runOnce(db, probe, userId) {
   // PGlite is a single connection: role and GUC are reset around every probe.
   await db.exec(`begin; set local role ${probe.role}; select set_config('app.user_id', '${userId}', true);`);
   const t0 = performance.now();
   try {
-    await db.query(probe.sql);
+    const res = await db.query(probe.sql);
+    const n = res.rows[0]?.n;
+    return { ms: performance.now() - t0, rows: typeof n === "number" ? n : null };
   } finally {
-    const ms = performance.now() - t0;
     await db.exec(`rollback;`);
-    runOnce.last = ms;
   }
-  return runOnce.last;
 }
 
 export function budgetFor(name) {
   return BUDGETS[name]?.ms ?? DEFAULT_BUDGET_MS;
 }
 
-/** Time every probe; returns rows sorted slowest first. */
-export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, filter, log = () => {} } = {}) {
+/** CALIBRATION_SQL's fastest of `runs` runs, after one to warm. */
+export async function calibrate(db, runs = 5) {
+  let best = Infinity;
+  for (let i = 0; i <= runs; i++) {
+    const t0 = performance.now();
+    await db.query(CALIBRATION_SQL);
+    if (i > 0) best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+}
+
+/** This runner's speed against the reference, clamped to [MIN_SCALE, MAX_SCALE]. */
+export function runnerScale(calibrationMs) {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, calibrationMs / CALIBRATION_REFERENCE_MS));
+}
+
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+/**
+ * The verdict on one probe from its attempts ({ times, budget } per round, the
+ * budget already scaled for that round): over only if EVERY round's fastest
+ * run is over that round's budget. Reports the round that came closest.
+ */
+export function judge(attempts) {
+  const scored = attempts.map((a) => ({ ...a, best: Math.min(...a.times) }));
+  const closest = scored.reduce((x, y) => (y.best / y.budget < x.best / x.budget ? y : x));
+  return {
+    best_ms: +closest.best.toFixed(1),
+    median_ms: +median(closest.times).toFixed(1),
+    budget_ms: Math.round(closest.budget),
+    runs: scored.reduce((n, a) => n + a.times.length, 0),
+    rounds: scored.length,
+    over: scored.every((a) => a.best > a.budget),
+  };
+}
+
+/**
+ * Time every probe; returns rows sorted slowest first. `scale` overrides the
+ * runner calibration (tests); `retries` rounds re-time what came out over;
+ * `budgetOf` maps a probe name to its unscaled budget (default: BUDGETS).
+ */
+export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retries = RETRIES, scale, filter, budgetOf = budgetFor, log = () => {} } = {}) {
   const probes = (await listProbes(db, userId)).filter((p) => !filter || filter(p));
-  const results = [];
-  for (const p of probes) {
+  const roundScale = async () => scale ?? runnerScale(await calibrate(db));
+  const timed = async (p, budget) => {
     const warm = await runOnce(db, p, userId);
     const times = [];
-    // Far over budget on the warm-up already: that run is the evidence, and
-    // repeating a quadratic view would hold the suite for minutes.
-    if (warm > budgetFor(p.name) * 4) times.push(warm);
-    else for (let i = 0; i < runs; i++) times.push(await runOnce(db, p, userId));
-    times.sort((a, b) => a - b);
-    const median = times[Math.floor(times.length / 2)];
-    const budget = budgetFor(p.name);
-    results.push({ name: p.name, object: p.object, role: p.role, median_ms: +median.toFixed(1), budget_ms: budget, over: median > budget });
-    log(`  ${median.toFixed(1).padStart(9)} ms  ${p.name}`);
+    for (let i = 0; i < runs; i++) {
+      times.push((await runOnce(db, p, userId)).ms);
+      // Far over budget on the warm-up AND on a timed run: that is the
+      // evidence, and more runs of a quadratic view would hold the suite.
+      // One slow warm-up alone is not (a busy runner can stall one run).
+      if (warm.ms > budget * ABORT_FACTOR && times[0] > budget * ABORT_FACTOR) {
+        return { times, budget, rows: warm.rows, aborted: true };
+      }
+    }
+    return { times, budget, rows: warm.rows, aborted: false };
+  };
+  let s = await roundScale();
+  const scales = [s];
+  const state = [];
+  for (const p of probes) {
+    const a = await timed(p, budgetOf(p.name) * s);
+    state.push({ p, attempts: [a], rows: a.rows });
+    log(`  ${Math.min(...a.times).toFixed(1).padStart(9)} ms  ${p.name}`);
   }
-  return results.sort((a, b) => b.median_ms - a.median_ms);
+  for (let round = 1; round <= retries; round++) {
+    const suspects = state.filter(({ attempts }) => {
+      const last = attempts.at(-1);
+      return !last.aborted && attempts.every((a) => Math.min(...a.times) > a.budget);
+    });
+    if (suspects.length === 0) break;
+    s = await roundScale();
+    scales.push(s);
+    log(`  retry ${round} (runner scale ${s.toFixed(2)}): ${suspects.map((x) => x.p.name).join(", ")}`);
+    for (const x of suspects) x.attempts.push(await timed(x.p, budgetOf(x.p.name) * s));
+  }
+  const rows = state
+    .map(({ p, attempts, rows }) => ({ name: p.name, object: p.object, role: p.role, rows, ...judge(attempts) }))
+    .sort((a, b) => b.best_ms - a.best_ms);
+  // The runner scale of each round, for the report.
+  return Object.defineProperty(rows, "scales", { value: scales });
 }
 
 /** The pre-fix app_tz(uuid) of 20261004010000, which scanned pg_timezone_names per call (ST-107). */
@@ -479,9 +1340,14 @@ export async function st107AppTz() {
 }
 
 export function formatTable(rows, limit = rows.length) {
-  const lines = ["| # | object | role | median ms | budget ms |", "| ---: | --- | --- | ---: | ---: |"];
+  const lines = [
+    "| # | object | role | rows | best ms | median ms | budget ms | runs |",
+    "| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+  ];
   rows.slice(0, limit).forEach((r, i) =>
-    lines.push(`| ${i + 1} | ${r.name}${r.over ? " **OVER**" : ""} | ${r.role} | ${r.median_ms} | ${r.budget_ms} |`),
+    lines.push(
+      `| ${i + 1} | ${r.name}${r.over ? " **OVER**" : ""} | ${r.role} | ${r.rows ?? ""} | ${r.best_ms} | ${r.median_ms} | ${r.budget_ms} | ${r.runs}${r.rounds > 1 ? ` (${r.rounds} rounds)` : ""} |`,
+    ),
   );
   return lines.join("\n");
 }
@@ -494,12 +1360,20 @@ async function main() {
   const counts = await seedDataset(db, { log: console.log });
   const seededMs = performance.now() - t0;
   console.log(`dataset (${(seededMs / 1000).toFixed(1)} s): ${JSON.stringify(counts)}`);
+  const calibration = await calibrate(db);
+  console.log(
+    `calibration: ${calibration.toFixed(1)} ms (reference ${CALIBRATION_REFERENCE_MS} ms; runner scale ${runnerScale(calibration).toFixed(2)})`,
+  );
   const rows = await measure(db, { log: process.stderr.isTTY || args.includes("--progress") ? console.error : () => {} });
+  console.log(`runner scale per round: ${rows.scales.map((s) => s.toFixed(2)).join(", ")}`);
   console.log(formatTable(rows));
+  const december = await decemberViews(db);
+  const empty = rows.filter((r) => december.includes(r.object) && r.rows === 0).map((r) => r.name);
+  console.log(`\nviews over the December tables (${december.length}): ${empty.length ? `EMPTY: ${empty.join(", ")}` : "every probe read rows"}`);
   const over = rows.filter((r) => r.over);
   if (jsonOut) {
     const { writeFile } = await import("node:fs/promises");
-    await writeFile(jsonOut, JSON.stringify({ counts, rows }, null, 2));
+    await writeFile(jsonOut, JSON.stringify({ counts, calibration, scales: rows.scales, rows }, null, 2));
   }
   await db.close();
   if (over.length) {

@@ -8,6 +8,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { viWaitFor } from "../test-wait";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import {
   cacheDelete,
@@ -131,6 +132,34 @@ beforeEach(async () => {
 function changeOwner(ownerId: string | null) {
   identity.ownerId = ownerId;
   for (const listener of identity.listeners) listener(ownerId);
+}
+
+/**
+ * Holds Finish inside its flush so a test can change the world before the
+ * cleanup runs. `reached` settles the moment end() calls flush(); `release`
+ * settles the flush.
+ *
+ * #128: end() races flush() against a 1.5 s window.setTimeout. A test that
+ * holds the flush must fake setTimeout from the click until it releases it,
+ * so only the flush can settle that race. On real timers, a loaded machine let
+ * 1.5 s pass between the click and the test's change, the timer won, and the
+ * cleanup ran before the condition under test existed; a longer wait bound
+ * only made that likelier. IndexedDB (fake-indexeddb) and React's act use
+ * setImmediate, which stays real.
+ */
+function holdFinishFlush() {
+  let release!: () => void;
+  let markReached!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    markReached = resolve;
+  });
+  vi.mocked(outbox.flush).mockImplementationOnce(() => {
+    markReached();
+    return new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  });
+  return { reached, release: () => release() };
 }
 
 function renderEndRoute() {
@@ -261,7 +290,7 @@ describe("End: session_skips at Finish", () => {
     fireEvent.click(endButton);
 
     // Operation snapshot persistence is awaited before queue admission.
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledOnce());
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledOnce());
     expect(vi.mocked(outbox.enqueue).mock.calls[0]?.[0]).toMatchObject({
       kind: "update",
       table: "sessions",
@@ -271,7 +300,7 @@ describe("End: session_skips at Finish", () => {
         notes: "Kept the last set smooth.",
       },
     });
-    await vi.waitFor(async () =>
+    await viWaitFor(async () =>
       expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined(),
     );
   });
@@ -303,7 +332,7 @@ describe("End: session_skips at Finish", () => {
     // before clicking, so the test cannot pass merely because the button
     // changed during bootstrap.
     fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(vi.mocked(outbox.enqueueBatch)).toHaveBeenCalledTimes(1),
     );
     const ops = vi.mocked(outbox.enqueueBatch).mock.calls[0]?.[0] ?? [];
@@ -338,7 +367,7 @@ describe("End: session_skips at Finish", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(vi.mocked(outbox.enqueueBatch)).toHaveBeenCalledTimes(1),
     );
     const ops = vi.mocked(outbox.enqueueBatch).mock.calls[0]?.[0] ?? [];
@@ -369,13 +398,13 @@ describe("End: session_skips at Finish", () => {
     // Finish still completes normally: the sessions update and the flush
     // race both still run. A dropped skip must never take the session
     // close down with it.
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1),
     );
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(vi.mocked(outbox.flush)).toHaveBeenCalledTimes(1),
     );
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(vi.mocked(outbox.enqueueBatch)).toHaveBeenCalledTimes(1),
     );
     const ops = vi.mocked(outbox.enqueueBatch).mock.calls[0]?.[0] ?? [];
@@ -409,10 +438,10 @@ describe("End: session_skips at Finish", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "End session" }));
 
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(screen.queryByRole("button", { name: "End session" })).toBeNull(),
     );
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1),
     );
     expect(vi.mocked(outbox.enqueueBatch)).not.toHaveBeenCalled();
@@ -431,18 +460,18 @@ describe("End: session_skips at Finish", () => {
 
     const first = render(<MemoryRouter><End /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
-    await vi.waitFor(() => expect(outbox.enqueueBatch).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(outbox.enqueueBatch).toHaveBeenCalledTimes(1));
     const firstOps = vi.mocked(outbox.enqueueBatch).mock.calls[0]?.[0] ?? [];
     const firstIds = firstOps.map((op) => (op as { payload: { id: string } }).payload.id);
     expect(firstIds).toHaveLength(1);
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(screen.getByRole("button", { name: "End anyway (counts as done)" })).toBeTruthy(),
     );
 
     first.unmount();
     render(<MemoryRouter><End /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
-    await vi.waitFor(() => expect(outbox.enqueueBatch).toHaveBeenCalledTimes(2));
+    await viWaitFor(() => expect(outbox.enqueueBatch).toHaveBeenCalledTimes(2));
     const secondOps = vi.mocked(outbox.enqueueBatch).mock.calls[1]?.[0] ?? [];
     expect(secondOps.map((op) => (op as { payload: { id: string } }).payload.id)).toEqual(firstIds);
   });
@@ -459,7 +488,7 @@ describe("End: session_skips at Finish", () => {
     render(<MemoryRouter><End /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "End anyway (counts as done)" }));
 
-    await vi.waitFor(async () =>
+    await viWaitFor(async () =>
       expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined(),
     );
     expect(outbox.enqueueBatch).toHaveBeenCalledOnce();
@@ -509,21 +538,21 @@ describe("End: session_skips at Finish", () => {
   });
 
   it("does not run post-Finish cache cleanup after the account changes during flush", async () => {
-    let resolveFlush!: () => void;
-    vi.mocked(outbox.flush).mockImplementationOnce(() => new Promise<void>((resolve) => {
-      resolveFlush = resolve;
-    }));
+    const flush = holdFinishFlush();
     await cacheSet("lastBodyweightKg", 77);
     await cacheSet(cacheKeys.doneWorkouts("program-a"), []);
     await cacheSet(cacheKeys.sessionSets(active.id), []);
 
     renderEndRoute();
-    fireEvent.click(await screen.findByRole("button", { name: "End session" }));
-    await vi.waitFor(() => expect(outbox.flush).toHaveBeenCalledOnce());
+    const endButton = await screen.findByRole("button", { name: "End session" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(endButton);
+    await flush.reached;
     await cacheSet(cacheKeys.activeSession, { ...active, id: "session-b" });
     changeOwner("owner-b");
     changeOwner("owner-a");
-    await act(async () => resolveFlush());
+    await act(async () => flush.release());
+    vi.useRealTimers();
 
     expect(await screen.findByRole("region", { name: "Session summary" })).toBeTruthy();
     expect(await cacheGet(cacheKeys.activeSession)).toMatchObject({ id: "session-b" });
@@ -536,18 +565,18 @@ describe("End: session_skips at Finish", () => {
   });
 
   it("does not delete a replacement active session during same-owner Finish cleanup", async () => {
-    let resolveFlush!: () => void;
-    vi.mocked(outbox.flush).mockImplementationOnce(() => new Promise<void>((resolve) => {
-      resolveFlush = resolve;
-    }));
+    const flush = holdFinishFlush();
     await cacheSet(cacheKeys.doneWorkouts("program-a"), []);
 
     renderEndRoute();
-    fireEvent.click(await screen.findByRole("button", { name: "End session" }));
-    await vi.waitFor(() => expect(outbox.flush).toHaveBeenCalledOnce());
+    const endButton = await screen.findByRole("button", { name: "End session" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(endButton);
+    await flush.reached;
     const replacement = { ...active, id: "session-b" };
     await cacheSet(cacheKeys.activeSession, replacement);
-    await act(async () => resolveFlush());
+    await act(async () => flush.release());
+    vi.useRealTimers();
 
     expect(await screen.findByRole("region", { name: "Session summary" })).toBeTruthy();
     expect(await cacheGet(cacheKeys.activeSession)).toEqual(replacement);

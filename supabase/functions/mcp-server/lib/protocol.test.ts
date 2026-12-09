@@ -441,7 +441,8 @@ const EXPECTED_ANNOTATIONS: Record<
   repeat_planned_workout: { readOnly: false, destructive: true },
   confirm_training_plan: { readOnly: false, destructive: true },
   remember: { readOnly: false, destructive: false },
-  update_memory: { readOnly: false, destructive: false },
+  // Rewords an existing fact in place: an overwrite (#95).
+  update_memory: { readOnly: false, destructive: true },
   submit_feedback: { readOnly: false, destructive: false },
   resolve_feedback: { readOnly: false, destructive: false },
   // Additive: a new open observation, never overwriting or deleting one.
@@ -471,6 +472,11 @@ const EXPECTED_ANNOTATIONS: Record<
   get_adaptation_proposals: { readOnly: true, destructive: false },
   propose_deload: { readOnly: false, destructive: false },
   propose_adjustment: { readOnly: false, destructive: false },
+  // TP-6: a read, and an anchor proposal the athlete confirms in the app.
+  get_zone_sets: { readOnly: true, destructive: false },
+  propose_zone_set: { readOnly: false, destructive: false },
+  // TP-8: the coach's state document, a read.
+  get_training_state: { readOnly: true, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },

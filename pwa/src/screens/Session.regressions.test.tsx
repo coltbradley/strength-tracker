@@ -9,6 +9,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { viWaitFor } from "../test-wait";
 import { MemoryRouter } from "react-router-dom";
 import { cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
 import { resetAllSettings } from "../lib/settings";
@@ -157,7 +158,6 @@ afterEach(() => {
 });
 
 
-
 const pause = (ms = 260) =>
   act(async () => {
     await new Promise((r) => setTimeout(r, ms));
@@ -186,7 +186,7 @@ describe("Corrections target the set's own exercise (C1) and the live row (C2)",
     fireEvent.click(sheet.getByRole("button", { name: "increase load by 2.5 kg" }));
     fireEvent.click(sheet.getByRole("button", { name: "Save correction" }));
 
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     const replacement = vi.mocked(outbox.enqueueCorrection).mock.calls[0]![1];
     expect(replacement).toMatchObject({
       exercise_id: "bench-press",
@@ -208,16 +208,16 @@ describe("Corrections target the set's own exercise (C1) and the live row (C2)",
     fireEvent.click(screen.getByRole("button", { name: "Fix" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "increase reps by 1" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     const [, firstReplacement, firstOriginal] = vi.mocked(outbox.enqueueCorrection).mock.calls[0]!;
     expect(firstOriginal).toBe(originalId);
     // the card now describes the replacement, not the voided row
-    await vi.waitFor(() => expect(screen.getByText("Bench Press · set 1 · 60 kg × 6")).toBeTruthy());
+    await viWaitFor(() => expect(screen.getByText("Bench Press · set 1 · 60 kg × 6")).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: "Fix" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "increase reps by 1" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(2));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(2));
     const [, secondReplacement, secondOriginal] = vi.mocked(outbox.enqueueCorrection).mock.calls[1]!;
     // the second correction starts from the live replacement: no second void of the first row
     expect(secondOriginal).toBe(firstReplacement.id);
@@ -235,16 +235,16 @@ describe("Corrections target the set's own exercise (C1) and the live row (C2)",
     fireEvent.click(screen.getByRole("button", { name: "Fix" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "increase reps by 1" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     const replacementId = vi.mocked(outbox.enqueueCorrection).mock.calls[0]![1].id;
-    await vi.waitFor(() => expect(screen.getByText("Bench Press · set 1 · 60 kg × 6")).toBeTruthy());
+    await viWaitFor(() => expect(screen.getByText("Bench Press · set 1 · 60 kg × 6")).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: "Note" }));
     fireEvent.change(await screen.findByPlaceholderText("Anything worth remembering about this set…"), {
       target: { value: "paused" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(
         vi.mocked(outbox.enqueue).mock.calls.some(
           ([op]) => op.kind === "insert" && op.table === "set_notes" && (op.payload as { set_id: string }).set_id === replacementId,
@@ -267,7 +267,7 @@ describe("Corrections target the set's own exercise (C1) and the live row (C2)",
     fireEvent.click(await screen.findByRole("button", { name: /^Void logged set 1/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Confirm void logged set 1/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Focus" }));
-    await vi.waitFor(() => expect((screen.getByRole("button", { name: "Note" }) as HTMLButtonElement).disabled).toBe(true));
+    await viWaitFor(() => expect((screen.getByRole("button", { name: "Note" }) as HTMLButtonElement).disabled).toBe(true));
     expect(screen.queryByRole("button", { name: "Fix last" })).toBeNull();
     expect(screen.getByRole("button", { name: "Swap" })).toBeTruthy();
   });
@@ -286,7 +286,7 @@ describe("RPE and Note keys say which set they rate (M1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "RPE" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Rate set 1, just saved" }));
     fireEvent.click(sheet.getByRole("button", { name: "rpe 8" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     const [, replacement, original] = vi.mocked(outbox.enqueueCorrection).mock.calls[0]!;
     expect(original).toBe(originalId);
     expect(replacement).toMatchObject({ rpe: 8, set_index: 0 });
@@ -295,7 +295,7 @@ describe("RPE and Note keys say which set they rate (M1)", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: /Rate set 1/ })).getByRole("button", { name: "CLOSE" }));
     await pause();
     fireEvent.click(screen.getByRole("button", { name: /^LOG SET$/ }));
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(2));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(2));
     expect(queuedSets()[1]!.rpe ?? null).toBeNull();
   });
 
@@ -372,10 +372,10 @@ describe("Superset keys act on the round (L2)", () => {
     renderSession();
     await screen.findByText("round 1 of 2");
     fireEvent.click(screen.getByRole("button", { name: "Log A1" }));
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     await pause();
     fireEvent.click(screen.getByRole("button", { name: "Log A2" }));
-    await vi.waitFor(() => expect(queuedSets()).toHaveLength(2));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(2));
     await pause();
     // the newest set is A2's; click the dock's Fix last KEY, not the rest
     // panel's own Fix button
@@ -403,11 +403,11 @@ describe("Superset keys act on the round (L2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fix last" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "increase load by 2.5 kg" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
 
     const [, replacement, voidedId] = vi.mocked(outbox.enqueueCorrection).mock.calls[0]!;
     expect(voidedId).toBe("a1-original");
-    await vi.waitFor(() => {
+    await viWaitFor(() => {
       const a1Card = [...document.querySelectorAll(".ss-card")].find((node) =>
         node.getAttribute("aria-label")?.startsWith("A1 "),
       );
@@ -439,7 +439,7 @@ describe("The rest-over cue is announced once (H2)", () => {
     });
     renderSession();
     await screen.findByRole("heading", { name: "Bench Press" });
-    await vi.waitFor(() => expect(played).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(played).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole("button", { name: "RPE" }));
     fireEvent.click(await screen.findByRole("button", { name: "CLOSE" }));

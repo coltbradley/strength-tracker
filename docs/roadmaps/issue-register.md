@@ -4,7 +4,32 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-212 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 19 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+214 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 17 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+
+## Open owner decision: this register's role (ST-186)
+
+As of 2026-12-08 this register holds the 268 consequences reconciled on 2026-10-03 and none of the December work. That work lives in Linear (team ST) and [the 2026-12-08 audit](../audits/2026-12-08-full-audit.md). `AGENTS.md` "Before you start" still sends bug and audit work here first and says the register is updated in the change that closes the Linear issue. On 2026-12-08 (ST-186, #96) the stale file references to `pwa/src/lib/coachContext.ts`, its trends test and `endurance-sync/providers.ts` were re-pointed at the current code, each with a `status_history` entry and no state change, so `node scripts/validate-issue-register.mjs` passes again. On 2026-12-09 a sweep recorded fixes merged since: BE-074 and BE-075 (Garmin A-75 and A-76, PR #163) moved from `deferred` to `completed_code`, and BE-091 (PR #171, #159) gained its restored TRENDS tests but stays `needs_reproduction`. Nothing else here was brought up to date.
+
+**Question for the owner:** should this register stay the evidence record for all bug and audit work and take in the December findings, or freeze at its 268 October consequences with Linear as the record for everything found since?
+
+1. **Extend.** Add a canonical item for each December finding (audit id, Linear id, evidence, acceptance, plan anchor) and keep the rule for all work.
+   - `AGENTS.md` "Before you start" and `docs/rules/process.md` "Before you start" stay as they are.
+   - Add `node scripts/validate-issue-register.mjs` to `.github/workflows/ci.yml`. It runs nowhere today, which is how #96 went unnoticed. The source index CSV gains the December sources and the remediation plan gains their anchors.
+   - Convention: every Linear issue that closes a finding also updates its register item, in the same PR.
+   - Cost: two hand-kept records of every finding.
+2. **Freeze for new work (recommended).** The register keeps its 268 October consequences and the acceptance record for the 212 completed ones (ST-3 to ST-6, `scripts/acceptance/`). Linear is the record for anything found after 2026-10-03.
+   - `AGENTS.md` "Before you start" becomes: bug and audit work starts in Linear and the latest `docs/audits/` report, and a finding from before 2026-10-04 reopens its canonical ID here. `docs/rules/process.md` "Before you start", `docs/README.md` (bug status row) and the release-ledger header say the same. `AGENTS.md` has about 130 words left under the 3,600 budget that `scripts/check-invariants.mjs` enforces.
+   - `scripts/validate-issue-register.mjs` stays as it is and goes into CI, so a later file move that strands a reference fails the PR that moves it. `scripts/check-invariants.mjs` is unchanged.
+   - Convention: "close the Linear issue and update the register" applies only to issues that carry a register ID (the remediation and acceptance issues).
+   - When the 212 acceptance is done, or the PWA it tests is retired, move to option 3.
+3. **Retire now.** Move the register, its JSON, the source index, the remediation plan and `scripts/validate-issue-register.mjs` to `docs/superpowers/archive/`. Linear holds everything.
+   - `AGENTS.md`, `docs/rules/process.md`, `docs/README.md` and the release-ledger header lose their pointers in the same change. `scripts/check-invariants.mjs` fails while `AGENTS.md` still names a moved path.
+   - `scripts/acceptance/` (`record.mjs`, `manifest.mjs`, `checklist.mjs`, `registerAcceptance.mjs`) reads the register, so the 212 pending acceptance results need a new home first.
+   - Convention: dropped.
+
+**Recommendation: option 2.** Linear already holds the December work, with evidence in PRs and the 2026-12-08 audit. A second hand-kept copy drifted within two months (#96). Two things only the register has: the map from 506 historical reports to 268 consequences, and the acceptance record for the 212 fixes still waiting on phone acceptance. Option 2 keeps both until that acceptance is done.
+
+Whichever option is chosen: the register has no state for a consequence whose code path was retired rather than fixed. BE-071 and BE-080 (the intervals.icu and Strava adapters, removed by `5133b38`) keep their old states with a note. A `retired` state would change `validate-issue-register.mjs`'s count sentence and the remediation plan's count table.
 
 ## Completion contract
 
@@ -236,8 +261,8 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-071 | Intervals timestamp normalization | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-071) |
 | [x] | BE-072 | Provider correction refresh preserves owner name | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-072) |
 | [x] | BE-073 | Provider-specific checkpoint and error handling | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-073) |
-| [ ] | BE-074 | Provider pagination still stops after first 200 | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-074) |
-| [ ] | BE-075 | Successful malformed provider body becomes empty sync | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-075) |
+| [x] | BE-074 | Provider pagination still stops after first 200 | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-074) |
+| [x] | BE-075 | Successful malformed provider body becomes empty sync | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-075) |
 | [ ] | BE-076 | Provider reads no deadline and serial | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-076) |
 | [ ] | BE-077 | Endurance credential bookkeeping still swallows errors | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-077) |
 | [ ] | BE-078 | Endurance request size/malformed JSON/default routes | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-078) |
@@ -295,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 212.
+Accepted 0, partial 0, failed 0, pending 214.
 
 No results recorded yet.
 

@@ -11,6 +11,16 @@ additional_redirect_urls = [
   "https://coltbradley.github.io/strength-tracker/",
   "http://localhost:5173",
 ]
+# Invite-only (ST-169, ST-173, #93): no one makes their own account, here or on
+# the hosted project. Left unset, the CLI default (true) opens sign-up on every
+# `supabase start` stack, and a CLI 2.x `config push` sends that default to
+# production as disable_signup=false. Accounts come from the owner (dashboard
+# invite or the admin API); local harnesses make theirs with the LOCAL admin API
+# (`receipts.mjs --local-signup`, `pwa/e2e/phase2.spec.mjs`). This is not the
+# Email provider: never set [auth.email] enabled (or its deprecated alias
+# [auth.email] enable_signup) to false, which stops every sign-in.
+# scripts/push-auth-config.sh refuses to push unless this line stays false.
+enable_signup = false
 
 # MCP sign-in (docs/decisions.md 2026-09-13). The hosted project is configured
 # in the dashboard; this mirrors it for `supabase start`. Dynamic registration

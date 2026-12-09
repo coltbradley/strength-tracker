@@ -11,6 +11,8 @@
 //   3. no migration leaves an UPDATE/DELETE policy on an append-only table
 //   4. AGENTS.md stays under its word budget and every path it names exists
 //   5. every plan/spec carries status front matter and sits in the right folder
+//   6. REDs screening answers reach an Edge Function only through coach_safety,
+//      called by the coach's context block (TP-12)
 //
 // Schema-level rules that need the replayed database (views read v_live_sets,
 // no adherence ratio, no callable SECURITY DEFINER) live in validate-db.mjs.
@@ -107,6 +109,16 @@ export const APPEND_ONLY_POLICY_RULES = {
   weekly_minimums: ["update", "delete"],
   activity_annotations: ["delete"],
   race_debriefs: ["delete"],
+  // TP-6: anchors are confirmed, dismissed or superseded, never deleted; the
+  // athlete's training prefs row is updated, never deleted.
+  zone_sets: ["delete"],
+  athlete_training_prefs: ["delete"],
+  // TP-12: a screening answer set is withdrawn (stamped), never deleted, until
+  // the owner decides whether withdrawal should hard-delete (spec 10, Q7).
+  screening_answers: ["delete"],
+  // TP-9: an adaptation's outcome is a frozen measurement, written once by the
+  // check-back job; nothing updates or deletes it.
+  adaptation_outcomes: ["update", "delete"],
 };
 // pw_delete_template: a template is dateless by constraint, so nothing can be
 // logged against it (AGENTS.md, soft delete; decisions.md 2026-09-05).
@@ -213,6 +225,34 @@ export function planFrontMatterProblems(files, exists) {
 }
 
 // ---------------------------------------------------------------------------
+// 6. REDs screening answers (TP-12) reach a model only through the in-app
+// coach's per-turn context block, which reads them through coach_safety (the
+// opt-in and withdrawal filters live in SQL). No Edge Function names the table
+// or its view: the service role bypasses RLS, so a direct read would skip
+// those filters, and no service caller may write an answer. Only
+// coach/context.ts calls coach_safety. An MCP tool that reads or writes the
+// answers is a privacy decision (the opt-in sheet names the in-app coach) and
+// is reviewed against coach/lib/disabledTools.ts before it lands here.
+export const SCREENING_READERS = {
+  coach_safety: ["supabase/functions/coach/context.ts"],
+  screening_referral: [],
+};
+
+/** files: [{ path, text }]. Returns "path:line name" findings. */
+export function screeningAnswerReads(files) {
+  const found = [];
+  for (const { path, text } of files) {
+    const code = stripJsComments(text);
+    const lineOf = (i) => code.slice(0, i).split("\n").length;
+    for (const m of code.matchAll(/\b(?:v_)?screening_answers\b/g)) found.push(`${path}:${lineOf(m.index)} ${m[0]}`);
+    for (const m of code.matchAll(/\b(coach_safety|screening_referral)\b/g)) {
+      if (!SCREENING_READERS[m[1]].includes(path)) found.push(`${path}:${lineOf(m.index)} ${m[1]}`);
+    }
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------
 // CLI
 const root = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -280,6 +320,10 @@ export function runAll({ base = "origin/main", log = console.log } = {}) {
   // 5
   const planFiles = walk(join(root, "docs/superpowers"), (p) => p.endsWith(".md")).map(read);
   report("plan/spec status front matter", planFrontMatterProblems(planFiles, repoExists));
+
+  // 6
+  report("screening answers reach an Edge Function only through coach_safety, in the coach's context",
+    screeningAnswerReads(fnFiles));
 
   return failures;
 }

@@ -18,6 +18,7 @@ import { TrainingMaxSheet } from "./TrainingMaxSheet";
 import { onPlanChanged } from "../lib/planChanges";
 import { notifyCoachDataChanged } from "../lib/coachChanges";
 import { resetDbForTests } from "../lib/db";
+import { viWaitFor } from "../test-wait";
 
 const h = vi.hoisted(() => ({ setTrainingMax: vi.fn(), getTrainingMaxes: vi.fn() }));
 
@@ -62,7 +63,7 @@ async function setBenchTm() {
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "SET TM" }));
   });
-  await vi.waitFor(() => expect(h.setTrainingMax).toHaveBeenCalled());
+  await viWaitFor(() => expect(h.setTrainingMax).toHaveBeenCalled());
 }
 
 describe("TrainingMaxSheet", () => {
@@ -89,12 +90,53 @@ describe("TrainingMaxSheet", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it("keeps up with the clock: left open past midnight, today moves with it (ST-184, E-8)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 7, 23, 59, 0));
+      h.getTrainingMaxes.mockResolvedValue({
+        data: [
+          { id: "tm1", exercise_id: "bench", value_kg: 100, effective_date: "2026-11-01" },
+          { id: "tm2", exercise_id: "bench", value_kg: 105, effective_date: "2026-12-08" },
+        ],
+        fromCache: false,
+        stale: null,
+      });
+      render(<TrainingMaxSheet onClose={() => {}} />);
+      // Monday night: tomorrow's 105 is scheduled, and a new value defaults to today.
+      expect(await screen.findByText(/SCHEDULED/)).toBeTruthy();
+      const date = screen.getByLabelText("effective date for the next training max") as HTMLInputElement;
+      expect(date.value).toBe("2026-12-07");
+
+      // Past midnight, without a remount: useLocalToday re-reads the clock.
+      vi.setSystemTime(new Date(2026, 11, 8, 0, 1, 0));
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(screen.queryByText(/SCHEDULED/)).toBeNull();
+      expect(date.value).toBe("2026-12-08");
+
+      // A date the lifter picked stays picked through the next rollover.
+      fireEvent.change(date, { target: { value: "2026-12-20" } });
+      vi.setSystemTime(new Date(2026, 11, 9, 0, 1, 0));
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(date.value).toBe("2026-12-20");
+      // ...and TODAY goes back to following the clock.
+      fireEvent.click(screen.getByRole("button", { name: "TODAY" }));
+      expect(date.value).toBe("2026-12-09");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("refreshes its current values after a coach training-max write", async () => {
     render(<TrainingMaxSheet onClose={() => {}} />);
     await screen.findByRole("button", { name: /Bench Press/ });
     expect(h.getTrainingMaxes).toHaveBeenCalledTimes(1);
 
     await act(async () => notifyCoachDataChanged(["trainingMaxes"]));
-    await vi.waitFor(() => expect(h.getTrainingMaxes).toHaveBeenCalledTimes(2));
+    await viWaitFor(() => expect(h.getTrainingMaxes).toHaveBeenCalledTimes(2));
   });
 });

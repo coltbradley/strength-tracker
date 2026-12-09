@@ -60,6 +60,25 @@ describe("mutation transport", () => {
     expect(deadKind(err!.code, err!.status)).toBe("rejected");
   });
 
+  it("ST-137: a policy refusal for an exercise the caller cannot see reads as the direct write's 42501: dead and blocked", async () => {
+    // log_set and skip_entries run under the insert policies (app_mutator is
+    // a member of authenticated), so the server ledgers rejected/42501 with
+    // the policy's wording, which must classify as the direct write did.
+    const skip = { id: "55555555-5555-4555-8555-555555555555", session_id: set.session_id, prescription_id: null,
+      exercise_id: "Their_Private_Lift", scope: "exercise" as const, reason: null };
+    for (const [table, payload] of [["sets", { ...set, prescription_id: "33333333-3333-4333-8333-333333333333" }],
+      ["session_skips", skip]] as const) {
+      const message = `new row violates row-level security policy for table "${table}"`;
+      const { t } = setup({ data: { status: "rejected", code: "42501", message, mutation_id: MID }, error: null });
+      const err = await t.insert(table, payload, ctx);
+      expect(err).toEqual({ message, code: "42501", status: 403 });
+      const op = { kind: "insert", table, payload } as Parameters<typeof classify>[0];
+      expect(classify(op, err!)).toBe("dead");
+      expect(deadKind(err!.code, err!.status)).toBe("blocked");
+      expect(isRetryable({ status: "dead", last_code: err!.code, last_status: err!.status } as OutboxItem)).toBe(true);
+    }
+  });
+
   it("reads a named refusal as a judgement on the row", async () => {
     const { t } = setup({ data: { status: "rejected", code: "set_id_taken", message: "taken", mutation_id: MID }, error: null });
     const err = await t.insert("sets", set, ctx);
@@ -94,6 +113,24 @@ describe("mutation transport", () => {
         expect(deadKind(err!.code, err!.status)).toBe("unknown");
         expect(isRetryable({ status: "dead", last_code: err!.code, last_status: err!.status } as OutboxItem)).toBe(true);
       }
+    }
+  });
+
+  it("ST-150: reads a missing grant (retry/42501) as the direct write's 403: dead, blocked, retryable, never discarded", async () => {
+    // The dispatcher answers retry/42501 only for the engine refusing its own
+    // code a privilege (a verdict 42501 is `rejected`, above). It must not
+    // stall the queue the way a transient retry does.
+    for (const table of ["sets", "exercise_prefs"] as const) {
+      const message = `permission denied for table ${table}`;
+      const { t } = setup({ data: { status: "retry", code: "42501", message, mutation_id: MID }, error: null });
+      const payload = table === "sets" ? set : { exercise_id: "Squat", bar_kg: 15, updated_at: T };
+      const err = await t.insert(table, payload, ctx);
+      expect(err).toEqual({ message, code: "42501", status: 403 });
+      const op = { kind: "insert", table, payload } as Parameters<typeof classify>[0];
+      // dead, not "discard": only the policy's wording drops an exercise pref
+      expect(classify(op, err!)).toBe("dead");
+      expect(deadKind(err!.code, err!.status)).toBe("blocked");
+      expect(isRetryable({ status: "dead", last_code: err!.code, last_status: err!.status } as OutboxItem)).toBe(true);
     }
   });
 

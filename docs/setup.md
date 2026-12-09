@@ -527,20 +527,29 @@ and says nothing at all about how many accounts there are. Open sign-up plus a
 per-user quota means a stranger who finds the function URL can make an account
 and run 150 turns a day on the Anthropic key belonging to whoever deployed this.
 
-**Close sign-up.** Dashboard → Authentication → Sign In / Providers, turn off
-"Allow new users to sign up". That is the project-wide switch; do not turn off
-the Email provider itself, which stops everyone signing in. Existing users keep
-signing in with emailed codes exactly as before. Check it took:
+**Close sign-up.** `supabase/config.toml` pins `[auth] enable_signup = false`,
+so `scripts/push-auth-config.sh` closes it. By hand it is Dashboard →
+Authentication → Sign In / Providers, "Allow new users to sign up" off. That is
+the project-wide switch; do not turn off the Email provider itself, which stops
+everyone signing in. Existing users keep signing in with emailed codes exactly
+as before. Check it took, once:
 
 ```bash
 curl -s https://<project-ref>.supabase.co/auth/v1/settings -H "apikey: <anon key>" | grep -o '"disable_signup":[a-z]*'
 # "disable_signup":true
 ```
 
-Run that check again after every `scripts/push-auth-config.sh`. That script
-runs `supabase config push`, and `supabase/config.toml` does not set
-`[auth] enable_signup`, whose CLI default is `true`. A push can therefore turn
-sign-up back on.
+A later push cannot turn it back on (#93). Before it contacts anything,
+`push-auth-config.sh` refuses a config that does not pin sign-up off, sets
+`enable_signup` anywhere else, allows anonymous sign-ins or turns the Email
+provider off. It also refuses a Supabase CLI older than 3, which pushed its own
+default for every key the file leaves out. Check again only if someone changes
+the switch in the dashboard.
+
+Local `supabase start` stacks have sign-up off too. Make a local user with the
+admin API: local Studio → Authentication → Add user, or the way
+`scripts/acceptance/receipts.mjs --local-signup` and `pwa/e2e/phase2.spec.mjs`
+do.
 
 **Allowlist the coach**, separately, so that an account you create for the PWA
 is not automatically a coach account:
@@ -622,6 +631,22 @@ before you closed the door — from reaching the API key.
    the MCP server keeps a zone for the life of an isolate.
 
 An MCP token for Claude outside the app is step 3 of "Adding another user".
+
+## Backups (once the project holds real data)
+
+The database is the only copy of each lifter's record, so set up the
+independent copy and drill it before relying on the app.
+
+- The steps are in `scripts/backup/README.md`: age keys, Keychain items,
+  `backup.env`, then `install.sh` on the Mac mini.
+- The schedule, the drill and a real restore are in `docs/deploy.md`,
+  "Backups and the restore drill".
+- **OWNER TODO (ST-189):** record the Supabase plan's backup retention and
+  whether PITR is on, and choose where the copy lives. The slots for both
+  are in that `docs/deploy.md` section.
+
+A lifter who wants their own data gets it with
+`scripts/export/personal-export.mjs` (same section).
 
 ## Error tracking (optional)
 

@@ -63,7 +63,12 @@ deploy's Supabase token is invalid.
 5. Tell the agent "deploy ran". It checks that `build.json` names `main` and
    that the Edge Functions are current, then starts the acceptance kit (ST-76).
 
-## 2. Retire intervals.icu (ST-102): before 2026-12-30
+## 2. Retire intervals.icu (ST-102): before 2026-12-31
+
+Its new API terms take effect on 2026-12-31 (`docs/decisions.md`, 2026-12-06).
+Closed 2026-12-07: the owner chose not to keep the intervals.icu history and
+production holds no intervals.icu credential, so nothing below remains to do
+(`scripts/owner-setup.sh` step 2). The steps are kept as the record.
 
 1. **Export first.** intervals.icu holds the only copy of your 2026 scale
    weight, wellness and ground-contact history. In intervals.icu, under

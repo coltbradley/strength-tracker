@@ -138,6 +138,38 @@ describe("outbox mutation ids", () => {
     expect(entry.retryable).toBe(true);
   });
 
+  it("ST-150: parks a missing grant as dead, keeps flushing, and lands it on Retry once the grant is back", async () => {
+    const B = set("55555555-5555-4555-8555-555555555555");
+    let granted = false;
+    const sent: Array<{ id: string; mutationId: string }> = [];
+    const rpc = async (_fn: string, args: { p_envelope: { mutation_id: string; args: { id: string } } }) => {
+      const { mutation_id, args: row } = args.p_envelope;
+      sent.push({ id: row.id, mutationId: mutation_id });
+      if (row.id === A.id && !granted)
+        return { data: { status: "retry", code: "42501", message: "permission denied for table sets", mutation_id }, error: null };
+      return { data: { status: "accepted", mutation_id, data: { set_id: row.id, created: true } }, error: null };
+    };
+    const transport = createMutationTransport({
+      legacy: scripted([]).transport,
+      client: { rpc } as unknown as RawMutationRpc,
+      enabled: () => true,
+      clientInfo: () => ({ platform: "pwa", build: "test" }),
+    });
+    const box = build(transport);
+    await box.enqueue({ kind: "insert", table: "sets", payload: A });
+    await box.enqueue({ kind: "insert", table: "sets", payload: B });
+    online = true;
+    await box.flush();
+    expect(sent.map((s) => s.id)).toEqual([A.id, B.id]);
+    expect([box.getStatus().dead, box.getStatus().pending]).toEqual([1, 0]);
+    const [entry] = await box.inspect();
+    expect([entry.cause, entry.retryable]).toEqual(["blocked", true]);
+    granted = true;
+    expect(await box.retryDead()).toEqual({ requeued: 1, stuck: 0 });
+    expect(sent.map((s) => s.id)).toEqual([A.id, B.id, A.id]);
+    expect([box.getStatus().dead, box.getStatus().pending]).toEqual([0, 0]);
+  });
+
   it("reports a set the server kept without its deleted prescription as it landed", async () => {
     const rx = set("44444444-4444-4444-8444-444444444444", "99999999-9999-4999-8999-999999999999");
     const synced: unknown[] = [];

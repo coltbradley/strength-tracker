@@ -29,6 +29,36 @@ describe("opToMutation", () => {
     expect(opToMutation(op({ kind: "update", table: "bodyweight_log", id: SID, patch: { weight_kg: 80 } }), { createdAt: T })).toBeNull();
   });
 
+  it("stamps exactly the patched fields: a key holding undefined is neither sent nor stamped (ST-184, E-3)", () => {
+    // IndexedDB's structured clone keeps an undefined value, JSON drops it, and
+    // the server refuses a stamp with no patched field as invalid_args (final).
+    const finish = opToMutation(
+      op({ kind: "update", table: "sessions", id: SID, patch: { ended_at: T, notes: undefined, session_rpe: 8, bodyweight_kg: undefined } }),
+      { createdAt: T, sessionPatchTimestamps: { session_rpe: "2026-12-07T10:05:00.000Z", notes: "2026-12-07T10:06:00.000Z" } },
+    );
+    expect(finish).toEqual({
+      name: "finish_session",
+      args: {
+        session_id: SID,
+        patch: { ended_at: T, session_rpe: 8 },
+        field_timestamps: { ended_at: T, session_rpe: "2026-12-07T10:05:00.000Z" },
+        precondition: "none",
+      },
+    });
+    const args = finish!.args as { patch: object; field_timestamps: object };
+    expect(Object.keys(args.field_timestamps).sort()).toEqual(Object.keys(args.patch).sort());
+    // The same holds for a mid-session patch and a discard.
+    expect(opToMutation(op({ kind: "update", table: "sessions", id: SID, patch: { notes: "x", session_rpe: undefined } }), { createdAt: T }))
+      .toEqual({ name: "patch_session", args: { session_id: SID, patch: { notes: "x" }, field_timestamps: { notes: T } } });
+    expect(opToMutation(op({ kind: "update", table: "sessions", id: SID, patch: { discarded_at: T, notes: undefined } }), { createdAt: T }))
+      .toEqual({ name: "discard_session", args: { session_id: SID, patch: { discarded_at: T }, field_timestamps: { discarded_at: T }, precondition: "none" } });
+    // A patch of nothing but undefined has nothing to send as a mutation.
+    expect(opToMutation(op({ kind: "update", table: "sessions", id: SID, patch: { notes: undefined } }), { createdAt: T })).toBeNull();
+    // null is a value (clearing a field), not an absence: it is sent and stamped.
+    expect(opToMutation(op({ kind: "update", table: "sessions", id: SID, patch: { notes: null } }), { createdAt: T }))
+      .toEqual({ name: "patch_session", args: { session_id: SID, patch: { notes: null }, field_timestamps: { notes: T } } });
+  });
+
   it("sends a set's payload as its args, field for field", () => {
     const payload = { id: SET, session_id: SID, exercise_id: "Squat", set_index: 0, load_kg: 100, reps: 5, performed_at: T, prescription_id: null };
     expect(opToMutation(op({ kind: "insert", table: "sets", payload }), { createdAt: T })).toEqual({ name: "log_set", args: payload });

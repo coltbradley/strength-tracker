@@ -61,13 +61,18 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   owner's own session, so the service-role MCP server can only propose. A row's
   content is fixed once written; a revision is a new row, and confirming it
   supersedes the previous live one (one live row per activity or race; for an
-  annotation, across every copy of the activity, via `activity_copies`). A
-  Every athlete write takes a per-athlete advisory lock in a BEFORE STATEMENT
-  trigger, before any row is locked, so a withdrawal and a confirmation cannot
-  deadlock. A
+  annotation, across every copy of the activity, via `activity_copies`).
+  Every athlete write to either table takes a per-athlete advisory lock in a
+  BEFORE STATEMENT trigger, before any row is locked, and the row guard takes
+  it again before a supersede: a withdrawal and a confirmation cannot
+  deadlock, and two confirmations at once serialize, the later one live,
+  instead of the second failing the live index with a 23505 a queue would
+  treat as final (debriefs since ST-185). A
   debrief is confirmed only while its event is still a past race, and
   `v_race_debriefs` hides one whose race was later moved forward. No delete
-  policies.
+  policies. Waiting coach proposals are capped per athlete
+  (`cap_open_proposals()`, #116): 10 annotations, 5 debriefs on races not
+  discarded.
 - An annotation attaches to the row it was written against and follows
   `duplicate_of` to the canonical copy; nothing is moved. That is the one reason
   `v_activity_annotations` and `v_activity_annotation_proposals`
@@ -99,6 +104,24 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   distance built on
   one; `get_race_debriefs` withholds the file's lap splits, never the athlete's
   own debrief.
+- Eligibility is per effort, the most restrictive origin over every copy
+  (`v_activity_model_eligibility`), and a copy the athlete DISCARDED still
+  counts. `discarded_at` is the athlete's to set; if discarding a hidden Garmin
+  copy cleared the run, the athlete would hold a switch over a third party's
+  terms, which `data_origin_overrides` (operator-written) exists to refuse.
+  (ST-185, audit C-7; validate-db "ST-185 C-7".)
+- A view or function that needs one activity's eligibility reads it through
+  the view, in a LATERAL subquery with `OFFSET 0` (`left join lateral (select
+  me.model_eligible from v_activity_model_eligibility me where me.activity_id
+  = a.id and me.user_id = a.user_id offset 0) m on true`), never a plain join
+  or an unfenced lateral, which the planner flattens into one. Without
+  statistics on `activities` (a fresh backfill, before autovacuum's ANALYZE)
+  a join re-aggregates the athlete's whole eligibility view once per
+  activity: 7.5 to 44 s per read on the perf dataset, against 0.07 to 0.5 s
+  fenced (#140, 20261209020000); 4.3 s against 7 ms for one statement of
+  `training_picture_today` (#175, 20261209040000). `scripts/view-perf.test.mjs`
+  finds every reader, views from `pg_depend` and functions from their bodies,
+  and times it without statistics.
 
 ## Subjective capture
 
@@ -150,7 +173,14 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   PROPOSAL: `proposed_by = 'coach'`, `confirmed_at` null, invisible to
   `v_injury_state` / `v_symptom_episode_state` until the athlete confirms it,
   and a trigger refuses confirmation from anything but the owner's session.
-  Never read `symptom_episodes` as facts without that filter.
+  Never read `symptom_episodes` as facts without that filter. Pending coach
+  proposals are capped per athlete in the database (`cap_open_proposals()`,
+  ST-183: 10 injury, 10 disruption, 5 season drafts against the live plan;
+  8 zone sets, TP-6; #116: 8 adaptation, stale ones included, 6 phase changes
+  against the live plan, 10 annotation, 5 race debriefs on races not
+  discarded), so injected text cannot flood the athlete with cards; raise a
+  cap there, never by counting in a tool, and rebuild the function from its
+  live definition, since every table's branch lives in that one body.
   `cycle_context` / `cycle_events` are OPT-IN and nothing anywhere infers a
   cycle from anything else. Phase is never computed and may not gate a rule (its
   performance effects are small and contested); absent menstruation screens and
@@ -169,7 +199,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - `adaptation_proposals` (20261207080000) follows the ST-108 proposal shape:
   coach rows land unconfirmed, only the owner's session confirms or
   dismisses, decided rows are fixed, nothing is deleted. Confirming records
-  the decision only; the plan changes through `update_planned_workout`.
+  the decision only; the plan changes through `update_planned_workout`. At
+  most 8 wait per athlete (`cap_open_proposals()`, #116), a stale one
+  counting until it is dismissed.
 - Evidence is server-built from owner-scoped views and frozen into the row.
   The model never writes evidence. Never recompute a frozen snapshot.
 - Guardrails come from ST-97 through `GuardrailEngine`
@@ -182,3 +214,91 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   per side (`v_strength_session_load`, `v_endurance_session_load`); only the
   weekly rollup and the gaps view read both, and strength views never read an
   endurance one (EB-19).
+
+## Legs and feel views (TP-4)
+
+- `v_legs_weekly` (20261208150000) is a cross-side rollup on the EB-19
+  allowlist: runs from `v_live_activities`, lower-body sets from
+  `v_weekly_fractional_sets`. Distance, ascent and descent are sums of the
+  KNOWN values with `runs_without_*` beside them; NULL only when every run's
+  value is unknown, 0 only when there were no runs. The long run is held
+  against the spike cap the engine would compute for its day (non-event runs,
+  the athlete's effective parameters), and "usual" is `load.usual` over weeks
+  whose every run's value is known.
+- `v_wellness_signals` is one row per item (`resting_hr_bpm`,
+  `hrv_overnight_ms`, `sleep_h`) and origin: a 7-day mean and its count
+  against a 28-day band (mean +/- 0.5 SD, with its count). `position` is NULL
+  until 6 weeks of history, 3 recent and 14 baseline nights. Signals are never
+  combined, and origins never share a mean.
+- Both are the athlete's complete reads. A coach read withholds a week's
+  running measurements when `withheld_runs > 0`, its caps and bands when
+  `basis_withheld_runs > 0`, and any wellness row whose `model_eligible` is
+  false. The listening evidence (`mcp-server/lib/adaptation.ts`) reads
+  `v_wellness_signals` that way, and raises the adaptive spec's section 9 flag
+  (resting HR or HRV outside its band AND lower check-in energy) as a
+  suggestion, never a gate.
+- `guardrail_safety` (20261209050000, #132) feeds `illness.resting_hr` from
+  `v_wellness_signals`: the newest resting-HR night that is `model_eligible`,
+  `evaluable` and from today or yesterday in the athlete's zone, against its
+  own origin's baseline (a typed night is never held against the watch's).
+  Anything else is NULL, no flag. Eligible rows only, because its verdicts
+  reach the model; the flag is a warn that only adds a verdict and never
+  stops training (decisions.md 2026-12-08).
+
+## Running intensity (TP-6)
+
+- `zone_sets` (20261208161000) holds the athlete's running anchors: CS with
+  D', AeT HR, LTHR, and CP with W' per power source. It is the disruptions
+  proposal pattern: a coach (`propose_zone_set`) or engine (the nightly
+  `propose_zone_set_candidates()`) row lands unconfirmed and is invisible to
+  `v_zone_sets` until the athlete confirms it in their own session; a row's
+  content is fixed; confirming supersedes the live anchor of that kind (and
+  power source); nothing is deleted. There is NO confirm tool: no
+  service-role caller can confirm, so an injected instruction cannot change an
+  anchor. Numbers come from `zone_set_resolve` in SQL, never from the model,
+  and `confidence` is a function of the method (spec 4.3).
+- One power source per athlete (`athlete_training_prefs.power_source`). CP,
+  power zones, power domains and the CP candidate use only that source; a CP
+  from the other source is kept, `in_use = false`, and never converted.
+- `v_run_domain_time`, `v_run_best_efforts` and `v_anchor_candidates`
+  (20261208162000) read streams of runs started in the last 56 days only,
+  inside a per-run LATERAL, so a caller's user filter reaches the run before
+  an array is unnested. Domain time resolves each boundary from the anchors
+  live now and names its basis; a run, a boundary or a sample that cannot be
+  placed is `not_evaluable_s`, never moderate. Without a confirmed AeT the
+  lower boundary is 0.90 x LTHR, labelled `lthr_default`.
+- The `rr` stream (20261208160000) is beat-to-beat intervals in ms, one per
+  heartbeat: NOT index-aligned with `time`; its clock is its own running sum.
+  An invalid beat is NULL and keeps its place; beats are never decimated.
+- A coach read of these withholds per effort as the other endurance reads do
+  (`model_eligible`, `withheld_runs`); the MCP tools never return a zone set's
+  `inputs`.
+
+## REDs screening (TP-12)
+
+- `screening_answers` (20261209010000) holds the athlete's REDs yes/no
+  answers, one row per answer set of one opt-in group: `general` (four
+  items) or `sensitive` (menstrual and libido, their own opt-in). The opt-ins
+  are TP-6's two columns on `athlete_training_prefs`. NULL is "not answered".
+  Nothing sums, counts, grades or stratifies the answers (IOC 2023: screen and
+  refer, never stratify); a screen positive is a boolean per set. Read them
+  only through `v_screening_answers` (live sets, opt-in on), never the table.
+- Consent is the athlete's own act: an opt-in turned on, an answer written and
+  a referral acknowledged are accepted only from the owner's session, so the
+  MCP server and the coach can do none of them. Opting out withdraws that
+  group's sets (stamps `withdrawn_at`); a withdrawn set is gone from every view,
+  the Today verdict, the coach's safety field and every device (a sync
+  tombstone), and is never deleted. Whether withdrawal should hard-delete is an
+  open owner question (decisions.md 2026-12-08).
+- A yes refers ("Worth a word with a sports physician: {item}.") as row 2 of
+  the Today verdict until the athlete acknowledges it; only the newest set of
+  a group can refer. The answers never enter `guardrail_safety`: its `refer`
+  blocks phase gates and its output reaches every MCP client and frozen
+  phase-change snapshots, and a screening answer (the menstrual item is cycle
+  data) never gates a rule.
+- The in-app coach reads the full answers (owner decision D4) only through
+  `coach_safety`, in its per-turn context block, which `record()` never
+  stores. No MCP tool reads or writes them (`coachSurface.test.ts`;
+  `scripts/check-invariants.mjs` check 6). The privacy sheet in
+  `screening_catalogue()` says the answers reach the model provider with every
+  coach message while opted in; change it in the same change as any new reader.
