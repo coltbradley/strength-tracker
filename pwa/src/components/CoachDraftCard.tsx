@@ -9,7 +9,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   confirmCoachDraft,
   discardCoachDraft,
-  draftRevision,
   DraftNotAsReviewed,
   getCoachDrafts,
   type CoachDraft,
@@ -43,13 +42,14 @@ function DraftItem({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [askDiscard, setAskDiscard] = useState(false);
-  // What the lifter is looking at, as the revision a confirm sends.
-  const revision = draftRevision(draft.days, draft.review);
+  // What the lifter is looking at, as the revision a confirm sends: the
+  // database's count of coach changes to this draft, read with it (#111).
+  const revision = draft.revision;
   // The attestation belongs to the revision it was given for, not to the
   // program id: a coach rewrite of the same pending program (new rows, a new
   // authorship claim, new warnings) arrives as the same card, and a box ticked
   // for the old content must not stay ticked for the new (ST-184).
-  const [attestedFor, setAttestedFor] = useState<string | null>(null);
+  const [attestedFor, setAttestedFor] = useState<number | null>(null);
   const attested = attestedFor === revision;
   const saving = useRef(false);
   const mounted = useRef(true);
