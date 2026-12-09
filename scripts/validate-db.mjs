@@ -9484,8 +9484,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       "a CP names its power source");
     assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
                                             values ('${ZA}', 'aet_hr', 'lab', 140, '${day(3)}')`)), "23514", "not measured in the future");
+    // Two days back, not today: the BEFORE trigger reads app_tz(A) as B, RLS
+    // hides A's config, and Los Angeles is a day behind Denver from 07:00 to
+    // 08:00 UTC, so "today" read as A's tomorrow and 23514 won the race.
     assertEq(await codeOf(() => asUser(ZB, `insert into zone_sets (user_id, anchor, method, value, measured_on)
-                                            values ('${ZA}', 'aet_hr', 'lab', 140, '${today}')`)), "42501", "only one's own");
+                                            values ('${ZA}', 'aet_hr', 'lab', 140, '${day(-2)}')`)), "42501", "only one's own");
     assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on, proposed_by, confirmed_at)
                                             values ('${ZA}', 'aet_hr', 'lab', 140, '${today}', 'coach', null)`)), "42501",
       "the athlete cannot write a coach row");
