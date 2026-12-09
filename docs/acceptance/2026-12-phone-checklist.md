@@ -1097,6 +1097,16 @@ These have no phone step. Receipts come from `node scripts/acceptance/receipts.m
   - Register: Raw POST // target cannot reject async handler or crash relay; next valid request succeeds.
   - Result:
 
+- [ ] **BE-087** `operator` Workflow action/CLI and permissions hygiene
+  - How: Read the first deploy workflow run after the pinning change: `what changed` and `migrations + edge functions` succeed on a contents: read token, `publish PWA`'s gh-pages push succeeds on contents: write, and the receipt line has served_sha equal to sha. Link the run.
+  - Register: Changes/Supabase jobs lack unused content write permission; dependency versions pinned and intentional upgrades verified.
+  - Result:
+
+- [ ] **BE-089** `operator` CI dependency freeze and eval-suite coverage gaps
+  - How: Read the first ci workflow runs after the change: the deno.lock frozen step, the coach-eval tests and every `lockfiles unchanged` step pass; a superseded pull-request run shows cancelled while push runs on main do not. Link the runs.
+  - Register: Locks cannot drift in CI, pure stack tests run where documented, work-in-progress validation is bounded.
+  - Result:
+
 - [ ] **BE-090** `operator` Chat quota/allowlist and missing backend config fail closed
   - How: A green CI run on main for this revision (the job that covers it), linked as the evidence.
   - Register: No unlisted coach spend; reservation failure cannot generate; invalid build env/deploy config cannot publish; legacy shared credential rejected; readiness contract passes.

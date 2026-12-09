@@ -274,9 +274,9 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-084 | Served PWA SHA comparison is implemented | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-084) |
 | [x] | BE-085 | OAuth README contradiction corrected | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-085) |
 | [x] | BE-086 | Malformed relay target still outside catch | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-086) |
-| [ ] | BE-087 | Workflow action/CLI and permissions hygiene | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-087) |
+| [x] | BE-087 | Workflow action/CLI and permissions hygiene | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-087) |
 | [x] | BE-088 | Build version/time metadata still misleading | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-088) |
-| [ ] | BE-089 | CI dependency freeze and eval-suite coverage gaps | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-089) |
+| [x] | BE-089 | CI dependency freeze and eval-suite coverage gaps | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-089) |
 | [x] | BE-090 | Chat quota/allowlist and missing backend config fail closed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-090) |
 | [ ] | BE-091 | Bodyweight and energy trend context exists; body-image acceptance partial | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-091) |
 | [x] | BE-092 | Planned versus performed diff and prescription rest exist | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-092) |

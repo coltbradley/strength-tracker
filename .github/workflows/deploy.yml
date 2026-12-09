@@ -40,8 +40,14 @@ on:
     paths: ["pwa/**", "supabase/**", ".github/workflows/deploy.yml"]
   workflow_dispatch:
 
-permissions:
-  contents: write
+# Least privilege (BE-087): the token gets nothing at the workflow level and
+# each job asks for what it uses. Only `pages` writes, to push the gh-pages
+# branch; `changes` and `supabase` only read the checkout (production is
+# reached with the supabase job's own secrets, never this token). Every action
+# is pinned to a full commit SHA with its release in the trailing comment; an
+# upgrade changes both together and is verified as docs/deploy.md ("Pinned
+# actions and tools") describes.
+permissions: {}
 
 concurrency:
   group: deploy
@@ -52,11 +58,13 @@ jobs:
   changes:
     name: what changed
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       pwa: ${{ steps.filter.outputs.pwa }}
       supabase: ${{ steps.filter.outputs.supabase }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - id: filter
@@ -90,12 +98,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.supabase == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # check-invariants diffs supabase/migrations against the previous
           # main head to refuse an edit to an applied migration; a depth-1
@@ -122,7 +132,7 @@ jobs:
       # ci.yml's, so a local run of "Tests, by area" in AGENTS.md reproduces
       # them; check-deploy-contract.test.mjs pins the order and the flags.
       - if: steps.gate.outputs.on == 'true'
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -164,7 +174,7 @@ jobs:
         if: steps.gate.outputs.on == 'true'
         run: node scripts/write-inventory.mjs --check
       - if: steps.gate.outputs.on == 'true'
-        uses: denoland/setup-deno@v2
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.x
           # Keyed on the functions' deno.lock files.
@@ -197,7 +207,7 @@ jobs:
           deno test --allow-env --allow-read
       # ---- deploy -------------------------------------------------------------
       - if: steps.gate.outputs.on == 'true'
-        uses: supabase/setup-cli@v3
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0 (the action; the CLI version is pinned below)
         with:
           # Pinned: "latest" moved to CLI 3.x, where `db push` targets a local
           # stack by default, and every deploy failed (2026-12-07). Bump on purpose.
@@ -254,9 +264,12 @@ jobs:
       && needs.supabase.result != 'failure'
       && needs.supabase.result != 'cancelled'
     runs-on: ubuntu-latest
+    # The gh-pages push below is the one write any job in this workflow makes.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: npm
@@ -289,7 +302,7 @@ jobs:
           VITE_BUILD_TIME: ${{ steps.build_metadata.outputs.built_at }}
       - run: npm test -- --run
         working-directory: pwa
-      - uses: peaceiris/actions-gh-pages@v4
+      - uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: pwa/dist

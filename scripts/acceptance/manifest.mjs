@@ -659,6 +659,8 @@ export const OPERATOR = {
   "BE-105": CI,
   "BE-101": "Read the deploy workflow run for a PWA-only push after a failed schema deploy (or the workflow's gating step) and confirm it retried the backend first.",
   "BE-102": CI,
+  "BE-087": "Read the first deploy workflow run after the pinning change: `what changed` and `migrations + edge functions` succeed on a contents: read token, `publish PWA`'s gh-pages push succeeds on contents: write, and the receipt line has served_sha equal to sha. Link the run.",
+  "BE-089": "Read the first ci workflow runs after the change: the deno.lock frozen step, the coach-eval tests and every `lockfiles unchanged` step pass; a superseded pull-request run shows cancelled while push runs on main do not. Link the runs.",
   "BE-090": CI,
   "BE-056": "Run scripts/coach-eval/fetch-turns.mjs with a malformed user id and confirm it refuses before any query.",
   "BE-013": "On the Mac running the tunnel: confirm the supervisor restarts cleanly after the child writes heavily to stderr (launchd logs).",
