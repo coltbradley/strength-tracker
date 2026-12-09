@@ -45,7 +45,8 @@ const MAX_REPAIR = 100;
 const GARMIN_ID_RE = /^[0-9]{1,20}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Nothing Garmin holds predates this; a day or instant before it is a bug, not history. */
-const EARLIEST = "2000-01-01";
+export const EARLIEST_DAY = "2000-01-01";
+const EARLIEST = EARLIEST_DAY;
 
 export function isMacPath(path: string): boolean {
   return /\/mac(\/file)?\/?$/.test(path);

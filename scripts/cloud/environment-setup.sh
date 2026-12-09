@@ -25,9 +25,10 @@
 log() { echo "[env-setup] $*"; }
 
 # Deno (edge functions and their tests). Installed from npm, not deno.land:
-# deno.land is not on the Trusted list, registry.npmjs.org is. CI uses v2.x.
+# deno.land is not on the Trusted list, registry.npmjs.org is. CI pins DENO_VERSION in
+# ci.yml and deploy.yml; keep this equal to it.
 install_deno() {
-  npm install -g deno@2 >/tmp/env-deno.log 2>&1 \
+  npm install -g deno@2.9.8 >/tmp/env-deno.log 2>&1 \
     && log "deno $(deno --version | head -1)" \
     || log "deno install failed (see /tmp/env-deno.log)"
 }

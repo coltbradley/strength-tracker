@@ -8096,6 +8096,140 @@ one date" above).**
   already distinct in a full constraint, and a named constraint is what the
   tool matches on a conflict.
 
+## 2026-12-09: the in-app coach's tools are a reviewed allowlist (ST-39, BE-055)
+
+**Decision:** the coach's `mcp_toolset` is OFF by default
+(`default_config: { enabled: false }`) and turns on only `COACH_ALLOWED_TOOLS`
+in `supabase/functions/coach/lib/disabledTools.ts`, each entry with the reason
+it was reviewed in. The eight reviewed-off tools are still named
+`enabled: false` too. This is the review AGENTS.md asks for before the coach's
+disabled tools change ("not to be changed casually"); the owner approved it
+on 2026-12-09. Spec: `docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md`.
+
+**Why:** under the deny-list a tool the MCP server registered was on for the
+in-app coach unless someone remembered to turn it off. ST-140 made that loud
+for destructive tools only (`forget` had been on because nobody decided). A
+non-destructive tool can still widen what injected text in a screenshot can
+reach, so the default should be the safe one.
+
+**The surface did not change.** The allowlist is the 59 tools the coach had
+at `d03bf05`: 67 registered minus the 8 disabled. A one-off comparison read
+origin/main's request and this branch's request with the connector's
+resolution over the real `tools/list`: identical sets, and an unlisted probe
+tool on under the old request and off under the new one.
+`coachSurface.test.ts` pins `allowed = registered - disabled`.
+
+**Every registered tool must be classified.** The test fails on a tool in
+neither list, so a tool built for the coach is not silently missing (a
+quieter failure than a hole, but one nobody would notice with CI unreliable).
+At run time the connector default is the backstop: the MCP server can deploy
+through the Supabase integration before the coach function deploys through
+`deploy.yml`, and in that window a new tool is off for the coach.
+
+**Both layers kept.** `refuseIfEphemeral` still refuses the coach's token in
+code for `confirm_program`, `confirm_training_plan`, `update_exercise`,
+`delete_exercise`, `forget`, `update_memory`, `set_training_plan` with
+`confirm_change`, and `delete_program` on a confirmed program. The test now
+drives every disabled tool but `delete_program` through the real handler as
+the coach (`tools/delete_program.test.ts` covers that one, whose refusal
+follows its lookup).
+
+**Rejected:**
+- *Allowlist without the partition test* (unlisted tools simply off). Safe,
+  but the next tool written for the coach would be missing with a green CI.
+- *Renaming `disabledTools.ts`.* AGENTS.md, the rules, the register and
+  comments in three MCP server files cite the path, and other branches are
+  editing those files. The file says why it keeps the name.
+- *Dropping the explicit `enabled: false` entries.* Redundant under the
+  default, but they keep the eight off if `default_config` is ever lost.
+
+## 2026-12-09: coach_enabled is not executable by anon (ST-55, BE-100)
+
+**Decision:** `20261209210000_coach_enabled_not_anon.sql` revokes EXECUTE on
+`coach_enabled(uuid)` from PUBLIC and anon and grants it to `authenticated`
+and `service_role` explicitly.
+
+**Why:** 20260907020000 revoked anon's explicit grant only; anon inherited
+EXECUTE through PUBLIC (`=X/postgres`), the purge_expired_mcp_tokens trap.
+Low consequence: the function is SECURITY INVOKER, `coach_access`'s only
+policy is `to authenticated`, so an anonymous call answered the default `true`
+for any id. No anonymous caller exists, so the endpoint should not.
+
+**Who still calls it:** nothing in the PWA, the native apps or an Edge
+Function (they read `coach_access` directly). psql and any signed-in reader
+can, and `scripts/view-perf.mjs` times it as `authenticated`. The explicit
+grant matters: without PUBLIC, a role that had EXECUTE only through PUBLIC
+(service_role in the PGlite harness) would lose it.
+
+**Production was not checked** from this branch, which has no production
+credentials. The plan carries the read-only `has_function_privilege` query to
+run before and after the deploy.
+
+## 2026-12-09: Owner decision follow-ups: effective lead, gate risk, 10k/marathon lenses, screening delete
+
+Branch `feat/owner-decision-followups`. Builds four lines of "Owner decisions,
+taken as recommended" (above). One migration each, 20261209230000 to
+20261209233000; every replaced body is `pg_get_functiondef` of the replayed
+chain.
+
+- **One lead per block compares effective leads (#199 follow-up,
+  20261209230000).** A phase's lead is `coalesce(block_lead,
+  training_plans.lead)` (a draft: `season_proposals.lead`).
+  - `block_lead_conflict(phases, season_lead)` replaces the one-argument form,
+    which is dropped so no caller can reach the old reading by forgetting an
+    argument. Its refusal names an inherited lead as "the season's".
+  - The draft guard, `confirm_season_proposal` and the `plan_phases` trigger
+    pass the season's lead. A new `training_plans_one_lead_per_block` trigger
+    judges a change of the season's lead, for pairs where a phase inherits it.
+  - Still 23P01; still new writes only. The migration counts conflicts under
+    the new rule (and how many conflict only through an inherited lead) and
+    warns, counts only. `CONFLICTING_PHASES_SQL` / `CONFLICTING_DRAFTS_SQL` in
+    validate-db list them on effective leads, with `inherited`.
+  - MCP `propose_season` checks the same rule first (`assertOneLeadPerBlock`
+    takes the season's lead).
+- **`no_red_flags` is risk `health` (#109, 20261209231000).** The gate reads
+  `guardrail_safety`'s refer: the bone-stress flag (tissue) or the data's REDs
+  item (`reds.screen`, health). It carries the worse. `long_run_reached` stays
+  CONVENTION / tissue; nothing else in the catalogue moves (validate-db
+  compares it with 20261209090000's). The MCP copy changes with it; the parity
+  check holds. Frozen phase-change snapshots keep the label they were written
+  with.
+- **10k and marathon lenses (#179, 20261209232000).** `coach_goal_lens` gains
+  them in spec 5.5's shape; the other four are unchanged. `coach_state` picks
+  a lens for a race within 10% of 5, 10, 21.0975 or 42.2 km, then ultra at or
+  above `ultra.descent`'s 42.2 km.
+  - The marathon is checked before the ultra, because a marathon is often
+    entered as 42.2 km, `ultra.descent`'s own line. So a race from 42.2 to
+    46.42 km, which took the ultra lens, now takes the marathon lens; 50 km
+    and longer still take ultra. A trail race in that band reads as a
+    marathon; whether terrain or ascent should move it to ultra is open.
+  - 10k stands on `quality_cap` (as 5k and half); the marathon on
+    `quality_cap` and `spike_cap` (its long run grows to about 3 h under the
+    cap). Neither claims an `ultra.*` rule; their own `min_race_km` decides
+    where they apply. The lens contents are the repository's reading of spec
+    5.5, whose table gains the two rows.
+  - #179's temperature item: there is no temperature requirement (spec 5.4's
+    row is struck). The 4 KB cap and its cut order stay. #179's item 4 (the
+    per-turn cost: a bounded read of fatigue flags and benchmarks, measured on
+    hosted Postgres) is not built here, so #179 stays open for it.
+- **A withdrawn screening set may be deleted by its owner (decision 7,
+  20261209233000).** `screening_answers_delete_withdrawn`: FOR DELETE TO
+  authenticated USING the owner's row AND `withdrawn_at is not null`. A live
+  set is never deleted from a client (withdraw first, which already took it
+  off every read), another athlete's is unreachable, anon has no path, and
+  withdrawal stays one-way.
+  - The second delete policy on a health-record table after `bodyweight_log`.
+    `check-invariants` allowlists exactly that policy name; validate-db holds
+    its role and clause.
+  - Devices: a delete is captured like any hard delete and arrives as a
+    tombstone, also on a device that missed the withdrawal. The stream's
+    shape is unchanged, so there is no `sync.stream_changed`.
+  - The personal export keeps withdrawn sets; a deleted one is gone.
+  - `screening_catalogue()`'s withdraw copy ("the server keeps the withdrawn
+    answers ... until your account is deleted") stays true while no client
+    offers the delete. The client that adds it changes that copy in the same
+    change.
+
 ## 2026-12-09: Custom exercise ids are server-made; one answer for not-yours and not-there (#99)
 
 Follows ST-137 (2026-12-08) and the owner's decision above ("Existence oracle

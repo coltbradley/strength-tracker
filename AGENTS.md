@@ -157,8 +157,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   progress is only `v_goal_progress`; the exercise must be visible to the caller. (§ Goals.)
 - `training_plans` / `plan_phases` are strategy above programs: one live plan per user, revisions
   supersede, nothing deleted; replacing a confirmed plan needs `confirm_change=true`. Phases that
-  share a day are one block, with at most one non-null `block_lead`. (§ Training plans; § One lead
-  per block; validate-db.)
+  share a day are one block, with one effective lead, `coalesce(block_lead, training_plans.lead)`.
+  (§ Training plans; § One lead per block; validate-db.)
 
 ### Database (→ `docs/rules/database.md`)
 
@@ -190,8 +190,7 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
 
 - `source` is closed: free-exercise-db, curated, edited, custom. Only 'custom' is private; branch on
   `= 'custom'`. Ownership lives only in `exercise_owners`; `exercises` never gains a per-viewer
-  column (sole carve-out: `updated_at`/`updated_by`, an audit trail nothing branches on). Custom
-  ids come only from `add_custom_exercise`, never a client. Every MCP
+  column (sole carve-out: `updated_at`/`updated_by`, an audit trail nothing branches on). Every MCP
   read of `exercises` scopes by owner (`requireExercise`). `delete_exercise` removes only
   unreferenced custom rows. Every insert/update policy on a table referencing `exercises` requires
   the exercise visible to the writer; the FK alone is an oracle. (§ Library sources; validate-db.)
@@ -225,11 +224,11 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
 - The MCP server runs as the service role with no `auth.uid()`: the token IS the identity, every
   tool filters and stamps `db.ownerId`, and the `Db` handle is built per request, never cached at
   module scope. OAuth tokens must carry `client_id`. (§ MCP identity.)
-- The in-app coach uses the existing MCP server as its tool surface. `delete_program`,
-  `delete_exercise`, `update_exercise`, `set_training_plan`, `confirm_training_plan`,
-  `confirm_program`, `forget` and `update_memory` are OFF for it at the connector
-  (`supabase/functions/coach/lib/disabledTools.ts`, where a new destructive tool is disabled or
-  reviewed), and destructive/shared-row tools also refuse ephemeral tokens in code. (§ Coach:
+- The in-app coach uses the existing MCP server as its tool surface through a reviewed allowlist
+  at the connector (`supabase/functions/coach/lib/disabledTools.ts`): a new tool stays off for it
+  until listed there with a reason. `delete_program`, `delete_exercise`, `update_exercise`,
+  `set_training_plan`, `confirm_training_plan`, `confirm_program`, `forget` and `update_memory`
+  stay OFF, and destructive/shared-row tools also refuse ephemeral tokens in code. (§ Coach:
   disabled tools.)
 - The coach mints a short-lived token per turn and revokes it in `finally`. Quota is reserved before
   any tokens are spent; `record()` errors are read and reported; a turn is recorded against its
@@ -261,7 +260,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   data is opt-in, never inferred, never gates a rule. (§ Subjective capture.)
 - REDs screening answers are opt-in yes/no items, never scored, written only from the athlete's
   session, read only through `v_screening_answers` and, for the coach, `coach_safety`; withdrawal
-  stamps `withdrawn_at`, never deletes. (§ REDs screening; validate-db, check.)
+  stamps `withdrawn_at`; only its owner may delete a withdrawn set. (§ REDs screening; validate-db,
+  check.)
 - Activity annotations, gear, race debriefs and running anchors (`zone_sets`) are the athlete's own
   tables, never columns on `activities`; a coach or engine row is a proposal hidden from fact views
   until the athlete confirms it (no tool can), and a revision supersedes. `v_weekly_continuity` is
@@ -280,7 +280,7 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   credentials.
 
 Not to be changed casually (security or data-loss decisions, reasons in `docs/rules/process.md`):
-RLS policies (above all removed DELETE policies), the coach's disabled tools, CI and deploy workflow
+RLS policies (above all removed DELETE policies), the coach's tool allowlist, CI and deploy workflow
 ordering and flags (read their inline comments first).
 
 ## Working rules

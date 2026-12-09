@@ -224,23 +224,34 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 
 - Phases of one plan that share a day are one BLOCK (a block runs one
   strength and one running phase concurrently), and a block has one lead.
-  Two different non-null `block_lead` values on phases that share a day are
-  refused (#199, 20261209130000) with 23P01, the SQLSTATE of the exclusion
-  constraint the rule stands in for (PGlite has no `btree_gist`, as with the
-  overlap rule). NULL inherits `training_plans.lead` and never conflicts. The
-  approved frames read such a block as balanced (decision 8, 2026-12-09); the
-  server now refuses to create one, so the app explains it only for rows
-  written before the rule.
-- The rule lives once, in `block_lead_conflict()`. The draft guard refuses a
-  coach draft when it is written (`propose_season`, which also checks first
-  and names the phases); `confirm_season_proposal` refuses an older draft
-  under its plan lock before writing anything; the
-  `plan_phases_one_lead_per_block` trigger covers every other path, the
-  owner's RLS insert and update included. `set_training_plan` writes no
-  `block_lead`. Phase transitions are not checked: a confirmed extend that
-  leaves one block's strength phase beside the next block's running phase is
-  the athlete's real state, and the balanced reading is the honest one.
+  A phase's lead is its EFFECTIVE lead, `coalesce(block_lead,
+  training_plans.lead)` (a draft: `season_proposals.lead`), and two different
+  effective leads on phases that share a day are refused (#199,
+  20261209130000; effective since 20261209230000, owner decision 2026-12-09)
+  with 23P01, the SQLSTATE of the exclusion constraint the rule stands in for
+  (PGlite has no `btree_gist`, as with the overlap rule). An unset
+  `block_lead` takes the season's lead, so it conflicts beside a phase naming
+  another; a phase with neither has no lead and never conflicts. The first
+  version compared only non-null `block_lead`s, which let a named strength
+  lead sit beside an unset running phase in an endurance season: two leads
+  in one block. The approved frames read such a block as balanced (decision
+  8, 2026-12-09); the server now refuses to create one, so the app explains
+  it only for rows written before the rule.
+- The rule lives once, in `block_lead_conflict(phases, season_lead)` (the
+  one-argument form is dropped). The draft guard refuses a coach draft when
+  it is written (`propose_season`, which also checks first and names the
+  phases); `confirm_season_proposal` refuses an older draft under its plan
+  lock before writing anything; the `plan_phases_one_lead_per_block` trigger
+  covers every other path, the owner's RLS insert and update included; and
+  `training_plans_one_lead_per_block` refuses a change of the season's lead
+  that would give a phase inheriting it a second lead in its block.
+  `set_training_plan` writes no `block_lead`, so its phases all inherit one
+  lead. Phase transitions are not checked: a confirmed extend that leaves one
+  block's strength phase beside the next block's running phase is the
+  athlete's real state, and the balanced reading is the honest one.
 - New writes only. Rows from before the rule are counted by the migration,
   listed by `CONFLICTING_PHASES_SQL` / `CONFLICTING_DRAFTS_SQL` in
-  `scripts/validate-db.mjs`, never rewritten, and stay editable in every
-  column the rule does not read (the trigger fires on plan, dates and lead).
+  `scripts/validate-db.mjs` (on effective leads, `inherited` marking a pair
+  that conflicts only through the season's lead), never rewritten, and stay
+  editable in every column the rule does not read (the phase trigger fires on
+  plan, dates and lead; the plan trigger on the plan's lead).

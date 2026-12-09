@@ -233,3 +233,47 @@ test("the Supabase CLI stays pinned to an exact version", async () => {
   assert.match(cli, /^\s*version: \d+\.\d+\.\d+$/m);
   assert.equal(/version: latest/.test(cli), false);
 });
+
+// Workflow pins (BE-087, docs/deploy.md "Pinned actions and tools"): every
+// workflow, not only deploy.yml, runs pinned actions with a least-privilege
+// token and one exact Deno version.
+const workflowFiles = ["ci.yml", "deploy.yml", "swift.yml", "live-load-sync.yml"];
+const workflow = (name) => readFile(join(root, ".github/workflows", name), "utf8");
+
+test("every action in every workflow is pinned to a full commit SHA with its release in a comment", async () => {
+  for (const name of workflowFiles) {
+    const uses = (await workflow(name))
+      .split("\n")
+      .filter((l) => /^\s*(- )?uses:/.test(l));
+    assert.ok(uses.length > 0, `${name}: expected at least one uses:`);
+    for (const l of uses) {
+      assert.match(l, /uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+/, `${name}: ${l.trim()}`);
+    }
+  }
+});
+
+test("every workflow starts with no token permissions and each job asks for its own", async () => {
+  for (const name of workflowFiles) {
+    const text = await workflow(name);
+    assert.match(text, /^permissions: \{\}$/m, `${name}: workflow-level permissions: {}`);
+    const jobsText = text.slice(text.indexOf("\njobs:\n"));
+    const jobCount = (jobsText.match(/^  [\w-]+:$/gm) ?? []).length;
+    const perJob = (jobsText.match(/^    permissions:$/gm) ?? []).length;
+    assert.ok(jobCount > 0 && perJob === jobCount, `${name}: ${perJob} of ${jobCount} jobs declare permissions`);
+  }
+});
+
+test("Deno is pinned to one exact version, the same in ci.yml, deploy.yml and the cloud setup", async () => {
+  const versions = [];
+  for (const name of ["ci.yml", "deploy.yml"]) {
+    const text = code(await workflow(name));
+    const env = text.match(/^env:\n  DENO_VERSION: "(\d+\.\d+\.\d+)"$/m);
+    assert.ok(env, `${name}: one workflow-level DENO_VERSION with an exact version`);
+    assert.equal((text.match(/deno-version:/g) ?? []).length, 1, `${name}: one setup-deno input`);
+    assert.match(text, /deno-version: \$\{\{ env\.DENO_VERSION \}\}/, `${name}: setup-deno reads DENO_VERSION`);
+    versions.push(env[1]);
+  }
+  const setup = await readFile(join(root, "scripts/cloud/environment-setup.sh"), "utf8");
+  versions.push(setup.match(/npm install -g deno@(\d+\.\d+\.\d+)\b/)?.[1]);
+  assert.equal(new Set(versions).size, 1, `Deno versions disagree: ${versions.join(", ")}`);
+});

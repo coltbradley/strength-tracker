@@ -4,11 +4,11 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-218 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 13 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+224 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
-As of 2026-12-08 this register holds the 268 consequences reconciled on 2026-10-03 and none of the December work. That work lives in Linear (team ST) and [the 2026-12-08 audit](../audits/2026-12-08-full-audit.md). `AGENTS.md` "Before you start" still sends bug and audit work here first and says the register is updated in the change that closes the Linear issue. On 2026-12-08 (ST-186, #96) the stale file references to `pwa/src/lib/coachContext.ts`, its trends test and `endurance-sync/providers.ts` were re-pointed at the current code, each with a `status_history` entry and no state change, so `node scripts/validate-issue-register.mjs` passes again. On 2026-12-09 a sweep recorded fixes merged since: BE-074 and BE-075 (Garmin A-75 and A-76, PR #163) moved from `deferred` to `completed_code`, and BE-091 (PR #171, #159) gained its restored TRENDS tests but stays `needs_reproduction`. Also on 2026-12-09, BE-037 (ST-37: the MCP timezone cache is per request, so a changed zone is used by the next request) and BE-043 (ST-38: `submit_feedback` takes a per-owner `operation_id`) moved from `deferred` to `completed_code` in the change that closed them ([spec](../superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md)). Nothing else here was brought up to date.
+As of 2026-12-08 this register holds the 268 consequences reconciled on 2026-10-03 and none of the December work. That work lives in Linear (team ST) and [the 2026-12-08 audit](../audits/2026-12-08-full-audit.md). `AGENTS.md` "Before you start" still sends bug and audit work here first and says the register is updated in the change that closes the Linear issue. On 2026-12-08 (ST-186, #96) the stale file references to `pwa/src/lib/coachContext.ts`, its trends test and `endurance-sync/providers.ts` were re-pointed at the current code, each with a `status_history` entry and no state change, so `node scripts/validate-issue-register.mjs` passes again. On 2026-12-09 a sweep recorded fixes merged since: BE-074 and BE-075 (Garmin A-75 and A-76, PR #163) moved from `deferred` to `completed_code`, and BE-091 (PR #171, #159) gained its restored TRENDS tests but stays `needs_reproduction`. Also on 2026-12-09, BE-037 (ST-37: the MCP timezone cache is per request, so a changed zone is used by the next request) and BE-043 (ST-38: `submit_feedback` takes a per-owner `operation_id`) moved from `deferred` to `completed_code` in the change that closed them ([spec](../superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md)). Also on 2026-12-09, BE-076 to BE-079 (ST-43 to ST-46: Garmin stage deadlines and a pooled sweep, checked bookkeeping with a `partial` outcome, known routes and bounded bodies, a refused out-of-range `since` and one server run per athlete) moved from `deferred` to `completed_code` in the change that closed them ([spec](../superpowers/plans/2026-12-09-endurance-sync-hardening.md)). Nothing else here was brought up to date.
 
 **Question for the owner:** should this register stay the evidence record for all bug and audit work and take in the December findings, or freeze at its 268 October consequences with Linear as the record for everything found since?
 
@@ -243,7 +243,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-052 | Standing-memory failure represented as no facts | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-052) |
 | [x] | BE-053 | Coach retry requires reattachment after reload | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-053) |
 | [x] | BE-054 | Coach status/error accessibility semantics absent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-054) |
-| [ ] | BE-055 | Coach positive tool allowlist | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
+| [x] | BE-055 | Coach positive tool allowlist | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
 | [x] | BE-056 | Eval transcript user ID interpolated into SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-056) |
 | [x] | BE-057 | Stored coach context replay removed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-057) |
 | [x] | BE-058 | Stored conversation has no token budget | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-058) |
@@ -263,10 +263,10 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-073 | Provider-specific checkpoint and error handling | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-073) |
 | [x] | BE-074 | Provider pagination still stops after first 200 | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-074) |
 | [x] | BE-075 | Successful malformed provider body becomes empty sync | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-075) |
-| [ ] | BE-076 | Provider reads no deadline and serial | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-076) |
-| [ ] | BE-077 | Endurance credential bookkeeping still swallows errors | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-077) |
-| [ ] | BE-078 | Endurance request size/malformed JSON/default routes | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-078) |
-| [ ] | BE-079 | Endurance backfill window and request frequency unbounded | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-079) |
+| [x] | BE-076 | Provider reads no deadline and serial | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-076) |
+| [x] | BE-077 | Endurance credential bookkeeping still swallows errors | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-077) |
+| [x] | BE-078 | Endurance request size/malformed JSON/default routes | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-078) |
+| [x] | BE-079 | Endurance backfill window and request frequency unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-079) |
 | [ ] | BE-080 | Strava credential expiry lacks refresh flow | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-080) |
 | [ ] | BE-081 | Phase 5 connection, schedule, sync URL and failure visibility | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-081) |
 | [x] | BE-082 | At-rest endurance encryption is implemented | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-082) |
@@ -286,7 +286,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-097 | Protected coach plan and cross-modality/endurance dashboard | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-097) |
 | [x] | BE-098 | Invalid user timezone still reaches SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-098) |
 | [ ] | BE-099 | Phase overlap trigger races on direct owner writes | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-099) |
-| [ ] | BE-100 | coach_enabled anonymous execution grant residue | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-100) |
+| [x] | BE-100 | coach_enabled anonymous execution grant residue | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-100) |
 | [x] | BE-101 | PWA-only release retries pending schema migration | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-101) |
 | [x] | BE-102 | Browser build rejects privileged Supabase key | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-102) |
 | [x] | BE-103 | Prescription history remains locked after every session reference | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-103) |
@@ -320,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 218.
+Accepted 0, partial 0, failed 0, pending 224.
 
 No results recorded yet.
 
