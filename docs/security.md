@@ -149,8 +149,10 @@ all eight, so a missing or invisible exercise is 42501 before the FK.
   silence one. They reach a model only through the in-app coach's context
   block (`coach_safety`, never logged by `record()`), never through an MCP
   tool, a guardrail verdict or a frozen snapshot (`check-invariants` check 6).
-  Withdrawal hides them everywhere, devices included, but keeps the row
-  (hard delete is an open owner question; `docs/decisions.md` 2026-12-08).
+  Withdrawal hides them everywhere, devices included, but keeps the row; the
+  athlete may then delete a withdrawn set themselves (owner-only delete
+  policy limited to withdrawn rows; decision 7, `docs/decisions.md`
+  2026-12-09).
 - **Compromised PWA host / XSS**: the anon key + a phished session gets RLS
   scope only: read own data, append sets. No deletes, no history rewrites.
 - **Compromised local user account**: a process running as that macOS user can

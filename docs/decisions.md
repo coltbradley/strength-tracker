@@ -8165,6 +8165,71 @@ grant matters: without PUBLIC, a role that had EXECUTE only through PUBLIC
 credentials. The plan carries the read-only `has_function_privilege` query to
 run before and after the deploy.
 
+## 2026-12-09: Owner decision follow-ups: effective lead, gate risk, 10k/marathon lenses, screening delete
+
+Branch `feat/owner-decision-followups`. Builds four lines of "Owner decisions,
+taken as recommended" (above). One migration each, 20261209230000 to
+20261209233000; every replaced body is `pg_get_functiondef` of the replayed
+chain.
+
+- **One lead per block compares effective leads (#199 follow-up,
+  20261209230000).** A phase's lead is `coalesce(block_lead,
+  training_plans.lead)` (a draft: `season_proposals.lead`).
+  - `block_lead_conflict(phases, season_lead)` replaces the one-argument form,
+    which is dropped so no caller can reach the old reading by forgetting an
+    argument. Its refusal names an inherited lead as "the season's".
+  - The draft guard, `confirm_season_proposal` and the `plan_phases` trigger
+    pass the season's lead. A new `training_plans_one_lead_per_block` trigger
+    judges a change of the season's lead, for pairs where a phase inherits it.
+  - Still 23P01; still new writes only. The migration counts conflicts under
+    the new rule (and how many conflict only through an inherited lead) and
+    warns, counts only. `CONFLICTING_PHASES_SQL` / `CONFLICTING_DRAFTS_SQL` in
+    validate-db list them on effective leads, with `inherited`.
+  - MCP `propose_season` checks the same rule first (`assertOneLeadPerBlock`
+    takes the season's lead).
+- **`no_red_flags` is risk `health` (#109, 20261209231000).** The gate reads
+  `guardrail_safety`'s refer: the bone-stress flag (tissue) or the data's REDs
+  item (`reds.screen`, health). It carries the worse. `long_run_reached` stays
+  CONVENTION / tissue; nothing else in the catalogue moves (validate-db
+  compares it with 20261209090000's). The MCP copy changes with it; the parity
+  check holds. Frozen phase-change snapshots keep the label they were written
+  with.
+- **10k and marathon lenses (#179, 20261209232000).** `coach_goal_lens` gains
+  them in spec 5.5's shape; the other four are unchanged. `coach_state` picks
+  a lens for a race within 10% of 5, 10, 21.0975 or 42.2 km, then ultra at or
+  above `ultra.descent`'s 42.2 km.
+  - The marathon is checked before the ultra, because a marathon is often
+    entered as 42.2 km, `ultra.descent`'s own line. So a race from 42.2 to
+    46.42 km, which took the ultra lens, now takes the marathon lens; 50 km
+    and longer still take ultra. A trail race in that band reads as a
+    marathon; whether terrain or ascent should move it to ultra is open.
+  - 10k stands on `quality_cap` (as 5k and half); the marathon on
+    `quality_cap` and `spike_cap` (its long run grows to about 3 h under the
+    cap). Neither claims an `ultra.*` rule; their own `min_race_km` decides
+    where they apply. The lens contents are the repository's reading of spec
+    5.5, whose table gains the two rows.
+  - #179's temperature item: there is no temperature requirement (spec 5.4's
+    row is struck). The 4 KB cap and its cut order stay. #179's item 4 (the
+    per-turn cost: a bounded read of fatigue flags and benchmarks, measured on
+    hosted Postgres) is not built here, so #179 stays open for it.
+- **A withdrawn screening set may be deleted by its owner (decision 7,
+  20261209233000).** `screening_answers_delete_withdrawn`: FOR DELETE TO
+  authenticated USING the owner's row AND `withdrawn_at is not null`. A live
+  set is never deleted from a client (withdraw first, which already took it
+  off every read), another athlete's is unreachable, anon has no path, and
+  withdrawal stays one-way.
+  - The second delete policy on a health-record table after `bodyweight_log`.
+    `check-invariants` allowlists exactly that policy name; validate-db holds
+    its role and clause.
+  - Devices: a delete is captured like any hard delete and arrives as a
+    tombstone, also on a device that missed the withdrawal. The stream's
+    shape is unchanged, so there is no `sync.stream_changed`.
+  - The personal export keeps withdrawn sets; a deleted one is gone.
+  - `screening_catalogue()`'s withdraw copy ("the server keeps the withdrawn
+    answers ... until your account is deleted") stays true while no client
+    offers the delete. The client that adds it changes that copy in the same
+    change.
+
 ## 2026-12-09: Prescriptions carry an optional target RPE (#143)
 
 Builds the owner's Target RPE decision above. Migration
