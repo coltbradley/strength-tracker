@@ -625,6 +625,8 @@ export interface TrendDigest {
   energy_14d_mean: number | null;
   energy_14d_n: number;
   lifts: {
+    exercise_id: string;
+    /** The library name, or HIDDEN_EXERCISE once trends() has checked it (#167). */
     name: string;
     e1rm_latest_kg: number | null;
     e1rm_4w_ago_kg: number | null;
@@ -642,9 +644,10 @@ export function formatTrendsLine(d: TrendDigest | null, unit: Unit): string {
     if (d.bw_7d_n > 0 && d.bw_7d_mean_kg !== null) {
       bw += ` (7d avg ${formatLoad(d.bw_7d_mean_kg, unit)}, n=${d.bw_7d_n}`;
       if (d.bw_28d_n > 0 && d.bw_28d_mean_kg !== null) {
-        const slope = d.bw_28d_slope_kg_per_week ?? 0;
+        // regr_slope is NULL under two weigh-ins: unknown, never flat (#170).
+        const slope = d.bw_28d_slope_kg_per_week;
         bw += `; 28d avg ${formatLoad(d.bw_28d_mean_kg, unit)}, n=${d.bw_28d_n}, ` +
-          `${slope >= 0 ? "+" : "-"}${formatLoad(Math.abs(slope), unit)}/wk`;
+          (slope === null ? "slope unknown" : `${slope >= 0 ? "+" : "-"}${formatLoad(Math.abs(slope), unit)}/wk`);
       }
       bw += ")";
     }
@@ -670,7 +673,16 @@ async function trends(db: Client, userId: string, unit: Unit): Promise<string> {
     db.from("v_trend_digest").select("*").eq("user_id", userId).limit(1),
     "v_trend_digest",
   );
-  return formatTrendsLine(list[0] ?? null, unit);
+  const d = list[0] ?? null;
+  if (d === null) return formatTrendsLine(null, unit);
+  // The view's lifts join `exercises` by id with no visibility check, and this
+  // handle is the service role: a set of theirs naming another account's custom
+  // exercise would print that account's private name. Such a lift keeps its
+  // line and its numbers and reads as HIDDEN_EXERCISE, the same as every other
+  // section (#167). A failed check throws, so the section fails closed.
+  const hidden = await hiddenExerciseIds(db, userId, (d.lifts ?? []).map((l) => l.exercise_id));
+  const lifts = d.lifts?.map((l) => hidden.has(l.exercise_id) ? { ...l, name: HIDDEN_EXERCISE } : l) ?? null;
+  return formatTrendsLine({ ...d, lifts }, unit);
 }
 
 interface DueObservation {
@@ -996,12 +1008,18 @@ export function formatToday(
   return lines;
 }
 
-/** Consecutive repeats collapse: three rows of one lift in a row are a ramp. */
+/**
+ * Consecutive repeats collapse: three rows of one lift in a row are a ramp.
+ * "One lift" is the exercise id, not the name: two different exercises that
+ * both read as HIDDEN_EXERCISE are two entries, never merged into one.
+ */
 function namesByDay(rx: RxRow[]): Map<string, string[]> {
   const map = new Map<string, string[]>();
+  const lastId = new Map<string, string>();
   for (const r of [...rx].sort((a, b) => a.position - b.position)) {
     const list = map.get(r.planned_workout_id) ?? [];
-    if (list[list.length - 1] !== r.exercise_name) list.push(r.exercise_name);
+    if (lastId.get(r.planned_workout_id) !== r.exercise_id) list.push(r.exercise_name);
+    lastId.set(r.planned_workout_id, r.exercise_id);
     map.set(r.planned_workout_id, list);
   }
   return map;
