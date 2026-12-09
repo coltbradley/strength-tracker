@@ -14214,6 +14214,309 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- #203: key_session_done honours its evaluation date (20261209180000) ------
+// docs/decisions.md 2026-12-09 "Row 7 stays quiet after Not yet (#156)", whose
+// known limit this fixes. evaluate_gate answered key_session_done as of now
+// whatever p_on was: a race linked, or a test logged, after the day asked
+// about still read pass on it. Only that gate's pass condition gains
+// event_on <= p_on. The proof that nothing else moved: the definition before
+// this migration and this migration's, both read from the migration files and
+// created side by side in scratch schemas, differ in that gate's branch alone
+// and answer every other gate identically over every phase on file and a sweep
+// of days.
+console.log("\n#203 key_session_done as of its day:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f20${String(n).padStart(2, "0")}`;
+  const K = { gate: u(31), test: u(32), race: u(33), other: u(34) };
+  const everyone = Object.values(K);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'st203-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [K.gate])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const at = (n, hour = 12) => `${day(n)}T${String(hour).padStart(2, "0")}:00:00Z`;
+  // A finished lift of two working squat sets on day n, as the PWA's outbox
+  // writes it (the #156 fixture's).
+  const session = async (uid, n, sets = 2) => {
+    const id = (await one(`insert into sessions (id, user_id, started_at, ended_at) values (gen_random_uuid(), $1, $2, $3) returning id`,
+      [uid, at(n, 8), at(n, 9)])).id;
+    for (let i = 0; i < sets; i++) {
+      await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                      values (gen_random_uuid(), $1, $2, 'Barbell_Squat', $3, 'working', 80, 5, $4)`, [uid, id, i, at(n, 8)]);
+    }
+  };
+  // The athlete's own race or squat test on day n.
+  const event = async (uid, kind, name, n) => (await asUser(uid,
+    `insert into events (user_id, kind, name, event_on, priority, exercise_id)
+     values ($1, $2, $3, $4, 'B', $5) returning id`,
+    [uid, kind, name, day(n), kind === "strength_test" ? "Barbell_Squat" : null])).rows[0].id;
+  // The race happened: the sync writes the run, and the race is linked to it.
+  let runs = 0;
+  const linkRace = async (uid, eventId, n) => {
+    const act = (await asService(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, fidelity)
+                                  values ($1, 'manual', $2, 'run', $3, 3000, 3000, 0) returning id`,
+      [uid, `st203-${++runs}`, at(n, 9)])).rows[0].id;
+    await asUser(uid, `update events set activity_id = $2 where id = $1`, [eventId, act]);
+  };
+  const keyGate = (label, eventId) => ({ gate: "key_session_done", label, event_id: eventId });
+  const gateOn = async (uid, gate, n, as = uid) => (await asUser(as,
+    `select evaluate_gate($1, $2::jsonb, 'both', $3::date, $4::date) as g`, [uid, JSON.stringify(gate), day(-30), day(n)])).rows[0].g;
+  const statusOn = async (uid, gate, days) => {
+    const out = [];
+    for (const n of days) out.push((await gateOn(uid, gate, n)).status);
+    return out;
+  };
+
+  // The definition this migration replaced and this migration's own, from the
+  // files, side by side. The one before is the last migration before this one
+  // to define public.evaluate_gate (the replayed chain).
+  const MINE = "20261209180000_key_session_gate_date.sql";
+  const definer = /create or replace function public\.evaluate_gate\(/i;
+  const definers = [];
+  for (const m of migrations) if (definer.test(await readFile(join(migDir, m), "utf8"))) definers.push(m);
+  const definitionIn = async (file, schema) => {
+    const sql = await readFile(join(migDir, file), "utf8");
+    const rest = sql.slice(sql.search(definer));
+    const open = rest.match(/\bas\s+(\$[a-z_]*\$)/i);
+    const close = rest.indexOf(open[1], open.index + open[0].length);
+    return rest.slice(0, close + open[1].length).replace(definer, `create or replace function ${schema}.evaluate_gate(`);
+  };
+  await db.exec(`create schema st203_before; create schema st203_after;`);
+  await db.exec(await definitionIn(definers[definers.indexOf(MINE) - 1], "st203_before"));
+  await db.exec(await definitionIn(MINE, "st203_after"));
+  const beforeOn = async (uid, gate, n) => (await one(
+    `select st203_before.evaluate_gate($1, $2::jsonb, 'both', $3::date, $4::date) as g`, [uid, JSON.stringify(gate), day(-30), day(n)])).g;
+
+  try {
+    await check("#203: evaluate_gate is replaced from the replayed chain, only key_session_done's branch differs, grants kept", async () => {
+      assertEq(definers.slice(0, definers.indexOf(MINE) + 1), ["20261207060200_guardrail_evaluation.sql", MINE],
+        "replaced from 20261207060200's body, not replaced in between");
+      const src = async (schema) => (await one(`select p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                                 where n.nspname = $1 and p.proname = 'evaluate_gate'`, [schema])).prosrc;
+      const branches = (s) => {
+        const parts = s.split(/^ {2}when '([a-z0-9_]+)' then$/m);
+        const out = { "(declare, begin)": parts[0] };
+        for (let i = 1; i < parts.length; i += 2) out[parts[i]] = parts[i + 1];
+        return out;
+      };
+      const before = branches(await src("st203_before"));
+      const after = branches(await src("st203_after"));
+      assertEq(Object.keys(after), Object.keys(before), "the same gates, in the same order");
+      assertEq(Object.keys(before).length, 13, "the prologue and the twelve gates");
+      assertEq(Object.keys(after).filter((k) => after[k] !== before[k]), ["key_session_done"], "only key_session_done's text changes");
+      assert(after.key_session_done.includes("if v_event.event_on <= p_on and ("), "its pass condition is bounded by p_on");
+      const live = (await one(`select prosrc from pg_proc where oid = 'public.evaluate_gate(uuid, jsonb, text, date, date, uuid)'::regprocedure`)).prosrc;
+      assert(definers.at(-1) !== MINE || live === (await src("st203_after")), "the live body is this migration's");
+      const fns = (await db.query(`
+        select p.proname, p.prosecdef as definer,
+               has_function_privilege('anon', p.oid, 'execute') as anon,
+               has_function_privilege('authenticated', p.oid, 'execute') as authed,
+               has_function_privilege('service_role', p.oid, 'execute') as svc
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public' and p.proname in ('evaluate_gate', 'evaluate_phase_gates') order by p.proname`)).rows;
+      assertEq(fns, [
+        { proname: "evaluate_gate", definer: false, anon: false, authed: true, svc: true },
+        { proname: "evaluate_phase_gates", definer: false, anon: false, authed: true, svc: true },
+      ], "invoker, anon none: CREATE OR REPLACE kept 20261207060200's grants");
+    });
+
+    // A squat test on day -3, logged that day; one on day -6, never logged; one
+    // in four days. A race on day -5, linked to its run; one yesterday, not.
+    const squat = await event(K.gate, "strength_test", "Squat test", -3);
+    await session(K.gate, -3);
+    const missed = await event(K.gate, "strength_test", "Missed test", -6);
+    const soon = await event(K.gate, "strength_test", "Next test", 4);
+    const race = await event(K.gate, "race", "Spring 10k", -5);
+    await linkRace(K.gate, race, -5);
+    const unlinked = await event(K.gate, "race", "Parkrun", -1);
+
+    await check("#203: a strength test logged on its day passes on and after that day, not before it", async () => {
+      const g = keyGate("Squat test", squat);
+      assertEq(await statusOn(K.gate, g, [-10, -4, -3, -1, 0]), ["waiting", "waiting", "pass", "pass", "pass"],
+        "as of each day: before the test it had not happened yet");
+      assertEq((await beforeOn(K.gate, g, -4)).status, "pass", "the replayed body said pass the day before (#203)");
+      const answer = async (n) => {
+        const r = await gateOn(K.gate, g, n);
+        return [r.gate, r.status, r.shown, Object.keys(r).length];
+      };
+      assertEq(await answer(-4), ["key_session_done", "waiting", `Squat test on ${day(-3)} not logged`, 3],
+        "before its day it reads as any test still to come");
+      assertEq(await answer(-3), ["key_session_done", "pass", "Squat test done", 3], "on its day");
+    });
+
+    await check("#203: a race linked to its run passes on and after its day, not before it", async () => {
+      const g = keyGate("Spring 10k", race);
+      assertEq(await statusOn(K.gate, g, [-6, -5, 0]), ["waiting", "pass", "pass"], "as of each day");
+      assertEq((await beforeOn(K.gate, g, -6)).status, "pass", "the replayed body said pass the day before (#203)");
+    });
+
+    await check("#203: what never passed reads as before: not logged is not_met after its day, a future one waits, no event waits", async () => {
+      assertEq(await statusOn(K.gate, keyGate("Missed test", missed), [-7, -6, -5, 0]), ["waiting", "waiting", "not_met", "not_met"],
+        "an unlogged test");
+      assertEq(await statusOn(K.gate, keyGate("Parkrun", unlinked), [-2, -1, 0]), ["waiting", "waiting", "not_met"], "an unlinked race");
+      assertEq(await statusOn(K.gate, keyGate("Next test", soon), [0, 4, 5]), ["waiting", "waiting", "not_met"], "a test to come");
+      assertEq((await gateOn(K.gate, { gate: "key_session_done", label: "Long run" }, 0)).status, "waiting", "no event linked");
+      for (const [id, n] of [[missed, -5], [unlinked, 0], [soon, 0]]) {
+        const g = keyGate("x", id);
+        assertEq(await gateOn(K.gate, g, n), await beforeOn(K.gate, g, n), `the same answer as the replayed body (${n})`);
+      }
+    });
+
+    await check("#203: another athlete and anon are refused; another athlete's done event is nothing to this one", async () => {
+      const g = JSON.stringify(keyGate("Squat test", squat));
+      assertEq(await codeOf(() => asUser(K.other, `select evaluate_gate($1, $2::jsonb, 'both', $3::date, $4::date)`,
+        [K.gate, g, day(-30), day(-4)])), "42501", "never another athlete's gate, on any day");
+      const anyPhase = (await one(`select id from plan_phases limit 1`)).id;
+      assertEq(await codeOf(() => asUser(K.other, `select evaluate_phase_gates($1, $2, $3::date)`,
+        [K.gate, anyPhase, day(-4)])), "42501", "nor their phase");
+      await db.exec(`set role anon`);
+      const anon = [
+        await codeOf(() => db.query(`select evaluate_gate($1, $2::jsonb, 'both', $3::date, $4::date)`, [K.gate, g, day(-30), day(-4)])),
+        await codeOf(() => db.query(`select evaluate_phase_gates($1, $2, $3::date)`,
+          [K.gate, "00000000-0000-0000-0000-000000000000", day(-4)])),
+      ];
+      await db.exec(`reset role`);
+      assertEq(anon, ["42501", "42501"], "anon runs neither");
+      for (const n of [-4, -3, 0]) {
+        const theirs = await gateOn(K.other, keyGate("Squat test", squat), n);
+        assertEq([theirs.status, theirs.shown], ["waiting", "no such event for this athlete"],
+          `another athlete's event, done, is not theirs (day ${n})`);
+      }
+      const svc = (await asService(`select evaluate_gate($1, $2::jsonb, 'both', $3::date, $4::date) as g`,
+        [K.gate, g, day(-30), day(-4)])).rows[0].g;
+      assertEq(svc, await gateOn(K.gate, keyGate("Squat test", squat), -4), "the service role reads what the athlete does");
+    });
+
+    // #156 with a key session after the Not yet: a phase ready on one of two
+    // ways out (two sessions in three weeks pass); the second is the key
+    // session, still to come when the athlete says Not yet on day -3.
+    const plan = async (uid) => (await one(
+      `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at, lead)
+       values ($1, '#203 season', $2, $3, now(), 'strength') returning id`, [uid, day(-60), day(120)])).id;
+    const phase = async (uid, planId, pos, name, kind, s, e, gates = { all: [], any: [] }) => (await one(
+      `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+       values ($1, $2, $3, $4, 'strength', $5, $6, $7, $8) returning id`,
+      [uid, planId, pos, name, kind, s, e, JSON.stringify(gates)])).id;
+    const season = async (uid, key) => {
+      const planId = await plan(uid);
+      const acc = await phase(uid, planId, 0, "Accumulation", "accumulation", day(-20), day(20),
+        { all: [], any: [{ gate: "sessions_done", count: 2, window_weeks: 3 }, key] });
+      await phase(uid, planId, 1, "Intensification", "intensification", day(21), day(60));
+      const start = (await asUser(uid,
+        `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on)
+         values ($1, $2, null, $3, 'start', $4) returning id`, [uid, planId, acc, day(-20)])).rows[0].id;
+      // The guard stamps confirmed_at with now(); the run began twenty days ago
+      // (test harness only, as #156's backdate).
+      await db.exec(`alter table phase_transitions disable trigger phase_transitions_guard`);
+      try {
+        await db.query(`update phase_transitions set confirmed_at = $2::timestamptz where id = $1`, [start, at(-20, 6)]);
+      } finally {
+        await db.exec(`alter table phase_transitions enable trigger phase_transitions_guard`);
+      }
+      await session(uid, -5);
+      await session(uid, -4);
+      return acc;
+    };
+    const notYet = (uid, phaseId, n) => asUser(uid,
+      `insert into report_prompts (id, user_id, kind, scheduled_for, channel, responded_at, skipped, phase_id)
+       values (gen_random_uuid(), $1, 'phase_advance', $2::timestamptz, 'in_app', $2::timestamptz, true, $3)`, [uid, at(n), phaseId]);
+    const verdictOf = async (uid) => {
+      const v = (await asUser(uid, `select training_picture_today($1::uuid) as t`, [uid])).rows[0].t.verdict;
+      return [v.row, v.sentence, v.rows, v.params?.passed ?? null];
+    };
+    const QUIET = [9, "On plan. Nothing flagged.", [], null];
+    const READY = (passed) => [7, "Ready to move to Intensification.", [7], passed];
+
+    await check("#203 with #156: a strength test done after the Not yet brings row 7 back", async () => {
+      const test = await event(K.test, "strength_test", "Squat test", -1);
+      const acc = await season(K.test, keyGate("Squat test", test));
+      assertEq(await verdictOf(K.test), READY(1), "ready on two sessions; the test (yesterday) not logged");
+      await notYet(K.test, acc, -3);
+      assertEq(await verdictOf(K.test), QUIET, "Not yet on day -3: quiet");
+      await session(K.test, -1); // the test, logged on its day
+      assertEq((await beforeOn(K.test, keyGate("Squat test", test), -3)).status, "pass",
+        "the replayed body read the test as done on day -3 too, so nothing was new (#156's known limit)");
+      assertEq(await verdictOf(K.test), READY(2), "the key session is a gate that did not pass on day -3: back");
+      const then = (await asUser(K.test, `select evaluate_phase_gates($1, $2, $3::date) as e`, [K.test, acc, day(-3)])).rows[0].e;
+      assertEq([then.ready, then.any.map((g) => g.status), then.gate_evidence.key_session_done],
+        [true, ["pass", "waiting"], (await one(`select exit_gate_evidence('key_session_done') as e`)).e],
+        "as of day -3: the test waits; #109's gate_evidence is still there");
+      await notYet(K.test, acc, 0);
+      assertEq(await verdictOf(K.test), QUIET, "a Not yet said again today quiets it again");
+    });
+
+    await check("#203 with #156: a race run after the Not yet, then linked, brings row 7 back", async () => {
+      const race10k = await event(K.race, "race", "Club 10k", -2);
+      const acc = await season(K.race, keyGate("Club 10k", race10k));
+      await notYet(K.race, acc, -3);
+      assertEq(await verdictOf(K.race), QUIET, "Not yet on day -3: quiet");
+      await linkRace(K.race, race10k, -2);
+      assertEq(await verdictOf(K.race), READY(2), "the race on day -2 is new since day -3: back");
+    });
+
+    await check("#203: every other gate answers as the replayed body did, over every phase on file and a sweep of days", async () => {
+      // Each phase's own gates; for one phase per athlete, every gate of the
+      // vocabulary with typical parameters and a key session per event of
+      // theirs. Both bodies in one statement, so they read the same now().
+      const vocabulary = [
+        { gate: "sessions_done", count: 2, window_weeks: 3 }, { gate: "stage_completed" },
+        { gate: "long_run_reached", distance_km: 10 }, { gate: "long_run_reached", duration_min: 60 },
+        { gate: "no_reported_pain" }, { gate: "retest_not_regressed", test: "time_trial" },
+        { gate: "e1rm_gain", exercise_id: "Barbell_Squat" }, { gate: "rep_pr_at_load", exercise_id: "Barbell_Squat", load_kg: 100 },
+        { gate: "rpe_drop_at_load", exercise_id: "Barbell_Squat", load_kg: 100, reps: 5 },
+        { gate: "working_sets_done" }, { gate: "working_sets_done", min_sets: 6 },
+        { gate: "key_session_done", label: "Long run" }, { gate: "no_red_flags" },
+        { gate: "time_in_phase", min_weeks: 2, max_weeks: 8 },
+      ];
+      const rows = (await db.query(`
+        with ph as (select p.id, p.user_id, p.modality, p.starts_on, p.exit_gates from plan_phases p),
+        first_ph as (select distinct on (user_id) * from ph order by user_id, starts_on, id),
+        gates as (
+          select ph.id, ph.user_id, ph.modality, ph.starts_on, g.value as gate
+            from ph cross join lateral jsonb_array_elements(coalesce(ph.exit_gates -> 'all', '[]'::jsonb)
+                                                            || coalesce(ph.exit_gates -> 'any', '[]'::jsonb)) g
+          union all
+          select f.id, f.user_id, f.modality, f.starts_on, v.value from first_ph f cross join jsonb_array_elements($1::jsonb) v
+          union all
+          select f.id, f.user_id, f.modality, f.starts_on, jsonb_build_object('gate', 'key_session_done', 'label', e.name, 'event_id', e.id)
+            from first_ph f join events e on e.user_id = f.user_id)
+        select g.gate, g.user_id, d.on_day::text as on_day,
+               (select e.event_on::text from events e where e.id::text = g.gate ->> 'event_id') as event_on,
+               st203_before.evaluate_gate(g.user_id, g.gate, g.modality, g.starts_on, d.on_day, g.id) as before,
+               st203_after.evaluate_gate(g.user_id, g.gate, g.modality, g.starts_on, d.on_day, g.id) as after
+          from gates g cross join unnest($2::date[]) d(on_day)`,
+        [JSON.stringify(vocabulary), `{${[-30, -6, -4, -3, -1, 0, 7].map(day).join(",")}}`])).rows;
+      const moved = rows.filter((r) => JSON.stringify(r.before) !== JSON.stringify(r.after));
+      const wrong = moved.filter((r) => !(r.gate.gate === "key_session_done" && r.before.status === "pass"
+                                          && r.after.status === "waiting" && r.event_on > r.on_day));
+      assertEq(wrong.map((r) => [r.gate, r.on_day, r.before, r.after]), [], "only a key session done after the day evaluated moves");
+      const others = rows.filter((r) => r.gate.gate !== "key_session_done");
+      assert(new Set(others.map((r) => r.gate.gate)).size === 11 && others.length > 1000,
+        `every other gate, many times over (${others.length} answers)`);
+      assert(moved.length > 0, "and the sweep reaches the case that moves");
+      console.log(`  note  #203 sweep: ${rows.length} answers over ${new Set(rows.map((r) => r.user_id)).size} athletes, `
+        + `${others.length} of them other gates (all unchanged); ${moved.length} key_session_done answers moved, each pass -> waiting before the event`);
+    });
+  } finally {
+    await db.exec(`drop schema st203_before cascade; drop schema st203_after cascade;`);
+  }
+}
+
 // --- TP-11: fuel and protein coach rules (20261209150000) ---------------------
 // docs/decisions.md 2026-12-09 "Fuel and protein coach rules (TP-11, ST-130)".
 // The pure rules (gr_gut_training, gr_under_fuelling) are replayed case by case

@@ -7803,11 +7803,22 @@ quiet phase.
   evaluation, only when row 7 would fire and a Not yet stands. Two index
   probes per current phase run on every read, so view-perf's
   `training_picture_today` probes time them.
-- **Known limit.** `key_session_done` passes on a race's linked activity, or
-  a strength test's sets on its day, whatever date it is evaluated for, so a
-  key session done after the Not yet reads as passing on its day too, and
-  does not bring row 7 back. The gate evaluator, not this rule, is the
-  place to fix that (#203).
+- **Known limit, fixed (#203).** `key_session_done` passed on a race's
+  linked activity, or a strength test's sets on its day, whatever date it
+  was evaluated for, so a key session done after the Not yet read as passing
+  on its day too, and did not bring row 7 back. The gate evaluator, not this
+  rule, was the place to fix it: `20261209180000_key_session_gate_date.sql`
+  (branch `fix/key-session-gate-date`) replaces `evaluate_gate` from its
+  replayed body (20261207060200's, not replaced before) with only that
+  gate's pass condition bounded by the evaluation date (`event_on <= p_on`).
+  Evaluated before its day, a done key session now reads `waiting`, as any
+  key session still to come does; on and after its day it passes as before,
+  so for today nothing changes. A key session done after the Not yet now
+  brings row 7 back. Every other gate, `evaluate_phase_gates` (#109's
+  `gate_evidence` included) and the grants are unchanged; validate-db
+  compares the two bodies branch by branch and over every phase on file.
+  Still by the day: a key session on the same day as the Not yet passes on
+  that day, so it is not new.
 
 ## 2026-12-09: coach_state carries a standing Not yet (#206)
 
