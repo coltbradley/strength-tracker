@@ -9279,17 +9279,17 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(await codeOf(() => asUser(ZA, `update zone_sets set superseded_at = null where id = '${first}'`)), "23514",
       "a superseded anchor is history");
     assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
-                                            values ('${ZA}', 'lthr', 'lab', 170, current_date)`)), "23514",
+                                            values ('${ZA}', 'lthr', 'lab', 170, '${today}')`)), "23514",
       "a method is the anchor's own (lab is an AeT method)");
     assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
-                                            values ('${ZA}', 'critical_power', 'cp_efforts', 300, current_date)`)), "23514",
+                                            values ('${ZA}', 'critical_power', 'cp_efforts', 300, '${today}')`)), "23514",
       "a CP names its power source");
     assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
                                             values ('${ZA}', 'aet_hr', 'lab', 140, '${day(3)}')`)), "23514", "not measured in the future");
     assertEq(await codeOf(() => asUser(ZB, `insert into zone_sets (user_id, anchor, method, value, measured_on)
-                                            values ('${ZA}', 'aet_hr', 'lab', 140, current_date)`)), "42501", "only one's own");
+                                            values ('${ZA}', 'aet_hr', 'lab', 140, '${today}')`)), "42501", "only one's own");
     assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on, proposed_by, confirmed_at)
-                                            values ('${ZA}', 'aet_hr', 'lab', 140, current_date, 'coach', null)`)), "42501",
+                                            values ('${ZA}', 'aet_hr', 'lab', 140, '${today}', 'coach', null)`)), "42501",
       "the athlete cannot write a coach row");
     await asUser(ZA, `delete from zone_sets`);
     assertEq((await db.query(`select count(*)::int as n from zone_sets where user_id = $1`, [ZA])).rows[0].n, 2, "nothing deleted");
@@ -9297,7 +9297,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 
   await check("TP-6: coach and engine rows land unconfirmed; only the athlete's own session confirms or dismisses", async () => {
     assertEq(await codeOf(() => asService(`insert into zone_sets (user_id, anchor, method, value, measured_on, proposed_by)
-                                           values ('${ZA}', 'aet_hr', 'lab', 140, current_date, 'coach')`)), "23514",
+                                           values ('${ZA}', 'aet_hr', 'lab', 140, '${today}', 'coach')`)), "23514",
       "a coach row cannot arrive confirmed (confirmed_at defaults to now)");
     const p = await propose(ZA, "aet_hr", "lab", 140);
     assertEq((await asUser(ZA, `select zone_set_id from v_zone_sets where anchor = 'aet_hr'`)).rows, [], "a proposal is not an anchor");
@@ -9332,7 +9332,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 
   await check("TP-6: MAF is a day-one AeT only, refused once an LTHR is live (on write and on confirm)", async () => {
     assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
-                                            values ('${ZA}', 'aet_hr', 'maf', 140, current_date)`)), "23514", "ZA has an LTHR");
+                                            values ('${ZA}', 'aet_hr', 'maf', 140, '${today}')`)), "23514", "ZA has an LTHR");
     const m = await propose(ZB, "aet_hr", "maf", 145);
     await anchor(ZB, "lthr", "race_effort", 175, { on: day(-100) });
     assertEq(await codeOf(() => asUser(ZB, `update zone_sets set confirmed_at = now() where id = '${m}'`)), "23514",
