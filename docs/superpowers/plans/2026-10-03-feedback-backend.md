@@ -713,7 +713,7 @@ Implementation receipt: Author regressions cover bounded empty-session probes, o
 
 ### BE-037: MCP timezone cache lifetime staleness
 
-Status: `deferred`. Sources: `MCP-18`.
+Status: `completed_code` (2026-12-09, ST-37). Sources: `MCP-18`.
 
 Files:
 
@@ -730,9 +730,11 @@ Activation gate: Existing roadmap/feature gate or bounded later hardening scope,
 
 Proposed work: If timezone edits become product flow, add TTL/invalidation and multi-user regression; retain documented present behavior.
 
-- [ ] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
-- [ ] Verify the cited roadmap/activation gate before scheduling product implementation. Keep this item in the register so it is not rediscovered as a missing capability.
-- [ ] Once authorized and gated, replace this step with exact interfaces and failing regression steps in the listed files. Do not treat this proposal as completed software.
+- [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior: [`2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`](2026-12-09-mcp-tz-cache-and-feedback-idempotency.md), Part 1.
+- [x] Verify the cited roadmap/activation gate before scheduling product implementation. The owner gave the go on 2026-12-09 (ST-37).
+- [x] Interfaces and failing regressions: `appTz(db)` caches per request, keyed by the `Db` handle, with each entry checked against its owner. The bound is the next request. Seven `BE-037:` tests in `dates.test.ts`.
+
+Implementation receipt: RED against the old module-scope map: 11 passed, 2 failed (a changed zone not seen by the next request, and concurrent reads not shared). GREEN: mcp-server `deno check index.ts` and `deno test --allow-env --allow-net` 561 passed, 0 failed; coach 126 passed. Three `evidence_policy.test.ts` assertions that listed every RPC call had passed on main only because an earlier test had cached the zone at module scope. Run alone on origin/main, one of them failed. They now assert the catalogue calls. Pending: hosted acceptance (change a test user's `user_config.tz` and see the next call follow it without a redeploy).
 
 <a id="be-038"></a>
 
@@ -880,12 +882,13 @@ Implementation receipt: Task42 author and root independent review approved. Deno
 
 ### BE-043: Feedback retry lacks client idempotency
 
-Status: `deferred`. Sources: `G09-O01`.
+Status: `completed_code` (2026-12-09, ST-38). Sources: `G09-O01`.
 
 Files:
 
 - Modify: `supabase/functions/mcp-server/tools/feedback.ts`.
 - Create test: `supabase/functions/mcp-server/tools/feedback.test.ts`.
+- Create migration: `supabase/migrations/20261209200000_feedback_operation_id.sql`.
 
 Evidence: supabase/functions/mcp-server/tools/feedback.ts:82 server-generated insert with no request UUID/dedup receipt.
 
@@ -897,9 +900,11 @@ Activation gate: Existing roadmap/feature gate or bounded later hardening scope,
 
 Proposed work: When retries are supported, add explicit request UUID scoped per owner; no fuzzy title suppression.
 
-- [ ] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
-- [ ] Verify the cited roadmap/activation gate before scheduling product implementation. Keep this item in the register so it is not rediscovered as a missing capability.
-- [ ] Once authorized and gated, replace this step with exact interfaces and failing regression steps in the listed files. Do not treat this proposal as completed software.
+- [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior: [`2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`](2026-12-09-mcp-tz-cache-and-feedback-idempotency.md), Part 2.
+- [x] Verify the cited roadmap/activation gate before scheduling product implementation. The owner gave the go on 2026-12-09 (ST-38).
+- [x] Interfaces and failing regressions: `submit_feedback` takes an optional `operation_id` (UUID), backed by `feedback.operation_id` and `unique (user_id, operation_id)`. The insert runs first. A conflict on that constraint replays the owner's own row when the content matches, and is refused when it does not. Ten `BE-043:` tests in `feedback.test.ts`, plus a validate-db constraint check.
+
+Implementation receipt: RED: 9 of the new tests failed against the old insert. GREEN: mcp-server 561 passed, 0 failed. validate-db (Node 22): 684 ok, all checks passed, including "feedback operation_id is unique per owner, NULLs never collide". check-selects: 1247 columns. sync-pull: 28 passed. `feedback` stays in `sync.never_sync`, so there is no `sync.stream_changed`. Pending: the migration on the hosted database, and a live replay with one `operation_id`.
 
 <a id="be-044"></a>
 

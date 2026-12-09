@@ -7984,3 +7984,114 @@ active"). Migration `20261209190000_coach_state_fuel.sql`. Branch
 - *Cutting the empty form.* See above.
 
 **Not done here:** `planned_runs` is still `unknown`.
+
+## 2026-12-09: Owner decisions, taken as recommended
+
+The owner asked for the orchestrator's recommendation to stand on every open
+decision ("take your recs on all the decisions"). Each line below is now a
+decision; build work it implies is tracked under the issue named.
+
+**Training picture placeholders (ST-181, spec 2026-12-07 section 10).** Every
+placeholder ships as the CONVENTION catalogue row already built, with its
+bounds: progression +2.5% lower / +1.25% upper, -5% after 2 bad exposures; a
+tie at exactly the target RPE holds (TP-7); zone-change thresholds CS 2.5%,
+HR 3 bpm, at least 2 independent runs; coverage cutoff 70%; estimate 28-day
+median from at least 5 rated sessions; usual range 6 prior weeks, at least 3
+qualifying; AeT bands Z2 = AeT - 10% to AeT; gut training starts 45 g/h (median
+of the last 3 reported long runs when they exist), steps +/-10 g/h, steps up
+only when that run's intake was reported; under-fuelling below 30 g/h on 3 of
+the last 5 reported runs of 2 h or more, at most every 6 weeks, and only on a
+current pattern; protein 1.6-1.8 g/kg a day and 0.3-0.4 g/kg a meal, tagged
+MODERATE and fixed. Section 10's questions:
+1. Finish offers an optional session RPE for a lift; `rpe_recorded_at` is kept
+   and a rating more than 24 h after `ended_at` reads as late, never dropped
+   (native Finish).
+2. Long runs offer two optional taps, legs and breathing (native).
+3. No weighted eccentric dose yet: raw descent stands in.
+4. AeT comes from the drift test by default; DFA-alpha1 (#145) waits until
+   chest-strap use is confirmed.
+5. Power defaults to the watch's native source and stays descriptive until
+   repeat consistency on the athlete's own runs is checked.
+6. `exercise_pattern()` stays a heuristic; it becomes a seed-generated column
+   only if it misplaces lifts. Never per viewer.
+7. Withdrawing screening stamps `withdrawn_at` as built, and a withdrawn set
+   may also be deleted by its owner on request: a delete policy limited to
+   withdrawn rows (the second after `bodyweight_log`).
+8. Asked for 120 g/h, the coach notes cost and gut risk once and never refuses.
+9. The Roche/SWAP primary sources stay a research note.
+
+**Other open decisions.**
+- **Target RPE (#143):** `prescriptions` gains a nullable target RPE on the
+  `pwa/src/lib/rpe.ts` scale. Never required; a null stays null; the
+  progression table reads it when present.
+- **Existence oracle (#99):** new custom exercises get a server-made id that
+  cannot be guessed, created and claimed in one function; a direct
+  `exercise_owners` insert may claim only a row the caller just created; every
+  "not yours or not there" answer is the same. Existing ids are unchanged.
+- **Coach settings (#179):** no temperature requirement (the model refuses
+  it; determinism comes from allowed actions and provenance); 10 km and
+  marathon lenses are added; the 4 KB cap and its cut order stay.
+- **One lead per block (#199 follow-up):** the conflict check compares
+  effective leads, `coalesce(block_lead, training_plans.lead)`.
+- **Exit-gate evidence (#109):** `long_run_reached` stays CONVENTION with risk
+  `tissue`; `no_red_flags` moves to risk `health`. The wording stands.
+- **Next-up label (#190):** after a round closes, the label and the open card
+  move to the next round's first member, as the paired round UI does.
+- **Shared exercise edits (ST-20):** option B, a `LIBRARY_EDITORS` secret on
+  `mcp-server` that names nobody by default; `enable_signup = false` is pinned
+  in `supabase/config.toml` beside the dashboard switch (ST-173).
+- **GPS routes (ST-177):** one simplified route per activity, owner-only by
+  RLS, start and end trimmed for privacy, never sent to the coach or any model.
+  ST-178 builds it.
+- **Issue register (ST-186):** the register stays the evidence record for the
+  audit's consequences; it takes no new entries; new findings go to GitHub
+  issues and Linear, and the register changes only when one of its entries
+  closes.
+- **Worker readings accepted as built:** TP-2 and TP-5 judgment calls, the
+  TP-12 screening question wording, #155 and #109 evidence wording.
+
+## 2026-12-09: The MCP timezone is cached per request; feedback takes a retry key (ST-37, ST-38)
+
+Register `BE-037` and `BE-043`, deferred since 2026-10-03, done after the
+owner's go. Spec:
+`docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`.
+Branch `fix/mcp-tz-cache-feedback-idempotency`.
+
+**Timezone (supersedes the isolate-lifetime cache in "2026-08-27 'today' is
+one date" above).**
+- What changed: `lib/dates.ts` `appTz` caches the zone for one request, in a
+  `WeakMap` keyed by the per-request `Db` handle. Each entry records the owner
+  it was read for, and a lookup for any other owner is a miss.
+- The bound: a committed change to `user_config.tz`, or to the `app_config`
+  default, is used by every request that starts after it. A failed read or an
+  unusable zone is not cached.
+- Why not a module-scope TTL: the old `Map<ownerId, tz>` was keyed correctly
+  but broke the MCP identity rule that nothing derived from a user id is
+  cached at module scope. It also never evicted. Any TTL leaves this server's
+  "today" disagreeing with `app_tz(user_id)` in the views, which is the defect
+  the August decision fixed.
+- The cost: one `app_tz` RPC per request that needs a date, shared by
+  every caller inside it.
+- Found on the way: three `evidence_policy.test.ts` assertions listed every
+  RPC call. They passed only because an earlier test had cached the zone, and
+  one failed when run alone on main. They now assert the catalogue calls.
+
+**Feedback retry key.**
+- What changed: `submit_feedback` takes an optional `operation_id`, backed by
+  `feedback.operation_id` and `unique (user_id, operation_id)` (migration
+  `20261209200000`). It follows `upsert_program` and
+  `repeat_planned_workout`. It is not named `request_id`, because the
+  guard's error text already gives the model a server `request_id`.
+- Insert first. A conflict on that constraint reads the owner's own row. The
+  same report returns its id with `replayed: true`. A different report under
+  the key is refused, never merged.
+- No title matching. `source` is not compared.
+- `feedback` is never synced, so there is no `sync.stream_changed`.
+
+**Rejected:**
+- *A per-isolate TTL for the timezone (60 s, 5 min).* See above.
+- *Returning the first id when a key is reused for different content.* It
+  would silently drop a report the caller meant to file.
+- *A partial unique index (`where operation_id is not null`).* NULLs are
+  already distinct in a full constraint, and a named constraint is what the
+  tool matches on a conflict.
