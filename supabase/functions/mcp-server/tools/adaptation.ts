@@ -33,7 +33,14 @@ import type { Db } from "../lib/db.ts";
 import { must, requireExercise } from "../lib/db.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { trimmedText } from "../lib/writeValidation.ts";
-import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
+import {
+  dbRefusal,
+  guard,
+  jsonResult,
+  OPEN_PROPOSALS_FULL,
+  type RequestContext,
+  ToolError,
+} from "../lib/errors.ts";
 import { type ActionCheck, type AllowedAction, checkLiftLoadChoice, refuseIfBlocked } from "../lib/guardrails.ts";
 import {
   ADAPTATION_KINDS,
@@ -396,7 +403,8 @@ async function propose(
       if (stored === undefined) must({ data: null, error }, "propose adaptation");
       settle(stored!);
     } else if (error) {
-      must({ data: null, error }, "propose adaptation");
+      // At the open-proposal cap (#116) the database's own words go back.
+      throw dbRefusal(error, "This adaptation proposal", [OPEN_PROPOSALS_FULL]);
     }
   }
   const resultId = stored ? (stored.id as string) : id;

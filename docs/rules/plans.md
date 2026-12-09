@@ -213,4 +213,7 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   through the context block's PLAN line (objective, current phase's focus,
   progression and id, next phase) and must fit each day it writes to the
   current phase, questioning a request that contradicts it. Strategy is set at
-  a desk with time to think; tactics are set between sets.
+  a desk with time to think; tactics are set between sets. A phase change the
+  coach proposes (`propose_phase_change`, an unconfirmed `phase_transitions`
+  row) is capped like the other coach proposals: at most 6 wait per athlete
+  against the live plan (`cap_open_proposals()`, #116).

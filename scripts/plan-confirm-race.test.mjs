@@ -598,12 +598,19 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
           counts[name] = (counts[name] ?? 0) + 1;
         } catch (e) {
           await c.query("rollback").catch(() => {});
-          unexpected.push(`${name}: ${e.code} ${e.message}`);
+          // The open-proposal cap (#116: 5 waiting debriefs) refusing a
+          // proposal is the system working, not a race.
+          if (name === "propose" && e.code === "54000") counts.capped = (counts.capped ?? 0) + 1;
+          else unexpected.push(`${name}: ${e.code} ${e.message}`);
         }
       }
     }));
     assert.deepEqual(unexpected, [], "no 23505 (live index), deadlock (40P01), lock timeout (55P03) or other failure");
     for (const n of names) assert.ok((counts[n] ?? 0) > 0, `${n} happened: ${JSON.stringify(counts)}`);
     assert.ok((await liveDebriefs(race)).length <= 1, "never two live debriefs");
+    const waiting = await admin.query(
+      `select count(*)::int as n from race_debriefs where event_id = $1 and confirmed_at is null and dismissed_at is null`,
+      [race]);
+    assert.ok(waiting.rows[0].n <= 5, `the cap holds under concurrent proposals: ${waiting.rows[0].n} waiting`);
   });
 });

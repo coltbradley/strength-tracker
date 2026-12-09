@@ -8234,14 +8234,192 @@ console.log("\nST-183 open proposal cap:");
     assertEq(await refusal(() => disruption(DA, 11)), null, "a confirmed proposal frees its place");
   });
 
-  await check("ST-183: the cap function is not callable by clients and is attached to exactly the four tables (TP-6 added zone_sets)", async () => {
+  await check("ST-183/TP-6/#116: the cap function is not callable by clients and is attached to exactly the eight tables", async () => {
     const priv = (await db.query(`select has_function_privilege('anon', 'public.cap_open_proposals()', 'execute') as a,
                                          has_function_privilege('authenticated', 'public.cap_open_proposals()', 'execute') as u`)).rows[0];
     assertEq(priv, { a: false, u: false }, "no client execute");
     const on = await db.query(`select c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
                                 join pg_proc p on p.oid = t.tgfoid
                                where p.proname = 'cap_open_proposals' and not t.tgisinternal order by c.relname`);
-    assertEq(on.rows.map((x) => x.relname), ["disruptions", "season_proposals", "symptom_episodes", "zone_sets"], "attached");
+    assertEq(on.rows.map((x) => x.relname), ["activity_annotations", "adaptation_proposals", "disruptions",
+      "phase_transitions", "race_debriefs", "season_proposals", "symptom_episodes", "zone_sets"], "attached");
+  });
+
+  await check("#116: every table the cap is attached to has its own branch in the live function body", async () => {
+    // A later CREATE OR REPLACE built from an older body would drop a branch,
+    // and that table's every coach proposal would then fail 0A000. Parallel
+    // branches each replace this one function, and deploy applies their
+    // migrations in merge order, not file order: rebuild it from the live
+    // definition (pg_get_functiondef), never from an older migration.
+    const missing = await db.query(`select c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
+                                      join pg_proc p on p.oid = t.tgfoid
+                                     where p.proname = 'cap_open_proposals' and not t.tgisinternal
+                                       and position(format('tg_table_name = %L', c.relname) in p.prosrc) = 0
+                                     order by c.relname`);
+    assertEq(missing.rows.map((x) => x.relname), [], "a table with the trigger and no branch");
+  });
+}
+
+// --- #116 the open proposal cap on four more tables (20261208230000) --------
+console.log("\n#116 open proposal cap, four more tables:");
+{
+  const [AA, TA, NA, RA, OA] = [await freshId(), await freshId(), await freshId(), await freshId(), await freshId()];
+  await db.query(`insert into auth.users (id, email) values ($1, 'cap-a@example.test'), ($2, 'cap-t@example.test'),
+                  ($3, 'cap-n@example.test'), ($4, 'cap-r@example.test'), ($5, 'cap-o@example.test')`, [AA, TA, NA, RA, OA]);
+  /** The SQLSTATE, message and hint a statement fails with, or null when it succeeds. */
+  const refusal = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return { code: e.code ?? "error", message: e.message, hint: e.hint ?? null };
+    }
+  };
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const today = (await one(`select (now() at time zone app_tz($1::uuid))::date::text as d`, [AA])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const count = async (table, uid) =>
+    (await one(`select count(*)::int as n from ${table} where user_id = $1`, [uid])).n;
+  const capped = (r, n, what) => {
+    assertEq(r?.code, "54000", `refused at the cap: ${JSON.stringify(r)}`);
+    assert(r.message.includes(`already has ${n} ${what} waiting`), `message: ${r.message}`);
+    assert((r.hint ?? "").includes("Nothing was written"), `hint: ${r.hint}`);
+  };
+
+  // ---- adaptation_proposals: 8
+  const EVIDENCE = JSON.stringify({ as_of: today, items: [{ source: "v_training_gaps", side: "strength", days_since: 3 }] });
+  const adaptation = (uid, startsOn, endsOn) =>
+    asService(
+      `insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on, change, explanation, evidence,
+                                         proposed_by, confirmed_at)
+       values ($1, 'deload', 'strength', $2, $3, '{"volume_pct": -40, "intensity": "held"}', 'Squat e1RM down twice.', $4,
+               'coach', null) returning id`, [uid, startsOn, endsOn, EVIDENCE],
+    ).then((r) => r.rows[0].id);
+
+  await check("#116: adaptation proposals cap at 8 waiting, a stale one included; an exact repeat still meets the pending index", async () => {
+    const stale = await adaptation(AA, day(-20), day(-14));
+    const fresh = [];
+    for (let n = 0; n < 7; n++) fresh.push(await adaptation(AA, day(n), day(n + 6)));
+    assertEq((await asUser(AA, `select count(*)::int as n from v_adaptation_proposals where stale`)).rows[0].n, 1,
+      "the ended window is still a card the athlete clears");
+    const r = await refusal(() => adaptation(AA, day(7), day(13)));
+    capped(r, 8, "adaptation proposals");
+    assertEq(await count("adaptation_proposals", AA), 8, "nothing was written");
+    assertEq((await refusal(() => adaptation(AA, day(0), day(6))))?.code, "23505",
+      "an exact repeat of a waiting scope is the pending index's 23505 (the tool's retry path), not the cap");
+    assertEq(await refusal(() => asUser(AA, `insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on,
+                                                                               change, explanation, evidence)
+                                             values ('${AA}', 'volume_adjustment', 'running', '${day(0)}', '${day(6)}',
+                                                     '{"volume_pct": -20}', 'My own call.', '${EVIDENCE}')`)), null,
+      "the athlete's own (confirmed) adaptation lands at the cap");
+    assertEq(await refusal(() => adaptation(OA, day(0), day(6))), null, "another athlete's count is their own");
+    await asUser(AA, `update adaptation_proposals set dismissed_at = now() where id = '${stale}'`);
+    assertEq(await refusal(() => adaptation(AA, day(8), day(14))), null, "dismissing the stale one frees its place");
+    assertEq((await refusal(() => adaptation(AA, day(9), day(15))))?.code, "54000", "and then the cap again");
+    await asUser(AA, `update adaptation_proposals set confirmed_at = now() where id = '${fresh[0]}'`);
+    assertEq(await refusal(() => adaptation(AA, day(9), day(15))), null, "a confirmed proposal frees its place");
+    assertEq((await asUser(AA, `select count(*)::int as n from v_active_adaptations`)).rows[0].n, 2,
+      "only the confirmed ones are in effect; the cap changes nothing about visibility");
+  });
+
+  // ---- phase_transitions: 6, against the live plan
+  const season = async (uid) => {
+    const plan = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+                             values ($1, 'Season', $2, $3, now()) returning id`, [uid, day(-10), day(80)])).id;
+    const phase = (await one(`insert into plan_phases (user_id, plan_id, position, name, modality, starts_on, ends_on)
+                              values ($1, $2, 0, 'Base', 'running', $3, $4) returning id`, [uid, plan, day(-10), day(80)])).id;
+    return { plan, phase };
+  };
+  const transition = (uid, s, n) =>
+    asService(
+      `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on, reason, proposed_by, confirmed_at)
+       values ($1, $2, $3, 'start', $4, $5, 'coach', null) returning id`, [uid, s.plan, s.phase, day(-n), `Start ${n}`],
+    ).then((r) => r.rows[0].id);
+
+  await check("#116: phase change proposals cap at 6 against the live plan; a superseded plan's no longer count", async () => {
+    const first = await season(TA);
+    const ids = [];
+    for (let n = 0; n < 6; n++) ids.push(await transition(TA, first, n));
+    capped(await refusal(() => transition(TA, first, 6)), 6, "phase change proposals");
+    assertEq(await count("phase_transitions", TA), 6, "nothing was written");
+    assertEq(await refusal(() => asUser(TA, `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on)
+                                             values ('${TA}', '${first.plan}', '${first.phase}', 'start', '${day(-10)}')`)), null,
+      "the athlete's own (confirmed) transition lands at the cap");
+    await asUser(TA, `update phase_transitions set dismissed_at = now() where id = '${ids[0]}'`);
+    assertEq(await refusal(() => transition(TA, first, 7)), null, "a dismissed proposal frees its place");
+    // A new season supersedes the plan: its waiting proposals can only be
+    // dismissed and are no longer shown, so they no longer count.
+    await db.query(`update training_plans set superseded_at = now() where id = $1`, [first.plan]);
+    const next = await season(TA);
+    assertEq((await asUser(TA, `select count(*)::int as n from v_phase_transition_proposals`)).rows[0].n, 0,
+      "the superseded plan's proposals are not shown");
+    assertEq((await refusal(() => transition(TA, first, 8)))?.code, "23514",
+      "a proposal against the superseded plan is the guard's refusal, so it cannot step around the count");
+    for (let n = 0; n < 6; n++) assertEq(await refusal(() => transition(TA, next, n)), null, `proposal ${n} against the live plan`);
+    assertEq((await refusal(() => transition(TA, next, 6)))?.code, "54000", "six against the live plan is the cap");
+  });
+
+  // ---- activity_annotations: 10
+  let ext = 0;
+  const activity = async (uid) => (await asService(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s, distance_m, fidelity)
+     values ($1, 'garmin', $2, 'running', 'running', now() - interval '1 day', 3600, 3600, 10000, 30) returning id`,
+    [uid, `cap-${++ext}`])).rows[0].id;
+  const annotation = (uid, act, n) =>
+    asService(`insert into activity_annotations (user_id, activity_id, carbs_g, proposed_by, confirmed_at)
+               values ($1, $2, $3, 'coach', null) returning id`, [uid, act, 10 + n]).then((r) => r.rows[0].id);
+
+  await check("#116: annotation proposals cap at 10 waiting; the athlete's own annotation is never refused", async () => {
+    const [a, b] = [await activity(NA), await activity(NA)];
+    const ids = [];
+    for (let n = 0; n < 10; n++) ids.push(await annotation(NA, n % 2 ? a : b, n));
+    assertEq((await asUser(NA, `select count(*)::int as n from v_activity_annotation_proposals`)).rows[0].n, 10,
+      "what counts is what the athlete sees waiting");
+    capped(await refusal(() => annotation(NA, a, 10)), 10, "annotation proposals");
+    assertEq(await count("activity_annotations", NA), 10, "nothing was written");
+    assertEq(await refusal(() => asUser(NA, `insert into activity_annotations (user_id, activity_id, carbs_g, hr_source)
+                                             values ('${NA}', '${a}', 60, 'chest_strap')`)), null,
+      "the athlete's own (confirmed) annotation lands at the cap");
+    await asUser(NA, `update activity_annotations set confirmed_at = now() where id = '${ids[0]}'`);
+    await asUser(NA, `update activity_annotations set dismissed_at = now() where id = '${ids[1]}'`);
+    assertEq(await refusal(() => annotation(NA, a, 11)), null, "a confirmed and a dismissed proposal free two places");
+    assertEq(await refusal(() => annotation(NA, a, 12)), null, "the second place");
+    assertEq((await refusal(() => annotation(NA, a, 13)))?.code, "54000", "and then the cap again");
+    assertEq((await asUser(NA, `select count(*)::int as n from v_activity_annotations`)).rows[0].n, 2,
+      "one live annotation per activity, both the athlete's word; the cap changes nothing about visibility");
+  });
+
+  // ---- race_debriefs: 5, on races not discarded
+  const pastRace = async (uid, name) => (await asUser(uid, `insert into events (user_id, kind, name, event_on, priority)
+                                                           values ('${uid}', 'race', '${name}', '${day(-7)}', 'B') returning id`)).rows[0].id;
+  const debrief = (uid, ev, n) =>
+    asService(`insert into race_debriefs (user_id, event_id, finish_s, lessons, proposed_by, confirmed_at)
+               values ($1, $2, $3, 'start slower', 'coach', null) returning id`, [uid, ev, 3600 + n]).then((r) => r.rows[0].id);
+
+  await check("#116: race debrief proposals cap at 5 on races still on record; a discarded race's no longer count", async () => {
+    const [x, y] = [await pastRace(RA, "Hill 10k"), await pastRace(RA, "Trail half")];
+    const ids = [];
+    for (let n = 0; n < 3; n++) ids.push(await debrief(RA, x, n));
+    for (let n = 3; n < 5; n++) ids.push(await debrief(RA, y, n));
+    capped(await refusal(() => debrief(RA, y, 5)), 5, "race debrief proposals");
+    assertEq(await count("race_debriefs", RA), 5, "nothing was written");
+    assertEq(await refusal(() => asUser(RA, `insert into race_debriefs (user_id, event_id, finish_s)
+                                             values ('${RA}', '${y}', 5400)`)), null,
+      "the athlete's own (confirmed) debrief lands at the cap");
+    await asUser(RA, `update race_debriefs set dismissed_at = now() where id = '${ids[4]}'`);
+    assertEq(await refusal(() => debrief(RA, y, 6)), null, "a dismissed proposal frees its place");
+    // Discarding a race hides its proposals for good, so they stop counting.
+    await asUser(RA, `update events set discarded_at = now() where id = '${x}'`);
+    assertEq((await asUser(RA, `select count(*)::int as n from v_race_debrief_proposals`)).rows[0].n, 2,
+      "the discarded race's three are not shown");
+    assertEq((await refusal(() => debrief(RA, x, 7)))?.code, "23514",
+      "a proposal on the discarded race is the guard's refusal, so it cannot step around the count");
+    for (let n = 8; n < 11; n++) assertEq(await refusal(() => debrief(RA, y, n)), null, `proposal ${n} on the race on record`);
+    assertEq((await refusal(() => debrief(RA, y, 11)))?.code, "54000", "five waiting is the cap");
   });
 }
 
@@ -10365,8 +10543,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
                                 from pg_trigger where tgrelid = 'activity_annotations'::regclass and not tgisinternal
                                  and tgname not like 'zz_sync_%' -- sync capture, AFTER STATEMENT (20261208010000)
                                order by tgname`);
+    // open_cap (#116) is a row trigger after the guard; it locks only for a
+    // pending (service-role) insert, which takes no athlete lock.
     assertEq(t.rows.map((r) => [r.tgname, r.per_statement, r.before]),
-      [["activity_annotations_guard", false, true], ["activity_annotations_writer_lock", true, true]],
+      [["activity_annotations_guard", false, true], ["activity_annotations_open_cap", false, true],
+       ["activity_annotations_writer_lock", true, true]],
       "a BEFORE STATEMENT lock trigger beside the row guard");
     const src = (await db.query(`select prosrc from pg_proc where proname = 'lock_activity_annotation_writer'`)).rows[0].prosrc;
     assert(src.includes("'activity_annotations:' || auth.uid()::text"), "same key as the row guard, from auth.uid()");
@@ -12137,8 +12318,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
                                 from pg_trigger where tgrelid = 'race_debriefs'::regclass and not tgisinternal
                                  and tgname not like 'zz_sync_%' -- sync capture, AFTER STATEMENT (20261208010000)
                                order by tgname`);
+    // open_cap (#116) is a row trigger after the guard; it locks only for a
+    // pending (service-role) insert, which takes no athlete lock.
     assertEq(t.rows.map((r) => [r.tgname, r.per_statement, r.before]),
-      [["race_debriefs_guard", false, true], ["race_debriefs_writer_lock", true, true]],
+      [["race_debriefs_guard", false, true], ["race_debriefs_open_cap", false, true],
+       ["race_debriefs_writer_lock", true, true]],
       "a BEFORE STATEMENT lock trigger beside the row guard");
     const writer = (await db.query(`select prosrc from pg_proc where proname = 'lock_race_debrief_writer'`)).rows[0].prosrc;
     assert(writer.includes("'race_debriefs:' || auth.uid()::text"), "statement lock keyed on the writing athlete");

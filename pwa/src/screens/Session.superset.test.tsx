@@ -547,3 +547,130 @@ describe("Session supersets", () => {
     expect(queuedSets()[1]).toMatchObject({ exercise_id: "bench-press", set_type: "working" });
   });
 });
+
+// #100: a two-member run where one member tracks time or done (push-ups, then
+// a plank) is a superset for rest, though it has no paired round UI (that
+// stays reps-only): it is logged member by member from List, and the round
+// and rest maths treat it exactly like a reps pair. Time is fake from the
+// first tap, as #161 did for the duplicate-tap lock: Date and setTimeout move
+// only when the test moves them, so every recorded rest is an exact number.
+// (React's act() and fake-indexeddb run on setImmediate, which stays real.)
+describe("#100: a pair with a timed or done member keeps superset rest", () => {
+  const second = {
+    time: { id: "plank", exerciseId: "plank", name: "Plank", log: "LOG SET" },
+    done: { id: "carry", exerciseId: "farmer-carry", name: "Farmer Carry", log: "DONE" },
+  } as const;
+
+  function mixedPair(tracking: "time" | "done", sets = 2): ResolvedPrescriptionRow[] {
+    const a2 = second[tracking];
+    return [
+      { ...rx("pushup", "push-up", "Push Up", null, sets), superset_group: 1 },
+      { ...rx(a2.id, a2.exerciseId, a2.name, null, sets), superset_group: 1, position: 1, tracking },
+    ];
+  }
+
+  const restTimer = () => screen.queryByRole("timer", { name: /^rest timer/ });
+  /** Flush everything queued behind a tap: microtasks and real setImmediate. */
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setImmediate(r));
+    });
+  /** Open a member's card in List (null: the one already open) and log it.
+   *  The write is a mocked enqueue, so it settles without timers. */
+  async function logInList(name: string | null, label: string, writes: number) {
+    if (name) fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name} —`) }));
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    await settle();
+    expect(queuedSets()).toHaveLength(writes);
+  }
+  /** The 200 ms duplicate-tap lock, cleared on fake time. */
+  const unlock = () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+
+  /** Rendered in List with real timers, then on fake Date and setTimeout. */
+  async function openInList(rows: ResolvedPrescriptionRow[]): Promise<number> {
+    await seed(rows);
+    renderSession();
+    // no paired round UI for this pair: it opens on its first member alone
+    expect(await screen.findByRole("heading", { name: "Push Up" })).toBeTruthy();
+    expect(screen.queryByText(/^round \d+ of \d+$/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    await screen.findByRole("button", { name: "LOG SET" });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    return Date.now();
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  for (const tracking of ["time", "done"] as const) {
+    it(`H3: reps + ${tracking}: the second member records rest_seconds_actual null, and the one rest follows the round`, async () => {
+      const a2 = second[tracking];
+      const t0 = await openInList([
+        ...mixedPair(tracking),
+        { ...rx("curl", "cable-curl", "Cable Curl", 20, 1), position: 2 },
+      ]);
+
+      // round 1: A1, and the round is still open, so no rest starts
+      await logInList(null, "LOG SET", 1);
+      expect(restTimer()).toBeNull();
+      await unlock();
+
+      // A2 40 s later closes the round: the gap is not a rest
+      vi.setSystemTime(t0 + 40_000);
+      await logInList(a2.name, a2.log, 2);
+      const [a1r1, a2r1] = queuedSets();
+      expect(a1r1).toMatchObject({ exercise_id: "push-up", rest_seconds_actual: null });
+      expect(a2r1).toMatchObject({ exercise_id: a2.exerciseId, rest_seconds_actual: null });
+      // every tracking writes a real sets row: seconds in duration_seconds,
+      // never in reps
+      if (tracking === "time") {
+        expect(a2r1).toMatchObject({ reps: 0 });
+        expect(a2r1!.duration_seconds).toBeGreaterThan(0);
+      } else {
+        expect(a2r1).toMatchObject({ reps: 0, load_kg: 0, duration_seconds: null });
+      }
+      // the superset rest: one rest, from the round's last member, at its target
+      expect(restTimer()).not.toBeNull();
+      expect(screen.getByRole("button", { name: /^rest remaining 1 min 30 sec/ })).toBeTruthy();
+      await unlock();
+
+      // round 2: A1 75 s after the round closed carries that measured rest,
+      // and the round is open again, so the rest strip goes and none starts
+      vi.setSystemTime(t0 + 40_000 + 75_000);
+      await logInList("Push Up", "LOG SET", 3);
+      expect(queuedSets()[2]).toMatchObject({ exercise_id: "push-up", rest_seconds_actual: 75 });
+      expect(restTimer()).toBeNull();
+      await unlock();
+
+      // A2 closes the final round: null again, and the pair hands on to the
+      // next exercise with no trailing rest
+      vi.setSystemTime(t0 + 40_000 + 75_000 + 30_000);
+      await logInList(a2.name, a2.log, 4);
+      expect(queuedSets()[3]).toMatchObject({ exercise_id: a2.exerciseId, rest_seconds_actual: null });
+      expect(restTimer()).toBeNull();
+    });
+  }
+
+  it("N9: A1 logged, a timed A2 skipped: a rest starts from A1's set and A1's next set records it", async () => {
+    const t0 = await openInList(mixedPair("time"));
+    await logInList(null, "LOG SET", 1);
+    expect(restTimer()).toBeNull();
+    await unlock();
+
+    vi.setSystemTime(t0 + 20_000);
+    fireEvent.click(screen.getByRole("button", { name: /^Plank —/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    // the skip is a cache write (fake-indexeddb, on real setImmediate)
+    for (let i = 0; i < 50 && restTimer() === null; i++) await settle();
+    expect(restTimer()).not.toBeNull();
+
+    // measured from A1's set, not from the skip and not left unset
+    vi.setSystemTime(t0 + 60_000);
+    await logInList("Push Up", "LOG SET", 2);
+    expect(queuedSets()[1]).toMatchObject({ exercise_id: "push-up", rest_seconds_actual: 60 });
+  });
+});
