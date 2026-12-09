@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 214,
+    "completed_code": 216,
     "decision": 20,
     "needs_reproduction": 17,
-    "deferred": 17
+    "deferred": 15
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -11273,17 +11273,21 @@
       "source_ids": [
         "MCP-18"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/functions/mcp-server/lib/dates.ts:80 Map keyed by user with no TTL; config refresh on isolate cold start only."
+        "supabase/functions/mcp-server/lib/dates.ts:80 Map keyed by user with no TTL; config refresh on isolate cold start only.",
+        "ST-37 (2026-12-09): supabase/functions/mcp-server/lib/dates.ts:91 the zone is cached per REQUEST in a WeakMap keyed by the Db handle lib/handler.ts builds per POST (dbFor), each entry recording the ownerId it was read for (a lookup for another owner is a miss, :114). The module-scope Map<ownerId, tz> with no TTL is gone. Bound: a committed change to user_config.tz or the app_config default is used by every MCP request that starts after the commit; only a request already running keeps the zone it read (at most one request, capped by the edge wall-clock limit). A failed read or unusable zone is not cached (:120); concurrent callers in one request share one read. Spec: docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "2026-12-09 (ST-37, Deno 2.9.8): supabase/functions/mcp-server/lib/dates.test.ts \"BE-037: two users never share a cache entry\"; \"BE-037: a handle whose owner changed is never answered from the old owner's entry\"; \"BE-037: a changed app_tz is used by the next request\"; \"BE-037: one request reads the zone once, concurrent callers included\"; \"BE-037: a failed read is not cached; the same request reads again\"; \"BE-037: an unusable zone is not cached\"; \"BE-037: a missing row is UTC, as app_tz's coalesce is\". RED against the old cache: 11 passed, 2 failed (the next-request change and the shared concurrent read). GREEN: mcp-server deno check index.ts and deno test --allow-env --allow-net 561 passed, 0 failed; coach 126 passed, 0 failed. Three tools/evidence_policy.test.ts assertions that listed every rpc call had passed on main only because an earlier test had cached TEST_USER's zone at module scope (run alone on origin/main, \"nothing cites a rule, so nothing is asked\" failed); they now assert the catalogue calls they are about."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "If timezone edits become product flow, add TTL/invalidation and multi-user regression; retain documented present behavior.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet exercised against the hosted function.",
+      "next_action": "Live acceptance: change a test user's user_config.tz and confirm the next MCP call's today (for example set_training_max's effective_date) follows it without a redeploy.",
       "files": [
-        "supabase/functions/mcp-server/lib/dates.ts"
+        "supabase/functions/mcp-server/lib/dates.ts",
+        "supabase/functions/mcp-server/lib/dates.test.ts",
+        "docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md"
       ],
       "acceptance": [
         "Same-user timezone change seen within specified bound; identities remain isolated."
@@ -11298,13 +11302,13 @@
           "title": "appTz cache has no eviction and ignores timezone changes until cold start"
         }
       ],
-      "notes": "P3 documented config caching, no observed user error.",
+      "notes": "P3 documented config caching, no observed user error. 2026-12-09 (ST-37): the owner gave the go; the cache moved per request rather than gaining a module-scope TTL, because coach-and-mcp.md (MCP identity) forbids caching anything derived from a user id at module scope and any TTL leaves the server's today disagreeing with app_tz(user_id). Cost: one app_tz RPC per request that needs a date.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "If timezone edits become product flow, add TTL/invalidation and multi-user regression; retain documented present behavior.",
+      "implementation_boundary": "Implemented 2026-12-09 (ST-37): per-request cache keyed by the Db handle and checked against its owner; bound is the next request. Live acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11312,6 +11316,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-37: the timezone is cached per request (WeakMap keyed by the per-request Db handle, entry checked against its owner); a changed zone is used by the next request. dates.test.ts proves two users never share an entry and a changed app_tz is picked up by the next request. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-037"
@@ -11697,17 +11706,22 @@
       "source_ids": [
         "G09-O01"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/functions/mcp-server/tools/feedback.ts:82 server-generated insert with no request UUID/dedup receipt."
+        "supabase/functions/mcp-server/tools/feedback.ts:82 server-generated insert with no request UUID/dedup receipt.",
+        "ST-38 (2026-12-09): supabase/functions/mcp-server/tools/feedback.ts:188 submit_feedback takes an optional operation_id (UUID). feedbackRow (:35) emits every column, operation_id null when absent. The insert runs first; only a 23505 naming feedback_operation_unique (:20, :213) reads this owner's row for the key (replayFeedback, :58). The same report returns the stored id with replayed: true; a different report under the key is a ToolError (:88), never merged. No title-based suppression. supabase/migrations/20261209200000_feedback_operation_id.sql adds feedback.operation_id uuid (nullable, no default) and unique (user_id, operation_id); feedback stays in sync.never_sync, so no sync.stream_changed. Spec: docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "2026-12-09 (ST-38, Deno 2.9.8, Node 22): supabase/functions/mcp-server/tools/feedback.test.ts, against a stateful fake that enforces the per-owner constraint: \"BE-043: an identical operation_id replay returns the same feedback id\"; \"BE-043: a replay with the optional fields left out matches the stored nulls\"; \"BE-043: separate reports without operation_id both survive, same title included\"; \"BE-043: separate reports with different operation_ids both survive\"; \"BE-043: reusing an operation_id for a different report is refused, not merged\"; \"BE-043: the same operation_id from two owners files two rows, each replay its own\"; \"BE-043: the row builder always emits operation_id\"; \"BE-043: a non-UUID operation_id is rejected before storage\"; \"BE-043: a database error other than the key conflict is reported, never replayed\"; \"BE-043: a key conflict with no row to replay is an error, never a made-up id\". RED: 9 failed before the change. GREEN: mcp-server 561 passed, 0 failed. scripts/validate-db.mjs \"feedback operation_id is unique per owner, NULLs never collide\" (23505 naming the constraint; another owner's same key accepted; keyless rows never collide): validate-db 684 ok, all checks passed; check-selects 1247 columns; sync-pull 28 passed."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "When retries are supported, add explicit request UUID scoped per owner; no fuzzy title suppression.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: migration not yet applied to the hosted database by this change.",
+      "next_action": "Live acceptance: after deploy, call submit_feedback twice with one operation_id and confirm one row and the same id; the PWA bug-report path is unchanged (client-generated id).",
       "files": [
-        "supabase/functions/mcp-server/tools/feedback.ts"
+        "supabase/functions/mcp-server/tools/feedback.ts",
+        "supabase/functions/mcp-server/tools/feedback.test.ts",
+        "supabase/migrations/20261209200000_feedback_operation_id.sql",
+        "docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md"
       ],
       "acceptance": [
         "Identical request UUID replay returns same feedback ID; separate intentional reports survive."
@@ -11722,13 +11736,13 @@
           "title": "Feedback retry lacks client idempotency"
         }
       ],
-      "notes": "Opportunity, no reproduced duplicate incident.",
+      "notes": "Opportunity, no reproduced duplicate incident. 2026-12-09 (ST-38): the owner gave the go. operation_id follows upsert_program and repeat_planned_workout; it is deliberately not named request_id, which the guard's error message already uses for the server's request id.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "When retries are supported, add explicit request UUID scoped per owner; no fuzzy title suppression.",
+      "implementation_boundary": "Implemented 2026-12-09 (ST-38): explicit per-owner operation_id, insert-first with replay on the named unique constraint, refusal on a reused key with different content. Live acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -11736,6 +11750,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-38: submit_feedback takes an optional per-owner operation_id backed by unique (user_id, operation_id) (migration 20261209200000). An identical replay returns the same id; a different report under a used key is refused; separate reports survive. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-043"
