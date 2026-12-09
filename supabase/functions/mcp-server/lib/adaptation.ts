@@ -27,10 +27,11 @@
 // labelled REFERENCE so the coach can cite it; it decides nothing.
 //
 // EVIDENCE POLICY (TP-13). An item that applies a catalogue rule names it
-// (`rule`, e.g. a gap's detraining band), and the evidence lists each cited
-// rule's {tag, source, population, risk} from the catalogue under
-// `rule_evidence`. A proposal freezes the rules its kept items cite, so the
-// label it was proposed under is part of the snapshot.
+// (`rule`: a gap's band cites detraining, a strength fatigue flag cites
+// strength.fatigue_flags), and the evidence lists each cited rule's {tag,
+// source, population, risk} from the catalogue under `rule_evidence`. A
+// proposal freezes the rules its kept items cite, so the label it was
+// proposed under is part of the snapshot.
 
 import type { Db } from "./db.ts";
 import { must } from "./db.ts";
@@ -199,6 +200,9 @@ const PHASE_COLUMNS =
 const ACTIVE_COLUMNS =
   "adaptation_id, kind, modality, exercise_id, starts_on, ends_on, change, in_effect";
 
+/** The catalogue rule every v_strength_fatigue_flags item cites (#155). */
+const FATIGUE_FLAG_RULE = "strength.fatigue_flags";
+
 export type EvidenceItem = { source: string } & Record<string, unknown>;
 
 export interface Evidence {
@@ -344,7 +348,13 @@ export async function buildEvidence(db: Db, today: string): Promise<Evidence> {
         "therefore partial, not low.",
     );
   }
-  for (const f of flags) items.push({ source: "v_strength_fatigue_flags", side: "strength", ...f });
+  // A fatigue flag applies the catalogue rule strength.fatigue_flags (#155,
+  // #184): the item names it, so the rule's evidence is read below with the
+  // other cited rules and frozen with any proposal that keeps the item. Set
+  // after the row, so nothing the view returns can rename the rule.
+  for (const f of flags) {
+    items.push({ source: "v_strength_fatigue_flags", side: "strength", ...f, rule: FATIGUE_FLAG_RULE });
+  }
   for (const m of dose) items.push({ source: "v_weekly_fractional_sets", side: "strength", ...m });
   for (const d of disruptions) items.push({ source: "v_disruptions", ...d });
   for (const e of episodes) items.push({ source: "v_symptom_episode_state", ...e });

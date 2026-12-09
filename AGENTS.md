@@ -215,8 +215,9 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   at startup. (§ App updates; § Persistent storage.)
 - The queue is visible (`OutboxSheet`); `classify()` and `deadKind()` answer different questions and
   stay separate. Sign-out copy matches what sign-out does. (§ Visible queue; § Sign-out copy.)
-- Settings are device-local, except per-exercise `ExercisePref`, which syncs through
-  `exercise_prefs` (outbox, last-write-wins, presentation only). (§ Settings.)
+- Settings are device-local, with two synced exceptions: per-exercise `ExercisePref` through
+  `exercise_prefs` (outbox, last-write-wins, presentation only), and the athlete's `fuel_presets`
+  (fixed rows, retired never deleted). (§ Settings.)
 
 ### MCP server and coach (→ `docs/rules/coach-and-mcp.md`)
 

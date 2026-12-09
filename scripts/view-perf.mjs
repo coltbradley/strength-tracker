@@ -825,6 +825,20 @@ function decemberSql({ id, tz, scale }) {
   update race_debriefs set dismissed_at = now()
    where id = (select id from race_debriefs where user_id = ${U} and proposed_by = 'coach' order by event_id limit 1);
 
+  -- TP-10 (v_fuel_history): the fuel prompt after each run it asks about (in
+  -- this dataset the races: no other run is over 90 minutes). About half
+  -- answered with a total and a gut tap, a fifth skipped (report_prompts,
+  -- kind fuel), the rest never asked.
+  insert into activity_annotations (user_id, activity_id, carbs_g, gi_symptoms, proposed_by)
+  select ${U}, h.activity_id, 30 + h.duration_s % 70, (h.duration_s % 4)::smallint, 'athlete'
+    from v_fuel_history h
+   where h.user_id = ${U} and perf_seed.r('${K}fuel' || h.activity_id) < 0.5
+   order by h.started_at;
+  insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, activity_id)
+  select perf_seed.u('${K}fp' || h.activity_id), ${U}, 'fuel', h.started_at + interval '3 hours', 'in_app', true, h.activity_id
+    from v_fuel_history h
+   where h.user_id = ${U} and perf_seed.r('${K}fuel' || h.activity_id) between 0.5 and 0.7;
+
   -- Disruptions: illness, travel, stress and gaps over three years, injuries
   -- tied to their symptom episodes, one ongoing; coach proposals waiting and
   -- dismissed (under the cap of ten open).

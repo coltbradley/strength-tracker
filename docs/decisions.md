@@ -6708,7 +6708,9 @@ GitHub issue #155, a TP-5 / TP-13 follow-up: it closes the "Left open" item of
 - The MCP listening loop (`get_adaptation_evidence`, `propose_deload`) still
   lists fatigue-flag items with no `rule`. A proposal's frozen
   `rule_evidence` does not cite this rule yet; that is a follow-up. TP-8's
-  state document can cite it for its `flags` when it lands.
+  state document can cite it for its `flags` when it lands. Done 2026-12-09
+  (#184, PR #200): every fatigue-flag item names the rule, and a proposal
+  keeping one freezes its four evidence fields through TP-9's path.
 
 ## 2026-12-09: The coach state document (TP-8, ST-127)
 
@@ -7256,6 +7258,107 @@ complete days to `check_back_on - 1`.
 - *An outcome verdict ("worked", "improved") or a percentage change.* Spec 5.4
   and rule 2 forbid both. `below`, `inside` and `above` place a number against
   TP-3's band; they judge nothing.
+
+## 2026-12-09: Fuel capture, server side (TP-10, ST-129)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 1 (D3), 3.6, 6.1 and 8. Migration `20261209100000_fuel_capture.sql`.
+Branch `feat/tp10-fuel-capture`. The post-run prompt (the preset taps, the gut
+tap, making a preset inline) is native UI on ST-101's run detail; this is what
+it reads and writes. The coach's fuel rules are TP-11.
+
+**What landed.**
+- `fuel_presets`: label (at most 40 characters, one line), `carbs_g` (1 to
+  200), `retired_at`. Owner select, insert and update, written only from the
+  athlete's own session; no delete policy.
+- `activity_annotations.gi_symptoms`: smallint 0 none, 1 mild, 2 moderate,
+  3 severe; NULL is not reported. It joins the "says something" CHECK and the
+  guard's fixed tuple. `v_activity_annotations` and
+  `v_activity_annotation_proposals` gain it (appended, from
+  `pg_get_viewdef`); MCP `get_activity` returns it with the annotation.
+- `report_prompts.kind` gains `fuel`, and `report_prompts.activity_id`
+  (composite key to the athlete's own activity) names the run. A CHECK holds
+  that a fuel prompt names a run and no other kind does.
+- `v_fuel_history`: one row per run the prompt is for, with the live
+  annotation's `carbs_g`, `carbs_g_per_h` and `gi_symptoms`, `prompt_status`
+  and `model_eligible`. It is what decides that a run qualifies.
+- Sync: `fuel_presets` in `my_endurance`; one `sync.stream_changed` with
+  `repull = false` (a new table is backfilled; `gi_symptoms` is nullable with
+  no default). Export: `export_catalogue()` appends `fuel_presets` at ordinal
+  52, rebuilt from the replayed definition (TP-9's 20261209080000, with its
+  `adaptation_outcomes` at 51). This file applies after TP-9's, so a body
+  without row 51 would drop that table from the personal export.
+
+**Decisions.**
+- **Fuel presets are the second synced setting.** AGENTS.md said settings are
+  device-local except `ExercisePref`; it now names both. A preset is
+  athlete-defined vocabulary for the prompt, and the prompt can appear on any
+  device, so device-local presets would have to be made twice. Unlike
+  `ExercisePref` there is no last-write-wins: a row is fixed once written (an
+  edit is a retire plus a new preset) and `retired_at` is stamped once by the
+  server and then kept. A stale copy replayed from another device, or a
+  second retire, is a no-op rather than an error a queue would hold forever.
+  Annotations store the total, never a preset reference, so retiring or
+  replacing one changes nothing already logged.
+- **Presets are written only from the athlete's session**, as screening
+  answers are: the MCP server and the coach cannot create one, so a label
+  from injected text never sits on the prompt.
+- **Presets sync in `my_endurance`**, beside `gear`: the strength app never
+  pulls that stream, and strength never waits on endurance.
+- **Which runs qualify.** A counted run (a running sport) of more than 90
+  minutes, or any activity linked to a live race event dated on or before the
+  athlete's today (the `v_race_debriefs` rule). Duration is moving time, or
+  elapsed time when the watch gave none: the denominator g/h already uses, so
+  the run asked about and the rate shown agree. Elapsed is never shorter
+  than moving, so the fallback can only ask about a run that was a little
+  shorter, never miss a longer one. Exactly 90 minutes is not "over 90".
+- **The prompt never repeats.** `answered` is any fuel answer (`carbs_g` or
+  `gi_symptoms`) the athlete confirmed on any copy of the run, even if later
+  revised or withdrawn; otherwise any recorded fuel prompt is `skipped` or
+  `asked`; otherwise `due` within 7 days of the start, else `not_asked`.
+  Seven days covers a late watch sync and a weekend away; older runs,
+  including an imported history, are never asked about. A coach proposal is
+  not an answer until the athlete confirms it, and saving the sheet with only
+  gear or a note is not an answer (the app records a skip when the fuel
+  question was left blank).
+- **A prompt names its run** with a new nullable `report_prompts.activity_id`
+  rather than encoding the run in `scheduled_for`. The table had no subject
+  column; the PWA's existing skips carry none and are unchanged.
+  `v_event_ask_today` lists its kinds explicitly, so a fuel
+  prompt never uses the day's one event-driven ask (spec 6.1); validate-db
+  proves it against a control.
+- **No mean, so no count.** `v_fuel_history` is per run. A blank is NULL and
+  a reported 0 g reads 0 g/h. The rate stays ST-111's
+  (`v_activity_annotations.carbs_g_per_h`), read and never recomputed;
+  validate-db checks that no base table holds a `_per_h` column. TP-11's
+  gut-training median and under-fuelling count will carry their counts.
+- **`v_fuel_history` reads `activities`** for `id` and `duplicate_of` only:
+  an answer, a skip or a race link made on a copy belongs to the counted run,
+  as in the ST-111 and ST-112 views. It joins ST-77's allowlist with that
+  reason; every measurement comes from `v_live_activities`.
+- **`model_eligible` is carried now** (the fenced probe of #140), so a coach
+  read can withhold what the run's file measured (duration, and the rate
+  built on it) while keeping the athlete's own totals and taps, as
+  `get_race_debriefs` does.
+- **The live annotation is read per run, fenced.** Joined whole,
+  `v_activity_annotations` (a DISTINCT ON view) was built for every athlete
+  before the join; without planner statistics that took 1.8 s as the service
+  role and 0.75 s through RLS on the view-perf dataset, over view-perf's
+  no-statistics budget. A LATERAL read keyed on `activity_id` (its DISTINCT ON
+  column, so the key reaches inside) with `OFFSET 0` takes 40 to 65 ms, with
+  or without statistics. view-perf's dataset now answers and skips the fuel
+  prompt on the runs it asks about.
+
+**Not done here.**
+- The state document's `fuel` field stays `unknown`. It is spec 5.2's "last 3
+  long runs" plus the gut-training target, which is TP-11's allowed action;
+  TP-11 fills the whole field from `v_fuel_history` with the eligibility rule
+  above.
+- The coach's `propose_activity_annotation` does not take `gi_symptoms`: a
+  0 to 3 level from dictated words would be the coach's estimate. A follow-up
+  if dictated gut reports turn out to matter.
+- `fluid_ml` and `sodium_mg` stay ST-111's columns, asked for races and race
+  rehearsals by the app; the server has no rehearsal marker yet.
 
 ## 2026-12-09: Native focus and Garmin frames approved (ST-175, ST-176)
 
