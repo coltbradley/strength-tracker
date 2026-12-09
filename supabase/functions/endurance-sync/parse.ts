@@ -68,6 +68,7 @@ const UNITS: Record<Channel, string> = {
   vertical_ratio: "%",
   step_length: "mm",
   temperature: "C",
+  rr: "ms",
 };
 
 export function isFit(bytes: Uint8Array): boolean {
@@ -103,7 +104,7 @@ function median(xs: number[]): number | null {
  */
 export function buildStreams(
   time: number[],
-  cols: Partial<Record<Exclude<Channel, "time">, (number | null)[]>>,
+  cols: Partial<Record<Exclude<Channel, "time" | "rr">, (number | null)[]>>,
   powerSource: "native" | "developer" | null,
   cadenceUnit = "spm",
 ): StreamRow[] {
@@ -121,7 +122,7 @@ export function buildStreams(
   const rows: StreamRow[] = [];
   const t = pick(time);
   rows.push({ channel: "time", unit: "s", samples: t, sample_count: t.length, stride_s: stride, power_source: null });
-  for (const [ch, xs] of Object.entries(cols) as [Exclude<Channel, "time">, (number | null)[]][]) {
+  for (const [ch, xs] of Object.entries(cols) as [Exclude<Channel, "time" | "rr">, (number | null)[]][]) {
     if (!xs || !xs.some((v) => v !== null)) continue;
     if (ch === "power" && powerSource === null) continue;
     const s = pick(xs);
@@ -140,6 +141,38 @@ export function buildStreams(
 // ---------------------------------------------------------------- FIT
 
 type Msg = Record<string, unknown>;
+
+/** A beat-to-beat interval outside 200-3000 ms (300 to 20 bpm) is not a heartbeat. */
+const RR_MIN_MS = 200;
+const RR_MAX_MS = 3000;
+
+/**
+ * FIT `hrv` messages -> the rr stream (20261208160000): beat-to-beat intervals
+ * in ms, in file order, one element per beat. Each message carries up to five
+ * intervals in seconds; the SDK decodes an invalid slot (0xFFFF) as null. A
+ * message's TRAILING nulls are padding, not beats, and are dropped; an invalid
+ * or impossible interval inside the sequence stays null, never zero, so every
+ * later beat keeps its place. Not index-aligned with "time" (its clock is its
+ * own running sum), so no stride. Beats are never decimated (every DFA window
+ * needs consecutive intervals): past MAX_POINTS the FIRST MAX_POINTS are kept.
+ * No valid beat at all: no row (not recorded).
+ */
+export function rrStream(hrv: Msg[]): StreamRow | null {
+  const out: (number | null)[] = [];
+  for (const h of hrv) {
+    if (out.length >= MAX_POINTS) break;
+    const xs = Array.isArray(h.time) ? (h.time as unknown[]) : [h.time];
+    let end = xs.length;
+    while (end > 0 && num(xs[end - 1]) === null) end--;
+    for (let i = 0; i < end && out.length < MAX_POINTS; i++) {
+      const s = num(xs[i]);
+      const ms = s === null ? null : Math.round(s * 1000);
+      out.push(ms !== null && ms >= RR_MIN_MS && ms <= RR_MAX_MS ? ms : null);
+    }
+  }
+  if (!out.some((v) => v !== null)) return null;
+  return { channel: "rr", unit: UNITS.rr, samples: out, sample_count: out.length, stride_s: null, power_source: null };
+}
 
 const isDate = (v: unknown): v is Date => v instanceof Date && !Number.isNaN(v.getTime());
 const iso = (v: unknown): string | null => (isDate(v) ? v.toISOString() : null);
@@ -303,6 +336,8 @@ export function parseFit(bytes: Uint8Array): ParsedActivity {
     step_length: col((r) => positive(r.stepLength)),
     temperature: col((r) => round(num(r.temperature), 1)),
   }, powerSource, foot ? "spm" : "rpm");
+  const rr = rrStream(m.hrvMesgs ?? []);
+  if (rr !== null) streams.push(rr);
 
   const laps: LapRow[] = lapsIn
     .filter((l) => isDate(l.startTime))

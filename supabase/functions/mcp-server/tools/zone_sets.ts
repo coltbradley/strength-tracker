@@ -1,0 +1,317 @@
+// Running anchors (ST-125, TP-6; spec 4.2-4.5).
+//
+//   get_zone_sets     the athlete's live anchors (CS, AeT HR, LTHR, CP per
+//                     power source), the proposals waiting for them, and the
+//                     zones those anchors give.
+//   propose_zone_set  an anchor from a test the athlete DESCRIBED in chat (a
+//                     lab report, two time trials, a 30-minute TT, a race, a
+//                     drift test), written as a PROPOSAL they confirm in the
+//                     app. The number is computed in Postgres
+//                     (zone_set_resolve), never by the model.
+//
+// There is no confirm tool, on purpose. zone_sets' trigger accepts a
+// confirmation only from the owner's own session, and this server is the
+// service role with no auth.uid(), so no MCP caller (the in-app coach or
+// Claude Desktop) can confirm an anchor: spec 4.3's "confirm_zone_set is OFF
+// for the in-app coach" holds in the database, not just at the connector.
+//
+// The engine's own methods (training_bests, cp_bests) are not offered here:
+// the nightly job proposes those from the athlete's runs (v_anchor_candidates).
+//
+// Everything is scoped to db.ownerId in code: the service role bypasses RLS.
+
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
+import { z } from "zod";
+import type { Db } from "../lib/db.ts";
+import { must } from "../lib/db.ts";
+import { assertIsoDate, todayIso } from "../lib/dates.ts";
+import { dbRefusal, guard, jsonResult, OPEN_PROPOSALS_FULL, type RequestContext, ToolError } from "../lib/errors.ts";
+import { trimmedText } from "../lib/writeValidation.ts";
+
+export const ANCHORS = ["critical_speed", "aet_hr", "lthr", "critical_power"] as const;
+type Anchor = typeof ANCHORS[number];
+
+/** The methods a person brings (spec 4.3), by anchor. */
+export const PROPOSABLE_METHODS: Record<Anchor, readonly string[]> = {
+  critical_speed: ["time_trials", "race"],
+  aet_hr: ["lab", "dfa_a1", "hr_drift", "maf"],
+  lthr: ["tt_30min", "race_effort"],
+  critical_power: ["cp_efforts"],
+};
+const METHODS = ["time_trials", "race", "lab", "dfa_a1", "hr_drift", "maf", "tt_30min", "race_effort", "cp_efforts"] as const;
+
+const RO = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
+
+const ANCHOR_READING =
+  "Anchors: critical_speed (m/s, with D' in m), aet_hr and lthr (bpm), " +
+  "critical_power (W, with W' in J, per power source; only the athlete's " +
+  "designated source counts, in_use). confidence follows the method " +
+  "(spec: lab, 2-3 time trials, a 30-min TT, CP efforts are high; training " +
+  "bests, DFA-alpha1, a drift test, race efforts are medium; a race plus " +
+  "one effort and MAF are low). stale: measured more than 12 weeks ago or " +
+  "a 14+ day running gap since; say so before using it. Without a confirmed " +
+  "AeT the Z2/Z3 boundary is 0.90 x LTHR, an ESTIMATE: say that too.";
+
+function maybe<T>(res: { data: T | null; error: { message: string } | null }, what: string): T | null {
+  if (res.error) throw new Error(`${what}: ${res.error.message}`);
+  return res.data;
+}
+
+interface Verdict {
+  outcome: string;
+  reason: string;
+  value?: number | null;
+  d_prime_m?: number | null;
+  w_prime_j?: number | null;
+  confidence?: string;
+  inputs?: Record<string, unknown>;
+}
+
+export function registerGetZoneSets(server: McpServer, db: Db, ctx: RequestContext): void {
+  server.registerTool(
+    "get_zone_sets",
+    {
+      title: "Get zone sets",
+      description:
+        "The athlete's running anchors as they stand: the live confirmed CS, " +
+        "AeT HR, LTHR and CP (per power source) with method, confidence, when " +
+        "measured and whether stale; the proposals waiting for the athlete " +
+        "(from you or the nightly engine); their power source; and the HR, " +
+        "speed and power zones the live anchors give. Read it before " +
+        "propose_zone_set. " + ANCHOR_READING,
+      annotations: RO,
+      inputSchema: {},
+    },
+    () =>
+      guard(ctx, "get_zone_sets", async () => {
+        const [live, pending, zones, prefs] = await Promise.all([
+          db.client.from("v_zone_sets").select(
+            "zone_set_id, anchor, method, confidence, value, d_prime_m, w_prime_j, power_source, in_use, " +
+              "measured_on, age_days, stale, stale_reason, proposed_by, confirmed_at, note",
+          ).eq("user_id", db.ownerId).order("anchor", { ascending: true }),
+          db.client.from("v_zone_set_proposals").select(
+            "zone_set_id, anchor, method, confidence, value, d_prime_m, w_prime_j, power_source, measured_on, " +
+              "proposed_by, proposed_at, current_value",
+          ).eq("user_id", db.ownerId).order("proposed_at", { ascending: true }),
+          db.client.rpc("zone_set_zones", { p_user: db.ownerId }),
+          db.client.from("athlete_training_prefs").select("power_source")
+            .eq("user_id", db.ownerId).maybeSingle(),
+        ]);
+        const z = must(zones, "zones") as Record<string, unknown> | null;
+        return jsonResult({
+          data: {
+            anchors: must(live, "anchors"),
+            proposals_waiting: must(pending, "proposals"),
+            power_source: (maybe(prefs, "training prefs") as { power_source: string | null } | null)?.power_source ?? null,
+            zones: z ? { hr: z.hr ?? null, speed: z.speed ?? null, power: z.power ?? null, noise: z.noise ?? null } : null,
+          },
+          metadata: {
+            note: ANCHOR_READING + " Proposals are NOT anchors until the athlete confirms them in the app.",
+          },
+        });
+      }),
+  );
+}
+
+const distanceEffort = z.object({
+  distance_m: z.number().positive().max(100_000),
+  seconds: z.number().positive().max(86_400),
+});
+const powerEffort = z.object({
+  watts: z.number().positive().max(2000),
+  seconds: z.number().positive().max(86_400),
+});
+
+/** The resolve input for a method, from the tool's arguments; null when a required part is missing. */
+export function resolveInput(method: string, a: Record<string, unknown>): Record<string, unknown> | null {
+  const has = (...keys: string[]) => keys.every((k) => a[k] !== undefined);
+  switch (method) {
+    case "time_trials":
+      return has("trials") ? { trials: a.trials } : null;
+    case "race":
+      return has("efforts") ? { efforts: a.efforts } : null;
+    case "tt_30min":
+      return has("tt_minutes", "avg_hr_last_20") ? { tt_minutes: a.tt_minutes, avg_hr_last_20: a.avg_hr_last_20 } : null;
+    case "race_effort":
+      return has("race_minutes", "avg_hr") ? { races: [{ minutes: a.race_minutes, avg_hr: a.avg_hr }] } : null;
+    case "lab":
+    case "dfa_a1":
+      return has("bpm") ? { bpm: a.bpm, ...(a.source_detail ? { source_detail: a.source_detail } : {}) } : null;
+    case "hr_drift":
+      return has("start_hr", "drift", "test_minutes")
+        ? { runs: [{ start_hr: a.start_hr, drift: a.drift, minutes: a.test_minutes }] }
+        : null;
+    case "maf":
+      return has("age") ? { age: a.age } : null;
+    case "cp_efforts":
+      return has("power_efforts") ? { efforts: a.power_efforts } : null;
+    default:
+      return null;
+  }
+}
+
+const NEEDS: Record<string, string> = {
+  time_trials: "trials (2 or 3: distance_m and seconds, one of about 2-5 min and one of 9-12 min)",
+  race: "efforts (the race and a second effort: distance_m and seconds)",
+  tt_30min: "tt_minutes and avg_hr_last_20",
+  race_effort: "race_minutes (30-60) and avg_hr",
+  lab: "bpm (the VT1/LT1 heart rate from the report)",
+  dfa_a1: "bpm (the heart rate where DFA-alpha1 crossed 0.75)",
+  hr_drift: "start_hr, drift (Pa:Hr drift, percent) and test_minutes",
+  maf: "age",
+  cp_efforts: "power_efforts (2 or 3: watts and seconds, 3-12 min each, one power source)",
+};
+
+interface PendingRow {
+  zone_set_id: string;
+  method: string;
+  value: number;
+  power_source: string | null;
+}
+
+export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestContext): void {
+  server.registerTool(
+    "propose_zone_set",
+    {
+      title: "Propose zone set",
+      description:
+        "Propose a running anchor from a test the athlete DESCRIBED to you, as " +
+        "a proposal they confirm in the app. Pick the anchor and the method " +
+        "that matches what they did, and pass only their numbers: " +
+        "critical_speed by time_trials (2-3 trials, one of about 2-5 min and " +
+        "one of 9-12 min) or race (a race plus a second effort); lthr by " +
+        "tt_30min (the average HR of the last 20 min of a 30-min trial) or " +
+        "race_effort (a 30-60 min race's average HR); aet_hr by lab (VT1/LT1 " +
+        "from a report), dfa_a1 (from a DFA-alpha1 analysis they ran), " +
+        "hr_drift (a 40-60 min steady run: its starting HR and Pa:Hr drift, " +
+        "under 5% means that HR is at or below AeT) or maf (180 - age, only " +
+        "when they have no LTHR); critical_power by cp_efforts (2-3 efforts of " +
+        "3-12 min from ONE power source). The value is computed by the " +
+        "server, never by you. Never estimate a number they did not give. " +
+        "Until the athlete confirms it, it is not their anchor; confirming " +
+        "replaces the current one of that kind. Training bests are proposed " +
+        "nightly from their runs; do not re-propose those.",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      inputSchema: {
+        anchor: z.enum(ANCHORS),
+        method: z.enum(METHODS),
+        trials: z.array(distanceEffort).min(2).max(3).optional().describe("time_trials."),
+        efforts: z.array(distanceEffort).min(2).max(3).optional().describe("race: the race and a second effort."),
+        power_efforts: z.array(powerEffort).min(2).max(3).optional().describe("cp_efforts."),
+        tt_minutes: z.number().positive().max(120).optional().describe("tt_30min: the trial's length."),
+        avg_hr_last_20: z.number().positive().max(250).optional().describe("tt_30min."),
+        race_minutes: z.number().positive().max(600).optional().describe("race_effort."),
+        avg_hr: z.number().positive().max(250).optional().describe("race_effort: the race's average HR."),
+        bpm: z.number().positive().max(250).optional().describe("lab, dfa_a1."),
+        source_detail: trimmedText(200, "source_detail").optional().describe(
+          "lab, dfa_a1: where the number came from (the lab, the app), as they said it.",
+        ),
+        start_hr: z.number().positive().max(250).optional().describe("hr_drift: the first half's HR."),
+        drift: z.number().min(-50).max(50).optional().describe("hr_drift: Pa:Hr drift, percent."),
+        test_minutes: z.number().positive().max(300).optional().describe("hr_drift: the steady part's minutes."),
+        age: z.number().int().min(14).max(90).optional().describe("maf."),
+        power_source: z.enum(["native", "developer"]).optional().describe(
+          "critical_power: 'native' (the watch) or 'developer' (e.g. Stryd). Defaults to the athlete's designated source.",
+        ),
+        measured_on: z.string().optional().describe("YYYY-MM-DD, the day of the test. Defaults to today."),
+        note: trimmedText(500, "note").optional(),
+      },
+    },
+    (args) =>
+      guard(ctx, "propose_zone_set", async () => {
+        const anchor = args.anchor as Anchor;
+        if (!PROPOSABLE_METHODS[anchor].includes(args.method)) {
+          throw new ToolError(
+            `${args.method} is not a method for ${anchor}; use one of ${PROPOSABLE_METHODS[anchor].join(", ")}.`,
+          );
+        }
+        const input = resolveInput(args.method, args as Record<string, unknown>);
+        if (input === null) throw new ToolError(`${args.method} needs ${NEEDS[args.method]}.`);
+
+        let powerSource: string | null = null;
+        if (anchor === "critical_power") {
+          const prefs = maybe(
+            await db.client.from("athlete_training_prefs").select("power_source")
+              .eq("user_id", db.ownerId).maybeSingle(),
+            "training prefs",
+          ) as { power_source: string | null } | null;
+          powerSource = args.power_source ?? prefs?.power_source ?? null;
+          if (powerSource === null) {
+            throw new ToolError(
+              "Which power source were these efforts from: the watch (native) or a Connect IQ field such as Stryd (developer)? " +
+                "CP is never mixed across sources.",
+            );
+          }
+        }
+
+        const today = await todayIso(db);
+        const measuredOn = args.measured_on === undefined ? today : assertIsoDate(args.measured_on, "measured_on");
+        if (measuredOn > today) throw new ToolError(`measured_on ${measuredOn} is in the future (today is ${today}).`);
+
+        const verdict = must(
+          await db.client.rpc("zone_set_resolve", { p_anchor: anchor, p_method: args.method, p_input: input }),
+          "resolve",
+        ) as Verdict | null;
+        if (!verdict) throw new Error("resolve: no verdict");
+        if (verdict.outcome !== "ok") throw new ToolError(`Not proposed: ${verdict.reason}`);
+
+        let pendingQuery = db.client.from("v_zone_set_proposals")
+          .select("zone_set_id, method, value, power_source")
+          .eq("user_id", db.ownerId).eq("anchor", anchor);
+        pendingQuery = powerSource === null ? pendingQuery.is("power_source", null) : pendingQuery.eq("power_source", powerSource);
+        const pending = must(await pendingQuery, "waiting proposals") as unknown as PendingRow[];
+        const duplicate = pending.find((p) => p.method === args.method && Number(p.value) === Number(verdict.value));
+
+        const id = duplicate ? duplicate.zone_set_id : crypto.randomUUID();
+        if (!duplicate) {
+          const inserted = await db.client.from("zone_sets").insert({
+            id,
+            user_id: db.ownerId,
+            anchor,
+            method: args.method,
+            value: verdict.value,
+            d_prime_m: verdict.d_prime_m ?? null,
+            w_prime_j: verdict.w_prime_j ?? null,
+            power_source: powerSource,
+            measured_on: measuredOn,
+            inputs: input,
+            note: args.note ?? null,
+            proposed_by: "coach",
+            confirmed_at: null,
+          }).select("id");
+          if (inserted.error) {
+            throw dbRefusal(inserted.error, "This zone set proposal", [OPEN_PROPOSALS_FULL, "23514"]);
+          }
+        }
+
+        let currentQuery = db.client.from("v_zone_sets")
+          .select("zone_set_id, method, confidence, value, measured_on, stale")
+          .eq("user_id", db.ownerId).eq("anchor", anchor);
+        currentQuery = powerSource === null ? currentQuery.is("power_source", null) : currentQuery.eq("power_source", powerSource);
+        const current = maybe(await currentQuery.maybeSingle(), "current anchor");
+
+        return jsonResult({
+          data: {
+            proposal: {
+              zone_set_id: id,
+              status: "proposed_unconfirmed",
+              anchor,
+              method: args.method,
+              confidence: verdict.confidence ?? null,
+              value: verdict.value ?? null,
+              d_prime_m: verdict.d_prime_m ?? null,
+              w_prime_j: verdict.w_prime_j ?? null,
+              power_source: powerSource,
+              measured_on: measuredOn,
+            },
+            current_anchor: current,
+          },
+          metadata: {
+            already_proposed: duplicate !== undefined,
+            note: "Proposed, NOT confirmed. It is not the athlete's anchor until they confirm it in the app; " +
+              "confirming replaces current_anchor. You cannot confirm it.",
+          },
+        });
+      }),
+  );
+}

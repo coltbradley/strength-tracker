@@ -107,6 +107,10 @@ export const APPEND_ONLY_POLICY_RULES = {
   weekly_minimums: ["update", "delete"],
   activity_annotations: ["delete"],
   race_debriefs: ["delete"],
+  // TP-6: anchors are confirmed, dismissed or superseded, never deleted; the
+  // athlete's training prefs row is updated, never deleted.
+  zone_sets: ["delete"],
+  athlete_training_prefs: ["delete"],
 };
 // pw_delete_template: a template is dateless by constraint, so nothing can be
 // logged against it (AGENTS.md, soft delete; decisions.md 2026-09-05).

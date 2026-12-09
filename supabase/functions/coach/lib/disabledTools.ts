@@ -44,6 +44,12 @@ export const COACH_DISABLED_TOOLS = [
   // drives directly (Claude Desktop with a long-lived token today).
   "forget",
   "update_memory",
+  // TP-6 (spec 4.3): "confirm_zone_set is OFF for the in-app coach". It is not
+  // listed because it does not exist: zone_sets' trigger accepts a
+  // confirmation only from the athlete's own session, so no MCP caller can
+  // confirm an anchor, and propose_zone_set (on) only proposes. The connector
+  // ignores unknown names, and coachSurface.test.ts fails if a zone-set confirm
+  // tool is ever registered, so adding one forces a decision here.
 ] as const;
 
 /**

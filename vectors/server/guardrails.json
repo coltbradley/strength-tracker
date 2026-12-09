@@ -1,5 +1,5 @@
 {
-  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here.",
+  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here. The gr_cs_fit, gr_cp_fit, gr_hr_zones and zone_set_resolve cases (TP-6, ST-125: the same spec, sections 4.2-4.3; migration 20261208161000) pin the running anchors: least squares over the efforts, the AeT bands of zones.aet_bands (Z2 = AeT - z2_width_pct to AeT, Z3 to 0.95 x LTHR), and each method's inputs, value and confidence.",
   "functions": {
     "gr_spike_cap": {
       "args": [
@@ -2544,6 +2544,739 @@
             }
           ],
           "expect": false
+        }
+      ]
+    },
+    "gr_cs_fit": {
+      "args": [
+        "jsonb",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "efforts",
+        "min_s",
+        "max_s"
+      ],
+      "cases": [
+        {
+          "name": "zones.critical_speed: least squares over six training bests (2-15 min)",
+          "args": [
+            [
+              {
+                "seconds": 120,
+                "distance_m": 600
+              },
+              {
+                "seconds": 180,
+                "distance_m": 900
+              },
+              {
+                "seconds": 300,
+                "distance_m": 1500
+              },
+              {
+                "seconds": 600,
+                "distance_m": 2700
+              },
+              {
+                "seconds": 720,
+                "distance_m": 3240
+              },
+              {
+                "seconds": 900,
+                "distance_m": 4050
+              }
+            ],
+            120,
+            900
+          ],
+          "expect": {
+            "rule": "zones.critical_speed",
+            "outcome": "ok",
+            "cs_m_per_s": 4.355,
+            "d_prime_m": 118.3,
+            "efforts": 6
+          }
+        },
+        {
+          "name": "zones.critical_speed: two efforts give the line through both, as gr_critical_speed does",
+          "args": [
+            [
+              {
+                "distance_m": 1200,
+                "seconds": 240
+              },
+              {
+                "distance_m": 3000,
+                "seconds": 660
+              }
+            ],
+            120,
+            3600
+          ],
+          "expect": {
+            "outcome": "ok",
+            "cs_m_per_s": 4.286,
+            "d_prime_m": 171.4,
+            "cs_pace_s_per_km": 233.3
+          }
+        },
+        {
+          "name": "zones.critical_speed: one duration twice is not a fit",
+          "args": [
+            [
+              {
+                "distance_m": 1200,
+                "seconds": 240
+              },
+              {
+                "distance_m": 1250,
+                "seconds": 240
+              }
+            ],
+            120,
+            3600
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.critical_speed: a negative D' does not describe an athlete, refused not clamped",
+          "args": [
+            [
+              {
+                "distance_m": 1000,
+                "seconds": 300
+              },
+              {
+                "distance_m": 1500,
+                "seconds": 400
+              }
+            ],
+            120,
+            3600
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.critical_speed: an effort outside the window is refused",
+          "args": [
+            [
+              {
+                "distance_m": 400,
+                "seconds": 60
+              },
+              {
+                "distance_m": 3000,
+                "seconds": 660
+              }
+            ],
+            120,
+            3600
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        }
+      ]
+    },
+    "gr_cp_fit": {
+      "args": [
+        "jsonb",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "efforts",
+        "min_s",
+        "max_s"
+      ],
+      "cases": [
+        {
+          "name": "zones.power: work-time least squares over four bests (3-12 min)",
+          "args": [
+            [
+              {
+                "seconds": 180,
+                "watts": 340
+              },
+              {
+                "seconds": 300,
+                "watts": 340
+              },
+              {
+                "seconds": 600,
+                "watts": 300
+              },
+              {
+                "seconds": 720,
+                "watts": 300
+              }
+            ],
+            180,
+            720
+          ],
+          "expect": {
+            "rule": "zones.power",
+            "outcome": "ok",
+            "cp_watts": 280.4,
+            "w_prime_j": 13630,
+            "efforts": 4
+          }
+        },
+        {
+          "name": "zones.power: two efforts of 4 and 10 minutes",
+          "args": [
+            [
+              {
+                "watts": 320,
+                "seconds": 240
+              },
+              {
+                "watts": 290,
+                "seconds": 600
+              }
+            ],
+            180,
+            720
+          ],
+          "expect": {
+            "outcome": "ok",
+            "cp_watts": 270,
+            "w_prime_j": 12000
+          }
+        },
+        {
+          "name": "zones.power: one effort is not a fit",
+          "args": [
+            [
+              {
+                "watts": 320,
+                "seconds": 240
+              }
+            ],
+            180,
+            720
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.power: a 2-minute effort is outside 3-12 minutes",
+          "args": [
+            [
+              {
+                "watts": 400,
+                "seconds": 120
+              },
+              {
+                "watts": 290,
+                "seconds": 600
+              }
+            ],
+            180,
+            720
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        }
+      ]
+    },
+    "gr_hr_zones": {
+      "args": [
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "params": [
+        "lthr",
+        "aet",
+        "z2_width_pct"
+      ],
+      "cases": [
+        {
+          "name": "zones.aet_bands: a confirmed AeT is the Z2/Z3 boundary; Z3 runs to 0.95 x LTHR",
+          "args": [
+            172,
+            140,
+            10
+          ],
+          "expect": {
+            "rule": "zones.aet_bands",
+            "outcome": "ok",
+            "basis": "measured_aet",
+            "estimated": false,
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 126
+              },
+              {
+                "zone": 2,
+                "low": 126,
+                "high": 140
+              },
+              {
+                "zone": 3,
+                "low": 140,
+                "high": 163
+              },
+              {
+                "zone": 4,
+                "low": 163,
+                "high": 172
+              },
+              {
+                "zone": 5,
+                "low": 172,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.aet_bands: the athlete's narrower Z2 (5%)",
+          "args": [
+            172,
+            140,
+            5
+          ],
+          "expect": {
+            "outcome": "ok",
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 133
+              },
+              {
+                "zone": 2,
+                "low": 133,
+                "high": 140
+              },
+              {
+                "zone": 3,
+                "low": 140,
+                "high": 163
+              },
+              {
+                "zone": 4,
+                "low": 163,
+                "high": 172
+              },
+              {
+                "zone": 5,
+                "low": 172,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.aet_bands: without an AeT, the LTHR fractions, labelled estimated",
+          "args": [
+            170,
+            null,
+            10
+          ],
+          "expect": {
+            "outcome": "ok",
+            "basis": "lthr_fractions",
+            "estimated": true,
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 145
+              },
+              {
+                "zone": 2,
+                "low": 145,
+                "high": 153
+              },
+              {
+                "zone": 3,
+                "low": 153,
+                "high": 162
+              },
+              {
+                "zone": 4,
+                "low": 162,
+                "high": 170
+              },
+              {
+                "zone": 5,
+                "low": 170,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.aet_bands: an AeT without an LTHR gives no upper HR zones",
+          "args": [
+            null,
+            140,
+            10
+          ],
+          "expect": {
+            "outcome": "ok",
+            "basis": "measured_aet",
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 126
+              },
+              {
+                "zone": 2,
+                "low": 126,
+                "high": 140
+              },
+              {
+                "zone": 3,
+                "low": 140,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.aet_bands: an AeT at or above 0.95 x LTHR is refused (check both anchors)",
+          "args": [
+            150,
+            145,
+            10
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.aet_bands: no HR anchor, no HR zones",
+          "args": [
+            null,
+            null,
+            10
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        }
+      ]
+    },
+    "zone_set_resolve": {
+      "args": [
+        "text",
+        "text",
+        "jsonb"
+      ],
+      "params": [
+        "anchor",
+        "method",
+        "input"
+      ],
+      "cases": [
+        {
+          "name": "zones.critical_speed: two time trials in the catalogue windows (high)",
+          "args": [
+            "critical_speed",
+            "time_trials",
+            {
+              "trials": [
+                {
+                  "distance_m": 1200,
+                  "seconds": 240
+                },
+                {
+                  "distance_m": 3000,
+                  "seconds": 660
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 4.286,
+            "d_prime_m": 171.4,
+            "confidence": "high"
+          }
+        },
+        {
+          "name": "zones.critical_speed: two short trials are not the protocol",
+          "args": [
+            "critical_speed",
+            "time_trials",
+            {
+              "trials": [
+                {
+                  "distance_m": 1200,
+                  "seconds": 240
+                },
+                {
+                  "distance_m": 1400,
+                  "seconds": 290
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.critical_speed: a race and a second effort (low)",
+          "args": [
+            "critical_speed",
+            "race",
+            {
+              "efforts": [
+                {
+                  "distance_m": 5000,
+                  "seconds": 1200
+                },
+                {
+                  "distance_m": 1600,
+                  "seconds": 300
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 3.778,
+            "d_prime_m": 466.7,
+            "confidence": "low"
+          }
+        },
+        {
+          "name": "zones.critical_speed: training bests at six durations (medium)",
+          "args": [
+            "critical_speed",
+            "training_bests",
+            {
+              "efforts": [
+                {
+                  "seconds": 120,
+                  "distance_m": 600
+                },
+                {
+                  "seconds": 180,
+                  "distance_m": 900
+                },
+                {
+                  "seconds": 300,
+                  "distance_m": 1500
+                },
+                {
+                  "seconds": 600,
+                  "distance_m": 2700
+                },
+                {
+                  "seconds": 720,
+                  "distance_m": 3240
+                },
+                {
+                  "seconds": 900,
+                  "distance_m": 4050
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 4.355,
+            "confidence": "medium"
+          }
+        },
+        {
+          "name": "zones.lthr: the last 20 minutes of a 30-minute trial (high)",
+          "args": [
+            "lthr",
+            "tt_30min",
+            {
+              "tt_minutes": 30,
+              "avg_hr_last_20": 171.4
+            }
+          ],
+          "expect": {
+            "rule": "zones.lthr",
+            "outcome": "ok",
+            "value": 171,
+            "confidence": "high"
+          }
+        },
+        {
+          "name": "zones.lthr: the median average HR of 30-60 minute races (medium)",
+          "args": [
+            "lthr",
+            "race_effort",
+            {
+              "races": [
+                {
+                  "minutes": 40,
+                  "avg_hr": 171
+                },
+                {
+                  "minutes": 35,
+                  "avg_hr": 175
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 173,
+            "confidence": "medium"
+          }
+        },
+        {
+          "name": "zones.lthr: a 25-minute race is not an LTHR effort",
+          "args": [
+            "lthr",
+            "race_effort",
+            {
+              "races": [
+                {
+                  "minutes": 25,
+                  "avg_hr": 178
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.aet_bands: a lab VT1 (high)",
+          "args": [
+            "aet_hr",
+            "lab",
+            {
+              "bpm": 147.6
+            }
+          ],
+          "expect": {
+            "rule": "zones.aet_bands",
+            "outcome": "ok",
+            "value": 148,
+            "confidence": "high"
+          }
+        },
+        {
+          "name": "zones.aet_bands: drift under 5% puts AeT at or above the starting HR; the highest such run (medium)",
+          "args": [
+            "aet_hr",
+            "hr_drift",
+            {
+              "runs": [
+                {
+                  "start_hr": 145,
+                  "drift": 2.0,
+                  "minutes": 45
+                },
+                {
+                  "start_hr": 150,
+                  "drift": 6.3,
+                  "minutes": 45
+                },
+                {
+                  "start_hr": 147,
+                  "drift": 2.0,
+                  "minutes": 45
+                },
+                {
+                  "start_hr": 155,
+                  "drift": 1.0,
+                  "minutes": 30
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 147,
+            "confidence": "medium"
+          }
+        },
+        {
+          "name": "zones.aet_bands: no run under 5% drift: the starting HR was above AeT",
+          "args": [
+            "aet_hr",
+            "hr_drift",
+            {
+              "runs": [
+                {
+                  "start_hr": 150,
+                  "drift": 6.3,
+                  "minutes": 45
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.aet_bands: MAF is 180 - age (low)",
+          "args": [
+            "aet_hr",
+            "maf",
+            {
+              "age": 40
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 140,
+            "confidence": "low"
+          }
+        },
+        {
+          "name": "zones.power: CP from two efforts of one source (high)",
+          "args": [
+            "critical_power",
+            "cp_efforts",
+            {
+              "efforts": [
+                {
+                  "watts": 320,
+                  "seconds": 240
+                },
+                {
+                  "watts": 290,
+                  "seconds": 600
+                }
+              ]
+            }
+          ],
+          "expect": {
+            "rule": "zones.power",
+            "outcome": "ok",
+            "value": 270,
+            "w_prime_j": 12000,
+            "confidence": "high"
+          }
+        },
+        {
+          "name": "zones.lthr: a method is the anchor's own (lab is an AeT method)",
+          "args": [
+            "lthr",
+            "lab",
+            {
+              "bpm": 170
+            }
+          ],
+          "throws": "22023"
         }
       ]
     }

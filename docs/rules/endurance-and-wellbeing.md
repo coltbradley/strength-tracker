@@ -161,7 +161,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   and a trigger refuses confirmation from anything but the owner's session.
   Never read `symptom_episodes` as facts without that filter. Pending coach
   proposals are capped per athlete in the database (`cap_open_proposals()`,
-  ST-183: 10 injury, 10 disruption, 5 season drafts against the live plan),
+  ST-183: 10 injury, 10 disruption, 5 season drafts against the live plan;
+  8 zone sets, TP-6),
   so injected text cannot flood the athlete with cards; raise a cap there,
   never by counting in a tool.
   `cycle_context` / `cycle_events` are OPT-IN and nothing anywhere infers a
@@ -218,3 +219,32 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `v_wellness_signals` that way, and raises the adaptive spec's section 9 flag
   (resting HR or HRV outside its band AND lower check-in energy) as a
   suggestion, never a gate.
+
+## Running intensity (TP-6)
+
+- `zone_sets` (20261208161000) holds the athlete's running anchors: CS with
+  D', AeT HR, LTHR, and CP with W' per power source. It is the disruptions
+  proposal pattern: a coach (`propose_zone_set`) or engine (the nightly
+  `propose_zone_set_candidates()`) row lands unconfirmed and is invisible to
+  `v_zone_sets` until the athlete confirms it in their own session; a row's
+  content is fixed; confirming supersedes the live anchor of that kind (and
+  power source); nothing is deleted. There is NO confirm tool: no
+  service-role caller can confirm, so an injected instruction cannot change an
+  anchor. Numbers come from `zone_set_resolve` in SQL, never from the model,
+  and `confidence` is a function of the method (spec 4.3).
+- One power source per athlete (`athlete_training_prefs.power_source`). CP,
+  power zones, power domains and the CP candidate use only that source; a CP
+  from the other source is kept, `in_use = false`, and never converted.
+- `v_run_domain_time`, `v_run_best_efforts` and `v_anchor_candidates`
+  (20261208162000) read streams of runs started in the last 56 days only,
+  inside a per-run LATERAL, so a caller's user filter reaches the run before
+  an array is unnested. Domain time resolves each boundary from the anchors
+  live now and names its basis; a run, a boundary or a sample that cannot be
+  placed is `not_evaluable_s`, never moderate. Without a confirmed AeT the
+  lower boundary is 0.90 x LTHR, labelled `lthr_default`.
+- The `rr` stream (20261208160000) is beat-to-beat intervals in ms, one per
+  heartbeat: NOT index-aligned with `time`; its clock is its own running sum.
+  An invalid beat is NULL and keeps its place; beats are never decimated.
+- A coach read of these withholds per effort as the other endurance reads do
+  (`model_eligible`, `withheld_runs`); the MCP tools never return a zone set's
+  `inputs`.
