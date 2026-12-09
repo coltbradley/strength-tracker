@@ -63,6 +63,14 @@ Deno.test({
         events.push("context");
         return Response.json("UTC");
       }
+      if (path.endsWith("/rpc/coach_state")) {
+        // TP-8: the state document is asked for the caller and nobody else.
+        contextReads.push("coach_state");
+        events.push("context");
+        const args = await request.clone().json();
+        if (args.p_user !== TEST_USER) unscoped.push("coach_state");
+        return Response.json(null);
+      }
       if (path.startsWith("/rest/v1/") && method === "GET") {
         const table = path.slice("/rest/v1/".length);
         contextReads.push(table);
@@ -134,7 +142,7 @@ Deno.test({
       assert(events.lastIndexOf("context") < events.indexOf("mint"), events.join(","));
       assert(events.indexOf("context") < events.indexOf("provider"), events.join(","));
       assert(events.indexOf("record") < events.indexOf("revoke"), events.join(","));
-      for (const table of ["coach_memory", "v_injury_state", "training_plans", "v_weekly_summary", "programs"]) {
+      for (const table of ["coach_memory", "v_injury_state", "training_plans", "v_weekly_summary", "programs", "coach_state"]) {
         assert(contextReads.includes(table), `${table} not read`);
       }
       assert(!contextReads.includes("v_injury_proposals"));

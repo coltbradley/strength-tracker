@@ -475,6 +475,8 @@ const EXPECTED_ANNOTATIONS: Record<
   // TP-6: a read, and an anchor proposal the athlete confirms in the app.
   get_zone_sets: { readOnly: true, destructive: false },
   propose_zone_set: { readOnly: false, destructive: false },
+  // TP-8: the coach's state document, a read.
+  get_training_state: { readOnly: true, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },

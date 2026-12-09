@@ -1128,6 +1128,22 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "training_picture_today (service)", object: "training_picture_today", role: "service_role",
       sql: `select length(public.training_picture_today(${U})::text)` },
   );
+  probes.push(
+    // TP-7 and TP-8: read on EVERY in-app coach turn (the per-turn block reads
+    // coach_state, which calls guardrail_allowed_actions for both kinds) and by
+    // MCP get_training_state and propose_adjustment's check. The whole answer
+    // is serialized, so nothing is skipped.
+    { name: "guardrail_allowed_actions strength (rls)", object: "guardrail_allowed_actions", role: "authenticated",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'strength', '{}'::jsonb)::text)` },
+    { name: "guardrail_allowed_actions strength (service)", object: "guardrail_allowed_actions", role: "service_role",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'strength', '{}'::jsonb)::text)` },
+    { name: "guardrail_allowed_actions running (service)", object: "guardrail_allowed_actions", role: "service_role",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'running', '{}'::jsonb)::text)` },
+    { name: "coach_state (rls)", object: "coach_state", role: "authenticated",
+      sql: `select length(public.coach_state(${U})::text)` },
+    { name: "coach_state (service)", object: "coach_state", role: "service_role",
+      sql: `select length(public.coach_state(${U})::text)` },
+  );
   return probes;
 }
 

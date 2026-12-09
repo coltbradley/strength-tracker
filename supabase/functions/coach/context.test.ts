@@ -11,11 +11,13 @@ import {
   formatLoad,
   formatStandingFacts,
   formatSummary,
+  formatTrainingState,
   formatTrendsLine,
   HIDDEN_EXERCISE,
   type TrendDigest,
   weekDates,
 } from "./context.ts";
+import { TRAINING_STATE_FIELDS } from "../mcp-server/lib/trainingState.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
 
 const ME = "00000000-0000-4000-8000-0000000000a1";
@@ -37,7 +39,7 @@ interface Recorded {
  */
 function fakeDb(
   tables: Record<string, Row[]>,
-  opts: { failTables?: string[]; tz?: string } = {},
+  opts: { failTables?: string[]; tz?: string; states?: Record<string, unknown>; failRpcs?: string[] } = {},
 ) {
   const queries: Recorded[] = [];
   const rpcs: { fn: string; args: Row }[] = [];
@@ -104,12 +106,74 @@ function fakeDb(
     },
     rpc(fn: string, args: Row) {
       rpcs.push({ fn, args });
+      if (opts.failRpcs?.includes(fn)) {
+        return Promise.resolve({ data: null, error: { message: `${fn} down` } });
+      }
+      // coach_state answers for the user it is ASKED about, so a call that
+      // named anyone but the caller would put their document in the block.
+      if (fn === "coach_state") {
+        const states = opts.states ?? STATES;
+        return Promise.resolve({ data: states[String(args.p_user)] ?? null, error: null });
+      }
       return Promise.resolve({ data: opts.tz ?? "America/Los_Angeles", error: null });
     },
   };
   // deno-lint-ignore no-explicit-any
   return { db: db as any, queries, rpcs };
 }
+
+/**
+ * A coach_state document per user (TP-8). ME's names one of their own lifts
+ * and, as a row written before the visibility fix could, THEM's private lift,
+ * which the block must drop wherever it appears.
+ */
+function stateFor(tag: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    state_version: 1,
+    as_of: "2026-12-09",
+    tz: "America/Los_Angeles",
+    season: { plan_id: `plan-${tag}`, lead: "strength", goals: [{ kind: "strength_test", priority: "A" }], phases: [] },
+    goal_lens: { goal: { kind: "strength_test", from: "season" }, lens: "strength" },
+    safety: { blocks_running: false, blocks_training: false, refer: false, verdicts: [], episodes: [], screening: "unknown" },
+    load_week: { week_start: "2026-12-07", by_modality: {}, sessions: 2, rated: 1, estimated: 1, withheld: 0, usual: "hidden_low_coverage" },
+    load_trend: "unknown",
+    run: { runs: 0, withheld_runs: 0, moving_min: 0, km: 0 },
+    run_domains_7d: { runs: 0, withheld_runs: 0 },
+    anchors: { aet_hr: "unknown", critical_speed: "unknown", lthr: "unknown", critical_power: "unknown" },
+    legs: "none_this_week",
+    strength: {
+      lifts: [
+        { exercise_id: "barbell-squat", lift: `${tag} Barbell Squat`, slot: 1, status: "steady" },
+        { exercise_id: "their-secret-lift", lift: "THEIRS Secret Lift", pinned: true },
+      ],
+      benchmarks: [],
+    },
+    flags: [{ exercise_id: "their-secret-lift", lift: "THEIRS Secret Lift", flag: "e1rm_down", latest_on: "2026-12-01" }],
+    gates: [],
+    feel_14d: { energy: {}, tags: {}, wellness: {}, wellness_withheld: 0 },
+    fuel: "unknown",
+    gaps: { lifting: { last_on: "2026-12-07", days: 2, band: "0-7" }, running: "unknown" },
+    adaptations: [{ id: "pr-x", kind: "load_adjustment", modality: "strength", exercise_id: "their-secret-lift", status: "pending" }],
+    outcomes: "unknown",
+    allowed_today: {
+      strength: {
+        step_kg: 2.5,
+        lifts: [
+          { exercise_id: "barbell-squat", body: "lower", from_load_kg: 120, actions: [{ id: "barbell-squat.next", move: "add", load_kg: [122.5, 125], default: true, bounded_by: ["progression.add"] }] },
+          { exercise_id: "their-secret-lift", body: "upper", from_load_kg: 50, actions: [{ id: "their-secret-lift.next", move: "hold", load_kg: [50, 50] }] },
+        ],
+        held: [],
+        not_evaluable: [{ exercise_id: "their-secret-lift", lift: "THEIRS Secret Lift", rule: "progression.unrated" }],
+      },
+      running: { actions: [{ id: "long_run", max_km: 12, max_min: 80, default: true, bounded_by: ["spike_cap"] }], held: [] },
+    },
+    evidence: [{ id: "progression.add", tag: "CONVENTION", source: "s", population: "p", risk: "fitness" }],
+    unknown: ["screening", "fuel", "outcomes", "planned_runs"],
+    truncated: [],
+    ...extra,
+  };
+}
+const STATES: Record<string, unknown> = { [ME]: stateFor("MINE"), [THEM]: stateFor("THEIRS") };
 
 /** A full account for ME plus a decoy account for THEM in every table. */
 function world(): Record<string, Row[]> {
@@ -190,7 +254,58 @@ Deno.test("context: every read is scoped to the caller; another user's rows neve
       `${q.table} was read without user_id = caller`,
     );
   }
-  assertEquals(rpcs, [{ fn: "app_tz", args: { p_user_id: ME } }]);
+  assertEquals(rpcs, [{ fn: "app_tz", args: { p_user_id: ME } }, { fn: "coach_state", args: { p_user: ME } }]);
+});
+
+Deno.test("TP-8 context: the training state renders every field in the spec's order, beside the prose", async () => {
+  const { db } = fakeDb(world());
+  const { text, failures } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(failures, []);
+  const block = text.slice(text.indexOf("TRAINING STATE (coach_state v1, as of 2026-12-09 America/Los_Angeles)"));
+  assert(block.length > 0 && text.indexOf("TRAINING STATE") > text.indexOf("ADAPTATIONS"), "after the prose");
+  assert(text.indexOf("TRAINING STATE") < text.indexOf("THIS WEEK"), "ahead of the week lines a cut takes first");
+  assertStringIncludes(block, "choose among allowed_today");
+  const fields = block.split("\n").slice(1).map((l) => l.split(":")[0]).filter((f) => /^[a-z_0-9]+$/.test(f));
+  assertEquals(fields.slice(0, TRAINING_STATE_FIELDS.length), [...TRAINING_STATE_FIELDS]);
+  assertStringIncludes(block, `allowed_today: {"strength":{"step_kg":2.5,"lifts":[{"exercise_id":"barbell-squat"`);
+  assertStringIncludes(block, '"load_kg":[122.5,125]');
+  assertStringIncludes(block, 'fuel: "unknown"');
+  // The prose sections are all still there.
+  assertStringIncludes(text, "SCHEDULED TODAY: Lower A");
+  assertStringIncludes(text, "RECENT TRAINING");
+});
+
+Deno.test("TP-8 context: another account's private lift is dropped from the state wherever it is named", async () => {
+  const { db } = fakeDb(world());
+  const { text } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assert(!text.includes("their-secret-lift"), "the slug is a name: never in the block");
+  assert(!text.includes("THEIRS"), "nor its name");
+  assertStringIncludes(text, '"lift":"MINE Barbell Squat"');
+  assertStringIncludes(text, 'flags: []');
+  assertStringIncludes(text, `adaptations: [{"id":"pr-x","kind":"load_adjustment","modality":"strength","status":"pending"}]`);
+});
+
+Deno.test("TP-8 context: a failed or unknown-version state is said, never read as none", async () => {
+  for (const [opts, why] of [
+    [{ failRpcs: ["coach_state"] }, "coach_state down"],
+    [{ states: { [ME]: stateFor("MINE", { state_version: 2 }) } }, "state_version 2 is not 1"],
+    [{ states: {} }, "no document returned"],
+  ] as const) {
+    const { db } = fakeDb(world(), opts);
+    const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+    assertEquals(built.failures.length, 1, built.failures.join("; "));
+    assertStringIncludes(built.failures[0], "training_state:");
+    assertStringIncludes(built.failures[0], why);
+    assertStringIncludes(built.text, "Could not read the training state (coach_state");
+    assert(!built.text.includes("allowed_today:"), "nothing from a document it could not read");
+  }
+});
+
+Deno.test("TP-8 context: a field missing from the document is unknown, never left out", () => {
+  const state = stateFor("MINE");
+  delete state.gaps;
+  const lines = formatTrainingState(state as Parameters<typeof formatTrainingState>[0]);
+  assert(lines.includes('gaps: "unknown"'), lines.join("\n"));
 });
 
 Deno.test("context: carries profile, memory, confirmed injuries, season, counts and the day", async () => {

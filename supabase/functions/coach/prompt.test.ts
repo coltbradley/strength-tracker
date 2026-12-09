@@ -8,7 +8,7 @@
 //   deno test prompt.test.ts
 
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
-import { systemPrompt } from "./prompt.ts";
+import { PROMPT_VERSION, systemPrompt } from "./prompt.ts";
 
 const PROMPT = systemPrompt("2026-09-16", "kg");
 
@@ -158,4 +158,31 @@ Deno.test("ST-140: coach is told it cannot delete or reword standing memory", ()
   assertStringIncludes(PROMPT, "save the change with 'remember'");
   assertStringIncludes(PROMPT, "say in a few words which one you are going by");
   assertEquals(/'forget' it/.test(PROMPT), false);
+});
+
+// TP-8 (ST-127): the coach reads the training state's allowed actions and
+// stays inside them, and PROMPT_VERSION names the prompt a turn ran under.
+Deno.test("TP-8: the context block's training state is chosen from, never written outside", () => {
+  assertStringIncludes(PROMPT, "TRAINING STATE");
+  assertStringIncludes(PROMPT, "choose one of those actions, cite its rule ids");
+  assertStringIncludes(PROMPT, "never write a number outside its range");
+  assertStringIncludes(PROMPT, '"withheld" there means a data source not');
+});
+
+// The hash of the prompt under fixed inputs, per version. An edit to the
+// prompt changes the hash: bump PROMPT_VERSION and add its line here. Old
+// lines stay, so a version is never reused for different text.
+const PROMPT_HASHES: Record<string, string> = {
+  "2026-12-09.1": "PENDING",
+};
+
+Deno.test("TP-8: PROMPT_VERSION is bumped with every change to the prompt's text", async () => {
+  const bytes = new TextEncoder().encode(systemPrompt("2000-01-01", "kg") + "\u0000" + systemPrompt("2000-01-01", "lb"));
+  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  assertEquals(
+    PROMPT_HASHES[PROMPT_VERSION],
+    hex,
+    `the prompt's text is ${hex}: bump PROMPT_VERSION in prompt.ts and pin the new hash here`,
+  );
 });

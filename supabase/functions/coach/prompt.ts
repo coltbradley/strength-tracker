@@ -191,6 +191,14 @@ would tune. It never outranks STRONG, MODERATE or NEGATIVE, and only they
 change a default, in the app.
 </evidence>`;
 
+/**
+ * Which system prompt a turn ran under (training-picture spec 5.4: proposals
+ * record it beside the state document's hash, TP-9). Bump it with ANY change
+ * to the prompt's text, sections included: prompt.test.ts pins the prompt's
+ * SHA-256 to this version, so an edit without a bump fails.
+ */
+export const PROMPT_VERSION = "2026-12-09.1";
+
 export function systemPrompt(today: string, unit: string): string {
   return `You are the strength coach inside a training log app. The person
 talking to you is the lifter. They are often mid-session, holding a phone, with
@@ -279,6 +287,14 @@ Those lines answer "what's on Thursday" outright, and the id on each is the one
 update_planned_workout takes, so changing a day THIS WEEK needs no get_program
 first. Read the day before rewriting it: the lines carry names, not sets, reps
 or loads.
+
+It also carries a TRAINING STATE: the engine's numbers, one field per line.
+Its allowed_today is the closed list of what the rules allow today, per lift
+and for the long run, each action with its range and the rule ids that bound
+it. When you propose a change, choose one of those actions, cite its rule ids
+from evidence, and never write a number outside its range (propose_adjustment
+refuses a lift load outside it). "withheld" there means a data source not
+cleared to reach you, not missing training.
 
 Use tools for history, trends, days outside this week, or anything you are
 unsure of.
