@@ -9990,9 +9990,8 @@ console.log("\nST-97 guardrails engine:");
   });
 
   await check("ST-97 illness.resting_hr: a raised resting HR is a flag, never a stop", async () => {
-    // Nothing stores resting HR since the morning panel was removed
-    // (20260916000000_checkin_redesign), so this is the rule alone; the
-    // vectors carry its boundaries.
+    // The rule alone; the vectors carry its boundaries. guardrail_safety
+    // feeds it from v_wellness_signals: the "#132" checks below.
     const v = (await one(`select gr_illness(false, false, null, 13, 10, 1) as v`)).v;
     assertEq([v.rule, v.outcome], ["illness.resting_hr", "warn"], "13 bpm over baseline is a warn");
   });
@@ -11752,7 +11751,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([strength.exercise_id, strength.source], ["Barbell_Squat", "panel"], "the first panel lift");
     assert(["steady", "up", "down", "not_enough_data"].includes(strength.status), `status spelled out (${strength.status})`);
     assertEq([line(p, "feel").missing, line(p, "feel").energy], ["not enough check-ins", null], "feel");
-    assertEq(p.unknown, ["screening", "planned_runs", "deliveries"], "what is not known is named");
+    // TP-12 reads the screening answers, so only what is not built is unknown.
+    assertEq(p.unknown, ["planned_runs", "deliveries"], "what is not known is named");
     assertEq(line(p, "today").run_state, "unknown", "a planned run is unknown, never none");
   });
 
@@ -11807,6 +11807,308 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       ["training_picture_fill", false, "i"], ["training_picture_range", false, "i"],
       ["training_picture_today", false, "s"], ["training_picture_verdict", false, "i"],
     ], "invoker; the table is pure, the read is stable");
+  });
+}
+
+// --- TP-12 REDs screening (20261209010000) -------------------------------------
+// screening_answers, the opt-ins as consent, withdrawal, the Today verdict's
+// row 2 from the athlete's own answers, and the coach's safety field. Spec:
+// docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md 3.1,
+// 5.2, 6.4 and 8. Never a score: a screen is positive per group, a yes refers.
+console.log("\nTP-12 REDs screening:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f12${String(n).padStart(2, "0")}`;
+  const S = { a: u(1), b: u(2), both: u(3), never: u(4), operator: u(5) };
+  const everyone = Object.values(S);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'tp12-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [S.a])).d;
+  const prefs = (uid, cols) => asUser(uid,
+    `insert into athlete_training_prefs (user_id, screening_opt_in, screening_sensitive_opt_in) values ($1, $2, $3)
+     on conflict (user_id) do update set screening_opt_in = excluded.screening_opt_in,
+                                         screening_sensitive_opt_in = excluded.screening_sensitive_opt_in`,
+    [uid, cols.general ?? false, cols.sensitive ?? false]);
+  const answer = async (uid, group, items, o = {}) => (await asUser(uid,
+    `insert into screening_answers (user_id, item_group, unintended_weight_loss, recurrent_illness, bone_stress_injury_ever,
+                                    persistent_fatigue, menstrual_change, libido_change, asked_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9::timestamptz, now())) returning id`,
+    [uid, group, items.unintended_weight_loss ?? null, items.recurrent_illness ?? null, items.bone_stress_injury_ever ?? null,
+     items.persistent_fatigue ?? null, items.menstrual_change ?? null, items.libido_change ?? null, o.at ?? null])).rows[0].id;
+  const picture = async (uid) => (await asUser(uid, `select training_picture_today($1::uuid) as t`, [uid])).rows[0].t;
+  const verdictOf = async (uid) => (await picture(uid)).verdict;
+  const safetyOf = async (uid) => (await asUser(uid, `select coach_safety($1::uuid) as s`, [uid])).rows[0].s;
+  const live = async (uid) => (await asUser(uid,
+    `select answer_set_id, item_group, is_current, screen_positive from v_screening_answers order by asked_at, answer_set_id`)).rows;
+  const ITEMS = ["unintended_weight_loss", "recurrent_illness", "bone_stress_injury_ever", "persistent_fatigue",
+                 "menstrual_change", "libido_change"];
+  // A key that would turn answers into a number: a count, a sum, a score, a grade.
+  const NUMBERISH = /count|total|sum|score|severity|level|grade|rank|ratio|composite|positives|number|^n$|_n$/i;
+  const numberish = (x, path = "", out = []) => {
+    if (Array.isArray(x)) x.forEach((y, i) => numberish(y, `${path}[${i}]`, out));
+    else if (x && typeof x === "object") {
+      for (const [k, y] of Object.entries(x)) {
+        if (NUMBERISH.test(k)) out.push(`${path}.${k}`);
+        numberish(y, `${path}.${k}`, out);
+      }
+    } else if (typeof x === "number") out.push(`${path} = ${x}`);
+    return out;
+  };
+
+  await check("TP-12: screening_answers is owner select/insert/update with no delete policy; the item columns are the catalogue's", async () => {
+    const pol = (await db.query(`select cmd from pg_policies where tablename = 'screening_answers' order by cmd`)).rows;
+    assertEq(pol.map((p) => p.cmd), ["INSERT", "SELECT", "UPDATE"], "policies");
+    const cols = (await db.query(`select column_name from information_schema.columns
+                                   where table_schema = 'public' and table_name = 'screening_answers' and data_type = 'boolean'
+                                   order by ordinal_position`)).rows.map((r) => r.column_name);
+    const cat = (await one(`select screening_catalogue() as c`)).c;
+    assertEq(cols, ITEMS, "one boolean column per item");
+    assertEq(cat.items.map((i) => i.item), cols, "the catalogue lists exactly those items, in order");
+    assertEq(cat.items.map((i) => i.group), ["general", "general", "general", "general", "sensitive", "sensitive"],
+      "the menstrual and libido items have their own opt-in");
+  });
+
+  await check("TP-12: capture is opt-in and the athlete's own act; nobody else opts them in or answers for them", async () => {
+    assertEq(await codeOf(() => answer(S.a, "general", { unintended_weight_loss: true })), "23514", "no answer before the opt-in");
+    assertEq(await codeOf(() => asService(`insert into athlete_training_prefs (user_id, screening_opt_in) values ($1, true)`, [S.a])),
+      "42501", "the service role cannot opt an athlete in");
+    await prefs(S.a, { general: false });
+    assertEq(await codeOf(() => asService(`update athlete_training_prefs set screening_opt_in = true where user_id = $1`, [S.a])),
+      "42501", "nor turn the opt-in on later");
+    await asUser(S.b, `update athlete_training_prefs set screening_opt_in = true where user_id = '${S.a}'`);
+    assertEq((await one(`select screening_opt_in from athlete_training_prefs where user_id = $1`, [S.a])).screening_opt_in, false,
+      "nor another athlete");
+    await prefs(S.a, { general: true });
+    assertEq((await one(`select screening_opt_in, screening_sensitive_opt_in from athlete_training_prefs where user_id = $1`, [S.a])),
+      { screening_opt_in: true, screening_sensitive_opt_in: false }, "the athlete opted in to the general items only");
+    assertEq(await codeOf(() => answer(S.a, "sensitive", { menstrual_change: true })), "23514",
+      "the menstrual and libido items need their own opt-in");
+    assertEq(await codeOf(() => asService(`insert into screening_answers (user_id, item_group, recurrent_illness) values ($1, 'general', true)`, [S.a])),
+      "42501", "the service role (the MCP server, the coach) never writes an answer");
+    assertEq(await codeOf(() => asUser(S.b, `insert into screening_answers (user_id, item_group, recurrent_illness) values ('${S.a}', 'general', true)`)),
+      "42501", "nor does another athlete");
+    assertEq(await codeOf(() => answer(S.a, "general", { unintended_weight_loss: true, menstrual_change: true })), "23514",
+      "a set holds only its own group's items");
+    assertEq(await codeOf(() => answer(S.a, "general", {})), "23514", "an all-blank set is a skip, not an answer");
+    assertEq(await codeOf(() => answer(S.a, "general", { recurrent_illness: false }, { at: new Date(Date.now() + 3600e3).toISOString() })),
+      "23514", "not answered in the future");
+    assertEq(await codeOf(() => asUser(S.a, `insert into screening_answers (user_id, item_group, recurrent_illness, acknowledged_at)
+                                             values ('${S.a}', 'general', true, now())`)), "23514", "written unacknowledged");
+    // A skipped screen is recorded, so the offer never repeats.
+    await asUser(S.a, `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped)
+                       values (gen_random_uuid(), '${S.a}', 'screening', now(), 'in_app', true)`);
+    assertEq((await live(S.a)), [], "nothing was written");
+  });
+
+  let first;
+  await check("TP-12 row 2: a yes not yet acknowledged refers to a sports physician, naming the item", async () => {
+    first = await answer(S.a, "general", { unintended_weight_loss: true, recurrent_illness: false });
+    const p = await picture(S.a);
+    const v = p.verdict;
+    assertEq([v.row, v.key, v.sentence, v.points_at, v.rule, v.params.from, v.params.asked_on, v.also],
+      [2, "screening", "Worth a word with a sports physician: unintended weight loss.", "screening", "reds.screen", "screening", today, 0],
+      "row 2");
+    assertEq(v.evidence, (await one(`select guardrail_evidence('reds.screen') as e`)).e, "the rule's evidence");
+    assertEq(p.unknown, ["planned_runs", "deliveries"], "screening is read, no longer unknown");
+    assertEq((await one(`select screening_catalogue() -> 'referral' ->> 'template' as t`)).t, v.template, "the catalogue's copy");
+  });
+
+  await check("TP-12 row 2: every yes across both groups is named in one sentence, and the verdict counts nothing", async () => {
+    await prefs(S.a, { general: true, sensitive: true });
+    await answer(S.a, "sensitive", { menstrual_change: true, libido_change: false });
+    const v = await verdictOf(S.a);
+    assertEq([v.row, v.sentence, v.also],
+      [2, "Worth a word with a sports physician: unintended weight loss, missed or irregular periods.", 0], "one fact, both items");
+    const ref = (await asUser(S.a, `select screening_referral($1::uuid) as r`, [S.a])).rows[0].r;
+    assertEq([ref.items, ref.asked_on], [["unintended_weight_loss", "menstrual_change"], today], "the items to name");
+    assertEq(ref.answer_set_ids.length, 2, "both sets carry the referral");
+  });
+
+  await check("TP-12: a set is fixed; acknowledging is the athlete's alone, stamped once; nothing is deleted", async () => {
+    assertEq(await codeOf(() => asUser(S.a, `update screening_answers set unintended_weight_loss = false where id = '${first}'`)),
+      "23514", "what was answered is fixed");
+    assertEq(await codeOf(() => asService(`update screening_answers set acknowledged_at = now() where id = $1`, [first])),
+      "42501", "the coach cannot silence a referral");
+    await asUser(S.b, `update screening_answers set acknowledged_at = now() where id = '${first}'`);
+    assertEq((await one(`select acknowledged_at from screening_answers where id = $1`, [first])).acknowledged_at, null,
+      "another athlete reaches nothing");
+    await asUser(S.a, `update screening_answers set acknowledged_at = '2000-01-01' where id = '${first}'`);
+    const fresh = (await one(`select acknowledged_at > now() - interval '1 minute' as f from screening_answers where id = $1`, [first])).f;
+    assertEq(fresh, true, "the server stamps the time");
+    assertEq(await codeOf(() => asUser(S.a, `update screening_answers set acknowledged_at = null where id = '${first}'`)), "23514",
+      "an acknowledgement is not taken back");
+    await asUser(S.a, `delete from screening_answers`);
+    assertEq((await one(`select count(*)::int as n from screening_answers where user_id = $1`, [S.a])).n, 2, "nothing deleted");
+    const v = await verdictOf(S.a);
+    assertEq([v.row, v.sentence], [2, "Worth a word with a sports physician: missed or irregular periods."],
+      "the acknowledged item is off Today");
+    await asUser(S.a, `update screening_answers set acknowledged_at = now() where item_group = 'sensitive'`);
+    assert((await verdictOf(S.a)).row !== 2, "both acknowledged: no row 2");
+  });
+
+  await check("TP-12 row 2: a new screen refers afresh; a newer all-no screen supersedes an older yes", async () => {
+    const hourAgo = new Date(Date.now() - 3600e3).toISOString();
+    await answer(S.a, "general", { recurrent_illness: true, bone_stress_injury_ever: false }, { at: hourAgo });
+    // The acknowledged first set is newer than this one, so it stays current.
+    assert((await verdictOf(S.a)).row !== 2, "an older set is not the current screen");
+    await answer(S.a, "general", { recurrent_illness: true, bone_stress_injury_ever: false });
+    assertEq((await verdictOf(S.a)).sentence, "Worth a word with a sports physician: recurrent illness.", "a new yes, a new referral");
+    await answer(S.a, "general", { unintended_weight_loss: false, recurrent_illness: false, persistent_fatigue: false });
+    assert((await verdictOf(S.a)).row !== 2, "the current screen says no");
+    const sets = await live(S.a);
+    assertEq(sets.filter((s) => s.is_current).map((s) => [s.item_group, s.screen_positive]).sort(),
+      [["general", false], ["sensitive", true]], "one current set per group; screen_positive is a boolean per set");
+  });
+
+  await check("TP-12 row 2: the data's recurrent bone stress and an answer share the row; the answer is named first", async () => {
+    for (const n of [-300, -100]) {
+      const d = new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+      const ep = (await one(`insert into symptom_episodes (id, user_id, body_region, opened_on, closed_on)
+                             values (gen_random_uuid(), $1, 'shin', $2::date, $2::date + 30) returning id`, [S.both, d])).id;
+      await db.query(`insert into red_flags (id, user_id, episode_id, focal_bone_tenderness, reported_at)
+                      values (gen_random_uuid(), $1, $2, true, $3::date + 1)`, [S.both, ep, d]);
+    }
+    assertEq((await verdictOf(S.both)).sentence, "Worth a word with a sports physician: recurrent bone stress.", "the data alone");
+    await prefs(S.both, { general: true });
+    await answer(S.both, "general", { bone_stress_injury_ever: true });
+    const v = await verdictOf(S.both);
+    assertEq([v.row, v.sentence, v.params.from, v.also],
+      [2, "Worth a word with a sports physician: a past bone stress injury.", "screening", 1], "the answer, then the data");
+  });
+
+  await check("TP-12 coach_safety: the full answers while opted in, each yes, no or not answered; never a count or a score", async () => {
+    const s = await safetyOf(S.a);
+    assertEq([s.safety_version, s.as_of], [1, today], "versioned, dated");
+    assertEq(s.screening.general.status, "answered", "general");
+    assertEq(s.screening.general.items.map((i) => [i.item, i.answer]), [
+      ["unintended_weight_loss", "no"], ["recurrent_illness", "no"], ["bone_stress_injury_ever", "not_answered"],
+      ["persistent_fatigue", "no"]], "every item of the current set, blank spelled out");
+    assertEq([s.screening.general.screen_positive, s.screening.general.referral_acknowledged], [false, false], "general state");
+    assertEq(s.screening.sensitive.items.map((i) => [i.item, i.answer]),
+      [["menstrual_change", "yes"], ["libido_change", "no"]], "the sensitive items, opted in");
+    assertEq([s.screening.sensitive.screen_positive, s.screening.sensitive.referral_acknowledged], [true, true], "sensitive state");
+    assertEq(numberish(s.screening), [], "nothing in the answers is a number");
+    const cols = (await db.query(`select column_name from information_schema.columns
+                                   where table_schema = 'public' and table_name = 'v_screening_answers'`)).rows.map((r) => r.column_name);
+    assertEq(cols.filter((c) => NUMBERISH.test(c)), [], "no view column counts or scores");
+    const never = await safetyOf(S.never);
+    assertEq(never.screening, { general: { status: "not_shared" }, sensitive: { status: "not_shared" } }, "never opted in: nothing shared");
+    const both = await safetyOf(S.both);
+    assertEq([both.refer, both.verdicts.map((x) => [x.rule, x.outcome])], [true, [["reds.screen", "refer"]]],
+      "the engine's verdicts, the data's REDs item among them");
+    assert(both.verdicts.every((x) => x.evidence && x.evidence.tag), "each verdict carries its evidence");
+    assertEq(both.verdicts[0].signs, ["recurrent_bone_stress"], "the engine's signs are the data's, never an answer");
+  });
+
+  await check("TP-12: the answers never enter the guardrail engine, its tool output or a gate", async () => {
+    const status = JSON.stringify((await one(`select guardrail_status($1) as s`, [S.a])).s);
+    for (const w of ["weight loss", "periods", "libido", "menstrual", "unintended", "recurrent_illness"]) {
+      assert(!status.includes(w), `guardrail_status mentions ${w}`);
+    }
+    const safety = (await one(`select guardrail_safety($1) as s`, [S.a])).s;
+    assertEq([safety.refer, safety.verdicts], [false, []], "a screening yes refers on Today, never in the engine");
+  });
+
+  await check("TP-12: opting out withdraws (stamps) every set of that group, hidden everywhere; nothing is deleted", async () => {
+    const ids = (await db.query(`select id from screening_answers where user_id = $1 and item_group = 'sensitive'`, [S.a])).rows.map((r) => r.id);
+    const before = await pullAll(pgliteAdapter(db), S.a, { streams: ["my_body"] });
+    assert(ids.every((id) => before.state.has(`screening_answers\u0000${id}`)), "the device holds the live sets");
+    await prefs(S.a, { general: true, sensitive: false });
+    const rows = (await db.query(`select item_group, bool_and(withdrawn_at is not null) as w from screening_answers
+                                   where user_id = $1 group by 1 order by 1`, [S.a])).rows;
+    assertEq(rows.map((r) => [r.item_group, r.w]), [["general", false], ["sensitive", true]],
+      "the sensitive set is stamped; the general ones are not");
+    assertEq((await live(S.a)).map((r) => r.item_group), ["general", "general", "general", "general"], "the view drops it");
+    assertEq((await asService(`select count(*)::int as n from v_screening_answers where user_id = $1 and item_group = 'sensitive'`, [S.a])).rows[0].n,
+      0, "for the service role too");
+    assertEq((await safetyOf(S.a)).screening.sensitive, { status: "not_shared" }, "the coach no longer reads it");
+    const after = await pullAll(pgliteAdapter(db), S.a, { streams: ["my_body"], state: before.state, cursor: before.cursor });
+    assert(ids.every((id) => !after.state.has(`screening_answers\u0000${id}`)), "a tombstone removes it from the device");
+    // Opting out of the general items too: the Today referral goes with them.
+    await answer(S.a, "general", { persistent_fatigue: true });
+    assertEq((await verdictOf(S.a)).row, 2, "a live yes refers");
+    await prefs(S.a, { general: false, sensitive: false });
+    assert((await verdictOf(S.a)).row !== 2, "withdrawn: no referral");
+    assertEq(await live(S.a), [], "no live set");
+    assertEq((await asUser(S.a, `select screening_referral($1::uuid) as r`, [S.a])).rows[0].r, null, "nothing to refer");
+    assertEq((await one(`select count(*)::int as n, bool_and(withdrawn_at is not null) as all_w from screening_answers where user_id = $1`, [S.a])),
+      { n: 6, all_w: true }, "every set kept, stamped");
+    // Consent given again does not bring the withdrawn answers back.
+    await prefs(S.a, { general: true, sensitive: true });
+    assertEq(await live(S.a), [], "withdrawn stays withdrawn");
+    assertEq((await safetyOf(S.a)).screening.general, { status: "not_answered_yet" }, "opted in, nothing live yet");
+    assertEq(await codeOf(() => asUser(S.a, `update screening_answers set withdrawn_at = null where id = '${first}'`)), "23514",
+      "a withdrawal is not undone");
+    assertEq(await codeOf(() => asUser(S.a, `update screening_answers set acknowledged_at = now()
+                                             where id = (select id from screening_answers where user_id = '${S.a}' and acknowledged_at is null limit 1)`)),
+      "23514", "nor is a withdrawn set acknowledged");
+  });
+
+  await check("TP-12: an operator (the service role) may withdraw, never answer or acknowledge", async () => {
+    await prefs(S.operator, { general: true });
+    const id = await answer(S.operator, "general", { recurrent_illness: true });
+    await asService(`update screening_answers set withdrawn_at = now() where id = $1`, [id]);
+    assertEq(await live(S.operator), [], "withdrawn by the operator");
+    const id2 = await answer(S.operator, "general", { recurrent_illness: true });
+    await asService(`update athlete_training_prefs set screening_opt_in = false where user_id = $1`, [S.operator]);
+    assertEq((await one(`select withdrawn_at is not null as w from screening_answers where id = $1`, [id2])).w, true,
+      "an operator's opt-out withdraws too");
+  });
+
+  await check("TP-12: RLS parity; another athlete and anon are refused; invoker, nothing stored", async () => {
+    await prefs(S.b, { general: true });
+    await answer(S.b, "general", { unintended_weight_loss: true });
+    for (const uid of everyone) {
+      const mine = await safetyOf(uid);
+      const svc = (await asService(`select coach_safety($1::uuid) as s`, [uid])).rows[0].s;
+      assertEq(JSON.stringify(svc), JSON.stringify(mine), `coach_safety: the service read equals the athlete's (${uid.slice(-2)})`);
+      const v = (await asUser(uid, `select answer_set_id from v_screening_answers order by 1`)).rows;
+      const sv = (await asService(`select answer_set_id from v_screening_answers where user_id = $1 order by 1`, [uid])).rows;
+      assertEq(v, sv, `v_screening_answers parity (${uid.slice(-2)})`);
+    }
+    assertEq((await asUser(S.a, `select count(*)::int as n from screening_answers where user_id <> '${S.a}'`)).rows[0].n, 0,
+      "never another athlete's answers");
+    assertEq((await asUser(S.a, `select screening_referral($1::uuid) as r`, [S.b])).rows[0].r, null, "nor their referral");
+    assertEq(await codeOf(() => asUser(S.a, `select coach_safety($1::uuid)`, [S.b])), "42501", "nor their safety field");
+    await db.exec(`set role anon`);
+    const anon = [
+      await codeOf(() => db.query(`select coach_safety($1::uuid)`, [S.a])),
+      await codeOf(() => db.query(`select screening_referral($1::uuid)`, [S.a])),
+      await codeOf(() => db.query(`select screening_catalogue()`)),
+      await codeOf(() => db.query(`select * from screening_answers`)),
+      await codeOf(() => db.query(`select * from v_screening_answers`)),
+    ];
+    await db.exec(`reset role`);
+    assertEq(anon, ["42501", "42501", "42501", "42501", "42501"], "anon reaches nothing");
+    const fns = (await db.query(`select p.proname, p.prosecdef, p.provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('coach_safety', 'screening_catalogue', 'screening_referral') order by 1`)).rows;
+    assertEq(fns.map((f) => [f.proname, f.prosecdef, f.provolatile]),
+      [["coach_safety", false, "s"], ["screening_catalogue", false, "i"], ["screening_referral", false, "s"]], "invoker");
+    const view = (await one(`select reloptions from pg_class where relname = 'v_screening_answers'`)).reloptions;
+    assert(view.includes("security_invoker=true"), "the view is security_invoker");
+  });
+
+  await check("TP-12: the privacy sheet says the answers reach the model provider every turn, and what withdrawing keeps", async () => {
+    const c = (await one(`select screening_catalogue() as c`)).c;
+    const sheet = c.privacy.join(" ");
+    for (const must of ["AI model provider", "every message", "in-app coach", "coach's replies", "memory", "Only you",
+                        "never diagnoses", "score"]) {
+      assert(sheet.includes(must), `the sheet says "${must}"`);
+    }
+    assert(/withdraws/.test(c.withdraw) && /keeps the withdrawn answers/.test(c.withdraw), "withdrawal is described as it works");
+    assertEq(c.referral.template, "Worth a word with a sports physician: {item}.", "spec 3.1's sentence");
+    assert(c.items.every((i) => i.question.endsWith("?") && i.label === i.label.toLowerCase()), "questions, and labels for the sentence");
   });
 }
 
@@ -12030,6 +12332,179 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason)
                     values ($1, 'garmin_api', true, 'test: ST-185 operator decision')`, [LA]);
     assertEq((await elig()).model_eligible, true, "only data_origin_overrides changes the answer");
+  });
+}
+
+// --- #132: guardrail_safety reads resting HR (20261209050000) ---------------
+// illness.resting_hr (CONVENTION: more than bpm_above_baseline above the
+// athlete's baseline is a FLAG, never a stop on its own) from
+// v_wellness_signals: the newest night the model may see, with an evaluable
+// baseline, from today or yesterday in the athlete's zone, held only against
+// its own origin's baseline. Decision: docs/decisions.md 2026-12-08.
+console.log("\n#132 resting HR in guardrail_safety:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const [HA, HB, HC, HD, HE, HF, HG] = [await freshId(), await freshId(), await freshId(), await freshId(),
+    await freshId(), await freshId(), await freshId()];
+  const all = [HA, HB, HC, HD, HE, HF, HG];
+  for (const [i, uid] of all.entries()) {
+    await db.query(`insert into auth.users (id, email) values ($1, $2)`, [uid, `rhr132-${i}@example.test`]);
+    await db.query(`insert into user_config (user_id, tz) values ($1, 'America/Denver')`, [uid]);
+  }
+  const codeOf = async (fn) => {
+    try { await fn(); return null; } catch (e) { return e.code ?? e.message; }
+  };
+  const today = (await db.query(`select (now() at time zone 'America/Denver')::date::text as d`)).rows[0].d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  // Nights as the sync writes them (source garmin): [nights ago, resting HR],
+  // dated on the athlete's own calendar.
+  const nights = (uid, origin, rows) => db.query(
+    `insert into wellness_daily (user_id, day, source, origin, resting_hr)
+     select $1::uuid, (now() at time zone app_tz($1::uuid))::date - x.g, 'garmin', $2, x.v
+       from unnest($3::int[], $4::int[]) as x(g, v)`,
+    [uid, origin, rows.map((r) => r[0]), rows.map((r) => r[1])]);
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  // 60 nights: a 28-night baseline (8 to 35 nights back) alternating 50 and 52
+  // (mean 51, SD about 1), 52 for the six nights before, and `last` tonight.
+  // Evaluable: 59 days of history, 7 recent and 28 baseline nights.
+  const elevated = (last = 64) => [[0, last], ...range(1, 6).map((g) => [g, 52]),
+    ...range(7, 59).map((g) => [g, 50 + (g % 2) * 2])];
+  const safety = async (uid, on) =>
+    (await asService(on ? `select guardrail_safety($1, $2::date) as s` : `select guardrail_safety($1) as s`,
+      on ? [uid, on] : [uid])).rows[0].s;
+  const rhr = (s) => s.verdicts.find((v) => v.rule === "illness.resting_hr");
+  const signal = async (uid) => (await asService(
+    `select origin, evaluable, model_eligible, latest_day::text as latest_day, latest_value::float8 as latest,
+            baseline_mean::float8 as base
+       from v_wellness_signals where user_id = $1 and item = 'resting_hr_bpm' order by origin`, [uid])).rows;
+
+  // HA's output before any wellness row: what guardrail_safety returned before this change.
+  const before = await safety(HA);
+  await nights(HA, "athlete_file", elevated());
+
+  await check("#132 illness.resting_hr: 13 bpm above an evaluable baseline is a warn, never a stop", async () => {
+    assertEq((await signal(HA)).map((r) => [r.origin, r.evaluable, r.model_eligible, r.latest_day, r.latest, r.base]),
+      [["athlete_file", true, true, today, 64, 51]], "the athlete's own file: evaluable and model-eligible");
+    const s = await safety(HA);
+    const v = rhr(s);
+    assertEq([v?.outcome, Number(v?.resting_hr_delta), v?.tag], ["warn", 13, "CONVENTION"], "a warn, quoting the delta");
+    assertEq([s.blocks_running, s.blocks_training, s.refer, s.lifting], [false, false, false, null], "never a stop on its own");
+    assert(/^Resting HR is 13(\.0)? bpm above baseline/.test(v.reason), `the reason quotes the bpm delta: ${v.reason}`);
+    assert(!/\b64\b|\b51\b/.test(JSON.stringify(v)) && !("latest_value" in v) && !("baseline_mean" in v),
+      `never the raw resting HR or the baseline: ${JSON.stringify(v)}`);
+    assertEq({ ...s, verdicts: s.verdicts.filter((x) => x !== v) }, before, "the flag only adds a verdict");
+    const mine = (await asUser(HA, `select guardrail_safety($1) as s`, [HA])).rows[0].s;
+    assertEq(mine, s, "the athlete's own read through RLS equals the service read");
+    assertEq((await asService(`select guardrail_status($1) as g`, [HA])).rows[0].g.safety, s, "get_guardrails shows it");
+    const season = (await asService(`select guardrail_check_season($1, $2) as c`, [HA, JSON.stringify({
+      phases: [{ name: "Build", kind: "build", modality: "both", starts_on: day(1), ends_on: day(40) }],
+      events: [], goals: [] })])).rows[0].c;
+    assertEq(season.refused, false, "a season starting tomorrow is not refused for it");
+  });
+
+  await check("#132 illness.resting_hr: the threshold is the athlete's bpm_above_baseline (guardrail_param)", async () => {
+    const o = (await asUser(HA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                 values ($1, 'illness.resting_hr', '{"bpm_above_baseline": 13}', '#132 test') returning id`,
+      [HA])).rows[0].id;
+    assertEq(rhr(await safety(HA)), undefined, "13 bpm is not MORE than an override of 13");
+    await asUser(HA, `insert into guardrail_overrides (user_id, rule_key, reason, revokes_id)
+                      values ($1, 'illness.resting_hr', '#132 test', $2)`, [HA, o]);
+    assertEq(rhr(await safety(HA))?.outcome, "warn", "revoked: the catalogue's 10 applies again");
+  });
+
+  await check("#132 illness.resting_hr: only the athlete's today reads this morning's night", async () => {
+    assertEq(rhr(await safety(HA, today))?.outcome, "warn", "today, explicitly");
+    assertEq(rhr(await safety(HA, day(-1))), undefined, "a check for yesterday: the view's windows are today's");
+    assertEq(rhr(await safety(HA, day(1))), undefined, "nor for tomorrow");
+  });
+
+  await check("#132 illness.resting_hr: a night older than yesterday is stale and gives no flag", async () => {
+    await db.query(`delete from wellness_daily where user_id = $1 and day >= $2::date`, [HA, day(-1)]);
+    await db.query(`update wellness_daily set resting_hr = 64 where user_id = $1 and day = $2::date`, [HA, day(-2)]);
+    const [r] = await signal(HA);
+    assertEq([r.evaluable, r.model_eligible, r.latest_day, r.latest], [true, true, day(-2), 64],
+      "still evaluable, eligible and raised: only its age differs");
+    assertEq(await safety(HA), before, "two nights ago: no flag, the output before this change");
+    await nights(HA, "athlete_file", [[1, 64]]);
+    assertEq(Number(rhr(await safety(HA))?.resting_hr_delta), 13, "yesterday's night still counts");
+  });
+
+  await check("#132 illness.resting_hr: a baseline that is not evaluable gives no flag", async () => {
+    await nights(HC, "athlete_file", [[0, 64], ...range(1, 19).map((g) => [g, 50])]);
+    const [r] = await signal(HC);
+    assertEq([r.evaluable, r.model_eligible, r.latest], [false, true, 64], "under 6 weeks of history");
+    assertEq((await safety(HC)).verdicts, [], "no flag");
+  });
+
+  await check("#132 illness.resting_hr: an origin the model may not see gives no flag until the operator clears it", async () => {
+    await nights(HB, "garmin_api", elevated());
+    const [r] = await signal(HB);
+    assertEq([r.origin, r.evaluable, r.model_eligible, r.latest], ["garmin_api", true, false, 64], "Garmin, withheld by default");
+    assertEq((await safety(HB)).verdicts, [], "no flag on the service path");
+    assertEq((await asUser(HB, `select guardrail_safety($1) as s`, [HB])).rows[0].s.verdicts, [],
+      "nor in the athlete's own read: one answer for every caller, since the output reaches the model");
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason)
+                    values ($1, 'garmin_api', true, 'test: #132 operator decision')`, [HB]);
+    assertEq(Number(rhr(await safety(HB))?.resting_hr_delta), 13, "cleared for this athlete: the flag");
+  });
+
+  await check("#132 illness.resting_hr: the newest eligible night wins, held only against its own origin's baseline", async () => {
+    // HE: typed nights on even days, the watch's own files on odd days, each
+    // origin evaluable on its own (14 baseline nights, mean 51). The typed
+    // night is tonight (64), the watch's is last night (52).
+    await nights(HE, "manual", [[0, 64], ...[2, 4, 6].map((g) => [g, 52]),
+      ...range(8, 58).filter((g) => g % 2 === 0).map((g) => [g, g % 4 === 0 ? 50 : 52])]);
+    await nights(HE, "athlete_file", [...[1, 3, 5].map((g) => [g, 52]),
+      ...range(7, 59).filter((g) => g % 2 === 1).map((g) => [g, g % 4 === 1 ? 50 : 52])]);
+    assertEq((await signal(HE)).map((r) => [r.origin, r.evaluable, r.model_eligible, r.latest_day, r.latest, r.base]),
+      [["athlete_file", true, true, day(-1), 52, 51], ["manual", true, true, today, 64, 51]], "two origins, two baselines");
+    assertEq(Number(rhr(await safety(HE))?.resting_hr_delta), 13, "tonight's typed night, against the typed baseline");
+    await db.query(`delete from wellness_daily where user_id = $1 and day = $2::date`, [HE, today]);
+    assertEq(rhr(await safety(HE)), undefined, "typed night gone: last night's watch reading (52) against its own 51");
+    await db.query(`update wellness_daily set resting_hr = 64 where user_id = $1 and day = $2::date`, [HE, day(-1)]);
+    assertEq(Number(rhr(await safety(HE))?.resting_hr_delta), 13, "the watch's raised night flags on its own baseline");
+    // HG: the watch up to last night, normal; one typed night tonight at 64.
+    // Held against the watch's 51 it would flag; its own origin has no
+    // evaluable baseline, so it is not read, and last night's watch is normal.
+    await nights(HG, "athlete_file", elevated(52).filter(([g]) => g >= 1));
+    await nights(HG, "manual", [[0, 64]]);
+    assertEq((await signal(HG)).map((r) => [r.origin, r.evaluable, r.latest]),
+      [["athlete_file", true, 52], ["manual", false, 64]], "a lone typed night beside the watch's history");
+    assertEq(rhr(await safety(HG)), undefined, "a typed night is never held against the watch's baseline");
+  });
+
+  await check("#132 illness.resting_hr: after a fever it adds to the easy days; during a fever only the block", async () => {
+    await nights(HF, "athlete_file", elevated());
+    await asUser(HF, `insert into disruptions (user_id, kind, starts_on, ends_on, fever_days) values ($1, 'illness', $2, $3, 2)`,
+      [HF, day(-4), day(-1)]);
+    const s = await safety(HF);
+    assertEq(s.verdicts.map((v) => [v.rule, v.outcome, v.easy_days_after ?? null, v.resting_hr_delta ?? null].map((x) =>
+      typeof x === "string" && !Number.isNaN(Number(x)) ? Number(x) : x)),
+      [["illness.fever", "ok", 2, null], ["illness.resting_hr", "warn", null, 13]],
+      "the easy days are kept and the flag is added");
+    assertEq([s.blocks_running, s.blocks_training], [false, false], "neither stops anything");
+    await asUser(HF, `insert into disruptions (user_id, kind, starts_on, fever_days) values ($1, 'illness', $2, 1)`, [HF, today]);
+    const f = await safety(HF);
+    assertEq([f.blocks_training, f.verdicts.map((v) => [v.rule, v.outcome])], [true, [["illness.fever", "block"]]],
+      "a fever: no training, and the flag is not asked");
+  });
+
+  await check("#132 illness.resting_hr: another athlete's resting HR is never read", async () => {
+    assertEq(await signal(HD), [], "HD has no wellness rows");
+    const s = await safety(HD);
+    assertEq([s.verdicts, s.blocks_running, s.blocks_training, s.refer], [[], false, false, false],
+      "no rows: exactly the output before this change, while every other athlete here is raised");
+    assertEq((await asUser(HD, `select guardrail_safety($1) as s`, [HD])).rows[0].s.verdicts, [], "through RLS too");
+    assertEq(await codeOf(() => asUser(HD, `select guardrail_safety($1)`, [HA])), "42501",
+      "a signed-in athlete cannot ask about another athlete");
+    assertEq(await codeOf(() => asUser(HD, `select count(*) from v_wellness_signals where user_id = $1`, [HA])), null,
+      "the view answers");
+    assertEq((await asUser(HD, `select count(*)::int as n from v_wellness_signals where user_id = $1`, [HA])).rows[0].n, 0,
+      "and holds none of HA's rows for HD");
   });
 }
 

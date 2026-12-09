@@ -6469,6 +6469,184 @@ confirmed, and reword `progression.add`'s summary in that migration.
   catalogue body while other pieces read it in parallel, and the margin is the
   rule's definition, not a placeholder.
 
+## 2026-12-08: REDs screening, server side (TP-12, ST-131)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 1 (D4), 3.1 (verdict row 2), 5.2 (`safety`), 6.4 and 8. Migration
+`20261209010000_reds_screening.sql`. Branch `feat/tp12-reds-screening`. The
+UI (the opt-in sheet, the questions, the screening card) is native work for
+ST-89 and ST-101; this is the server half.
+
+**What landed.**
+- `screening_answers`: one row per answer set of one opt-in group, `general`
+  (unintended weight loss, recurrent illness, a bone stress injury ever,
+  fatigue or a performance drop rest has not fixed) or `sensitive` (menstrual
+  change, libido change). One boolean column per item; NULL is "not
+  answered"; a set must answer at least one item (an all-blank screen is a
+  skip, recorded in `report_prompts`, whose `kind` gains `screening`). Owner
+  select, insert and update; no delete policy.
+- The opt-ins stay TP-6's two columns on `athlete_training_prefs`; there is no
+  second opt-in home.
+- `screening_catalogue()`: the closed item list with the questions, the
+  referral copy (the sentence, the card, the acknowledge button) and the
+  privacy sheet. The app renders it, and every read labels items from it.
+- `v_screening_answers`: the live sets (not withdrawn, the group's opt-in on),
+  `is_current` per group and `screen_positive` (any yes) per set.
+  `screening_referral(uuid)`: the yes items of the current, unacknowledged
+  sets, labelled.
+- `training_picture_today`: row 2 now reads the athlete's own answers beside
+  the data-derived REDs items; "screening" leaves `unknown`. Replayed from
+  TP-5's body; only those lines changed.
+- `coach_safety(uuid)`: the state document's `safety` field (spec 5.2),
+  built now: the guardrail engine's safety verdicts with their evidence,
+  open pain episodes (site, since, worst NRS in 14 days with its count of
+  checks, next-morning trend), and the screening answers per group. The
+  in-app coach renders it every turn as the SAFETY and REDS SCREENING
+  sections of its context block, after the injuries; TP-8's `coach_state`
+  embeds it unchanged. The coach prompt gains a short `<safety>` section.
+- Sync: `screening_answers` is in `my_body` (beside `red_flags` and
+  `cycle_context`), with the stream predicate `withdrawn_at is null`, so a
+  withdrawn set arrives on every device as a tombstone. Export: appended to
+  `export_catalogue()` (ordinal 50), withdrawn sets included.
+
+**Decisions (orchestrator, 2026-12-08).**
+- **Withdrawing stamps `withdrawn_at`; nothing is hard-deleted.** AGENTS.md
+  forbids hard deletes of user data without an explicit ask. Once withdrawn,
+  a set is excluded from every view (`v_screening_answers`), the Today
+  verdict, the coach's context and safety field, and every device (sync
+  tombstone). The row stays in the table, in backups and in the athlete's
+  personal export, marked withdrawn, until the account is deleted, and the
+  privacy sheet says so.
+- **Never scored.** Nothing sums, counts, grades or stratifies the answers. A
+  screen positive is a boolean per answer set (one set is one opt-in group),
+  never a number. The Today verdict names every yes item in ONE fact, so its
+  `also` never counts answers; the coach reads each item as yes, no or not
+  answered. validate-db walks every answer for a number or a count-like key.
+
+**Choices made while building it** (each the conservative reading):
+- **The answers do not enter `guardrail_safety`.** The spec says
+  `gr_reds_screen` "reads the yes items alongside what the data already
+  shows". It does not, on purpose: `guardrail_safety`'s `refer` blocks the
+  `no_red_flags` and `no_reported_pain` phase gates, its verdicts are what MCP
+  `get_guardrails` returns to every client (Claude Desktop included), and
+  phase-change proposals freeze its warnings into their snapshot. A screening
+  answer would then gate a rule (the menstrual item is cycle data, which never
+  gates: AGENTS.md), reach an MCP client the opt-in sheet does not name, and
+  outlive a withdrawal in a frozen snapshot. The answers sit beside the data's
+  REDs items where the athlete and the coach read them live: row 2 of the
+  Today verdict and the coach's safety field. Both are the same rule
+  (`reds.screen`, STRONG, IOC 2023) with its evidence.
+- **One row per opt-in group.** The spec says "one row per answer set";
+  an answer set is one group's answers at one time. Splitting by group lets
+  turning off the menstrual and libido opt-in withdraw those two answers alone,
+  with the spec's single `withdrawn_at` stamp, instead of a second stamp column
+  or nulling answers (a hard delete by another name).
+- **Consent is the athlete's own act.** Turning an opt-in on, writing an
+  answer and acknowledging a referral are accepted only from the owner's
+  session (`auth.uid()`), as a zone-set confirmation is: the MCP server and
+  the coach can do none of them, so an injected instruction cannot opt an
+  athlete in, author an answer or silence a referral. Turning an opt-in off
+  is accepted from anyone (it only withdraws), and so is a direct withdrawal
+  (an operator honouring a request).
+- **Opting out withdraws** every set of that group, by trigger. Opting in
+  again does not bring them back: consent given again starts from new
+  answers. A withdrawn set is never acknowledged or un-withdrawn; an
+  acknowledgement is never taken back; what was answered is fixed (answer
+  again to revise).
+- **The current screen decides.** Only the newest live set of each group can
+  refer; a newer all-no screen supersedes an older yes, and a new set with a
+  yes refers afresh even after an earlier acknowledgement.
+- **No MCP tool reads or writes the answers.** D4 is "the in-app coach reads
+  the full answers", and the privacy sheet names that coach. The coach reads
+  them only through `coach_safety` in its context block, which `record()`
+  never stores (only the lifter's typed message is logged). A tool would reach
+  Claude Desktop too. `coachSurface.test.ts` fails if a screening tool is
+  registered, and `scripts/check-invariants.mjs` (check 6) fails if any Edge
+  Function names the table or its view, or calls `coach_safety` outside
+  `coach/context.ts`. TP-8's `get_training_state` will carry `safety`; when it
+  does, the privacy sheet must add the clients it reaches.
+- **No catalogue row.** The referral is the existing `reds.screen` rule; no
+  new guardrail row, so nothing here waits on TP-7.
+- **The privacy sheet** (in `screening_catalogue()`) says the answers go to
+  the AI model provider (Anthropic) with every message to the in-app coach
+  while opted in; that replies mentioning an answer are stored with the
+  conversation; that memory extraction does not read them; that they are the
+  athlete's alone and never in shared rows or frozen evidence; that they are
+  never scored and the app never diagnoses; and what withdrawing keeps.
+- **Not here:** the native sheet, questions and card (ST-89, ST-101); when the
+  offer appears (onboarding and each season start) is the app's to schedule,
+  recording a skip in `report_prompts`.
+
+**Open owner question.** Should withdrawing hard-delete the answers (spec 10,
+Q7)? Health data may warrant a real delete. Today withdrawal stamps
+`withdrawn_at`, and the row stays in the table, backups and the personal
+export until the account is deleted. A hard delete would be a delete policy
+(the second after `bodyweight_log`) or a withdraw function, plus a sync
+tombstone that already works, and `check-invariants` lists
+`screening_answers` as no-delete until then.
+
+## 2026-12-08: guardrail_safety reads resting HR (#132)
+
+GitHub issue #132; closes the seam the TP-4 entry above left open. Migration
+`20261209050000_guardrail_safety_resting_hr.sql`. Branch
+`fix/guardrail-resting-hr`.
+
+**What changed.** `guardrail_safety` passed a NULL resting HR to `gr_illness`
+(20261207060200: "nothing records resting HR now"), so the CONVENTION rule
+`illness.resting_hr` (more than `bpm_above_baseline`, default 10, above the
+athlete's baseline is a flag, never a stop on its own) could never fire. It
+now reads `v_wellness_signals` (item `resting_hr_bpm`) and passes
+`latest_value - baseline_mean` to `gr_illness`. Replayed from
+`pg_get_functiondef` of the chain (20261207060200's body; TP-5, TP-6, TP-7 and
+TP-12 call it and never replaced it); only the resting-HR lines changed.
+`gr_illness`, the catalogue and the vectors are as they were.
+
+**Decisions.**
+- **Only model-eligible rows feed it** (the issue's open question). The
+  output reaches the model through MCP `get_guardrails`, the season, program
+  and phase-change checks and the snapshots they freeze, the listening loop
+  and `coach_safety`. Filtering at the source means nothing downstream has to
+  withhold a verdict, and no frozen snapshot can carry a Garmin-derived flag
+  the athlete's terms never cleared. The cost: an athlete whose Garmin data is
+  not cleared (`data_origin_policy`, `data_origin_overrides`) gets no flag in
+  their own Today either. The other option, reading every row and withholding
+  the verdict on the model path, would split one function's answer by caller,
+  and every caller above would have to know which verdict to strip.
+- **Stale.** A night counts only when its day is today or yesterday in the
+  athlete's `app_tz`, and only when the check is for the athlete's today
+  (`p_on` is today): `v_wellness_signals` anchors its windows on today, so a
+  check for another day does not read this morning's night. Yesterday is
+  allowed because a watch dates a night by the morning it ends and the pull
+  may not have run yet; anything older says nothing about this morning.
+- **Evaluable.** TP-4's rule unchanged: 6 weeks of history, 3 of the last 7
+  nights, 14 of the 28 before, a non-zero SD. A thinner baseline cannot say
+  "above".
+- **Which origin.** Of the rows that qualify, the NEWEST night wins whatever
+  its origin, compared only with its own origin's baseline (origins never
+  share a mean, TP-4). Illness raises resting HR within a day or two, so the
+  freshest night is the evidence. A typed night (`manual`) with no evaluable
+  typed history of its own is never held against the watch's baseline: the
+  two are measured differently, and a 10 bpm gap between methods is not a
+  fever. On the same night, the watch wins over a typed entry, because it
+  measures the same way every night, asleep. Today that tie cannot occur
+  (`wellness_daily`'s key is user, day, source, and the only source is
+  `garmin`); it decides once a second source exists.
+- **The flag only adds.** It is its own `gr_illness` call. `gr_illness`
+  returns one verdict and checks a raised resting HR before a past fever's
+  easy days, so the delta in the fever call would have swapped "N easy days
+  after the fever" for the flag. During a fever the flag is not asked: the
+  fever's block already says no training (gr_illness's own order).
+- **What reaches the text.** The verdict quotes the bpm delta (`gr_illness`'s
+  reason and `resting_hr_delta`), never the resting HR or the baseline.
+- **Strength never waits.** An athlete with no wellness rows gets exactly the
+  output before this change (validate-db compares it). The read is the one
+  owner-filtered view; `blocks_running` and `blocks_training` never consider
+  the flag.
+
+**Not changed:** `training_picture_today` (TP-5) already words an
+`illness.resting_hr` verdict as a watch item ("resting HR above your
+baseline", row 9), so the Today verdict shows the flag with no change there.
+
 ## 2026-12-08: the open-proposal cap covers adaptations, phase changes, annotations and debriefs (#116)
 
 The residual of the ST-183 entry above. `adaptation_proposals`,

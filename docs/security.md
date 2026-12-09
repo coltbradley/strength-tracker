@@ -142,6 +142,15 @@ all eight, so a missing or invisible exercise is 42501 before the FK.
   ephemeral token in code (ST-140). It can still ADD a fact with `remember`,
   which cannot remove the one beside it, and the coach says which fact it
   goes by when that relaxes an injury.
+- **Health screening answers (REDs, TP-12)**: the most sensitive rows the app
+  holds. Owner RLS, opt-in per group, and the service role can neither opt
+  an athlete in, write an answer nor acknowledge a referral (triggers check
+  `auth.uid()`), so an injected instruction to the coach cannot create or
+  silence one. They reach a model only through the in-app coach's context
+  block (`coach_safety`, never logged by `record()`), never through an MCP
+  tool, a guardrail verdict or a frozen snapshot (`check-invariants` check 6).
+  Withdrawal hides them everywhere, devices included, but keeps the row
+  (hard delete is an open owner question; `docs/decisions.md` 2026-12-08).
 - **Compromised PWA host / XSS**: the anon key + a phished session gets RLS
   scope only: read own data, append sets. No deletes, no history rewrites.
 - **Compromised local user account**: a process running as that macOS user can

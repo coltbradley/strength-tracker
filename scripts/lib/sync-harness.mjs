@@ -48,6 +48,8 @@ export const SYNCED = {
   cycle_context: { stream: "my_body", pk: ["user_id"] },
   cycle_events: { stream: "my_body", pk: ["id"] },
   wellness_daily: { stream: "my_body", pk: ["user_id", "day", "source"] },
+  // TP-12: the athlete's REDs screening answers; a withdrawn set is a tombstone.
+  screening_answers: { stream: "my_body", pk: ["id"], filter: "withdrawn_at is null" },
 
   exercise_prefs: { stream: "my_prefs", pk: ["user_id", "exercise_id"] },
   exercise_notes: { stream: "my_prefs", pk: ["user_id", "exercise_id"] },
@@ -210,6 +212,7 @@ export const ids = (u) => ({
   event: id("84", u), racePlan: id("85", u), debrief: id("86", u), constraint: id("87", u), disruption: id("88", u),
   memory: id("90", u), obs: id("91", u), skip: id("92", u), mutation: id("93", u),
   zoneSet: id("94", u), zoneSetProposal: id("95", u),
+  screening: id("96", u), screeningSensitive: id("97", u),
 });
 
 export const customOf = (u) => (u === A ? "Custom_A_Press" : u === B ? "Custom_B_Row" : "Custom_C_Secret");
@@ -284,7 +287,12 @@ export function fixtureSql() {
       insert into activity_annotations (id, user_id, activity_id, carbs_g, proposed_by, confirmed_at) values ('${x.annotation}','${u}','${x.act}', 40, 'athlete', now());
       insert into race_plans (id, user_id, event_id, pacing) values ('${x.racePlan}','${u}','${x.event}','[]');
       insert into race_debriefs (id, user_id, event_id, finish_s, proposed_by, confirmed_at) values ('${x.debrief}','${u}','${x.event}', 2700, 'athlete', now());
-      insert into athlete_training_prefs (user_id, power_source) values ('${u}', 'native');
+      insert into athlete_training_prefs (user_id, power_source, screening_opt_in, screening_sensitive_opt_in)
+        values ('${u}', 'native', true, true);
+      insert into screening_answers (id, user_id, item_group, unintended_weight_loss, recurrent_illness) values
+        ('${x.screening}','${u}','general', false, true);
+      insert into screening_answers (id, user_id, item_group, menstrual_change) values
+        ('${x.screeningSensitive}','${u}','sensitive', false);
       insert into zone_sets (id, user_id, anchor, method, value, measured_on, inputs) values
         ('${x.zoneSet}','${u}','lthr','tt_30min', 171, current_date - 10, '{"tt_minutes": 30, "avg_hr_last_20": 171}');
       insert into zone_sets (id, user_id, anchor, method, value, measured_on, inputs, proposed_by, confirmed_at) values
@@ -335,6 +343,12 @@ export function mutationWaves() {
     // the athlete dismisses a coach proposal (the guard asks auth.uid())
     `select set_config('app.user_id', '${A}', true);
      update phase_transitions set dismissed_at = now() where id = '${a.transition}'`,
+    // TP-12: the athlete acknowledges a referral, then opts out of the
+    // sensitive items, which withdraws that set: a tombstone on the device
+    `select set_config('app.user_id', '${A}', true);
+     update screening_answers set acknowledged_at = now() where id = '${a.screening}'`,
+    `select set_config('app.user_id', '${A}', true);
+     update athlete_training_prefs set screening_sensitive_opt_in = false where user_id = '${A}'`,
   ];
 }
 

@@ -26,6 +26,9 @@
 //  - The season and phase come from v_phase_state, which derives state from
 //    confirmed transitions only; plan_phases dates are the PLAN, not state.
 //  - Recent training is counts from v_weekly_summary, never a ratio.
+//  - Safety (red flags, illness, pain, REDs screening) comes only from
+//    coach_safety, which reads screening answers only while the athlete is
+//    opted in and never a withdrawn one (TP-12).
 //  - The block is bounded (CONTEXT_CHAR_LIMIT), with the safety-relevant
 //    sections first so a truncation can only ever cost the week lines.
 //  - A failed read is "unknown", said in so many words, never "none".
@@ -426,6 +429,145 @@ async function injuries(db: Client, userId: string): Promise<string[]> {
     ),
   ]);
   return formatInjuries(open, new Map(streaks.map((s) => [s.episode_id, s])));
+}
+
+// ---------------------------------------------------------------------------
+// safety: the state document's `safety` field (coach_safety, TP-12)
+//
+// One read, built in SQL (`coach_safety`): the guardrail engine's safety
+// verdicts, open pain episodes, and the REDs screening answers the athlete has
+// opted in to share (owner decision D4: the coach reads the full answers). An
+// answer the athlete withdrew, or a group they never opted in to, never
+// leaves the database; this side only renders what came back. Never a count
+// or a score: each item is said as yes, no or not answered.
+
+const SAFETY_VERDICTS_CAP = 12;
+type ScreeningAnswer = "yes" | "no" | "not_answered";
+interface ScreeningItem {
+  item: string;
+  label: string;
+  answer: ScreeningAnswer;
+}
+type ScreeningGroup =
+  | { status: "not_shared" }
+  | { status: "not_answered_yet" }
+  | {
+    status: "answered";
+    asked_on: string;
+    screen_positive: boolean;
+    referral_acknowledged: boolean;
+    items: ScreeningItem[];
+  };
+interface SafetyVerdict {
+  rule: string;
+  tag?: string;
+  outcome: string;
+  reason: string;
+}
+interface SafetyEpisode {
+  body_region: string;
+  side: string | null;
+  opened_on: string;
+  worst_nrs_14d: number | null;
+  pain_checks_14d: number;
+  next_morning: string | null;
+}
+export interface SafetyField {
+  safety_version: number;
+  blocks_running: boolean;
+  blocks_training: boolean;
+  verdicts: SafetyVerdict[];
+  open_episodes: SafetyEpisode[];
+  screening: { general: ScreeningGroup; sensitive: ScreeningGroup };
+}
+
+const SCREENING_GROUPS = [
+  ["general", "Health screen (weight, illness, bone stress, fatigue)"],
+  ["sensitive", "Periods and libido (their own opt-in)"],
+] as const;
+
+function isGroup(g: unknown): g is ScreeningGroup {
+  if (!g || typeof g !== "object") return false;
+  const x = g as Record<string, unknown>;
+  if (x.status === "not_shared" || x.status === "not_answered_yet") return true;
+  return x.status === "answered" && Array.isArray(x.items) &&
+    (x.items as unknown[]).every((i) => {
+      const it = i as Record<string, unknown> | null;
+      return !!it && typeof it.label === "string" &&
+        (it.answer === "yes" || it.answer === "no" || it.answer === "not_answered");
+    });
+}
+
+/** The RPC's answer, checked: a shape we do not recognise is a failed read, never "nothing flagged". */
+export function parseSafety(data: unknown): SafetyField {
+  const d = data as Record<string, unknown> | null;
+  const screening = d?.screening as Record<string, unknown> | undefined;
+  if (
+    !d || typeof d !== "object" || d.safety_version !== 1 || !Array.isArray(d.verdicts) ||
+    !Array.isArray(d.open_episodes) || !screening || !isGroup(screening.general) || !isGroup(screening.sensitive)
+  ) {
+    throw new Error("coach_safety: unexpected shape");
+  }
+  return d as unknown as SafetyField;
+}
+
+function formatScreeningGroup(title: string, g: ScreeningGroup): string[] {
+  if (g.status === "not_shared") return [`  - ${title}: not shared (they have not opted in).`];
+  if (g.status === "not_answered_yet") return [`  - ${title}: opted in, nothing answered yet.`];
+  const state = !g.screen_positive
+    ? "no yes"
+    : g.referral_acknowledged
+    ? "a yes; they acknowledged the referral in the app"
+    : "a yes; the app shows a referral on their Today screen until they acknowledge it";
+  const answers = g.items
+    .map((i) => `${oneLine(i.label, 80)}: ${i.answer === "not_answered" ? "not answered" : i.answer}`)
+    .join("; ");
+  return [`  - ${title}, answered ${oneLine(g.asked_on, 10)} (${state}):`, `    ${answers}`];
+}
+
+export function formatSafety(s: SafetyField): string[] {
+  const lines = ["\nSAFETY (the guardrail engine's read today; a REFER means suggest a clinician, never a diagnosis):"];
+  if (s.verdicts.length === 0) {
+    lines.push("  - Nothing flagged: no open red flag, illness, pain over its rule or REDs item in their data.");
+  }
+  for (const v of s.verdicts.slice(0, SAFETY_VERDICTS_CAP)) {
+    lines.push(
+      `  - ${oneLine(v.outcome, 10).toUpperCase()} ${oneLine(v.rule, 40)}${v.tag ? ` [${oneLine(v.tag, 12)}]` : ""}: ${
+        oneLine(v.reason)
+      }`,
+    );
+  }
+  if (s.verdicts.length > SAFETY_VERDICTS_CAP) {
+    lines.push(`  (+${s.verdicts.length - SAFETY_VERDICTS_CAP} more: get_guardrails lists them.)`);
+  }
+  lines.push(
+    `  Holds running: ${s.blocks_running ? "yes" : "no"}. Holds all training: ${s.blocks_training ? "yes" : "no"}.`,
+  );
+  if (s.open_episodes.length > 0) {
+    lines.push("  Pain on open episodes, last 14 days:");
+    for (const e of s.open_episodes.slice(0, INJURIES_CAP)) {
+      const where = e.side && e.side !== "n/a" ? `${e.side} ${e.body_region}` : e.body_region;
+      const worst = e.worst_nrs_14d === null
+        ? "no pain check"
+        : `worst ${e.worst_nrs_14d}/10 over ${e.pain_checks_14d} check${e.pain_checks_14d === 1 ? "" : "s"}`;
+      const morning = e.next_morning ? `; next morning ${oneLine(e.next_morning, 10)}` : "";
+      lines.push(`  - ${oneLine(where, 80)}, since ${oneLine(e.opened_on, 10)}: ${worst}${morning}`);
+    }
+    if (s.open_episodes.length > INJURIES_CAP) {
+      lines.push(`  (+${s.open_episodes.length - INJURIES_CAP} more: get_injuries lists them.)`);
+    }
+  }
+  lines.push(
+    "\nREDS SCREENING (yes/no answers the athlete chose to share in the app; never add them up, score or grade them):",
+  );
+  for (const [key, title] of SCREENING_GROUPS) lines.push(...formatScreeningGroup(title, s.screening[key]));
+  return lines;
+}
+
+async function safety(db: Client, userId: string): Promise<string[]> {
+  const { data, error } = await db.rpc("coach_safety", { p_user: userId });
+  if (error) throw new Error(`coach_safety: ${error.message}`);
+  return formatSafety(parseSafety(data));
 }
 
 // ---------------------------------------------------------------------------
@@ -1149,10 +1291,15 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
   const days = weekDates(today, weekStartsOn);
 
   const unknown = (what: string) => [`\n(Could not read ${what} just now; do not read its absence as "none".)`];
-  const [memory, prof, hurt, seasonLines, summaryLines, trendLine, obs, adapt, week] = await Promise.all([
+  const [memory, prof, hurt, safe, seasonLines, summaryLines, trendLine, obs, adapt, week] = await Promise.all([
     attempt("memory", () => standingFacts(db, userId), null as string | null),
     attempt("profile", () => profile(db, userId, today), ["Training constraints on record: could not be read."]),
     attempt("injuries", () => injuries(db, userId), unknown("current injuries")),
+    attempt(
+      "safety",
+      () => safety(db, userId),
+      unknown("safety (red flags, illness, pain, REDs screening answers)"),
+    ),
     attempt("season", () => season(db, userId, today), unknown("the season")),
     attempt("summary", () => summary(db, userId, today), unknown("recent training counts")),
     attempt("trends", () => trends(db, userId, unit), "\nTRENDS: could not be read just now."),
@@ -1173,7 +1320,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
   if (week !== null) failures.push(...week.errors.map((e) => `week: ${e}`));
 
   // Order is priority: a truncation cuts from the end, so what must never be
-  // lost (standing facts, injuries, the session and today's plan) comes first
+  // lost (standing facts, injuries, safety, the session and today's plan) comes first
   // and the week lines last.
   const lines: string[] = [
     `Today is ${today} (${tz}${tzKnown ? "" : ", their time zone could not be read"}). ` +
@@ -1190,6 +1337,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
   }
   lines.push(
     ...hurt,
+    ...safe,
     `\nPROFILE: prefers ${unit}; weeks start on ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekStartsOn]}.`,
     ...prof,
     ...session,
