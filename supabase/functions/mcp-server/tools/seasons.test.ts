@@ -4,9 +4,10 @@ import {
   assertThrows,
 } from "jsr:@std/assert@^1";
 import type { FakeError } from "../lib/testing.ts";
-import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
-import { ToolError } from "../lib/errors.ts";
+import { FAKE_RULE_EVIDENCE, FAKE_TRAINING_STATE, payload, TEST_USER, toolHarness } from "../lib/testing.ts";
+import { type RequestContext, ToolError } from "../lib/errors.ts";
 import { GATE_CATALOGUE } from "../lib/seasons.ts";
+import { stateDocSha256 } from "../lib/trainingState.ts";
 import {
   type PhaseLite,
   registerGetSeason,
@@ -19,7 +20,19 @@ import {
 } from "./seasons.ts";
 
 const EPHEMERAL = { requestId: "t", ephemeral: true };
-const PLAN = "11111111-1111-4111-8111-111111111111";
+
+/** An unexpected error is logged by guard(); keep the test output to the asserts. */
+const quietly = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const log = console.log, error = console.error;
+  console.log = console.error = () => {};
+  try {
+    return await fn();
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+};
+const PLAN ="11111111-1111-4111-8111-111111111111";
 const P_ACC = "22222222-2222-4222-8222-000000000001";
 const P_INT = "22222222-2222-4222-8222-000000000002";
 const P_BASE = "22222222-2222-4222-8222-000000000003";
@@ -102,11 +115,13 @@ Deno.test("propose_season writes an UNCONFIRMED draft and never touches the live
       assertEquals(c.update, undefined, `${c.table} update`);
     }
   }
-  // Only reads: the timezone and the guardrails engine's verdict on the draft.
+  // Only reads: the timezone, the guardrails engine's verdict on the draft and
+  // the owner's training state, fingerprinted (#189).
   assertEquals(
-    t.rpcCalls.filter((r) => r.name !== "app_tz" && r.name !== "guardrail_check_season"),
+    t.rpcCalls.filter((r) => !["app_tz", "guardrail_check_season", "coach_state"].includes(r.name)),
     [],
   );
+  assertEquals(t.rpcCalls.filter((r) => r.name === "coach_state").map((r) => r.args), [{ p_user: TEST_USER }]);
   // The live-plan read is owner-scoped.
   const planRead = t.calls.find((c) => c.table === "training_plans")!;
   assertEquals(planRead.filters, [`eq:user_id=${TEST_USER}`, "is:superseded_at=null"]);
@@ -164,6 +179,57 @@ Deno.test("propose_season: the same draft twice is one draft", async () => {
   assertEquals(body.metadata.already_proposed, true);
   assertEquals(body.data.proposal.proposal_id, "existing");
   assertEquals(again.calls.some((c) => c.insert), false);
+  assertStringIncludes(body.metadata.provenance_note, "keeps the provenance it was stored with");
+});
+
+// #189: the provenance TP-9 gave adaptation proposals, on a season draft.
+const COACH_TURN = { requestId: "r", ephemeral: true, promptVersion: "2026-12-09.1", modelId: "claude-sonnet-5" };
+
+Deno.test("#189 propose_season stores the state's fingerprint and the coach turn's prompt and model", async () => {
+  const t = toolHarness(
+    registerProposeSeason,
+    "propose_season",
+    { exercises: [SQUAT], training_plans: [], season_proposals: [] },
+    TEST_USER,
+    COACH_TURN,
+  );
+  const body = payload(await t.run(season()));
+  const row = t.calls.find((c) => c.table === "season_proposals" && c.insert)!.insert as Record<string, unknown>;
+  assertEquals(
+    [row.state_doc_sha256, row.state_version, row.prompt_version, row.model_id],
+    [await stateDocSha256({ ...FAKE_TRAINING_STATE }), 1, "2026-12-09.1", "claude-sonnet-5"],
+  );
+  assertEquals("cited_evidence_ids" in row, false, "a season draft freezes no evidence, so it cites none");
+  assertStringIncludes(body.metadata.provenance_note, "Prompt 2026-12-09.1, model claude-sonnet-5");
+  assertStringIncludes(body.metadata.provenance_note, "state_version 1");
+});
+
+Deno.test("#189 propose_season from another client stores no prompt or model, and an unreadable state writes nothing", async () => {
+  const desktop = toolHarness(registerProposeSeason, "propose_season", {
+    exercises: [SQUAT],
+    training_plans: [],
+    season_proposals: [],
+  });
+  const body = payload(await desktop.run(season()));
+  const row = desktop.calls.find((c) => c.table === "season_proposals" && c.insert)!.insert as Record<string, unknown>;
+  // Every key on every row (the bulk-insert rule), null rather than a guess.
+  assertEquals([row.prompt_version, row.model_id], [null, null]);
+  assertEquals(typeof row.state_doc_sha256, "string");
+  assertStringIncludes(body.metadata.provenance_note, "not the in-app coach");
+
+  for (const answer of [{ error: { message: "boom" } }, { data: { state_version: 2, as_of: "2026-12-09", tz: "UTC" } }]) {
+    const t = toolHarness(
+      registerProposeSeason,
+      "propose_season",
+      { exercises: [SQUAT], training_plans: [], season_proposals: [] },
+      TEST_USER,
+      COACH_TURN,
+      { rpc: { coach_state: () => answer } },
+    );
+    const res = await quietly(() => t.run(season()));
+    assertEquals(res.isError, true);
+    assertEquals(t.calls.some((c) => c.insert), false, "never written without its fingerprint");
+  }
 });
 
 Deno.test("validateSeason: same-side overlap, kind/modality and goal references", () => {
@@ -376,6 +442,7 @@ Deno.test("propose_phase_change writes an unconfirmed coach row with a snapshot"
       revised_ends_on: "2027-03-14",
       reason: "Long run stalled at 2h; two more weeks of base.",
       evidence: { long_run_min: [120, 118, 121] },
+      evidence_ids: ["time_in_phase"],
     }),
   );
   const ins = t.calls.find((c) => c.table === "phase_transitions" && c.insert)!
@@ -396,9 +463,9 @@ Deno.test("propose_phase_change writes an unconfirmed coach row with a snapshot"
 
 Deno.test("propose_phase_change: extend needs revised_ends_on; no season refuses", async () => {
   const t = toolHarness(registerProposePhaseChange, "propose_phase_change", { training_plans: [] });
-  const noEnd = await t.run({ kind: "extend", track: "running", reason: "x" });
+  const noEnd = await t.run({ kind: "extend", track: "running", reason: "x", evidence_ids: ["time_in_phase"] });
   assertStringIncludes(noEnd.content[0].text, "needs revised_ends_on");
-  const none = await t.run({ kind: "advance", to_phase_id: P_INT, reason: "x" });
+  const none = await t.run({ kind: "advance", to_phase_id: P_INT, reason: "x", evidence_ids: ["working_sets_done"] });
   assertStringIncludes(none.content[0].text, "no live season");
 });
 
@@ -428,7 +495,7 @@ Deno.test("ST-97 phase_gates: an advance the gates refuse writes nothing and nam
       },
     },
   );
-  const res = await t.run({ kind: "advance", to_phase_id: P_INT, reason: "Feels ready" });
+  const res = await t.run({ kind: "advance", to_phase_id: P_INT, reason: "Feels ready", evidence_ids: ["working_sets_done"] });
   assertEquals(res.isError, true);
   assertStringIncludes(res.content[0].text, "9 of 24 working sets");
   assertEquals(t.calls.filter((c) => c.insert !== undefined), []);
@@ -457,10 +524,138 @@ Deno.test("ST-97 phase_gates: the gate evaluation is stored in the snapshot as w
     EPHEMERAL,
     { rpc: { guardrail_check_phase_change: () => ({ data: { refused: false, verdicts: [], evaluation } }) } },
   );
-  const body = payload(await t.run({ kind: "advance", to_phase_id: P_INT, reason: "Gates met" }));
+  const body = payload(
+    await t.run({ kind: "advance", to_phase_id: P_INT, reason: "Gates met", evidence_ids: ["working_sets_done"] }),
+  );
   const ins = t.calls.find((c) => c.table === "phase_transitions" && c.insert)!.insert as Record<string, unknown>;
   assertEquals((ins.snapshot as Record<string, unknown>).gates, evaluation);
   assertEquals(body.data.gates, evaluation);
+  // The engine evaluated the advance itself: nothing is evaluated twice.
+  assertEquals(t.rpcCalls.some((c) => c.name === "evaluate_phase_gates"), false);
+  // #189: the advance cites the gate it rests on, from the frozen gate_evidence.
+  assertEquals(ins.cited_evidence_ids, ["working_sets_done"]);
+});
+
+// ---------------------------------------------------------------------------
+// #189: provenance and citations on a phase change
+
+type Rpc = (args: unknown) => { data?: unknown; error?: FakeError | null };
+const phaseHarness = (ctx: RequestContext = COACH_TURN, rpc: Record<string, Rpc> = {}) =>
+  toolHarness(
+    registerProposePhaseChange,
+    "propose_phase_change",
+    {
+      training_plans: [{ id: PLAN, objective: "Season", confirmed_at: "2026-12-01T00:00:00Z" }],
+      plan_phases: phases,
+      v_phase_state: state,
+      phase_transitions: [],
+    },
+    TEST_USER,
+    ctx,
+    { rpc },
+  );
+const EXTEND = {
+  kind: "extend",
+  track: "running",
+  effective_on: "2026-12-01",
+  revised_ends_on: "2027-03-14",
+  reason: "Six weeks in and the long run has not reached its target.",
+};
+
+Deno.test("#189 propose_phase_change: an extend freezes its phase's gate evaluation, cites a gate, and stores how it was made", async () => {
+  const t = phaseHarness();
+  const body = payload(await t.run({ ...EXTEND, evidence_ids: ["time_in_phase", "time_in_phase"] }));
+  // The phase it moves from, evaluated for its owner: the same evaluation get_guardrails shows.
+  assertEquals(t.rpcCalls.filter((c) => c.name === "evaluate_phase_gates").map((c) => c.args),
+    [{ p_user: TEST_USER, p_phase_id: P_BASE }]);
+  const ins = t.calls.find((c) => c.table === "phase_transitions" && c.insert)!.insert as Record<string, unknown>;
+  const snap = ins.snapshot as { gates: { gate_evidence: Record<string, unknown>; proposal: string } };
+  assertEquals([snap.gates.proposal, Object.keys(snap.gates.gate_evidence)], ["extend_repeat_or_drop_back", ["time_in_phase"]]);
+  assertEquals(ins.cited_evidence_ids, ["time_in_phase"], "each once");
+  assertEquals(
+    [ins.state_doc_sha256, ins.state_version, ins.prompt_version, ins.model_id],
+    [await stateDocSha256({ ...FAKE_TRAINING_STATE }), 1, "2026-12-09.1", "claude-sonnet-5"],
+  );
+  assertEquals(body.data.gates, snap.gates, "the coach is shown what was frozen");
+  assertEquals(body.data.proposal.cited_evidence_ids, ["time_in_phase"]);
+  assertStringIncludes(body.metadata.provenance_note, "Prompt 2026-12-09.1, model claude-sonnet-5");
+  for (const c of t.calls.filter((c) => !c.insert)) {
+    assertEquals(c.filters.includes(`eq:user_id=${TEST_USER}`), true, `${c.table} owner-scoped`);
+  }
+});
+
+Deno.test("#189 propose_phase_change: an id it does not freeze is refused with the ids it could cite; nothing written", async () => {
+  const warned = {
+    refused: false,
+    verdicts: [{
+      rule: "detraining.running", tag: "CONVENTION", precedence: 5, outcome: "warn",
+      reason: "Ten days without a run.", evidence: FAKE_RULE_EVIDENCE,
+    }],
+  };
+  const t = phaseHarness(COACH_TURN, { guardrail_check_phase_change: () => ({ data: warned }) });
+  const res = await t.run({ ...EXTEND, evidence_ids: ["e1rm_gain"] });
+  assertEquals(res.isError, true);
+  const text = res.content[0].text;
+  assertStringIncludes(text, "evidence_ids e1rm_gain is not in the evidence this proposal freezes");
+  // Its gate, the warned rule, and the training state's rule id.
+  assertStringIncludes(text, "Cite the ids it rests on: time_in_phase, detraining.running, detraining");
+  assertStringIncludes(text, "Gate ids are the exit gates of the phase it moves from");
+  assertEquals(t.calls.some((c) => c.insert !== undefined), false);
+
+  // No id at all: the same list, never a bare schema error.
+  const empty = phaseHarness();
+  const none = await empty.run({ ...EXTEND, evidence_ids: [] });
+  assertStringIncludes(none.content[0].text, "A proposal cites at least one evidence id. Cite the ids it rests on: time_in_phase");
+  assertEquals(empty.calls.some((c) => c.insert !== undefined), false);
+});
+
+Deno.test("#189 propose_phase_change: a warned rule and a state rule id are citable; the state rule's evidence is frozen", async () => {
+  const warned = {
+    refused: false,
+    verdicts: [{
+      rule: "detraining.running", tag: "CONVENTION", precedence: 5, outcome: "warn",
+      reason: "Ten days without a run.", evidence: FAKE_RULE_EVIDENCE,
+    }],
+  };
+  // A start moves from nothing: no gate evaluation, but the warning and the
+  // state's rules. From a client that is not the in-app coach.
+  const startHarness = toolHarness(
+    registerProposePhaseChange,
+    "propose_phase_change",
+    {
+      training_plans: [{ id: PLAN, objective: "Season", confirmed_at: "2026-12-01T00:00:00Z" }],
+      plan_phases: phases,
+      v_phase_state: [],
+      phase_transitions: [],
+    },
+    TEST_USER,
+    { requestId: "desktop" },
+    { rpc: { guardrail_check_phase_change: () => ({ data: warned }) } },
+  );
+  payload(await startHarness.run({
+    kind: "start", to_phase_id: P_BASE, effective_on: "2026-12-01", reason: "The season starts.",
+    evidence_ids: ["detraining.running", "detraining"],
+  }));
+  assertEquals(startHarness.rpcCalls.some((c) => c.name === "evaluate_phase_gates"), false, "a start has no phase to evaluate");
+  const ins = startHarness.calls.find((c) => c.table === "phase_transitions" && c.insert)!.insert as Record<string, unknown>;
+  const snap = ins.snapshot as { gates: unknown; rule_evidence: { rule: string; tag: string }[]; guardrail_evidence: object };
+  assertEquals(snap.gates, null);
+  assertEquals(Object.keys(snap.guardrail_evidence), ["detraining.running"]);
+  assertEquals(snap.rule_evidence.map((r) => [r.rule, r.tag]), [["detraining", FAKE_RULE_EVIDENCE.tag]],
+    "the state's rule is read from the catalogue and frozen with it");
+  assertEquals(ins.cited_evidence_ids, ["detraining.running", "detraining"]);
+  // Not the in-app coach: no prompt or model, never a guess.
+  assertEquals([ins.prompt_version, ins.model_id], [null, null]);
+  assertEquals(typeof ins.state_doc_sha256, "string");
+});
+
+Deno.test("#189 propose_phase_change: a training state that cannot be read, or of an unknown version, writes nothing", async () => {
+  for (const answer of [{ error: { message: "boom" } }, { data: { state_version: 2, as_of: "2026-12-09", tz: "UTC" } }]) {
+    const t = phaseHarness(COACH_TURN, { coach_state: () => answer });
+    const res = await quietly(() => t.run({ ...EXTEND, evidence_ids: ["time_in_phase"] }));
+    assertEquals(res.isError, true);
+    assertEquals(t.calls.some((c) => c.insert !== undefined), false);
+  }
 });
 
 // ---------------------------------------------------------------------------

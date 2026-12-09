@@ -82,6 +82,18 @@ function defaultRpc(name: string, args: unknown): { data?: unknown; error?: Fake
     return { data: { kind, on: FAKE_TODAY, actions: [], held: [], not_evaluable: [], evidence: [] } };
   }
   if (name === "coach_state") return { data: FAKE_TRAINING_STATE };
+  // #189: propose_phase_change freezes the gate evaluation of the phase it
+  // moves from. One gate, not yet passed, unless a test says otherwise.
+  if (name === "evaluate_phase_gates") {
+    const phase = (args as { p_phase_id?: string } | null)?.p_phase_id ?? null;
+    return {
+      data: {
+        phase_id: phase, found: true, ready: false, at_max: true, proposal: "extend_repeat_or_drop_back",
+        all: [{ gate: "time_in_phase", status: "pending", shown: "6 of 6 weeks" }], any: [],
+        gate_evidence: { time_in_phase: FAKE_RULE_EVIDENCE },
+      },
+    };
+  }
   return { data: null };
 }
 

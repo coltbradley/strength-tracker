@@ -8,8 +8,10 @@
 //
 //   deno test --allow-env --allow-net tools/zone_sets.test.ts
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
+import type { RequestContext } from "../lib/errors.ts";
 import type { FakeError } from "../lib/testing.ts";
-import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
+import { FAKE_TRAINING_STATE, payload, TEST_USER, toolHarness } from "../lib/testing.ts";
+import { stateDocSha256 } from "../lib/trainingState.ts";
 import { registerGetZoneSets, registerProposeZoneSet, resolveInput } from "./zone_sets.ts";
 
 const EPHEMERAL = { requestId: "t", ephemeral: true };
@@ -23,7 +25,7 @@ function harness(
   resolve: (args: unknown) => { data?: unknown; error?: FakeError | null } = () => ({
     data: ok({ anchor: "aet_hr", method: "lab", value: 148, d_prime_m: null, w_prime_j: null, confidence: "high" }),
   }),
-  ctx = EPHEMERAL,
+  ctx: RequestContext = EPHEMERAL,
 ) {
   return toolHarness(
     registerProposeZoneSet,
@@ -64,6 +66,51 @@ Deno.test("TP-6 propose_zone_set: lands unconfirmed with the server's number, sc
   assertStringIncludes(body.metadata.note, "You cannot confirm it");
   for (const c of t.calls.filter((c) => !c.insert)) {
     assertEquals(c.filters.includes(`eq:user_id=${TEST_USER}`), true, `${c.table} scoped to the owner`);
+  }
+});
+
+Deno.test("#189 propose_zone_set: stores the state's fingerprint and the coach turn's prompt and model; no citation", async () => {
+  const t = harness({}, undefined, {
+    requestId: "r",
+    ephemeral: true,
+    promptVersion: "2026-12-09.1",
+    modelId: "claude-sonnet-5",
+  });
+  const body = payload(await t.run({ anchor: "aet_hr", method: "lab", bpm: 148 }));
+  assertEquals(t.rpcCalls.filter((c) => c.name === "coach_state").map((c) => c.args), [{ p_user: TEST_USER }]);
+  const ins = t.calls.find((c) => c.table === "zone_sets" && c.insert)!.insert as Record<string, unknown>;
+  assertEquals(
+    [ins.state_doc_sha256, ins.state_version, ins.prompt_version, ins.model_id],
+    [await stateDocSha256({ ...FAKE_TRAINING_STATE }), 1, "2026-12-09.1", "claude-sonnet-5"],
+  );
+  assertEquals("cited_evidence_ids" in ins, false, "the value rests on the athlete's own numbers, frozen in inputs");
+  assertStringIncludes(body.metadata.provenance_note, "Prompt 2026-12-09.1, model claude-sonnet-5");
+
+  // Another client (Claude Desktop): no prompt or model, never a guess.
+  const desktop = harness({}, undefined, { requestId: "d" });
+  const b2 = payload(await desktop.run({ anchor: "aet_hr", method: "lab", bpm: 148 }));
+  const row = desktop.calls.find((c) => c.table === "zone_sets" && c.insert)!.insert as Record<string, unknown>;
+  assertEquals([row.prompt_version, row.model_id, typeof row.state_doc_sha256], [null, null, "string"]);
+  assertStringIncludes(b2.metadata.provenance_note, "not the in-app coach");
+
+  // A state that cannot be read, or of an unknown version: nothing written.
+  for (const answer of [{ error: { message: "boom" } }, { data: { state_version: 2, as_of: "2026-12-09", tz: "UTC" } }]) {
+    const broken = toolHarness(
+      registerProposeZoneSet,
+      "propose_zone_set",
+      { v_zone_set_proposals: [], v_zone_sets: [], athlete_training_prefs: [] },
+      TEST_USER,
+      EPHEMERAL,
+      {
+        rpc: {
+          zone_set_resolve: () => ({ data: ok({ anchor: "aet_hr", method: "lab", value: 148, confidence: "high" }) }),
+          coach_state: () => answer,
+        },
+      },
+    );
+    const res = await quietly(() => broken.run({ anchor: "aet_hr", method: "lab", bpm: 148 }));
+    assertEquals(res.isError, true);
+    assertEquals(broken.calls.some((c) => c.insert), false, "never written without its fingerprint");
   }
 });
 

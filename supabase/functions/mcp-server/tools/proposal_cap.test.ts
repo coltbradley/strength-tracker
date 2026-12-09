@@ -254,6 +254,8 @@ const EXTEND = {
   effective_on: "2026-12-01",
   revised_ends_on: "2027-03-14",
   reason: "Long run stalled at 2h; two more weeks of base.",
+  // #189: the gate the harness's evaluation of Base holds.
+  evidence_ids: ["time_in_phase"],
 };
 
 Deno.test("#116: propose_phase_change at the cap says how many are waiting and what to do", async () => {

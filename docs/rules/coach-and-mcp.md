@@ -147,7 +147,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   must keep working untouched.
 - The per-turn token also carries the turn's `prompt_version` and `model_id`
   (TP-9). The MCP server reads them with the token and stamps them on any
-  adaptation proposal the turn makes. A long-lived token cannot carry them
+  proposal the turn makes (an adaptation, a season draft, a phase change or a
+  zone set, #189). A long-lived token cannot carry them
   (CHECK `mcp_tokens_provenance_short_lived`), and an OAuth client has none.
   So a proposal from Claude Desktop or any other client stores NULL: the
   server does not know which model is behind it and never guesses.
@@ -165,6 +166,21 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
     from `get_adaptation_evidence`, a rule in its evidence, a rule id the
     training state lists, or a rule bounding the chosen action, and each must
     be present in what the proposal freezes (CHECK `adaptation_evidence_cites`).
+- The same record is on every other proposal the server writes (#189):
+  `season_proposals` (`propose_season`), `phase_transitions`
+  (`propose_phase_change`) and `zone_sets` (`propose_zone_set` and the nightly
+  `propose_zone_set_candidates()`) store the fingerprint and the prompt and
+  model (`lib/provenance.ts` `proposalProvenance`). A phase change also cites
+  `evidence_ids` through the same `checkCitations`: a gate in its frozen gate
+  evaluation (`gate_evidence`), a warned rule, or a training-state rule
+  (CHECK `phase_change_evidence_cites`). None of the three has an allowed
+  action to choose, so none stores `allowed_actions`. The guards pin every
+  column once written. An athlete's own phase change or anchor carries none,
+  and an engine row carries no prompt or model.
+- The nightly job is SQL, so it fingerprints with `state_doc_sha256()`, which
+  writes `canonicalJson`'s exact bytes. validate-db imports
+  `lib/trainingState.ts` and fails if the two hashes ever differ. Change both
+  together, or neither.
 - A state that cannot be read refuses the proposal rather than storing it
   without its fingerprint.
 - Every proposal is checked against the safety holds on each side it changes
