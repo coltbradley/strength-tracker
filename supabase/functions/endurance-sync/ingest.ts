@@ -371,6 +371,14 @@ export interface GarminRunResult {
     repaired: number;
     upgraded: number;
     summary_only: number;
+    /**
+     * Activities this run found with no original file (the download was HTTP
+     * 404: a manually entered activity, say), each held as its summary. Not
+     * an error: the summary stands in for the effort and is upgraded in place
+     * if a file ever appears. The ids are in the run's
+     * garmin_activity_no_file log line (#162).
+     */
+    no_file: number;
     deferred: number;
   };
   wellness_days?: number;
@@ -569,7 +577,17 @@ function authRefused(e: unknown): boolean {
  * readable FIT): only then is the summary held in its place.
  */
 function noUsableFile(e: unknown): boolean {
-  return e instanceof ParseError || e instanceof ZipError || (e instanceof GarminError && e.status === 404);
+  return e instanceof ParseError || e instanceof ZipError || noOriginalFile(e);
+}
+
+/**
+ * Garmin keeps no original file for the activity (HTTP 404 on its download; a
+ * manually entered activity has none). Unlike a file that will not parse,
+ * nothing is wrong on either side, so once its summary is held it is counted
+ * (activities.no_file), not an error (#162).
+ */
+function noOriginalFile(e: unknown): boolean {
+  return e instanceof GarminError && e.status === 404;
 }
 
 async function bearer(t: GarminTarget, key: string, deps: GarminDeps): Promise<{ token: string; renew: () => Promise<string> }> {
@@ -753,8 +771,10 @@ export async function runGarmin(
   // --- activities
   const acts = {
     listed: 0, list_pages: 0, list_capped: false,
-    inserted: 0, duplicates: 0, already_held: 0, repaired: 0, upgraded: 0, summary_only: 0, deferred: 0,
+    inserted: 0, duplicates: 0, already_held: 0, repaired: 0, upgraded: 0, summary_only: 0, no_file: 0, deferred: 0,
   };
+  /** The Garmin ids behind acts.no_file, for the log line only (last_result has a size cap). */
+  const noFileIds: string[] = [];
   const progress = await t.readProgress();
 
   // Rows whose details never landed are rebuilt from their own stored file,
@@ -843,15 +863,32 @@ export async function runGarmin(
           stoppedAt ??= whenUtc(s.startTimeGMT);
           throw e;
         }
+        // A summary this activity already holds in place of its file.
+        let summaryHeld = held?.needs_file === true;
         if (noUsableFile(e) && !held) {
           // No usable file: hold the summary so the effort still counts, at
           // the lowest fidelity, and say so. A later run that gets the file
           // upgrades this row (needs_file).
           try {
-            if (await t.holdSummary(s)) acts.summary_only++;
+            if (await t.holdSummary(s)) {
+              acts.summary_only++;
+              summaryHeld = true;
+            }
           } catch (insertErr) {
             await record("activities", insertErr, `activity ${id} summary: `);
           }
+        }
+        // Garmin has no original file and the summary is held: counted, not
+        // an error, so the run (and a Mac backfill pass) is not failed by it.
+        // A held summary stays needs_file, so every run that lists it asks
+        // again (an hourly poll lists only its overlap window) and picks the
+        // file up the day one appears; each ask is counted again, never failed.
+        // Not held (the summary has no start or duration, or the insert
+        // failed): still the error below, since nothing stands in for it.
+        if (noOriginalFile(e) && summaryHeld) {
+          acts.no_file++;
+          noFileIds.push(id);
+          continue;
         }
         // Anything else (a row the database refused, a bug) is this activity's
         // alone: recorded, and the loop moves on. A row already written stays
@@ -875,6 +912,10 @@ export async function runGarmin(
     // The stage stopped: everything from `since` is still pending, unless a
     // later start was already noted.
     stoppedAt ??= since.toISOString();
+  }
+  if (noFileIds.length > 0) {
+    // The owner's view of what acts.no_file counts: Garmin ids only, never a body.
+    deps.log?.({ event: "garmin_activity_no_file", user_id: opts.userId, count: noFileIds.length, activity_ids: noFileIds });
   }
   // Save where unfinished work starts, or clear it once a run got through.
   try {
