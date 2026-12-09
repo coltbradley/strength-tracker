@@ -188,9 +188,12 @@ nudge.
    - The verdict stops pointing at it, and the season line stays quietly
      available.
    - No repeated prompt (decision 6).
-   - Where row 7 fires from gates alone, there is no row to dismiss.
-     `training_picture_today` (TP-5) needs a way to stay quiet for that
-     phase. This is an open item for TP-5, not a new per-user setting.
+   - Where row 7 fires from gates alone, there is no row to dismiss. The
+     app records the answer as a skipped `report_prompts` row of kind
+     `phase_advance` naming the phase (#156), not a new per-user setting.
+     Either way, `training_picture_today` stays quiet for that phase until a
+     new gate passes or a new phase run starts (decision entry "Row 7 stays
+     quiet after Not yet (#156)").
 
 ## 5. Garmin views (ST-176)
 
@@ -368,7 +371,7 @@ Each decision comes with a recommendation.
    - **Recommend:** it dismisses the proposal. The verdict stops pointing at
      it, and a quiet season line remains.
    - Where the proposal comes from gates alone, TP-5 adds a way to stay
-     quiet for that phase.
+     quiet for that phase (#156: a `phase_advance` prompt, skipped).
 7. **Effective date of a confirmed transition.**
    - **Recommend:** today by default, shown in the sheet and changeable
      (backdating is already allowed by `phase_transitions.effective_on`).
@@ -438,7 +441,8 @@ node docs/design-log/2026-12-08-native-frames/sheets.mjs
 **Native mutations used:**
 - `confirm_season` (onboarding pick);
 - `confirm_phase_transition`;
-- a dismissal for "Not yet";
+- a dismissal for "Not yet" (a coach proposal), or a skipped
+  `phase_advance` prompt (a gates-only card, #156);
 - `record_session_rpe`;
 - `annotate_activity`;
 - `upload_activity_file`;
