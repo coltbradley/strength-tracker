@@ -1,0 +1,159 @@
+// Walks the main flows in -demo mode and saves a screenshot of each screen,
+// in light and dark, for side-by-side review with the PWA. Writes PNGs to
+// $SCREENSHOT_DIR (pass TEST_RUNNER_SCREENSHOT_DIR to xcodebuild); without it
+// the screenshots are only attached to the test result.
+import XCTest
+
+final class WalkthroughScreenshots: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    func testWalkthroughLight() throws { try walk(.light) }
+    func testWalkthroughDark() throws { try walk(.dark) }
+
+    func shot(_ app: XCUIApplication, _ name: String, _ mode: XCUIDevice.Appearance) {
+        let png = app.screenshot().pngRepresentation
+        let a = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        a.name = "\(name)-\(mode == .dark ? "dark" : "light")"
+        a.lifetime = .keepAlways
+        add(a)
+        if let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"] {
+            try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(a.name!).png"))
+        }
+    }
+
+    func tapWhenReady(_ e: XCUIElement) {
+        XCTAssertTrue(e.waitForExistence(timeout: 8), "\(e) missing")
+        e.tap()
+    }
+
+    func walk(_ mode: XCUIDevice.Appearance) throws {
+        XCUIDevice.shared.appearance = mode
+
+        let login = XCUIApplication()
+        login.launchArguments = ["-login"]
+        login.launch()
+        XCTAssertTrue(login.textFields["login-email"].waitForExistence(timeout: 8))
+        shot(login, "01-sign-in", mode)
+        login.terminate()
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launch()
+        XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 10))
+        shot(app, "02-today", mode)
+
+        // The coach's proposed injury history: a yes/no, not a fact until yes.
+        XCTAssertTrue(app.buttons["proposal-yes"].waitForExistence(timeout: 5))
+        shot(app, "02a-injury-proposal", mode)
+        tapWhenReady(app.buttons["proposal-yes"])
+        XCTAssertTrue(app.buttons["proposal-yes"].waitForNonExistence(timeout: 5))
+
+        tapWhenReady(app.buttons["check-in"])
+        tapWhenReady(app.buttons["Still there"])   // the open left-knee episode
+        XCTAssertTrue(app.staticTexts["pain-match"].waitForExistence(timeout: 5))
+        tapWhenReady(app.buttons["impact-modified"])
+        tapWhenReady(app.buttons["tag-slept_badly"])
+        shot(app, "02b-check-in-pain", mode)
+        app.swipeUp()
+        tapWhenReady(app.buttons["checkin-save"])
+        XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 5))
+
+        // Program tab: the coach's draft, then this week.
+        tapWhenReady(app.buttons["tab-program"])
+        XCTAssertTrue(app.staticTexts["draft-name"].waitForExistence(timeout: 5))
+        shot(app, "02c-program-draft", mode)
+        app.swipeUp()
+        shot(app, "02d-program-week", mode)
+        app.swipeDown()
+        XCTAssertFalse(app.buttons["draft-confirm"].isEnabled, "a claimed coach's program waits for the lifter's word")
+        tapWhenReady(app.descendants(matching: .any)["draft-attest"].firstMatch)
+        tapWhenReady(app.buttons["draft-confirm"])
+        XCTAssertTrue(app.staticTexts["draft-name"].waitForNonExistence(timeout: 5))
+        tapWhenReady(app.buttons["tab-train"])
+        XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 5))
+
+        // Coach: one turn, streamed.
+        tapWhenReady(app.buttons["open-coach"])
+        XCTAssertTrue(app.buttons["coach-attach"].waitForExistence(timeout: 5), "photos and files can be attached")
+        let input = app.textFields["coach-input"].exists ? app.textFields["coach-input"] : app.textViews["coach-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("How should I go today?")
+        tapWhenReady(app.buttons["coach-send"])
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'bar speed drops'")).firstMatch.waitForExistence(timeout: 10))
+        shot(app, "02e-coach", mode)
+        tapWhenReady(app.buttons["Close"])
+
+        tapWhenReady(app.buttons["start-pw-fixture-1"])
+        XCTAssertTrue(app.buttons["log-set"].waitForExistence(timeout: 8))
+        shot(app, "03-focus", mode)
+
+        XCTAssertTrue(app.staticTexts["plate-text"].exists, "the plate picture is drawn for a barbell")
+        XCTAssertTrue(app.staticTexts["last-time"].exists, "Last time is shown")
+        app.buttons["log-set"].tap()
+        sleep(2) // the demo transport acknowledges after a moment: On this phone -> Saved
+        shot(app, "04-rest-last-set", mode)
+
+        // Note on the last set.
+        tapWhenReady(app.buttons["note"])
+        let note = app.textViews["note-text"].exists ? app.textViews["note-text"] : app.textFields["note-text"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("Bar speed good")
+        shot(app, "05-note", mode)
+        tapWhenReady(app.buttons["note-save"])
+        XCTAssertTrue(app.staticTexts["last-set-note"].waitForExistence(timeout: 5))
+
+        tapWhenReady(app.buttons["mode-list"])
+        shot(app, "06-list", mode)
+
+        // Superset: Romanian Deadlift (A1) then Face Pull (A2), member by member.
+        tapWhenReady(app.descendants(matching: .any)["entry-ex-rdl"].firstMatch)
+        XCTAssertTrue(app.staticTexts["focus-title"].waitForExistence(timeout: 5))
+        shot(app, "07-superset-a1", mode)
+        app.buttons["log-set"].tap()
+        sleep(1)
+        shot(app, "08-superset-a2", mode)
+        app.buttons["log-set"].tap()
+        sleep(1)
+
+        // Per-hand dumbbells, this workout in lb.
+        tapWhenReady(app.buttons["mode-list"])
+        let row = app.descendants(matching: .any)["entry-ex-row"].firstMatch
+        if !row.isHittable { app.swipeUp() }
+        tapWhenReady(row)
+        tapWhenReady(app.buttons["session-menu"])
+        tapWhenReady(app.buttons["lb"])
+        sleep(1)
+        shot(app, "09-per-hand-lb", mode)
+        app.buttons["log-set"].tap()
+        sleep(2)
+        shot(app, "10-per-hand-logged", mode)
+
+        tapWhenReady(app.buttons["fix-last"])
+        XCTAssertTrue(app.textFields["fix-load"].waitForExistence(timeout: 5))
+        shot(app, "11-fix-last", mode)
+        app.buttons["Cancel"].tap()
+
+        // Skip the rest of the rows, with a reason; written at Finish.
+        tapWhenReady(app.buttons["skip"])
+        let reason = app.textFields["skip-reason"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        reason.tap()
+        reason.typeText("Grip gone")
+        shot(app, "12-skip", mode)
+        tapWhenReady(app.buttons["skip-confirm"])
+        sleep(1)
+
+        tapWhenReady(app.buttons["session-menu"])
+        tapWhenReady(app.buttons["Finish workout"])
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 5))
+        shot(app, "13-finish", mode)
+        app.buttons["finish"].tap()
+
+        tapWhenReady(app.buttons["tab-record"])
+        sleep(1)
+        shot(app, "14-record", mode)
+        app.terminate()
+    }
+}
