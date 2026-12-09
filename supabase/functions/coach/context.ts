@@ -644,9 +644,10 @@ export function formatTrendsLine(d: TrendDigest | null, unit: Unit): string {
     if (d.bw_7d_n > 0 && d.bw_7d_mean_kg !== null) {
       bw += ` (7d avg ${formatLoad(d.bw_7d_mean_kg, unit)}, n=${d.bw_7d_n}`;
       if (d.bw_28d_n > 0 && d.bw_28d_mean_kg !== null) {
-        const slope = d.bw_28d_slope_kg_per_week ?? 0;
+        // regr_slope is NULL under two weigh-ins: unknown, never flat (#170).
+        const slope = d.bw_28d_slope_kg_per_week;
         bw += `; 28d avg ${formatLoad(d.bw_28d_mean_kg, unit)}, n=${d.bw_28d_n}, ` +
-          `${slope >= 0 ? "+" : "-"}${formatLoad(Math.abs(slope), unit)}/wk`;
+          (slope === null ? "slope unknown" : `${slope >= 0 ? "+" : "-"}${formatLoad(Math.abs(slope), unit)}/wk`);
       }
       bw += ")";
     }
