@@ -641,7 +641,8 @@ describe("#100: a pair with a timed or done member keeps superset rest", () => {
       // round 2: A1 75 s after the round closed carries that measured rest,
       // and the round is open again, so the rest strip goes and none starts
       vi.setSystemTime(t0 + 40_000 + 75_000);
-      await logInList("Push Up", "LOG SET", 3);
+      // (#190: the round closed, so the open card is already A1)
+      await logInList(null, "LOG SET", 3);
       expect(queuedSets()[2]).toMatchObject({ exercise_id: "push-up", rest_seconds_actual: 75 });
       expect(restTimer()).toBeNull();
       await unlock();
@@ -672,5 +673,78 @@ describe("#100: a pair with a timed or done member keeps superset rest", () => {
     vi.setSystemTime(t0 + 60_000);
     await logInList("Push Up", "LOG SET", 2);
     expect(queuedSets()[1]).toMatchObject({ exercise_id: "push-up", rest_seconds_actual: 60 });
+  });
+});
+
+// #190: a run without the paired round UI (a timed member, or a circuit of
+// three or more) names the next set by the round, as the paired round does:
+// the member still owing this round, and the next round's first member once
+// it closes. The label feeds the rest strip, the Focus rest dock tag and the
+// rest-over cue; the open card follows it.
+describe("#190: a run without the paired round UI names the next round's first member", () => {
+  const restTimer = () => screen.queryByRole("timer", { name: /^rest timer/ });
+  /** Open a member's card in List (null: the one already open) and log it. */
+  async function logOpen(name: string | null, label: string, writes: number) {
+    if (name) fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${name} —`) }));
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(writes));
+    // the duplicate-tap lock holds for 200 ms
+    await pause(450);
+  }
+
+  const timedPair = () => [
+    { ...rx("pushup", "push-up", "Push Up", null, 2), superset_group: 1 },
+    { ...rx("plank", "plank", "Plank", null, 2), superset_group: 1, position: 1, tracking: "time" as const },
+  ];
+
+  it("reps + time pair: after the round closes the strip and the open card go to A1", async () => {
+    await seed(timedPair());
+    renderSession();
+    expect(await screen.findByRole("heading", { name: "Push Up" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    await screen.findByRole("button", { name: "LOG SET" });
+
+    await logOpen(null, "LOG SET", 1);
+    expect(restTimer()).toBeNull();
+    await logOpen("Plank", "LOG SET", 2);
+    // the round is closed: the next set is round 2 of A1, not Plank's last
+    expect(await screen.findByRole("timer", { name: /^rest timer/ })).toBeTruthy();
+    expect(screen.getByText("Next: Push Up · set 2 of 2")).toBeTruthy();
+    expect(screen.queryByText(/Next: Plank/)).toBeNull();
+
+    // the open card moved with it: the next log, with no card tapped, is A1's
+    await logOpen(null, "LOG SET", 3);
+    expect(queuedSets()[2]).toMatchObject({ exercise_id: "push-up" });
+  });
+
+  it("reps + time pair: the Focus rest dock tag names A1's next set", async () => {
+    await seed(timedPair());
+    renderSession();
+    expect(await screen.findByRole("heading", { name: "Push Up" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    await screen.findByRole("button", { name: "LOG SET" });
+    await logOpen(null, "LOG SET", 1);
+    await logOpen("Plank", "LOG SET", 2);
+    fireEvent.click(await screen.findByRole("button", { name: "Focus" }));
+    expect(await screen.findByText("NEXT SET · A1 · Push Up · set 2 of 2")).toBeTruthy();
+    expect(screen.queryByText(/NEXT SET · A2/)).toBeNull();
+  });
+
+  it("three-member circuit: after the round closes the label and the open card go to station 1", async () => {
+    await seed([
+      ...pair(),
+      { ...rx("curl", "cable-curl", "Cable Curl", 20, 2), superset_group: 1, position: 2 },
+    ]);
+    renderSession();
+    await screen.findByText("This workout opens in List because Superset A has 3 exercises.");
+    await logOpen(null, "LOG SET", 1);
+    await logOpen("Barbell Row", "LOG SET", 2);
+    expect(restTimer()).toBeNull();
+    await logOpen("Cable Curl", "LOG SET", 3);
+    expect(await screen.findByRole("timer", { name: /^rest timer/ })).toBeTruthy();
+    expect(screen.getByText("Next: Bench Press · set 2 of 2")).toBeTruthy();
+    expect(screen.queryByText(/Next: Cable Curl/)).toBeNull();
+    await logOpen(null, "LOG SET", 4);
+    expect(queuedSets()[3]).toMatchObject({ exercise_id: "bench-press" });
   });
 });
