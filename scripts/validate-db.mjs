@@ -9812,9 +9812,8 @@ console.log("\nST-97 guardrails engine:");
   });
 
   await check("ST-97 illness.resting_hr: a raised resting HR is a flag, never a stop", async () => {
-    // Nothing stores resting HR since the morning panel was removed
-    // (20260916000000_checkin_redesign), so this is the rule alone; the
-    // vectors carry its boundaries.
+    // The rule alone; the vectors carry its boundaries. guardrail_safety
+    // feeds it from v_wellness_signals: the "#132" checks below.
     const v = (await one(`select gr_illness(false, false, null, 13, 10, 1) as v`)).v;
     assertEq([v.rule, v.outcome], ["illness.resting_hr", "warn"], "13 bpm over baseline is a warn");
   });
@@ -12149,6 +12148,179 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason)
                     values ($1, 'garmin_api', true, 'test: ST-185 operator decision')`, [LA]);
     assertEq((await elig()).model_eligible, true, "only data_origin_overrides changes the answer");
+  });
+}
+
+// --- #132: guardrail_safety reads resting HR (20261209050000) ---------------
+// illness.resting_hr (CONVENTION: more than bpm_above_baseline above the
+// athlete's baseline is a FLAG, never a stop on its own) from
+// v_wellness_signals: the newest night the model may see, with an evaluable
+// baseline, from today or yesterday in the athlete's zone, held only against
+// its own origin's baseline. Decision: docs/decisions.md 2026-12-08.
+console.log("\n#132 resting HR in guardrail_safety:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const [HA, HB, HC, HD, HE, HF, HG] = [await freshId(), await freshId(), await freshId(), await freshId(),
+    await freshId(), await freshId(), await freshId()];
+  const all = [HA, HB, HC, HD, HE, HF, HG];
+  for (const [i, uid] of all.entries()) {
+    await db.query(`insert into auth.users (id, email) values ($1, $2)`, [uid, `rhr132-${i}@example.test`]);
+    await db.query(`insert into user_config (user_id, tz) values ($1, 'America/Denver')`, [uid]);
+  }
+  const codeOf = async (fn) => {
+    try { await fn(); return null; } catch (e) { return e.code ?? e.message; }
+  };
+  const today = (await db.query(`select (now() at time zone 'America/Denver')::date::text as d`)).rows[0].d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  // Nights as the sync writes them (source garmin): [nights ago, resting HR],
+  // dated on the athlete's own calendar.
+  const nights = (uid, origin, rows) => db.query(
+    `insert into wellness_daily (user_id, day, source, origin, resting_hr)
+     select $1::uuid, (now() at time zone app_tz($1::uuid))::date - x.g, 'garmin', $2, x.v
+       from unnest($3::int[], $4::int[]) as x(g, v)`,
+    [uid, origin, rows.map((r) => r[0]), rows.map((r) => r[1])]);
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  // 60 nights: a 28-night baseline (8 to 35 nights back) alternating 50 and 52
+  // (mean 51, SD about 1), 52 for the six nights before, and `last` tonight.
+  // Evaluable: 59 days of history, 7 recent and 28 baseline nights.
+  const elevated = (last = 64) => [[0, last], ...range(1, 6).map((g) => [g, 52]),
+    ...range(7, 59).map((g) => [g, 50 + (g % 2) * 2])];
+  const safety = async (uid, on) =>
+    (await asService(on ? `select guardrail_safety($1, $2::date) as s` : `select guardrail_safety($1) as s`,
+      on ? [uid, on] : [uid])).rows[0].s;
+  const rhr = (s) => s.verdicts.find((v) => v.rule === "illness.resting_hr");
+  const signal = async (uid) => (await asService(
+    `select origin, evaluable, model_eligible, latest_day::text as latest_day, latest_value::float8 as latest,
+            baseline_mean::float8 as base
+       from v_wellness_signals where user_id = $1 and item = 'resting_hr_bpm' order by origin`, [uid])).rows;
+
+  // HA's output before any wellness row: what guardrail_safety returned before this change.
+  const before = await safety(HA);
+  await nights(HA, "athlete_file", elevated());
+
+  await check("#132 illness.resting_hr: 13 bpm above an evaluable baseline is a warn, never a stop", async () => {
+    assertEq((await signal(HA)).map((r) => [r.origin, r.evaluable, r.model_eligible, r.latest_day, r.latest, r.base]),
+      [["athlete_file", true, true, today, 64, 51]], "the athlete's own file: evaluable and model-eligible");
+    const s = await safety(HA);
+    const v = rhr(s);
+    assertEq([v?.outcome, Number(v?.resting_hr_delta), v?.tag], ["warn", 13, "CONVENTION"], "a warn, quoting the delta");
+    assertEq([s.blocks_running, s.blocks_training, s.refer, s.lifting], [false, false, false, null], "never a stop on its own");
+    assert(/^Resting HR is 13(\.0)? bpm above baseline/.test(v.reason), `the reason quotes the bpm delta: ${v.reason}`);
+    assert(!/\b64\b|\b51\b/.test(JSON.stringify(v)) && !("latest_value" in v) && !("baseline_mean" in v),
+      `never the raw resting HR or the baseline: ${JSON.stringify(v)}`);
+    assertEq({ ...s, verdicts: s.verdicts.filter((x) => x !== v) }, before, "the flag only adds a verdict");
+    const mine = (await asUser(HA, `select guardrail_safety($1) as s`, [HA])).rows[0].s;
+    assertEq(mine, s, "the athlete's own read through RLS equals the service read");
+    assertEq((await asService(`select guardrail_status($1) as g`, [HA])).rows[0].g.safety, s, "get_guardrails shows it");
+    const season = (await asService(`select guardrail_check_season($1, $2) as c`, [HA, JSON.stringify({
+      phases: [{ name: "Build", kind: "build", modality: "both", starts_on: day(1), ends_on: day(40) }],
+      events: [], goals: [] })])).rows[0].c;
+    assertEq(season.refused, false, "a season starting tomorrow is not refused for it");
+  });
+
+  await check("#132 illness.resting_hr: the threshold is the athlete's bpm_above_baseline (guardrail_param)", async () => {
+    const o = (await asUser(HA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                 values ($1, 'illness.resting_hr', '{"bpm_above_baseline": 13}', '#132 test') returning id`,
+      [HA])).rows[0].id;
+    assertEq(rhr(await safety(HA)), undefined, "13 bpm is not MORE than an override of 13");
+    await asUser(HA, `insert into guardrail_overrides (user_id, rule_key, reason, revokes_id)
+                      values ($1, 'illness.resting_hr', '#132 test', $2)`, [HA, o]);
+    assertEq(rhr(await safety(HA))?.outcome, "warn", "revoked: the catalogue's 10 applies again");
+  });
+
+  await check("#132 illness.resting_hr: only the athlete's today reads this morning's night", async () => {
+    assertEq(rhr(await safety(HA, today))?.outcome, "warn", "today, explicitly");
+    assertEq(rhr(await safety(HA, day(-1))), undefined, "a check for yesterday: the view's windows are today's");
+    assertEq(rhr(await safety(HA, day(1))), undefined, "nor for tomorrow");
+  });
+
+  await check("#132 illness.resting_hr: a night older than yesterday is stale and gives no flag", async () => {
+    await db.query(`delete from wellness_daily where user_id = $1 and day >= $2::date`, [HA, day(-1)]);
+    await db.query(`update wellness_daily set resting_hr = 64 where user_id = $1 and day = $2::date`, [HA, day(-2)]);
+    const [r] = await signal(HA);
+    assertEq([r.evaluable, r.model_eligible, r.latest_day, r.latest], [true, true, day(-2), 64],
+      "still evaluable, eligible and raised: only its age differs");
+    assertEq(await safety(HA), before, "two nights ago: no flag, the output before this change");
+    await nights(HA, "athlete_file", [[1, 64]]);
+    assertEq(Number(rhr(await safety(HA))?.resting_hr_delta), 13, "yesterday's night still counts");
+  });
+
+  await check("#132 illness.resting_hr: a baseline that is not evaluable gives no flag", async () => {
+    await nights(HC, "athlete_file", [[0, 64], ...range(1, 19).map((g) => [g, 50])]);
+    const [r] = await signal(HC);
+    assertEq([r.evaluable, r.model_eligible, r.latest], [false, true, 64], "under 6 weeks of history");
+    assertEq((await safety(HC)).verdicts, [], "no flag");
+  });
+
+  await check("#132 illness.resting_hr: an origin the model may not see gives no flag until the operator clears it", async () => {
+    await nights(HB, "garmin_api", elevated());
+    const [r] = await signal(HB);
+    assertEq([r.origin, r.evaluable, r.model_eligible, r.latest], ["garmin_api", true, false, 64], "Garmin, withheld by default");
+    assertEq((await safety(HB)).verdicts, [], "no flag on the service path");
+    assertEq((await asUser(HB, `select guardrail_safety($1) as s`, [HB])).rows[0].s.verdicts, [],
+      "nor in the athlete's own read: one answer for every caller, since the output reaches the model");
+    await db.query(`insert into data_origin_overrides (user_id, origin, model_eligible, reason)
+                    values ($1, 'garmin_api', true, 'test: #132 operator decision')`, [HB]);
+    assertEq(Number(rhr(await safety(HB))?.resting_hr_delta), 13, "cleared for this athlete: the flag");
+  });
+
+  await check("#132 illness.resting_hr: the newest eligible night wins, held only against its own origin's baseline", async () => {
+    // HE: typed nights on even days, the watch's own files on odd days, each
+    // origin evaluable on its own (14 baseline nights, mean 51). The typed
+    // night is tonight (64), the watch's is last night (52).
+    await nights(HE, "manual", [[0, 64], ...[2, 4, 6].map((g) => [g, 52]),
+      ...range(8, 58).filter((g) => g % 2 === 0).map((g) => [g, g % 4 === 0 ? 50 : 52])]);
+    await nights(HE, "athlete_file", [...[1, 3, 5].map((g) => [g, 52]),
+      ...range(7, 59).filter((g) => g % 2 === 1).map((g) => [g, g % 4 === 1 ? 50 : 52])]);
+    assertEq((await signal(HE)).map((r) => [r.origin, r.evaluable, r.model_eligible, r.latest_day, r.latest, r.base]),
+      [["athlete_file", true, true, day(-1), 52, 51], ["manual", true, true, today, 64, 51]], "two origins, two baselines");
+    assertEq(Number(rhr(await safety(HE))?.resting_hr_delta), 13, "tonight's typed night, against the typed baseline");
+    await db.query(`delete from wellness_daily where user_id = $1 and day = $2::date`, [HE, today]);
+    assertEq(rhr(await safety(HE)), undefined, "typed night gone: last night's watch reading (52) against its own 51");
+    await db.query(`update wellness_daily set resting_hr = 64 where user_id = $1 and day = $2::date`, [HE, day(-1)]);
+    assertEq(Number(rhr(await safety(HE))?.resting_hr_delta), 13, "the watch's raised night flags on its own baseline");
+    // HG: the watch up to last night, normal; one typed night tonight at 64.
+    // Held against the watch's 51 it would flag; its own origin has no
+    // evaluable baseline, so it is not read, and last night's watch is normal.
+    await nights(HG, "athlete_file", elevated(52).filter(([g]) => g >= 1));
+    await nights(HG, "manual", [[0, 64]]);
+    assertEq((await signal(HG)).map((r) => [r.origin, r.evaluable, r.latest]),
+      [["athlete_file", true, 52], ["manual", false, 64]], "a lone typed night beside the watch's history");
+    assertEq(rhr(await safety(HG)), undefined, "a typed night is never held against the watch's baseline");
+  });
+
+  await check("#132 illness.resting_hr: after a fever it adds to the easy days; during a fever only the block", async () => {
+    await nights(HF, "athlete_file", elevated());
+    await asUser(HF, `insert into disruptions (user_id, kind, starts_on, ends_on, fever_days) values ($1, 'illness', $2, $3, 2)`,
+      [HF, day(-4), day(-1)]);
+    const s = await safety(HF);
+    assertEq(s.verdicts.map((v) => [v.rule, v.outcome, v.easy_days_after ?? null, v.resting_hr_delta ?? null].map((x) =>
+      typeof x === "string" && !Number.isNaN(Number(x)) ? Number(x) : x)),
+      [["illness.fever", "ok", 2, null], ["illness.resting_hr", "warn", null, 13]],
+      "the easy days are kept and the flag is added");
+    assertEq([s.blocks_running, s.blocks_training], [false, false], "neither stops anything");
+    await asUser(HF, `insert into disruptions (user_id, kind, starts_on, fever_days) values ($1, 'illness', $2, 1)`, [HF, today]);
+    const f = await safety(HF);
+    assertEq([f.blocks_training, f.verdicts.map((v) => [v.rule, v.outcome])], [true, [["illness.fever", "block"]]],
+      "a fever: no training, and the flag is not asked");
+  });
+
+  await check("#132 illness.resting_hr: another athlete's resting HR is never read", async () => {
+    assertEq(await signal(HD), [], "HD has no wellness rows");
+    const s = await safety(HD);
+    assertEq([s.verdicts, s.blocks_running, s.blocks_training, s.refer], [[], false, false, false],
+      "no rows: exactly the output before this change, while every other athlete here is raised");
+    assertEq((await asUser(HD, `select guardrail_safety($1) as s`, [HD])).rows[0].s.verdicts, [], "through RLS too");
+    assertEq(await codeOf(() => asUser(HD, `select guardrail_safety($1)`, [HA])), "42501",
+      "a signed-in athlete cannot ask about another athlete");
+    assertEq(await codeOf(() => asUser(HD, `select count(*) from v_wellness_signals where user_id = $1`, [HA])), null,
+      "the view answers");
+    assertEq((await asUser(HD, `select count(*)::int as n from v_wellness_signals where user_id = $1`, [HA])).rows[0].n, 0,
+      "and holds none of HA's rows for HD");
   });
 }
 

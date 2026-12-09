@@ -229,6 +229,13 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `v_wellness_signals` that way, and raises the adaptive spec's section 9 flag
   (resting HR or HRV outside its band AND lower check-in energy) as a
   suggestion, never a gate.
+- `guardrail_safety` (20261209050000, #132) feeds `illness.resting_hr` from
+  `v_wellness_signals`: the newest resting-HR night that is `model_eligible`,
+  `evaluable` and from today or yesterday in the athlete's zone, against its
+  own origin's baseline (a typed night is never held against the watch's).
+  Anything else is NULL, no flag. Eligible rows only, because its verdicts
+  reach the model; the flag is a warn that only adds a verdict and never
+  stops training (decisions.md 2026-12-08).
 
 ## Running intensity (TP-6)
 

@@ -517,3 +517,33 @@ test("20261209020000: the eligibility readers return the same rows as before the
       (select count(*) filter (where withheld_runs > 0) from public.v_anchor_candidates where user_id = '${U}')::int anchors_withheld`)).rows[0];
   for (const [k, n] of Object.entries(cover)) assert.ok(n > 0, `case ${k} not in the data: ${JSON.stringify(cover)}`);
 });
+
+// #132: guardrail_safety reads the athlete's resting HR from
+// v_wellness_signals. The lifter's nights are Garmin's (garmin_api), withheld
+// from the model by default, so the rule's read finds no row it may use and
+// the sweep above times that path. Cleared for this athlete (an operator's
+// data_origin_overrides row, as in production), the newest night reaches
+// gr_illness: both probes are timed again on that path, against the same
+// budget.
+test("#132: guardrail_safety reads the lifter's resting HR within its budget, Garmin cleared or not", async (t) => {
+  const U = MAIN_USERS[0].id;
+  const usable = async () => (await db.query(`
+    select count(*)::int n from public.v_wellness_signals
+     where user_id = '${U}' and item = 'resting_hr_bpm' and evaluable and model_eligible
+       and latest_day >= today - 1`)).rows[0].n;
+  assert.equal(await usable(), 0, "Garmin is withheld by default: no night reaches the rule");
+  await db.query(`insert into public.data_origin_overrides (user_id, origin, model_eligible, reason)
+                  values ('${U}', 'garmin_api', true, 'view-perf #132')`);
+  try {
+    assert.equal(await usable(), 1, "cleared: an evaluable night from today or yesterday reaches the rule");
+    const rows = await measure(db, { filter: (p) => p.object === "guardrail_safety" });
+    t.diagnostic(`guardrail_safety, Garmin cleared:\n${formatTable(rows)}`);
+    assert.deepEqual(rows.map((r) => r.role).sort(), ["authenticated", "service_role"]);
+    assert.deepEqual(
+      rows.filter((r) => r.over).map((r) => `${r.name}: ${r.best_ms} ms > ${r.budget_ms} ms in each of ${r.rounds} rounds`),
+      [],
+    );
+  } finally {
+    await db.query(`delete from public.data_origin_overrides where user_id = '${U}' and reason = 'view-perf #132'`);
+  }
+});
