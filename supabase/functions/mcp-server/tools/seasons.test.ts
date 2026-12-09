@@ -3,6 +3,7 @@ import {
   assertStringIncludes,
   assertThrows,
 } from "jsr:@std/assert@^1";
+import type { FakeError } from "../lib/testing.ts";
 import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
 import { ToolError } from "../lib/errors.ts";
 import { GATE_CATALOGUE } from "../lib/seasons.ts";
@@ -214,6 +215,109 @@ Deno.test("validateSeason: a side's phases are listed in date order (position is
     "date order",
   );
   validateSeason({ ...s, phases: [s.phases[0], s.phases[1], later] } as never);
+});
+
+// ---------------------------------------------------------------------------
+// #199: one lead per block. Phases that share days are one block; two
+// different non-null block_lead values in it are refused, here first and by
+// the database (block_lead_conflict, 20261209130000) on the same draft.
+
+/** Accumulation (strength, 01-04..02-14) and Base (running, 01-04..02-28)
+ *  share days: one block. Leads as given; undefined leaves block_lead unset. */
+const ledSeason = (accLead?: string, baseLead?: string) => {
+  const s = season();
+  const [acc, base] = s.phases as Record<string, unknown>[];
+  return {
+    ...s,
+    phases: [
+      accLead === undefined ? acc : { ...acc, block_lead: accLead },
+      baseLead === undefined ? base : { ...base, block_lead: baseLead },
+    ],
+  };
+};
+
+Deno.test("#199 validateSeason: one lead per block; unset inherits the season's and never conflicts", () => {
+  assertThrows(
+    () => validateSeason(ledSeason("strength", "endurance") as never),
+    ToolError,
+    'Phases "Accumulation" (strength, 2027-01-04 to 2027-02-14) and "Base" (running, 2027-01-04 to 2027-02-28) share days',
+  );
+  assertThrows(
+    () => validateSeason(ledSeason("balanced", "strength") as never),
+    ToolError,
+    "a block has one lead: they name two (balanced and strength)",
+  );
+  validateSeason(ledSeason("endurance", "endurance") as never);
+  validateSeason(ledSeason("strength") as never);
+  validateSeason(ledSeason(undefined, "endurance") as never);
+  // Two blocks with one lead each: different leads in different blocks.
+  const two = ledSeason("endurance", "endurance");
+  two.phases.push(
+    { name: "Intensification", kind: "intensification", modality: "strength", starts_on: "2027-03-01", ends_on: "2027-03-28", block_lead: "strength" },
+    { name: "Build", kind: "build", modality: "running", starts_on: "2027-03-01", ends_on: "2027-03-28", block_lead: "strength" },
+  );
+  validateSeason(two as never);
+  // ...but a phase of the second block reaching back into the first is one block.
+  two.phases[3] = { ...two.phases[3], starts_on: "2027-02-14" } as never;
+  two.phases[1] = { ...two.phases[1], ends_on: "2027-02-13" } as never;
+  assertThrows(() => validateSeason(two as never), ToolError, '"Accumulation"');
+});
+
+Deno.test("#199 propose_season refuses two leads in one block before writing, naming both phases", async () => {
+  const t = toolHarness(
+    registerProposeSeason,
+    "propose_season",
+    { exercises: [SQUAT], training_plans: [], season_proposals: [] },
+    TEST_USER,
+    EPHEMERAL,
+  );
+  const res = await t.run(ledSeason("strength", "endurance"));
+  assertEquals(res.isError, true);
+  assertStringIncludes(res.content[0].text, '"Accumulation"');
+  assertStringIncludes(res.content[0].text, '"Base"');
+  assertStringIncludes(res.content[0].text, "a block has one lead");
+  assertEquals(t.calls.some((c) => c.insert), false, "nothing written");
+});
+
+Deno.test("#199 propose_season returns the database's one-lead-per-block refusal, not 'Unexpected server error'", async () => {
+  const t = toolHarness(
+    registerProposeSeason,
+    "propose_season",
+    { exercises: [SQUAT], training_plans: [], season_proposals: [] },
+    TEST_USER,
+    EPHEMERAL,
+  );
+  // The database's words (guard_season_proposal -> block_lead_conflict), for a
+  // draft the tool's own check passed: the two must never disagree, and if
+  // they do the model still gets the reason.
+  const refusal: FakeError = {
+    code: "23P01",
+    message: 'phases "Accumulation" (strength, 2027-01-04 to 2027-02-14) and "Base" (running, ' +
+      "2027-01-04 to 2027-02-28) share days, so they are one block, and a block has one lead: " +
+      "they name two (strength and endurance)",
+    hint: "Give the phases that share days the same block_lead (strength, endurance or balanced), " +
+      "or leave block_lead unset on both to use the season's lead.",
+  };
+  const client = (t.db as unknown as { client: { from: (name: string) => Record<string, unknown> } }).client;
+  const from = client.from.bind(client);
+  client.from = (name: string) => {
+    const q = from(name);
+    if (name === "season_proposals") {
+      const insert = (q.insert as (row: unknown) => unknown).bind(q);
+      q.insert = (row: unknown) => {
+        insert(row); // still recorded
+        return { select: () => Promise.resolve({ data: null, error: refusal }) };
+      };
+    }
+    return q;
+  };
+  const res = await t.run(season());
+  assertEquals(res.isError, true);
+  const text = res.content[0].text;
+  assertStringIncludes(text, `This season draft was refused: ${refusal.message}.`);
+  assertStringIncludes(text, refusal.hint!);
+  assertEquals(text.includes("Unexpected server error"), false);
+  assertEquals(t.calls.filter((c) => c.table === "season_proposals" && c.insert).length, 1, "one attempt");
 });
 
 // ---------------------------------------------------------------------------
