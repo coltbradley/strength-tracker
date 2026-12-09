@@ -272,6 +272,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/coach/context.ts",
+      "kind": "rpc",
+      "target": "coach_safety",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/coach/index.ts",
       "kind": "insert",
       "target": "mcp_tokens",
