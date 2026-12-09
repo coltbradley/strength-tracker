@@ -19,7 +19,14 @@ import { z } from "zod";
 import { inChunks, inChunksPaged } from "../lib/chunk.ts";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
-import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
+import {
+  dbRefusal,
+  guard,
+  jsonResult,
+  OPEN_PROPOSALS_FULL,
+  type RequestContext,
+  ToolError,
+} from "../lib/errors.ts";
 import { trimmedText } from "../lib/writeValidation.ts";
 import { withheldNote } from "../lib/originPolicy.ts";
 
@@ -122,17 +129,16 @@ export function registerProposeActivityAnnotation(server: McpServer, db: Db, ctx
         const duplicate = pending.find((p) => sameAnnotation(p, fields));
         const id = duplicate ? duplicate.annotation_id : crypto.randomUUID();
         if (!duplicate) {
-          must(
-            await db.client.from("activity_annotations").insert({
-              id,
-              user_id: db.ownerId,
-              activity_id: activityId,
-              ...fields,
-              proposed_by: "coach",
-              confirmed_at: null,
-            }).select("id"),
-            "propose annotation",
-          );
+          const inserted = await db.client.from("activity_annotations").insert({
+            id,
+            user_id: db.ownerId,
+            activity_id: activityId,
+            ...fields,
+            proposed_by: "coach",
+            confirmed_at: null,
+          }).select("id");
+          // At the open-proposal cap (#116) the database's own words go back.
+          if (inserted.error) throw dbRefusal(inserted.error, "This annotation", [OPEN_PROPOSALS_FULL]);
         }
         return jsonResult({
           data: {

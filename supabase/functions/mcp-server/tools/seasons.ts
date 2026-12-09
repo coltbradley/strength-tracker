@@ -1092,28 +1092,27 @@ export function registerProposePhaseChange(server: McpServer, db: Db, ctx: Reque
         );
         const id = duplicate ? (duplicate.id as string) : crypto.randomUUID();
         if (!duplicate) {
-          must(
-            await db.client
-              .from("phase_transitions")
-              .insert({
-                id,
-                user_id: db.ownerId,
-                plan_id: plan.id,
-                from_phase_id: from?.id ?? null,
-                to_phase_id: to.id,
-                kind,
-                effective_on,
-                revised_ends_on: args.revised_ends_on ?? null,
-                reason: args.reason,
-                snapshot,
-                proposed_by: "coach",
-                // Explicit: the column default confirms, and only the athlete's
-                // own session may write a confirmed row.
-                confirmed_at: null,
-              })
-              .select("id"),
-            "propose phase change",
-          );
+          const inserted = await db.client
+            .from("phase_transitions")
+            .insert({
+              id,
+              user_id: db.ownerId,
+              plan_id: plan.id,
+              from_phase_id: from?.id ?? null,
+              to_phase_id: to.id,
+              kind,
+              effective_on,
+              revised_ends_on: args.revised_ends_on ?? null,
+              reason: args.reason,
+              snapshot,
+              proposed_by: "coach",
+              // Explicit: the column default confirms, and only the athlete's
+              // own session may write a confirmed row.
+              confirmed_at: null,
+            })
+            .select("id");
+          // At the open-proposal cap (#116) the database's own words go back.
+          if (inserted.error) throw dbRefusal(inserted.error, "This phase change", [OPEN_PROPOSALS_FULL]);
         }
 
         return jsonResult({

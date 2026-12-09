@@ -80,7 +80,8 @@ export function dbRefusal(
 }
 
 /**
- * SQLSTATE 54000 from `cap_open_proposals()` (20261208080000, ST-183): the
+ * SQLSTATE 54000 from `cap_open_proposals()` (20261208080000, ST-183;
+ * 20261208230000, #116): the
  * athlete already has the most coach proposals of that kind waiting. Its
  * message and hint say how many and what to do, for the model, so the
  * proposal tools pass it through `dbRefusal`.

@@ -5,6 +5,7 @@ import {
 } from "jsr:@std/assert@^1";
 import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
 import { ToolError } from "../lib/errors.ts";
+import { GATE_CATALOGUE } from "../lib/seasons.ts";
 import {
   type PhaseLite,
   registerGetSeason,
@@ -332,7 +333,13 @@ Deno.test("ST-97 phase_gates: an advance the gates refuse writes nothing and nam
 });
 
 Deno.test("ST-97 phase_gates: the gate evaluation is stored in the snapshot as what the engine saw", async () => {
-  const evaluation = { ready: true, proposal: "advance", all: [{ gate: "working_sets_done", status: "pass", shown: "24 of 24 working sets" }] };
+  // #109: the gates' evidence rides in the evaluation and is frozen with it.
+  const evaluation = {
+    ready: true,
+    proposal: "advance",
+    all: [{ gate: "working_sets_done", status: "pass", shown: "24 of 24 working sets" }],
+    gate_evidence: { working_sets_done: GATE_CATALOGUE.working_sets_done.evidence },
+  };
   const t = toolHarness(
     registerProposePhaseChange,
     "propose_phase_change",
@@ -425,6 +432,11 @@ Deno.test("get_season returns gate definitions with their meaning, and pending a
   assertEquals(gate.gate, "e1rm_gain");
   assertEquals(gate.params, { exercise_id: "Barbell_Squat" });
   assertEquals(gate.missing_answer_means, "The gate waits.");
+  // #109: each definition carries the catalogue's evidence, never a prose tag.
+  assertEquals(gate.evidence, GATE_CATALOGUE.e1rm_gain.evidence);
+  assertEquals(Object.keys(gate.evidence).sort(), ["population", "risk", "source", "tag"]);
+  assertEquals("evidence_tag" in gate, false);
+  assertEquals(body.data.phases[0].exit_gates.all[0].evidence, GATE_CATALOGUE.working_sets_done.evidence);
   assertEquals(body.data.phases[0].block_lead, "endurance");
   assertEquals(body.data.transitions.map((x: { transition_id: string }) => x.transition_id), ["t1"]);
   assertEquals(body.data.pending.phase_changes.map((x: { transition_id: string }) => x.transition_id), ["t2"]);

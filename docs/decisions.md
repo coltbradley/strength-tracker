@@ -6842,3 +6842,257 @@ the episodes and the verdicts equal to those reads.
 - Lenses for 10 km and the marathon.
 - The cap's measured cost for a rich athlete.
 - A bounded read of the fatigue flags and benchmarks to cut the per-turn time.
+
+## 2026-12-09: Exit gates carry catalogue evidence (#109)
+
+GitHub issue #109, a TP-13 follow-up: it closes the first "Not done here" item
+of "Evidence policy wiring (ST-132, TP-13)" above. Migration
+`20261209090000_exit_gate_evidence.sql`. Branch `fix/exit-gate-evidence`.
+
+**What changed.**
+- `exit_gate_catalogue()` gives each of the twelve gates an `evidence`
+  object, `{tag, source, population, risk}`, in TP-13's vocabulary: `tag` one
+  of STRONG, MODERATE or CONVENTION, and `risk` one of fitness, tissue, health
+  or race. Modality, parameters, bounds and groups are unchanged, so
+  `exit_gate_valid()` and the `plan_phases` CHECK accept what they did.
+- `exit_gate_evidence(gate)` answers one gate in `guardrail_evidence()`'s
+  shape, and NULL for an unknown gate. It is pure, like the catalogue, and
+  readable by anyone, as `guardrail_evidence()` is: it holds no athlete data.
+- `evaluate_phase_gates()` adds `gate_evidence`, `{gate: evidence}`, for each
+  distinct gate it evaluated. `get_guardrails` (through `guardrail_status`)
+  and `propose_phase_change` (the `evaluation`, frozen into the transition's
+  snapshot) pass it on unchanged.
+- The MCP copy (`lib/seasons.ts`, `CATALOGUE_JSON`) carries the same
+  evidence, and validate-db's parity check holds the two equal.
+  `GATE_SEMANTICS` loses its prose `tag`. `get_season`'s gate definitions
+  carry `evidence` in place of `evidence_tag`.
+- Each body is `pg_get_functiondef` of the replayed chain. Neither function
+  had been replaced since 20261207030000 and 20261207060200; only the added
+  evidence and the added key differ.
+
+**Decisions.**
+- **In the catalogue, not an overlay.** TP-13 used an overlay because TP-1
+  was replacing the 41-row guardrail catalogue in parallel. Nothing replaces
+  the gate catalogue, and a gate had no tag or source in SQL to join to. The
+  four sit with the gate they describe, and the TS copy carries them through
+  the parity check that already exists.
+- **A map per evaluation, not evidence on every result.** A phase may hold 24
+  gates, often the same gate for several lifts. Stamped on each result, the
+  evidence would repeat per lift. It could push a phase change's frozen
+  snapshot past its 12,000-byte limit, and the refusal would then blame the
+  model's own `evidence`. Keyed by gate, the map is bounded by the
+  vocabulary, as TP-8 keeps a rule's evidence once in the state document.
+- **Every gate is CONVENTION.** No study tested any gate as the rule for
+  ending a phase. Every population starts "Not studied as an exit gate", and
+  the tests hold such a gate to CONVENTION, as for the guardrail rules. Where
+  the adaptive spec's section 6 named supporting evidence, the source keeps
+  it: Relph 2023 for `stage_completed`, the spike cap for
+  `long_run_reached`, Grgic 2020's noise floor for `e1rm_gain`, and the
+  refer rules for `no_red_flags`.
+- **`long_run_reached` is CONVENTION, not "MODERATE (distance)".** The
+  MODERATE part is the spike cap that the gate counts within (Frandsen 2025).
+  That cap is its own rule, `spike_cap`, with its own evidence on its own
+  verdicts. Taking a target long run as the signal to move on is coaching
+  practice. One tag per gate (the issue) means the lower one, never an
+  upgrade. The source still names the cap and both of its tags.
+- **Risk** is what following the gate wrongly, or ignoring it, costs at
+  worst:
+  - `tissue` for `stage_completed`, `long_run_reached`, `no_reported_pain`
+    and `no_red_flags`;
+  - `race` for `key_session_done`;
+  - `fitness` for the other seven.
+  - `no_red_flags` reads `guardrail_safety`'s `refer`, which is a bone-stress
+    red flag or the data's REDs item (recurrent bone stress). Both are about
+    bone, so it is `tissue`, not `health`.
+- **No number is added**, and no gate, default or bound changes. The gates
+  still decide only through `phase_gates`.
+- **The values are the repository's reading**, like TP-13's. The wording is
+  the owner's to confirm. Changing a value is a migration and an entry here.
+
+**Not changed:**
+- `coach_state` (TP-8) and `training_picture_today` (#175) read
+  `evaluate_phase_gates` for counts only. They list no gate by name, so a
+  gate's evidence has nothing to attach to there.
+  - The state document's `gates` field is counts by status.
+  - Its `evidence` leaves display rules (`phase_gates`) to the tools that show
+    them.
+  - Today's row 7 already states `phase_gates` with that rule's evidence.
+  - If either starts naming gates, it should carry `gate_evidence` for those
+    names.
+- `evaluate_gate()` returns what it did; a result carries no copy of its
+  gate's evidence.
+- Transition snapshots stored before this change hold gate results without
+  `gate_evidence`. They are memories of what the engine said then, and are
+  never re-labelled.
+
+## 2026-12-09: the draft confirm compares programs.revision in its own UPDATE (#111)
+
+Closes the residual of the 2026-12-08 ST-191 entry above. Migration
+`20261209070000_draft_confirm_revision.sql`, branch `fix/draft-confirm-revision`.
+Supersedes that entry's **Lock mode** paragraph (see below).
+
+**Decision:** `programs.revision integer not null default 0` counts the
+changes made to a program's content on the user's behalf. Every function that
+changes a program's days, rows or guardrail review bumps it by one, in its own
+transaction, on the program row it locks:
+
+- `replace_planned_workout_prescriptions` (`update_planned_workout`): the bump
+  IS its program lock now, where it took `FOR SHARE`;
+- `repeat_planned_workout_atomic` (`repeat_planned_workout`), under the
+  `FOR UPDATE` it already held;
+- `write_program_atomic`'s phase append (`upsert_program` with a `phase_id`),
+  in the same UPDATE that merges the review;
+- `create_planned_workout_atomic` into a chosen program (on the user's behalf
+  only ever a draft; the owner path bumps too, under its existing lock);
+- `record_program_guardrail_review`, in the UPDATE that writes the review.
+
+The PWA card reads `revision` with the program, before the days, and confirms
+in one statement: `update programs set confirmed_at = now() where id = $1 and
+confirmed_at is null and discarded_at is null and revision = <loaded>`. Zero
+rows is a refusal. The card then reads the row back only to choose its words
+("The coach changed this draft since you opened it" while it is still pending,
+"no longer waiting for an answer" once decided or gone) and reloads.
+
+**Why it holds under concurrency:** under READ COMMITTED an UPDATE that meets
+an uncommitted edit's row lock waits, then re-evaluates its WHERE on the
+committed row. An edit that commits before the confirm, or while it waits, has
+moved the revision, so the confirm matches nothing. The card reads the
+revision first: an edit landing mid-load shows new days under an old revision
+(refused), never old days under a new one (accepted).
+`scripts/plan-confirm-race.test.mjs` proves each order on real Postgres:
+committed between read and confirm; each Claude door in flight while the
+confirm waits; and the confirm in flight while an edit waits (ST-191's rule,
+unchanged).
+
+**draftRevision is retired.** Its two jobs were the pre-write comparison
+(now the UPDATE's) and the key of the "this is my coach's program"
+attestation (ST-184). The server revision moves with every change the card
+could show (days, dates, labels, rows, the review), so the attestation keys on
+it. `DraftDay.rows` existed only for `draftRevision` and went with it. Nothing
+computes content in SQL, so there is nothing to hold to shared vectors.
+
+**Lock mode (supersedes ST-191's):** the replacement's `FOR SHARE` cannot be
+upgraded to the bump's UPDATE safely: two edits each holding SHARE would each
+wait for the other, a deadlock Postgres breaks by failing one. So the bump is
+the lock (`FOR NO KEY UPDATE`), taken first, where `FOR SHARE` was. Two Claude
+edits to one program now queue on its row for the milliseconds each takes,
+instead of running side by side; neither fails and neither bump is lost (the
+race test's "queue on the program row" case). It still conflicts with a
+confirm and a discard, still does not conflict with the `KEY SHARE` an
+insert's foreign key takes, and lock order is still program, then day. The
+soak test (six writers, every door, 240 operations) passes with no deadlock or
+lock timeout.
+
+**Not bumped, deliberately:**
+- *The owner's own day edits* (`apply_plan_edit[_with_delete]`,
+  `swap_planned_workout_order`, bare owner-RLS writes). They lock the day and
+  never the program, so a bump would lock day-then-program against the
+  replacement's program-then-day. An owner's edit is their own approval
+  (ST-191).
+- *A new program* from `write_program_atomic` starts at 0; no card loaded it
+  before it existed. The same-name draft it supersedes is discarded, which
+  refuses a confirm sent for it.
+- *A replayed operation* (a receipt hit): nothing changes.
+- *The confirm and the discard*: a confirm needs a pending row whatever the
+  revision; the discard keeps no revision filter (saying no to a draft the
+  coach has since changed again is still no, and it is recoverable).
+
+**MCP `confirm_program` is unchanged.** What the lifter approved there is the
+model's summary in chat, not a revision a client read; the same model made the
+edits it summarised. Residual: an edit from another client (the in-app coach)
+landing between Claude Desktop's summary and its `confirm_program` is
+confirmed with it. Closing that needs `get_program` to return the revision and
+`confirm_program` to take it, which changes the tool's contract; not done here.
+
+**The column:** NOT NULL DEFAULT 0. Nothing inserts programs through PostgREST
+(they are inserted in SQL by the two functions above), so no row builder
+changes. A future bulk insert that omits the key fails 23502 instead of
+storing a NULL no confirm could match; its builder emits `revision` (AGENTS.md,
+Bulk inserts). Owner RLS lets the owner write the column like any other of
+their own program's: the rule protects the lifter from unseen Claude edits,
+not from their own device.
+
+**Sync:** `programs` is in `my_plan`. The column arrived with a default, so
+existing rows changed without change entries, and a device would not learn a
+program's revision until its next change. The migration ends with
+`sync.stream_changed('my_plan', true, ...)`: every device re-pulls the plan
+stream once. No native build that syncs has shipped (#43 is unmerged), so in
+practice nobody pays it.
+
+**Native must do the same (the #43 branch, not edited here).**
+`StrengthSync/CoachDrafts.swift` today re-reads the draft, compares its own
+`CoachDrafts.revision(...)`, and then PATCHes; that has the same window. It
+must:
+1. decode `revision` (an integer) in `ProgramRow` (its `drafts()` already
+   selects `*`) and carry it on `CoachDraft`, read before the days;
+2. confirm with one PATCH filtered `id=eq.<id>`, `confirmed_at=is.null`,
+   `discarded_at=is.null`, `revision=eq.<loaded>`, `Prefer:
+   return=representation`, and treat zero rows as refused: read the row back
+   only for the message, then reload the drafts;
+3. drop the separate re-read and the client-side revision comparison, and key
+   the attestation on the server revision;
+4. after this migration, expect one `my_plan` reset on its first pull.
+
+**Rejected:**
+- *A confirm RPC that computes `draftRevision` in SQL under the program lock*
+  (the issue's option 2). It duplicates the PWA's (and native's) content hash
+  in a third language, needs shared vectors to keep them equal, and a
+  confirm RPC callable by `authenticated` is one more function to keep off the
+  SECURITY DEFINER allowlist.
+- *Keeping `FOR SHARE` and bumping at the end of the edit.* The lock upgrade
+  deadlocks two edits of one program (above).
+- *Bumping from triggers on `planned_workouts`/`prescriptions`.* The trigger
+  would UPDATE the program after the function had locked the day, inverting
+  the lock order, and it would bump for the owner's own edits, which take no
+  program lock at all.
+
+## 2026-12-08: the open-proposal cap covers adaptations, phase changes, annotations and debriefs (#116)
+
+The residual of the ST-183 entry above. `adaptation_proposals`,
+`phase_transitions`, `activity_annotations` and `race_debriefs` take coach
+proposals in the same shape and were uncapped: `uq_adaptation_proposals_pending`
+dedupes only an identical scope, `propose_phase_change` and
+`propose_activity_annotation` only an identical row, `propose_race_debrief`
+nothing.
+
+**Decision:** the same trigger, `cap_open_proposals()`, rebuilt from its live
+definition (TP-6's, which added `zone_sets` at 8) with four more branches
+(20261208230000). Same refusal (54000, the
+same message and hint); `propose_deload`, `propose_adjustment`,
+`propose_phase_change`, `propose_activity_annotation` and
+`propose_race_debrief` pass it through `dbRefusal` like the ST-183 tools.
+
+- **The numbers, per athlete:** 8 adaptation proposals (one card per scope by
+  the pending index; a deload, a load change per main lift and a running
+  change); 6 phase changes (the tool dates up to 90 days ahead: two or three
+  planned moves on each side of one season); 10 annotations (a week of
+  activities, doubles included, told after a trip: the injury and disruption
+  bound); 5 race debriefs (a few races told at once, or one revised twice
+  before it was confirmed).
+- **What counts is what the athlete sees waiting**, each table's proposals
+  view. An adaptation whose window has ended still counts until dismissed
+  (`v_adaptation_proposals` lists it as stale): time, not the athlete, makes
+  one stale, so excluding them would make the cap a daily rate. A phase change
+  counts only against the live plan and a debrief only on a race not discarded,
+  because the views hide the rest and nothing could clear them; the guards
+  refuse a new row against a superseded plan or a discarded race, so a writer
+  cannot step around the count.
+- **Exact repeats:** each tool still answers one with the stored row before
+  inserting. For adaptations the trigger also lets an insert of a waiting
+  scope through uncounted, so `uq_adaptation_proposals_pending` refuses it
+  with 23505 and the concurrent-retry path reads the same at the cap.
+- **One function, many writers:** parallel branches replace
+  `cap_open_proposals()` (TP-6 did, for `zone_sets`, while this was open), and
+  deploy applies migrations in merge order, not file order. A validate-db
+  check fails when any table the trigger is attached to has no branch in the
+  live body, so whichever lands second rebuilds the function, after the other
+  in file order, from `pg_get_functiondef`; TP-6's behavioural check (8 zone
+  set proposals, then 54000) runs on the chain after this migration.
+- **Unchanged:** coach rows stay invisible to every fact view until confirmed;
+  the athlete's own writes (confirmed by writing them) are never counted or
+  refused; no update path is touched; no column changes, so no synced
+  stream's shape changes.
+
+**Residual:** the ST-183 one. The hint says to confirm or dismiss in the app;
+the PWA has no screen for these proposals (native renders them), so until
+native ships one the owner dismisses rows directly.

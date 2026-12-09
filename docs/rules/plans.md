@@ -42,7 +42,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 ## Claude-written programs land unconfirmed
 
 - Programs written by Claude land unconfirmed (`confirmed_at IS NULL`) and
-  require a separate `confirm_program` call after user approval in chat.
+  require a separate `confirm_program` call after user approval in chat, or
+  the lifter's yes on the app's confirm card, which confirms only at the
+  `programs.revision` it showed (Plan locks below, #111).
 
 ## Plan locks
 
@@ -73,9 +75,23 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   branch cannot touch a confirmed program. An owner's own edit (the plan
   editor, `swap_planned_workout_order`, creating a day, their `mutations.*`
   wrappers; all require `auth.uid()` to be the owner) is its own approval.
-  Lock order is program, then day, everywhere; the replacement takes the
-  program `FOR SHARE` so edits to two days of one program still run side by
-  side (`scripts/plan-confirm-race.test.mjs`).
+  Lock order is program, then day, everywhere (`scripts/plan-confirm-race.test.mjs`).
+  The confirm activates only what was reviewed (#111). `programs.revision`
+  counts the changes made on the user's behalf: every function above that
+  changes a program's days, rows or guardrail review (and
+  `record_program_guardrail_review`) bumps it on the program row it locks;
+  the replacement's program lock IS that bump, so two Claude edits to one
+  program queue rather than run side by side. The confirm card reads the
+  revision with the program, BEFORE the days, and its confirm is one UPDATE
+  `... where confirmed_at is null and discarded_at is null and revision =
+  <loaded>`: an edit that commits before it or while it waits leaves it zero
+  rows, and the card reloads. Never compare in a separate read before the
+  write (the card once did, and an edit landing in between was confirmed
+  unseen). A new function that changes a draft on the user's behalf bumps
+  the revision under its program lock; an owner-only edit that locks only the
+  day must not (it would invert the lock order). MCP `confirm_program`
+  carries no revision: the approval there is the chat summary
+  (`docs/decisions.md`, 2026-12-09).
   Postgres refuses to discard a session that has sets (SQLSTATE 23514, which
   the outbox treats as a permanent rejection). A set that arrives from another
   device's outbox for a discarded, empty session restores that session before
@@ -197,4 +213,7 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   through the context block's PLAN line (objective, current phase's focus,
   progression and id, next phase) and must fit each day it writes to the
   current phase, questioning a request that contradicts it. Strategy is set at
-  a desk with time to think; tactics are set between sets.
+  a desk with time to think; tactics are set between sets. A phase change the
+  coach proposes (`propose_phase_change`, an unconfirmed `phase_transitions`
+  row) is capped like the other coach proposals: at most 6 wait per athlete
+  against the live plan (`cap_open_proposals()`, #116).

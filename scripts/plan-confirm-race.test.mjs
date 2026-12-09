@@ -10,6 +10,11 @@
 // transaction open, starts the other, proves from pg_stat_activity that it is
 // waiting on a lock, then commits the first.
 //
+// #111 rides on the same harness: the PWA card's confirm compares
+// programs.revision in its own UPDATE, so a Claude edit that commits between
+// the card's read and that UPDATE, or one the UPDATE has to wait for, leaves
+// it nothing to confirm (the "#111" cases).
+//
 // The same harness carries ST-185 (audit C-5): two race debrief
 // confirmations for one race, interleaved the same way (the cases at the end).
 //
@@ -194,9 +199,15 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
   };
   const replaceSql = `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{"label":"Edited"}'::jsonb, $4) as r`;
   const replaceArgs = (day, confirmChange) => [OWNER, day, JSON.stringify([rx("Race_Pull", 0)]), confirmChange];
-  // The confirm both doors send (PWA decide(), MCP confirm_program).
+  // The confirm MCP confirm_program sends (and the PWA card sent before #111).
   const confirmSql = `update programs set confirmed_at = now()
     where id = $1 and user_id = $2 and confirmed_at is null and discarded_at is null`;
+  // The PWA card's confirm since #111: the same UPDATE, at the revision the
+  // card loaded with the draft it showed.
+  const cardConfirmSql = `update programs set confirmed_at = now()
+    where id = $1 and confirmed_at is null and discarded_at is null and revision = $2`;
+  const programRow = async (program) => (await admin.query(
+    `select revision, confirmed_at from programs where id = $1`, [program])).rows[0];
   const dayState = async (day) => (await admin.query(
     `select w.label, array_agg(p.exercise_id order by p.position) as rx
        from planned_workouts w join prescriptions p on p.planned_workout_id = w.id
@@ -296,18 +307,109 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
     assert.ok(row.confirmed_at !== null && row.discarded_at === null, "the confirmed plan stays on the calendar");
   });
 
-  test("two edits to different days of one program run side by side", async (t) => {
+  test("two edits to different days of one program queue on the program row, then both land and both count", async (t) => {
     if (unavailable(t)) return;
-    const { days } = await draft(2);
+    // ST-191 ran these side by side under FOR SHARE. #111 makes the program
+    // lock the revision bump (an UPDATE): a SHARE lock cannot be upgraded to
+    // one without two such edits deadlocking, so the second now waits for the
+    // first. Neither fails, and neither bump is lost.
+    const { program, days } = await draft(2);
+    const before = (await programRow(program)).revision;
     const a = await connect(), b = await connect();
     await beginAsService(a);
     await a.query(replaceSql, replaceArgs(days[0], false));
     await beginAsService(b);
-    await b.query("set local lock_timeout = '2s'");
-    const r = await settle(b.query(replaceSql, replaceArgs(days[1], false)));
-    assert.ok(r.ok, `the second edit did not need the first to finish: ${r.message}`);
+    const second = settle(b.query(replaceSql, replaceArgs(days[1], false)));
+    assert.ok(await waitingOnLock(b.pid), "the second edit waits on the first's program lock");
     await a.query("commit");
+    const r = await second;
+    assert.ok(r.ok, r.message);
     await b.query("commit");
+    assert.equal((await programRow(program)).revision, before + 2, "each edit bumped once");
+    assert.deepEqual(await dayState(days[1]), { label: "Edited", rx: ["Race_Pull"] });
+  });
+
+  // --- #111: the card's confirm compares the revision in its own UPDATE ------
+  test("#111: an edit that commits between the card's read and its confirm: the confirm is refused", async (t) => {
+    if (unavailable(t)) return;
+    const { program, day } = await draft();
+    const card = await connect(), editor = await connect();
+    // The card loads the draft: the revision first, then what it shows.
+    await beginAsOwner(card);
+    const loaded = (await card.query(`select revision from programs where id = $1`, [program])).rows[0].revision;
+    const shown = (await card.query(
+      `select exercise_id from prescriptions where planned_workout_id = $1`, [day])).rows.map((r) => r.exercise_id);
+    await card.query("commit");
+    assert.deepEqual(shown, ["Race_Squat"]);
+    // The coach rewrites the day and commits while the lifter reads.
+    await beginAsService(editor);
+    await editor.query(replaceSql, replaceArgs(day, false));
+    await editor.query("commit");
+    // The lifter taps Confirm on what they saw.
+    await beginAsOwner(card);
+    const refused = await card.query(cardConfirmSql, [program, loaded]);
+    await card.query("commit");
+    assert.equal(refused.rowCount, 0, "the reviewed revision is gone: nothing to confirm");
+    assert.deepEqual(await programRow(program), { revision: loaded + 1, confirmed_at: null },
+      "still a draft: the edit the lifter never saw is not on their calendar");
+    // The card reloads, shows the edit, and the lifter confirms that.
+    await beginAsOwner(card);
+    assert.equal((await card.query(cardConfirmSql, [program, loaded + 1])).rowCount, 1, "confirms what is now on screen");
+    await card.query("commit");
+    assert.deepEqual(await dayState(day), { label: "Edited", rx: ["Race_Pull"] });
+  });
+
+  // Every Claude door that changes a draft, holding its transaction open while
+  // the card's confirm arrives.
+  const inFlightEdits = {
+    "update_planned_workout": async (c, { day }) => c.query(replaceSql, replaceArgs(day, false)),
+    "repeat_planned_workout": async (c, { day, program }) => {
+      const date = "2027-02-01";
+      return c.query(`select repeat_planned_workout_atomic($1, $2, $3, $4, false, $5::jsonb, $6::jsonb)`,
+        [OWNER, randomUUID(), day, program,
+         JSON.stringify({ label: "Again", scheduled_date: date, request: { planned_workout_id: day, scheduled_date: date, confirm_change: false }, tool_details: {} }),
+         JSON.stringify([rx("Race_Squat", 0)])]);
+    },
+    "the guardrail review": async (c, { program }) => c.query(`select record_program_guardrail_review($1, $2, $3::jsonb)`,
+      [OWNER, program, JSON.stringify({ authored_by: "human_coach", checked_at: new Date().toISOString(), warnings: [] })]),
+  };
+  for (const [door, edit] of Object.entries(inFlightEdits)) {
+    test(`#111: ${door} in flight when the card confirms: the confirm waits for it, then is refused`, async (t) => {
+      if (unavailable(t)) return;
+      const d = await draft();
+      const loaded = (await programRow(d.program)).revision;
+      const editor = await connect(), card = await connect();
+      await beginAsService(editor);
+      await edit(editor, d);
+      await beginAsOwner(card);
+      const confirm = settle(card.query(cardConfirmSql, [d.program, loaded]));
+      assert.ok(await waitingOnLock(card.pid), "the confirm waits on the edit's program lock");
+      await editor.query("commit");
+      const r = await confirm;
+      await card.query("commit");
+      assert.ok(r.ok, r.message);
+      assert.equal(r.value.rowCount, 0, "re-checked on the committed row: the revision moved, nothing confirmed");
+      assert.deepEqual(await programRow(d.program), { revision: loaded + 1, confirmed_at: null }, "still a draft");
+    });
+  }
+
+  test("#111: the card's confirm in flight: a Claude edit waits for it, then needs the decision", async (t) => {
+    if (unavailable(t)) return;
+    // The reverse order is ST-191's rule, unchanged by the revision: the
+    // confirm commits first, so the edit lands on a confirmed program or not
+    // at all.
+    const { program, day } = await draft();
+    const card = await connect(), editor = await connect();
+    await beginAsOwner(card);
+    assert.equal((await card.query(cardConfirmSql, [program, (await programRow(program)).revision])).rowCount, 1);
+    await beginAsService(editor);
+    const edit = settle(editor.query(replaceSql, replaceArgs(day, false)));
+    assert.ok(await waitingOnLock(editor.pid), "the edit waits on the confirm");
+    await card.query("commit");
+    const r = await edit;
+    await editor.query("rollback");
+    assert.deepEqual([r.ok, r.code], [false, "22023"], "refused without confirm_change");
+    assert.deepEqual(await dayState(day), { label: "Day", rx: ["Race_Squat"] }, "the confirmed day is what was reviewed");
   });
 
   test("no deadlock among concurrent plan writers on one program", async (t) => {
@@ -496,12 +598,19 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
           counts[name] = (counts[name] ?? 0) + 1;
         } catch (e) {
           await c.query("rollback").catch(() => {});
-          unexpected.push(`${name}: ${e.code} ${e.message}`);
+          // The open-proposal cap (#116: 5 waiting debriefs) refusing a
+          // proposal is the system working, not a race.
+          if (name === "propose" && e.code === "54000") counts.capped = (counts.capped ?? 0) + 1;
+          else unexpected.push(`${name}: ${e.code} ${e.message}`);
         }
       }
     }));
     assert.deepEqual(unexpected, [], "no 23505 (live index), deadlock (40P01), lock timeout (55P03) or other failure");
     for (const n of names) assert.ok((counts[n] ?? 0) > 0, `${n} happened: ${JSON.stringify(counts)}`);
     assert.ok((await liveDebriefs(race)).length <= 1, "never two live debriefs");
+    const waiting = await admin.query(
+      `select count(*)::int as n from race_debriefs where event_id = $1 and confirmed_at is null and dismissed_at is null`,
+      [race]);
+    assert.ok(waiting.rows[0].n <= 5, `the cap holds under concurrent proposals: ${waiting.rows[0].n} waiting`);
   });
 });
