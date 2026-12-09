@@ -6248,6 +6248,119 @@ reopening it. Of the options in #93, this is (1) plus (3):
   CLI 3. Pinning it would change a hosted value nobody has read, and with
   sign-up off nothing gains from the change.
 
+## 2026-12-08: Running intensity (TP-6, ST-125)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 4.1-4.5, 8 and 10. Migrations `20261208160000_rr_stream_channel.sql`,
+`20261208161000_zone_sets_and_training_prefs.sql` and
+`20261208162000_run_intensity_views.sql`. Branch `feat/tp6-running-intensity`
+(PR #142).
+
+**What landed.**
+- `activity_streams.channel` gains `rr`: beat-to-beat intervals in ms, written
+  by the sync from FIT `hrv` messages. It is the one channel not index-aligned
+  with `time` (its clock is its own running sum), so it has no stride.
+- `zone_sets`: the running anchors (CS with D', AeT HR, LTHR, CP with W' per
+  power source) with method, confidence, inputs and the day measured. The
+  disruptions proposal pattern: a coach or engine row lands unconfirmed; only
+  the athlete's own session confirms, dismisses or withdraws; content is fixed;
+  confirming supersedes the live anchor of that kind (and power source);
+  nothing is deleted.
+- `athlete_training_prefs`: the one power source, and the two screening
+  opt-ins spec 8 puts in the same row (TP-12 reads them).
+- `v_run_best_efforts`, `v_run_domain_time`, `v_anchor_candidates`,
+  `v_zone_sets`, `v_zone_set_proposals`; `zone_set_resolve`, `gr_cs_fit`,
+  `gr_cp_fit`, `gr_hr_zones`, `zone_set_zones`; the nightly
+  `propose_zone_set_candidates()` (pg_cron `zone-set-proposals`, 09:23 UTC).
+- MCP `get_zone_sets` (read) and `propose_zone_set` (proposal only).
+
+**Choices made while building it** (each the conservative reading where the
+spec left room):
+- **There is no `confirm_zone_set` tool.** Spec 4.3 turns it off for the
+  in-app coach at the connector. The trigger accepts a confirmation only from
+  the owner's session, which no service-role caller has, so neither the coach
+  nor Claude Desktop can confirm an anchor; the athlete confirms in the app.
+  `coachSurface.test.ts` fails if a zone-set confirm tool is ever registered.
+- **Numbers come from SQL.** `zone_set_resolve` turns an anchor, a method and
+  the athlete's measurements into the value; the MCP tool, the app and the
+  nightly job all compute through it, and the tool has no `value` argument.
+  The method vocabulary is spec 4.3's table, closed per anchor; `confidence`
+  is a generated column of the method. 0.90 x LTHR is not stored: it is the
+  labelled fallback the zones and domain reads use when no AeT is confirmed.
+  MAF (180 - age) is refused once an LTHR is live, on write and on confirm.
+  The engine's own methods (`training_bests`, `cp_bests`) are not offered to
+  the coach.
+- **CP is per power source.** One live CP per source; only the designated
+  source's is `in_use`, and only its runs' watts feed the CP candidate.
+  Changing source never converts: the other source's CP stays, unused. The
+  catalogue has no CP noise number, so the CP change threshold reuses
+  `zones.change_threshold.cs_pct` (a percentage of the live CP).
+- **Domain time reads the anchors live now**, not the ones in force on the
+  run's day: the best current estimate of the athlete's boundaries describes
+  the last 8 weeks better than an older one, and the row names the zone set
+  each boundary came from. Without an AeT the lower boundary is 0.90 x LTHR,
+  `lower_basis = 'lthr_default'` (spec 4.3's labelled low-confidence AeT);
+  with neither, the boundary is not evaluable. A sample without a heart rate,
+  a run without streams, and a run with no anchor are counted in
+  `not_evaluable_s`, never in moderate. Per sample: at or above the upper
+  anchor is severe; a heart rate below AeT is moderate; below the upper anchor
+  and at or above AeT is heavy; anything else is not evaluable.
+- **Bounded to 56 days.** Every stream read is of a run started in the last 8
+  weeks, inside a per-run LATERAL so a caller's `user_id` filter reaches the
+  run before any array is unnested. So the Trends load chart's domain shading
+  (spec 3.4) has 8 weeks of domain minutes, not 26; extending it is TP-15's
+  call (a stored or windowed read), not this view's.
+- **Best efforts** are 2, 3, 5, 10, 12 and 15 minutes over 5-second buckets.
+  An effort spans whole buckets, so a pause inside it counts as time and speed
+  is never inflated; power needs 90% of the window recorded. Over 7.5 m/s or
+  1,500 W is a sensor jump, not a best. CS candidates use road, track and
+  treadmill runs only (speed is a boundary there only).
+- **The drift test** (Uphill Athlete, PRACTICE-ONLY): road, track or treadmill
+  runs of 40+ minutes; flat (track, treadmill, or a known ascent of at most
+  10 m/km: unknown is not flat); steady (per-minute speed within 10% of its
+  mean); not a race (a hard 40 minutes can drift little far above AeT). After
+  a 10-minute warm-up, up to 60 minutes in two halves; Pa:Hr drift under 5%
+  (the spec's number) puts AeT at or above the first half's HR. The candidate
+  is the highest such HR; the runs supporting it are those within the HR noise
+  (`zones.change_threshold.hr_bpm`) of it.
+- **DFA-alpha1 is not computed yet.** The rr channel is captured for it; the
+  computation (windowing, detrending, artefact handling) needs its own method
+  write-up and a home that fits the perf budget (#145). An AeT the athlete
+  brings from a DFA analysis is entered as method `dfa_a1`.
+- **LTHR from racing** is the median average HR of `events`-linked races of
+  30-60 minutes in the last 8 weeks.
+- **The nightly job** proposes each candidate that differs from the live
+  anchor by more than the noise and is supported by `min_runs` runs, never
+  while a proposal for that anchor is waiting (whoever made it), and never a
+  value within the noise of one the athlete dismissed in the last 8 weeks. At
+  the open-proposal cap it skips and tries the next night; any other error
+  fails the run visibly. It runs as the scheduler and refuses a signed-in
+  caller.
+- **The open-proposal cap** (`cap_open_proposals`, ST-183) gains `zone_sets`:
+  8 waiting per athlete, the four anchors with a proposal and a revision each.
+- **rr parsing.** A message's trailing invalid slots are padding and are
+  dropped; an invalid or impossible (outside 200-3000 ms) beat inside the
+  sequence stays NULL so every later beat keeps its place; the first 20,000
+  beats are kept, never decimated (DFA needs consecutive intervals).
+- **Stale** is the spec's display rule as constants: measured more than 12
+  weeks ago, or a 14+ day stretch without a counted run since.
+- **Z3's top is 0.95 x LTHR**, fixed by spec 4.2; only the Z2 width
+  (`zones.aet_bands.z2_width_pct`) is the athlete's to override.
+- **Sync and export.** `zone_sets` is in `my_endurance` (the strength app never
+  needs it), `athlete_training_prefs` in `my_config` beside `user_config`; both
+  are appended to `export_catalogue()`.
+- **Origin.** The views are the athlete's complete reads: each run row carries
+  `model_eligible`, each candidate `withheld_runs`. The MCP tools never return
+  a zone set's `inputs` (an engine proposal's are run-level measurements).
+- **Not here:** spec 5.4's provenance columns on zone-set proposals are TP-9's;
+  TP-8's state document reads `v_zone_sets` for `anchors` and
+  `v_run_domain_time` for `run_domains_7d`.
+
+**Unverified:** real FIT files with `hrv` messages (the tests encode them with
+Garmin's SDK); hosted-Postgres timings (view-perf is PGlite); spec 10's Q4
+(chest strap often enough for DFA) and Q5 (Stryd or Garmin native power) are
+still the owner's.
+
 ## 2026-12-08: Allowed actions and the progression table (TP-7, ST-126)
 
 Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`

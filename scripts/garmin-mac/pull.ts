@@ -99,8 +99,10 @@ async function oldestActivityDay(key: string): Promise<string | null> {
 
 /**
  * Work a backfill still has queued after a pass, read from the run's own
- * result. An activity with no original file (activities.no_file, #162) is not
- * queued work: its summary is held and nothing retries it but a later listing.
+ * result. An activity with no original file (activities.no_file, #162) or an
+ * original that is not a FIT (activities.non_fit_file: a GPX or TCX import) is
+ * not queued work: its summary is held and nothing retries it but a later
+ * listing.
  */
 function stillPending(r: GarminRunResult): boolean {
   return (r.activities?.deferred ?? 0) > 0 || (r.activities?.list_capped ?? false) || r.status === "failed";

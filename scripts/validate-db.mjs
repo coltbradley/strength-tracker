@@ -6366,6 +6366,10 @@ await db.exec("reset role;");
     // sets per week) and v_wellness_signals an endurance view over
     // wellness_daily. No strength view reads either (validate-db TP-4).
     for (const v of ["v_legs_weekly", "v_wellness_signals"]) allowed.add(v);
+    // TP-6 (ST-125): running intensity is endurance: best efforts and domain
+    // time over the streams, the anchor candidates, and the live anchors (their
+    // staleness reads the runs since). No strength view reads any (validate-db TP-6).
+    for (const v of ["v_run_best_efforts", "v_run_domain_time", "v_anchor_candidates", "v_zone_sets"]) allowed.add(v);
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
     assertEq(strange, [], "only endurance views read endurance tables");
   });
@@ -8230,14 +8234,14 @@ console.log("\nST-183 open proposal cap:");
     assertEq(await refusal(() => disruption(DA, 11)), null, "a confirmed proposal frees its place");
   });
 
-  await check("ST-183: the cap function is not callable by clients and is attached to exactly the three tables", async () => {
+  await check("ST-183: the cap function is not callable by clients and is attached to exactly the four tables (TP-6 added zone_sets)", async () => {
     const priv = (await db.query(`select has_function_privilege('anon', 'public.cap_open_proposals()', 'execute') as a,
                                          has_function_privilege('authenticated', 'public.cap_open_proposals()', 'execute') as u`)).rows[0];
     assertEq(priv, { a: false, u: false }, "no client execute");
     const on = await db.query(`select c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
                                 join pg_proc p on p.oid = t.tgfoid
                                where p.proname = 'cap_open_proposals' and not t.tgisinternal order by c.relname`);
-    assertEq(on.rows.map((x) => x.relname), ["disruptions", "season_proposals", "symptom_episodes"], "attached");
+    assertEq(on.rows.map((x) => x.relname), ["disruptions", "season_proposals", "symptom_episodes", "zone_sets"], "attached");
   });
 }
 
@@ -9141,6 +9145,411 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assert((await asUser(TB, `select count(*)::int as n from v_legs_weekly`)).rows[0].n === 0, "TB ran nothing");
     assertEq(await codeOf(() => asUser(TB, `select guardrail_param('${TA}'::uuid, 'spike_cap', 'ratio')`)), "42501",
       "a parameter is never asked about another athlete");
+  });
+}
+
+
+// --- TP-6 running intensity (20261208160000-162000) ---------------------------
+// The rr channel, zone_sets and athlete_training_prefs, the three stream views
+// and the nightly proposals. Spec: docs/superpowers/specs/2026-12-07-training-
+// picture-and-coach-state.md 4.1-4.5, 8. Fixture streams are built in 5 s
+// aligned segments, so every best effort and every domain second is exact.
+console.log("\nTP-6 running intensity:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const ZA = "00000000-0000-4000-8000-0000000f6001"; // every anchor, native power: domain time by power
+  const ZB = "00000000-0000-4000-8000-0000000f6002"; // someone else: isolation, the cap, staleness
+  const ZC = "00000000-0000-4000-8000-0000000f6003"; // LTHR and CS only, a trail run, a Strava copy
+  const ZD = "00000000-0000-4000-8000-0000000f6004"; // no anchors at all
+  const ZE = "00000000-0000-4000-8000-0000000f6005"; // the candidates and the nightly job
+  await db.exec(`
+    insert into auth.users (id, email) values ('${ZA}', 'za@example.test'), ('${ZB}', 'zb@example.test'),
+      ('${ZC}', 'zc@example.test'), ('${ZD}', 'zd@example.test'), ('${ZE}', 'ze@example.test');
+    insert into user_config (user_id, tz) values ('${ZA}', 'America/Denver'), ('${ZB}', 'America/Denver'),
+      ('${ZC}', 'America/Denver'), ('${ZD}', 'America/Denver'), ('${ZE}', 'America/Denver');
+  `);
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const num = (v) => (v === null || v === undefined ? null : Number(v));
+  const today = (await db.query(`select (now() at time zone 'America/Denver')::date::text as d`)).rows[0].d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  let seq = 0;
+  // A run as the sync writes it, with 1 s streams built from segments of
+  // [seconds, hr, speed m/s, watts]. Distance is the running sum of speed, so
+  // metres between two sample times are exact. hr null: the strap dropped out.
+  const run = async (user, daysAgo, segments, o = {}) => {
+    const t = [], hr = [], v = [], d = [], p = [];
+    let acc = 0;
+    for (const [secs, h, s, w] of segments) {
+      for (let i = 0; i < secs; i++) {
+        acc += s;
+        t.push(t.length);
+        hr.push(h);
+        v.push(s);
+        d.push(acc);
+        p.push(w);
+      }
+    }
+    const secs = o.secs ?? t.length;
+    const id = (await db.query(
+      `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                               distance_m, ascent_m, descent_m, fidelity, avg_hr)
+       values ($1, $2, $3, $4, $4, $5::timestamptz, $6, $6, $7, $8, $8, $9, $10) returning id`,
+      [user, o.source ?? "fit_upload", `tp6-${++seq}`, o.sport ?? "running",
+       o.at ?? `${day(-daysAgo)} 07:00:00 America/Denver`, secs, Math.round(acc) || null,
+       o.ascent === undefined ? 20 : o.ascent, o.fidelity ?? 40, o.avgHr ?? null])).rows[0].id;
+    if (o.streams === false) return id;
+    const ins = (ch, unit, arr, src = null) => db.query(
+      `insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s, power_source)
+       values ($1, $2, $3, $4, $5::float8[], $6, 1, $7)`, [id, user, ch, unit, arr, arr.length, src]);
+    await ins("time", "s", t);
+    await ins("distance", "m", d);
+    await ins("heart_rate", "bpm", hr);
+    await ins("speed", "m/s", v);
+    if (o.power !== false) await ins("power", "W", p, o.powerSource ?? "native");
+    return id;
+  };
+  // The athlete's own anchor, confirmed on write.
+  const anchor = (user, a, method, value, o = {}) => asUser(user,
+    `insert into zone_sets (user_id, anchor, method, value, power_source, measured_on, inputs)
+     values ($1, $2, $3, $4, $5, $6, '{}') returning id`,
+    [user, a, method, value, o.source ?? null, o.on ?? day(-10)]).then((r) => r.rows[0].id);
+  // A proposal, as the service role (the MCP server, the nightly job) writes one.
+  const propose = (user, a, method, value, o = {}) => asService(
+    `insert into zone_sets (user_id, anchor, method, value, power_source, measured_on, inputs, proposed_by, confirmed_at)
+     values ($1, $2, $3, $4, $5, $6, '{}', $7, null) returning id`,
+    [user, a, method, value, o.source ?? null, o.on ?? day(-1), o.by ?? "coach"]).then((r) => r.rows[0].id);
+  const row = async (id) => (await db.query(`select * from zone_sets where id = $1`, [id])).rows[0];
+
+  // The domain fixture: moderate, heavy, severe, then the strap drops out.
+  const DOMAIN = [[600, 130, 3.0, 220], [600, 150, 3.5, 260], [300, 170, 4.5, 330], [300, null, 3.0, 220]];
+
+  await check("TP-6: rr is a channel only the sync writes: ms, its own clock (no stride), and a client writes no stream", async () => {
+    const a = await run(ZD, 3, [[60, 140, 3, 200]], { power: false });
+    await asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count)
+                     values ($1, $2, 'rr', 'ms', '{800,812,null,805}', 4)`, [a, ZD]);
+    assertEq(await codeOf(() => asService(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s)
+                     values ($1, $2, 'rr', 'ms', '{800}', 1, 1)`, [a, ZD])), "23514", "rr has no stride");
+    assertEq(await codeOf(() => asService(`update activity_streams set unit = 'bpm' where activity_id = $1 and channel = 'rr'`, [a])),
+      "23514", "rr is in ms");
+    assertEq(await codeOf(() => asUser(ZD, `insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count)
+                     values ('${a}', '${ZD}', 'rr', 'ms', '{800}', 1)`)), "42501", "no client writes a stream");
+    assertEq((await asUser(ZD, `select sample_count from activity_streams where activity_id = $1 and channel = 'rr'`, [a])).rows,
+      [{ sample_count: 4 }], "the owner reads it");
+    assertEq((await asUser(ZB, `select count(*)::int as n from activity_streams where activity_id = $1`, [a])).rows[0].n, 0,
+      "nobody else does");
+  });
+
+  await check("TP-6: zone_sets and athlete_training_prefs are owner select/insert/update with no delete policy", async () => {
+    const pol = (await db.query(`select tablename, cmd from pg_policies
+                                  where tablename in ('zone_sets', 'athlete_training_prefs') order by 1, 2`)).rows
+      .map((x) => `${x.tablename}:${x.cmd}`);
+    assertEq(pol, ["athlete_training_prefs:INSERT", "athlete_training_prefs:SELECT", "athlete_training_prefs:UPDATE",
+                   "zone_sets:INSERT", "zone_sets:SELECT", "zone_sets:UPDATE"], "policies");
+    await asUser(ZA, `insert into athlete_training_prefs (user_id, power_source) values ('${ZA}', 'native')`);
+    assertEq(await codeOf(() => asUser(ZB, `insert into athlete_training_prefs (user_id) values ('${ZA}')`)), "42501",
+      "nobody writes another athlete's prefs");
+    assertEq(await codeOf(() => asUser(ZA, `insert into athlete_training_prefs (user_id, power_source) values ('${ZA}', 'stryd')`)),
+      "23514", "a power source is one of the stream's words");
+    await asUser(ZA, `delete from athlete_training_prefs`);
+    await asUser(ZA, `update athlete_training_prefs set screening_opt_in = true`);
+    const p = (await db.query(`select power_source, screening_opt_in, screening_sensitive_opt_in from athlete_training_prefs where user_id = $1`, [ZA])).rows;
+    assertEq(p, [{ power_source: "native", screening_opt_in: true, screening_sensitive_opt_in: false }],
+      "the delete removed nothing; opt-ins default to no");
+    assertEq((await asUser(ZB, `select count(*)::int as n from athlete_training_prefs`)).rows[0].n, 0, "isolated");
+  });
+
+  await check("TP-6: an athlete's anchor is confirmed on write, supersedes the live one, and is fixed once written", async () => {
+    const first = await anchor(ZA, "lthr", "tt_30min", 170);
+    const second = await anchor(ZA, "lthr", "tt_30min", 172);
+    const [f, s] = [await row(first), await row(second)];
+    assert(f.superseded_at !== null && s.superseded_at === null && s.confirmed_by === ZA, "the new one is live, the old superseded");
+    assertEq([s.confidence, s.proposed_by], ["high", "athlete"], "confidence follows the method");
+    assertEq(await codeOf(() => asUser(ZA, `update zone_sets set value = 175 where id = '${second}'`)), "23514", "content is fixed");
+    assertEq(await codeOf(() => asUser(ZA, `update zone_sets set superseded_at = null where id = '${first}'`)), "23514",
+      "a superseded anchor is history");
+    assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
+                                            values ('${ZA}', 'lthr', 'lab', 170, '${today}')`)), "23514",
+      "a method is the anchor's own (lab is an AeT method)");
+    assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
+                                            values ('${ZA}', 'critical_power', 'cp_efforts', 300, '${today}')`)), "23514",
+      "a CP names its power source");
+    assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
+                                            values ('${ZA}', 'aet_hr', 'lab', 140, '${day(3)}')`)), "23514", "not measured in the future");
+    assertEq(await codeOf(() => asUser(ZB, `insert into zone_sets (user_id, anchor, method, value, measured_on)
+                                            values ('${ZA}', 'aet_hr', 'lab', 140, '${today}')`)), "42501", "only one's own");
+    assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on, proposed_by, confirmed_at)
+                                            values ('${ZA}', 'aet_hr', 'lab', 140, '${today}', 'coach', null)`)), "42501",
+      "the athlete cannot write a coach row");
+    await asUser(ZA, `delete from zone_sets`);
+    assertEq((await db.query(`select count(*)::int as n from zone_sets where user_id = $1`, [ZA])).rows[0].n, 2, "nothing deleted");
+  });
+
+  await check("TP-6: coach and engine rows land unconfirmed; only the athlete's own session confirms or dismisses", async () => {
+    assertEq(await codeOf(() => asService(`insert into zone_sets (user_id, anchor, method, value, measured_on, proposed_by)
+                                           values ('${ZA}', 'aet_hr', 'lab', 140, '${today}', 'coach')`)), "23514",
+      "a coach row cannot arrive confirmed (confirmed_at defaults to now)");
+    const p = await propose(ZA, "aet_hr", "lab", 140);
+    assertEq((await asUser(ZA, `select zone_set_id from v_zone_sets where anchor = 'aet_hr'`)).rows, [], "a proposal is not an anchor");
+    assertEq((await asUser(ZA, `select zone_set_id, current_value from v_zone_set_proposals`)).rows, [{ zone_set_id: p, current_value: null }],
+      "it waits for the athlete");
+    assertEq(await codeOf(() => asService(`update zone_sets set confirmed_at = now() where id = '${p}'`)), "42501",
+      "the service role (MCP) cannot confirm");
+    assertEq(await codeOf(() => asService(`update zone_sets set dismissed_at = now() where id = '${p}'`)), "42501",
+      "nor dismiss");
+    assertEq((await asUser(ZB, `update zone_sets set confirmed_at = now() where id = '${p}' returning id`)).rows, [],
+      "another athlete does not even see it");
+    assertEq(await codeOf(() => asUser(ZA, `update zone_sets set value = 141, confirmed_at = now() where id = '${p}'`)), "23514",
+      "confirmed as written");
+    await asUser(ZA, `update zone_sets set confirmed_at = now() where id = '${p}'`);
+    assertEq((await asUser(ZA, `select zone_set_id, value, proposed_by from v_zone_sets where anchor = 'aet_hr'`)).rows,
+      [{ zone_set_id: p, value: "140.000", proposed_by: "coach" }], "confirmed by the athlete, it is the anchor");
+    const q = await propose(ZA, "aet_hr", "dfa_a1", 145, { by: "engine" });
+    await asUser(ZA, `update zone_sets set dismissed_at = now() where id = '${q}'`);
+    assertEq(await codeOf(() => asUser(ZA, `update zone_sets set confirmed_at = now(), dismissed_at = null where id = '${q}'`)),
+      "23514", "a dismissed proposal is history");
+    const r = await propose(ZA, "aet_hr", "hr_drift", 146);
+    assertEq(await codeOf(() => asUser(ZA, `update zone_sets set superseded_at = now() where id = '${r}'`)), "23514",
+      "a pending proposal is confirmed or dismissed, not superseded");
+    await asUser(ZA, `update zone_sets set dismissed_at = now() where id = '${r}'`);
+    assertEq((await asUser(ZA, `select count(*)::int as n from v_zone_set_proposals`)).rows[0].n, 0, "nothing waiting");
+    // The athlete may withdraw a live anchor: superseded with no successor.
+    const w = await anchor(ZA, "aet_hr", "lab", 139);
+    await asUser(ZA, `update zone_sets set superseded_at = now() where id = '${w}'`);
+    assertEq((await asUser(ZA, `select value from v_zone_sets where anchor = 'aet_hr'`)).rows, [], "withdrawn: no AeT");
+    await asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on) values ('${ZA}', 'aet_hr', 'lab', 140, '${day(-10)}')`);
+  });
+
+  await check("TP-6: MAF is a day-one AeT only, refused once an LTHR is live (on write and on confirm)", async () => {
+    assertEq(await codeOf(() => asUser(ZA, `insert into zone_sets (user_id, anchor, method, value, measured_on)
+                                            values ('${ZA}', 'aet_hr', 'maf', 140, '${today}')`)), "23514", "ZA has an LTHR");
+    const m = await propose(ZB, "aet_hr", "maf", 145);
+    await anchor(ZB, "lthr", "race_effort", 175, { on: day(-100) });
+    assertEq(await codeOf(() => asUser(ZB, `update zone_sets set confirmed_at = now() where id = '${m}'`)), "23514",
+      "the LTHR arrived after the proposal");
+    await asUser(ZB, `update zone_sets set dismissed_at = now() where id = '${m}'`);
+  });
+
+  await check("TP-6: the open-proposal cap holds 8 zone set proposals per athlete; confirming one frees a place", async () => {
+    const ids = [];
+    for (let i = 0; i < 8; i++) ids.push(await propose(ZB, "critical_speed", "time_trials", 4 + i / 100));
+    const r = await codeOf(() => propose(ZB, "critical_speed", "time_trials", 4.5));
+    assertEq(r, "54000", "the ninth is refused");
+    assertEq(await codeOf(() => anchor(ZB, "critical_speed", "time_trials", 4.2, { on: day(-3) })), null,
+      "the athlete's own (confirmed) anchor lands at the cap");
+    assertEq(await codeOf(() => propose(ZA, "critical_speed", "time_trials", 4.5)), null, "another athlete's count is their own");
+    await asUser(ZB, `update zone_sets set confirmed_at = now() where id = '${ids[0]}'`);
+    await asUser(ZB, `update zone_sets set dismissed_at = now() where id = any($1::uuid[])`, [ids.slice(1)]);
+    assertEq(await codeOf(() => propose(ZB, "critical_speed", "time_trials", 4.6)), null, "a decided proposal frees its place");
+    await asUser(ZB, `update zone_sets set dismissed_at = now() where user_id = '${ZB}' and confirmed_at is null and dismissed_at is null`);
+    await asUser(ZA, `update zone_sets set dismissed_at = now() where user_id = '${ZA}' and confirmed_at is null and dismissed_at is null`);
+  });
+
+  await check("TP-6: v_zone_sets: live anchors only; a CP counts only from the designated source; stale after 12 weeks or a 14-day gap", async () => {
+    await anchor(ZB, "aet_hr", "lab", 150, { on: day(-20) });
+    await run(ZB, 18, [[60, 140, 3, 200]], { streams: false });
+    await run(ZB, 2, [[60, 140, 3, 200]], { streams: false });
+    await anchor(ZB, "critical_power", "cp_efforts", 290, { source: "developer", on: day(-3) });
+    const z = Object.fromEntries((await asUser(ZB, `select * from v_zone_sets`)).rows.map((x) => [x.anchor, x]));
+    assertEq([z.lthr.stale, z.lthr.stale_reason, z.lthr.age_days], [true, "older_than_12_weeks", 100], "100 days old");
+    assertEq([z.aet_hr.stale, z.aet_hr.stale_reason, z.aet_hr.longest_gap_days], [true, "running_gap_since", 16],
+      "a 16-day stretch without a run since it was measured");
+    assertEq([z.critical_speed.stale, z.critical_speed.longest_gap_days, num(z.critical_speed.value), z.critical_speed.proposed_by],
+      [false, 1, 4, "coach"], "the confirmed proposal superseded the athlete's 4.2; measured yesterday");
+    assertEq(z.critical_power.in_use, false, "no designated power source: shown, used nowhere");
+    await asUser(ZB, `insert into athlete_training_prefs (user_id, power_source) values ('${ZB}', 'developer')`);
+    assertEq((await asUser(ZB, `select in_use from v_zone_sets where anchor = 'critical_power'`)).rows[0].in_use, true,
+      "designated: in use");
+    // Changing source starts a new CP: both live, one per source.
+    await anchor(ZB, "critical_power", "cp_efforts", 270, { source: "native", on: day(-1) });
+    assertEq((await asUser(ZB, `select power_source, in_use from v_zone_sets where anchor = 'critical_power' order by 1`)).rows,
+      [{ power_source: "developer", in_use: true }, { power_source: "native", in_use: false }], "never converted between sources");
+  });
+
+  await check("TP-6: zone_set_zones: Z2/Z3 at a confirmed AeT (zones.aet_bands, overridable); without one, LTHR fractions, estimated", async () => {
+    await anchor(ZA, "critical_speed", "time_trials", 4.0);
+    await anchor(ZA, "critical_power", "cp_efforts", 300, { source: "native" });
+    const z = (await asUser(ZA, `select zone_set_zones($1::uuid) as z`, [ZA])).rows[0].z;
+    const edges = (zs) => zs.map((x) => [x.zone, num(x.low), num(x.high)]);
+    assertEq([z.hr.basis, z.hr.estimated], ["measured_aet", false], "measured");
+    assertEq(edges(z.hr.zones), [[1, 0, 126], [2, 126, 140], [3, 140, 163], [4, 163, 172], [5, 172, null]],
+      "Z2 = AeT - 10% to AeT; Z3 to 0.95 x LTHR; Z4, Z5 unchanged");
+    assertEq([z.speed.outcome, num(z.speed.anchor), z.power.power_source, num(z.noise.hr_bpm), num(z.noise.cs_pct)],
+      ["ok", 4, "native", 3, 2.5], "speed from CS, power from the designated source, the soft edges");
+    await asUser(ZA, `insert into guardrail_overrides (user_id, rule_key, value, reason) values ('${ZA}', 'zones.aet_bands', '{"z2_width_pct": 5}', 'TP-6 check')`);
+    const o = (await asUser(ZA, `select zone_set_zones($1::uuid) as z`, [ZA])).rows[0].z;
+    assertEq(edges(o.hr.zones).slice(0, 2), [[1, 0, 133], [2, 133, 140]], "the athlete's override reaches the band");
+    await anchor(ZC, "lthr", "tt_30min", 172);
+    await anchor(ZC, "critical_speed", "race", 4.0);
+    const c = (await asUser(ZC, `select zone_set_zones($1::uuid) as z`, [ZC])).rows[0].z;
+    assertEq([c.hr.basis, c.hr.estimated, c.power], ["lthr_fractions", true, null], "no AeT: labelled estimated; no CP: no power zones");
+    assertEq(await codeOf(() => asUser(ZC, `select zone_set_zones('${ZA}'::uuid)`)), "42501", "never another athlete's");
+  });
+
+  // Runs. ZA: the domain run, an old one past the bound, and a run with no streams.
+  const zaRun = await run(ZA, 5, DOMAIN);
+  await run(ZA, 70, DOMAIN);
+  const zaBare = await run(ZA, 4, [[1800, null, 3, null]], { streams: false });
+  const zcTrail = await run(ZC, 6, DOMAIN, { sport: "trail running", power: false, at: `${day(-6)} 07:00:00 America/Denver` });
+  await run(ZC, 6, DOMAIN, { sport: "trail running", source: "strava", fidelity: 10, streams: false,
+                             at: `${day(-6)} 07:00:20 America/Denver` });
+  const zdRun = await run(ZD, 4, DOMAIN);
+  const dom = async (uid) => Object.fromEntries((await asUser(uid, `select * from v_run_domain_time`)).rows.map((x) => [x.activity_id, x]));
+  const secs = (x) => [x.moderate_s, x.heavy_s, x.severe_s, x.not_evaluable_s];
+
+  await check("TP-6: domain time on fixture streams, upper boundary by power from the designated source (then speed)", async () => {
+    let d = await dom(ZA);
+    assertEq([secs(d[zaRun]), d[zaRun].lower_basis, num(d[zaRun].aet_bpm), d[zaRun].upper_basis, num(d[zaRun].upper_anchor),
+              d[zaRun].power_source],
+      [[600, 600, 300, 299], "aet_hr", 140, "power", 300, "native"],
+      "below AeT moderate, AeT to CP heavy, above CP severe; the strap's dropout is not evaluable, never moderate");
+    assertEq([d[zaRun].samples, d[zaRun].model_eligible], [1799, true], "every interval to a next sample counted; the athlete's own file");
+    assertEq([secs(d[zaBare]), d[zaBare].samples], [[0, 0, 0, 1800], 0], "no streams: all of it not evaluable");
+    assertEq(Object.keys(d).length, 2, "the 70-day-old run is past the 56-day bound");
+    await asUser(ZA, `update athlete_training_prefs set power_source = null`);
+    d = await dom(ZA);
+    assertEq([secs(d[zaRun]), d[zaRun].upper_basis, num(d[zaRun].upper_anchor), d[zaRun].power_source],
+      [[600, 600, 300, 299], "speed", 4, null], "no power source: speed against CS on the road");
+    await asUser(ZA, `update athlete_training_prefs set power_source = 'native'`);
+  });
+
+  await check("TP-6: domain time: a trail run's upper boundary is the HR proxy; without an AeT the lower is 0.90 x LTHR, labelled", async () => {
+    const d = await dom(ZC);
+    assertEq([secs(d[zcTrail]), d[zcTrail].lower_basis, num(d[zcTrail].aet_bpm), d[zcTrail].upper_basis, num(d[zcTrail].upper_anchor)],
+      [[1200, 300, 0, 299], "lthr_default", 155, "hr_proxy", 172],
+      "HR 150 is under 0.90 x 172; HR 170 is heavy against LTHR 172; speed is not a boundary on trails");
+    assertEq(d[zcTrail].model_eligible, false, "a Strava copy of the same effort withholds it from the model (most restrictive copy)");
+  });
+
+  await check("TP-6: domain time with no anchors is all not evaluable, never folded into moderate", async () => {
+    const d = await dom(ZD);
+    assertEq([secs(d[zdRun]), d[zdRun].lower_basis, d[zdRun].upper_basis], [[0, 0, 0, 1799], null, null], "no basis, no domain");
+  });
+
+  // ZE: two road runs for training bests (5 s aligned fast segments), with
+  // native power; three treadmill steady runs for the drift test (two under
+  // 5%, one over); an unknown-vert road run that would otherwise lift the AeT;
+  // two races of 30-60 minutes.
+  await asUser(ZE, `insert into athlete_training_prefs (user_id, power_source) values ('${ZE}', 'native')`);
+  const e1 = await run(ZE, 10, [[305, 140, 3.0, 220], [300, 165, 5.0, 340], [600, 150, 3.0, 220]]);
+  const e2 = await run(ZE, 20, [[305, 140, 3.0, 220], [900, 165, 4.5, 300], [305, 150, 3.0, 220]]);
+  const steady = (h1, h2) => [[1680, h1, 3.0, 230], [1020, h2, 3.0, 230]]; // minutes 10-27 at h1, 28-44 at h2
+  await run(ZE, 8, steady(145, 148), { sport: "treadmill running", ascent: null });
+  await run(ZE, 15, steady(147, 150), { sport: "treadmill running", ascent: null });
+  await run(ZE, 22, steady(150, 160), { sport: "treadmill running", ascent: null });
+  await run(ZE, 25, steady(160, 160), { ascent: null });
+  for (const [ago, mins, hr] of [[30, 40, 171], [40, 35, 175]]) {
+    const r = await run(ZE, ago, [[mins * 60, hr, 4.2, 300]], { avgHr: hr, power: false });
+    await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id)
+                    values ($1, 'race', 'TP6 race', $2, 'C', 10, $3)`, [ZE, day(-ago), r]);
+  }
+  const cand = async () => Object.fromEntries((await asUser(ZE, `select * from v_anchor_candidates`)).rows.map((x) => [x.anchor, x]));
+
+  await check("TP-6: best efforts from fixture streams: the best average speed and power at each duration", async () => {
+    const b = (await asUser(ZE, `select activity_id, duration_s, best_speed_mps, best_power_w, power_source
+                                  from v_run_best_efforts where activity_id = any($1::uuid[]) order by activity_id, duration_s`, [[e1, e2]])).rows;
+    const of = (id) => b.filter((x) => x.activity_id === id).map((x) => [x.duration_s, num(x.best_speed_mps), num(x.best_power_w)]);
+    assertEq(of(e1), [[120, 5, 340], [180, 5, 340], [300, 5, 340], [600, 4, 280], [720, 3.833, 270], [900, 3.667, 260]], "E1");
+    assertEq(of(e2), [[120, 4.5, 300], [180, 4.5, 300], [300, 4.5, 300], [600, 4.5, 300], [720, 4.5, 300], [900, 4.5, 300]], "E2");
+    assert(b.every((x) => x.power_source === "native"), "the run's own power source");
+  });
+
+  await check("TP-6: anchor candidates: CS and CP fitted over the bests, AeT from flat steady drift tests, LTHR from races", async () => {
+    const c = await cand();
+    assertEq(Object.keys(c).sort(), ["aet_hr", "critical_power", "critical_speed", "lthr"], "four candidates");
+    const cs = c.critical_speed;
+    assertEq([cs.method, cs.confidence, num(cs.value), num(cs.d_prime_m), cs.supporting_runs, cs.withheld_runs],
+      ["training_bests", "medium", 4.355, 118.3, 2, 0], "least squares over 120-900 s, from 2 runs");
+    assertEq(cs.inputs.efforts.map((x) => [x.seconds, num(x.distance_m)]),
+      [[120, 600], [180, 900], [300, 1500], [600, 2700], [720, 3240], [900, 4050]], "the bests it rests on");
+    const cp = c.critical_power;
+    assertEq([cp.method, num(cp.value), num(cp.w_prime_j), cp.power_source, cp.supporting_runs], ["cp_bests", 280.4, 13630, "native", 2],
+      "work-time over 180-720 s, the designated source only");
+    const aet = c.aet_hr;
+    assertEq([aet.method, num(aet.value), aet.supporting_runs], ["hr_drift", 147, 2],
+      "147 and 145 drifted 2%, within 3 bpm; 150 drifted 6.3%; the unknown-vert road run is not flat");
+    assertEq(aet.inputs.runs.map((x) => [num(x.start_hr), num(x.drift)]), [[147, 2], [145, 2]], "the drift tests it rests on");
+    assertEq([c.lthr.method, num(c.lthr.value), c.lthr.supporting_runs], ["race_effort", 173, 2], "the median of two 30-60 min races");
+    assert(Object.values(c).every((x) => x.proposable && x.exceeds_noise && x.current_value === null && x.pending_zone_set_id === null),
+      "no live anchor: each differs, and 2 runs support it");
+    // The live anchor within the noise: no longer proposable.
+    await anchor(ZE, "critical_speed", "time_trials", 4.3);
+    const again = (await cand()).critical_speed;
+    assertEq([num(again.current_value), num(again.noise_band), again.exceeds_noise, again.proposable], [4.3, 0.108, false, false],
+      "|4.355 - 4.3| is under 2.5% of 4.3");
+    await asUser(ZE, `update zone_sets set superseded_at = now() where user_id = '${ZE}' and anchor = 'critical_speed'`);
+    // CP only from the designated source.
+    await asUser(ZE, `update athlete_training_prefs set power_source = 'developer'`);
+    assertEq(Object.keys(await cand()).includes("critical_power"), false, "the runs' native watts are not a developer CP");
+    await asUser(ZE, `update athlete_training_prefs set power_source = 'native'`);
+  });
+
+  await check("TP-6: the nightly job writes unconfirmed engine proposals, never over a waiting one, never a dismissed value again", async () => {
+    assertEq(await codeOf(() => asUser(ZE, `select propose_zone_set_candidates()`)), "42501", "not callable by an athlete");
+    const n1 = (await db.query(`select propose_zone_set_candidates() as n`)).rows[0].n;
+    const written = (await db.query(`select anchor, method, value, proposed_by, confirmed_at, inputs from zone_sets
+                                      where user_id = $1 and proposed_by = 'engine' order by anchor`, [ZE])).rows;
+    assertEq(written.map((x) => [x.anchor, x.method, num(x.value), x.confirmed_at]),
+      [["aet_hr", "hr_drift", 147, null], ["critical_power", "cp_bests", 280.4, null],
+       ["critical_speed", "training_bests", 4.355, null], ["lthr", "race_effort", 173, null]], "four, all unconfirmed");
+    assert(n1 >= 4, `the job counts what it wrote (${n1}, other athletes' fixtures included)`);
+    assertEq(written[2].inputs.supporting_runs, 2, "the evidence is frozen with it");
+    assertEq((await db.query(`select propose_zone_set_candidates() as n`)).rows[0].n, 0, "nothing while they wait");
+    // The athlete dismisses CS and confirms AeT.
+    await asUser(ZE, `update zone_sets set dismissed_at = now() where user_id = '${ZE}' and anchor = 'critical_speed' and confirmed_at is null`);
+    await asUser(ZE, `update zone_sets set confirmed_at = now() where user_id = '${ZE}' and anchor = 'aet_hr' and confirmed_at is null`);
+    assertEq((await db.query(`select propose_zone_set_candidates() as n`)).rows[0].n, 0,
+      "the dismissed CS is not proposed again, and the confirmed AeT equals its candidate");
+    assertEq((await asUser(ZE, `select num_nonnulls(pending_zone_set_id) as p, proposable from v_anchor_candidates where anchor = 'aet_hr'`)).rows,
+      [{ p: 0, proposable: false }], "AeT: live, within the noise");
+  });
+
+  await check("TP-6: the stream views are security_invoker endurance reads over v_live_activities, and nothing strength reads them", async () => {
+    const views = ["v_anchor_candidates", "v_run_best_efforts", "v_run_domain_time", "v_zone_set_proposals", "v_zone_sets"];
+    const opts = await db.query(`select relname, reloptions from pg_class where relname = any($1) order by 1`, [views]);
+    assertEq(opts.rows.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]), views.map((v) => [v, true]),
+      "security_invoker");
+    const reads = (await db.query(`
+      select distinct v.relname as view, t.relname as uses from pg_depend d
+        join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where v.relname = any($1) and t.relkind in ('r', 'v') and v.relname <> t.relname
+       order by 1, 2`, [views])).rows.map((x) => `${x.view} -> ${x.uses}`);
+    assert(!reads.some((x) => x.endsWith("-> activities")), `never the activities base table: ${reads.join(", ")}`);
+    assert(reads.includes("v_run_domain_time -> activity_streams") && reads.includes("v_run_domain_time -> v_live_activities"),
+      "domain time reads the streams of counted runs");
+    const users = (await db.query(`
+      select distinct v.relname from pg_depend d
+        join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class
+        join pg_class t on t.oid = d.refobjid
+       where t.relname = any($1) and v.relname <> t.relname and not (v.relname = any($1))`, [views])).rows;
+    assertEq(users, [], "no other view is built on them");
+    const cols = (await db.query(`select table_name, column_name from information_schema.columns
+                                   where table_schema = 'public' and table_name = any($1)`, [views])).rows;
+    assertEq(cols.filter((c) => /(^|_)(ratio|score|readiness|composite|pct|percent|index|form|fatigue)(_|$)/.test(c.column_name)), [],
+      "no ratio- or score-shaped column");
+  });
+
+  await check("TP-6: RLS parity: each view as the athlete equals the service read filtered on them, and nobody else's leaks", async () => {
+    for (const v of ["v_run_best_efforts", "v_run_domain_time", "v_anchor_candidates", "v_zone_sets", "v_zone_set_proposals"]) {
+      for (const uid of [ZA, ZB, ZC, ZD, ZE]) {
+        const mine = (await asUser(uid, `select * from ${v} t order by t::text`)).rows;
+        const svc = (await asService(`select * from ${v} t where user_id = $1 order by t::text`, [uid])).rows;
+        assertEq(JSON.stringify(mine), JSON.stringify(svc), `${v} parity for ${uid.slice(-4)}`);
+        assert(mine.every((x) => x.user_id === uid), `${v}: only ${uid.slice(-4)}'s rows`);
+      }
+    }
+    assertEq((await asUser(ZB, `select count(*)::int as n from v_run_best_efforts`)).rows[0].n, 0, "ZB's runs have no streams");
   });
 }
 

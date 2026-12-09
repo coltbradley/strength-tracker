@@ -472,6 +472,9 @@ const EXPECTED_ANNOTATIONS: Record<
   get_adaptation_proposals: { readOnly: true, destructive: false },
   propose_deload: { readOnly: false, destructive: false },
   propose_adjustment: { readOnly: false, destructive: false },
+  // TP-6: a read, and an anchor proposal the athlete confirms in the app.
+  get_zone_sets: { readOnly: true, destructive: false },
+  propose_zone_set: { readOnly: false, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },
