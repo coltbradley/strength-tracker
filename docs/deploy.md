@@ -568,6 +568,35 @@ is never typed, in SQL text or on a command line (audit D-11). By hand, run the
 snippet under "Prompt delivery (the sweep)" with `endurance_sweep_secret` for
 `sweep_secret` and `ENDURANCE_SWEEP_SECRET` for `SWEEP_SECRET`.
 
+Two optional settings, the athlete's daily budget for `/upload`, `/poll` and
+`/backfill` (ST-141, audit D-5). Each athlete's day is their own `app_tz`, so it
+resets at their midnight:
+
+- `ENDURANCE_SYNC_DAILY_REQUESTS`: requests a day across the three routes
+  together. Default 200.
+- `ENDURANCE_SYNC_DAILY_BYTES`: bytes a day that `/upload` may receive (the
+  request body as sent, multipart framing included). Default 268435456
+  (256 MiB, ten full-size 25 MiB uploads).
+
+Unset or not a whole number means the default; `0` closes the routes for
+everyone until it is raised. Each request is charged before its body is read,
+and an upload's bytes before any parser runs; over either limit is **429**
+with `Retry-After` (seconds to the athlete's midnight), and one upload larger
+than a whole day's bytes is **413**. `/sweep` and `/mac` (the cron and the
+owner's Mac pull) are never charged. The counter is `endurance_sync_usage`
+(migration `20261209110000`, service role only, five weeks kept), written only
+by `charge_endurance_sync_budget`, so that migration must be pushed before the
+function that calls it: without it every user route answers 503. Not secrets,
+but set like one, and read at boot (so set first, then deploy):
+
+```bash
+supabase secrets set --remote="$PROJECT_REF" --yes ENDURANCE_SYNC_DAILY_REQUESTS=200 ENDURANCE_SYNC_DAILY_BYTES=268435456
+```
+
+To see who is near a limit, in the SQL editor (no client can read the table):
+`select * from endurance_sync_usage order by day desc, bytes desc limit 20;`.
+Raising a limit needs no migration and no counter reset.
+
 Three Vault rows. Never in a migration, config file or chat:
 
 - `endurance_sweep_secret`: the same value as `ENDURANCE_SWEEP_SECRET`, made
