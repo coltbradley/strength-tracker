@@ -551,6 +551,14 @@ Deno.test("#159 TRENDS: no weigh-in in 7 days shows the latest alone, with no 7d
   assertEquals(formatTrendsLine({ ...DIGEST, bw_7d_n: 0, energy_14d_n: 0 }, "kg"), line);
 });
 
+Deno.test("#170 TRENDS: a null 28-day slope is unknown, never flat; a real 0 is still +0", () => {
+  const one = formatTrendsLine({ ...DIGEST, bw_28d_n: 1, bw_28d_slope_kg_per_week: null, energy_14d_n: 0 }, "kg");
+  assertEquals(one, "\nTRENDS: bodyweight 82.3 kg (7d avg 82.1 kg, n=5; 28d avg 81.8 kg, n=1, slope unknown)");
+  assert(!one.includes("kg/wk") && !one.includes("+0"), one);
+  assertStringIncludes(formatTrendsLine({ ...DIGEST, bw_28d_slope_kg_per_week: 0 }, "kg"), "n=18, +0 kg/wk)");
+  assertStringIncludes(formatTrendsLine({ ...DIGEST, bw_28d_slope_kg_per_week: null }, "lb"), "n=18, slope unknown)");
+});
+
 Deno.test("#159 TRENDS: no 28-day count leaves the 28d part out", () => {
   assertEquals(
     formatTrendsLine({ ...DIGEST, bw_28d_n: 0, energy_14d_n: 0 }, "kg"),
