@@ -43,7 +43,7 @@
 //     this agent has write tools.
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
-import { systemPrompt } from "./prompt.ts";
+import { PROMPT_VERSION, systemPrompt } from "./prompt.ts";
 import { captureError, pgCodeOf, withRequestScope } from "./sentry.ts";
 import {
   extractFromCheckins,
@@ -595,6 +595,9 @@ async function record(a: {
       event: "coach_turn",
       user_id: a.userId,
       ms: Date.now() - a.startedAt,
+      // Which system prompt answered (TP-8). The usage row gains a column for
+      // it with the proposal provenance (TP-9); until then the log has it.
+      prompt_version: PROMPT_VERSION,
       turns: a.turns.length,
       attachments: attachments.length,
       tools: a.tools,
