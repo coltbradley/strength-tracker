@@ -154,6 +154,13 @@ export const BUDGETS = {
   // its calibration says). Every row's facts are read every time, so this is
   // the whole read whatever the verdict.
   ...both("training_picture_today", 3000, "one athlete's Today: v_strength_fatigue_flags (v_adherence in full, most of the cost), v_legs_weekly, v_wellbeing_signals, the load band, the Strength panel, and the guardrail engine (safety, phase gates, the spike-cap baseline)"),
+  // TP-8. Read on every in-app coach turn, in parallel with the other context
+  // sections (under CONTEXT_TIMEOUT_MS) and by get_training_state. Measured
+  // 2026-12-09 on the owner's Mac at nice 5, runner scale 0.60: rls 1,562 ms,
+  // service 1,157 (about 2,600 and 1,930 on the reference). The probes for
+  // guardrail_allowed_actions, which it calls for both kinds, are 91 and 48 ms
+  // (rls, service; running 23) and keep the default.
+  ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates and guardrail_allowed_actions for both kinds, every one read in full for the athlete"),
 };
 
 function both(view, ms, reason) {
@@ -1189,6 +1196,22 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
       sql: `select length(public.coach_safety(${U})::text)` },
     { name: "coach_safety (service)", object: "coach_safety", role: "service_role",
       sql: `select length(public.coach_safety(${U})::text)` },
+  );
+  probes.push(
+    // TP-7 and TP-8: read on EVERY in-app coach turn (the per-turn block reads
+    // coach_state, which calls guardrail_allowed_actions for both kinds) and by
+    // MCP get_training_state and propose_adjustment's check. The whole answer
+    // is serialized, so nothing is skipped.
+    { name: "guardrail_allowed_actions strength (rls)", object: "guardrail_allowed_actions", role: "authenticated",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'strength', '{}'::jsonb)::text)` },
+    { name: "guardrail_allowed_actions strength (service)", object: "guardrail_allowed_actions", role: "service_role",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'strength', '{}'::jsonb)::text)` },
+    { name: "guardrail_allowed_actions running (service)", object: "guardrail_allowed_actions", role: "service_role",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'running', '{}'::jsonb)::text)` },
+    { name: "coach_state (rls)", object: "coach_state", role: "authenticated",
+      sql: `select length(public.coach_state(${U})::text)` },
+    { name: "coach_state (service)", object: "coach_state", role: "service_role",
+      sql: `select length(public.coach_state(${U})::text)` },
   );
   return probes;
 }
