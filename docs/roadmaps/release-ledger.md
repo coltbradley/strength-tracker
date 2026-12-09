@@ -95,4 +95,6 @@ each row by line number.
 
 2026-12-08 (PR #163): A-75 and A-76 are fixed with tests in
 the Garmin code, before the owner's first real backfill (ST-144). Their
-register entries (BE-074, BE-075) are not moved by this change.
+register entries (BE-074, BE-075) moved to `completed_code` on 2026-12-09,
+citing the tests named in the rows above. Live acceptance is still the ST-144
+backfill log.

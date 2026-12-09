@@ -148,8 +148,8 @@ import {
 } from "../lib/setReceipt";
 import type { OutboxEntry } from "../lib/outbox";
 import {
-  circuitPlacement,
-  roundPlacement,
+  memberPlacement,
+  roundPartners,
   supersetGroupEntries,
   supersetRoundView,
   type RoundCount,
@@ -2275,21 +2275,12 @@ export function Session() {
     // number would be stored on an append-only row for good), and rest begins
     // only once the round is complete.
     const kind: BracketKind = loggedDraft.setType === "warmup" ? "warmup" : "working";
-    const pair = twoMemberSuperset(orderedEntries, entryToLog.key);
-    const partner = pair
-      ? pair[0].key === entryToLog.key
-        ? pair[1]
-        : pair[0]
-      : null;
-    // A group of three or more is a circuit: no paired UI, but the same rest
-    // rule (UI-14). Rest follows the round, not each station.
-    const circuit =
-      pair === null
-        ? supersetGroupEntries(orderedEntries, entryToLog.key).filter(
-            (m) => m.key !== entryToLog.key,
-          )
-        : [];
-    const isCircuit = circuit.length >= 2;
+    // Every other member of the run, whatever it tracks (#100): a timed or
+    // ticked-off member is a round member like a reps one, even though only
+    // an all-reps pair gets the paired round UI. A group of three or more is
+    // a circuit: no paired UI, but the same rest rule (UI-14). Rest follows
+    // the round, not each station.
+    const others = roundPartners(orderedEntries, entryToLog.key);
     const roundCountOf = (m: ExerciseEntry): RoundCount =>
       kind === "warmup"
         ? {
@@ -2309,34 +2300,9 @@ export function Session() {
           };
     const mineProgress =
       kind === "warmup" ? warmupCount(entryToLog) : entryProgress(entryToLog);
-    const placement = isCircuit
-      ? circuitPlacement(
-          { progress: mineProgress },
-          circuit.map(roundCountOf),
-        )
-      : roundPlacement(
-      {
-        progress:
-          kind === "warmup" ? warmupCount(entryToLog) : entryProgress(entryToLog),
-      },
-      partner === null
-        ? null
-        : kind === "warmup"
-          ? {
-              progress: warmupCount(partner),
-              skipped:
-                isExerciseSkipped(skips, partner.key) ||
-                areWarmupsSkipped(skips, partner.key),
-              finished:
-                isExerciseSkipped(skips, partner.key) ||
-                areWarmupsSkipped(skips, partner.key) ||
-                warmupCount(partner) >= warmupSets(partner),
-            }
-          : {
-              progress: entryProgress(partner),
-              skipped: isExerciseSkipped(skips, partner.key),
-              finished: entryDone(partner),
-            },
+    const placement = memberPlacement(
+      { progress: mineProgress },
+      others.map(roundCountOf),
     );
 
     try {
@@ -2409,9 +2375,8 @@ export function Session() {
       // No rest after the pair's own last set either: what follows is the
       // next exercise, and the same as the old "Log round" the clock keeps
       // measuring for it.
-      const pairFinished = isCircuit
-        ? doneAfter(entryToLog) && circuit.every(doneAfter)
-        : partner !== null && doneAfter(entryToLog) && doneAfter(partner);
+      const pairFinished =
+        others.length > 0 && doneAfter(entryToLog) && others.every(doneAfter);
       const showStrip = autoStartRest && !placement.roundOpenAfter && !pairFinished;
       if (showStrip)
         setRest({ startedAt: now, targetSeconds: targetRestSeconds, forLabel });
@@ -2979,11 +2944,13 @@ export function Session() {
   };
   /** A1 was logged mid-round and then A2 was skipped: the round closes here,
    *  so the clock and strip start from A1's set rather than staying on the
-   *  PREVIOUS round's end (which would inflate the next set's recorded rest). */
+   *  PREVIOUS round's end (which would inflate the next set's recorded rest).
+   *  Any pair, whatever each member tracks (#100): `logSet` holds the rest
+   *  for a timed or ticked-off partner too, so this must release it too. */
   const startRestAfterSkippedPartner = (skippedEntry: ExerciseEntry) => {
-    const pair = twoMemberSuperset(orderedEntries, skippedEntry.key);
-    if (!pair) return;
-    const partner = pair[0].key === skippedEntry.key ? pair[1] : pair[0];
+    const partners = roundPartners(orderedEntries, skippedEntry.key);
+    if (partners.length !== 1) return;
+    const partner = partners[0];
     if (
       isExerciseSkipped(skips, partner.key) ||
       entryProgress(partner) <= entryProgress(skippedEntry)
