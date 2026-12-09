@@ -21,6 +21,7 @@ vi.mock("../lib/supabase", () => ({
 vi.mock("../lib/errors", () => ({ reportError, toast: vi.fn() }));
 
 import { Login, noAccount } from "./Login";
+import { viWaitFor } from "../test-wait";
 
 const NO_ACCOUNT = new AuthApiError(
   "Signups not allowed for otp",
@@ -40,7 +41,7 @@ async function requestCode(email: string) {
   });
   fireEvent.click(screen.getByRole("button", { name: "Email me a code" }));
   // The request has gone out; wait for the screen to settle on its answer.
-  await vi.waitFor(() => expect(signInWithOtp).toHaveBeenCalledTimes(1));
+  await viWaitFor(() => expect(signInWithOtp).toHaveBeenCalledTimes(1));
   await screen.findByRole("button", { name: /Email me a code|Resend/ });
 }
 
@@ -121,7 +122,7 @@ describe("ST-173: Login against invite-only sign-up", () => {
       error: new AuthRetryableFetchError("Failed to fetch", 0),
     });
     await requestCode("friend@example.com");
-    await vi.waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
     const [err, context] = reportError.mock.calls[0];
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe("Failed to fetch");

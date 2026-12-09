@@ -8,6 +8,7 @@ vi.mock(
 vi.mock("./errors", () => ({ reportError: vi.fn() }));
 import { cacheClearAll, getDb, resetDbForTests } from "./db";
 import * as memory from "./checkinMemory";
+import { viWaitFor } from "../test-wait";
 
 beforeEach(() => resetDbForTests());
 function harness() {
@@ -85,7 +86,7 @@ describe("HEALTH-CHECKIN-MEMORY-RETRY durable recovery", () => {
     );
     const retry = h.make();
     const pending = retry.notify("owner-a");
-    await vi.waitFor(() => expect(h.fetcher).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(h.fetcher).toHaveBeenCalledTimes(1));
     h.owner("owner-b");
     release(new Response('{"complete":true}', { status: 200 }));
     await pending;
@@ -106,7 +107,7 @@ describe("HEALTH-CHECKIN-MEMORY-RETRY durable recovery", () => {
       })
     );
     const retry = h.make(), pending = retry.notify("owner-a");
-    await vi.waitFor(() => expect(h.fetcher).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(h.fetcher).toHaveBeenCalledTimes(1));
     const next = retry.notify("owner-a");
     release(new Response('{"complete":true}', { status: 200 }));
     await Promise.all([pending, next]);

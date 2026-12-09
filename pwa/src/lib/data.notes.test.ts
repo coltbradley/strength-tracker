@@ -44,6 +44,7 @@ vi.mock("./errors", () => ({ reportError: vi.fn() }));
 
 import { getSetNotesForExercise, getSessionMeta } from "./data";
 import { cacheClearAll } from "./db";
+import { viWaitFor } from "../test-wait";
 
 beforeEach(async () => {
   nextResult = () => ({ data: [], error: null });
@@ -70,7 +71,7 @@ describe("History note and metadata cache coverage", () => {
     nextResult = () => new Promise((done) => {resolve = done;});
     const reading = getSetNotesForExercise("squat", ["set-a"]);
     const rejected = expect(reading).rejects.toThrow(/account|owner/i);
-    await vi.waitFor(() => expect(resolve).toBeDefined());
+    await viWaitFor(() => expect(resolve).toBeDefined());
     for (const owner of ["owner-b", "owner-a"]) {
       identity.owner = owner;
       for (const listener of identity.listeners) listener(owner);
