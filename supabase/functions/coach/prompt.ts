@@ -216,7 +216,7 @@ change a default, in the app.
  * to the prompt's text, sections included: prompt.test.ts pins the prompt's
  * SHA-256 to this version, so an edit without a bump fails.
  */
-export const PROMPT_VERSION = "2026-12-09.1";
+export const PROMPT_VERSION = "2026-12-09.2";
 
 export function systemPrompt(today: string, unit: string): string {
   return `You are the strength coach inside a training log app. The person
@@ -314,6 +314,13 @@ it. When you propose a change, choose one of those actions, cite its rule ids
 from evidence, and never write a number outside its range (propose_adjustment
 refuses a lift load outside it). "withheld" there means a data source not
 cleared to reach you, not missing training.
+
+Its not_yet lists each phase they said "Not yet" to moving on from, and the
+day they said it. While a phase is listed, do not propose advancing from it
+or ask again whether they are ready, even when its gates say ready: they have
+answered. It stands until a new run of the phase starts or a gate passes that
+had not passed that day, and the state drops it then. If they ask to move on,
+that is their call.
 
 Use tools for history, trends, days outside this week, or anything you are
 unsure of.

@@ -12862,8 +12862,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
                   values ($1, 'TP8 squat', $2, $3, now(), 'strength', $4)`,
     [C.strength, day(-30), day(90), JSON.stringify([{ kind: "strength_test", priority: "A", label: "TP8 test", exercise_id: "TP8_Squat" }])]);
 
+  // #206 adds not_yet (additive: state_version stays 1).
   const FIELDS = ["state_version", "as_of", "tz", "season", "goal_lens", "safety", "load_week", "load_trend", "run",
-    "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "feel_14d", "fuel", "gaps", "adaptations",
+    "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "not_yet", "feel_14d", "fuel", "gaps", "adaptations",
     "outcomes", "allowed_today", "evidence", "unknown", "truncated"];
   // #188: the outcomes go right after the citation text, the older ones
   // first. A step that has nothing to cut is skipped: with no outcome
@@ -12890,6 +12891,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
         assertEq(s.outcomes, "none", `no outcome yet: none, never an empty list (${uid.slice(-2)})`);
       }
       assert(!s.unknown.includes("screening"), "screening is not missing here: it is carried by coach_safety only");
+      assertEq(s.not_yet, "none", `#206: no Not yet said: none, never an empty list (${uid.slice(-2)})`);
       const sizes = Object.entries(s).map(([k, v]) => `${k} ${JSON.stringify(v).length}`).join(", ");
       // Only the rich athlete loses a section; anyone else at most the
       // catalogue's citation text (a rule's source and population).
@@ -13020,7 +13022,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const cut = await capped(1500);
     assert(cut.truncated.length > 0, "1,500 bytes forces a cut");
     assertEq(cut.truncated, ORDER_NONE.slice(0, cut.truncated.length), "in order, lowest priority first");
-    for (const k of ["safety", "load_week", "run", "gaps", "allowed_today"]) assertEq(cut[k], doc[k], `${k} is never cut`);
+    for (const k of ["safety", "load_week", "run", "gaps", "allowed_today", "not_yet"]) assertEq(cut[k], doc[k], `${k} is never cut`);
     assertEq(cut.evidence.map((e) => e.id), doc.evidence.map((e) => e.id), "the evidence ids stay");
     const all = await capped(0);
     assertEq(all.truncated, ORDER_NONE, "with no room, every step is taken, once");
@@ -15158,6 +15160,259 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       { tbl: "zone_sets", cols: ["model_id", "prompt_version", "state_doc_sha256", "state_version"] },
     ], "the columns, nothing else");
   });
+}
+
+// --- #206: coach_state carries a standing "Not yet" (20261209170000) ---------
+// docs/decisions.md 2026-12-09 "coach_state carries a standing Not yet (#206)".
+// #156's rule moved into phase_not_yet_said_on / phase_not_yet_on, which
+// training_picture_today's row 7 and coach_state's not_yet both call. Every
+// Today read below is compared with #156's own body (loaded from its
+// migration), so the move changed nothing the athlete sees; and each step
+// reads coach_state beside Today: listed exactly while row 7 is quiet.
+console.log("\n#206 coach_state not_yet:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000002060${String(n).padStart(2, "0")}`;
+  const A = { gates: u(1), run: u(2), coach: u(3), runner: u(4), other: u(5) };
+  const everyone = Object.values(A);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'st206-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [A.gates])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const at = (n, hour = 12) => `${day(n)}T${String(hour).padStart(2, "0")}:00:00Z`;
+  // #156's fixture, as #156 writes it: finished lifts of two working sets,
+  // a confirmed season, the athlete's own transitions, a coach's proposal,
+  // a backdated stamp (guard off, test harness only) and a Not yet.
+  const session = async (uid, n, sets = 2) => {
+    const id = (await one(`insert into sessions (id, user_id, started_at, ended_at) values (gen_random_uuid(), $1, $2, $3) returning id`,
+      [uid, at(n, 8), at(n, 9)])).id;
+    for (let i = 0; i < sets; i++) {
+      await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                      values (gen_random_uuid(), $1, $2, 'Barbell_Squat', $3, 'working', 80, 5, $4)`, [uid, id, i, at(n, 8)]);
+    }
+  };
+  const plan = async (uid, lead = "strength") => (await one(
+    `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at, lead)
+     values ($1, '#206 season', $2, $3, now(), $4) returning id`, [uid, day(-60), day(120), lead])).id;
+  const phase = async (uid, planId, pos, name, kind, s, e, gates = { all: [], any: [] }, modality = "strength") => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+     values ($1, $2, $3, $4, $9, $5, $6, $7, $8) returning id`,
+    [uid, planId, pos, name, kind, s, e, JSON.stringify(gates), modality])).id;
+  const move = async (uid, planId, kind, from, to, on, revised = null) => (await asUser(uid,
+    `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on)
+     values ($1, $2, $3, $4, $5, $6, $7) returning id`, [uid, planId, from, to, kind, on, revised])).rows[0].id;
+  const propose = async (uid, planId, kind, from, to, on, revised = null) => (await asService(
+    `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on,
+                                    reason, proposed_by, confirmed_at)
+     values ($1, $2, $3, $4, $5, $6, $7, 'The gates pass', 'coach', null) returning id`,
+    [uid, planId, from, to, kind, on, revised])).rows[0].id;
+  const backdate = async (id, column, n) => {
+    await db.exec(`alter table phase_transitions disable trigger phase_transitions_guard`);
+    try {
+      await db.query(`update phase_transitions set ${column} = $2::timestamptz where id = $1`, [id, at(n, 6)]);
+    } finally {
+      await db.exec(`alter table phase_transitions enable trigger phase_transitions_guard`);
+    }
+  };
+  const notYet = (uid, phaseId, n = null) => {
+    const when = n === null ? new Date().toISOString() : at(n);
+    return asUser(uid,
+      `insert into report_prompts (id, user_id, kind, scheduled_for, channel, responded_at, skipped, phase_id)
+       values (gen_random_uuid(), $1, 'phase_advance', $2::timestamptz, 'in_app', $2::timestamptz, true, $3)`,
+      [uid, when, phaseId]);
+  };
+  // #156's training_picture_today, from its own migration, beside the
+  // rebuilt one: the parity target for every Today read here.
+  const src156 = await readFile(join(root, "supabase/migrations/20261209140000_row7_not_yet_quiet.sql"), "utf8");
+  const body156 = src156.match(/CREATE OR REPLACE FUNCTION public\.training_picture_today\(p_user uuid\)([\s\S]*?\n\$function\$);/);
+  if (!body156) throw new Error("#156's training_picture_today not found in its migration");
+  await db.exec(`
+    create schema st206;
+    create function st206.today_156(p_user uuid) ${body156[1]};
+    grant usage on schema st206 to authenticated, service_role;
+    grant execute on function st206.today_156(uuid) to authenticated, service_role;
+  `);
+  // Today as the athlete, rebuilt and #156's in one statement (one now()).
+  const picture = async (uid) => {
+    const r = (await asUser(uid, `select training_picture_today($1::uuid) as n, st206.today_156($1::uuid) as o`, [uid])).rows[0];
+    assertEq(r.n, r.o, `Today equals #156's body (${uid.slice(-2)})`);
+    return r.n;
+  };
+  const verdictOf = async (uid) => {
+    const v = (await picture(uid)).verdict;
+    return [v.row, v.sentence];
+  };
+  const stateOf = async (uid) => (await asUser(uid, `select coach_state($1::uuid) as s`, [uid])).rows[0].s;
+  const notYetOf = async (uid) => (await stateOf(uid)).not_yet;
+  // A not_yet entry as jsonb orders its keys (by length), so it compares as text.
+  const entry = (phaseId, on, track, extra = {}) => ({ on, track, phase_id: phaseId, ...extra });
+  const QUIET = [9, "On plan. Nothing flagged."];
+  const twoWays = { all: [], any: [{ gate: "sessions_done", count: 2, window_weeks: 3 }, { gate: "working_sets_done", min_sets: 6 }] };
+  const season = async (uid, gates, extra = []) => {
+    const planId = await plan(uid);
+    const acc = await phase(uid, planId, 0, "Accumulation", "accumulation", day(-20), day(20), gates);
+    const int = await phase(uid, planId, 1, "Intensification", "intensification", day(21), day(60), extra[0]);
+    const real = extra.length > 0 ? await phase(uid, planId, 2, "Realization", "realization", day(61), day(100)) : null;
+    const start = await move(uid, planId, "start", null, acc, day(-20));
+    await backdate(start, "confirmed_at", -20);
+    await session(uid, -5);
+    await session(uid, -4);
+    return { plan: planId, acc, int, real };
+  };
+  const G = await season(A.gates, twoWays);
+  const R = await season(A.run, { all: [{ gate: "sessions_done", count: 2, window_weeks: 3 }], any: [] },
+    [{ all: [{ gate: "time_in_phase", min_weeks: 0 }], any: [] }]);
+  const C = await season(A.coach, twoWays);
+  // RUNNER: a running Base, ready on one of two ways out, with a Garmin run
+  // (one the model may not read) since it began: its gate results are
+  // withheld from coach_state (TP-8).
+  const runnerPlan = await plan(A.runner, "endurance");
+  const base = await phase(A.runner, runnerPlan, 0, "Base", "base", day(-20), day(20),
+    { all: [], any: [{ gate: "sessions_done", count: 1, window_weeks: 3 }, { gate: "sessions_done", count: 2, window_weeks: 3 }] },
+    "running");
+  await phase(A.runner, runnerPlan, 1, "Build", "build", day(21), day(60), undefined, "running");
+  await backdate(await move(A.runner, runnerPlan, "start", null, base, day(-20)), "confirmed_at", -20);
+  let ext = 0;
+  const run = (uid, source, n) => db.query(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s, distance_m, fidelity)
+     values ($1, $2, $3, 'running', 'running', $4::timestamptz, 3600, 3600, 10000, 40)`,
+    [uid, source, `st206-${++ext}`, at(n, 7)]);
+  await run(A.runner, "garmin", -10);
+
+  await check("#206 coach_state: after a gates-only Not yet, not_yet names the phase and the day; time, the same gates and an extension keep it", async () => {
+    assertEq([await verdictOf(A.gates), await notYetOf(A.gates)], [[7, "Ready to move to Intensification."], "none"],
+      "row 7 fires; nothing said: none, never an empty list");
+    await notYet(A.gates, G.acc, -3);
+    const s = await stateOf(A.gates);
+    assertEq(s.not_yet, [entry(G.acc, day(-3), "strength")], "the phase, its side and the day it was said");
+    assertEq(await verdictOf(A.gates), QUIET, "Today is quiet for the same phase");
+    assertEq(s.gates.map((g) => [g.phase_id, g.ready, g.by_status]), [[G.acc, true, { pass: 1, not_met: 1 }]],
+      "the gates line still says ready: the Not yet sits beside it, the counts unchanged");
+    assertEq(s.state_version, 1, "additive: still version 1");
+    await move(A.gates, G.plan, "extend", G.acc, G.acc, today, day(30));
+    assertEq([await notYetOf(A.gates), await verdictOf(A.gates)], [s.not_yet, QUIET], "an extension is not a new run");
+  });
+
+  await check("#206 coach_state: a gate that did not pass on the day clears it; a new Not yet lists today", async () => {
+    await session(A.gates, -1); // six working sets: the second way out passes
+    assertEq([await notYetOf(A.gates), await verdictOf(A.gates)], ["none", [7, "Ready to move to Intensification."]],
+      "a new gate passed since day -3: cleared in both");
+    await notYet(A.gates, G.acc);
+    assertEq([await notYetOf(A.gates), await verdictOf(A.gates)],
+      [[entry(G.acc, today, "strength")], QUIET], "said again today");
+  });
+
+  await check("#206 coach_state: a new run of the phase clears it; the next phase starts with none", async () => {
+    await notYet(A.run, R.acc, -2);
+    assertEq([await notYetOf(A.run), await verdictOf(A.run)], [[entry(R.acc, day(-2), "strength")], QUIET],
+      "listed");
+    await move(A.run, R.plan, "repeat", R.acc, R.acc, day(-6));
+    assertEq([await notYetOf(A.run), await verdictOf(A.run)], ["none", [7, "Ready to move to Intensification."]],
+      "a repeat confirmed after it: a new run it did not answer");
+    await notYet(A.run, R.acc);
+    assertEq((await notYetOf(A.run))[0].on, today, "said in the new run");
+    await move(A.run, R.plan, "advance", R.acc, R.int, today);
+    assertEq([await notYetOf(A.run), await verdictOf(A.run)], ["none", [7, "Ready to move to Realization."]],
+      "the next phase: Accumulation's Not yet is not its");
+  });
+
+  await check("#206 coach_state: a coach's advance the athlete dismissed counts; a dismissed extension does not", async () => {
+    const ext = await propose(A.coach, C.plan, "extend", C.acc, C.acc, today, day(30));
+    await asUser(A.coach, `update phase_transitions set dismissed_at = now() where id = $1`, [ext]);
+    assertEq(await notYetOf(A.coach), "none", "declining an extension is no Not yet to moving on");
+    const adv = await propose(A.coach, C.plan, "advance", C.acc, C.int, today);
+    await asUser(A.coach, `update phase_transitions set dismissed_at = now() where id = $1`, [adv]);
+    assertEq([await notYetOf(A.coach), await verdictOf(A.coach)], [[entry(C.acc, today, "strength")], QUIET],
+      "the dismissal is the Not yet");
+    await backdate(adv, "dismissed_at", -3);
+    assertEq((await notYetOf(A.coach))[0].on, day(-3), "on the day it was dismissed");
+  });
+
+  await check("#206 coach_state: where the gate results are withheld, the Not yet said in this run, marked; a new run clears it", async () => {
+    assertEq(await verdictOf(A.runner), [7, "Ready to move to Build."], "ready on the first way out");
+    await notYet(A.runner, base, -3);
+    const s = await stateOf(A.runner);
+    assertEq(s.gates, [{ track: "running", results: "withheld", phase_id: base }], "TP-8: measured over a Garmin run");
+    assertEq(s.not_yet, [entry(base, day(-3), "running", { gates_since: "withheld" })],
+      "the athlete's answer, marked: whether a gate passed since is not the model's to read");
+    await run(A.runner, "manual", -1); // two runs in three weeks: the second way out passes
+    assertEq(await verdictOf(A.runner), [7, "Ready to move to Build."], "Today, the athlete's own read, applies the whole rule");
+    assertEq(await notYetOf(A.runner), s.not_yet, "the document cannot say that a gate passed: it keeps the athlete's word");
+    await move(A.runner, runnerPlan, "repeat", base, base, today);
+    assertEq(await notYetOf(A.runner), "none", "a new run clears it");
+  });
+
+  await check("#206: another athlete and anon are refused; RLS parity; invoker, nothing anon may run", async () => {
+    assertEq(await codeOf(() => asUser(A.other, `select coach_state($1::uuid)`, [A.gates])), "42501", "never another athlete's state");
+    assertEq(await codeOf(() => asUser(A.other, `select phase_not_yet_said_on($1::uuid, $2::uuid)`, [A.gates, G.acc])), "42501",
+      "nor another athlete's Not yet");
+    const gates = (await asService(`select evaluate_phase_gates($1::uuid, $2::uuid) as g`, [A.gates, G.acc])).rows[0].g;
+    assertEq(await codeOf(() => asUser(A.other, `select phase_not_yet_on($1::uuid, $2::uuid, $3::jsonb)`,
+      [A.gates, G.acc, JSON.stringify(gates)])), "42501", "nor whether it stands");
+    assertEq(await codeOf(() => asUser(A.gates, `select phase_not_yet_on($1::uuid, $2::uuid, $3::jsonb)`,
+      [A.gates, C.acc, JSON.stringify(gates)])), "22023", "an evaluation of another phase is refused, never compared");
+    await db.exec(`set role anon`);
+    const anon = [
+      await codeOf(() => db.query(`select coach_state($1::uuid)`, [A.gates])),
+      await codeOf(() => db.query(`select phase_not_yet_said_on($1::uuid, $2::uuid)`, [A.gates, G.acc])),
+      await codeOf(() => db.query(`select phase_not_yet_on($1::uuid, $2::uuid, '{}'::jsonb)`, [A.gates, G.acc])),
+    ];
+    await db.exec(`reset role`);
+    assertEq(anon, ["42501", "42501", "42501"], "anon runs none of them");
+    for (const uid of everyone) {
+      const svc = (await asService(`select coach_state($1::uuid) as s`, [uid])).rows[0].s;
+      assertEq(JSON.stringify(svc), JSON.stringify(await stateOf(uid)), `the service read equals the athlete's (${uid.slice(-2)})`);
+    }
+    const fns = (await db.query(`
+      select p.proname, p.prosecdef as definer, p.provolatile as vol,
+             has_function_privilege('anon', p.oid, 'execute') as anon,
+             has_function_privilege('authenticated', p.oid, 'execute') as authed,
+             has_function_privilege('service_role', p.oid, 'execute') as svc
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public'
+         and p.proname in ('phase_not_yet_said_on', 'phase_not_yet_on', 'coach_state', 'training_picture_today')
+       order by p.proname`)).rows;
+    assertEq(fns.map((f) => [f.proname, f.definer, f.vol, f.anon, f.authed, f.svc]), [
+      ["coach_state", false, "s", false, true, true], ["phase_not_yet_on", false, "s", false, true, true],
+      ["phase_not_yet_said_on", false, "s", false, true, true], ["training_picture_today", false, "s", false, true, true],
+    ], "invoker and stable; the athlete and the service role, never anon");
+  });
+
+  await check("#206 cap: not_yet is never cut, and every document stays under 4 KB", async () => {
+    const doc = (await asService(`select coach_state($1::uuid) as s`, [A.coach])).rows[0].s;
+    assert(Array.isArray(doc.not_yet) && doc.not_yet.length === 1, JSON.stringify(doc.not_yet));
+    const all = (await one(`select coach_state_capped($1::jsonb, 0) as d`, [JSON.stringify(doc)])).d;
+    assert(all.truncated.length > 0 && !all.truncated.includes("not_yet"), `every step taken, none of them not_yet: ${all.truncated}`);
+    assertEq(all.not_yet, doc.not_yet, "kept whole with no room at all");
+    for (const k of ["safety", "load_week", "run", "gaps", "allowed_today"]) assertEq(all[k], doc[k], `${k} still never cut`);
+    for (const uid of everyone) {
+      const n = (await asUser(uid, `select octet_length(coach_state($1::uuid)::text)::int n`, [uid])).rows[0].n;
+      assert(n <= 4096, `${uid.slice(-2)}: ${n} bytes`);
+    }
+  });
+
+  await check("#206: Today equals #156's body for #156's own athletes too, as their fixtures left them", async () => {
+    const u156 = (n) => `00000000-0000-4000-8000-0000000f56${String(n).padStart(2, "0")}`;
+    const rows = [];
+    for (const n of [1, 2, 3, 4]) rows.push((await picture(u156(n))).verdict.row);
+    assertEq(rows, [9, 7, 9, 7], "quiet, the next phase's card, quiet, the other athlete's card");
+  });
+  await db.exec(`drop schema st206 cascade`);
 }
 
 // --- #199 one lead per block (20261209130000) -------------------------------

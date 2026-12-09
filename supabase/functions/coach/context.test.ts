@@ -191,6 +191,8 @@ function stateFor(tag: string, extra: Record<string, unknown> = {}): Record<stri
     },
     flags: [{ exercise_id: "their-secret-lift", lift: "THEIRS Secret Lift", flag: "e1rm_down", latest_on: "2026-12-01" }],
     gates: [],
+    // #206: a standing Not yet to moving on, as jsonb orders its keys.
+    not_yet: [{ on: "2026-12-06", track: "strength", phase_id: `phase-${tag}` }],
     feel_14d: { energy: {}, tags: {}, wellness: {}, wellness_withheld: 0 },
     fuel: "unknown",
     gaps: { lifting: { last_on: "2026-12-07", days: 2, band: "0-7" }, running: "unknown" },
@@ -327,6 +329,8 @@ Deno.test("TP-8 context: the training state renders every field in the spec's or
   assertStringIncludes(block, `allowed_today: {"strength":{"step_kg":2.5,"lifts":[{"exercise_id":"barbell-squat"`);
   assertStringIncludes(block, '"load_kg":[122.5,125]');
   assertStringIncludes(block, 'fuel: "unknown"');
+  // #206: the standing Not yet sits on the line after the gates.
+  assertStringIncludes(block, 'gates: []\nnot_yet: [{"on":"2026-12-06","track":"strength","phase_id":"phase-MINE"}]\n');
   // The prose sections are all still there.
   assertStringIncludes(text, "SCHEDULED TODAY: Lower A");
   assertStringIncludes(text, "RECENT TRAINING");
