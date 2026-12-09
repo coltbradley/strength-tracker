@@ -69,12 +69,13 @@ import { getServerSessionSets } from "../lib/data";
 import { Session } from "./Session";
 
 // #148: every wait in this file is bounded at 5 s, not the 1 s default of
-// findBy*, waitFor and vi.waitFor, and a test at 30 s, not 5 s. On a
-// throttled CPU the first render alone took over a second and a whole test
-// over five, so the verdict depended on the machine's speed. A wait still
-// fails when what it waits for never happens.
+// findBy*, waitFor and vi.waitFor, and each test and hook at 30 s, not 5 and
+// 10 s. On a throttled CPU the first render alone took over a second, a whole
+// test over five and the IndexedDB seeding in beforeEach over ten, so the
+// verdict depended on the machine's speed. A wait still fails when what it
+// waits for never happens.
 configure({ asyncUtilTimeout: 5_000 });
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 afterEach(cleanup);
 

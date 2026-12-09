@@ -70,12 +70,13 @@ import { outbox } from "../lib/sync";
 import { getExercises, getLastActuals, getServerSessionSets } from "../lib/data";
 
 // #148: every wait in this file is bounded at 5 s, not the 1 s default of
-// findBy* and vi.waitFor, and a test at 30 s, not 5 s. On a throttled CPU the
-// first render alone (IndexedDB cache reads, the mocked fetches, several
-// effects) took over a second, so the verdict depended on the machine's
-// speed. A wait still fails when what it waits for never happens.
+// findBy* and vi.waitFor, and each test and hook at 30 s, not 5 and 10 s. On
+// a throttled CPU the first render alone (IndexedDB cache reads, the mocked
+// fetches, several effects) took over a second, so the verdict depended on
+// the machine's speed. A wait still fails when what it waits for never
+// happens.
 configure({ asyncUtilTimeout: 5_000 });
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 function waitFor<T>(check: () => T | Promise<T>) {
   return vi.waitFor(check, { timeout: 5_000 });
 }
