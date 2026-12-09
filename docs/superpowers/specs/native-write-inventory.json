@@ -590,6 +590,24 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/fuelling.ts",
+      "kind": "rpc",
+      "target": "coach_fuel",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/fuelling.ts",
+      "kind": "rpc",
+      "target": "fuel_under_fuelling",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/fuelling.ts",
+      "kind": "rpc",
+      "target": "protein_target",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/guardrails.ts",
       "kind": "rpc",
       "target": "gr_zones_from",

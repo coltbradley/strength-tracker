@@ -1,5 +1,5 @@
 {
-  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. gr_progression and gr_load_range (TP-7, ST-126: 20261208200000) are the progression table of the training-picture spec section 5.3 with the steps as arguments; the tie at exactly target RPE holds (docs/decisions.md 2026-12-08, Allowed actions and the progression table). The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here. The gr_cs_fit, gr_cp_fit, gr_hr_zones and zone_set_resolve cases (TP-6, ST-125: the same spec, sections 4.2-4.3; migration 20261208161000) pin the running anchors: least squares over the efforts, the AeT bands of zones.aet_bands (Z2 = AeT - z2_width_pct to AeT, Z3 to 0.95 x LTHR), and each method's inputs, value and confidence. The strength.fatigue_flags cases (#155, migration 20261209060000) pin the fatigue flags' rule, which carries no number: CONVENTION, precedence 6, no parameter, so no override moves it; v_strength_fatigue_flags computes the flags (scripts/validate-db.mjs).",
+  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. gr_progression and gr_load_range (TP-7, ST-126: 20261208200000) are the progression table of the training-picture spec section 5.3 with the steps as arguments; the tie at exactly target RPE holds (docs/decisions.md 2026-12-08, Allowed actions and the progression table). The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here. The gr_cs_fit, gr_cp_fit, gr_hr_zones and zone_set_resolve cases (TP-6, ST-125: the same spec, sections 4.2-4.3; migration 20261208161000) pin the running anchors: least squares over the efforts, the AeT bands of zones.aet_bands (Z2 = AeT - z2_width_pct to AeT, Z3 to 0.95 x LTHR), and each method's inputs, value and confidence. The strength.fatigue_flags cases (#155, migration 20261209060000) pin the fatigue flags' rule, which carries no number: CONVENTION, precedence 6, no parameter, so no override moves it; v_strength_fatigue_flags computes the flags (scripts/validate-db.mjs). gr_gut_training and gr_under_fuelling (TP-11, ST-130: 20261209150000) are the fuel rules of the training-picture spec section 6.2 with every number as an argument (the catalogue's start, step, ceiling, threshold and counts, read by the callers through guardrail_param): the gut-training target steps by the latest long run's gut tap, stepping up only when that run's carbohydrate was reported, and the under-fuelling pattern counts runs strictly under the line among the last of_last_runs (docs/decisions.md 2026-12-09, Fuel and protein coach rules).",
   "functions": {
     "gr_spike_cap": {
       "args": [
@@ -2212,7 +2212,7 @@
           }
         },
         {
-          "name": "fuel.gut_training: start 45 g/h with no history, 10 g/h steps, precedence of ultra.fuelling",
+          "name": "fuel.gut_training: start 45 g/h with no history, 10 g/h steps, the median of the last 3 reported long runs, precedence of ultra.fuelling",
           "args": [],
           "expect": {
             "fuel.gut_training": {
@@ -2229,13 +2229,18 @@
                   "default": 10,
                   "min": 5,
                   "max": 15
+                },
+                "median_runs": {
+                  "default": 3,
+                  "min": 2,
+                  "max": 5
                 }
               }
             }
           }
         },
         {
-          "name": "fuel.under_fuelling: under 30 g/h on 3 of the last 5 reported runs of 2 h or more",
+          "name": "fuel.under_fuelling: under 30 g/h on 3 of the last 5 reported runs of 2 h or more, at most every 6 weeks",
           "args": [],
           "expect": {
             "fuel.under_fuelling": {
@@ -2262,6 +2267,11 @@
                   "default": 120,
                   "min": 90,
                   "max": 180
+                },
+                "repeat_weeks": {
+                  "default": 6,
+                  "min": 4,
+                  "max": 12
                 }
               }
             }
@@ -2322,6 +2332,43 @@
               "precedence": 6,
               "domain": "strength",
               "source": "Bell 2023 (coach consensus)",
+              "params": {}
+            }
+          }
+        },
+        {
+          "name": "protein.target: 1.6-1.8 g/kg a day and 0.3-0.4 g/kg a meal, MODERATE, so fixed defaults with no override bounds",
+          "args": [],
+          "expect": {
+            "protein.target": {
+              "tag": "MODERATE",
+              "precedence": 6,
+              "domain": "both",
+              "params": {
+                "min_g_per_kg_day": {
+                  "default": 1.6
+                },
+                "max_g_per_kg_day": {
+                  "default": 1.8
+                },
+                "meal_min_g_per_kg": {
+                  "default": 0.3
+                },
+                "meal_max_g_per_kg": {
+                  "default": 0.4
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "nutrition.no_tracking: calorie and macro tracking refused, a CONVENTION behaviour with no parameter",
+          "args": [],
+          "expect": {
+            "nutrition.no_tracking": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "both",
               "params": {}
             }
           }
@@ -2564,6 +2611,66 @@
             "strength.fatigue_flags",
             {
               "sessions": 3
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "fuel.gut_training: a median of the last 5 reported long runs is within its bounds",
+          "args": [
+            "fuel.gut_training",
+            {
+              "median_runs": 5
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "fuel.gut_training: a median of one run is outside its bounds",
+          "args": [
+            "fuel.gut_training",
+            {
+              "median_runs": 1
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "fuel.under_fuelling: at most every 12 weeks is within its bounds",
+          "args": [
+            "fuel.under_fuelling",
+            {
+              "repeat_weeks": 12
+            }
+          ],
+          "expect": true
+        },
+        {
+          "name": "fuel.under_fuelling: every 2 weeks is outside its bounds",
+          "args": [
+            "fuel.under_fuelling",
+            {
+              "repeat_weeks": 2
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "protein.target: a MODERATE range is not the athlete's to override",
+          "args": [
+            "protein.target",
+            {
+              "min_g_per_kg_day": 2.0
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "nutrition.no_tracking: a refusal has no parameter, so no override can switch it off",
+          "args": [
+            "nutrition.no_tracking",
+            {
+              "calories": 1
             }
           ],
           "expect": false
@@ -4582,6 +4689,636 @@
             1,
             1,
             2.5
+          ],
+          "throws": "22023"
+        }
+      ]
+    },
+    "gr_gut_training": {
+      "args": [
+        "jsonb",
+        "int",
+        "boolean",
+        "numeric",
+        "numeric",
+        "numeric"
+      ],
+      "cases": [
+        {
+          "name": "fuel.gut_training: no long run with carbohydrate reported starts at 45 g/h, with no step",
+          "args": [
+            [],
+            0,
+            false,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "start",
+            "from_g_per_h": 45,
+            "median_n": 0,
+            "target_g_per_h": 45,
+            "capped": false
+          }
+        },
+        {
+          "name": "fuel.gut_training: gut 0 with its carbohydrate reported: +10 from the median of the last 3",
+          "args": [
+            [
+              50,
+              40,
+              45
+            ],
+            0,
+            true,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "up",
+            "from_g_per_h": 45,
+            "median_n": 3,
+            "step_g_per_h": 10,
+            "target_g_per_h": 55,
+            "capped": false
+          }
+        },
+        {
+          "name": "fuel.gut_training: gut 1 (mild) still steps up",
+          "args": [
+            [
+              60,
+              55,
+              50
+            ],
+            1,
+            true,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "up",
+            "from_g_per_h": 55,
+            "target_g_per_h": 65
+          }
+        },
+        {
+          "name": "fuel.gut_training: gut 2 (moderate) holds at the median",
+          "args": [
+            [
+              60,
+              55,
+              50
+            ],
+            2,
+            true,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "hold",
+            "from_g_per_h": 55,
+            "target_g_per_h": 55
+          }
+        },
+        {
+          "name": "fuel.gut_training: gut not reported holds",
+          "args": [
+            [
+              60,
+              55,
+              50
+            ],
+            null,
+            true,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "hold",
+            "target_g_per_h": 55,
+            "last_gut": null
+          }
+        },
+        {
+          "name": "fuel.gut_training: gut 0 on a run whose carbohydrate was not reported holds: a tolerance at an unknown intake",
+          "args": [
+            [
+              60,
+              55,
+              50
+            ],
+            0,
+            false,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "hold",
+            "target_g_per_h": 55
+          }
+        },
+        {
+          "name": "fuel.gut_training: gut 3 (severe) steps down 10",
+          "args": [
+            [
+              60,
+              55,
+              50
+            ],
+            3,
+            true,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "down",
+            "from_g_per_h": 55,
+            "target_g_per_h": 45
+          }
+        },
+        {
+          "name": "fuel.gut_training: the race plan's 70 g/h caps a step up, and says so",
+          "args": [
+            [
+              65,
+              62,
+              68
+            ],
+            0,
+            true,
+            45,
+            10,
+            70
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "up",
+            "from_g_per_h": 65,
+            "target_g_per_h": 70,
+            "ceiling_g_per_h": 70,
+            "capped": true
+          }
+        },
+        {
+          "name": "fuel.gut_training: above 90 only when the athlete asks: a race plan of 100 g/h lets the step through",
+          "args": [
+            [
+              90,
+              85,
+              95
+            ],
+            0,
+            true,
+            45,
+            10,
+            100
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "up",
+            "from_g_per_h": 90,
+            "target_g_per_h": 100,
+            "capped": false
+          }
+        },
+        {
+          "name": "fuel.gut_training: the median of two runs is the middle of them, to 0.1 g/h",
+          "args": [
+            [
+              47.3,
+              52.4
+            ],
+            0,
+            true,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "up",
+            "from_g_per_h": 49.9,
+            "median_n": 2,
+            "target_g_per_h": 59.9
+          }
+        },
+        {
+          "name": "fuel.gut_training: a reported 0 g/h is an answer: it counts in the median",
+          "args": [
+            [
+              0,
+              0,
+              30
+            ],
+            0,
+            true,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "up",
+            "from_g_per_h": 0,
+            "median_n": 3,
+            "target_g_per_h": 10
+          }
+        },
+        {
+          "name": "fuel.gut_training: a step down never goes below 0 g/h",
+          "args": [
+            [
+              5
+            ],
+            3,
+            true,
+            45,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "down",
+            "from_g_per_h": 5,
+            "target_g_per_h": 0
+          }
+        },
+        {
+          "name": "fuel.gut_training: a start above the ceiling is capped at it",
+          "args": [
+            [],
+            null,
+            false,
+            45,
+            10,
+            40
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "start",
+            "target_g_per_h": 40,
+            "capped": true
+          }
+        },
+        {
+          "name": "fuel.gut_training: an override's 5 g/h step moves by 5",
+          "args": [
+            [
+              50,
+              40,
+              45
+            ],
+            0,
+            true,
+            45,
+            5,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "up",
+            "step_g_per_h": 5,
+            "target_g_per_h": 50
+          }
+        },
+        {
+          "name": "fuel.gut_training: an override's 60 g/h start is where a first target starts",
+          "args": [
+            [],
+            null,
+            false,
+            60,
+            10,
+            90
+          ],
+          "expect": {
+            "rule": "fuel.gut_training",
+            "outcome": "ok",
+            "move": "start",
+            "from_g_per_h": 60,
+            "target_g_per_h": 60
+          }
+        },
+        {
+          "name": "fuel.gut_training: the gut tap is 0 to 3",
+          "args": [
+            [
+              50
+            ],
+            4,
+            true,
+            45,
+            10,
+            90
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "fuel.gut_training: a rate is never negative",
+          "args": [
+            [
+              50,
+              -1
+            ],
+            0,
+            true,
+            45,
+            10,
+            90
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "fuel.gut_training: the rates are an array",
+          "args": [
+            {
+              "g": 50
+            },
+            0,
+            true,
+            45,
+            10,
+            90
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "fuel.gut_training: the step is above zero",
+          "args": [
+            [
+              50
+            ],
+            0,
+            true,
+            45,
+            0,
+            90
+          ],
+          "throws": "22023"
+        }
+      ]
+    },
+    "gr_under_fuelling": {
+      "args": [
+        "jsonb",
+        "numeric",
+        "int",
+        "int"
+      ],
+      "cases": [
+        {
+          "name": "fuel.under_fuelling: 3 of the last 5 under 30 g/h holds",
+          "args": [
+            [
+              20,
+              45,
+              25,
+              50,
+              28
+            ],
+            30,
+            3,
+            5
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": true,
+            "runs_counted": 5,
+            "runs_under": 3,
+            "needed": 3,
+            "of_last_runs": 5,
+            "under_g_per_h": 30
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: 2 of the last 5 does not hold",
+          "args": [
+            [
+              20,
+              45,
+              25,
+              50,
+              35
+            ],
+            30,
+            3,
+            5
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": false,
+            "runs_counted": 5,
+            "runs_under": 2
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: exactly 30 g/h is not under",
+          "args": [
+            [
+              30,
+              30,
+              30,
+              50,
+              50
+            ],
+            30,
+            3,
+            5
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": false,
+            "runs_under": 0
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: only the last 5 count: older runs under the line do not",
+          "args": [
+            [
+              45,
+              50,
+              20,
+              25,
+              60,
+              10,
+              5
+            ],
+            30,
+            3,
+            5
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": false,
+            "runs_counted": 5,
+            "runs_under": 2
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: 3 of 3 holds: the last 5 need not all exist",
+          "args": [
+            [
+              10,
+              20,
+              25
+            ],
+            30,
+            3,
+            5
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": true,
+            "runs_counted": 3,
+            "runs_under": 3
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: two runs are never a pattern",
+          "args": [
+            [
+              10,
+              20
+            ],
+            30,
+            3,
+            5
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": false,
+            "runs_counted": 2,
+            "runs_under": 2
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: no reported run holds nothing",
+          "args": [
+            [],
+            30,
+            3,
+            5
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": false,
+            "runs_counted": 0,
+            "runs_under": 0
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: a reported 0 g is an answer, and under",
+          "args": [
+            [
+              0,
+              0,
+              0
+            ],
+            30,
+            3,
+            5
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": true,
+            "runs_under": 3
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: an override's line and counts: 4 of the last 4 under 60 g/h",
+          "args": [
+            [
+              50,
+              55,
+              59,
+              45
+            ],
+            60,
+            4,
+            4
+          ],
+          "expect": {
+            "rule": "fuel.under_fuelling",
+            "outcome": "ok",
+            "holds": true,
+            "runs_counted": 4,
+            "runs_under": 4,
+            "of_last_runs": 4,
+            "under_g_per_h": 60
+          }
+        },
+        {
+          "name": "fuel.under_fuelling: runs_under is never more than of_last_runs",
+          "args": [
+            [
+              10,
+              10,
+              10
+            ],
+            30,
+            6,
+            5
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "fuel.under_fuelling: the rates are an array",
+          "args": [
+            null,
+            30,
+            3,
+            5
+          ],
+          "throws": "22023"
+        },
+        {
+          "name": "fuel.under_fuelling: a rate is never negative",
+          "args": [
+            [
+              10,
+              -5,
+              10
+            ],
+            30,
+            3,
+            5
           ],
           "throws": "22023"
         }

@@ -7491,6 +7491,126 @@ of "Proposal provenance and outcome check-back (TP-9, ST-128)" above. Spec
 - *An empty list when there is none.* `[]` reads as "nothing happened";
   `"none"` says nothing was measured yet.
 
+## 2026-12-09: Fuel and protein coach rules (TP-11, ST-130)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`
+sections 5.2, 5.3, 6.2, 6.3, 6.5, 7 and 10. Migration
+`20261209150000_fuel_rules.sql`. Branch `feat/tp11-fuel-rules`. Builds on
+TP-10's `v_fuel_history`, TP-7's allowed actions, TP-13's evidence policy and
+the `coach_observations` frozen-evidence rule.
+
+**What landed.**
+- **`fuel.gut_training` is an allowed action**, kind `fuel` of
+  `guardrail_allowed_actions` (no scope). Inside `ultra.fuelling`'s window
+  (`from_days_before`) before an A race of its `min_race_km` or more, it
+  offers `gut_training.next` (the default) and, beside a step up,
+  `gut_training.hold`. The pure rule is `gr_gut_training`, vectored. Safety
+  that holds running holds it; outside the window it is `not_evaluable`, with
+  the reason.
+- **`fuel.under_fuelling` is an observation** in `coach_observations`: topic
+  `fueling`, open, no check-back date, so the coach's context lists it at
+  once. A daily job (`observe_under_fuelling`, pg_cron "under-fuelling",
+  10:47 UTC) records it. The coach's `record_observation` may record it too,
+  citing the rule. Either way a trigger on `coach_observations` accepts it only
+  when `fuel_under_fuelling` says `due`, read under the athlete's observation
+  lock, and freezes the engine's count into the evidence (`under_fuelling`).
+  The pure rule is `gr_under_fuelling`, vectored. A new observation
+  supersedes an open earlier one.
+- **`protein.target`**, shown and never tracked: `protein_target(user,
+  model_read)` gives the g/kg band a day and a meal, and whole grams at the
+  latest bodyweight. Nothing is captured.
+- **`nutrition.no_tracking`**, a catalogue row with no parameter: calorie
+  counting, macro tracking, food diaries, meal photos and protein intake
+  capture are refused, so the coach reads the refusal with its four evidence
+  fields in `get_guardrails`. validate-db holds that no table or column
+  captures intake.
+- **`coach_fuel(user)`** is the state document's `fuel` field (spec 5.2):
+  the last long runs' g/h, total and gut tap (or `not_reported`), and the
+  gut-training actions when active. `coach_state` still says `unknown`: #188
+  owned it while this was built, and reading `coach_fuel` there is #205.
+- **MCP `get_fuelling`** (read, on for the in-app coach) returns
+  `coach_fuel`, `fuel_under_fuelling` and the model's `protein_target`.
+  `record_observation` passes the trigger's refusal (23514) through as the
+  database's words.
+
+**Every number is a catalogue parameter**, read through `guardrail_param`.
+New parameters: `fuel.gut_training.median_runs` 3 (2-5),
+`fuel.under_fuelling.repeat_weeks` 6 (4-12), and `protein.target`'s 1.6 and
+1.8 g/kg a day and 0.3 and 0.4 g/kg a meal. TP-1 kept the first two in the
+summaries until the piece that computes them needed them. The window, the
+42.2 km and the 90 g/h ceiling are `ultra.fuelling`'s. The CONVENTION ones
+keep the ST-181 marker. The gut tap's cut points (0-1 up, 2 hold, 3 down) are
+the 0-3 scale's own words: the rule's definition, as TP-7's one-RPE margin.
+
+**Choices, each the conservative reading:**
+- **Protein is MODERATE, not CONVENTION.** Spec 6.3 tags the band STRONG
+  (1.6) and MODERATE (1.8), and the evidence policy says never label studied
+  evidence "not tested in studies". The row takes the weaker of the two. Its
+  numbers are fixed defaults with no override bounds (only CONVENTION rows have
+  bounds), so the athlete cannot move them; the owner confirms them with the
+  ST-181 list.
+- **The step needs a known intake.** "+10 after gut <= 1" steps up only when
+  the latest long run also reported its carbohydrate. A tap with no intake
+  holds. Gut 3 steps down whatever was reported. With no reported run, the
+  target is the start with no step.
+- **The median** is of the last `median_runs` long runs (`v_fuel_history`'s
+  over 90 minutes) with carbohydrate reported, rounded to 0.1 g/h like the
+  rate. `median_n` is its count. A reported 0 g is an answer and counts. The
+  target is clamped to [0, ceiling] and says when the ceiling cut it.
+- **The ceiling** is the race's live plan (`race_plans.fuelling
+  .carbs_g_per_h`), else `ultra.fuelling.max_g_per_h`. Only the athlete writes
+  race plans (no service-role writer), so a plan above 90 is the athlete
+  asking.
+- **"Fires" means 3 of the last 5 runs of 2 h or more with carbohydrate
+  reported, strictly under 30 g/h** (30.0 is not under). With fewer than 5
+  such runs, 3 under still holds; 2 never does. A short run, or one with only a
+  gut tap, never counts.
+- **Twice is refused in SQL, for every writer.** The trigger, not the job,
+  holds the throttle. It counts any row citing the rule (the engine's
+  `engine_rule` marker, or `fuel.under_fuelling` in `rule_evidence`), except a
+  PERSONAL finding (`basis personal_evidence`), which cites a rule it would
+  tune.
+- **A pattern must be current.** An observation also needs a counted run
+  newer than the last observation and from inside the repeat window
+  (`stale` otherwise). Without that, the first daily run would record a
+  year-old pattern, and the same five runs would be restated every 6 weeks
+  after the athlete stopped running long. This is a reading, not a new number:
+  it reuses `repeat_weeks`. The owner confirms it with ST-181.
+- **What a model may read.** g/h is built on the run's file (its duration).
+  `coach_fuel` and `fuel_under_fuelling` are model reads, so a run the model
+  may not read keeps its total and gut tap and withholds its g/h. The action
+  carries `model_eligible` (every run in its median may be read), and
+  `coach_fuel` withholds its g/h figures otherwise, as `coach_state` withholds
+  the long run. The under-fuelling count is evaluated over the actual last
+  runs, and one the model may not read withholds the count and records nothing
+  (`withheld`): counted, never measured (TP-9). Evaluating the readable runs
+  alone could skip newer runs that disagree. `protein_target(user, true)`
+  reads `v_bodyweight_model`.
+- **Deleting an observation** is the athlete's choice (owner delete policy):
+  the rule may be recorded again on a newer run. No append-only marker was
+  added for this.
+
+**Not done here:**
+- The state document's `fuel` field in `coach_state`: #205, not
+  `copilot-ready`.
+- Showing protein "once when a strength development block starts" and the
+  native fuel surfaces: the app's (TP-14, TP-15) and the coach's. The read is
+  `protein_target`.
+- Spec 6.2's race-plan and debrief comparison and the "drink to thirst"
+  language are coach-prompt work outside ST-130.
+- AGENTS.md is 21 words under its budget and gains nothing; the rules are in
+  `docs/rules/endurance-and-wellbeing.md` (Fuel rules).
+
+**Rejected:**
+- *Gut training inside kind `running`.* It is not an alternative to `long_run`
+  but a figure for the same run, and `coach_state` would have shown its id
+  with no number while #188 changes that function.
+- *Only the job may record the observation.* TP-13 built `record_observation`
+  for it ("the existing observation path"); the trigger makes both paths one
+  rule.
+- *Counting the readable runs alone* toward under-fuelling. See "What a model
+  may read".
+
 ## 2026-12-09: Row 7 stays quiet after Not yet (#156)
 
 Approved: native-focus decision 6 (entry above, "Native focus and Garmin
