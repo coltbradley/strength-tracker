@@ -10,7 +10,19 @@ import { backfill, BACKFILL_LIMITS } from "../../../scripts/garmin-mac/pull.ts";
 import { INGEST_TOKEN_HEADER, validateStatusPatch, validateWeightSamples, validateWellnessRows } from "./mac.ts";
 import { MAC_KEY_SOURCE, type MacSecrets, remoteTarget } from "./remote_target.ts";
 import type { CachedToken } from "./garmin.ts";
-import { assert, assertEquals, assertRejects, FAKE_KEY, FakeStore, FIXTURE, makeZip, mockGarmin, type MockGarminOptions } from "./test_helpers.ts";
+import {
+  assert,
+  assertEquals,
+  assertRejects,
+  FAKE_KEY,
+  FakeStore,
+  FIXTURE,
+  makeZip,
+  mockGarmin,
+  type MockGarminOptions,
+  testBudget,
+  untouchableBudget,
+} from "./test_helpers.ts";
 
 const U = "owner";
 const NOW = new Date("2026-01-16T12:00:00Z");
@@ -22,11 +34,14 @@ async function setup(pullMode: "mac" | "server" = "mac") {
   store.connections.set(U, { vaultSecret: "garmin_personal_api_key", enabled: true, keyExpiresAt: "2026-12-01T00:00:00Z", pullMode });
   store.devices.set(await sha256Hex(TOKEN), { deviceId: "dev-1", userId: U });
   const logs: Record<string, unknown>[] = [];
+  // The Mac pull is not an athlete's request: every test here would fail on a touch (ST-141).
+  const budget = untouchableBudget();
   const deps: HandlerDeps = {
     store,
     garmin: { fetchFn: () => Promise.reject(new Error("the server must not call Garmin")), now: () => NOW },
     resolveUser: () => Promise.resolve(null),
     sweepSecret: "sweep",
+    budget,
     log: (f) => logs.push(f),
   };
   const server = { calls: [] as string[], fail: null as null | ((path: string) => Response | null) };
@@ -51,7 +66,7 @@ async function setup(pullMode: "mac" | "server" = "mac") {
     },
   };
   const target = remoteTarget({ functionUrl: URL_BASE, ingestToken: TOKEN, fetchFn: serverFetch, secrets });
-  return { store, deps, logs, server, target, secrets, bearer: () => bearer };
+  return { store, deps, logs, server, target, secrets, budget, bearer: () => bearer };
 }
 
 function summary(id: number, startGmt: string) {
@@ -98,6 +113,9 @@ Deno.test("mac pull: one run lands the FIT, wellness and weight as a server pull
   const again = await runGarmin(s.target, { fetchFn: g.fetchFn, now: () => NOW });
   assertEquals([again.status, again.activities?.already_held, again.activities?.inserted], ["ok", 1, 0]);
   assertEquals(g.tokensMinted, 1);
+  // Every /mac and /mac/file call above went past the athlete's budget untouched (ST-141).
+  assert(s.server.calls.length > 5, `the Mac made its calls (${s.server.calls.length})`);
+  assertEquals(s.budget.touched, [], "the Mac pull never consults the budget");
 });
 
 Deno.test("mac pull: a file the server cannot parse comes back as a parse error and the summary is held", async () => {
@@ -324,8 +342,16 @@ Deno.test("server: the sweep skips a Mac-pulled connection and /poll answers wit
   });
   const body = await sweep.json();
   assertEquals(Object.keys(body.results), ["other"]);
-  const poll = await handle(new Request(`${URL_BASE}/poll`, { method: "POST" }), { ...s.deps, resolveUser: () => Promise.resolve(U) });
+  assertEquals(s.budget.touched, [], "the sweep never consults an athlete's budget");
+  // /poll is the athlete's own request, so it is charged (ST-141).
+  const budget = testBudget({ now: () => NOW });
+  const poll = await handle(new Request(`${URL_BASE}/poll`, { method: "POST" }), {
+    ...s.deps,
+    resolveUser: () => Promise.resolve(U),
+    budget,
+  });
   const pb = await poll.json();
   assertEquals([poll.status, pb.result.status], [200, "mac_pull"]);
   assertEquals(s.store.status.get(U), undefined);
+  assertEquals(budget.store.charges.map((c) => [c.userId, c.requests, c.ok]), [[U, 1, true]]);
 });
