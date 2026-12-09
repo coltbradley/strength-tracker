@@ -6842,3 +6842,85 @@ the episodes and the verdicts equal to those reads.
 - Lenses for 10 km and the marathon.
 - The cap's measured cost for a rich athlete.
 - A bounded read of the fatigue flags and benchmarks to cut the per-turn time.
+
+## 2026-12-09: Exit gates carry catalogue evidence (#109)
+
+GitHub issue #109, a TP-13 follow-up: it closes the first "Not done here" item
+of "Evidence policy wiring (ST-132, TP-13)" above. Migration
+`20261209090000_exit_gate_evidence.sql`. Branch `fix/exit-gate-evidence`.
+
+**What changed.**
+- `exit_gate_catalogue()` gives each of the twelve gates an `evidence`
+  object, `{tag, source, population, risk}`, in TP-13's vocabulary: `tag` one
+  of STRONG, MODERATE or CONVENTION, and `risk` one of fitness, tissue, health
+  or race. Modality, parameters, bounds and groups are unchanged, so
+  `exit_gate_valid()` and the `plan_phases` CHECK accept what they did.
+- `exit_gate_evidence(gate)` answers one gate in `guardrail_evidence()`'s
+  shape, and NULL for an unknown gate. It is pure, like the catalogue, and
+  readable by anyone, as `guardrail_evidence()` is: it holds no athlete data.
+- `evaluate_phase_gates()` adds `gate_evidence`, `{gate: evidence}`, for each
+  distinct gate it evaluated. `get_guardrails` (through `guardrail_status`)
+  and `propose_phase_change` (the `evaluation`, frozen into the transition's
+  snapshot) pass it on unchanged.
+- The MCP copy (`lib/seasons.ts`, `CATALOGUE_JSON`) carries the same
+  evidence, and validate-db's parity check holds the two equal.
+  `GATE_SEMANTICS` loses its prose `tag`. `get_season`'s gate definitions
+  carry `evidence` in place of `evidence_tag`.
+- Each body is `pg_get_functiondef` of the replayed chain. Neither function
+  had been replaced since 20261207030000 and 20261207060200; only the added
+  evidence and the added key differ.
+
+**Decisions.**
+- **In the catalogue, not an overlay.** TP-13 used an overlay because TP-1
+  was replacing the 41-row guardrail catalogue in parallel. Nothing replaces
+  the gate catalogue, and a gate had no tag or source in SQL to join to. The
+  four sit with the gate they describe, and the TS copy carries them through
+  the parity check that already exists.
+- **A map per evaluation, not evidence on every result.** A phase may hold 24
+  gates, often the same gate for several lifts. Stamped on each result, the
+  evidence would repeat per lift. It could push a phase change's frozen
+  snapshot past its 12,000-byte limit, and the refusal would then blame the
+  model's own `evidence`. Keyed by gate, the map is bounded by the
+  vocabulary, as TP-8 keeps a rule's evidence once in the state document.
+- **Every gate is CONVENTION.** No study tested any gate as the rule for
+  ending a phase. Every population starts "Not studied as an exit gate", and
+  the tests hold such a gate to CONVENTION, as for the guardrail rules. Where
+  the adaptive spec's section 6 named supporting evidence, the source keeps
+  it: Relph 2023 for `stage_completed`, the spike cap for
+  `long_run_reached`, Grgic 2020's noise floor for `e1rm_gain`, and the
+  refer rules for `no_red_flags`.
+- **`long_run_reached` is CONVENTION, not "MODERATE (distance)".** The
+  MODERATE part is the spike cap that the gate counts within (Frandsen 2025).
+  That cap is its own rule, `spike_cap`, with its own evidence on its own
+  verdicts. Taking a target long run as the signal to move on is coaching
+  practice. One tag per gate (the issue) means the lower one, never an
+  upgrade. The source still names the cap and both of its tags.
+- **Risk** is what following the gate wrongly, or ignoring it, costs at
+  worst:
+  - `tissue` for `stage_completed`, `long_run_reached`, `no_reported_pain`
+    and `no_red_flags`;
+  - `race` for `key_session_done`;
+  - `fitness` for the other seven.
+  - `no_red_flags` reads `guardrail_safety`'s `refer`, which is a bone-stress
+    red flag or the data's REDs item (recurrent bone stress). Both are about
+    bone, so it is `tissue`, not `health`.
+- **No number is added**, and no gate, default or bound changes. The gates
+  still decide only through `phase_gates`.
+- **The values are the repository's reading**, like TP-13's. The wording is
+  the owner's to confirm. Changing a value is a migration and an entry here.
+
+**Not changed:**
+- `coach_state` (TP-8) and `training_picture_today` (#175) read
+  `evaluate_phase_gates` for counts only. They list no gate by name, so a
+  gate's evidence has nothing to attach to there.
+  - The state document's `gates` field is counts by status.
+  - Its `evidence` leaves display rules (`phase_gates`) to the tools that show
+    them.
+  - Today's row 7 already states `phase_gates` with that rule's evidence.
+  - If either starts naming gates, it should carry `gate_evidence` for those
+    names.
+- `evaluate_gate()` returns what it did; a result carries no copy of its
+  gate's evidence.
+- Transition snapshots stored before this change hold gate results without
+  `gate_evidence`. They are memories of what the engine said then, and are
+  never re-labelled.

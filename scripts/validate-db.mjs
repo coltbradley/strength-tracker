@@ -12665,5 +12665,135 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- #109 exit gates carry catalogue evidence (20261209090000) ------------------
+// Training-picture spec section 7: every rule in tool output carries {tag,
+// source, population, risk}. The exit gates' four live in
+// exit_gate_catalogue(); exit_gate_evidence() answers one gate, and
+// evaluate_phase_gates() says each evaluated gate's, once, as gate_evidence.
+// The pure labels are also replayed by scripts/guardrail-vectors.test.mjs.
+console.log("\n#109 exit gate evidence:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const XA = "00000000-0000-4000-8000-0000000b1091"; // the athlete under test
+  const XB = "00000000-0000-4000-8000-0000000b1092"; // someone else
+  await db.exec(`insert into auth.users (id, email) values ('${XA}', 'xa109@example.test'), ('${XB}', 'xb109@example.test');`);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const TAGS = ["STRONG", "MODERATE", "CONVENTION"];
+  const RISKS = ["fitness", "tissue", "health", "race"];
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [XA])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const plan = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+                           values ($1, '#109 season', $2, $3, now()) returning id`, [XA, day(-30), day(90)])).id;
+  const phase = async (pos, name, modality, kind, s, e, gates) => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [XA, plan, pos, name, modality, kind, s, e, JSON.stringify(gates ?? { all: [], any: [] })])).id;
+  // e1rm_gain twice (two lifts): its evidence is said once.
+  const strength = await phase(0, "Accumulation", "strength", "accumulation", day(-14), day(30), {
+    all: [{ gate: "working_sets_done", min_sets: 3 }, { gate: "time_in_phase", min_weeks: 1, max_weeks: 8 }],
+    any: [{ gate: "e1rm_gain", exercise_id: "Barbell_Squat" },
+          { gate: "e1rm_gain", exercise_id: "Barbell_Bench_Press_-_Medium_Grip" },
+          { gate: "rep_pr_at_load", exercise_id: "Barbell_Squat", load_kg: 100 }],
+  });
+  const next = await phase(1, "Intensification", "strength", "intensification", day(31), day(60));
+  const running = await phase(2, "Base", "running", "base", day(-14), day(60));
+  for (const p of [strength, running]) {
+    await asUser(XA, `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on)
+                      values ($1, $2, $3, 'start', $4)`, [XA, plan, p, day(-14)]);
+  }
+  const evalAs = async (uid, phaseId) =>
+    (await asUser(uid, `select evaluate_phase_gates($1, $2) as e`, [uid, phaseId])).rows[0].e;
+
+  await check("#109: every exit gate carries exactly the four evidence fields, as guardrail_evidence() returns them", async () => {
+    const cat = (await one(`select exit_gate_catalogue() as c`)).c;
+    assertEq(Object.keys(cat).length, 12, "the twelve gates");
+    const four = Object.keys((await one(`select guardrail_evidence('phase_gates') as e`)).e).sort();
+    assertEq(four, ["population", "risk", "source", "tag"], "guardrail_evidence's shape");
+    for (const gate of Object.keys(cat)) {
+      const e = (await one(`select exit_gate_evidence($1) as e`, [gate])).e;
+      assert(e, `${gate}: evidence`);
+      assertEq(Object.keys(e).sort(), four, `${gate}: exactly the four`);
+      assertEq(e, cat[gate].evidence, `${gate}: the catalogue's own`);
+      assert(TAGS.includes(e.tag), `${gate}: tag ${e.tag} is one code word`);
+      assert(RISKS.includes(e.risk), `${gate}: risk ${e.risk}`);
+      assert(e.source !== "unknown" && e.population !== "unknown", `${gate}: no unknown label ships`);
+    }
+  });
+
+  await check("#109: unknown gates answer nothing", async () => {
+    for (const g of ["adherence_pct", "phase_gates", "", null]) {
+      assertEq((await one(`select exit_gate_evidence($1::text) as e`, [g])).e, null, `${JSON.stringify(g)}`);
+    }
+  });
+
+  await check("#109 evaluate_phase_gates: each distinct gate's evidence, once; the results and the decision are unchanged", async () => {
+    const e = await evalAs(XA, strength);
+    assertEq(Object.keys(e).sort(), ["all", "any", "at_max", "evaluated_on", "found", "gate_evidence", "in_phase", "kind",
+      "modality", "phase", "phase_id", "proposal", "ready", "started_on"], "the answer gains gate_evidence only");
+    assertEq(Object.keys(e.gate_evidence).sort(), ["e1rm_gain", "rep_pr_at_load", "time_in_phase", "working_sets_done"],
+      "each distinct gate once (e1rm_gain is two gates)");
+    for (const [gate, ev] of Object.entries(e.gate_evidence)) {
+      assertEq(ev, (await one(`select exit_gate_evidence($1) as e`, [gate])).e, `${gate}: as exit_gate_evidence says it`);
+    }
+    assertEq([e.all.length, e.any.length], [2, 3], "every gate still evaluated");
+    assert([...e.all, ...e.any].every((g) => !("evidence" in g)), "a result carries no copy of its own");
+    assertEq((await evalAs(XA, running)).gate_evidence, {}, "a phase with no gates says none");
+    assertEq((await asService(`select evaluate_phase_gates($1, $2) as e`, [XA, strength])).rows[0].e, e,
+      "the service role (the MCP server) gets the athlete's answer");
+    assert(!JSON.stringify(e).match(/%"|percent|adherence/), "still no ratio anywhere in the evaluation");
+  });
+
+  await check("#109: get_guardrails and a phase change pass the gates' evidence on", async () => {
+    const e = await evalAs(XA, strength);
+    const status = (await asUser(XA, `select guardrail_status($1) as s`, [XA])).rows[0].s;
+    const listed = status.phases.find((p) => p.phase_id === strength);
+    assert(listed, "get_guardrails lists the current strength phase");
+    assertEq(listed.gate_evidence, e.gate_evidence, "get_guardrails carries it");
+    const change = (await asUser(XA, `select guardrail_check_phase_change($1, 'advance', $2, $3) as c`,
+      [XA, strength, next])).rows[0].c;
+    assertEq(change.evaluation.gate_evidence, e.gate_evidence,
+      "the phase-change check's evaluation (frozen into the snapshot) carries it");
+  });
+
+  await check("#109: another athlete and anon are refused; the label is the catalogue's, readable by all; nothing new is a definer", async () => {
+    assertEq(await codeOf(() => asUser(XB, `select evaluate_phase_gates($1, $2)`, [XA, strength])), "42501",
+      "never another athlete's evaluation");
+    const theirs = await evalAs(XB, strength);
+    assertEq([theirs.found, theirs.phase_id, "gate_evidence" in theirs], [false, strength, false],
+      "another athlete's phase id finds nothing, and no evidence");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select evaluate_phase_gates($1::uuid, $2::uuid)`, [XA, strength]));
+    const anonLabel = await db.query(`select exit_gate_evidence('e1rm_gain') as e`).then((r) => r.rows[0].e, (err) => err.code);
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon may not evaluate");
+    assertEq(anonLabel, (await one(`select exit_gate_evidence('e1rm_gain') as e`)).e,
+      "a gate's label holds no athlete data: readable as guardrail_evidence is");
+    const fns = (await db.query(`select p.proname, p.prosecdef, p.provolatile,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        has_function_privilege('service_role', p.oid, 'execute') as svc
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname in ('exit_gate_catalogue', 'exit_gate_evidence', 'evaluate_phase_gates')
+      order by 1`)).rows;
+    assertEq(fns.map((f) => [f.proname, f.prosecdef, f.provolatile, f.anon, f.authed, f.svc]), [
+      ["evaluate_phase_gates", false, "s", false, true, true],
+      ["exit_gate_catalogue", false, "i", true, true, true],
+      ["exit_gate_evidence", false, "i", true, true, true],
+    ], "invoker; the catalogue and its label pure; the evaluation keeps its grants");
+  });
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
