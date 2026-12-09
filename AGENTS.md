@@ -165,7 +165,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   (check.)
 - Derived metrics (e1RM, volume, adherence, rest) live in `security_invoker` SQL views only, never
   stored, and set-derived views read `v_live_sets`, never `sets` (endurance: `v_live_activities`).
-  `coach_observations.evidence` is a frozen snapshot, never a current metric. (§ Derived metrics;
+  `coach_observations.evidence`, a proposal's provenance and `adaptation_outcomes` (append-only,
+  written by the check-back job) are frozen snapshots, never a current metric. (§ Derived metrics;
   validate-db.)
 - No SECURITY DEFINER function in `public` is callable by `anon` or `authenticated`; widening the
   empty allowlist needs a decision entry. A view rewrite starts from `pg_get_viewdef`. (§ SECURITY
