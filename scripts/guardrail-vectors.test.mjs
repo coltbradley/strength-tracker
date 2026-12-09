@@ -178,6 +178,42 @@ test("evidence: a practice-only rule is never labelled as studied in a populatio
   }
 });
 
+// --- #109: exit gates carry the same four (20261209090000) ------------------------
+// The exit gates are a second catalogue, exit_gate_catalogue(); each gate's
+// evidence lives in its own entry, and exit_gate_evidence() answers it in
+// guardrail_evidence()'s shape. A gate added without all four fails here.
+
+const TAGS = ["STRONG", "MODERATE", "CONVENTION"];
+const gates = () => db.query(`select exit_gate_catalogue() as c`).then((r) => r.rows[0].c);
+
+test("exit gate evidence: every exit gate has one code tag, a source, a population and a risk", async () => {
+  const cat = await gates();
+  assert.ok(Object.keys(cat).length >= 12, "the twelve gates");
+  for (const [gate, spec] of Object.entries(cat)) {
+    const e = spec.evidence;
+    assert.ok(e, `${gate} has no evidence in exit_gate_catalogue(): add {tag, source, population, risk}`);
+    assert.deepEqual(Object.keys(e).sort(), ["population", "risk", "source", "tag"], `${gate}: exactly the four`);
+    assert.ok(TAGS.includes(e.tag), `${gate}: tag ${e.tag} is one of ${TAGS.join(", ")}`);
+    assert.ok(RISKS.includes(e.risk), `${gate}: risk ${e.risk} is one of ${RISKS.join(", ")}`);
+    for (const k of ["source", "population"]) {
+      assert.ok(typeof e[k] === "string" && e[k].length > 0 && e[k].length <= 140, `${gate}: ${k}`);
+      assert.doesNotMatch(e[k], /[\n\r\t]/, `${gate}: ${k} is one line`);
+    }
+    if (/^Not studied/.test(e.population)) assert.equal(e.tag, "CONVENTION", `${gate}: not studied, so CONVENTION`);
+    const answered = (await db.query(`select exit_gate_evidence($1) as e`, [gate])).rows[0].e;
+    assert.deepEqual(answered, e, `${gate}: exit_gate_evidence answers the catalogue's four`);
+  }
+});
+
+test("exit gate evidence: exit_gate_evidence answers in guardrail_evidence's shape, and nothing for an unknown gate", async () => {
+  const rule = (await db.query(`select guardrail_evidence('phase_gates') as e`)).rows[0].e;
+  const gate = (await db.query(`select exit_gate_evidence('e1rm_gain') as e`)).rows[0].e;
+  assert.deepEqual(Object.keys(gate).sort(), Object.keys(rule).sort(), "the same four keys");
+  for (const unknown of ["adherence_pct", "phase_gates", "", null]) {
+    assert.equal((await db.query(`select exit_gate_evidence($1) as e`, [unknown])).rows[0].e, null, `${unknown}: nothing`);
+  }
+});
+
 // --- TP-5: the Today verdict's precedence table (20261208170000) -----------------
 // vectors/server/training_picture_verdict.json against the pure
 // training_picture_verdict(facts): the first matching row wins, and the block

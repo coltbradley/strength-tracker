@@ -135,7 +135,9 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   day, its structure and prescriptions are locked for good; `sessions.planned_workout_id` is
   immutable. Never bypass with bare PostgREST updates or relax the triggers. An edit on the user's
   behalf passes `confirm_change` into that function, which checks it under the program lock (program,
-  then day). (§ Plan locks; validate-db, `scripts/plan-confirm-race.test.mjs`.)
+  then day). Each such change bumps `programs.revision` under that lock, and the app's draft confirm
+  compares it in its own UPDATE, never in a read before. (§ Plan locks; validate-db,
+  `scripts/plan-confirm-race.test.mjs`.)
 - Structure is adjacency: a ramp (same exercise consecutively), `superset_group`, `section`. The
   unit of grouping and reordering is the ENTRY, never one row. Main work is the null section,
   rendered as a label in both the plan editor and the session screen. A fourth grouping mechanism

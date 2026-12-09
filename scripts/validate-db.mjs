@@ -11461,9 +11461,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const held = await db.transaction(async (tx) => {
       await tx.exec("set local role service_role");
       await tx.query(`select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, false)`, [PC, day]);
-      // A row lock is recorded in the tuple's xmax: this transaction's id.
+      // Since #111 the program lock is the revision bump: an UPDATE, so the
+      // row version this transaction sees is its own (xmin), held until it
+      // ends. (ST-191's FOR SHARE was recorded in xmax instead.)
       return (await tx.query(
-        `select (p.xmax::text::bigint = txid_current() % 4294967296) as mine from programs p where p.id = $1`, [program])).rows[0].mine;
+        `select (p.xmin::text::bigint = txid_current() % 4294967296) as mine from programs p where p.id = $1`, [program])).rows[0].mine;
     });
     assertEq(held, true, "program row locked by the edit");
   });
@@ -11487,6 +11489,147 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       [PC, await op(), confirmedProgram, workout, rows]);
     assertEq((await db.query(`select count(*)::int as n from planned_workouts where program_id = $1`, [confirmedProgram])).rows[0].n,
       2, "owner added a day to their confirmed program");
+  });
+}
+
+// --- #111: the card's confirm compares programs.revision in its own UPDATE (20261209070000)
+// Sequential cases on PGlite. The interleaved one (an edit committing between
+// the card's read and its UPDATE, and an edit the UPDATE has to wait for) runs
+// on a throwaway Postgres in scripts/plan-confirm-race.test.mjs.
+console.log("\n#111 draft confirm revision:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const PR = await freshId();
+  await db.query(`insert into auth.users (id, email) values ($1, 'draft-revision@example.test')`, [PR]);
+  const rx = (exercise_id, position) => ({
+    exercise_id, position, sets: 3, reps_min: 5, reps_max: 5,
+    set_type: "working", tracking: "reps", superset_group: null, section: null,
+    load_kg: null, load_pct_tm: null, load_entry: null, entered_load: null, entered_unit: null,
+    rest_seconds: null, notes: null, role: null,
+  });
+  const draft = async (name) => {
+    const program = (await db.query(
+      `insert into programs (user_id, name, confirmed_at) values ($1, $2, null) returning id`, [PR, name])).rows[0].id;
+    const day = (await db.query(
+      `insert into planned_workouts (user_id, program_id, day_index, label, scheduled_date)
+       values ($1, $2, 0, 'Lower', current_date + 3) returning id`, [PR, program])).rows[0].id;
+    await db.query(
+      `insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max)
+       values ($1, $2, 'Barbell_Squat', 0, 3, 5, 5)`, [PR, day]);
+    return { program, day };
+  };
+  const revision = async (program) =>
+    (await db.query(`select revision from programs where id = $1`, [program])).rows[0].revision;
+  // The card's confirm, exactly as the PWA sends it through PostgREST: one
+  // UPDATE, filtered to a pending draft at the revision the card loaded.
+  const cardConfirm = (program, reviewed) => asUser(PR,
+    `update programs set confirmed_at = now()
+      where id = $1 and confirmed_at is null and discarded_at is null and revision = $2 returning id`,
+    [program, reviewed]);
+  const confirmedAt = async (program) =>
+    (await db.query(`select confirmed_at from programs where id = $1`, [program])).rows[0].confirmed_at;
+  const refusal = async (run) => {
+    try { await run(); return "accepted"; } catch (e) { return `${e.code}: ${e.message}`; }
+  };
+
+  await check("#111: programs.revision is NOT NULL, defaults to 0, and the owner reads it", async () => {
+    const col = (await db.query(`select data_type, is_nullable, column_default from information_schema.columns
+      where table_schema = 'public' and table_name = 'programs' and column_name = 'revision'`)).rows[0];
+    assertEq([col.data_type, col.is_nullable, col.column_default], ["integer", "NO", "0"], "column shape");
+    const { program } = await draft("Fresh");
+    assertEq((await asUser(PR, `select revision from programs where id = $1`, [program])).rows[0].revision, 0,
+      "a program inserted without the key starts at 0");
+    // A PostgREST bulk insert writes a missing key as NULL, not the default
+    // (AGENTS.md, Bulk inserts): that fails loudly instead of storing a
+    // revision no confirm could ever match.
+    assertEq(await refusal(() => db.query(`insert into programs (user_id, name, revision) values ($1, 'Null revision', null)`, [PR])),
+      `23502: null value in column "revision" of relation "programs" violates not-null constraint`, "NULL refused");
+  });
+
+  await check("#111: a confirm sent with a stale revision changes nothing; the matching one confirms", async () => {
+    const { program, day } = await draft("Stale card");
+    const loaded = await revision(program);
+    // The coach edits the draft after the card loaded it (no decision needed
+    // on a draft).
+    await asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{"label":"Edited"}'::jsonb, false)`,
+      [PR, day, JSON.stringify([rx("Barbell_Deadlift", 0)])]);
+    assertEq(await revision(program), loaded + 1, "the edit bumped the revision");
+    assertEq((await cardConfirm(program, loaded)).rows.length, 0, "stale revision: zero rows");
+    assertEq(await confirmedAt(program), null, "still a draft, still off the calendar");
+    // The card reloads, shows the edit, and the lifter confirms what is there.
+    assertEq((await cardConfirm(program, loaded + 1)).rows.length, 1, "matching revision: confirmed");
+    assert((await confirmedAt(program)) !== null, "on the calendar");
+    assertEq((await cardConfirm(program, loaded + 1)).rows.length, 0, "a confirmed program is not confirmed twice");
+  });
+
+  await check("#111: every Claude edit to a draft bumps the revision by one", async () => {
+    const svc = (sql, params) => asService(sql, params);
+    const bumps = async (program, run) => {
+      const before = await revision(program);
+      await run();
+      return (await revision(program)) - before;
+    };
+    const { program, day } = await draft("Every door");
+    const rows = JSON.stringify([rx("Barbell_Deadlift", 0)]);
+    assertEq(await bumps(program, () => svc(
+      `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`, [PR, day, rows])),
+      1, "update_planned_workout: rows replaced");
+    assertEq(await bumps(program, () => svc(
+      `select replace_planned_workout_prescriptions($1, $2, null, '{"scheduled_date":"2026-12-31"}'::jsonb, false)`, [PR, day])),
+      1, "update_planned_workout: day moved, no rows touched");
+    const repeatOp = await freshId();
+    const request = { planned_workout_id: day, scheduled_date: "2027-01-07", confirm_change: false };
+    const repeat = () => svc(`select repeat_planned_workout_atomic($1, $2, $3, $4, false, $5::jsonb, $6::jsonb)`,
+      [PR, repeatOp, day, program, JSON.stringify({ label: "Again", scheduled_date: "2027-01-07", request, tool_details: {} }), rows]);
+    assertEq(await bumps(program, repeat), 1, "repeat_planned_workout: a day added");
+    assertEq(await bumps(program, repeat), 0, "a replayed repeat changes nothing, so bumps nothing");
+    const createOp = await freshId();
+    assertEq(await bumps(program, () => svc(
+      `select create_planned_workout_atomic($1, $2, $3, false, '{"label":"Added"}'::jsonb, $4::jsonb)`,
+      [PR, createOp, program, rows])),
+      1, "create_planned_workout_atomic on the user's behalf: a day added to the draft");
+    assertEq(await bumps(program, () => svc(`select record_program_guardrail_review($1, $2, $3::jsonb)`,
+      [PR, program, JSON.stringify({ authored_by: "human_coach", checked_at: "2026-12-09T08:00:00Z", warnings: [] })])),
+      1, "the guardrail review the card shows");
+    assertEq(await bumps(program, () => svc(`select record_program_guardrail_review($1, $2, null)`, [PR, program])),
+      0, "no review, no write, no bump");
+
+    // upsert_program with a phase_id appends to the phase's live program.
+    const plan = await freshId(), phase = await freshId();
+    await db.query(`insert into training_plans (id, user_id, objective, starts_on, ends_on)
+      values ($1, $2, 'Revision plan', '2027-01-01', '2027-03-01')`, [plan, PR]);
+    await db.query(`insert into plan_phases (id, user_id, plan_id, position, name, starts_on, ends_on)
+      values ($1, $2, $3, 0, 'Base', '2027-01-01', '2027-03-01')`, [phase, PR, plan]);
+    // upsert_program sends no guardrail_review key when nothing was flagged.
+    const write = async (review) => svc(`select write_program_atomic($1, $2, $3, false, $4::jsonb) as r`, [PR, await freshId(), phase,
+      JSON.stringify({ name: "Phase program", guardrail_review: review,
+        workouts: [{ day_index: 0, scheduled_date: "2027-01-12", prescriptions: [rx("Barbell_Squat", 0)] }] })]);
+    const created = (await write(undefined)).rows[0].r;
+    assertEq([created.created_program, await revision(created.program_id)], [true, 0], "a new program starts at 0");
+    assertEq(await bumps(created.program_id, () => write(undefined)), 1, "a phase append with no review");
+    assertEq(await bumps(created.program_id, () => write({ authored_by: "claude", checked_at: "2026-12-09T08:00:00Z",
+      warnings: [{ rule: "r", reason: "Heavy week." }] })), 1, "a phase append with a review: one bump, not two");
+    assertEq((await db.query(`select guardrail_review -> 'warnings' as w from programs where id = $1`, [created.program_id])).rows[0].w,
+      [{ rule: "r", reason: "Heavy week." }], "the append still merges the review");
+  });
+
+  await check("#111: a refused edit leaves the revision where it was", async () => {
+    const { program, day } = await draft("Refused edit");
+    assertEq((await cardConfirm(program, 0)).rows.length, 1, "confirmed at 0");
+    assertEq(await refusal(() => asService(
+      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, false)`, [PR, day])),
+      "22023: confirmed program requires confirm_change", "no decision on a confirmed program");
+    assertEq(await revision(program), 0, "the bump rolled back with the refusal");
+  });
+
+  await check("#111: MCP confirm_program's UPDATE carries no revision and is unchanged", async () => {
+    const { program, day } = await draft("Desktop confirm");
+    await asService(`select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, false)`, [PR, day]);
+    // confirm_program.ts: id, owner, pending, live. The lifter approved in
+    // chat what the model summarised; there is no client-read revision.
+    const r = await asService(`update programs set confirmed_at = now()
+      where id = $1 and user_id = $2 and confirmed_at is null and discarded_at is null returning id`, [program, PR]);
+    assertEq(r.rows.length, 1, "confirmed at revision 1 without naming it");
   });
 }
 
@@ -12846,6 +12989,136 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(fns.map((f) => [f.proname, f.prosecdef, f.provolatile]), [
       ["coach_goal_lens", false, "i"], ["coach_state", false, "s"], ["coach_state_capped", false, "i"],
     ], "invoker; the lens and the cap are pure, the read is stable");
+  });
+}
+
+// --- #109 exit gates carry catalogue evidence (20261209090000) ------------------
+// Training-picture spec section 7: every rule in tool output carries {tag,
+// source, population, risk}. The exit gates' four live in
+// exit_gate_catalogue(); exit_gate_evidence() answers one gate, and
+// evaluate_phase_gates() says each evaluated gate's, once, as gate_evidence.
+// The pure labels are also replayed by scripts/guardrail-vectors.test.mjs.
+console.log("\n#109 exit gate evidence:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const XA = "00000000-0000-4000-8000-0000000b1091"; // the athlete under test
+  const XB = "00000000-0000-4000-8000-0000000b1092"; // someone else
+  await db.exec(`insert into auth.users (id, email) values ('${XA}', 'xa109@example.test'), ('${XB}', 'xb109@example.test');`);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const TAGS = ["STRONG", "MODERATE", "CONVENTION"];
+  const RISKS = ["fitness", "tissue", "health", "race"];
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [XA])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const plan = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+                           values ($1, '#109 season', $2, $3, now()) returning id`, [XA, day(-30), day(90)])).id;
+  const phase = async (pos, name, modality, kind, s, e, gates) => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [XA, plan, pos, name, modality, kind, s, e, JSON.stringify(gates ?? { all: [], any: [] })])).id;
+  // e1rm_gain twice (two lifts): its evidence is said once.
+  const strength = await phase(0, "Accumulation", "strength", "accumulation", day(-14), day(30), {
+    all: [{ gate: "working_sets_done", min_sets: 3 }, { gate: "time_in_phase", min_weeks: 1, max_weeks: 8 }],
+    any: [{ gate: "e1rm_gain", exercise_id: "Barbell_Squat" },
+          { gate: "e1rm_gain", exercise_id: "Barbell_Bench_Press_-_Medium_Grip" },
+          { gate: "rep_pr_at_load", exercise_id: "Barbell_Squat", load_kg: 100 }],
+  });
+  const next = await phase(1, "Intensification", "strength", "intensification", day(31), day(60));
+  const running = await phase(2, "Base", "running", "base", day(-14), day(60));
+  for (const p of [strength, running]) {
+    await asUser(XA, `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on)
+                      values ($1, $2, $3, 'start', $4)`, [XA, plan, p, day(-14)]);
+  }
+  const evalAs = async (uid, phaseId) =>
+    (await asUser(uid, `select evaluate_phase_gates($1, $2) as e`, [uid, phaseId])).rows[0].e;
+
+  await check("#109: every exit gate carries exactly the four evidence fields, as guardrail_evidence() returns them", async () => {
+    const cat = (await one(`select exit_gate_catalogue() as c`)).c;
+    assertEq(Object.keys(cat).length, 12, "the twelve gates");
+    const four = Object.keys((await one(`select guardrail_evidence('phase_gates') as e`)).e).sort();
+    assertEq(four, ["population", "risk", "source", "tag"], "guardrail_evidence's shape");
+    for (const gate of Object.keys(cat)) {
+      const e = (await one(`select exit_gate_evidence($1) as e`, [gate])).e;
+      assert(e, `${gate}: evidence`);
+      assertEq(Object.keys(e).sort(), four, `${gate}: exactly the four`);
+      assertEq(e, cat[gate].evidence, `${gate}: the catalogue's own`);
+      assert(TAGS.includes(e.tag), `${gate}: tag ${e.tag} is one code word`);
+      assert(RISKS.includes(e.risk), `${gate}: risk ${e.risk}`);
+      assert(e.source !== "unknown" && e.population !== "unknown", `${gate}: no unknown label ships`);
+    }
+  });
+
+  await check("#109: unknown gates answer nothing", async () => {
+    for (const g of ["adherence_pct", "phase_gates", "", null]) {
+      assertEq((await one(`select exit_gate_evidence($1::text) as e`, [g])).e, null, `${JSON.stringify(g)}`);
+    }
+  });
+
+  await check("#109 evaluate_phase_gates: each distinct gate's evidence, once; the results and the decision are unchanged", async () => {
+    const e = await evalAs(XA, strength);
+    assertEq(Object.keys(e).sort(), ["all", "any", "at_max", "evaluated_on", "found", "gate_evidence", "in_phase", "kind",
+      "modality", "phase", "phase_id", "proposal", "ready", "started_on"], "the answer gains gate_evidence only");
+    assertEq(Object.keys(e.gate_evidence).sort(), ["e1rm_gain", "rep_pr_at_load", "time_in_phase", "working_sets_done"],
+      "each distinct gate once (e1rm_gain is two gates)");
+    for (const [gate, ev] of Object.entries(e.gate_evidence)) {
+      assertEq(ev, (await one(`select exit_gate_evidence($1) as e`, [gate])).e, `${gate}: as exit_gate_evidence says it`);
+    }
+    assertEq([e.all.length, e.any.length], [2, 3], "every gate still evaluated");
+    assert([...e.all, ...e.any].every((g) => !("evidence" in g)), "a result carries no copy of its own");
+    assertEq((await evalAs(XA, running)).gate_evidence, {}, "a phase with no gates says none");
+    assertEq((await asService(`select evaluate_phase_gates($1, $2) as e`, [XA, strength])).rows[0].e, e,
+      "the service role (the MCP server) gets the athlete's answer");
+    assert(!JSON.stringify(e).match(/%"|percent|adherence/), "still no ratio anywhere in the evaluation");
+  });
+
+  await check("#109: get_guardrails and a phase change pass the gates' evidence on", async () => {
+    const e = await evalAs(XA, strength);
+    const status = (await asUser(XA, `select guardrail_status($1) as s`, [XA])).rows[0].s;
+    const listed = status.phases.find((p) => p.phase_id === strength);
+    assert(listed, "get_guardrails lists the current strength phase");
+    assertEq(listed.gate_evidence, e.gate_evidence, "get_guardrails carries it");
+    const change = (await asUser(XA, `select guardrail_check_phase_change($1, 'advance', $2, $3) as c`,
+      [XA, strength, next])).rows[0].c;
+    assertEq(change.evaluation.gate_evidence, e.gate_evidence,
+      "the phase-change check's evaluation (frozen into the snapshot) carries it");
+  });
+
+  await check("#109: another athlete and anon are refused; the label is the catalogue's, readable by all; nothing new is a definer", async () => {
+    assertEq(await codeOf(() => asUser(XB, `select evaluate_phase_gates($1, $2)`, [XA, strength])), "42501",
+      "never another athlete's evaluation");
+    const theirs = await evalAs(XB, strength);
+    assertEq([theirs.found, theirs.phase_id, "gate_evidence" in theirs], [false, strength, false],
+      "another athlete's phase id finds nothing, and no evidence");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select evaluate_phase_gates($1::uuid, $2::uuid)`, [XA, strength]));
+    const anonLabel = await db.query(`select exit_gate_evidence('e1rm_gain') as e`).then((r) => r.rows[0].e, (err) => err.code);
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon may not evaluate");
+    assertEq(anonLabel, (await one(`select exit_gate_evidence('e1rm_gain') as e`)).e,
+      "a gate's label holds no athlete data: readable as guardrail_evidence is");
+    const fns = (await db.query(`select p.proname, p.prosecdef, p.provolatile,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        has_function_privilege('service_role', p.oid, 'execute') as svc
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname in ('exit_gate_catalogue', 'exit_gate_evidence', 'evaluate_phase_gates')
+      order by 1`)).rows;
+    assertEq(fns.map((f) => [f.proname, f.prosecdef, f.provolatile, f.anon, f.authed, f.svc]), [
+      ["evaluate_phase_gates", false, "s", false, true, true],
+      ["exit_gate_catalogue", false, "i", true, true, true],
+      ["exit_gate_evidence", false, "i", true, true, true],
+    ], "invoker; the catalogue and its label pure; the evaluation keeps its grants");
   });
 }
 

@@ -36,6 +36,29 @@ Deno.test("the gate vocabulary is the spec's twelve, each with its meaning", () 
   }
 });
 
+// #109: every gate carries {tag, source, population, risk} in the closed
+// vocabulary (training-picture spec section 7, TP-13's words). The copy's
+// values are the SQL catalogue's (validate-db's parity check); this fails for
+// a gate added to the copy without all four.
+Deno.test("every gate carries its evidence: one code tag, a source, a population and a risk", () => {
+  const TAGS = ["STRONG", "MODERATE", "CONVENTION"];
+  const RISKS = ["fitness", "tissue", "health", "race"];
+  for (const [name, spec] of Object.entries(GATE_CATALOGUE)) {
+    const e = spec.evidence;
+    assertEquals(typeof e, "object", `${name}: evidence`);
+    assertEquals(Object.keys(e).sort(), ["population", "risk", "source", "tag"], `${name}: exactly the four`);
+    assertEquals(TAGS.includes(e.tag), true, `${name}: tag ${e.tag} is one code word`);
+    assertEquals(RISKS.includes(e.risk), true, `${name}: risk ${e.risk}`);
+    for (const k of ["source", "population"] as const) {
+      assertEquals(typeof e[k] === "string" && e[k].length > 0 && e[k].length <= 140, true, `${name}: ${k}`);
+      assertEquals(/[\n\r\t]/.test(e[k]), false, `${name}: ${k} is one line`);
+    }
+    // A practice-only gate is never labelled as studied: "Not studied" is CONVENTION.
+    if (/^Not studied/.test(e.population)) assertEquals(e.tag, "CONVENTION", `${name}: not studied, so CONVENTION`);
+    assertEquals(describeGate({ gate: name }).evidence, e, `${name}: describeGate carries it`);
+  }
+});
+
 Deno.test("no gate is a done/planned ratio", () => {
   for (const [name, spec] of Object.entries(GATE_CATALOGUE)) {
     for (const p of Object.keys(spec.params)) {
