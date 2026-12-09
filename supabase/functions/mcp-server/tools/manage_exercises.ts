@@ -18,7 +18,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
-import { must } from "../lib/db.ts";
+import { canSeeExercise, must } from "../lib/db.ts";
 import {
   guard,
   jsonResult,
@@ -41,15 +41,14 @@ interface ExerciseLookup {
  * same thing as "no such exercise" -- confirming that an id exists but is
  * another person's is itself a leak.
  *
- * A custom row with NO owner is treated as not-mine too. That combination only
- * arises if a claim failed midway, and quietly letting anyone edit it is the
- * wrong recovery.
+ * Whether the caller can see the row is `canSeeExercise`, the one visibility
+ * rule in lib/db.ts, never a second copy of it here that could drift (#168).
+ * That rule treats a custom row with NO owner as not-mine too. That
+ * combination only arises if a claim failed midway, and quietly letting
+ * anyone edit it is the wrong recovery.
  */
 function assertVisible(row: ExerciseLookup, userId: string, id: string): void {
-  if (row.source !== "custom") return;
-  const owners = row.exercise_owners;
-  const list = owners === null ? [] : Array.isArray(owners) ? owners : [owners];
-  if (list.some((o) => o.user_id === userId)) return;
+  if (canSeeExercise(row, userId)) return;
   throw new ToolError(
     `No exercise with id '${id}'. Use search_exercises to find the right slug.`,
   );
