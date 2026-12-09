@@ -113,8 +113,9 @@ export const APPEND_ONLY_POLICY_RULES = {
   // athlete's training prefs row is updated, never deleted.
   zone_sets: ["delete"],
   athlete_training_prefs: ["delete"],
-  // TP-12: a screening answer set is withdrawn (stamped), never deleted, until
-  // the owner decides whether withdrawal should hard-delete (spec 10, Q7).
+  // TP-12: a screening answer set is withdrawn (stamped). The owner decided
+  // (decisions.md 2026-12-09, Q7) that a WITHDRAWN set may also be deleted by
+  // its owner: one allowlisted policy below; any other delete policy fails.
   screening_answers: ["delete"],
   // TP-9: an adaptation's outcome is a frozen measurement, written once by the
   // check-back job; nothing updates or deletes it.
@@ -122,7 +123,14 @@ export const APPEND_ONLY_POLICY_RULES = {
 };
 // pw_delete_template: a template is dateless by constraint, so nothing can be
 // logged against it (AGENTS.md, soft delete; decisions.md 2026-09-05).
-export const POLICY_ALLOWLIST = new Set(["planned_workouts.pw_delete_template"]);
+// screening_answers_delete_withdrawn: the owner may delete their own REDs
+// answer set only once it is withdrawn, which already took it off every read
+// and device (decision 7, decisions.md 2026-12-09; 20261209233000). Its
+// clause (owner AND withdrawn_at is not null) is held by validate-db.
+export const POLICY_ALLOWLIST = new Set([
+  "planned_workouts.pw_delete_template",
+  "screening_answers.screening_answers_delete_withdrawn",
+]);
 
 export function sqlStatements(sql) {
   const clean = sql

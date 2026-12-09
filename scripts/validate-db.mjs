@@ -12128,9 +12128,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     return out;
   };
 
-  await check("TP-12: screening_answers is owner select/insert/update with no delete policy; the item columns are the catalogue's", async () => {
+  await check("TP-12: screening_answers is owner select/insert/update, and delete only of a withdrawn set; the item columns are the catalogue's", async () => {
+    // Decision 7 (2026-12-09, 20261209233000): the one delete policy is the
+    // owner's, on withdrawn sets only; its clause is held in the "decision 7" block.
     const pol = (await db.query(`select cmd from pg_policies where tablename = 'screening_answers' order by cmd`)).rows;
-    assertEq(pol.map((p) => p.cmd), ["INSERT", "SELECT", "UPDATE"], "policies");
+    assertEq(pol.map((p) => p.cmd), ["DELETE", "INSERT", "SELECT", "UPDATE"], "policies");
     const cols = (await db.query(`select column_name from information_schema.columns
                                    where table_schema = 'public' and table_name = 'screening_answers' and data_type = 'boolean'
                                    order by ordinal_position`)).rows.map((r) => r.column_name);
@@ -12211,7 +12213,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(await codeOf(() => asUser(S.a, `update screening_answers set acknowledged_at = null where id = '${first}'`)), "23514",
       "an acknowledgement is not taken back");
     await asUser(S.a, `delete from screening_answers`);
-    assertEq((await one(`select count(*)::int as n from screening_answers where user_id = $1`, [S.a])).n, 2, "nothing deleted");
+    assertEq((await one(`select count(*)::int as n from screening_answers where user_id = $1`, [S.a])).n, 2,
+      "nothing deleted: a live set is never deleted (decision 7 allows only a withdrawn one)");
     const v = await verdictOf(S.a);
     assertEq([v.row, v.sentence], [2, "Worth a word with a sports physician: missed or irregular periods."],
       "the acknowledged item is off Today");
@@ -12999,7 +13002,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(plain.anchors.aet_hr, "unknown", "no anchors, said");
   });
 
-  await check("TP-8 goal lens: the A goal picks 5k, half, ultra or strength; a 10 km race has none yet, said why", async () => {
+  // #179 (20261209232000): 10k and marathon lenses joined; the "decision
+  // follow-ups" block at the end holds the bands and the other lenses.
+  await check("TP-8 goal lens: the A goal picks 5k, 10k, half, ultra or strength", async () => {
     const lens = async (uid) => (await state(uid)).goal_lens;
     const ultra = await lens(C.ultra);
     assertEq([ultra.lens, ultra.goal.kind, Number(ultra.goal.km), ultra.goal.from], ["ultra", "race", 50, "season"], "the season's A race");
@@ -13008,11 +13013,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([five.lens, five.goal.from], ["5k", "events"], "no season: the next A event");
     assertEq((await lens(C.half)).lens, "half", "21.1 km");
     const ten = await lens(C.ten);
-    assertEq([ten.lens, ten.reason], ["not_evaluable", "no lens for a 10.000 km race yet (5k, half, ultra and strength exist)"], "10 km");
+    assertEq([ten.lens, ten.reason, ten.rules], ["10k", undefined, ["quality_cap"]], "10 km (#179)");
     assertEq((await lens(C.strength)).lens, "strength", "an A strength test");
     const rows = (await one(`select jsonb_agg(coach_goal_lens(l) order by n) as r
-                               from unnest(array['5k','half','ultra','strength','10k']) with ordinality u(l, n)`)).r;
-    assertEq(rows.map((r) => r?.lens ?? null), ["5k", "half", "ultra", "strength", null], "four lenses, nothing else");
+                               from unnest(array['5k','10k','half','marathon','ultra','strength','15k']) with ordinality u(l, n)`)).r;
+    assertEq(rows.map((r) => r?.lens ?? null), ["5k", "10k", "half", "marathon", "ultra", "strength", null], "six lenses, nothing else");
   });
 
   await check("TP-8 withheld: Garmin runs withhold the week's measurements, the next long run and the phase's gates; counts still reach the model", async () => {
@@ -15524,39 +15529,44 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 // runs over every fixture the sections above wrote.
 console.log("\n#199 one lead per block:");
 {
-  // The production check, also in the pull request that fixes #199. Plain SQL
-  // over the tables (no function from the migration), so the owner can run it
-  // before or after deploying. Every row is a pair of phases, or of a pending
-  // draft's phases, that share a day with two different non-null leads.
+  // The production check, also in the pull requests that fix #199 and its
+  // follow-up. Plain SQL over the tables (no function from a migration), so
+  // the owner can run it before or after deploying. Every row is a pair of
+  // phases, or of a pending draft's phases, that share a day with two
+  // different EFFECTIVE leads, coalesce(block_lead, the season's lead)
+  // (20261209230000); `inherited` says whether either side takes the season's.
   const CONFLICTING_PHASES_SQL = `
-    select a.user_id, a.plan_id, (tp.superseded_at is null) as live_plan,
+    select a.user_id, a.plan_id, (tp.superseded_at is null) as live_plan, tp.lead as season_lead,
            a.id as phase_a, a.name as name_a, a.modality as side_a,
-           a.starts_on as a_from, a.ends_on as a_to, a.block_lead as lead_a,
+           a.starts_on as a_from, a.ends_on as a_to, coalesce(a.block_lead, tp.lead) as lead_a,
            b.id as phase_b, b.name as name_b, b.modality as side_b,
-           b.starts_on as b_from, b.ends_on as b_to, b.block_lead as lead_b
+           b.starts_on as b_from, b.ends_on as b_to, coalesce(b.block_lead, tp.lead) as lead_b,
+           (a.block_lead is null or b.block_lead is null) as inherited
       from plan_phases a
       join plan_phases b on b.plan_id = a.plan_id and a.id < b.id
       join training_plans tp on tp.id = a.plan_id
-     where a.block_lead is not null and b.block_lead is not null
-       and a.block_lead <> b.block_lead
+     where coalesce(a.block_lead, tp.lead) is not null and coalesce(b.block_lead, tp.lead) is not null
+       and coalesce(a.block_lead, tp.lead) <> coalesce(b.block_lead, tp.lead)
        and daterange(a.starts_on, a.ends_on, '[]') && daterange(b.starts_on, b.ends_on, '[]')
      order by live_plan desc, a.user_id, a.plan_id, a.starts_on`;
   const CONFLICTING_DRAFTS_SQL = `
     with ph as (
-      select sp.id as proposal_id, sp.user_id, e.ord,
+      select sp.id as proposal_id, sp.user_id, e.ord, sp.lead as season_lead,
              e.value ->> 'name' as name, e.value ->> 'modality' as side,
              (e.value ->> 'starts_on')::date as starts_on, (e.value ->> 'ends_on')::date as ends_on,
-             e.value ->> 'block_lead' as block_lead
+             e.value ->> 'block_lead' as block_lead,
+             coalesce(e.value ->> 'block_lead', sp.lead) as lead
         from season_proposals sp
        cross join lateral jsonb_array_elements(sp.phases) with ordinality as e(value, ord)
        where sp.confirmed_at is null and sp.dismissed_at is null
     )
-    select a.user_id, a.proposal_id, a.name as name_a, a.side as side_a, a.block_lead as lead_a,
-           b.name as name_b, b.side as side_b, b.block_lead as lead_b
+    select a.user_id, a.proposal_id, a.season_lead, a.name as name_a, a.side as side_a, a.lead as lead_a,
+           b.name as name_b, b.side as side_b, b.lead as lead_b,
+           (a.block_lead is null or b.block_lead is null) as inherited
       from ph a
       join ph b on b.proposal_id = a.proposal_id and b.ord > a.ord
-     where a.block_lead is not null and b.block_lead is not null
-       and a.block_lead <> b.block_lead
+     where a.lead is not null and b.lead is not null
+       and a.lead <> b.lead
        and daterange(a.starts_on, a.ends_on, '[]') && daterange(b.starts_on, b.ends_on, '[]')
      order by a.user_id, a.proposal_id, a.ord, b.ord`;
 
@@ -15599,11 +15609,11 @@ console.log("\n#199 one lead per block:");
   });
   const livePlanOf = async (uid) =>
     (await one(`select id from training_plans where user_id = $1 and superseded_at is null`, [uid]))?.id ?? null;
-  const draft = async (uid, phases, events = []) =>
+  const draft = async (uid, phases, events = [], lead = "balanced") =>
     (await asService(
       `insert into season_proposals (user_id, objective, starts_on, ends_on, lead, phases, events, live_plan_id)
-       values ($1, 'Strength, then a spring race', $2, $3, 'balanced', $4, $5, $6) returning id`,
-      [uid, day(0), day(55), JSON.stringify(phases), JSON.stringify(events), await livePlanOf(uid)])).rows[0].id;
+       values ($1, 'Strength, then a spring race', $2, $3, $7, $4, $5, $6) returning id`,
+      [uid, day(0), day(55), JSON.stringify(phases), JSON.stringify(events), await livePlanOf(uid), lead])).rows[0].id;
   const footprint = async (uid) => one(
     `select (select count(*)::int from training_plans where user_id = $1) as plans,
             (select count(*)::int from plan_phases where user_id = $1) as phases,
@@ -15629,8 +15639,9 @@ console.log("\n#199 one lead per block:");
     const ph = await db.query(`select name, block_lead from plan_phases where plan_id = $1 order by position`, [plan]);
     assertEq(ph.rows.map((x) => [x.name, x.block_lead]), twoBlocks.map((x) => [x.name, x.block_lead]), "leads as drafted");
     assertEq(r.started_phase_ids.length, 2, "both sides started");
-    // NULL inherits the season's lead and never conflicts.
-    const unset = await draft(LA, withLead(1, null));
+    // NULL inherits the season's lead: beside the same lead it is one lead
+    // (#199 follow-up, 20261209230000; beside another it is refused, below).
+    const unset = await draft(LA, withLead(1, null), [], "strength");
     await asUser(LA, `update season_proposals set dismissed_at = now() where id = '${unset}'`);
   });
 
@@ -15701,10 +15712,15 @@ console.log("\n#199 one lead per block:");
     const leads = await db.query(`select name, starts_on::text as s, block_lead from plan_phases where plan_id = $1 order by position`, [plan]);
     assertEq(leads.rows.map((x) => [x.name, x.s, x.block_lead]), twoBlocks.map((x) => [x.name, x.starts_on, x.block_lead]),
       "every phase as confirmed");
-    // What stays allowed: unset beside a lead, then a lead beside unset.
-    assertEq(await refusal(() => asUser(LA, `update plan_phases set block_lead = null where id = '${easy}'`)), null, "unsetting");
+    // What stays allowed, on effective leads (#199 follow-up): an unset phase
+    // takes the season's lead (balanced here), so unsetting one beside a
+    // strength lead is two leads, and unsetting both is one.
+    assertEq((await refusal(() => asUser(LA, `update plan_phases set block_lead = null where id = '${easy}'`)))?.code, "23P01",
+      "unsetting one: the season's balanced beside strength");
+    assertEq(await refusal(() => asUser(LA, `update plan_phases set block_lead = null where id in ('${easy}', '${strength}')`)),
+      null, "unsetting both: one inherited lead");
     assertEq(await refusal(() => asUser(LA, `update plan_phases set block_lead = 'balanced' where id = '${strength}'`)), null,
-      "a lead beside an unset phase");
+      "a lead beside an unset phase that inherits the same lead");
     assertEq((await refusal(() => asUser(LA, `update plan_phases set block_lead = 'strength' where id = '${easy}'`)))?.code, "23P01",
       "but not a second one");
   });
@@ -15723,14 +15739,17 @@ console.log("\n#199 one lead per block:");
     const listed = (await db.query(CONFLICTING_PHASES_SQL)).rows;
     assertEq(listed.map((x) => [x.plan_id, x.live_plan, [x.lead_a, x.lead_b].sort()]), [[pre, true, ["endurance", "strength"]]],
       "the production check lists exactly that pair");
-    // The migration's own report: counts, no failure, nothing rewritten.
-    const src = await readFile(join(root, "supabase/migrations/20261209130000_one_lead_per_block.sql"), "utf8");
+    // The migration's own report: counts, no failure, nothing rewritten. Since
+    // the follow-up the report is 20261209230000's, on effective leads (the
+    // 20261209130000 one called the one-argument rule that migration drops).
+    const src = await readFile(join(root, "supabase/migrations/20261209230000_effective_block_lead.sql"), "utf8");
     const report = src.match(/\ndo \$\$[\s\S]*?\n\$\$;/);
     assert(report, "the migration's DO block");
     const notices = [];
     await db.query(report[0], [], { onNotice: (n) => notices.push(n) });
     const warn = notices.find((n) => n.severity === "WARNING");
-    assert(warn?.message.startsWith("#199: 1 existing phase pair(s)") && warn.message.includes("and 0 pending season draft(s)"),
+    assert(warn?.message.startsWith("#199 effective lead: 1 existing phase pair(s)")
+      && warn.message.includes("(0 of them only through an inherited season lead) and 0 pending season draft(s)"),
       `warning: ${warn?.message}`);
     assert(!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(warn.message), "counts only, no ids in a public deploy log");
     const leads = async () => (await db.query(`select name, block_lead from plan_phases where plan_id = $1 order by position`, [pre])).rows
@@ -16004,6 +16023,422 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       || r.unknown.includes("fuel") || (r.fuel === "truncated" && JSON.stringify(r.cf) === JSON.stringify(EMPTY_FUEL)));
     assertEq(bad.map((r) => r.id), [], `fuel differs from coach_fuel for ${bad.length} of ${rows.length}`);
     assert(rows.some((r) => r.cf.gut_training !== "none"), "at least one athlete with a target or a hold");
+  });
+}
+
+// --- Owner decision follow-ups (20261209230000 to 20261209233000) --------------
+// docs/decisions.md 2026-12-09 "Owner decisions, taken as recommended":
+//   1. one lead per block compares EFFECTIVE leads, coalesce(block_lead,
+//      the season's lead) (#199 follow-up, 20261209230000);
+//   2. the no_red_flags exit gate's risk is health; long_run_reached stays
+//      CONVENTION / tissue (#109, 20261209231000);
+//   3. 10k and marathon goal lenses (#179, 20261209232000);
+//   4. the owner may delete a WITHDRAWN screening answer set (decision 7,
+//      20261209233000).
+console.log("\nOwner decision follow-ups (2026-12-09):");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000d09${String(n).padStart(2, "0")}`;
+  const E = { lead: u(1), drafts: u(2), pre: u(3), lens: u(4), gate: u(5), owner: u(6), other: u(7) };
+  const everyone = Object.values(E);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'd09-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  // jsonb orders keys by length, then bytes: compare objects key-sorted.
+  const canon = (v) => JSON.stringify(v, (_k, x) =>
+    x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+  const same = (actual, expected, what) => {
+    if (canon(actual) !== canon(expected)) throw new Error(`${what}: expected ${canon(expected)}, got ${canon(actual)}`);
+  };
+  /** {code, message, hint} a statement fails with, or null when it succeeds. */
+  const refusal = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return { code: e.code ?? "error", message: e.message, hint: e.hint ?? null };
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [E.lead])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  // 1. EFFECTIVE LEADS ------------------------------------------------------------
+  // One block: a strength phase naming a lead beside a running phase with none.
+  const block = (strengthLead, runningLead) => [
+    { name: "Squat block", kind: "accumulation", modality: "strength", starts_on: day(0), ends_on: day(27),
+      ...(strengthLead ? { block_lead: strengthLead } : {}) },
+    { name: "Easy miles", kind: "base", modality: "running", starts_on: day(0), ends_on: day(27),
+      ...(runningLead ? { block_lead: runningLead } : {}) },
+  ];
+  const livePlanOf = async (uid) =>
+    (await one(`select id from training_plans where user_id = $1 and superseded_at is null`, [uid]))?.id ?? null;
+  const draft = async (uid, phases, lead) =>
+    (await asService(
+      `insert into season_proposals (user_id, objective, starts_on, ends_on, lead, phases, events, live_plan_id)
+       values ($1, 'A strength block', $2, $3, $4, $5, '[]', $6) returning id`,
+      [uid, day(0), day(27), lead, JSON.stringify(phases), await livePlanOf(uid)])).rows[0].id;
+  const footprint = async (uid) => one(
+    `select (select count(*)::int from training_plans where user_id = $1) as plans,
+            (select count(*)::int from plan_phases where user_id = $1) as phases,
+            (select count(*)::int from season_proposals where user_id = $1) as drafts,
+            (select lead from training_plans where user_id = $1 and superseded_at is null) as lead`, [uid]);
+
+  let plan;
+  await check("#199 effective lead: a draft whose unset phase inherits a different season lead is refused, naming it; nothing is written", async () => {
+    const before = await footprint(E.lead);
+    const e = await refusal(() => draft(E.lead, block("strength", null), "endurance"));
+    assertEq(e?.code, "23P01", "exclusion_violation, as before");
+    assert(e.message.includes('"Squat block" (strength, ') && e.message.includes('"Easy miles" (running, ')
+      && e.message.endsWith("they name two (strength and the season's endurance)"), e.message);
+    assert(e.hint?.includes("same block_lead") && e.hint.includes("unset means the season's lead (endurance)"), `hint: ${e.hint}`);
+    assertEq((await refusal(() => draft(E.lead, block(null, "balanced"), "strength")))?.code, "23P01",
+      "the other way round: an inherited strength beside a named balanced");
+    assertEq(await footprint(E.lead), before, "no draft written");
+  });
+
+  await check("#199 effective lead: the old accepted cases still pass (one named lead per block, unset beside the same lead, no lead at all)", async () => {
+    for (const [phases, lead, what] of [
+      [block("strength", "strength"), "endurance", "both named alike, whatever the season's lead"],
+      [block(null, null), "endurance", "both unset: one inherited lead"],
+      [block("strength", null), null, "unset with no season lead has no lead and never conflicts"],
+      [block(null, "balanced"), null, "nor the other way round"],
+    ]) {
+      const id = await draft(E.lead, phases, lead);
+      await asUser(E.lead, `update season_proposals set dismissed_at = now() where id = '${id}'`);
+      assert(id, what);
+    }
+    const p = await draft(E.lead, block("strength", null), "strength");
+    const r = (await asUser(E.lead, `select confirm_season_proposal('${p}') as r`)).rows[0].r;
+    plan = r.plan_id;
+    const ph = await db.query(`select name, block_lead from plan_phases where plan_id = $1 order by position`, [plan]);
+    assertEq(ph.rows.map((x) => [x.name, x.block_lead]), [["Squat block", "strength"], ["Easy miles", null]],
+      "unset beside the season's own lead: confirmed as drafted");
+    assertEq((await one(`select lead from training_plans where id = $1`, [plan])).lead, "strength", "the season's lead");
+  });
+
+  await check("#199 effective lead: the owner's writes (a phase's lead, the season's lead) are judged on effective leads", async () => {
+    const id = async (name) => (await one(`select id from plan_phases where plan_id = $1 and name = $2`, [plan, name])).id;
+    const squat = await id("Squat block");
+    const easy = await id("Easy miles");
+    // The season's lead: Easy miles inherits it beside Squat block's strength.
+    const e = await refusal(() => asUser(E.lead, `update training_plans set lead = 'endurance' where id = '${plan}'`));
+    assertEq(e?.code, "23P01", "a season lead the inheriting phase would take into a second lead");
+    assert(e.message.includes("they name two (strength and the season's endurance)"), e.message);
+    assert(e.hint?.includes("takes the season's lead"), `hint: ${e.hint}`);
+    assertEq((await refusal(() => asService(`update training_plans set lead = 'balanced' where id = $1`, [plan])))?.code, "23P01",
+      "the service role's path too (it bypasses RLS)");
+    assertEq((await one(`select lead from training_plans where id = $1`, [plan])).lead, "strength", "unchanged");
+    assertEq(await refusal(() => asUser(E.lead, `update training_plans set objective = 'Renamed' where id = '${plan}'`)), null,
+      "a plan edit that leaves the lead alone is not judged");
+    // A phase's own lead, against the other's inherited one.
+    assertEq((await refusal(() => asUser(E.lead, `update plan_phases set block_lead = 'endurance' where id = '${easy}'`)))?.code,
+      "23P01", "naming endurance beside a named strength");
+    assertEq(await refusal(() => asUser(E.lead, `update plan_phases set block_lead = null where id = '${squat}'`)), null,
+      "unsetting the named one: both inherit strength");
+    assertEq(await refusal(() => asUser(E.lead, `update training_plans set lead = 'endurance' where id = '${plan}'`)), null,
+      "now the season's lead moves both at once: one lead");
+    const e2 = await refusal(() => asUser(E.lead, `update plan_phases set block_lead = 'strength' where id = '${squat}'`));
+    assertEq(e2?.code, "23P01", "a named strength beside an inherited endurance");
+    assert(e2.message.includes("they name two (strength and the season's endurance)")
+      && e2.hint?.includes("unset means the season's lead (endurance)"), `${e2.message} / ${e2.hint}`);
+    assertEq(await refusal(() => asUser(E.lead, `update plan_phases set block_lead = 'endurance' where id = '${squat}'`)), null,
+      "naming the inherited lead is one lead");
+    assertEq(await refusal(() => asUser(E.lead, `update training_plans set lead = null where id = '${plan}'`)), null,
+      "no season lead: the unset phase has none");
+    const leads = await db.query(`select name, block_lead from plan_phases where plan_id = $1 order by position`, [plan]);
+    assertEq(leads.rows.map((x) => [x.name, x.block_lead]), [["Squat block", "endurance"], ["Easy miles", null]], "as the writes left them");
+  });
+
+  await check("#199 effective lead: rows from before are listed (inherited marked), counted by the migration, never rewritten, and still editable", async () => {
+    // A plan and a draft written past the rule, as rows from before it were.
+    const pre = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, lead, confirmed_at)
+                            values ($1, 'Written before the follow-up', $2, $3, 'endurance', now()) returning id`,
+      [E.pre, day(-30), day(30)])).id;
+    await db.exec(`alter table plan_phases disable trigger plan_phases_one_lead_per_block`);
+    try {
+      await db.query(`insert into plan_phases (user_id, plan_id, position, name, kind, modality, starts_on, ends_on, block_lead) values
+                        ($1, $2, 0, 'Bench cycle', 'accumulation', 'strength', $3, $4, 'strength'),
+                        ($1, $2, 1, 'Hill base', 'base', 'running', $3, $4, null)`, [E.pre, pre, day(-30), day(30)]);
+    } finally {
+      await db.exec(`alter table plan_phases enable trigger plan_phases_one_lead_per_block`);
+    }
+    let old;
+    await db.exec(`alter table season_proposals disable trigger season_proposals_guard`);
+    try {
+      old = (await one(`insert into season_proposals (user_id, objective, starts_on, ends_on, lead, phases, events, live_plan_id)
+                        values ($1, 'Older draft', $2, $3, 'endurance', $4, '[]', $5) returning id`,
+        [E.drafts, day(0), day(27), JSON.stringify(block("strength", null)), await livePlanOf(E.drafts)])).id;
+    } finally {
+      await db.exec(`alter table season_proposals enable trigger season_proposals_guard`);
+    }
+    // The production check (the #199 block's CONFLICTING_*_SQL, on effective leads).
+    const phasesSql = `
+      select a.plan_id, coalesce(a.block_lead, tp.lead) as lead_a, coalesce(b.block_lead, tp.lead) as lead_b,
+             (a.block_lead is null or b.block_lead is null) as inherited
+        from plan_phases a
+        join plan_phases b on b.plan_id = a.plan_id and a.id < b.id
+        join training_plans tp on tp.id = a.plan_id
+       where coalesce(a.block_lead, tp.lead) is not null and coalesce(b.block_lead, tp.lead) is not null
+         and coalesce(a.block_lead, tp.lead) <> coalesce(b.block_lead, tp.lead)
+         and daterange(a.starts_on, a.ends_on, '[]') && daterange(b.starts_on, b.ends_on, '[]')`;
+    const listed = (await db.query(phasesSql)).rows;
+    assertEq(listed.map((x) => [x.plan_id, [x.lead_a, x.lead_b].sort(), x.inherited]), [[pre, ["endurance", "strength"], true]],
+      "exactly the pair the named-lead rule let through");
+    // The migration's report: counts only, the inherited ones said apart.
+    const src = await readFile(join(root, "supabase/migrations/20261209230000_effective_block_lead.sql"), "utf8");
+    const report = src.match(/\ndo \$\$[\s\S]*?\n\$\$;/);
+    assert(report, "the migration's DO block");
+    const notices = [];
+    await db.query(report[0], [], { onNotice: (n) => notices.push(n) });
+    const warn = notices.find((n) => n.severity === "WARNING");
+    assertEq(warn?.message.match(/(\d+) existing phase pair\(s\).*\((\d+) of them.*?(\d+) pending season draft\(s\).*\((\d+) only/s)?.slice(1),
+      ["1", "1", "1", "1"], `warning: ${warn?.message}`);
+    assert(!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(warn.message), "counts only, no ids in a public deploy log");
+    // The older draft cannot become a plan; it can still be dismissed.
+    const before = await footprint(E.drafts);
+    const e = await refusal(() => asUser(E.drafts, `select confirm_season_proposal('${old}')`));
+    assertEq(e?.code, "23P01", "confirm refused on effective leads");
+    assert(e.message.includes("(strength and the season's endurance)") && e.hint?.includes("Dismiss it"), `${e.message} / ${e.hint}`);
+    assertEq(await footprint(E.drafts), before, "nothing written");
+    assertEq(await refusal(() => asUser(E.drafts, `update season_proposals set dismissed_at = now() where id = '${old}'`)), null,
+      "dismissed as written");
+    // The old pair: nothing rewritten, edits that leave the rule alone pass, a
+    // still-conflicting change is refused, and the athlete can settle it.
+    const bench = (await one(`select id from plan_phases where plan_id = $1 and position = 0`, [pre])).id;
+    assertEq((await one(`select block_lead from plan_phases where id = $1`, [bench])).block_lead, "strength", "nothing rewritten");
+    assertEq(await refusal(() => asUser(E.pre, `update plan_phases set focus = 'heavier', name = 'Bench cycle 2' where id = '${bench}'`)),
+      null, "an edit that leaves plan, dates and lead alone");
+    assertEq((await refusal(() => asUser(E.pre, `update training_plans set lead = 'balanced' where id = '${pre}'`)))?.code, "23P01",
+      "a season lead that still leaves two");
+    assertEq(await refusal(() => asUser(E.pre, `update training_plans set lead = 'strength' where id = '${pre}'`)), null,
+      "settled through the season's lead");
+    assertEq((await db.query(phasesSql)).rows.filter((x) => x.plan_id === pre), [], "settled");
+  });
+
+  await check("#199 effective lead: one rule, two arguments; the one-argument reading is gone; nothing new is callable by clients", async () => {
+    const fns = (await db.query(`
+      select p.oid::regprocedure::text as sig, p.prosecdef as definer,
+             has_function_privilege('anon', p.oid, 'execute') as anon,
+             has_function_privilege('authenticated', p.oid, 'execute') as authed,
+             has_function_privilege('service_role', p.oid, 'execute') as svc
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('block_lead_conflict', 'refuse_season_lead_conflicts')
+       order by 1`)).rows;
+    assertEq(fns, [
+      { sig: "block_lead_conflict(jsonb,text)", definer: false, anon: false, authed: true, svc: true },
+      { sig: "refuse_season_lead_conflicts()", definer: false, anon: false, authed: false, svc: false },
+    ], "invoker; the trigger function is nobody's to call");
+    const trg = await one(`select pg_get_triggerdef(oid) as d from pg_trigger
+                            where tgrelid = 'training_plans'::regclass and tgname = 'training_plans_one_lead_per_block'`);
+    assert(trg?.d.includes("AFTER UPDATE OF lead ON public.training_plans") && trg.d.includes("FOR EACH ROW")
+      && trg.d.includes("old.lead IS DISTINCT FROM new.lead"), trg?.d);
+  });
+
+  // 2. EXIT-GATE RISK --------------------------------------------------------------
+  await check("#109 follow-up: no_red_flags evidence reads health; long_run_reached stays CONVENTION / tissue; nothing else moved", async () => {
+    const e = (await one(`select exit_gate_evidence('no_red_flags') as e`)).e;
+    same(e, {
+      tag: "CONVENTION",
+      source: "Spec section 6 (a refer rule: Hoenig 2025, IOC 2023; CONVENTION as a gate)",
+      population: "Not studied as an exit gate; the referrals behind it are consensus statements",
+      risk: "health",
+    }, "risk health; the wording stands");
+    const lr = (await one(`select exit_gate_evidence('long_run_reached') as e`)).e;
+    assertEq([lr.tag, lr.risk], ["CONVENTION", "tissue"], "long_run_reached");
+    // Against 20261209090000's catalogue: the one value, nothing else.
+    const src = await readFile(join(root, "supabase/migrations/20261209090000_exit_gate_evidence.sql"), "utf8");
+    const was = JSON.parse(src.match(/\$json\$([\s\S]*?)\$json\$/)[1]);
+    assertEq(was.no_red_flags.evidence.risk, "tissue", "#109 wrote tissue");
+    was.no_red_flags.evidence.risk = "health";
+    same((await one(`select exit_gate_catalogue() as c`)).c, was, "the catalogue is #109's but for no_red_flags' risk");
+  });
+
+  await check("#109 follow-up: the evaluation and the MCP copy say health too (parity)", async () => {
+    const p = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+                          values ($1, 'Gate risk', $2, $3, now()) returning id`, [E.gate, day(-14), day(60)])).id;
+    const ph = (await one(`insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+                           values ($1, $2, 0, 'Base', 'running', 'base', $3, $4, $5) returning id`,
+      [E.gate, p, day(-14), day(60), JSON.stringify({ all: [{ gate: "no_red_flags" }, { gate: "long_run_reached", distance_km: 20 }], any: [] })])).id;
+    await asUser(E.gate, `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on) values ($1, $2, $3, 'start', $4)`,
+      [E.gate, p, ph, day(-14)]);
+    const ev = (await asUser(E.gate, `select evaluate_phase_gates($1, $2) as e`, [E.gate, ph])).rows[0].e;
+    assertEq([ev.gate_evidence.no_red_flags.risk, ev.gate_evidence.long_run_reached.risk], ["health", "tissue"], "gate_evidence, read live");
+    const ts = await readFile(join(root, "supabase/functions/mcp-server/lib/seasons.ts"), "utf8");
+    const copy = JSON.parse(ts.match(/\/\/ BEGIN EXIT GATE CATALOGUE[\s\S]*?`([\s\S]*?)`[\s\S]*?\/\/ END EXIT GATE CATALOGUE/)[1]);
+    same(copy.no_red_flags.evidence, (await one(`select exit_gate_evidence('no_red_flags') as e`)).e, "the MCP copy's no_red_flags");
+  });
+
+  // 3. GOAL LENSES -----------------------------------------------------------------
+  const LENSES = {
+    "5k": { lens: "5k", protect: ["quality_sessions", "cs_retests"], key_sessions: ["vo2_at_cs_dprime", "threshold"],
+      intensity: "pyramidal, toward polarized near the race (MODERATE)", strength: "heavy >=80% 1RM 1-2x/wk; plyometrics last 6 wk",
+      measures: ["cs", "5k_tt", "severe_min"], rules: ["quality_cap"] },
+    half: { lens: "half", protect: ["threshold", "long_run_to_2h"], key_sessions: ["tempo_at_cs_flat"], intensity: "pyramidal",
+      strength: "heavy maintenance", measures: ["cs", "long_run", "heavy_min"], rules: ["quality_cap"] },
+    ultra: { lens: "ultra", protect: ["long_run_and_back_to_backs", "descent_10_14d_until_3wk_out", "gut_training_from_6wk"],
+      key_sessions: ["long_trail_at_rpe", "descent", "race_sim"],
+      intensity: "mostly easy (STRONG); VO2-first or ME-first is the athlete's choice (PRACTICE-ONLY)",
+      strength: "maintenance 1-2x: heavy, low volume; eccentric quads",
+      measures: ["long_run_min", "descent_m", "fuel_g_per_h_gut", "decoupling"], rules: ["spike_cap", "ultra.descent", "ultra.fuelling"] },
+    strength: { lens: "strength", protect: ["heavy_lower_days", "no_hard_run_24h_before"], key_sessions: ["primary_lifts"],
+      intensity: "running at maintenance: volume -1/3 to -2/3, intensity kept", strength: "accumulation, intensification, realization",
+      measures: ["e1rm", "rep_prs", "rpe_at_fixed_load"], rules: ["concurrent.interference"] },
+  };
+  const lensOf = async (name) => (await one(`select coach_goal_lens($1) as l`, [name])).l;
+  await check("#179: the 10k and marathon lenses are spec 5.5's shape; their rules are catalogue rules; the other four are unchanged", async () => {
+    const keys = Object.keys(LENSES.half).sort();
+    for (const [name, l] of Object.entries(LENSES)) same(await lensOf(name), l, `${name}: as TP-8 wrote it`);
+    const ten = await lensOf("10k");
+    const mar = await lensOf("marathon");
+    for (const [l, name] of [[ten, "10k"], [mar, "marathon"]]) {
+      assertEq(Object.keys(l).sort(), keys, `${name}: the same fields as the other lenses`);
+      assertEq(l.lens, name, `${name}: names itself`);
+      for (const r of l.rules) assert((await one(`select guardrail_evidence($1) as e`, [r])).e, `${name}: ${r} is a catalogue rule`);
+      assert(!l.rules.some((r) => r.startsWith("ultra.")), `${name}: claims no ultra rule`);
+    }
+    assertEq([ten.rules, mar.rules], [["quality_cap"], ["quality_cap", "spike_cap"]], "the rules each lens stands on");
+    assertEq(await lensOf("15k"), null, "nothing else");
+  });
+
+  await check("#179: coach_state chooses 10k and marathon within 10% of 10 km and 42.2 km; the other lenses and bands are unchanged", async () => {
+    const ev = (await one(`insert into events (user_id, kind, name, event_on, priority, distance_km)
+                           values ($1, 'race', 'D09 race', $2, 'A', 10) returning id`, [E.lens, day(60)])).id;
+    const lensAt = async (km) => {
+      await db.query(`update events set distance_km = $2 where id = $1`, [ev, km]);
+      const s = (await asUser(E.lens, `select coach_state($1::uuid) as s`, [E.lens])).rows[0].s;
+      return s;
+    };
+    const cases = [
+      [5, "5k"], [4.5, "5k"], [5.5, "5k"],
+      [9, "10k"], [10, "10k"], [11, "10k"],
+      [21.0975, "half"], [19, "half"],
+      [38, "marathon"], [42.195, "marathon"], [42.2, "marathon"], [46.4, "marathon"],
+      [46.5, "ultra"], [50, "ultra"], [100, "ultra"],
+      [8.9, "not_evaluable"], [11.1, "not_evaluable"], [15, "not_evaluable"], [30, "not_evaluable"], [37.9, "not_evaluable"],
+    ];
+    const got = [];
+    for (const [km] of cases) got.push([km, (await lensAt(km)).goal_lens.lens]);
+    assertEq(got, cases, "the lens per A race distance");
+    const ten = await lensAt(10);
+    same(ten.goal_lens, { goal: { kind: "race", on: day(60), km: 10, from: "events" }, ...(await lensOf("10k")) },
+      "the 10k lens beside its goal");
+    assert(ten.evidence.some((x) => x.id === "quality_cap"), "its rule joins evidence");
+    assert(!ten.unknown.includes("goal_lens"), "a lens, not unknown");
+    const mar = await lensAt(42.195);
+    assertEq(mar.goal_lens.lens, "marathon", "a marathon");
+    for (const r of ["quality_cap", "spike_cap"]) assert(mar.evidence.some((x) => x.id === r), `${r} joins evidence`);
+    assert(!mar.evidence.some((x) => String(x.id).startsWith("ultra.")), "no ultra rule from the lens");
+    assert(octet_bytes(mar) <= 4096 && octet_bytes(ten) <= 4096, "under the 4 KB cap");
+    const odd = await lensAt(15);
+    assertEq(odd.goal_lens.reason, "no lens for a 15.000 km race yet (5k, 10k, half, marathon, ultra and strength exist)",
+      "the reason names six (the distance as events stores it, numeric(7, 3))");
+    await db.query(`update events set distance_km = null where id = $1`, [ev]);
+    const unknown = (await asUser(E.lens, `select coach_state($1::uuid) as s`, [E.lens])).rows[0].s.goal_lens;
+    assertEq([unknown.lens, unknown.reason], ["not_evaluable", "the race distance is unknown"], "no distance: as before");
+    // A season's A race takes the same choice.
+    await db.query(`update events set distance_km = 42.2 where id = $1`, [ev]);
+    await db.query(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at, lead, goals)
+                    values ($1, 'D09 marathon', $2, $3, now(), 'endurance', $4)`,
+      [E.lens, day(-10), day(90), JSON.stringify([{ kind: "race", priority: "A", label: "Marathon", event_id: ev }])]);
+    const season = (await asUser(E.lens, `select coach_state($1::uuid) as s`, [E.lens])).rows[0].s.goal_lens;
+    assertEq([season.lens, season.goal.from], ["marathon", "season"], "from the season");
+    assertEq(JSON.stringify((await asService(`select coach_state($1::uuid) as s`, [E.lens])).rows[0].s.goal_lens), JSON.stringify(season),
+      "the service read equals the athlete's");
+  });
+  function octet_bytes(doc) {
+    return Buffer.byteLength(JSON.stringify(doc), "utf8");
+  }
+
+  // 4. SCREENING: THE OWNER DELETES A WITHDRAWN SET ----------------------------------
+  const prefs = (uid, general, sensitive) => asUser(uid,
+    `insert into athlete_training_prefs (user_id, screening_opt_in, screening_sensitive_opt_in) values ($1, $2, $3)
+     on conflict (user_id) do update set screening_opt_in = excluded.screening_opt_in,
+                                         screening_sensitive_opt_in = excluded.screening_sensitive_opt_in`,
+    [uid, general, sensitive]);
+  const answer = async (uid, group, col) => (await asUser(uid,
+    `insert into screening_answers (user_id, item_group, ${col}) values ($1, $2, true) returning id`, [uid, group])).rows[0].id;
+  const exists = async (id) => (await one(`select count(*)::int as n from screening_answers where id = $1`, [id])).n === 1;
+  const del = async (uid, id) => (await asUser(uid, `delete from screening_answers where id = $1`, [id])).affectedRows ?? 0;
+
+  await check("decision 7: one owner-only delete policy on screening_answers, limited to withdrawn sets", async () => {
+    const pol = (await db.query(`select policyname, roles::text as roles, permissive, qual, with_check
+                                   from pg_policies where tablename = 'screening_answers' and cmd = 'DELETE'`)).rows;
+    assertEq(pol.length, 1, "exactly one delete policy");
+    assertEq([pol[0].policyname, pol[0].roles, pol[0].permissive, pol[0].with_check],
+      ["screening_answers_delete_withdrawn", "{authenticated}", "PERMISSIVE", null], "named, authenticated, permissive");
+    assert(/user_id = \(?\s*SELECT auth\.uid\(\)/i.test(pol[0].qual) && /withdrawn_at IS NOT NULL/i.test(pol[0].qual), pol[0].qual);
+    const all = (await db.query(`select count(*)::int as n from pg_policies where tablename = 'screening_answers' and cmd = 'ALL'`)).rows[0].n;
+    assertEq(all, 0, "no FOR ALL policy widens it");
+  });
+
+  await check("decision 7: the owner deletes only a withdrawn set, never a live one, never another athlete's; anon is refused", async () => {
+    await prefs(E.owner, true, true);
+    await prefs(E.other, true, false);
+    const general = await answer(E.owner, "general", "recurrent_illness");
+    const sensitive = await answer(E.owner, "sensitive", "menstrual_change");
+    const theirs = await answer(E.other, "general", "persistent_fatigue");
+    assertEq(await del(E.owner, general), 0, "a live set: nothing deleted");
+    assert(await exists(general), "the live set is still there");
+    // Withdraw (opt out of the sensitive items), then delete it.
+    await prefs(E.owner, true, false);
+    assertEq((await one(`select withdrawn_at is not null as w from screening_answers where id = $1`, [sensitive])).w, true, "withdrawn");
+    assertEq(await del(E.other, sensitive), 0, "another athlete cannot delete it");
+    assert(await exists(sensitive), "still there");
+    await db.exec(`set role anon`);
+    let anonCode = null;
+    let anonRows = 0;
+    try {
+      anonRows = (await db.query(`delete from screening_answers where id = $1`, [sensitive])).affectedRows ?? 0;
+    } catch (e) {
+      anonCode = e.code ?? "error";
+    } finally {
+      await db.exec(`reset role`);
+    }
+    assert(anonCode === "42501" || anonRows === 0, `anon: ${anonCode} / ${anonRows}`);
+    assert(await exists(sensitive), "anon deleted nothing");
+    assertEq(await del(E.owner, sensitive), 1, "the owner deletes the withdrawn set");
+    assert(!(await exists(sensitive)), "gone");
+    assert(await exists(general), "the live general set is untouched");
+    // Another athlete's withdrawn set is not the owner's to delete.
+    await prefs(E.other, false, false);
+    assertEq((await one(`select withdrawn_at is not null as w from screening_answers where id = $1`, [theirs])).w, true, "theirs withdrawn");
+    assertEq(await del(E.owner, theirs), 0, "never another athlete's, even withdrawn");
+    assert(await exists(theirs), "theirs is still there");
+    // A delete of everything as the owner reaches only their own withdrawn ones.
+    await prefs(E.owner, false, false);
+    assertEq((await asUser(E.owner, `delete from screening_answers`)).affectedRows ?? 0, 1, "the owner's own withdrawn general set");
+    assertEq((await one(`select count(*)::int as n from screening_answers where user_id = $1`, [E.owner])).n, 0, "all of the owner's gone");
+    assertEq((await one(`select count(*)::int as n from screening_answers where user_id = $1`, [E.other])).n, 1, "the other athlete's kept");
+  });
+
+  await check("decision 7: a deleted set leaves every device (a tombstone), whether or not the device saw the withdrawal", async () => {
+    await prefs(E.owner, true, true);
+    const a = await answer(E.owner, "general", "unintended_weight_loss");
+    const b = await answer(E.owner, "sensitive", "libido_change");
+    const k = (id) => `screening_answers\u0000${id}`;
+    const first = await pullAll(pgliteAdapter(db), E.owner, { streams: ["my_body"] });
+    assert(first.state.has(k(a)) && first.state.has(k(b)), "the device holds both live sets");
+    // Device 1 pulls between the withdrawal and the delete; device 2 does not.
+    await prefs(E.owner, false, false);
+    const device1 = await pullAll(pgliteAdapter(db), E.owner, { streams: ["my_body"], state: new Map(first.state), cursor: first.cursor });
+    assert(!device1.state.has(k(a)) && !device1.state.has(k(b)), "device 1: the withdrawal's tombstones");
+    assertEq((await asUser(E.owner, `delete from screening_answers where id in ($1, $2)`, [a, b])).affectedRows ?? 0, 2, "both deleted");
+    const keys = (await db.query(`select pk from sync.changes where tbl = 'screening_answers' and user_id = $1 and pk = any($2) order by pk`,
+      [E.owner, [a, b]])).rows.map((r) => r.pk);
+    assertEq(keys, [a, b].sort(), "the change log holds the deleted keys (keys only)");
+    const device2 = await pullAll(pgliteAdapter(db), E.owner, { streams: ["my_body"], state: new Map(first.state), cursor: first.cursor });
+    assert(!device2.state.has(k(a)) && !device2.state.has(k(b)), "device 2: the delete arrives as tombstones");
+    const again = await pullAll(pgliteAdapter(db), E.owner, { streams: ["my_body"], state: device1.state, cursor: device1.cursor });
+    assert(!again.state.has(k(a)) && !again.state.has(k(b)), "device 1 after the delete: still gone, nothing resurrected");
+    const ref = await rlsReference(pgliteAdapter(db), E.owner);
+    const mine = (m) => new Map([...m].filter(([key]) => key.startsWith("screening_answers\u0000")));
+    assertEq(diff(mine(ref), mine(device2.state)), [], "device 2 equals what RLS lets the owner see");
   });
 }
 

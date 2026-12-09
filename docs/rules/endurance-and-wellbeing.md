@@ -288,8 +288,15 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   MCP server and the coach can do none of them. Opting out withdraws that
   group's sets (stamps `withdrawn_at`); a withdrawn set is gone from every view,
   the Today verdict, the coach's safety field and every device (a sync
-  tombstone), and is never deleted. Whether withdrawal should hard-delete is an
-  open owner question (decisions.md 2026-12-08).
+  tombstone). Withdrawal itself never deletes. The owner decided (decision 7,
+  decisions.md 2026-12-09) that the athlete may then delete a withdrawn set:
+  `screening_answers_delete_withdrawn` (20261209233000) is owner-only and
+  limited to `withdrawn_at is not null`, so a live set is never deleted from a
+  client and nobody else's is reachable. It is the table's one delete policy
+  (check-invariants allowlists exactly that name). A delete is captured like
+  any hard delete and reaches a device that missed the withdrawal as a
+  tombstone; the stream's shape is unchanged, so no `sync.stream_changed`. The
+  personal export includes withdrawn sets; a deleted one is gone from it.
 - A yes refers ("Worth a word with a sports physician: {item}.") as row 2 of
   the Today verdict until the athlete acknowledges it; only the newest set of
   a group can refer. The answers never enter `guardrail_safety`: its `refer`

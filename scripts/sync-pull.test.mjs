@@ -124,6 +124,11 @@ describe("sync.pull on PGlite", () => {
     assert.equal(get(sa, "exercises", "Barbell_Squat").name, "Barbell Back Squat", "global edit reached A");
     assert.equal(get(synced[B].state, "exercises", "Barbell_Squat").name, "Barbell Back Squat", "and B");
     assert.ok(get(sa, "phase_transitions", ids(A).transition).dismissed_at, "a dismissed proposal arrives dismissed");
+    // Decision 7: the withdrawn sensitive set was then deleted by its owner.
+    assert.ok(!has(sa, "screening_answers", ids(A).screeningSensitive), "a withdrawn, then deleted, screening set is gone");
+    assert.ok(has(sa, "screening_answers", ids(A).screening), "the live general set stays");
+    const left = await a.query(`select count(*)::int as n from screening_answers where id = $1`, [ids(A).screeningSensitive]);
+    assert.equal(left[0].n, 0, "the owner's delete removed the row");
   });
 
   test("a pull with nothing new returns nothing and keeps the watermark", async () => {

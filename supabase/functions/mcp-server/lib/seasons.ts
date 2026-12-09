@@ -162,7 +162,7 @@ const CATALOGUE_JSON = `{
       "population": "Not studied as an exit gate; race and test-day rehearsal practice", "risk": "race"}},
   "no_red_flags": {"modality": "either", "params": {},
     "evidence": {"tag": "CONVENTION", "source": "Spec section 6 (a refer rule: Hoenig 2025, IOC 2023; CONVENTION as a gate)",
-      "population": "Not studied as an exit gate; the referrals behind it are consensus statements", "risk": "tissue"}},
+      "population": "Not studied as an exit gate; the referrals behind it are consensus statements", "risk": "health"}},
   "time_in_phase": {"modality": "either", "params": {
     "min_weeks": {"t": "int", "min": 0, "max": 52},
     "max_weeks": {"t": "int", "min": 1, "max": 52}},
@@ -461,30 +461,36 @@ export interface LedPhase extends DatedPhase {
 
 /**
  * One lead per block (#199). Phases that share a day are one block, and a
- * block has one lead: two different non-null `block_lead` values on phases
- * that share a day are refused. Unset (null) inherits the season's lead and
- * never conflicts. Mirrors block_lead_conflict() in
- * supabase/migrations/20261209130000_one_lead_per_block.sql, which the
- * database runs on the same draft; this says it first, naming the phases.
- * Pure; exported for the test.
+ * block has one lead: two phases that share a day may not have two different
+ * EFFECTIVE leads, `block_lead ?? seasonLead` (decisions.md 2026-12-09, the
+ * #199 follow-up). Unset inherits the season's lead, so it conflicts with a
+ * phase naming another; a phase with no lead of its own and no season lead
+ * has none and never conflicts. Mirrors block_lead_conflict(phases,
+ * season_lead) in supabase/migrations/20261209230000_effective_block_lead.sql,
+ * which the database runs on the same draft; this says it first, naming the
+ * phases. Pure; exported for the test.
  */
-export function assertOneLeadPerBlock(phases: LedPhase[]): void {
+export function assertOneLeadPerBlock(phases: LedPhase[], seasonLead?: string | null): void {
+  const season = seasonLead ?? null;
+  const leadOf = (p: LedPhase) => p.block_lead ?? season;
+  const said = (p: LedPhase) => (p.block_lead == null ? `the season's ${season}` : p.block_lead);
   for (let i = 0; i < phases.length; i++) {
     for (let j = i + 1; j < phases.length; j++) {
       const a = phases[i];
       const b = phases[j];
+      const la = leadOf(a);
+      const lb = leadOf(b);
       if (
-        a.block_lead != null && b.block_lead != null &&
-        a.block_lead !== b.block_lead &&
+        la != null && lb != null && la !== lb &&
         a.starts_on <= b.ends_on && b.starts_on <= a.ends_on
       ) {
         throw new ToolError(
           `Phases "${a.name}" (${a.modality}, ${a.starts_on} to ${a.ends_on}) and ` +
             `"${b.name}" (${b.modality}, ${b.starts_on} to ${b.ends_on}) share days, so ` +
             `they are one block, and a block has one lead: they name two ` +
-            `(${a.block_lead} and ${b.block_lead}). Give the phases that share days ` +
+            `(${said(a)} and ${said(b)}). Give the phases that share days ` +
             "the same block_lead (strength, endurance or balanced), or leave " +
-            "block_lead unset on both to use the season's lead.",
+            `block_lead unset on each: unset means the season's lead (${season ?? "none"}).`,
         );
       }
     }
