@@ -6924,3 +6924,124 @@ of "Evidence policy wiring (ST-132, TP-13)" above. Migration
 - Transition snapshots stored before this change hold gate results without
   `gate_evidence`. They are memories of what the engine said then, and are
   never re-labelled.
+
+## 2026-12-09: the draft confirm compares programs.revision in its own UPDATE (#111)
+
+Closes the residual of the 2026-12-08 ST-191 entry above. Migration
+`20261209070000_draft_confirm_revision.sql`, branch `fix/draft-confirm-revision`.
+Supersedes that entry's **Lock mode** paragraph (see below).
+
+**Decision:** `programs.revision integer not null default 0` counts the
+changes made to a program's content on the user's behalf. Every function that
+changes a program's days, rows or guardrail review bumps it by one, in its own
+transaction, on the program row it locks:
+
+- `replace_planned_workout_prescriptions` (`update_planned_workout`): the bump
+  IS its program lock now, where it took `FOR SHARE`;
+- `repeat_planned_workout_atomic` (`repeat_planned_workout`), under the
+  `FOR UPDATE` it already held;
+- `write_program_atomic`'s phase append (`upsert_program` with a `phase_id`),
+  in the same UPDATE that merges the review;
+- `create_planned_workout_atomic` into a chosen program (on the user's behalf
+  only ever a draft; the owner path bumps too, under its existing lock);
+- `record_program_guardrail_review`, in the UPDATE that writes the review.
+
+The PWA card reads `revision` with the program, before the days, and confirms
+in one statement: `update programs set confirmed_at = now() where id = $1 and
+confirmed_at is null and discarded_at is null and revision = <loaded>`. Zero
+rows is a refusal. The card then reads the row back only to choose its words
+("The coach changed this draft since you opened it" while it is still pending,
+"no longer waiting for an answer" once decided or gone) and reloads.
+
+**Why it holds under concurrency:** under READ COMMITTED an UPDATE that meets
+an uncommitted edit's row lock waits, then re-evaluates its WHERE on the
+committed row. An edit that commits before the confirm, or while it waits, has
+moved the revision, so the confirm matches nothing. The card reads the
+revision first: an edit landing mid-load shows new days under an old revision
+(refused), never old days under a new one (accepted).
+`scripts/plan-confirm-race.test.mjs` proves each order on real Postgres:
+committed between read and confirm; each Claude door in flight while the
+confirm waits; and the confirm in flight while an edit waits (ST-191's rule,
+unchanged).
+
+**draftRevision is retired.** Its two jobs were the pre-write comparison
+(now the UPDATE's) and the key of the "this is my coach's program"
+attestation (ST-184). The server revision moves with every change the card
+could show (days, dates, labels, rows, the review), so the attestation keys on
+it. `DraftDay.rows` existed only for `draftRevision` and went with it. Nothing
+computes content in SQL, so there is nothing to hold to shared vectors.
+
+**Lock mode (supersedes ST-191's):** the replacement's `FOR SHARE` cannot be
+upgraded to the bump's UPDATE safely: two edits each holding SHARE would each
+wait for the other, a deadlock Postgres breaks by failing one. So the bump is
+the lock (`FOR NO KEY UPDATE`), taken first, where `FOR SHARE` was. Two Claude
+edits to one program now queue on its row for the milliseconds each takes,
+instead of running side by side; neither fails and neither bump is lost (the
+race test's "queue on the program row" case). It still conflicts with a
+confirm and a discard, still does not conflict with the `KEY SHARE` an
+insert's foreign key takes, and lock order is still program, then day. The
+soak test (six writers, every door, 240 operations) passes with no deadlock or
+lock timeout.
+
+**Not bumped, deliberately:**
+- *The owner's own day edits* (`apply_plan_edit[_with_delete]`,
+  `swap_planned_workout_order`, bare owner-RLS writes). They lock the day and
+  never the program, so a bump would lock day-then-program against the
+  replacement's program-then-day. An owner's edit is their own approval
+  (ST-191).
+- *A new program* from `write_program_atomic` starts at 0; no card loaded it
+  before it existed. The same-name draft it supersedes is discarded, which
+  refuses a confirm sent for it.
+- *A replayed operation* (a receipt hit): nothing changes.
+- *The confirm and the discard*: a confirm needs a pending row whatever the
+  revision; the discard keeps no revision filter (saying no to a draft the
+  coach has since changed again is still no, and it is recoverable).
+
+**MCP `confirm_program` is unchanged.** What the lifter approved there is the
+model's summary in chat, not a revision a client read; the same model made the
+edits it summarised. Residual: an edit from another client (the in-app coach)
+landing between Claude Desktop's summary and its `confirm_program` is
+confirmed with it. Closing that needs `get_program` to return the revision and
+`confirm_program` to take it, which changes the tool's contract; not done here.
+
+**The column:** NOT NULL DEFAULT 0. Nothing inserts programs through PostgREST
+(they are inserted in SQL by the two functions above), so no row builder
+changes. A future bulk insert that omits the key fails 23502 instead of
+storing a NULL no confirm could match; its builder emits `revision` (AGENTS.md,
+Bulk inserts). Owner RLS lets the owner write the column like any other of
+their own program's: the rule protects the lifter from unseen Claude edits,
+not from their own device.
+
+**Sync:** `programs` is in `my_plan`. The column arrived with a default, so
+existing rows changed without change entries, and a device would not learn a
+program's revision until its next change. The migration ends with
+`sync.stream_changed('my_plan', true, ...)`: every device re-pulls the plan
+stream once. No native build that syncs has shipped (#43 is unmerged), so in
+practice nobody pays it.
+
+**Native must do the same (the #43 branch, not edited here).**
+`StrengthSync/CoachDrafts.swift` today re-reads the draft, compares its own
+`CoachDrafts.revision(...)`, and then PATCHes; that has the same window. It
+must:
+1. decode `revision` (an integer) in `ProgramRow` (its `drafts()` already
+   selects `*`) and carry it on `CoachDraft`, read before the days;
+2. confirm with one PATCH filtered `id=eq.<id>`, `confirmed_at=is.null`,
+   `discarded_at=is.null`, `revision=eq.<loaded>`, `Prefer:
+   return=representation`, and treat zero rows as refused: read the row back
+   only for the message, then reload the drafts;
+3. drop the separate re-read and the client-side revision comparison, and key
+   the attestation on the server revision;
+4. after this migration, expect one `my_plan` reset on its first pull.
+
+**Rejected:**
+- *A confirm RPC that computes `draftRevision` in SQL under the program lock*
+  (the issue's option 2). It duplicates the PWA's (and native's) content hash
+  in a third language, needs shared vectors to keep them equal, and a
+  confirm RPC callable by `authenticated` is one more function to keep off the
+  SECURITY DEFINER allowlist.
+- *Keeping `FOR SHARE` and bumping at the end of the edit.* The lock upgrade
+  deadlocks two edits of one program (above).
+- *Bumping from triggers on `planned_workouts`/`prescriptions`.* The trigger
+  would UPDATE the program after the function had locked the day, inverting
+  the lock order, and it would bump for the owner's own edits, which take no
+  program lock at all.
