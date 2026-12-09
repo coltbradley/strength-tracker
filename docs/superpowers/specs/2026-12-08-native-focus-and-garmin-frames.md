@@ -6,9 +6,9 @@ status: active
 
 - **Branch:** `docs/native-focus-garmin-frames`
 - **Date:** 2026-12-08
-- **Status:** Draft, for owner approval. The front matter says `active`
-  because `scripts/check-invariants.mjs` accepts only active, done or
-  superseded. This document is a proposal until the owner approves it.
+- **Status:** Approved by the owner on 2026-12-09: all 12 decisions in §8
+  as recommended (decision entry 2026-12-09, "Native focus and Garmin
+  frames approved"). Screens are built from these frames.
 - **Linear:** ST-175 (one app for lifting and endurance, led by the block's
   focus) and ST-176 (Garmin views).
 - **Builds on:**
