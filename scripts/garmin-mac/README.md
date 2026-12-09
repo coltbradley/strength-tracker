@@ -45,8 +45,9 @@ parse, validate and write.
    `v_activity_model_eligibility` per activity used to re-aggregate it once
    per activity then (15 to 25 s instead of 0.1 to 0.6 s on the perf
    dataset, ST-139); since #140 they probe it per activity and stay under
-   1 s without statistics, but `training_picture_today` still joins it
-   (#175), and other plans are better with statistics too. It is safe to run
+   1 s without statistics. Since #175 `training_picture_today` probes it per
+   activity too and reads in 1.6 s instead of 6.2 s (about 1 s with
+   statistics). Other plans are better with statistics too. It is safe to run
    at any time.
 5. `scripts/garmin-mac/install.sh` from the main checkout, not a worktree.
 
