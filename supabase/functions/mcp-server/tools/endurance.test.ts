@@ -157,6 +157,16 @@ Deno.test("summarizeStream: buckets keyed by elapsed time, invalid samples unkno
   assertEquals(validSample("gct", 0), false);
 });
 
+Deno.test("TP-6 summarizeStream: rr keeps its own clock (the running sum of its beats), not the time channel's", () => {
+  const s = { channel: "rr", unit: "ms", samples: [1000, 1000, null, 1000, 150, 3500], sample_count: 6, stride_s: null, power_source: null };
+  // The time channel says the run lasted 500 s; six beats do not.
+  const out = summarizeStream(s, [0, 100, 200, 300, 400, 500], 3);
+  assertEquals(out.series, [[0, 1000], [2, 1000], [3, null]], "elapsed from the beats; an invalid beat adds no time");
+  assertEquals([out.samples, out.valid, out.mean], [6, 3, 1000]);
+  assertEquals([validSample("rr", 199), validSample("rr", 200), validSample("rr", 3000), validSample("rr", 3001)],
+    [false, true, true, false]);
+});
+
 // ------------------------------------------------ review fixes (PR #51)
 
 Deno.test("get_activities: the limit counts SHOWN activities; a newer withheld one does not crowd out an older eligible one", async () => {

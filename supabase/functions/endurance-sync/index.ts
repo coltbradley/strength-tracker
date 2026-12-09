@@ -71,6 +71,7 @@ export function handleSyncRequest(req: Request): Promise<Response> {
             now: () => new Date(),
             // A stage's own error is recorded and the run goes on; it is still ours to see.
             capture: (e, tags) => captureError(e, tags),
+            log: (f) => console.log(JSON.stringify({ fn: "endurance-sync", ...f })),
           },
           resolveUser,
           sweepSecret: Deno.env.get("ENDURANCE_SWEEP_SECRET") || null,

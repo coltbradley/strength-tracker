@@ -151,6 +151,10 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   cannot remove the fact beside it. The lifter's in-chat correction lands
   additively (`remember`, and the extraction pass); deleting a stale fact needs
   a long-lived token until an app memory screen exists.
+- Spec 4.3 of the training picture turns `confirm_zone_set` off for the coach.
+  No such tool exists: `zone_sets` accepts a confirmation only from the
+  athlete's own session, so `propose_zone_set` stays on and only proposes
+  (TP-6; `coachSurface.test.ts` fails if a zone-set confirm tool appears).
 - The list lives in `supabase/functions/coach/lib/disabledTools.ts`.
   `mcp-server/lib/coachSurface.test.ts` fails when a disabled name is not a
   registered tool (the connector ignores a misspelled name, leaving the real

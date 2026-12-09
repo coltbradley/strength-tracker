@@ -11402,7 +11402,8 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/memory.ts:48 get_memory has no explicit row/page bound.",
-        "pwa/src/lib/coachContext.ts:302 standing facts read/injection has no response budget."
+        "pwa/src/lib/coachContext.ts:302 standing facts read/injection has no response budget.",
+        "ST-186 (2026-12-08): pwa/src/lib/coachContext.ts was removed by 2cc9fc8 (ST-88 step 9), which rebuilt the coach context block server-side. The cited budget now lives in supabase/functions/coach/context.ts: STANDING_FACTS_PER_KIND_CAP = 40 at :44 with one sentinel row over it (:45), STANDING_FACTS_CONTEXT_LIMIT = 12_000 at :46, injury and constraint facts first and omitted coverage named by formatStandingFacts at :257. supabase/functions/coach/context.test.ts:267 \"the block stays under its size limit with everything at its caps\"."
       ],
       "test_evidence": [
         "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
@@ -11411,8 +11412,9 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Hosted PostgREST paging and actual coach/model adherence remain pending. Offset pages are live, not a frozen snapshot. Persistent memory retention or quota requires its own policy and is not silently imposed.",
       "files": [
-        "pwa/src/lib/coachContext.ts",
-        "supabase/functions/mcp-server/tools/memory.ts"
+        "supabase/functions/coach/context.ts",
+        "supabase/functions/mcp-server/tools/memory.ts",
+        "supabase/functions/coach/context.test.ts"
       ],
       "acceptance": [
         "Large memory returns explicit page/limit and relevant critical facts remain visible; coach context states omitted/unknown coverage."
@@ -11443,7 +11445,7 @@
           "title": "Standing-memory reads have no response bound"
         }
       ],
-      "notes": "",
+      "notes": "2026-12-08 (ST-186): the PWA context builder moved server-side (2cc9fc8); evidence that cites pwa/src/lib/coachContext.ts is historical at c3df56e.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Define bounded complete-memory navigation and model-context selection without silently dropping injuries/constraints.",
@@ -11462,6 +11464,11 @@
           "date": "2026-10-04",
           "status": "completed_code",
           "reason": "Coach memory now has validated explicit live pages and page-end metadata separate from whole-read coverage. PWA context reads at most 40 facts plus a sentinel per kind, prioritizes injury and constraint facts, limits standing context to 12,000 characters, and names omitted coverage. Anonymous empty reads and owner transitions remain unknown. These are response budgets, not a persistent storage quota."
+        },
+        {
+          "date": "2026-12-08",
+          "status": "completed_code",
+          "reason": "ST-186 (#96): file reference moved from the removed pwa/src/lib/coachContext.ts to supabase/functions/coach/context.ts, where 2cc9fc8 rebuilt the same per-kind caps and 12,000-character standing-facts budget. State unchanged; hosted acceptance still pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-039",
@@ -12301,7 +12308,8 @@
       ],
       "status": "completed_code",
       "source_evidence": [
-        "pwa/src/lib/coachContext.ts:302 ignores returned PostgREST error, catch returns []."
+        "pwa/src/lib/coachContext.ts:302 ignores returned PostgREST error, catch returns [].",
+        "ST-186 (2026-12-08): pwa/src/lib/coachContext.ts was removed by 2cc9fc8 (ST-88 step 9), which rebuilt the coach context block server-side. A failed coach_memory read now emits \"STANDING FACTS UNAVAILABLE ... Do not assume there are no constraints\" with the one-retry get_memory instruction (supabase/functions/coach/context.ts:1166); supabase/functions/coach/context.test.ts:248 \"a failed read is said, never read as none, and never throws\" asserts it."
       ],
       "test_evidence": [
         "npm test -- --run src/lib/coach.test.ts src/components/CoachSheet.recovery.test.tsx: 23 passed, 0 failed (2026-10-03).",
@@ -12310,7 +12318,8 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Paid/live coach response acceptance remains pending, including model adherence to the retry/constraint clarification instruction. No paid request or connected write performed.",
       "files": [
-        "pwa/src/lib/coachContext.ts"
+        "supabase/functions/coach/context.ts",
+        "supabase/functions/coach/context.test.ts"
       ],
       "acceptance": [
         "Failed memory read never asserts absence of known constraints; bounded retry/cache provenance explicit."
@@ -12333,7 +12342,7 @@
           "title": "Coach context treats a failed standing-memory read as no known constraints"
         }
       ],
-      "notes": "",
+      "notes": "2026-12-08 (ST-186): the PWA context builder moved server-side (2cc9fc8); evidence that cites pwa/src/lib/coachContext.ts is historical at c3df56e.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Return known/unknown cached-provenance state from standing-memory read and say constraints could not be loaded in model context. Never send an empty-facts assertion on failure. Define whether existing coach contract refuses constraint-sensitive advice or proceeds with explicit unknown before test.",
@@ -12352,6 +12361,11 @@
           "date": "2026-10-04",
           "status": "completed_code",
           "reason": "Standing-memory returned errors and thrown failures now produce explicit unknown state, never an empty-constraints assertion. Model context instructs one get_memory retry then asking about relevant constraints before constraint-sensitive training advice if still unavailable."
+        },
+        {
+          "date": "2026-12-08",
+          "status": "completed_code",
+          "reason": "ST-186 (#96): file reference moved from the removed pwa/src/lib/coachContext.ts to supabase/functions/coach/context.ts, where the failed-read disclosure now lives. State unchanged; paid/live coach acceptance still pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-052",
@@ -13547,7 +13561,8 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/functions/endurance-sync/providers.ts:84 intervalsStartedAt uses UTC start or offset-aware local input, no bare local-as-UTC.",
-        "supabase/functions/endurance-sync/normalize.test.ts:1 EDGE-2 fixture."
+        "supabase/functions/endurance-sync/normalize.test.ts:1 EDGE-2 fixture.",
+        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). intervalsStartedAt and its EDGE-2 fixture in normalize.test.ts went with it, so the intervals.icu path cannot recur. The Garmin path reads its zone-less startTimeGMT as UTC through whenUtc (supabase/functions/endurance-sync/normalize.ts:191, used by summaryRow at ingest.ts:452), and a scale reading with only Garmin's local date is skipped and counted, never read as UTC (sync.test.ts:590)."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
@@ -13555,8 +13570,9 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Mark source bug completed, require live provider fixtures in Phase 5.",
       "files": [
-        "supabase/functions/endurance-sync/normalize.test.ts",
-        "supabase/functions/endurance-sync/providers.ts"
+        "supabase/functions/endurance-sync/ingest.ts",
+        "supabase/functions/endurance-sync/normalize.ts",
+        "supabase/functions/endurance-sync/sync.test.ts"
       ],
       "acceptance": [
         "Bare local timestamp never treated UTC; UTC start chosen and cross-provider instant matches."
@@ -13571,7 +13587,7 @@
           "title": "intervals.icu `start_date_local` (no offset) is parsed as UTC, so started_at is wrong by the athlete's UTC offset and cross-source dedup fails"
         }
       ],
-      "notes": "",
+      "notes": "2026-12-08 (ST-186): intervals.icu adapter retired (5133b38); the cited fix no longer exists because the code path it fixed is gone. The register has no retired state, so the item stays completed_code.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Mark source bug completed, require live provider fixtures in Phase 5.",
@@ -13585,6 +13601,11 @@
           "date": "2026-10-03",
           "status": "completed_code",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-08",
+          "status": "completed_code",
+          "reason": "ST-186 (#96): the intervals.icu adapter this fix lived in was retired with providers.ts (5133b38); file references now point at the Garmin path's UTC handling. State unchanged pending the owner's decision on the register's role."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-071"
@@ -13764,7 +13785,8 @@
       "status": "deferred",
       "source_evidence": [
         "supabase/functions/endurance-sync/index.ts:33 PAGE_LIMIT=200 and one fetch call per provider.",
-        "supabase/functions/endurance-sync/providers.ts:48 one intervals page; Strava single page."
+        "supabase/functions/endurance-sync/providers.ts:48 one intervals page; Strava single page.",
+        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). The Garmin listing pages: supabase/functions/endurance-sync/ingest.ts:717 asks 100 rows a page (PAGE at :429) for up to 20 pages (MAX_PAGES at :430; the Mac backfill allows 200, scripts/garmin-mac/pull.ts:35) and stops at a short page. Residual: a listing that fills every page ends without marking the window incomplete, and no test lists more than one page."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
@@ -13773,7 +13795,8 @@
       "next_action": "Before Phase 5 enablement, implement provider-specific pagination/checkpoint persistence with explicit incomplete/error states.",
       "files": [
         "supabase/functions/endurance-sync/index.ts",
-        "supabase/functions/endurance-sync/providers.ts"
+        "supabase/functions/endurance-sync/ingest.ts",
+        "supabase/functions/endurance-sync/garmin.ts"
       ],
       "acceptance": [
         "250+ activities across pages imported exactly once; later-page failure cannot claim complete window."
@@ -13812,7 +13835,7 @@
           "title": "Endurance pagination"
         }
       ],
-      "notes": "Real residual source defect, deliberately Phase 5 gated.",
+      "notes": "Real residual source defect, deliberately Phase 5 gated. 2026-12-08 (ST-186): the one-page Strava and intervals.icu adapters are retired; the residual is the Garmin page cap above.",
       "phase_gate": 5,
       "area": "backend",
       "implementation_boundary": "Before Phase 5 enablement, implement provider-specific pagination/checkpoint persistence with explicit incomplete/error states.",
@@ -13826,6 +13849,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-08",
+          "status": "deferred",
+          "reason": "ST-186 (#96): providers.ts removed with the Strava/intervals.icu adapters (5133b38); file references now point at the Garmin listing loop, which pages but does not flag a capped window. Still deferred."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-074"
@@ -13839,7 +13867,8 @@
       ],
       "status": "deferred",
       "source_evidence": [
-        "supabase/functions/endurance-sync/providers.ts:79 non-array becomes []; Strava follows same pattern."
+        "supabase/functions/endurance-sync/providers.ts:79 non-array becomes []; Strava follows same pattern.",
+        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). The Garmin adapter repeats the defect: GarminClient.listActivities returns [] for any non-array JSON body (supabase/functions/endurance-sync/garmin.ts:169), so an HTTP 200 error object reads as no new activities and the run records success (last_success_at stamped, last_error cleared at ingest.ts:961). A body that is not JSON is a retryable error (garmin.ts:161)."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
@@ -13847,7 +13876,8 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Reject malformed shape as provider failure and validate row rejection counts, before Phase 5.",
       "files": [
-        "supabase/functions/endurance-sync/providers.ts"
+        "supabase/functions/endurance-sync/garmin.ts",
+        "supabase/functions/endurance-sync/ingest.ts"
       ],
       "acceptance": [
         "HTTP 200 object/error payload cannot advance success checkpoint or report zero-success silently."
@@ -13878,7 +13908,7 @@
           "title": "Invalid provider payload"
         }
       ],
-      "notes": "Real residual source defect; helper tests do not cover adapter HTTP payload.",
+      "notes": "Real residual source defect; helper tests do not cover adapter HTTP payload. 2026-12-08 (ST-186): still present in the Garmin adapter (garmin.ts:169).",
       "phase_gate": 5,
       "area": "backend",
       "implementation_boundary": "Reject malformed shape as provider failure and validate row rejection counts, before Phase 5.",
@@ -13892,6 +13922,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-08",
+          "status": "deferred",
+          "reason": "ST-186 (#96): providers.ts removed (5133b38); the same non-array-becomes-empty pattern is at garmin.ts:169 in the Garmin adapter. Still deferred."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-075"
@@ -13905,7 +13940,8 @@
       ],
       "status": "deferred",
       "source_evidence": [
-        "supabase/functions/endurance-sync/providers.ts:65 fetch lacks timeout; second provider runs after first at supabase/functions/endurance-sync/index.ts:253."
+        "supabase/functions/endurance-sync/providers.ts:65 fetch lacks timeout; second provider runs after first at supabase/functions/endurance-sync/index.ts:253.",
+        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). Every Garmin call now carries AbortSignal.timeout(30 s) (supabase/functions/endurance-sync/garmin.ts:24, used at :99 and :135), the wellness stage has a 60 s budget (ingest.ts:442; sync.test.ts:742 \"a slow Garmin stops the wellness stage within one request of its budget\"), and with one API provider the serial second-provider wait no longer exists. Not re-triaged here: no test drives a hanging activity listing or download."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
@@ -13914,7 +13950,8 @@
       "next_action": "Bound per-provider fetch and page work; isolate provider timeout and add appropriate concurrency.",
       "files": [
         "supabase/functions/endurance-sync/index.ts",
-        "supabase/functions/endurance-sync/providers.ts"
+        "supabase/functions/endurance-sync/garmin.ts",
+        "supabase/functions/endurance-sync/ingest.ts"
       ],
       "acceptance": [
         "Hanging provider produces bounded retryable failure and does not prevent other provider result."
@@ -13937,7 +13974,7 @@
           "title": "Provider fetches have no deadline and run serially"
         }
       ],
-      "notes": "Phase 5 prerequisite.",
+      "notes": "Phase 5 prerequisite. 2026-12-08 (ST-186): candidate for re-triage; the Garmin adapter has per-call timeouts and there is no second provider.",
       "phase_gate": 5,
       "area": "backend",
       "implementation_boundary": "Bound per-provider fetch and page work; isolate provider timeout and add appropriate concurrency.",
@@ -13951,6 +13988,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-08",
+          "status": "deferred",
+          "reason": "ST-186 (#96): providers.ts removed (5133b38); file references now point at the Garmin adapter's per-call timeouts. State unchanged; re-triage is an owner call."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-076"
@@ -14164,7 +14206,8 @@
       ],
       "status": "deferred",
       "source_evidence": [
-        "supabase/functions/endurance-sync/providers.ts:fetchStrava uses stored access_token only; 401 classified nonretryable, no refresh_token exchange."
+        "supabase/functions/endurance-sync/providers.ts:fetchStrava uses stored access_token only; 401 classified nonretryable, no refresh_token exchange.",
+        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). Strava is not coming back, so its refresh flow will not be built. Garmin's equivalent: the 24 h bearer is re-minted from the key on one 401 (supabase/functions/endurance-sync/garmin.ts:140, renew at ingest.ts:519; sync.test.ts:88 \"one 401 renews the token once and retries\"), a missing or rejected key is a visible non-retryable failure (sync.test.ts:224), and the owner's Mac pull uses a revocable device token (mac.test.ts:131). A product connect/revoke flow for other athletes stays with BE-081."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
@@ -14172,7 +14215,8 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Build consented credential lifecycle, refresh rotation and visible reconnect/revoke flow in Phase 5.",
       "files": [
-        "supabase/functions/endurance-sync/providers.ts"
+        "supabase/functions/endurance-sync/garmin.ts",
+        "supabase/functions/endurance-sync/ingest.ts"
       ],
       "acceptance": [
         "Expired valid connection refreshes safely, permanent rejection asks reconnect, revocation stops access."
@@ -14195,7 +14239,7 @@
           "title": "A Strava 401 permanently stops this credential from syncing"
         }
       ],
-      "notes": "The row is not literally disabled by this path; same stale credential remains, so future polls fail repeatedly.",
+      "notes": "The row is not literally disabled by this path; same stale credential remains, so future polls fail repeatedly. 2026-12-08 (ST-186): the Strava-specific defect is moot (adapter retired); candidate for re-triage.",
       "phase_gate": 5,
       "area": "backend",
       "implementation_boundary": "Build consented credential lifecycle, refresh rotation and visible reconnect/revoke flow in Phase 5.",
@@ -14209,6 +14253,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-08",
+          "status": "deferred",
+          "reason": "ST-186 (#96): Strava retired with providers.ts (5133b38); file references now point at Garmin's token renewal. State unchanged; re-triage is an owner call."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-080"
@@ -15013,7 +15062,8 @@
       "source_evidence": [
         "supabase/migrations/20261002010000_audit_view_fixes.sql:134 v_trend_digest joins bodyweight/energy with coverage counts.",
         "pwa/src/lib/coachContextTrends.test.ts:48 bodyweight means/counts and energy context tests.",
-        "supabase/functions/mcp-server/tools/get_bodyweight.ts:1 existing measurement reader."
+        "supabase/functions/mcp-server/tools/get_bodyweight.ts:1 existing measurement reader.",
+        "ST-186 (2026-12-08): pwa/src/lib/coachContextTrends.test.ts was removed by 2cc9fc8 (ST-88 step 9). The trend line is now built server-side from v_trend_digest: supabase/functions/coach/context.ts formatTrendsLine at :637 (every bodyweight and energy mean carries its n) and trends() at :668. supabase/functions/coach/context.test.ts:125 feeds a v_trend_digest row, but no current test asserts the bodyweight or energy means and counts; the removed file's assertions were not carried over."
       ],
       "test_evidence": [
         "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
@@ -15022,7 +15072,7 @@
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Verify lifter's intended trend question using actual consented data and free-text context; no extra mandatory form.",
       "files": [
-        "pwa/src/lib/coachContextTrends.test.ts",
+        "supabase/functions/coach/context.ts",
         "supabase/functions/mcp-server/tools/get_bodyweight.ts",
         "supabase/migrations/20261002010000_audit_view_fixes.sql"
       ],
@@ -15039,7 +15089,7 @@
           "title": "Ideally, the reason we want weight after a workout is that we want to know how weight is trending. We want to track that against energy and how we're feeling about our body. For example, if I'm at a h"
         }
       ],
-      "notes": "Request broader than source metrics; subjective body-image interpretation not established.",
+      "notes": "Request broader than source metrics; subjective body-image interpretation not established. 2026-12-08 (ST-186): trend context moved server-side (2cc9fc8); its bodyweight/energy assertions were not carried into supabase/functions/coach/context.test.ts (GitHub #159).",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Verify lifter's intended trend question using actual consented data and free-text context; no extra mandatory form.",
@@ -15053,6 +15103,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-08",
+          "status": "needs_reproduction",
+          "reason": "ST-186 (#96): file reference moved from the removed pwa/src/lib/coachContextTrends.test.ts to supabase/functions/coach/context.ts. State unchanged; the lifter's trend question is still unreproduced."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-091"

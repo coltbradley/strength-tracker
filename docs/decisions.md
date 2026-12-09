@@ -6078,6 +6078,135 @@ not drawn. That is the ST-100 basis, unchanged here; drawing them for the
 athlete while hiding them from the coach would need a second, unfiltered
 series.
 
+## 2026-12-08: The Today verdict (TP-5, ST-124)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 3.1 (the precedence table and the five lines), 3.7, 7, 8 and 9.
+Migration `20261208170000_tp5_today_verdict.sql`. Branch
+`feat/tp5-today-verdict`.
+
+**What landed.** Nothing stored, nothing SECURITY DEFINER:
+- `training_picture_verdict(facts jsonb)`: the precedence table as a PURE
+  function (immutable, reads no table). Facts in, one row and one sentence
+  out. Replayed from `vectors/server/training_picture_verdict.json` by
+  `scripts/guardrail-vectors.test.mjs`, so the native Today (TP-14) can be
+  held to the same answers.
+- `training_picture_today(uuid)`: an invoker read behind
+  `guardrail_assert_caller`, granted to `authenticated` and `service_role`. It
+  gathers the facts from the existing reads (`guardrail_safety`,
+  `gr_detraining`, the proposal views, `evaluate_phase_gates`,
+  `v_strength_fatigue_flags`), asks the pure function, and returns the verdict,
+  the five lines (Today, Load, Legs, Strength, Feel), the season sub-line of the
+  3.7 mockup and the list of what is not known.
+- Not exposed to MCP: the spec gives TP-5 no tool. TP-8's `get_training_state`
+  builds on it.
+
+**The table as implemented.** The first matching row wins:
+
+| # | Fires on | Sentence |
+| --- | --- | --- |
+| 1 | `guardrail_safety`: `red_flag.bone_stress`, outcome refer | Stop running: {flag}. See a clinician. |
+| 2 | `reds.screen` refer (data); screening yes not acknowledged (TP-12) | Worth a word with a sports physician: {item}. |
+| 3 | `illness.fever` block | Rest today: {symptom} since {day}. |
+| 4 | `pain.other` / `pain.tendon` block (running); `pain.lifting` block or warn (lifting) | Hold {side}: {site} {nrs}/10 since {day}. |
+| 5 | a logged gap of 15+ days on a side in play | Returning after {n} days off {side}: {action}. |
+| 6 | a coach proposal waiting for the athlete | Decision waiting: {summary}. |
+| 7 | `evaluate_phase_gates` ready, at least one gate passed, and a next phase | Ready to move to {next phase}. |
+| 8 | `v_strength_fatigue_flags` on a lift trained in the last 8 weeks | Watch {lift}: {flag}. |
+| 9 | otherwise | On plan. Nothing flagged. / On plan. One thing to watch: {item}. |
+
+**Choices the spec left open, each the conservative reading:**
+- **Rows 1-4 are the engine's verdicts, never re-judged.** They are
+  classified by rule and outcome. The safety rules' own non-stopping outcomes
+  are row 9 watch items, ahead of pain: the worsening sign (pain earlier in each
+  run, `red_flag.bone_stress` warn), a 'sick' tick without a fever
+  (`illness.fever` warn: "ask about fever"), and the easy days owed after a
+  fever. "Stop running" or "Rest today" for those would say more than the rule
+  does. `pain.lifting` warn (worse next morning) is row 4, as the spec's row
+  says.
+- **Either side's safety wins placement; the lead only breaks ties inside a
+  row.** An endurance-led day with lifting pain over its rule reads "Hold
+  lifting" ahead of the running side's waiting decision and ready phase
+  (validate-db). Inside a row: 1 the newest flag; 4 block before warn, then the
+  higher NRS, then the lead's side, then running; 5 the lead's side, then the
+  longer gap, then running; 6 the oldest proposal; 7 the lead's track, then
+  running, strength, both; 8 the Strength line's lift, then panel slot, then
+  the newest; 9 safety watch items, then the higher NRS, then the newest. The
+  block lead is the current phases' `block_lead` when they agree, else the
+  plan's `lead`.
+- **Row 2 without TP-12.** `screening_answers` does not exist yet, so row 2
+  fires on the data-derived REDs items (`reds.screen` refer: recurrent bone
+  stress). The pure function already takes screening answers as
+  `facts.screening`; the read lists `screening` under `unknown` until TP-12.
+- **Row 4's site and day are the reading the verdict quotes**: the most
+  recent check at the verdict's NRS, of the kind `guardrail_safety` read. A
+  site is named only from a CONFIRMED episode ("pain" otherwise); a coach's
+  proposed episode is not a fact.
+- **Row 5, "in play".** A gap is a return only on a side the athlete has
+  committed to: a current phase on that track, or (lifting) a planned day today.
+  Without either, a side the athlete does not train would read "Returning after
+  300 days off running" for ever. The gap kind and action are `gr_detraining`'s,
+  read as `guardrail_check_phase_change` reads them (a confirmed illness or
+  injury overlapping the gap names it). Every live run counts, races included.
+- **Row 6's set is the proposal cap's** (ST-183, #151): adaptations,
+  phase changes and season drafts against the live plan, disruptions, injury
+  episodes, post-run notes and race debriefs. A stale adaptation (its window
+  over) is not waiting, as `v_adaptation_proposals` says. A coach's pending
+  phase change is row 6 here, per the approved table; the native-focus draft
+  (#106) puts a proposed advance on row 7, which would move it down one row
+  once approved.
+- **Row 7 is never "ready" on nothing.** `evaluate_phase_gates` calls a phase
+  with no gates, or only athlete-confirmed (`not_evaluable`) gates, ready. Row
+  7 also needs at least one gate measured as pass, and a next phase on that
+  side to move to; the last phase stays quiet.
+- **Row 8 is recent and carries no evidence object.** A flag on a lift not
+  trained in the last 8 weeks (the Strength panel's window) is stale. Fatigue
+  flags are CONVENTION in the adaptive spec (section 7, Bell 2023) but not a
+  catalogue rule, so, as TP-13 reads them, they cite no rule; inventing a
+  label here would be a second home for it. A catalogue row is a follow-up
+  (#155).
+- **No load is ever written into a sentence.** kg is converted client-side;
+  a load rides in `params`. Days are rendered in English ("today",
+  "yesterday", "Sat", "Nov 28"), with the ISO date in `params` so a client
+  can render its own. An unknown day is left out of the sentence, never
+  guessed.
+- **The five lines.** Today: the planned lift days (`v_plan_workouts`) and the
+  days since each side's last session; planned runs and Garmin delivery
+  receipts (adaptive section 12) are not built, so `run_state` is `unknown`,
+  never "none". Load: `v_weekly_load_vs_usual`'s current week, rated AU and
+  estimate apart, the counts, the band only when coverage is met ("vs usual:
+  not enough rated sessions" otherwise). Legs: this week's long run against
+  `guardrail_run_baseline`'s next allowed run, descent against its usual band,
+  unknown descent counted. Strength: today's first primary prescription when
+  it is on the panel, else the panel's first slot, with
+  `v_primary_lift_trend`'s newest week. Feel: energy in the current
+  time-of-day bucket, mean (n), and open confirmed episodes with their worst
+  NRS in 14 days and next-morning trend. Each line that states a rule carries
+  `{rule, tag, source, population, risk}` (`guardrail_rules_evidence`).
+- **Origins.** It is the athlete's complete read (Garmin values shown, with
+  attribution), like `v_legs_weekly`, and carries what a coach read (TP-8)
+  must withhold: the Legs line's `withheld_runs`, `basis_withheld_runs`,
+  `baseline_withheld_runs`, `attribution` and `model_eligible`, and
+  `model_eligible` on the verdict (false when row 5 or 7 rests on a run the
+  model may not see). The engine itself judges every effort. The Load line
+  follows TP-2's model-eligible basis, with `withheld_sessions` counted (the
+  TP-2 residual above).
+- **"On plan." is the spec's word** even for a lifter with no season and no
+  program; row 9 is "otherwise", not a claim about a plan.
+- **Every row's facts are read every time.** The verdict's `rows` then lists
+  everything that matched (what the winner outranked), and the view-perf probe
+  times the whole read whatever the winning row. Skipping the later rows once
+  an earlier one matched would save the fatigue-flag read only on a flagged
+  day, and leave that path untimed.
+
+**Left open:**
+- The native-focus draft (#106, X4) asks TP-5 to stay quiet after the athlete
+  answers "Not yet" to a row-7 card that fires from gates alone. There is no
+  place to record that answer without a schema change (an athlete-written
+  dismissal, or a `report_prompts` kind), so it waits for that spec's approval
+  (#156).
+- Fatigue flags as a catalogue rule, so row 8 can carry evidence (#155).
+
 ## 2026-12-08: sign-up is pinned off in config.toml, and the auth push refuses to reopen it (#93)
 
 **Problem:** `scripts/push-auth-config.sh` runs `supabase config push`, and
@@ -6118,3 +6247,116 @@ reopening it. Of the options in #93, this is (1) plus (3):
   its default (`false`, autoconfirm on), which is one reason the push now needs
   CLI 3. Pinning it would change a hosted value nobody has read, and with
   sign-up off nothing gains from the change.
+
+## 2026-12-08: Running intensity (TP-6, ST-125)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`,
+sections 4.1-4.5, 8 and 10. Migrations `20261208160000_rr_stream_channel.sql`,
+`20261208161000_zone_sets_and_training_prefs.sql` and
+`20261208162000_run_intensity_views.sql`. Branch `feat/tp6-running-intensity`
+(PR #142).
+
+**What landed.**
+- `activity_streams.channel` gains `rr`: beat-to-beat intervals in ms, written
+  by the sync from FIT `hrv` messages. It is the one channel not index-aligned
+  with `time` (its clock is its own running sum), so it has no stride.
+- `zone_sets`: the running anchors (CS with D', AeT HR, LTHR, CP with W' per
+  power source) with method, confidence, inputs and the day measured. The
+  disruptions proposal pattern: a coach or engine row lands unconfirmed; only
+  the athlete's own session confirms, dismisses or withdraws; content is fixed;
+  confirming supersedes the live anchor of that kind (and power source);
+  nothing is deleted.
+- `athlete_training_prefs`: the one power source, and the two screening
+  opt-ins spec 8 puts in the same row (TP-12 reads them).
+- `v_run_best_efforts`, `v_run_domain_time`, `v_anchor_candidates`,
+  `v_zone_sets`, `v_zone_set_proposals`; `zone_set_resolve`, `gr_cs_fit`,
+  `gr_cp_fit`, `gr_hr_zones`, `zone_set_zones`; the nightly
+  `propose_zone_set_candidates()` (pg_cron `zone-set-proposals`, 09:23 UTC).
+- MCP `get_zone_sets` (read) and `propose_zone_set` (proposal only).
+
+**Choices made while building it** (each the conservative reading where the
+spec left room):
+- **There is no `confirm_zone_set` tool.** Spec 4.3 turns it off for the
+  in-app coach at the connector. The trigger accepts a confirmation only from
+  the owner's session, which no service-role caller has, so neither the coach
+  nor Claude Desktop can confirm an anchor; the athlete confirms in the app.
+  `coachSurface.test.ts` fails if a zone-set confirm tool is ever registered.
+- **Numbers come from SQL.** `zone_set_resolve` turns an anchor, a method and
+  the athlete's measurements into the value; the MCP tool, the app and the
+  nightly job all compute through it, and the tool has no `value` argument.
+  The method vocabulary is spec 4.3's table, closed per anchor; `confidence`
+  is a generated column of the method. 0.90 x LTHR is not stored: it is the
+  labelled fallback the zones and domain reads use when no AeT is confirmed.
+  MAF (180 - age) is refused once an LTHR is live, on write and on confirm.
+  The engine's own methods (`training_bests`, `cp_bests`) are not offered to
+  the coach.
+- **CP is per power source.** One live CP per source; only the designated
+  source's is `in_use`, and only its runs' watts feed the CP candidate.
+  Changing source never converts: the other source's CP stays, unused. The
+  catalogue has no CP noise number, so the CP change threshold reuses
+  `zones.change_threshold.cs_pct` (a percentage of the live CP).
+- **Domain time reads the anchors live now**, not the ones in force on the
+  run's day: the best current estimate of the athlete's boundaries describes
+  the last 8 weeks better than an older one, and the row names the zone set
+  each boundary came from. Without an AeT the lower boundary is 0.90 x LTHR,
+  `lower_basis = 'lthr_default'` (spec 4.3's labelled low-confidence AeT);
+  with neither, the boundary is not evaluable. A sample without a heart rate,
+  a run without streams, and a run with no anchor are counted in
+  `not_evaluable_s`, never in moderate. Per sample: at or above the upper
+  anchor is severe; a heart rate below AeT is moderate; below the upper anchor
+  and at or above AeT is heavy; anything else is not evaluable.
+- **Bounded to 56 days.** Every stream read is of a run started in the last 8
+  weeks, inside a per-run LATERAL so a caller's `user_id` filter reaches the
+  run before any array is unnested. So the Trends load chart's domain shading
+  (spec 3.4) has 8 weeks of domain minutes, not 26; extending it is TP-15's
+  call (a stored or windowed read), not this view's.
+- **Best efforts** are 2, 3, 5, 10, 12 and 15 minutes over 5-second buckets.
+  An effort spans whole buckets, so a pause inside it counts as time and speed
+  is never inflated; power needs 90% of the window recorded. Over 7.5 m/s or
+  1,500 W is a sensor jump, not a best. CS candidates use road, track and
+  treadmill runs only (speed is a boundary there only).
+- **The drift test** (Uphill Athlete, PRACTICE-ONLY): road, track or treadmill
+  runs of 40+ minutes; flat (track, treadmill, or a known ascent of at most
+  10 m/km: unknown is not flat); steady (per-minute speed within 10% of its
+  mean); not a race (a hard 40 minutes can drift little far above AeT). After
+  a 10-minute warm-up, up to 60 minutes in two halves; Pa:Hr drift under 5%
+  (the spec's number) puts AeT at or above the first half's HR. The candidate
+  is the highest such HR; the runs supporting it are those within the HR noise
+  (`zones.change_threshold.hr_bpm`) of it.
+- **DFA-alpha1 is not computed yet.** The rr channel is captured for it; the
+  computation (windowing, detrending, artefact handling) needs its own method
+  write-up and a home that fits the perf budget (#145). An AeT the athlete
+  brings from a DFA analysis is entered as method `dfa_a1`.
+- **LTHR from racing** is the median average HR of `events`-linked races of
+  30-60 minutes in the last 8 weeks.
+- **The nightly job** proposes each candidate that differs from the live
+  anchor by more than the noise and is supported by `min_runs` runs, never
+  while a proposal for that anchor is waiting (whoever made it), and never a
+  value within the noise of one the athlete dismissed in the last 8 weeks. At
+  the open-proposal cap it skips and tries the next night; any other error
+  fails the run visibly. It runs as the scheduler and refuses a signed-in
+  caller.
+- **The open-proposal cap** (`cap_open_proposals`, ST-183) gains `zone_sets`:
+  8 waiting per athlete, the four anchors with a proposal and a revision each.
+- **rr parsing.** A message's trailing invalid slots are padding and are
+  dropped; an invalid or impossible (outside 200-3000 ms) beat inside the
+  sequence stays NULL so every later beat keeps its place; the first 20,000
+  beats are kept, never decimated (DFA needs consecutive intervals).
+- **Stale** is the spec's display rule as constants: measured more than 12
+  weeks ago, or a 14+ day stretch without a counted run since.
+- **Z3's top is 0.95 x LTHR**, fixed by spec 4.2; only the Z2 width
+  (`zones.aet_bands.z2_width_pct`) is the athlete's to override.
+- **Sync and export.** `zone_sets` is in `my_endurance` (the strength app never
+  needs it), `athlete_training_prefs` in `my_config` beside `user_config`; both
+  are appended to `export_catalogue()`.
+- **Origin.** The views are the athlete's complete reads: each run row carries
+  `model_eligible`, each candidate `withheld_runs`. The MCP tools never return
+  a zone set's `inputs` (an engine proposal's are run-level measurements).
+- **Not here:** spec 5.4's provenance columns on zone-set proposals are TP-9's;
+  TP-8's state document reads `v_zone_sets` for `anchors` and
+  `v_run_domain_time` for `run_domains_7d`.
+
+**Unverified:** real FIT files with `hrv` messages (the tests encode them with
+Garmin's SDK); hosted-Postgres timings (view-perf is PGlite); spec 10's Q4
+(chest strap often enough for DFA) and Q5 (Stryd or Garmin native power) are
+still the owner's.
