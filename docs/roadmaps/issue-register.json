@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 212,
+    "completed_code": 214,
     "decision": 20,
     "needs_reproduction": 17,
-    "deferred": 19
+    "deferred": 17
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -13782,17 +13782,19 @@
         "A-75",
         "EDGE-14"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/endurance-sync/index.ts:33 PAGE_LIMIT=200 and one fetch call per provider.",
         "supabase/functions/endurance-sync/providers.ts:48 one intervals page; Strava single page.",
-        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). The Garmin listing pages: supabase/functions/endurance-sync/ingest.ts:717 asks 100 rows a page (PAGE at :429) for up to 20 pages (MAX_PAGES at :430; the Mac backfill allows 200, scripts/garmin-mac/pull.ts:35) and stops at a short page. Residual: a listing that fills every page ends without marking the window incomplete, and no test lists more than one page."
+        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). The Garmin listing pages: supabase/functions/endurance-sync/ingest.ts:717 asks 100 rows a page (PAGE at :429) for up to 20 pages (MAX_PAGES at :430; the Mac backfill allows 200, scripts/garmin-mac/pull.ts:35) and stops at a short page. Residual: a listing that fills every page ends without marking the window incomplete, and no test lists more than one page.",
+        "2026-12-09 (PR #163, A-75): GarminClient lists in 90-day windows, oldest first (supabase/functions/endurance-sync/ingest.ts:514 loop, LIST_PAGE 100 at :457, MAX_PAGES 20 at :459). Only a window listed to its end is used. A run whose pages run out sets activities.list_capped (:863), logs garmin_activity_list_capped and saves the unfinished window's start in activities_pending_from (:985), where the next run resumes. A listing that cannot move past a window is a non-retryable error, not a cap reported every hour."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
+        "2026-12-09, supabase/functions/endurance-sync/activity_list.test.ts (PR #163, in main): \"A-75: 250 activities over three pages are each imported exactly once\"; \"A-75: a range longer than one window is listed window by window, oldest first, with no gap\"; \"A-75: running out of list pages is flagged and logged, and later runs list on from where it stopped\"; \"A-75: a listing that cannot get past a window says so instead of reporting a cap every hour\"; \"A-76: a malformed later page claims nothing; the rows of earlier pages wait for a whole window\" (the later-page-failure half of the acceptance)."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Before Phase 5 enablement, implement provider-specific pagination/checkpoint persistence with explicit incomplete/error states.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet seen live; the first real check is the ST-144 owner backfill log (garmin_activity_list_capped).",
+      "next_action": "Read the ST-144 backfill log for garmin_activity_list_capped and a complete window; record the result as live acceptance.",
       "files": [
         "supabase/functions/endurance-sync/index.ts",
         "supabase/functions/endurance-sync/ingest.ts",
@@ -13835,13 +13837,13 @@
           "title": "Endurance pagination"
         }
       ],
-      "notes": "Real residual source defect, deliberately Phase 5 gated. 2026-12-08 (ST-186): the one-page Strava and intervals.icu adapters are retired; the residual is the Garmin page cap above.",
+      "notes": "2026-12-09: fixed with tests in PR #163 before the owner's first real backfill; the October residual (a full listing ended without marking the window incomplete, no multi-page test) is closed. Still unproven against a real account. Related, not this item: #165 and #166 (#162) stop a file-less or GPX/TCX activity from failing every run and ending the Mac backfill early. Earlier: 2026-12-08 (ST-186): the one-page Strava and intervals.icu adapters are retired.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Before Phase 5 enablement, implement provider-specific pagination/checkpoint persistence with explicit incomplete/error states.",
+      "implementation_boundary": "Implemented in PR #163; live backfill acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -13854,6 +13856,11 @@
           "date": "2026-12-08",
           "status": "deferred",
           "reason": "ST-186 (#96): providers.ts removed with the Strava/intervals.icu adapters (5133b38); file references now point at the Garmin listing loop, which pages but does not flag a capped window. Still deferred."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "PR #163 (A-75): windowed, resumable Garmin listing with list_capped and activities_pending_from; activity_list.test.ts covers 250 activities over three pages, window order, the cap and resume, and a stuck window. Live acceptance (ST-144 backfill) still pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-074"
@@ -13865,16 +13872,18 @@
         "G12-F05",
         "A-76"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/endurance-sync/providers.ts:79 non-array becomes []; Strava follows same pattern.",
-        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). The Garmin adapter repeats the defect: GarminClient.listActivities returns [] for any non-array JSON body (supabase/functions/endurance-sync/garmin.ts:169), so an HTTP 200 error object reads as no new activities and the run records success (last_success_at stamped, last_error cleared at ingest.ts:961). A body that is not JSON is a retryable error (garmin.ts:161)."
+        "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). The Garmin adapter repeats the defect: GarminClient.listActivities returns [] for any non-array JSON body (supabase/functions/endurance-sync/garmin.ts:169), so an HTTP 200 error object reads as no new activities and the run records success (last_success_at stamped, last_error cleared at ingest.ts:961). A body that is not JSON is a retryable error (garmin.ts:161).",
+        "2026-12-09 (PR #163, A-76): GarminClient.listActivities (supabase/functions/endurance-sync/garmin.ts:175) accepts only a JSON array of at most `limit` objects with an activityId, or a 204. An empty body, non-JSON, null, an error object, a string, rows without an id or more rows than asked throws a retryable GarminError naming the status and the body's shape, never its content. The run fails, last_success_at is not stamped, and a pending backfill's start (activities_pending_from) is kept so the next run retries the range."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
+        "2026-12-09, supabase/functions/endurance-sync/activity_list.test.ts (PR #163, in main): \"A-76: an activity list is a JSON array of activities; [] and a 204 are an honest nothing\"; \"A-76: a malformed 200 is a retryable error naming the status and the body's shape, never its content\"; \"A-76: a malformed list fails the run, keeps a pending backfill's start, and the next run retries it\"; \"A-76: a malformed later page claims nothing; the rows of earlier pages wait for a whole window\"."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Reject malformed shape as provider failure and validate row rejection counts, before Phase 5.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet seen against a live Garmin response.",
+      "next_action": "Watch the ST-144 backfill and the hourly poll for a malformed-body error in integration_status.last_error; record the result as live acceptance.",
       "files": [
         "supabase/functions/endurance-sync/garmin.ts",
         "supabase/functions/endurance-sync/ingest.ts"
@@ -13908,13 +13917,13 @@
           "title": "Invalid provider payload"
         }
       ],
-      "notes": "Real residual source defect; helper tests do not cover adapter HTTP payload. 2026-12-08 (ST-186): still present in the Garmin adapter (garmin.ts:169).",
+      "notes": "2026-12-09: fixed with tests in PR #163; the October defect (a non-array body read as []) is closed. Both halves of the acceptance (cannot advance the success checkpoint, cannot report zero-success silently) are asserted by the run-level test. Not yet seen live. Earlier: 2026-12-08 (ST-186) located the defect in the Garmin adapter after the one-page adapters were retired.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Reject malformed shape as provider failure and validate row rejection counts, before Phase 5.",
+      "implementation_boundary": "Implemented in PR #163; live acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -13927,6 +13936,11 @@
           "date": "2026-12-08",
           "status": "deferred",
           "reason": "ST-186 (#96): providers.ts removed (5133b38); the same non-array-becomes-empty pattern is at garmin.ts:169 in the Garmin adapter. Still deferred."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "PR #163 (A-76): listActivities rejects any success body that is not an array of activities as a retryable error; activity_list.test.ts asserts the error, the run failure, the kept pending start and the retry. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-075"
@@ -15063,11 +15077,13 @@
         "supabase/migrations/20261002010000_audit_view_fixes.sql:134 v_trend_digest joins bodyweight/energy with coverage counts.",
         "pwa/src/lib/coachContextTrends.test.ts:48 bodyweight means/counts and energy context tests.",
         "supabase/functions/mcp-server/tools/get_bodyweight.ts:1 existing measurement reader.",
-        "ST-186 (2026-12-08): pwa/src/lib/coachContextTrends.test.ts was removed by 2cc9fc8 (ST-88 step 9). The trend line is now built server-side from v_trend_digest: supabase/functions/coach/context.ts formatTrendsLine at :637 (every bodyweight and energy mean carries its n) and trends() at :668. supabase/functions/coach/context.test.ts:125 feeds a v_trend_digest row, but no current test asserts the bodyweight or energy means and counts; the removed file's assertions were not carried over."
+        "ST-186 (2026-12-08): pwa/src/lib/coachContextTrends.test.ts was removed by 2cc9fc8 (ST-88 step 9). The trend line is now built server-side from v_trend_digest: supabase/functions/coach/context.ts formatTrendsLine at :637 (every bodyweight and energy mean carries its n) and trends() at :668. supabase/functions/coach/context.test.ts:125 feeds a v_trend_digest row, but no current test asserts the bodyweight or energy means and counts; the removed file's assertions were not carried over.",
+        "2026-12-09 (PR #171, #159): the TRENDS content tests were restored against the server-side builder. supabase/functions/coach/context.ts formatTrendsLine (:789) and trends() (:821) are now asserted for bodyweight latest, 7d and 28d means each with n and a signed slope, in kg and lb; no mean without its count and never n=0; energy only with a count; not-enough-data cases; at most six lifts. PR #172 (#170) adds that an unknown 28-day slope is unknown, never +0. PR #171 (#167) makes the line name only exercises the caller can see."
       ],
       "test_evidence": [
         "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "2026-12-09, supabase/functions/coach/context.test.ts (in main): \"#159 TRENDS: bodyweight latest, 7d and 28d means each with n, and a signed slope, in kg\"; \"#159 TRENDS: never a mean without its count, and never n=0\"; \"#159 TRENDS: energy appears only with a count, as X.X/5 (n=N)\"; \"#159 TRENDS: no weigh-in in 7 days shows the latest alone, with no 7d mean and no 28d part\"; \"#170 TRENDS: a null 28-day slope is unknown, never flat; a real 0 is still +0\"; \"#167: TRENDS names only exercises this caller can see; another account's private lift is never named\"."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
       "next_action": "Verify lifter's intended trend question using actual consented data and free-text context; no extra mandatory form.",
@@ -15089,7 +15105,7 @@
           "title": "Ideally, the reason we want weight after a workout is that we want to know how weight is trending. We want to track that against energy and how we're feeling about our body. For example, if I'm at a h"
         }
       ],
-      "notes": "Request broader than source metrics; subjective body-image interpretation not established. 2026-12-08 (ST-186): trend context moved server-side (2cc9fc8); its bodyweight/energy assertions were not carried into supabase/functions/coach/context.test.ts (GitHub #159).",
+      "notes": "2026-12-09: the test gap this entry named (#159) is closed by PR #171, so the means-with-counts and energy assertions exist again. State stays needs_reproduction: what remains is the lifter's own question (bodyweight and energy against how they feel about their body, from consented data and free text), which no test can establish. Earlier: 2026-12-08 (ST-186): trend context moved server-side (2cc9fc8).",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Verify lifter's intended trend question using actual consented data and free-text context; no extra mandatory form.",
@@ -15108,6 +15124,11 @@
           "date": "2026-12-08",
           "status": "needs_reproduction",
           "reason": "ST-186 (#96): file reference moved from the removed pwa/src/lib/coachContextTrends.test.ts to supabase/functions/coach/context.ts. State unchanged; the lifter's trend question is still unreproduced."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "needs_reproduction",
+          "reason": "PR #171 (#159) restored the TRENDS content assertions in supabase/functions/coach/context.test.ts and PR #172 (#170) fixed an unknown slope printing as +0. The lifter's trend question and body-image acceptance are still unreproduced, so the state does not move."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-091"
