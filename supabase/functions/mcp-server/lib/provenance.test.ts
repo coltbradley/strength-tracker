@@ -45,6 +45,21 @@ Deno.test("TP-9 citableIds: item ids and rule keys of a frozen snapshot", () => 
   assertEquals(citableIds({}), { items: [], rules: [] });
 });
 
+Deno.test("#189 citableIds: a phase change's gates (gate_evidence), warned rules and frozen rules", () => {
+  const ev = { tag: "CONVENTION", source: "s", population: "p", risk: "fitness" };
+  assertEquals(
+    citableIds({
+      gates: { ready: true, gate_evidence: { working_sets_done: ev, time_in_phase: ev } },
+      guardrail_evidence: { "detraining.running": ev },
+      rule_evidence: [{ rule: "detraining", ...ev }],
+    }),
+    { items: ["working_sets_done", "time_in_phase"], rules: ["detraining", "detraining.running"] },
+  );
+  // A start froze no evaluation; a gate list with no evidence map cites nothing.
+  assertEquals(citableIds({ gates: null, guardrail_evidence: {} }), { items: [], rules: [] });
+  assertEquals(citableIds({ gates: { all: [{ gate: "time_in_phase" }] } }), { items: [], rules: [] });
+});
+
 Deno.test("TP-9 raises: only a positive load, volume or an increased intensity", () => {
   assertEquals([raises({ load_pct: 2.5 }), raises({ volume_pct: 10 }), raises({ intensity: "increased" })], [true, true, true]);
   assertEquals([raises({ load_pct: -5 }), raises({ volume_pct: -40, intensity: "held" }), raises({ swap: "rest_for_session" })],

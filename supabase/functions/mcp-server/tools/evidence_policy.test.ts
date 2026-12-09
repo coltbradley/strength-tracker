@@ -201,10 +201,12 @@ Deno.test("TP-13 propose_phase_change: the snapshot freezes the warned rules' ev
       },
     },
   );
-  await t.run({ kind: "advance", to_phase_id: P_INT, reason: "Gates met" });
+  // #189: a warned rule's frozen evidence is citable.
+  await t.run({ kind: "advance", to_phase_id: P_INT, reason: "Gates met", evidence_ids: ["concurrent.race_week"] });
   const ins = t.calls.find((c) => c.table === "phase_transitions" && c.insert)!.insert as Record<string, unknown>;
   const snap = ins.snapshot as Record<string, unknown>;
   assertEquals(snap.guardrail_evidence, { "concurrent.race_week": RACE_WEEK });
+  assertEquals(ins.cited_evidence_ids, ["concurrent.race_week"]);
 });
 
 Deno.test("TP-13 get_guardrails tells the model what population, risk and an override's basis mean", async () => {
