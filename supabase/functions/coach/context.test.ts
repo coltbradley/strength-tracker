@@ -194,7 +194,22 @@ function stateFor(tag: string, extra: Record<string, unknown> = {}): Record<stri
     // #206: a standing Not yet to moving on, as jsonb orders its keys.
     not_yet: [{ on: "2026-12-06", track: "strength", phase_id: `phase-${tag}` }],
     feel_14d: { energy: {}, tags: {}, wellness: {}, wellness_withheld: 0 },
-    fuel: "unknown",
+    // #205: coach_fuel, whole, as jsonb orders its keys: a withheld run, a
+    // blank, and an active gut-training target.
+    fuel: {
+      long_runs: [
+        { on: "2026-12-06", carbs_g: 111, g_per_h: "withheld", gut_0_3: 0 },
+        { on: "2026-11-29", carbs_g: "not_reported", g_per_h: "not_reported", gut_0_3: 1 },
+      ],
+      gut_training: {
+        actions: [
+          { id: "gut_training.next", move: "up", default: true, bounded_by: ["fuel.gut_training", "ultra.fuelling"], target_g_per_h: 54.5 },
+          { id: "gut_training.hold", move: "hold", bounded_by: ["fuel.gut_training"], target_g_per_h: 44.5 },
+        ],
+        race_km: 50, race_on: "2027-01-08", median_n: 3, ceiling_from: "ultra.fuelling", days_to_race: 30,
+        from_g_per_h: 44.5, last_gut_0_3: 0, ceiling_g_per_h: 90,
+      },
+    },
     gaps: { lifting: { last_on: "2026-12-07", days: 2, band: "0-7" }, running: "unknown" },
     adaptations: [{ id: "pr-x", kind: "load_adjustment", modality: "strength", exercise_id: "their-secret-lift", status: "pending" }],
     // #188: the last outcomes as stored; the newest names THEM's private lift
@@ -223,7 +238,7 @@ function stateFor(tag: string, extra: Record<string, unknown> = {}): Record<stri
       running: { actions: [{ id: "long_run", max_km: 12, max_min: 80, default: true, bounded_by: ["spike_cap"] }], held: [] },
     },
     evidence: [{ id: "progression.add", tag: "CONVENTION", source: "s", population: "p", risk: "fitness" }],
-    unknown: ["screening", "fuel", "planned_runs"],
+    unknown: ["planned_runs"],
     truncated: [],
     ...extra,
   };
@@ -328,7 +343,7 @@ Deno.test("TP-8 context: the training state renders every field in the spec's or
   assertEquals(fields.slice(0, TRAINING_STATE_FIELDS.length), [...TRAINING_STATE_FIELDS]);
   assertStringIncludes(block, `allowed_today: {"strength":{"step_kg":2.5,"lifts":[{"exercise_id":"barbell-squat"`);
   assertStringIncludes(block, '"load_kg":[122.5,125]');
-  assertStringIncludes(block, 'fuel: "unknown"');
+  assert(!block.includes('fuel: "unknown"'), "#205: fuel is built");
   // #206: the standing Not yet sits on the line after the gates.
   assertStringIncludes(block, 'gates: []\nnot_yet: [{"on":"2026-12-06","track":"strength","phase_id":"phase-MINE"}]\n');
   // The prose sections are all still there.
@@ -363,6 +378,28 @@ Deno.test("#188 context: the last outcomes are one compact line, as stored, in t
   const { db: noneDb } = fakeDb(world(), { states: { [ME]: stateFor("MINE", { outcomes: "none" }) } });
   const none = await buildCoachContext({ db: noneDb, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
   assertStringIncludes(none.text, '\noutcomes: "none"\n');
+});
+
+Deno.test("#205 context: fuel is one compact line of coach_fuel, between feel and gaps, and the reading says how to take it", async () => {
+  const { db } = fakeDb(world());
+  const { text, failures } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(failures, []);
+  const block = text.slice(text.indexOf("TRAINING STATE"));
+  const lines = block.split("\n").filter((l) => l.startsWith("fuel: "));
+  assertEquals(lines.length, 1, "one line");
+  const fuel = (STATES[ME] as { fuel: unknown }).fuel;
+  assertEquals(lines[0], `fuel: ${JSON.stringify(fuel)}`, "compact JSON, withheld and not_reported as SQL said them");
+  assertStringIncludes(lines[0], '"g_per_h":"withheld"');
+  assertStringIncludes(lines[0], '{"id":"gut_training.next","move":"up","default":true,');
+  assert(block.indexOf("\nfeel_14d: ") < block.indexOf("\nfuel: ") && block.indexOf("\nfuel: ") < block.indexOf("\ngaps: "),
+    "after feel_14d, before gaps: the spec's order");
+  assertStringIncludes(block, "choose gut_training.next or the hold beside it, never another g/h");
+  // The empty form and a cut field render as the document says them.
+  for (const f of [{ long_runs: [], gut_training: "none" }, "truncated"]) {
+    const { db: other } = fakeDb(world(), { states: { [ME]: stateFor("MINE", { fuel: f }) } });
+    const built = await buildCoachContext({ db: other, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+    assertStringIncludes(built.text, `\nfuel: ${JSON.stringify(f)}\n`);
+  }
 });
 
 Deno.test("TP-8 context: a failed or unknown-version state is said, never read as none", async () => {

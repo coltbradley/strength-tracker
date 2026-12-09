@@ -119,6 +119,31 @@ Deno.test("#206 get_training_state: not_yet passes as SQL said it, and the readi
   assertStringIncludes(t.meta.description, "standing 'Not yet' to moving on from a current phase (not_yet)");
 });
 
+Deno.test("#205 get_training_state: fuel passes as coach_fuel said it, and the reading says how to take it", async () => {
+  const fuel = {
+    long_runs: [
+      { on: "2026-12-03", carbs_g: 111, g_per_h: "withheld", gut_0_3: 0 },
+      { on: "2026-11-26", carbs_g: "not_reported", g_per_h: "not_reported", gut_0_3: 1 },
+    ],
+    gut_training: {
+      actions: [
+        { id: "gut_training.next", move: "up", default: true, bounded_by: ["fuel.gut_training", "ultra.fuelling"], target_g_per_h: 54.5 },
+        { id: "gut_training.hold", move: "hold", bounded_by: ["fuel.gut_training"], target_g_per_h: 44.5 },
+      ],
+      race_on: "2027-01-08", median_n: 3, from_g_per_h: 44.5, last_gut_0_3: 0, ceiling_g_per_h: 90,
+    },
+  };
+  const t = harness(doc({ fuel }));
+  const body = payload(await t.run({}));
+  assertEquals(body.data.fuel, fuel, "names no exercise: untouched, withheld and not_reported as SQL said them");
+  const empty = { long_runs: [], gut_training: "none" };
+  assertEquals(payload(await harness(doc({ fuel: empty })).run({})).data.fuel, empty);
+  assertStringIncludes(body.metadata.note, "choose gut_training.next or the hold beside it, never another g/h");
+  assertStringIncludes(body.metadata.note, "'not_reported' is a blank, never zero");
+  assertStringIncludes(body.metadata.note, "get_fuelling");
+  assertStringIncludes(t.meta.description, "the gut-training target when one is active (fuel, as get_fuelling returns it)");
+});
+
 Deno.test("TP-8 get_training_state: an unknown version or a failed read is an error, never a guessed document", async () => {
   for (const [state, fail] of [[doc({ state_version: 2 }), false], [null, false], [doc(), true]] as const) {
     const res = await harness(state, fail).run({});

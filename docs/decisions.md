@@ -7894,3 +7894,93 @@ advance again, and Today then showed it as row 6.
 
 **Not done here:** a skip past the phase is still proposable after a Not yet.
 #156 counts only a dismissed advance, and the prompt names advancing.
+
+## 2026-12-09: coach_state carries fuel (#205)
+
+GitHub issue #205, a TP-11 follow-up. It closes the first "Not done here" item
+of "Fuel and protein coach rules (TP-11, ST-130)" above. Spec 5.2 (`fuel`:
+"Last 3 long runs: g/h, gut 0-3 or not_reported; the gut-training target if
+active"). Migration `20261209190000_coach_state_fuel.sql`. Branch
+`feat/coach-state-fuel`.
+
+**What changed.**
+- `coach_state(uuid)` returns `fuel` as `coach_fuel(user)`, whole: the last
+  `median_runs` long runs (g/h, carbohydrate total and gut tap 0-3, each or
+  `not_reported`) and `gut_training`: the target's actions while an A race is
+  inside `ultra.fuelling`'s window, `"none"`, or the safety rule holding it.
+  - `fuel` leaves the `unknown` list. The field is additive, so
+    `state_version` stays 1 (TP-8's versioning rule).
+  - The rules bounding the gut-training actions (`fuel.gut_training`,
+    `ultra.fuelling`) and any rule holding them join `evidence`, after the
+    strength and running ones.
+- `coach_state_capped` gains one step, `fuel`, after the outcomes and before
+  `feel_14d` (below).
+- Both bodies are `pg_get_functiondef` of the replayed chain (#206's
+  20261209170000 for `coach_state`, #188's 20261209120000 for the cap;
+  neither replaced since). Only the named edits differ. `coach_fuel` is
+  unchanged, its shape included.
+- The readers already rendered `fuel` in the spec's place
+  (`TRAINING_STATE_FIELDS`, between `feel_14d` and `gaps`; it names no
+  exercise). `TRAINING_STATE_READING` and the `get_training_state`
+  description now say what it is, and name `get_fuelling` among the tools
+  that hold what the cap cut. The prompt's context-block rules gain one
+  paragraph: give `gut_training.next` or the hold beside it, never another
+  g/h, and never read `not_reported` as zero (`PROMPT_VERSION` 2026-12-09.3).
+- view-perf: the `coach_state` budget's reason names `coach_fuel`, and a new
+  probe, `coach_state, A race ahead (rls)`, times the document on the active
+  gut-training path (the dataset has no A race inside the window).
+
+**Choices, each the conservative reading:**
+- **Read, never recomputed, never unmasked.** `coach_state` calls
+  `coach_fuel` and passes its answer through. `coach_fuel` is already a model
+  read: a run the model may not read keeps its total and gut tap and withholds
+  its g/h, and the target's figures are withheld unless every run in its
+  median may be read. validate-db puts a Garmin long run at the median and
+  holds that neither its rate nor the target built on it appears anywhere in
+  the document, for the athlete's own read and the service role's.
+- **The cut order (the decision).** The order is now `evidence.detail`,
+  `outcomes.older`, `outcomes`, `fuel`, then feel, run domains, anchors, legs,
+  the load line, adaptations, gates, flags, strength, season and goal lens.
+  - Fuel goes before today's signals. It is the athlete's last long runs as
+    reported and, only inside `ultra.fuelling`'s window before an A race, a
+    g/h figure for the next long run. `get_fuelling` returns it whole, one call
+    away. No stored proposal stands on it: `propose_adjustment` never reads
+    it, and the long run's own action stays in `allowed_today`, never cut.
+    Feel, run domains, anchors, legs and the load line bear on every proposal.
+  - It goes after the outcomes, the frozen past (#188): its target is about
+    the next run.
+  - One step, whole. The field is small and the target carries its own basis
+    (the median, its count, the last gut tap), so a split would save little
+    and give both readers a half-cut shape.
+  - `coach_fuel`'s empty form, `{"long_runs": [], "gut_training": "none"}`,
+    is never cut, as #188 never cuts `"none"`: `"truncated"` would claim
+    fuelling the athlete has not reported and send the coach to
+    `get_fuelling` for nothing.
+  - `safety`, `load_week`, `run`, `gaps`, `allowed_today`, `not_yet` and the
+    evidence ids are still never cut.
+- **Measured** in jsonb text, the cap's measure. The empty form is 41 bytes;
+  two long runs and no target 208; three runs and an active target with both
+  actions 668 (the runs 204, the target 431).
+  - A quiet athlete inside the window (a 50 km A race, three long runs,
+    nothing else) is about 4.6 KB before the cap and loses only the citation
+    text (3.66 KB). Without fuel the same document fit whole at about 4.0 KB.
+    The ultra lens and the long-run action already cite seven rules.
+  - validate-db's rich TP-8 athlete, given one reported long run, loses fuel
+    right after the citation text, as the order says.
+- **Evidence.** The target's rules keep their four fields wherever the
+  citation text fits. Where it is cut, as for the quiet athlete above, each id
+  keeps its tag and risk and `get_guardrails` has the source and population.
+  With no target, `fuel.gut_training` is not cited.
+
+**Rejected:**
+- *Fuel never cut, like `allowed_today`.* No tool stores a proposal from it,
+  and the never-cut core of a rich athlete already fills the cap (view-perf's
+  two-year athlete keeps only the core, #179). Another 0.45 KB there could
+  break the 4 KB cap.
+- *Fuel after today's signals.* It would cost feel, anchors, legs and the
+  load line, which every proposal reads, before a figure one call away.
+- *Two steps, the runs first and then the target, as outcomes have.* See "One
+  step, whole" above.
+- *Cutting the empty form.* See above.
+
+**Not done here:** `planned_runs` is still `unknown`.

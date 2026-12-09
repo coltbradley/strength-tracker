@@ -162,8 +162,13 @@ export const BUDGETS = {
   // (rls, service; running 23) and keep the default. #188 added the last
   // three outcomes: that read alone is 0.3 ms over the main athlete's eight;
   // the probes measured rls 1,828 ms, service 1,263 at runner scale 0.61 on a
-  // loaded Mac (2026-12-09), inside the scaled budget.
-  ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates, guardrail_allowed_actions for both kinds and the last three adaptation_outcomes, every one read in full for the athlete"),
+  // loaded Mac (2026-12-09), inside the scaled budget. #205 added coach_fuel
+  // (the last long runs and guardrail_allowed_actions for kind fuel).
+  ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates, guardrail_allowed_actions for strength and running, coach_fuel (v_fuel_history and the fuel kind) and the last three adaptation_outcomes, every one read in full for the athlete"),
+  // #205: the same document with an A race inside ultra.fuelling's window,
+  // so coach_fuel takes its active path (the race, its plan and both
+  // long-run reads) inside it.
+  "coach_state, A race ahead (rls)": { ms: 5000, reason: "coach_state (above) with coach_fuel's active gut-training path: the A race, its plan and both v_fuel_history reads" },
 };
 
 function both(view, ms, reason) {
@@ -1257,8 +1262,8 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
   );
   probes.push(
     // TP-11: the fuel rules. coach_fuel is the state document's fuel field: MCP
-    // get_fuelling reads it now, and every coach turn will once coach_state
-    // does. It reads the last long runs (v_fuel_history) and calls
+    // get_fuelling reads it, and every coach turn does through coach_state
+    // (#205). It reads the last long runs (v_fuel_history) and calls
     // guardrail_allowed_actions for kind fuel. fuel_under_fuelling runs in the
     // daily job and in the coach_observations trigger; protein_target on
     // request. This dataset has no A race inside ultra.fuelling's window, so
@@ -1274,6 +1279,12 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
               insert into public.events (user_id, kind, name, event_on, priority, distance_km)
               values (${U}, 'race', 'view-perf ultra', current_date + 30, 'A', 50);
               perform length(public.guardrail_allowed_actions(${U}, 'fuel', '{}'::jsonb)::text);
+            end $$` },
+    { name: "coach_state, A race ahead (rls)", object: "coach_state", role: "authenticated",
+      sql: `do $$ begin
+              insert into public.events (user_id, kind, name, event_on, priority, distance_km)
+              values (${U}, 'race', 'view-perf ultra', current_date + 30, 'A', 50);
+              perform length(public.coach_state(${U})::text);
             end $$` },
     { name: "coach_fuel (rls)", object: "coach_fuel", role: "authenticated",
       sql: `select length(public.coach_fuel(${U})::text)` },

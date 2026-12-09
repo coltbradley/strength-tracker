@@ -12819,6 +12819,15 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // knee, and a yes screening answer it has opted in to share.
   await ultraSeason(C.full);
   await garminRuns(C.full);
+  // #205: and one long run (2 h, its own, a running sport as v_fuel_history
+  // reads one) whose fuelling it reported, so its fuel is not coach_fuel's
+  // empty form and the cap's fuel step has something to cut on a real document.
+  const fullLong = (await one(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s, distance_m, fidelity)
+     values ($1, 'manual', 'tp8-long', 'running', 'run', $2::timestamptz, 7200, 7200, 21000, 40) returning id`,
+    [C.full, `${day(-15)}T07:00:00Z`])).id;
+  await asUser(C.full, `insert into activity_annotations (user_id, activity_id, carbs_g, gi_symptoms) values ($1, $2, 90, 1)`,
+    [C.full, fullLong]);
   await lifts(C.full, [{ ex: "TP8_Squat", kg: 100 }, { ex: "TP8_Bench", kg: 80 }]);
   const knee = (await one(`insert into symptom_episodes (id, user_id, body_region, side, opened_on)
                            values (gen_random_uuid(), $1, 'knee', 'left', $2) returning id`, [C.full, day(-6)])).id;
@@ -12872,18 +12881,33 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // #188: the outcomes go right after the citation text, the older ones
   // first. A step that has nothing to cut is skipped: with no outcome
   // ("none", never cut) neither applies; with one, there is nothing older.
-  const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "feel_14d", "run_domains_7d", "anchors", "legs",
+  // #205: fuel goes whole right after them; coach_fuel's empty form is never
+  // cut. Only FULL reported fuelling on a long run.
+  const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "fuel", "feel_14d", "run_domains_7d", "anchors", "legs",
     "load_trend", "adaptations", "gates", "flags", "strength", "season", "goal_lens"];
-  const ORDER_NONE = ORDER.filter((k) => !k.startsWith("outcomes"));
-  const ORDER_ONE = ORDER.filter((k) => k !== "outcomes.older");
+  const EMPTY_FUEL = { long_runs: [], gut_training: "none" };
+  const ORDER_FULL = ORDER.filter((k) => !k.startsWith("outcomes"));
+  const ORDER_NONE = ORDER_FULL.filter((k) => k !== "fuel");
+  const ORDER_ONE = ORDER.filter((k) => k !== "outcomes.older" && k !== "fuel");
+  const fuelOf = async (uid) => (await asUser(uid, `select coach_fuel($1::uuid) as f`, [uid])).rows[0].f;
 
   await check("TP-8 shape: state_version 1, every spec 5.2 field, today's date and zone, what is not built named", async () => {
     for (const uid of everyone) {
       const s = await state(uid);
       assertEq(Object.keys(s).sort(), [...FIELDS].sort(), `fields (${uid.slice(-2)})`);
       assertEq([s.state_version, s.as_of, s.tz], [1, today, "UTC"], "version, date, zone");
-      assertEq(s.fuel, "unknown", "TP-10 is not built: unknown, never empty");
-      for (const k of ["fuel", "planned_runs"]) assert(s.unknown.includes(k), `${k} named under unknown`);
+      // #205: fuel is coach_fuel(u), whole, or named under truncated; the
+      // athletes with no long run hold its empty form, never "unknown".
+      const cf = await fuelOf(uid);
+      assertEq(s.fuel, s.truncated.includes("fuel") ? "truncated" : cf, `fuel is coach_fuel (${uid.slice(-2)})`);
+      if (uid === C.full) {
+        assertEq([cf.long_runs.length, cf.long_runs[0].g_per_h, cf.gut_training], [1, 45, "none"],
+          "FULL's long run, its own (90 g over 2 h); its A race is outside the gut-training window");
+      } else {
+        assertEq(cf, EMPTY_FUEL, `no long run and no target: the empty form (${uid.slice(-2)})`);
+      }
+      assert(!s.unknown.includes("fuel"), "#205: fuel is built; never named under unknown");
+      assert(s.unknown.includes("planned_runs"), "planned_runs named under unknown");
       assert(!s.unknown.includes("outcomes"), "#188: outcomes are built; never named under unknown");
       // #188: an athlete with a measured outcome has it; one without has "none", never [].
       if (uid === C.plain) {
@@ -12898,7 +12922,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       const sizes = Object.entries(s).map(([k, v]) => `${k} ${JSON.stringify(v).length}`).join(", ");
       // Only the rich athlete loses a section; anyone else at most the
       // catalogue's citation text (a rule's source and population).
-      const order = uid === C.plain ? ORDER_ONE : ORDER_NONE;
+      const order = uid === C.plain ? ORDER_ONE : uid === C.full ? ORDER_FULL : ORDER_NONE;
       assertEq(s.truncated, order.slice(0, s.truncated.length), `cut in order (${uid.slice(-2)}: ${sizes})`);
       if (uid !== C.full) assert(s.truncated.length <= 1, `only evidence.detail (${uid.slice(-2)}: ${sizes})`);
     }
@@ -13019,6 +13043,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(full.truncated[0], "evidence.detail", "the full athlete is over 4 KB, and the citation text goes first");
     for (const k of ["safety", "load_week", "run", "gaps", "allowed_today"]) assert(typeof full[k] === "object", `${k} kept`);
     assertEq(Object.keys(full.evidence[0]).sort(), ["id", "risk", "tag"], "ids, tags and risks stay");
+    // #205: with no outcome, fuel is the next step, ahead of today's signals.
+    assertEq(full.truncated, ORDER_FULL.slice(0, full.truncated.length), `cut in order: ${full.truncated}`);
+    assertEq([full.truncated[1], full.fuel], ["fuel", "truncated"], "FULL's fuel goes whole right after the citation text");
     const doc = await state(C.ultra, "service");
     assertEq(doc.outcomes, "none", "the ultra athlete has no outcome");
     const capped = async (cap) => (await one(`select coach_state_capped($1::jsonb, $2) as d`, [JSON.stringify(doc), cap])).d;
@@ -13030,6 +13057,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const all = await capped(0);
     assertEq(all.truncated, ORDER_NONE, "with no room, every step is taken, once");
     assertEq(all.outcomes, "none", "#188: 'none' is never cut to 'truncated': no outcome is claimed");
+    assertEq(all.fuel, EMPTY_FUEL, "#205: coach_fuel's empty form is never cut: no fuelling is claimed");
     assertEq(Object.keys(all.evidence[0]).sort(), ["id", "risk", "tag"], "evidence.detail keeps id, tag and risk");
     assertEq(await capped(4096), doc, "under the cap: unchanged");
     // #188: one outcome, so nothing older to drop; then the list goes whole,
@@ -13610,7 +13638,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // athlete with little else, so the document fits whole; the lifter's fuller
   // one shows the cut.
   const quiet = u(5);
-  const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "feel_14d", "run_domains_7d", "anchors", "legs",
+  // #205: fuel follows the outcomes (cut whole, never coach_fuel's empty form).
+  const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "fuel", "feel_14d", "run_domains_7d", "anchors", "legs",
     "load_trend", "adaptations", "gates", "flags", "strength", "season", "goal_lens"];
   const stateOf = async (uid) => (await asUser(uid, `select coach_state($1::uuid) as s`, [uid])).rows[0].s;
   // The rows the state should carry: the newest visible ones, compacted.
@@ -13691,8 +13720,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const base = { ...s, evidence: s.evidence.map((e) => ({ id: e.id, tag: e.tag, risk: e.risk })) };
     const capped = async (cap) => (await one(`select coach_state_capped($1::jsonb, $2) as d`, [JSON.stringify(base), cap])).d;
     const size = async (doc) => (await one(`select octet_length($1::jsonb::text)::int n`, [JSON.stringify(doc)])).n;
-    const kept = ["feel_14d", "run_domains_7d", "anchors", "legs", "load_trend", "adaptations", "gates", "flags", "strength",
-      "season", "goal_lens", "safety", "load_week", "run", "gaps", "allowed_today", "evidence"];
+    const kept = ["fuel", "feel_14d", "run_domains_7d", "anchors", "legs", "load_trend", "adaptations", "gates", "flags",
+      "strength", "season", "goal_lens", "safety", "load_week", "run", "gaps", "allowed_today", "evidence"];
     const a = await capped((await size(base)) - 1);
     assertEq([a.truncated, a.outcomes], [["evidence.detail", "outcomes.older"], base.outcomes.slice(0, 2)],
       "one byte over: the oldest outcome goes, the other two stay whole");
@@ -13701,7 +13730,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const c = await capped((await size(b)) - 1);
     assertEq([c.truncated, c.outcomes], [["evidence.detail", "outcomes.older", "outcomes"], "truncated"], "then the newest, whole");
     for (const k of kept) assertEq(c[k], base[k], `${k} is kept`);
-    assertEq((await capped(0)).truncated, ORDER, "with no room, every step is taken, once");
+    assertEq(base.fuel, { long_runs: [], gut_training: "none" }, "#205: the quiet athlete ran no long run");
+    assertEq((await capped(0)).truncated, ORDER.filter((k) => k !== "fuel"),
+      "with no room, every step is taken, once (fuel's empty form is never cut)");
     // The lifter's fuller document: whatever is cut is a prefix of the
     // order, and every outcome it keeps is one of the newest, whole.
     await measuredOn(P.lifter, 20, "illness_swap", { easy_days: 2 });
@@ -15675,6 +15706,237 @@ console.log("\n#199 one lead per block:");
       "training_plans.training_plans_insert:INSERT", "training_plans.training_plans_select:SELECT",
       "training_plans.training_plans_update:UPDATE",
     ], "no policy added or removed; still no delete policy");
+  });
+}
+
+// --- #205: coach_state carries fuel (20261209190000) --------------------------
+// docs/decisions.md 2026-12-09 "coach_state carries fuel (#205)". The state's
+// `fuel` is coach_fuel(u), whole (TP-11): the last long runs (g/h, total and
+// gut tap, or not_reported) and the gut-training target when one is active.
+// The rules bounding the target, and any rule holding it, join `evidence`; a
+// run the model may not read never reaches the document; the cap cuts fuel
+// whole right after the outcomes and never cuts coach_fuel's empty form. Last,
+// every athlete this file made: fuel is coach_fuel's, or named as cut.
+console.log("\n#205 coach_state fuel:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000002050${String(n).padStart(2, "0")}`;
+  const F = { gut: u(1), garmin: u(2), runs: u(3), empty: u(4), other: u(5) };
+  const everyone = Object.values(F);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'st205-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const EMPTY_FUEL = { long_runs: [], gut_training: "none" };
+  const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "fuel", "feel_14d", "run_domains_7d", "anchors", "legs",
+    "load_trend", "adaptations", "gates", "flags", "strength", "season", "goal_lens"];
+  const read = (fn, uid, via) => (via === "service"
+    ? asService(`select ${fn}($1::uuid) as v`, [uid])
+    : asUser(uid, `select ${fn}($1::uuid) as v`, [uid])).then((r) => r.rows[0].v);
+  const stateOf = (uid, via = "rls") => read("coach_state", uid, via);
+  const fuelOf = (uid, via = "rls") => read("coach_fuel", uid, via);
+  const capped = async (doc, cap) => (await one(`select coach_state_capped($1::jsonb, $2) as d`, [JSON.stringify(doc), cap])).d;
+  const size = async (doc) => (await one(`select octet_length($1::jsonb::text)::int n`, [JSON.stringify(doc)])).n;
+  // TP-11's fixture shape: a run as a sync writes it ('manual' may reach the
+  // model; 'garmin', garmin_api, may not by default), and what the athlete
+  // reported after it.
+  let seq = 0;
+  const longRun = async (uid, ago, f = {}, o = {}) => {
+    seq += 1;
+    const id = (await asService(
+      `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, fidelity, fit_file_id)
+       values ($1, $2, $3, 'run', now() - $4::interval, $5, $5, $6, $7) returning id`,
+      [uid, o.source ?? "manual", `st205-${seq}`, ago, o.moving ?? 7200, o.source === "garmin" ? 30 : 0,
+       o.source === "garmin" ? `st205:${seq}` : null])).rows[0].id;
+    if (f.carbs_g !== undefined || f.gi_symptoms !== undefined) {
+      await asUser(uid, `insert into activity_annotations (user_id, activity_id, carbs_g, gi_symptoms) values ($1, $2, $3, $4)`,
+        [uid, id, f.carbs_g ?? null, f.gi_symptoms ?? null]);
+    }
+    return id;
+  };
+  const ultra = (uid) => asUser(uid, `insert into events (user_id, kind, name, event_on, priority, distance_km)
+    values ($1, 'race', '#205 ultra', current_date + 30, 'A', 50)`, [uid]);
+  // GUT: an A 50 km race in 30 days and three long runs of its own, 2 h each:
+  // 40.5, 48.5 and, latest, 44.5 g/h with a gut tap of 0.
+  await ultra(F.gut);
+  await longRun(F.gut, "20 days", { carbs_g: 81, gi_symptoms: 1 });
+  await longRun(F.gut, "13 days", { carbs_g: 97, gi_symptoms: 1 });
+  await longRun(F.gut, "6 days", { carbs_g: 89, gi_symptoms: 0 });
+  // GARMIN: the same race; 40.5 and 70.5 g/h on its own runs, and the latest,
+  // 55.5 g/h, from a Garmin file: the median, so the target is built on it.
+  await ultra(F.garmin);
+  await longRun(F.garmin, "20 days", { carbs_g: 81, gi_symptoms: 1 });
+  await longRun(F.garmin, "13 days", { carbs_g: 141, gi_symptoms: 1 });
+  await longRun(F.garmin, "6 days", { carbs_g: 111, gi_symptoms: 0 }, { source: "garmin" });
+  // RUNS: long runs and no race; the latest reported nothing.
+  await longRun(F.runs, "9 days", { carbs_g: 60, gi_symptoms: 2 });
+  await longRun(F.runs, "2 days");
+
+  await check("#205 coach_state: fuel is coach_fuel, whole; the target's rules join evidence; fuel leaves unknown", async () => {
+    const s = await stateOf(F.gut);
+    const f = await fuelOf(F.gut);
+    assertEq(s.fuel, f, "coach_fuel(u), whole");
+    assertEq(f.long_runs.map((r) => [r.g_per_h, r.carbs_g, r.gut_0_3]), [[44.5, 89, 0], [48.5, 97, 1], [40.5, 81, 1]],
+      "the last 3 long runs, newest first");
+    assertEq([f.gut_training.from_g_per_h, f.gut_training.median_n, f.gut_training.last_gut_0_3,
+              f.gut_training.actions.map((a) => [a.id, a.move, a.target_g_per_h, a.bounded_by])],
+      [44.5, 3, 0, [["gut_training.next", "up", 54.5, ["fuel.gut_training", "ultra.fuelling"]],
+                    ["gut_training.hold", "hold", 44.5, ["fuel.gut_training"]]]],
+      "the target: +10 over the median of 3 after a gut 0, and the hold beside it");
+    assertEq(s.state_version, 1, "additive: still version 1");
+    assert(!s.unknown.includes("fuel") && s.unknown.includes("planned_runs"), `unknown: ${s.unknown}`);
+    // fuel.gut_training reaches the evidence only through fuel (ultra.fuelling
+    // is also the ultra lens's). This document is over 4 KB before the cap,
+    // so only the catalogue's citation text was cut: every id keeps its tag
+    // and risk, and its source and population are one call away.
+    assertEq(s.truncated, ["evidence.detail"], "only the citation text is cut");
+    const ids = s.evidence.map((e) => e.id);
+    const full = (await one(`select guardrail_rules_evidence($1::text[]) as e`, [ids])).e;
+    for (const r of ["fuel.gut_training", "ultra.fuelling"]) {
+      const kept = s.evidence.find((e) => e.id === r);
+      const all = full.find((e) => e.rule === r);
+      assert(kept && all, `${r} is in the evidence`);
+      assertEq(Object.keys(all).sort(), ["population", "risk", "rule", "source", "tag"], `${r}: the four fields`);
+      assertEq([kept.tag, kept.risk], [all.tag, all.risk], `${r}: its tag and risk in the document`);
+    }
+    // The document IS the cap of one whose evidence carries all four fields.
+    const uncapped = { ...s, truncated: [], evidence: full.map(({ rule, ...rest }) => ({ id: rule, ...rest })) };
+    assert((await size(uncapped)) > 4096, "over 4 KB with the citation text");
+    assertEq(await capped(uncapped, 4096), s, "the same document, cut by the cap's first step alone");
+    const runs = await stateOf(F.runs);
+    assert(!runs.evidence.some((e) => e.id === "fuel.gut_training"), "no target, so fuel.gut_training is not cited");
+  });
+
+  await check("#205 coach_state: with no long run and no target, fuel is coach_fuel's empty form; long runs and no race, no target", async () => {
+    for (const uid of [F.empty, F.other]) {
+      const s = await stateOf(uid);
+      assertEq([s.fuel, await fuelOf(uid)], [EMPTY_FUEL, EMPTY_FUEL], `the empty form, never "unknown" (${uid.slice(-2)})`);
+      assert(!s.unknown.includes("fuel"), "and not named under unknown");
+    }
+    const s = await stateOf(F.runs);
+    assertEq(s.fuel, await fuelOf(F.runs), "coach_fuel(u), whole");
+    assertEq(s.fuel.long_runs.map((r) => [r.g_per_h, r.carbs_g, r.gut_0_3]),
+      [["not_reported", "not_reported", "not_reported"], [30, 60, 2]], "a blank is not_reported, never zero");
+    assertEq(s.fuel.gut_training, "none", "no A race in the window: no target");
+  });
+
+  await check("#205 withheld: a Garmin long run in the median withholds its g/h and the target's; no rate built on it reaches the document", async () => {
+    const own = (await asUser(F.garmin, `select guardrail_allowed_actions($1::uuid, 'fuel', '{}'::jsonb) as a`, [F.garmin])).rows[0].a;
+    assertEq(own.actions.map((a) => [a.id, Number(a.from_g_per_h), Number(a.target_g_per_h), a.model_eligible]),
+      [["gut_training.next", 55.5, 65.5, false], ["gut_training.hold", 55.5, 55.5, false]],
+      "the athlete's own read: the Garmin run is the median, and the target is built on it");
+    for (const via of ["rls", "service"]) {
+      const s = await stateOf(F.garmin, via);
+      assertEq(s.fuel, await fuelOf(F.garmin, via), `coach_fuel(u), whole (${via})`);
+      assertEq(s.fuel.long_runs.map((r) => [r.g_per_h, r.carbs_g, r.gut_0_3]),
+        [["withheld", 111, 0], [70.5, 141, 1], [40.5, 81, 1]], "the Garmin run's g/h is withheld; its total and tap are the athlete's");
+      assertEq([s.fuel.gut_training.from_g_per_h, ...s.fuel.gut_training.actions.map((a) => a.target_g_per_h)],
+        ["withheld", "withheld", "withheld"], "every figure built on it is withheld");
+      const nums = [];
+      const walk = (x) => {
+        if (Array.isArray(x)) x.forEach(walk);
+        else if (x && typeof x === "object") Object.values(x).forEach(walk);
+        else if (typeof x === "number") nums.push(x);
+      };
+      walk(s);
+      for (const leak of [55.5, 65.5]) assert(!nums.includes(leak), `${leak} g/h reached the document (${via})`);
+    }
+  });
+
+  await check("#205 cap: fuel goes whole right after the outcomes, never its empty form; not_yet and the outcomes' steps intact", async () => {
+    // The gut athlete's document with three outcomes and a standing Not yet
+    // added (the cap is pure; their shapes are #188's and #206's).
+    const s = await stateOf(F.gut);
+    const outcome = (k) => ({ proposal_id: `00000000-0000-4000-8000-00000020510${k}`, kind: "illness_swap", modality: "strength",
+      evaluated_on: `2026-11-0${k}`, measures: { lifting_sessions: { before: 9, during: 0, after: 2 }, feel: {} } });
+    const notYet = [{ on: "2026-12-01", track: "running", phase_id: "00000000-0000-4000-8000-000000205200" }];
+    const base = { ...s, truncated: [], outcomes: [outcome(3), outcome(2), outcome(1)], not_yet: notYet };
+    const never = ["safety", "load_week", "run", "gaps", "allowed_today", "not_yet"];
+    const a = await capped(base, (await size(base)) - 1);
+    assertEq([a.truncated, a.outcomes.length, a.fuel], [["evidence.detail", "outcomes.older"], 2, base.fuel],
+      "one byte over: the oldest outcome goes; fuel stays whole");
+    const b = await capped(base, (await size(a)) - 1);
+    const c = await capped(base, (await size(b)) - 1);
+    assertEq([c.truncated, c.outcomes, c.fuel], [["evidence.detail", "outcomes.older", "outcomes"], "truncated", base.fuel],
+      "then the newest outcome; fuel still whole");
+    const d = await capped(base, (await size(c)) - 1);
+    assertEq([d.truncated, d.fuel], [["evidence.detail", "outcomes.older", "outcomes", "fuel"], "truncated"],
+      "then fuel, whole, before any of today's signals");
+    for (const k of ["feel_14d", "run_domains_7d", "anchors", "legs", "load_trend", "adaptations", "gates", "flags", "strength",
+                     "season", "goal_lens", ...never]) {
+      assertEq(d[k], base[k], `${k} is kept`);
+    }
+    const all = await capped(base, 0);
+    assertEq(all.truncated, ORDER, "with no room, every step is taken, once");
+    for (const k of never) assertEq(all[k], base[k], `${k} is never cut`);
+    assertEq(all.evidence.map((e) => e.id), base.evidence.map((e) => e.id), "the evidence ids stay");
+    // coach_fuel's empty form is never cut; any other fuel is.
+    const empty = await capped(await stateOf(F.empty), 0);
+    assertEq([empty.fuel, empty.truncated.includes("fuel")], [EMPTY_FUEL, false], "the empty form stays, unnamed");
+    const runs = await capped(await stateOf(F.runs), 0);
+    assertEq([runs.fuel, runs.truncated.includes("fuel")], ["truncated", true], "long runs with no target are cut, and named");
+    for (const uid of everyone) {
+      const n = (await asUser(uid, `select octet_length(coach_state($1::uuid)::text)::int n`, [uid])).rows[0].n;
+      assert(n <= 4096, `${uid.slice(-2)}: ${n} bytes`);
+    }
+  });
+
+  await check("#205 held: safety holding running holds the target; the holding rule is in the evidence, the target's are not", async () => {
+    const ep = (await one(`insert into symptom_episodes (id, user_id, body_region, opened_on)
+                           values (gen_random_uuid(), $1, 'shin', current_date) returning id`, [F.gut])).id;
+    await db.query(`insert into red_flags (id, user_id, episode_id, focal_bone_tenderness, reported_at)
+                    values (gen_random_uuid(), $1, $2, true, now())`, [F.gut, ep]);
+    const s = await stateOf(F.gut);
+    assertEq(s.fuel, await fuelOf(F.gut), "coach_fuel(u), whole");
+    assertEq(s.fuel.gut_training, { held: [{ rule: "red_flag.bone_stress", outcome: "refer" }] }, "held, and said why");
+    const ids = s.evidence.map((e) => e.id);
+    assert(ids.includes("red_flag.bone_stress") && !ids.includes("fuel.gut_training"), `evidence: ${ids}`);
+  });
+
+  await check("#205: another athlete and anon are refused; RLS parity; invoker, nothing anon may run", async () => {
+    assertEq(await codeOf(() => asUser(F.other, `select coach_state($1::uuid)`, [F.gut])), "42501", "never another athlete's fuel");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select coach_state($1::uuid)`, [F.gut]));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon may not call it");
+    for (const uid of everyone) {
+      assertEq(JSON.stringify(await stateOf(uid, "service")), JSON.stringify(await stateOf(uid)),
+        `the service read equals the athlete's own (${uid.slice(-2)})`);
+    }
+    const fns = (await db.query(`
+      select p.proname, p.prosecdef as definer, p.provolatile as vol,
+             has_function_privilege('anon', p.oid, 'execute') as anon,
+             has_function_privilege('authenticated', p.oid, 'execute') as authed,
+             has_function_privilege('service_role', p.oid, 'execute') as svc
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('coach_state', 'coach_state_capped', 'coach_fuel')
+       order by p.proname`)).rows;
+    assertEq(fns.map((f) => [f.proname, f.definer, f.vol, f.anon, f.authed, f.svc]), [
+      ["coach_fuel", false, "s", false, true, true], ["coach_state", false, "s", false, true, true],
+      ["coach_state_capped", false, "i", false, true, true],
+    ], "invoker; the read stable, the cap pure; the athlete and the service role, never anon");
+  });
+
+  await check("#205: for every athlete in this file, coach_state's fuel is coach_fuel's, or named as cut; never unknown", async () => {
+    const ids = (await db.query(`select id from auth.users order by id`)).rows.map((r) => r.id);
+    // One statement as the service role (one now() for both reads).
+    const rows = (await asService(`
+      select x.id, s.d -> 'fuel' as fuel, coach_fuel(x.id) as cf, s.d -> 'truncated' as cut, s.d -> 'unknown' as unknown
+        from unnest($1::uuid[]) x(id) cross join lateral (select coach_state(x.id) as d) s`, [ids])).rows;
+    assertEq(rows.length, ids.length, "every athlete read");
+    const bad = rows.filter((r) => JSON.stringify(r.fuel) !== JSON.stringify(r.cut.includes("fuel") ? "truncated" : r.cf)
+      || r.unknown.includes("fuel") || (r.fuel === "truncated" && JSON.stringify(r.cf) === JSON.stringify(EMPTY_FUEL)));
+    assertEq(bad.map((r) => r.id), [], `fuel differs from coach_fuel for ${bad.length} of ${rows.length}`);
+    assert(rows.some((r) => r.cf.gut_training !== "none"), "at least one athlete with a target or a hold");
   });
 }
 

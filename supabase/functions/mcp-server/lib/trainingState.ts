@@ -34,6 +34,7 @@ export const TRAINING_STATE_FIELDS = [
   // #206: beside the gates line, the athlete's standing "Not yet" to moving on.
   "not_yet",
   "feel_14d",
+  // #205: coach_fuel, whole: the last long runs and the gut-training target.
   "fuel",
   "gaps",
   "adaptations",
@@ -194,6 +195,11 @@ export const TRAINING_STATE_READING =
   "said Not yet to moving on from, and the day (on); it stands until a new run of the phase or a gate passes " +
   "that had not passed that day, and is never cut. Do not propose advancing from a listed phase unless they " +
   "ask to move on ('none': nothing standing; gates_since 'withheld': whether a gate passed since cannot reach " +
-  "you, so their word holds). `truncated` names " +
+  "you, so their word holds). `fuel` is their last long runs as they reported them (g/h, carbohydrate total " +
+  "and gut symptoms 0-3; 'not_reported' is a blank, never zero) and gut_training: the next long run's g/h " +
+  "target while an A race is inside ultra.fuelling's window ('none' otherwise, or the safety rule holding it). " +
+  "Its actions are allowed actions: choose gut_training.next or the hold beside it, never another g/h. " +
+  "`truncated` names " +
   "what was cut to keep the document under 4 KB: get_strength_status, get_zone_sets, get_guardrails " +
-  "(a rule's source and population), get_checkin_buckets and get_adaptation_proposals have it. Loads are kg.";
+  "(a rule's source and population), get_checkin_buckets, get_fuelling and get_adaptation_proposals have it. " +
+  "Loads are kg.";
