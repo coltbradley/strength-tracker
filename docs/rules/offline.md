@@ -105,13 +105,13 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   is cleared when that changes. Cache keys are NOT namespaced by user on
   purpose: one marker has one place to be wrong, forty key builders do not.
 
-## Settings and synced exercise prefs
+## Settings, synced exercise prefs and fuel presets
 
-- Settings are DEVICE-LOCAL, with one exception. They are in a typed registry
+- Settings are DEVICE-LOCAL, with two exceptions. They are in a typed registry
   (`pwa/src/lib/settings.ts`) behind a versioned envelope; migrations there are
   additive too. Global settings (plate and bar inventories, display unit, load
   steps, rest defaults, display) never sync and there is no `user_settings`
-  table; adding one needs a decision entry. The exception is the per-exercise
+  table; adding one needs a decision entry. The first exception is the per-exercise
   `ExercisePref` (base weight, plates vs stack, one vs two dumbbells, rest,
   step, unit): since 2026-10-01 (`docs/decisions.md`) it syncs PER USER through
   `exercise_prefs` (20261001000000). Written by the PWA ONLY, through the
@@ -122,6 +122,19 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   when a different account signs in (`pwa/src/lib/exercisePrefsSync.ts`). It is
   presentation only: no view, derived metric or MCP tool reads it, and none
   may.
+- The second exception is the athlete's fuel presets, `fuel_presets`
+  (20261209100000, TP-10, `docs/decisions.md` 2026-12-09): a label and grams
+  of carbohydrate, tapped to build a run's `carbs_g` total in the post-run
+  prompt. They sync because a preset made on the phone after one run must be
+  there after the next, on whichever device asks. An owner table in the
+  `my_endurance` stream, written only from the athlete's own session, so no
+  service caller (the MCP server, the coach) can put a label on the prompt.
+  No merge rule is needed: a row is fixed once written (an edit is a retire
+  plus a new preset), and `retired_at` is stamped once and kept, so a stale
+  copy replayed from another device, or a second retire, is a no-op and
+  never a dead queue item. No delete policy. The annotation stores the total,
+  never a reference to a preset, so retiring one changes nothing already
+  logged. A third synced setting needs a decision entry.
 
 ## App updates never lose device data
 

@@ -140,6 +140,10 @@ begin
     values (u, 'general', false, false);
   insert into zone_sets (user_id, anchor, method, value, measured_on, inputs)
     values (u, 'lthr', 'tt_30min', 170, d - 7, '{"tt_minutes": 30, "avg_hr_last_20": 170}');
+  -- TP-10: a fuel preset (the athlete's own session) and a skipped fuel prompt.
+  insert into fuel_presets (user_id, label, carbs_g) values (u, 'Fixture gel ' || tag, 25);
+  insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, activity_id)
+    values (export_fixture.id(tag || 'fuelprompt'), u, 'fuel', now(), 'in_app', true, act);
 
   -- coach
   insert into coach_memory (user_id, kind, fact, source) values (u, 'context', 'Trains before work', 'coach');

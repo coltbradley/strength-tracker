@@ -6383,6 +6383,9 @@ await db.exec("reset role;");
     // time over the streams, the anchor candidates, and the live anchors (their
     // staleness reads the runs since). No strength view reads any (validate-db TP-6).
     for (const v of ["v_run_best_efforts", "v_run_domain_time", "v_anchor_candidates", "v_zone_sets"]) allowed.add(v);
+    // TP-10 (ST-129): the fuel history (which runs are asked about fuel, and
+    // what was said) is endurance. No strength view reads it (validate-db TP-10).
+    allowed.add("v_fuel_history");
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
     assertEq(strange, [], "only endurance views read endurance tables");
   });
@@ -6863,7 +6866,11 @@ const st77BaseReads = `
        -- id/duplicate_of resolution gives a pending proposal its canonical
        -- row, and a race's linked activity its counted copy (debrief, laps).
        'v_activity_annotations', 'v_activity_annotation_proposals',
-       'v_race_debriefs', 'v_race_lap_splits')
+       'v_race_debriefs', 'v_race_lap_splits',
+       -- TP-10: the same id/duplicate_of resolution, for a fuel answer, a
+       -- skipped fuel prompt or a race link made against a copy: each belongs
+       -- to the counted run. Every measurement comes from v_live_activities.
+       'v_fuel_history')
    order by 1, 2`;
 const st77NotInvoker = `
   select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -13549,6 +13556,269 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     };
     for (const r of (await db.query(`select outcome from adaptation_outcomes`)).rows) walk(r.outcome, "outcome");
     assertEq(bad, [], "measurements only");
+  });
+}
+
+// --- TP-10: fuel capture, server side (20261209100000) ----------------------
+// docs/decisions.md 2026-12-09 "Fuel capture, server side (TP-10, ST-129)".
+// Presets, the gut tap, the fuel prompt in report_prompts, and v_fuel_history
+// (which runs are asked, and what was said). Sync parity for fuel_presets is
+// the ST-136 harness's (scripts/lib/sync-harness.mjs).
+console.log("\nTP-10 fuel capture:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f10${n}`;
+  const F = { a: u("a1"), b: u("b2"), cap: u("c3") };
+  const everyone = Object.values(F);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'tp10-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  let seq = 0;
+  // A run as a sync writes it (the service role). 'manual' is an origin the
+  // model may see; 'garmin' (garmin_api) is not, by default.
+  const run = async (uid, o = {}) => {
+    seq += 1;
+    return (await asService(
+      `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, fidelity, fit_file_id)
+       values ($1, $2, $3, $4, now() - $5::interval, $6, $7, $8, $9) returning id`,
+      [uid, o.source ?? "manual", `tp10-${seq}`, o.sport ?? "run", o.ago ?? `${seq} hours`,
+       o.elapsed ?? (o.moving ?? 3600) + 300, o.moving === undefined ? 3600 : o.moving,
+       o.fidelity ?? 0, o.file ?? null])).rows[0].id;
+  };
+  const annotate = async (uid, activityId, f) => (await asUser(uid,
+    `insert into activity_annotations (user_id, activity_id, carbs_g, gi_symptoms, note)
+     values ($1, $2, $3, $4, $5) returning id`,
+    [uid, activityId, f.carbs_g ?? null, f.gi_symptoms ?? null, f.note ?? null])).rows[0].id;
+  const prompt = (uid, activityId, skipped) => asUser(uid,
+    `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, activity_id)
+     values (gen_random_uuid(), $1, 'fuel', now(), 'in_app', $2, $3)`, [uid, skipped, activityId]);
+  const COLS = `activity_id, long_run, race, duration_s, duration_basis, annotation_id, carbs_g,
+                carbs_g_per_h::float as carbs_g_per_h, gi_symptoms, prompt_status, model_eligible`;
+  const history = async (uid) => (await asUser(uid,
+    `select ${COLS} from v_fuel_history order by started_at, activity_id`)).rows;
+  const status = async (uid, id) => (await asUser(uid,
+    `select prompt_status from v_fuel_history where activity_id = $1`, [id])).rows.map((x) => x.prompt_status);
+  const fuelOf = async (uid, id) => (await asUser(uid,
+    `select carbs_g, carbs_g_per_h::float as carbs_g_per_h, gi_symptoms, prompt_status from v_fuel_history where activity_id = $1`,
+    [id])).rows[0];
+  const preset = (uid, label, carbs) => asUser(uid,
+    `insert into fuel_presets (user_id, label, carbs_g) values ($1, $2, $3) returning id`, [uid, label, carbs]);
+
+  await check("TP-10: fuel_presets is owner select/insert/update under RLS, no delete policy, synced in my_endurance", async () => {
+    const pol = (await db.query(`select cmd from pg_policies where tablename = 'fuel_presets' order by cmd`)).rows;
+    assertEq(pol.map((p) => p.cmd), ["INSERT", "SELECT", "UPDATE"], "policies");
+    assertEq((await one(`select relrowsecurity as r from pg_class where oid = 'public.fuel_presets'::regclass`)).r, true, "RLS on");
+    const reg = await one(`select stream, scope, pk_cols, row_filter from sync.tables where tbl = 'fuel_presets'`);
+    assertEq([reg.stream, reg.scope, reg.pk_cols], ["my_endurance", "owner", ["id"]], "registered beside gear");
+    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'report_prompts'`)).n, 1,
+      "report_prompts stays never-synced");
+  });
+
+  let gel;
+  await check("TP-10: a preset is the athlete's own: one line of at most 40 characters, 1 to 200 g; nobody else writes one", async () => {
+    gel = (await preset(F.a, "Gel", 25)).rows[0].id;
+    assertEq(await codeOf(() => preset(F.a, "x".repeat(41), 25)), "23514", "41 characters");
+    assertEq(await codeOf(() => preset(F.a, "y".repeat(40), 25)), null, "40 characters");
+    assertEq(await codeOf(() => preset(F.a, "Gel\nplus", 25)), "23514", "one line");
+    assertEq(await codeOf(() => preset(F.a, "   ", 25)), "23514", "not blank");
+    assertEq(await codeOf(() => preset(F.a, "Water", 0)), "23514", "at least 1 g");
+    assertEq(await codeOf(() => preset(F.a, "Huge", 201)), "23514", "at most 200 g");
+    assertEq(await codeOf(() => asService(`insert into fuel_presets (user_id, label, carbs_g) values ($1, 'Coach gel', 25)`, [F.a])),
+      "42501", "the service role (the MCP server, the coach) never writes one");
+    assertEq(await codeOf(() => asUser(F.b, `insert into fuel_presets (user_id, label, carbs_g) values ('${F.a}', 'Theirs', 25)`)),
+      "42501", "nor another athlete");
+    assertEq(await codeOf(() => asUser(F.a, `insert into fuel_presets (user_id, label, carbs_g, retired_at)
+                                             values ('${F.a}', 'Old', 25, now())`)), "23514", "written live");
+  });
+
+  await check("TP-10: a preset is fixed once written; a retire is stamped once and survives a stale replay; nothing is deleted", async () => {
+    assertEq(await codeOf(() => asUser(F.a, `update fuel_presets set carbs_g = 30 where id = '${gel}'`)), "23514", "grams are fixed");
+    assertEq(await codeOf(() => asUser(F.a, `update fuel_presets set label = 'Big gel' where id = '${gel}'`)), "23514", "the label too");
+    await asUser(F.a, `update fuel_presets set retired_at = '2000-01-01' where id = '${gel}'`);
+    const first = (await one(`select retired_at from fuel_presets where id = $1`, [gel])).retired_at;
+    assert(first > new Date(Date.now() - 60e3), "the server stamps the retire");
+    await asUser(F.a, `update fuel_presets set retired_at = null where id = '${gel}'`);
+    await asUser(F.a, `update fuel_presets set retired_at = now() + interval '1 day' where id = '${gel}'`);
+    assertEq((await one(`select retired_at from fuel_presets where id = $1`, [gel])).retired_at, first,
+      "retired stays retired, at its first stamp: a stale copy or a second retire is a no-op");
+    assertEq(await codeOf(() => asService(`update fuel_presets set retired_at = now() where user_id = $1`, [F.a])), "42501",
+      "the service role retires nothing");
+    await asUser(F.b, `update fuel_presets set retired_at = now() where user_id = '${F.a}'`);
+    assertEq((await one(`select count(*)::int as n from fuel_presets where user_id = $1 and retired_at is null`, [F.a])).n, 1,
+      "another athlete reaches nothing");
+    await asUser(F.a, `delete from fuel_presets`);
+    assertEq((await one(`select count(*)::int as n from fuel_presets where user_id = $1`, [F.a])).n, 2, "nothing deleted");
+  });
+
+  await check("TP-10: gi_symptoms is 0 to 3 or not reported; a gut tap alone says something; it is fixed once written", async () => {
+    const r = await run(F.a, { moving: 6000, ago: "30 hours" });
+    assertEq(await codeOf(() => annotate(F.a, r, { gi_symptoms: 4 })), "23514", "4 is off the scale");
+    assertEq(await codeOf(() => annotate(F.a, r, { gi_symptoms: -1 })), "23514", "and -1");
+    assertEq(await codeOf(() => asUser(F.a, `insert into activity_annotations (user_id, activity_id) values ('${F.a}', '${r}')`)),
+      "23514", "an annotation that says nothing is still refused");
+    const id = await annotate(F.a, r, { gi_symptoms: 2 });
+    const v = (await asUser(F.a, `select carbs_g, carbs_g_per_h::float as carbs_g_per_h, gi_symptoms
+                                    from v_activity_annotations where activity_id = $1`, [r])).rows[0];
+    assertEq(v, { carbs_g: null, carbs_g_per_h: null, gi_symptoms: 2 }, "the gut tap alone; carbs not reported, so no rate");
+    assertEq(await codeOf(() => asUser(F.a, `update activity_annotations set gi_symptoms = 0 where id = '${id}'`)), "23514",
+      "fixed once written: a correction is a new annotation");
+    await asService(`insert into activity_annotations (user_id, activity_id, gi_symptoms, proposed_by, confirmed_at)
+                     values ($1, $2, 3, 'coach', null)`, [F.a, r]);
+    const p = (await asUser(F.a, `select gi_symptoms from v_activity_annotation_proposals where canonical_activity_id = $1`, [r])).rows;
+    assertEq(p, [{ gi_symptoms: 3 }], "a coach proposal carries the tap, unconfirmed");
+    assertEq((await fuelOf(F.a, r)).gi_symptoms, 2, "and is not the fact until the athlete confirms it");
+  });
+
+  const R = {};
+  await check("TP-10: which runs are asked: a run over 90 minutes moving (elapsed when moving is unknown), or a race", async () => {
+    R.long = await run(F.b, { moving: 5401, ago: "2 hours" });
+    R.exact = await run(F.b, { moving: 5400, ago: "3 hours" });
+    R.short = await run(F.b, { moving: 3000, elapsed: 6000, ago: "4 hours" });
+    R.elapsedOnly = await run(F.b, { moving: null, elapsed: 5500, ago: "5 hours" });
+    R.walk = await run(F.b, { sport: "walk", moving: 9000, ago: "6 hours" });
+    R.trail = await run(F.b, { sport: "trail_run", moving: 7200, ago: "7 hours" });
+    R.discarded = await run(F.b, { moving: 8000, ago: "9 hours" });
+    await asUser(F.b, `update activities set discarded_at = now() where id = '${R.discarded}'`);
+    R.race = await run(F.b, { moving: 2400, ago: "26 hours" });
+    R.futureRace = await run(F.b, { moving: 2400, ago: "28 hours" });
+    await asUser(F.b, `insert into events (user_id, kind, name, event_on, priority, distance_km, activity_id) values
+      ('${F.b}', 'race', 'Parkrun', current_date - 1, 'C', 5, '${R.race}'),
+      ('${F.b}', 'race', 'Moved race', current_date + 5, 'C', 5, '${R.futureRace}')`);
+    const rows = await history(F.b);
+    assertEq(rows.map((x) => [x.activity_id, x.long_run, x.race, x.duration_s, x.duration_basis]), [
+      [R.race, false, true, 2400, "moving"],
+      [R.trail, true, false, 7200, "moving"],
+      [R.elapsedOnly, true, false, 5500, "elapsed"],
+      [R.long, true, false, 5401, "moving"],
+    ], "not 90 minutes exactly, not a short run with a long elapsed time, not a walk, not a discarded run, not a race dated ahead");
+    assertEq(rows.map((x) => x.prompt_status), ["due", "due", "due", "due"], "each recent one is due");
+    assertEq(rows.map((x) => [x.carbs_g, x.carbs_g_per_h, x.gi_symptoms]), Array(4).fill([null, null, null]),
+      "nothing reported is null, never zero");
+  });
+
+  await check("TP-10: the prompt never repeats: answered, skipped or asked; a note or a proposal is not an answer", async () => {
+    await annotate(F.b, R.long, { note: "felt fine" });
+    assertEq(await status(F.b, R.long), ["due"], "a save with only a note leaves the fuel question open");
+    const zero = await annotate(F.b, R.long, { carbs_g: 0 });
+    assertEq(await fuelOf(F.b, R.long), { carbs_g: 0, carbs_g_per_h: 0, gi_symptoms: null, prompt_status: "answered" },
+      "a reported zero is an answer and reads 0 g/h");
+    await asUser(F.b, `update activity_annotations set superseded_at = now() where id = '${zero}'`);
+    assertEq(await fuelOf(F.b, R.long), { carbs_g: null, carbs_g_per_h: null, gi_symptoms: null, prompt_status: "answered" },
+      "withdrawn: nothing is reported now, and the prompt still does not come back");
+    await prompt(F.b, R.trail, true);
+    assertEq(await status(F.b, R.trail), ["skipped"], "a recorded skip");
+    await prompt(F.b, R.elapsedOnly, false);
+    assertEq(await status(F.b, R.elapsedOnly), ["asked"], "a recorded ask, not answered");
+    const proposal = (await asService(`insert into activity_annotations (user_id, activity_id, carbs_g, proposed_by, confirmed_at)
+                                       values ($1, $2, 60, 'coach', null) returning id`, [F.b, R.race])).rows[0].id;
+    assertEq(await status(F.b, R.race), ["due"], "a coach proposal is not the athlete's answer");
+    await asUser(F.b, `update activity_annotations set confirmed_at = now() where id = '${proposal}'`);
+    assertEq(await fuelOf(F.b, R.race), { carbs_g: 60, carbs_g_per_h: 90, gi_symptoms: null, prompt_status: "answered" },
+      "confirmed: 60 g over 40 minutes is 90 g/h");
+    R.old = await run(F.b, { moving: 7000, ago: "8 days" });
+    assertEq(await status(F.b, R.old), ["not_asked"], "a run from before the last 7 days is never asked about");
+  });
+
+  await check("TP-10: g/h is the view's, over moving hours (elapsed when unknown); no table stores a rate", async () => {
+    await annotate(F.b, R.trail, { carbs_g: 150, gi_symptoms: 1 });
+    assertEq(await fuelOf(F.b, R.trail), { carbs_g: 150, carbs_g_per_h: 75, gi_symptoms: 1, prompt_status: "answered" },
+      "150 g over 2 h; answering after a skip is still an answer");
+    await annotate(F.b, R.elapsedOnly, { carbs_g: 110 });
+    assertEq((await fuelOf(F.b, R.elapsedOnly)).carbs_g_per_h, 72, "110 g over 5,500 s elapsed");
+    const mismatch = (await asUser(F.b, `
+      select h.activity_id from v_fuel_history h
+        join v_activity_annotations n on n.activity_id = h.activity_id
+       where h.carbs_g_per_h is distinct from n.carbs_g_per_h or h.gi_symptoms is distinct from n.gi_symptoms`)).rows;
+    assertEq(mismatch, [], "the history reads ST-111's rate, never its own");
+    const stored = (await db.query(`select c.table_name, c.column_name from information_schema.columns c
+        join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+       where c.table_schema = 'public' and t.table_type = 'BASE TABLE' and c.column_name ~ '_per_h$'`)).rows;
+    assertEq(stored, [], "no base table stores a per-hour rate");
+    const cols = (await db.query(`select column_name from information_schema.columns
+                                   where table_name = 'v_fuel_history' order by ordinal_position`)).rows.map((x) => x.column_name);
+    assertEq(cols.filter((c) => /(^|_)(avg|mean|median|score|ratio|pct|percent|composite)(_|$)/.test(c)), [],
+      "no mean, score or ratio");
+  });
+
+  await check("TP-10: a prompt on any copy covers the run, the counted copy is listed once, eligibility is the most restrictive", async () => {
+    const garmin = await run(F.b, { source: "garmin", fidelity: 30, file: "tp10:1", moving: 6500, ago: "10 hours" });
+    const fit = await run(F.b, { source: "fit_upload", fidelity: 40, file: "tp10:1", moving: 6500, ago: "10 hours" });
+    assertEq((await one(`select duplicate_of from activities where id = $1`, [garmin])).duplicate_of, fit,
+      "the athlete's file is the counted copy");
+    await prompt(F.b, garmin, true);
+    const rows = (await asUser(F.b, `select activity_id, prompt_status, model_eligible from v_fuel_history
+                                      where activity_id in ($1, $2)`, [garmin, fit])).rows;
+    assertEq(rows, [{ activity_id: fit, prompt_status: "skipped", model_eligible: false }],
+      "the skip on the Garmin copy holds for the run; a Garmin copy keeps the run from the model");
+    assertEq((await asUser(F.b, `select model_eligible from v_fuel_history where activity_id = $1`, [R.trail])).rows,
+      [{ model_eligible: true }], "an athlete-entered run is eligible");
+  });
+
+  await check("TP-10: a fuel prompt names one of the athlete's own runs, and only a fuel prompt names a run", async () => {
+    const mine = await run(F.a, { moving: 6000, ago: "40 hours" });
+    assertEq(await codeOf(() => asUser(F.a, `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped)
+                                             values (gen_random_uuid(), '${F.a}', 'fuel', now(), 'in_app', true)`)),
+      "23514", "a fuel prompt without its run");
+    assertEq(await codeOf(() => asUser(F.a, `insert into report_prompts (id, user_id, kind, scheduled_for, channel, activity_id)
+                                             values (gen_random_uuid(), '${F.a}', 'daily_readiness', now(), 'in_app', '${mine}')`)),
+      "23514", "another kind naming a run");
+    assertEq(await codeOf(() => prompt(F.a, R.long, true)), "23503", "never another athlete's run");
+    await prompt(F.a, mine, true);
+    assertEq(await status(F.a, mine), ["skipped"], "the athlete's own");
+  });
+
+  await check("TP-10: the fuel prompt is not an event-driven ask: the one-a-day cap never counts it", async () => {
+    await db.query(`insert into pain_checks (id, user_id, phase, nrs_0_10, captured_at)
+                    values (gen_random_uuid(), $1, 'post', 3, now() - interval '1 day')`, [F.cap]);
+    const asks = async () => (await asUser(F.cap, `select kind from v_event_ask_today`)).rows.map((x) => x.kind);
+    assertEq(await asks(), ["next_morning_pain"], "yesterday's pain check is asked about this morning");
+    const r = await run(F.cap, { moving: 7000, ago: "3 hours" });
+    await prompt(F.cap, r, true);
+    assertEq(await asks(), ["next_morning_pain"], "a fuel prompt today leaves the day's ask in place");
+    await asUser(F.cap, `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped)
+                         values (gen_random_uuid(), '${F.cap}', 'followup', now(), 'in_app', true)`);
+    assertEq(await asks(), [], "control: an event-driven ask today uses the day's one");
+  });
+
+  await check("TP-10: RLS parity; another athlete and anon are refused; invoker views, no callable definer", async () => {
+    for (const uid of everyone) {
+      const mine = await history(uid);
+      const svc = (await asService(`select ${COLS} from v_fuel_history where user_id = $1 order by started_at, activity_id`, [uid])).rows;
+      assertEq(svc, mine, `v_fuel_history: service = rls (${uid.slice(-2)})`);
+      const p = (await asUser(uid, `select id from fuel_presets order by id`)).rows;
+      const ps = (await asService(`select id from fuel_presets where user_id = $1 order by id`, [uid])).rows;
+      assertEq(ps, p, `fuel_presets: service = rls (${uid.slice(-2)})`);
+    }
+    for (const t of ["v_fuel_history", "fuel_presets"]) {
+      assertEq((await asUser(F.a, `select count(*)::int as n from ${t} where user_id <> '${F.a}'`)).rows[0].n, 0,
+        `${t}: never another athlete's rows`);
+    }
+    await db.exec(`set role anon`);
+    const anon = [
+      await codeOf(() => db.query(`select * from fuel_presets`)),
+      await codeOf(() => db.query(`select * from v_fuel_history`)),
+    ];
+    await db.exec(`reset role`);
+    assertEq(anon, ["42501", "42501"], "anon reaches nothing");
+    const views = (await db.query(`select relname, reloptions from pg_class
+       where relname in ('v_fuel_history', 'v_activity_annotations', 'v_activity_annotation_proposals') order by relname`)).rows;
+    assertEq(views.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]), [
+      ["v_activity_annotation_proposals", true], ["v_activity_annotations", true], ["v_fuel_history", true],
+    ], "security_invoker");
+    const fn = await one(`select p.prosecdef, has_function_privilege('authenticated', p.oid, 'execute') as authed,
+                                 has_function_privilege('anon', p.oid, 'execute') as anon
+                            from pg_proc p where p.oid = 'public.guard_fuel_preset()'::regprocedure`);
+    assertEq(fn, { prosecdef: false, authed: false, anon: false }, "the guard is an invoker trigger nobody calls");
   });
 }
 
