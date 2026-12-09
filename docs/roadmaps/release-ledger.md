@@ -74,7 +74,7 @@ test and the evidence layer the roadmap names.
 | A-151 | Caller-controlled confirm flags | Engineering | fixed with test  | ephemeral.test.ts                                                                         | —                                                 | —                                        |
 | A-152 | Unescaped user text into coach  | Engineering | fixed with test  | thread.test.ts / coach.ts wrap test                                                       | —                                                 | —                                        |
 | A-156 | Push subscription fanout        | Engineering | open             | —                                                                                         | —                                                 | —                                        |
-| A-157 | Endurance backfill window       | Engineering | open             | supabase/functions/endurance-sync/sync.test.ts "handler: backfill is clamped to 400 days" | — (ST-186, 2026-12-08: /backfill is clamped to 400 days, endurance-sync/handler.ts:35, and each run is capped at 25 downloads and 20 list pages, but /poll, /backfill and /upload have no per-user quota, rate limit or lock: ST-141) | —                                        |
+| A-157 | Endurance backfill window       | Engineering | fixed with test  | supabase/functions/endurance-sync/sync.test.ts "handler: backfill reaches 400 days; an older since is refused, not clamped (BE-079)" · hardening.test.ts "BE-079: since is a real day or zoned instant within 400 days back through tomorrow" · "BE-079: ten polls at once start one run; the rest are 429 busy and call no one" · "BE-079: supabaseStore.claimRun is one conditional update after an insert-if-missing, and an error never claims" | — (2026-12-09, ST-46: a /backfill `since` outside 400 days back..tomorrow is refused with 400, not clamped; ST-141 (#193) caps each athlete at 200 requests a local day, and one server run per athlete runs at a time (atomic claim on integration_status.last_attempt_at, 150 s lease, 429 busy). Not yet seen live; register BE-079) | Revert parseSince/runOptions in endurance-sync/handler.ts and the claim in ingest.ts and store.ts (no schema change); keep ST-141's budget |
 | A-158 | Persisted-session project mix   | Engineering | open             | —                                                                                         | —                                                 | —                                        |
 | A-159 | Endurance credentials cleartext | Engineering | fixed with test  | validate-db encrypt check                                                                 | —                                                 | —                                        |
 | A-95  | Prompt engine unwired           | Engineering | open             | —                                                                                         | —                                                 | —                                        |
@@ -98,3 +98,10 @@ the Garmin code, before the owner's first real backfill (ST-144). Their
 register entries (BE-074, BE-075) moved to `completed_code` on 2026-12-09,
 citing the tests named in the rows above. Live acceptance is still the ST-144
 backfill log.
+
+2026-12-09 (ST-46): A-157 is fixed with tests: an out-of-range backfill
+`since` is refused rather than clamped, and synchronized repeats start one
+server run per athlete on top of ST-141's daily budget. Its register entry,
+BE-079, moved to `completed_code` in the same change, with BE-076 to BE-078
+(provider deadlines, checked bookkeeping, known routes and bounded bodies),
+which have no ledger rows ([spec](../superpowers/plans/2026-12-09-endurance-sync-hardening.md)).

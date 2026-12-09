@@ -1,29 +1,47 @@
 // Routing for endurance-sync, with every dependency injected so the whole
-// request path is tested without Supabase or Garmin (handler.test.ts).
+// request path is tested without Supabase or Garmin (sync.test.ts,
+// hardening.test.ts).
 //
 //   POST /sweep     the hourly cron (run_endurance_sweep). Authenticated by
 //                   x-sweep-secret, not a user JWT: the cron has none. Pulls
-//                   every enabled Garmin connection, one user's failure never
-//                   stopping the next.
-//   POST /poll      the signed-in user's own pull, from their newest row.
-//   POST /backfill  the same from a given date ({"since": "2026-01-01"}).
+//                   every enabled Garmin connection, at most four at once,
+//                   one user's failure or hang never touching another's.
+//   POST /poll      the signed-in user's own pull, from their newest row. No
+//                   body, or an empty JSON object.
+//   POST /backfill  the same from a given date ({"since": "2026-01-01"}), at
+//                   most 400 days back; no `since` is those 400 days.
 //   POST /upload    the signed-in user's own FIT, GPX, TCX or ZIP of them.
 //   POST /mac, /mac/file
 //                   the owner's Mac pull (mac.ts): an ingest device token,
 //                   not a JWT, and only for a connection whose pull_mode is mac.
 //
+// Any other path is 404, whatever the method; a known one with another method
+// is 405 (BE-078). GET /health is answered in index.ts.
+//
 // /poll, /backfill and /upload are charged against the athlete's daily budget
 // (budget.ts, ST-141) before a body is read, parsed or stored; over it is 429
 // with a Retry-After. /sweep and /mac are not athletes' requests and never
-// touch it.
+// touch it. A /poll or /backfill body is then read to 4 KiB and validated
+// before any Garmin work (BE-078, BE-079), and the run takes the athlete's
+// slot first: one server run per athlete at a time, another at once is 429.
 //
 // "Nothing connected" is 200, a state of this deployment rather than an
 // error: the strength app must not notice whether endurance is set up at all.
 import { type BudgetGate, openBudget, type SyncBudget } from "./budget.ts";
-import { type GarminDeps, type GarminRunResult, ingestUpload, type Store, syncGarmin, UPLOAD_MAX_BYTES } from "./ingest.ts";
+import {
+  FLOOR_DAYS,
+  type GarminDeps,
+  type GarminRunResult,
+  ingestUpload,
+  RUN_LEASE_MS,
+  type RunLimits,
+  type Store,
+  syncGarmin,
+  UPLOAD_MAX_BYTES,
+} from "./ingest.ts";
 import { ZipError } from "./zip.ts";
 import { json, readBounded } from "./http.ts";
-import { handleMac, isMacPath } from "./mac.ts";
+import { handleMac } from "./mac.ts";
 
 export { json };
 
@@ -40,10 +58,19 @@ export interface HandlerDeps {
   capture?: (e: unknown, tags: Record<string, string | undefined>) => Promise<void>;
   /** The upload pipeline; injected only by tests, to prove a refused upload never reaches a parser. */
   ingestUpload?: typeof ingestUpload;
+  /**
+   * Tunables of the server's runs (/sweep, /poll, /backfill), the stage and
+   * run deadlines above all (BE-076). Unset is ingest.ts's server defaults;
+   * tests narrow them.
+   */
+  runLimits?: RunLimits;
 }
 
-const BACKFILL_MAX_DAYS = 400;
-
+/** Athletes the sweep runs at once: a hung one holds one lane, never the rest (BE-076). */
+export const SWEEP_CONCURRENCY = 4;
+/** What /poll and /backfill may send: a small JSON object, or nothing (BE-078). */
+export const OPTIONS_MAX_BYTES = 4 * 1024;
+const DAY_MS = 86_400_000;
 
 /** Constant-time over the longer length, so a wrong secret's length leaks nothing. */
 export function secretsEqual(a: string, b: string): boolean {
@@ -54,14 +81,163 @@ export function secretsEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function route(path: string): string {
-  const m = /\/(sweep|poll|backfill|upload)\/?$/.exec(path);
-  return m ? m[1] : "poll";
+export type Route = "sweep" | "poll" | "backfill" | "upload" | "mac" | "mac/file";
+
+/** The route a path names, or null: these are the only ones (BE-078). */
+export function routeOf(path: string): Route | null {
+  const m = /\/(sweep|poll|backfill|upload|mac\/file|mac)\/?$/.exec(path);
+  return m ? (m[1] as Route) : null;
 }
 
 function pullStatus(r: GarminRunResult): number {
+  // Partial: the data is saved, its status is not all written. Retryable,
+  // and never a 200 a client could read as a full success (BE-077).
+  if (r.status === "partial") return 503;
   if (r.status === "failed") return r.retryable ? 503 : 502;
   return 200;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * A /poll or /backfill body, read to OPTIONS_MAX_BYTES (BE-078). Empty is no
+ * options (a bodyless poll, curl's `-d '{}'`, whatever the content type);
+ * anything else must be a UTF-8 JSON object. A 413 or 400 when it is not.
+ */
+async function readOptions(req: Request): Promise<Record<string, unknown> | Response> {
+  const tooBig = () => json({ error: `The request body is over ${OPTIONS_MAX_BYTES} bytes.` }, 413);
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > OPTIONS_MAX_BYTES) return tooBig();
+  const raw = await readBounded(req, OPTIONS_MAX_BYTES);
+  if (raw === null) return tooBig();
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+  } catch {
+    return json({ error: "The request body is not UTF-8 text." }, 400);
+  }
+  if (text.trim() === "") return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return json({ error: "The request body is not JSON." }, 400);
+  }
+  if (!isObj(parsed)) return json({ error: "The request body must be a JSON object." }, 400);
+  return parsed;
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const INSTANT_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** Date.parse rolls 2026-02-30 over into March; a real day survives the round trip. */
+const realDay = (d: string) => {
+  const ms = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(ms) && isoDay(ms) === d;
+};
+
+/**
+ * The UTC days a /backfill `since` may fall on (BE-079): the server's reach
+ * (FLOOR_DAYS) back, through tomorrow, since an athlete's local day can run
+ * ahead of UTC (the bound the /mac validators use).
+ */
+export function backfillWindow(now: Date): { earliest: string; latest: string } {
+  return { earliest: isoDay(now.getTime() - FLOOR_DAYS * DAY_MS), latest: isoDay(now.getTime() + DAY_MS) };
+}
+
+/**
+ * A /backfill `since`: a YYYY-MM-DD day or an ISO 8601 instant with a zone, on
+ * a real calendar day, its UTC day inside backfillWindow. Out of range is
+ * refused, not clamped; inside the earliest day the start is clamped to the
+ * instant FLOOR_DAYS ago, as runGarmin's floor is. A string is the refusal.
+ */
+export function parseSince(v: unknown, now: Date): Date | string {
+  const form = 'since must be a day ("2026-01-01") or an ISO 8601 time with a zone ("2026-01-01T06:00:00Z").';
+  if (typeof v !== "string" || v.length > 40) return form;
+  const instant = INSTANT_RE.exec(v);
+  if (!DAY_RE.test(v) && !instant) return form;
+  const dayPart = instant ? instant[1] : v;
+  if (!realDay(dayPart)) return `since ${dayPart} is not a calendar day.`;
+  const ms = Date.parse(instant ? v : `${dayPart}T00:00:00Z`);
+  if (Number.isNaN(ms)) return form;
+  const { earliest, latest } = backfillWindow(now);
+  const day = isoDay(ms);
+  if (day < earliest || day > latest) {
+    return `since must fall between ${earliest} and ${latest} (UTC days): the server reaches back ${FLOOR_DAYS} days. ` +
+      "Older history can be uploaded as files.";
+  }
+  return new Date(Math.max(ms, now.getTime() - FLOOR_DAYS * DAY_MS));
+}
+
+const fieldList = (keys: string[]) => keys.slice(0, 5).map((k) => JSON.stringify(k.slice(0, 40))).join(", ");
+
+/** /poll and /backfill options, checked before any Garmin work (BE-078, BE-079). */
+function runOptions(mode: "poll" | "backfill", body: Record<string, unknown>, now: Date): { since?: Date } | Response {
+  const keys = Object.keys(body);
+  if (mode === "poll") {
+    if (keys.length === 0) return {};
+    return json({
+      error: `/poll takes no fields (got ${fieldList(keys)}); to fetch from a date, POST /backfill {"since": "YYYY-MM-DD"}.`,
+    }, 400);
+  }
+  const unknown = keys.filter((k) => k !== "since");
+  if (unknown.length > 0) return json({ error: `/backfill takes only "since" (got ${fieldList(unknown)}).` }, 400);
+  // No since: the server's whole reach, as docs/setup.md documents.
+  if (!("since" in body)) return { since: new Date(now.getTime() - FLOOR_DAYS * DAY_MS) };
+  const since = parseSince(body.since, now);
+  if (typeof since === "string") return json({ error: since, window: backfillWindow(now) }, 400);
+  return { since };
+}
+
+/** Sentry is best effort: a failing report never costs a result. */
+async function report(deps: HandlerDeps, e: unknown, tags: Record<string, string | undefined>): Promise<void> {
+  try {
+    await deps.capture?.(e, tags);
+  } catch {
+    // best effort; the result and the log still say it
+  }
+}
+
+/**
+ * One athlete's sweep run. Never throws: an error of ours is captured and
+ * kept on that athlete alone, and the status write recording it is checked,
+ * never swallowed (BE-077).
+ */
+async function sweepOne(deps: HandlerDeps, u: string): Promise<GarminRunResult> {
+  try {
+    // `scheduled`: a key Garmin rejected is not asked about again until it changes.
+    return await syncGarmin(deps.store, u, deps.garmin, { limits: deps.runLimits, claimLeaseMs: RUN_LEASE_MS, scheduled: true });
+  } catch (e) {
+    // Ours (the database), not Garmin's. Recorded where the owner can see
+    // it, if the database lets us; never touches another user.
+    const msg = e instanceof Error ? e.message : String(e);
+    await report(deps, e, { stage: "sweep_user", user_id: u });
+    const r: GarminRunResult = { status: "failed", errors: [msg], retryable: true };
+    try {
+      await deps.store.writeStatus(u, "garmin", {
+        last_error: msg.slice(0, 500), last_error_at: new Date().toISOString(), last_error_retryable: true,
+      });
+    } catch (statusErr) {
+      await report(deps, statusErr, { stage: "sweep_status", user_id: u });
+      r.bookkeeping_errors = [`status (run outcome): ${statusErr instanceof Error ? statusErr.message : String(statusErr)}`.slice(0, 300)];
+      r.status_saved = false;
+    }
+    return r;
+  }
+}
+
+/** `work` over `items`, at most `limit` at once (a pool: a slow item holds one lane); results in `items` order. */
+async function pooled<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await work(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return out;
 }
 
 
@@ -117,12 +293,14 @@ async function readUpload(
 }
 
 export async function handle(req: Request, deps: HandlerDeps): Promise<Response> {
+  const path = new URL(req.url).pathname;
+  // Known routes only (BE-078): a POST to anything else used to run a poll.
+  const mode = routeOf(path);
+  if (mode === null) return json({ error: "Not found" }, 404);
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   const log = deps.log ?? ((f) => console.log(JSON.stringify({ fn: "endurance-sync", ...f })));
-  const path = new URL(req.url).pathname;
   // The owner's Mac pull: its own credential (an ingest device token), never a user JWT.
-  if (isMacPath(path)) return await handleMac(req, path, deps.store, { log, capture: deps.capture });
-  const mode = route(path);
+  if (mode === "mac" || mode === "mac/file") return await handleMac(req, path, deps.store, { log, capture: deps.capture });
   const started = Date.now();
 
   if (mode === "sweep") {
@@ -131,21 +309,10 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
       return json({ error: "Forbidden" }, 403);
     }
     const users = await deps.store.garminUsers();
-    const results: Record<string, GarminRunResult> = {};
-    for (const u of users) {
-      try {
-        results[u] = await syncGarmin(deps.store, u, deps.garmin);
-      } catch (e) {
-        // Ours (the database), not Garmin's. Recorded where the owner can see
-        // it, if the database lets us; never stops the next user.
-        const msg = e instanceof Error ? e.message : String(e);
-        await deps.capture?.(e, { stage: "sweep_user", user_id: u });
-        results[u] = { status: "failed", errors: [msg], retryable: true };
-        await deps.store.writeStatus(u, "garmin", {
-          last_error: msg.slice(0, 500), last_error_at: new Date().toISOString(), last_error_retryable: true,
-        }).catch(() => {});
-      }
-    }
+    // Concurrently, a few at a time, each under its own run deadline: one
+    // athlete's hanging Garmin delays no one else's result (BE-076).
+    const runs = await pooled(users, SWEEP_CONCURRENCY, (u) => sweepOne(deps, u));
+    const results: Record<string, GarminRunResult> = Object.fromEntries(users.map((u, i) => [u, runs[i]]));
     log({ mode, users: users.length, ms: Date.now() - started, results });
     return json({ mode, users: users.length, results });
   }
@@ -189,20 +356,31 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
     }
   }
 
-  let since: Date | undefined;
-  if (mode === "backfill") {
-    let body: { since?: unknown } = {};
-    try {
-      body = (await req.json()) as { since?: unknown };
-    } catch {
-      // no body: the default window
-    }
-    const floor = deps.garmin.now().getTime() - BACKFILL_MAX_DAYS * 86_400_000;
-    const asked = typeof body.since === "string" ? Date.parse(body.since) : NaN;
-    since = new Date(Number.isNaN(asked) ? floor : Math.max(asked, floor));
+  // /poll and /backfill: the body is bounded and validated, and an
+  // out-of-range `since` refused, before the run claims its slot or calls
+  // Garmin (BE-078, BE-079).
+  const body = await readOptions(req);
+  const opts = body instanceof Response ? body : runOptions(mode, body, deps.garmin.now());
+  if (opts instanceof Response) {
+    log({ mode, user_id: userId, ms: Date.now() - started, refused: opts.status });
+    return opts;
   }
-  const result = await syncGarmin(deps.store, userId, deps.garmin, { since });
+  const result = await syncGarmin(deps.store, userId, deps.garmin, {
+    since: opts.since, limits: deps.runLimits, claimLeaseMs: RUN_LEASE_MS,
+  });
   log({ mode, user_id: userId, ms: Date.now() - started, result });
+  if (result.status === "busy") {
+    // Another server run holds this athlete's slot; this one called no one.
+    const retry = result.busy?.retry_after_s ?? Math.ceil(RUN_LEASE_MS / 1000);
+    const res = json({
+      mode,
+      result,
+      error: `A Garmin sync for this account started at ${result.busy?.since ?? "a moment ago"}, and one runs at a time. Try again in ${retry} s.`,
+      retry_after_seconds: retry,
+    }, 429);
+    res.headers.set("retry-after", String(retry));
+    return res;
+  }
   if (result.status === "mac_pull") {
     return json({
       mode,
