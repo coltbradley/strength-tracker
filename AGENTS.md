@@ -190,7 +190,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
 
 - `source` is closed: free-exercise-db, curated, edited, custom. Only 'custom' is private; branch on
   `= 'custom'`. Ownership lives only in `exercise_owners`; `exercises` never gains a per-viewer
-  column (sole carve-out: `updated_at`/`updated_by`, an audit trail nothing branches on). Every MCP
+  column (sole carve-out: `updated_at`/`updated_by`, an audit trail nothing branches on). Custom
+  ids come only from `add_custom_exercise`, never a client. Every MCP
   read of `exercises` scopes by owner (`requireExercise`). `delete_exercise` removes only
   unreferenced custom rows. Every insert/update policy on a table referencing `exercises` requires
   the exercise visible to the writer; the FK alone is an oracle. (§ Library sources; validate-db.)

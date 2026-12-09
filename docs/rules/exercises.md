@@ -37,13 +37,25 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   column the generated seed cannot populate: 873 rows would sit null forever
   and each re-seed would write it back. Ownership therefore lives in
   `exercise_owners`: SEEDED rows have no entry and are shared by everyone, a
-  'custom' row belongs to one person. An `after insert` trigger claims it for
-  `auth.uid()`; the service-role (MCP) path has no auth.uid() and writes the
-  owner row itself.
+  'custom' row belongs to one person. A custom row is created only through
+  `add_custom_exercise`, which makes the id (the name as a slug, `-`, 16
+  random hex characters), inserts the row and claims it in one transaction,
+  and returns the id (#99, 20261209250000). Ids made before that are name
+  slugs and stay as they are. For an authenticated caller the claim is the
+  `after insert` trigger's, running as the table owner, for the `auth.uid()`
+  that inserted the row. No client may insert into `exercise_owners`: it has
+  no insert policy. `exercises_insert_custom` admits only the server id
+  shape, and `exercises_update_own_custom` refuses any re-key. So a guessed
+  id is 42501 on every direct write, whether another account owns it or
+  nobody does. The service-role (MCP) path has no auth.uid(), so the function
+  writes the owner row itself. Never derive an id from a name in a client,
+  and never assume an id is a slug.
   The service role bypasses RLS, so every MCP read of `exercises` must scope
   by owner in code — `requireExercise` is the gate (`visibleExerciseIds` for a
   list, `visibleExerciseNames` to label rows already read). Another user's
-  custom exercise reports as UNKNOWN, never as forbidden.
+  custom exercise reports as UNKNOWN, never as forbidden, and in the same
+  words as a missing id: `unknownExercise` in `lib/db.ts` is the one reply
+  (`update_exercise` and `delete_exercise` included, #99).
   The other direction is a write: every table that references `exercises`
   requires, in its `authenticated` insert and update policies, that the
   exercise is visible to the writer (`exists (select 1 from exercises e where

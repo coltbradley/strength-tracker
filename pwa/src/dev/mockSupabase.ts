@@ -1115,8 +1115,38 @@ const SESSION_PATCH_FIELDS = [
 ] as const;
 const SESSION_PATCH_PRECONDITIONS = ["none", "ended_at_null", "open"] as const;
 
+/** The demo's add_custom_exercise (#99). As in the real function, the id is
+ *  made here, never by the caller: the name folded to a slug, then '-' and 16
+ *  random hex characters. The id is the result. */
+function addCustomExerciseRpc(engine: Engine, args: Record<string, unknown>): Result {
+  const name = typeof args.p_name === "string" ? args.p_name : "";
+  if (name.trim().length === 0) {
+    return fail({ message: 'null value in column "name" violates not-null constraint', code: "23502", details: "", hint: "" }, 400);
+  }
+  const slug =
+    name.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^0-9A-Za-z]+/g, "_")
+      .replace(/^_+|_+$/g, "").slice(0, 48).replace(/_+$/, "") || "Exercise";
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const id = `${slug}-${suffix}`;
+  engine.store.exercises.push(withDefaults("exercises", {
+    id,
+    name,
+    primary_muscles: args.p_primary_muscles ?? [],
+    secondary_muscles: args.p_secondary_muscles ?? [],
+    equipment: args.p_equipment ?? null,
+    mechanic: args.p_mechanic ?? null,
+    force: args.p_force ?? null,
+    category: args.p_category ?? null,
+    level: args.p_level ?? null,
+    instructions: args.p_instructions ?? [],
+    source: "custom",
+  }));
+  return ok(id);
+}
+
 function runRpc(engine: Engine, name: string, args: Record<string, unknown>): Result {
   if (engine.offline) return fail(OFFLINE_ERROR, 0);
+  if (name === "add_custom_exercise") return addCustomExerciseRpc(engine, args);
   if (name !== "apply_session_patch") {
     return fail({
       message: `mockSupabase: unsupported RPC "${name}"`,

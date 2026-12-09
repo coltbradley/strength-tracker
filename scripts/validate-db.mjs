@@ -66,7 +66,21 @@ const migDir = join(root, "supabase", "migrations");
 const migrations = (await readdir(migDir)).filter((f) => f.endsWith(".sql")).sort();
 if (migrations.length === 0) throw new Error("no migrations found");
 console.log(`migrations: ${migrations.join(", ")}`);
-for (const m of migrations) await db.exec(await readFile(join(migDir, m), "utf8"));
+// #99: a custom exercise that exists BEFORE 20261209250000 (old slug id, owner
+// row) is snapshotted here and compared after the chain, to prove the change
+// leaves existing rows and their behaviour alone.
+const PRE99 = "00000000-0000-4000-8000-000000009900";
+let preExisting99 = null;
+for (const m of migrations) {
+  if (m.startsWith("20261209250000")) {
+    await db.exec(`insert into auth.users (id, email) values ('${PRE99}', 'pre99@example.test');
+      insert into exercises (id, name, primary_muscles, source) values ('Pre99_Old_Slug', 'Pre99 old slug', array['chest'], 'custom');
+      insert into exercise_owners (exercise_id, user_id) values ('Pre99_Old_Slug', '${PRE99}');`);
+    preExisting99 = (await db.query(`select to_jsonb(e) as row, (select user_id from exercise_owners where exercise_id = e.id) as owner
+      from exercises e where id = 'Pre99_Old_Slug'`)).rows[0];
+  }
+  await db.exec(await readFile(join(migDir, m), "utf8"));
+}
 
 // Capture migration privileges before the harness's broad platform fixture grant.
 const pushRepairMigrationPrivileges = (await db.query(`select
@@ -109,6 +123,32 @@ await db.exec(`
   grant select, insert, update, delete on all tables in schema public to service_role;
   grant execute on all functions in schema auth to service_role;
 `);
+
+// #99: the custom row made before 20261209250000, now that the whole chain has
+// run over it. Its owner reads, edits and deletes it here, before the seed:
+// the delete is also the cleanup, so no later "(select id from exercises
+// limit 1)" can land on this private row (it was the first heap row). The
+// #99 block below asserts what was recorded.
+const post99 = {};
+{
+  const asPre99 = async (uid, sql) => {
+    await db.exec(`set role authenticated; select set_config('app.user_id', '${uid}', false);`);
+    try {
+      return (await db.query(sql)).rows;
+    } catch (e) {
+      return `error ${e.code}`;
+    } finally {
+      await db.exec(`reset role; select set_config('app.user_id', '', false);`);
+    }
+  };
+  post99.snapshot = (await db.query(`select to_jsonb(e) as row, (select user_id from exercise_owners where exercise_id = e.id) as owner
+    from exercises e where id = 'Pre99_Old_Slug'`)).rows[0] ?? null;
+  post99.ownerReads = await asPre99(PRE99, `select id from exercises where id = 'Pre99_Old_Slug'`);
+  post99.strangerReads = await asPre99("00000000-0000-4000-8000-000000009903", `select id from exercises where id = 'Pre99_Old_Slug'`);
+  post99.ownerEdits = await asPre99(PRE99, `update exercises set name = 'Pre99 renamed' where id = 'Pre99_Old_Slug' returning id, name`);
+  post99.ownerDeletes = await asPre99(PRE99, `delete from exercises where id = 'Pre99_Old_Slug' returning id`);
+  await db.exec(`delete from exercises where id = 'Pre99_Old_Slug'; delete from auth.users where id = '${PRE99}';`);
+}
 
 // --- seed ------------------------------------------------------------------
 let seeded = false;
@@ -1657,16 +1697,19 @@ await check("seeded exercises stay shared; custom ones do not", async () => {
 });
 
 await check("inserting a custom exercise claims it automatically", async () => {
+  // A direct insert must carry the server id shape since #99
+  // (20261209250000); the claim trigger still claims it for the inserter.
+  const id = "Other_Only_Lift-0123456789abcdef";
   await asUser(
     OTHER,
     `insert into exercises (id, name, primary_muscles, source)
-     values ('Other_Only_Lift', 'Other Only Lift', array['chest'], 'custom')`,
+     values ('${id}', 'Other Only Lift', array['chest'], 'custom')`,
   );
   const owner = await db.query(
-    `select user_id from exercise_owners where exercise_id = 'Other_Only_Lift'`,
+    `select user_id from exercise_owners where exercise_id = '${id}'`,
   );
   assertEq(owner.rows[0].user_id, OTHER, "trigger stamped the inserting user");
-  const seen = await asUser(OWNER, `select count(*)::int as n from exercises where id = 'Other_Only_Lift'`);
+  const seen = await asUser(OWNER, `select count(*)::int as n from exercises where id = '${id}'`);
   assertEq(seen.rows[0].n, 0, "not visible to anyone else");
 });
 
@@ -5659,25 +5702,172 @@ await check("BE-050: authenticated clients cannot forge extraction markers or pi
   assertEq((await asUser(FB_A,`update checkins set note='Legitimate owner edit' where id='${note}' returning note`)).rows[0].note,'Legitimate owner edit',"owner source edit preserved");
 });
 
-await check("BE-008: custom exercise and owner are one service-only invoker transaction", async () => {
+await check("BE-008: custom exercise and owner are one invoker transaction (callable by authenticated since #99)", async () => {
   const r=(await db.query(`select prosecdef,
     has_function_privilege('anon',oid,'execute') as anon,
     has_function_privilege('authenticated',oid,'execute') as authed,
     has_function_privilege('service_role',oid,'execute') as svc
-    from pg_proc where proname='add_custom_exercise'`)).rows[0];
-  assertEq(r,{prosecdef:false,anon:false,authed:false,svc:true},"ordinary invoker service-only");
-  const id=`be008-${await freshId()}`,bad=`be008-${await freshId()}`,missing=await freshId();
-  const call=(exercise,owner)=>db.query(`select add_custom_exercise($1,$2,'Private test',array['chest'],array[]::text[],'barbell',null,null,'strength','beginner',array['Test step']) as id`,[owner,exercise]);
+    from pg_proc where proname='add_custom_exercise'`)).rows;
+  assertEq(r,[{prosecdef:false,anon:false,authed:true,svc:true}],"one ordinary invoker function; anon cannot call it");
+  const missing=await freshId();
+  const call=(owner,name)=>db.query(`select add_custom_exercise($1,$2,array['chest'],array[]::text[],'barbell',null,null,'strength','beginner',array['Test step']) as id`,[owner,name]);
+  const named=async(name)=>(await db.query(`select count(*)::int as n from exercises where name=$1`,[name])).rows[0].n;
+  let id;
   await db.exec("set role service_role");
   try {
-    assertEq((await call(id,FB_A)).rows[0].id,id,"exercise created and owned together");
-    assertEq(await attemptCode(()=>call(bad,missing)),'23503',"invalid owner rolls complete transaction back");
+    id=(await call(FB_A,'BE008 private test')).rows[0].id;
+    assertEq(await attemptCode(()=>call(missing,'BE008 failed owner')),'23503',"invalid owner rolls complete transaction back");
   } finally { await db.exec("reset role"); }
-  assertEq(await attemptCode(()=>asUser(FB_B,`insert into exercise_owners(exercise_id,user_id) values ('${id}','${FB_B}')`)),'23505',"competing account cannot steal post-commit row");
+  assert(/^BE008_private_test-[0-9a-f]{16}$/.test(id),`server-made id, got ${id}`);
+  assertEq(await attemptCode(()=>asUser(FB_B,`insert into exercise_owners(exercise_id,user_id) values ('${id}','${FB_B}')`)),'42501',"competing account cannot claim the row, even knowing its id");
   assertEq((await asUser(FB_B,`select id from exercises where id='${id}'`)).rows.length,0,"foreign exercise remains invisible");
   assertEq((await db.query(`select user_id from exercise_owners where exercise_id='${id}'`)).rows[0].user_id,FB_A,"intended owner persists");
-  assertEq((await db.query(`select count(*)::int as n from exercises where id='${bad}'`)).rows[0].n,0,"no unowned fragment after failure");
+  assertEq(await named('BE008 failed owner'),0,"no unowned fragment after failure");
 });
+
+// --- #99: one answer for a guessed custom exercise id (20261209250000) --------
+// Custom ids were name slugs, so another account's private exercise could be
+// probed for by name: three direct writes answered "taken" (23505) for it and
+// something else (23503, or success) for a missing slug. The server now makes
+// the id, no client inserts an ownership row, and every probe is 42501 before
+// any constraint is consulted. Decision: docs/decisions.md 2026-12-09 (#99).
+{
+  const A99 = "00000000-0000-4000-8000-000000009901"; // owns the private lift
+  const B99 = "00000000-0000-4000-8000-000000009902"; // guesses its id
+  await db.exec(`insert into auth.users (id, email) values
+    ('${A99}', 'a99@example.test'), ('${B99}', 'b99@example.test')`);
+  // An OLD-style slug, the shape of every custom id made before this change.
+  await db.exec(`insert into exercises (id, name, primary_muscles, source)
+      values ('Oracle99_Secret_Lift', 'Oracle99 secret', array['chest'], 'custom');
+    insert into exercise_owners (exercise_id, user_id) values ('Oracle99_Secret_Lift', '${A99}')`);
+  const code = (uid, sql, params) => attemptCode(() => asUser(uid, sql, params));
+  const create = async (uid, name, owner = null) =>
+    (await asUser(uid, `select add_custom_exercise($1, $2, array['chest'], array[]::text[], 'barbell',
+      null, null, 'strength', 'intermediate', array[]::text[]) as id`, [owner, name])).rows[0].id;
+  const SHAPE = /^[0-9A-Za-z_]{1,48}-[0-9a-f]{16}$/;
+  // B owns exactly one custom row, so an unfiltered re-key has one target.
+  const bOwn = await create(B99, "Oracle99 B own");
+  const probes = (slug) => ({
+    "exercise_owners insert": `insert into exercise_owners (exercise_id, user_id) values ('${slug}', '${B99}')`,
+    "exercise_owners insert (default user)": `insert into exercise_owners (exercise_id) values ('${slug}')`,
+    "exercise_owners insert on conflict": `insert into exercise_owners (exercise_id, user_id) values ('${slug}', '${B99}') on conflict do nothing`,
+    "exercises insert": `insert into exercises (id, name, primary_muscles, source) values ('${slug}', 'Probe', array['chest'], 'custom')`,
+    "exercises insert on conflict": `insert into exercises (id, name, primary_muscles, source) values ('${slug}', 'Probe', array['chest'], 'custom') on conflict (id) do nothing`,
+    "re-key own row": `update exercises set id = '${slug}' where id = '${bOwn}'`,
+    "re-key own row (unfiltered)": `update exercises set id = '${slug}'`,
+  });
+
+  await check("#99: a guessed existing slug and a missing slug get the same answer on every direct write path", async () => {
+    const theirs = probes("Oracle99_Secret_Lift"), nobody = probes("Oracle99_Missing_Lift");
+    const got = {};
+    for (const path of Object.keys(theirs)) {
+      got[path] = [await code(B99, theirs[path]), await code(B99, nobody[path])];
+    }
+    const want = Object.fromEntries(Object.keys(theirs).map((p) => [p, ["42501", "42501"]]));
+    assertEq(got, want, "[A's private slug, missing slug] per path");
+  });
+
+  await check("#99: a server-made id is no claim ticket: knowing A's id still claims and re-keys nothing", async () => {
+    const aId = await create(A99, "Oracle99 A server id");
+    const missing = "Oracle99_A_server_id-0000000000000000";
+    for (const path of ["exercise_owners insert", "exercise_owners insert (default user)", "re-key own row", "re-key own row (unfiltered)"]) {
+      assertEq([await code(B99, probes(aId)[path]), await code(B99, probes(missing)[path])], ["42501", "42501"], path);
+    }
+    assertEq((await db.query(`select user_id from exercise_owners where exercise_id = $1`, [aId])).rows,
+      [{ user_id: A99 }], "A still owns it, alone");
+    assertEq((await asUser(B99, `select count(*)::int as n from exercises where id = $1`, [aId])).rows[0].n, 0, "invisible to B");
+  });
+
+  await check("#99: nothing a probe tried was left behind", async () => {
+    const r = await db.query(`select
+      (select count(*)::int from exercises where name = 'Probe') as probes,
+      (select count(*)::int from exercise_owners where user_id = '${B99}') as b_owns,
+      (select id from exercises e join exercise_owners o on o.exercise_id = e.id where o.user_id = '${B99}') as b_row`);
+    assertEq(r.rows[0], { probes: 0, b_owns: 1, b_row: bOwn }, "B still has just its own row, under its own id");
+  });
+
+  await check("#99: the PWA path: an authenticated caller creates, owns and sees a custom exercise through add_custom_exercise", async () => {
+    const id = await create(B99, "Oracle99 Lateral Raise");
+    assert(/^Oracle99_Lateral_Raise-[0-9a-f]{16}$/.test(id), `server-made id, got ${id}`);
+    assertEq((await db.query(`select user_id from exercise_owners where exercise_id = $1`, [id])).rows, [{ user_id: B99 }], "claimed for the caller");
+    assertEq((await asUser(B99, `select name, source from exercises where id = $1`, [id])).rows,
+      [{ name: "Oracle99 Lateral Raise", source: "custom" }], "the creator sees it");
+    assertEq((await asUser(A99, `select count(*)::int as n from exercises where id = $1`, [id])).rows[0].n, 0, "nobody else does");
+    assertEq(await code(A99, `insert into exercise_owners (exercise_id, user_id) values ('${id}', '${A99}')`), "42501", "nobody else can claim it");
+    assertEq(await code(B99, `insert into training_maxes (user_id, exercise_id, value_kg) values ('${B99}', '${id}', 60)`), "accepted",
+      "the creator's own rows may name it");
+    assertEq(await code(A99, `insert into training_maxes (user_id, exercise_id, value_kg) values ('${A99}', '${id}', 60)`), "42501",
+      "another account's may not (ST-137, unchanged)");
+    // Owner may pass their own id, never another account's.
+    const self = await create(B99, "Oracle99 Self Named", B99);
+    assert(SHAPE.test(self), `own p_owner_id accepted, got ${self}`);
+    assertEq(await code(B99, `select add_custom_exercise($1, 'Oracle99 Planted', array['chest'], array[]::text[], 'barbell',
+      null, null, 'strength', 'intermediate', array[]::text[])`, [A99]), "42501", "cannot create into another account");
+    assertEq((await db.query(`select count(*)::int as n from exercises where name = 'Oracle99 Planted'`)).rows[0].n, 0, "nothing planted");
+  });
+
+  await check("#99: the MCP path: the service role creates for the token's user and the row is theirs alone", async () => {
+    let id;
+    await db.exec("set role service_role");
+    try {
+      id = (await db.query(`select add_custom_exercise($1, 'Oracle99 Pallof Press', array['abdominals'], array[]::text[], 'cable',
+        null, null, 'strength', 'intermediate', array['Brace.']) as id`, [A99])).rows[0].id;
+      assertEq(await attemptCode(() => db.query(`select add_custom_exercise(null, 'Oracle99 Nobody', array['chest'], array[]::text[],
+        'barbell', null, null, 'strength', 'intermediate', array[]::text[])`)), "22004", "the service role must name an owner");
+    } finally { await db.exec("reset role"); }
+    assert(/^Oracle99_Pallof_Press-[0-9a-f]{16}$/.test(id), `server-made id, got ${id}`);
+    assertEq((await db.query(`select user_id from exercise_owners where exercise_id = $1`, [id])).rows, [{ user_id: A99 }], "owned by the named user");
+    assertEq((await asUser(A99, `select instructions from exercises where id = $1`, [id])).rows, [{ instructions: ["Brace."] }], "the owner sees it");
+    assertEq((await asUser(B99, `select count(*)::int as n from exercises where id = $1`, [id])).rows[0].n, 0, "nobody else does");
+    assertEq((await db.query(`select count(*)::int as n from exercises where name = 'Oracle99 Nobody'`)).rows[0].n, 0, "no ownerless row");
+  });
+
+  await check("#99: the id is the name folded to a slug plus a random suffix, never the bare slug", async () => {
+    const cases = [
+      ["Écarté Machine", /^Ecarte_Machine-[0-9a-f]{16}$/],
+      ["スクワット", /^Exercise-[0-9a-f]{16}$/],
+      ["  --Single-arm  row!! ", /^Single_arm_row-[0-9a-f]{16}$/],
+      // 78 characters in; the slug is cut to 48.
+      [`Oracle99 ${"Long".repeat(17)}x`, new RegExp(`^Oracle99_${"Long".repeat(9)}Lon-[0-9a-f]{16}$`)],
+    ];
+    for (const [name, re] of cases) {
+      const id = await create(B99, name);
+      assert(re.test(id) && SHAPE.test(id), `${JSON.stringify(name)} -> ${id}`);
+    }
+    const [x, y] = [await create(B99, "Oracle99 Twice"), await create(B99, "Oracle99 Twice")];
+    assert(x !== y, "the same name twice gets two ids, not a collision");
+  });
+
+  await check("#99: the policies: exercise_owners keeps only select; the claim is a definer trigger no client can call", async () => {
+    const pol = await db.query(`select tablename, policyname, cmd, with_check from pg_policies
+      where tablename in ('exercises', 'exercise_owners') order by 1, 2`);
+    assertEq(pol.rows.filter((p) => p.tablename === "exercise_owners").map((p) => `${p.policyname}:${p.cmd}`),
+      ["exercise_owners_select:SELECT"], "exercise_owners policies");
+    const ins = pol.rows.find((p) => p.policyname === "exercises_insert_custom");
+    assert(ins.with_check.includes("[0-9a-f]{16}"), `insert policy pins the id shape: ${ins.with_check}`);
+    const upd = pol.rows.find((p) => p.policyname === "exercises_update_own_custom");
+    assert(upd.with_check.includes("exercise_owners"), `update policy checks the NEW id's owner: ${upd.with_check}`);
+    const fn = await db.query(`select p.prosecdef, has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        exists (select 1 from pg_trigger t where t.tgfoid = p.oid and t.tgname = 'exercises_claim_custom' and t.tgenabled <> 'D') as attached
+      from pg_proc p where p.oid = 'public.claim_custom_exercise()'::regprocedure`);
+    assertEq(fn.rows[0], { prosecdef: true, anon: false, authed: false, attached: true }, "claim trigger");
+    assertEq(await code(B99, `select claim_custom_exercise()`), "42501", "not callable by a client");
+  });
+
+  await check("#99: existing rows are untouched: a custom row made before the migration keeps its id, owner and behaviour", async () => {
+    // Recorded right after the chain, before the seed (post99, near the top).
+    assert(preExisting99 !== null && post99.snapshot !== null, "the pre-migration fixture ran");
+    assertEq(post99.snapshot, preExisting99, "row and owner exactly as before the migration");
+    assertEq(post99.ownerReads, [{ id: "Pre99_Old_Slug" }], "its owner still sees it");
+    assertEq(post99.strangerReads, [], "nobody else does");
+    assertEq(post99.ownerEdits, [{ id: "Pre99_Old_Slug", name: "Pre99 renamed" }], "its owner can still edit it, id unchanged");
+    assertEq(post99.ownerDeletes, [{ id: "Pre99_Old_Slug" }], "and delete it");
+    // An old-style slug row's own references still work after the change.
+    assertEq(await code(A99, `insert into training_maxes (user_id, exercise_id, value_kg) values ('${A99}', 'Oracle99_Secret_Lift', 80)`),
+      "accepted", "its owner's rows may still name an old slug id");
+  });
+}
 
 await check("PL-CREATE-ATOMIC: receipt permissions, owner scoping and exact replay survive template deletion", async () => {
   assertEq(planReceiptMigrationPrivileges,{anon:false,own_read:true,own_update:false,own_delete:false,svc_update:false,svc_delete:false},"receipt ACL before platform fixture grants");

@@ -3,10 +3,13 @@
 // belongs to the person who made it, via the exercise_owners side table. These
 // are the only MCP write tools touching a table that is not itself user-scoped,
 // so three rules keep it safe:
-//  - add_exercise writes source='custom' in one service-only database
-//    transaction that also claims the row for the caller. Re-running the
-//    free-exercise-db seed can never clobber it (that seed only updates its
-//    own rows), and another authenticated caller cannot claim it in between.
+//  - add_exercise writes source='custom' in one database transaction
+//    (add_custom_exercise) that makes the id, inserts the row and claims it
+//    for the caller. The id is the server's (the name as a slug plus a random
+//    suffix), never the caller's, so it cannot be guessed and a taken id
+//    cannot be probed for (#99). Re-running the free-exercise-db seed can
+//    never clobber it (that seed only updates its own rows), and another
+//    authenticated caller cannot claim it in between.
 //  - update_exercise flips a seeded row to 'edited' on edit for the same
 //    reason: an edited row must survive upstream re-seeds. 'edited' is still
 //    a SHARED row — only 'custom' is private — so fixing a typo in the shared
@@ -18,7 +21,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
-import { canSeeExercise, must } from "../lib/db.ts";
+import { canSeeExercise, must, unknownExercise } from "../lib/db.ts";
 import {
   guard,
   jsonResult,
@@ -37,9 +40,12 @@ interface ExerciseLookup {
 }
 
 /**
- * Refuse to act on a custom exercise belonging to somebody else, and say the
- * same thing as "no such exercise" -- confirming that an id exists but is
- * another person's is itself a leak.
+ * The row this caller may act on, or the one "unknown exercise" reply.
+ *
+ * A missing id and a custom exercise belonging to somebody else answer with
+ * the SAME words (`unknownExercise`, shared with requireExercise): confirming
+ * that an id exists but is another person's is itself a leak (#99). They used
+ * to differ, the missing case adding "or add_exercise to create it".
  *
  * Whether the caller can see the row is `canSeeExercise`, the one visibility
  * rule in lib/db.ts, never a second copy of it here that could drift (#168).
@@ -47,11 +53,16 @@ interface ExerciseLookup {
  * combination only arises if a claim failed midway, and quietly letting
  * anyone edit it is the wrong recovery.
  */
-function assertVisible(row: ExerciseLookup, userId: string, id: string): void {
-  if (canSeeExercise(row, userId)) return;
-  throw new ToolError(
-    `No exercise with id '${id}'. Use search_exercises to find the right slug.`,
-  );
+function visibleRow(
+  rows: ExerciseLookup[],
+  userId: string,
+  id: string,
+): ExerciseLookup {
+  const row = rows[0];
+  if (row === undefined || !canSeeExercise(row, userId)) {
+    throw unknownExercise(id);
+  }
+  return row;
 }
 
 // Vocabulary from free-exercise-db; the PWA filters on these exact strings
@@ -164,47 +175,27 @@ export function registerManageExercises(
     {
       title: "Add exercise",
       description:
-        "Add an exercise to the shared library (source='custom'). Search first " +
-        "with search_exercises — near-duplicates confuse history and prefill. " +
-        "The id slug is derived from the name (e.g. 'Pallof Press' -> " +
-        "'Pallof_Press') unless given explicitly.",
+        "Add a private custom exercise (source='custom') to the caller's " +
+        "library. Search first with search_exercises — near-duplicates " +
+        "confuse history and prefill. The server makes the id: the name as a " +
+        "slug plus a random suffix (e.g. 'Pallof Press' -> " +
+        "'Pallof_Press-3f9a1c2b4d5e6f70'). Use the id this returns.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         openWorldHint: false,
       },
       inputSchema: {
-        id: z
-          .string()
-          .regex(/^[0-9a-zA-Z_-]+$/)
-          .optional()
-          .describe(
-            "Id slug. Defaults to the name with spaces as underscores.",
-          ),
         ...fieldSchemas,
       },
     },
     (args) =>
       guard(ctx, "add_exercise", async () => {
-        // Accents fold to ASCII first ("Écarté" -> "Ecarte"). A name with no
-        // Latin letters at all would otherwise collapse to "_" and collide
-        // with the next such name from ANY account, since ids are global.
-        const derived = args.name
-          .normalize("NFKD")
-          .replace(/\p{M}/gu, "")
-          .replace(/[^0-9a-zA-Z]+/g, "_");
-        const id = args.id ?? derived;
-        if (
-          !/^[0-9a-zA-Z_-]+$/.test(id) ||
-          (args.id === undefined && !/[0-9a-zA-Z]/.test(derived))
-        ) {
-          throw new ToolError(
-            `Derived id '${id}' is not a valid slug; pass id explicitly.`,
-          );
-        }
-        const { error } = await db.client.rpc("add_custom_exercise", {
+        // No caller-chosen id (#99): add_custom_exercise makes it, folding
+        // accents to ASCII and adding a random suffix, so a name with no
+        // Latin letters is fine too and no id can be probed for.
+        const { data, error } = await db.client.rpc("add_custom_exercise", {
           p_owner_id: db.ownerId,
-          p_id: id,
           p_name: args.name,
           p_primary_muscles: args.primary_muscles,
           p_secondary_muscles: args.secondary_muscles,
@@ -215,19 +206,11 @@ export function registerManageExercises(
           p_level: args.level,
           p_instructions: args.instructions ?? [],
         });
-        if (error) {
-          if (error.code === "23505") {
-            // Deliberately neutral: the id is in one global space, so "already
-            // exists" would confirm that another account owns it. A caller who
-            // meant an existing movement finds it with search_exercises.
-            throw new ToolError(
-              `Exercise id '${id}' is not available. Pass a different id ` +
-                "(or search_exercises if you meant an existing exercise).",
-            );
-          }
-          throw new Error(`add custom exercise: ${error.message}`);
+        if (error) throw new Error(`add custom exercise: ${error.message}`);
+        if (typeof data !== "string" || data.length === 0) {
+          throw new Error("add custom exercise: no id came back");
         }
-        return jsonResult({ id, name: args.name, source: "custom" });
+        return jsonResult({ id: data, name: args.name, source: "custom" });
       }),
   );
 
@@ -254,7 +237,7 @@ export function registerManageExercises(
         id: z
           .string()
           .min(1)
-          .describe("Exercise id slug (from search_exercises)."),
+          .describe("Exercise id (from search_exercises)."),
         name: fieldSchemas.name.optional(),
         primary_muscles: fieldSchemas.primary_muscles.optional(),
         secondary_muscles: z.array(z.enum(MUSCLES)).optional(),
@@ -276,13 +259,7 @@ export function registerManageExercises(
             .eq("id", args.id),
           "exercise lookup",
         ) as ExerciseLookup[];
-        if (existing.length === 0) {
-          throw new ToolError(
-            `No exercise with id '${args.id}'. Use search_exercises to find ` +
-              "the right slug, or add_exercise to create it.",
-          );
-        }
-        assertVisible(existing[0], db.ownerId, args.id);
+        const row = visibleRow(existing, db.ownerId, args.id);
 
         const patch: Record<string, unknown> = {};
         for (
@@ -300,7 +277,7 @@ export function registerManageExercises(
           if (args[key] !== undefined) patch[key] = args[key];
         }
         if (args.instructions !== undefined) {
-          assertInstructionsAllowed(existing[0].source);
+          assertInstructionsAllowed(row.source);
           patch.instructions = args.instructions;
         }
         if (Object.keys(patch).length === 0) {
@@ -315,7 +292,7 @@ export function registerManageExercises(
         // The row became readable by no one and took every prescription naming
         // it out of the plan. See 20260901010000_edited_exercise_source.sql.
         // A custom row stays custom; its owner is not disturbed by an edit.
-        if (existing[0].source !== "custom") patch.source = "edited";
+        if (row.source !== "custom") patch.source = "edited";
         // Audit trail only: the service role has no auth.uid(), so the
         // trigger cannot name who edited. Nothing may branch on this column.
         patch.updated_by = db.ownerId;
@@ -329,7 +306,7 @@ export function registerManageExercises(
         return jsonResult({
           id: args.id,
           updated: Object.keys(patch),
-          previous_source: existing[0].source,
+          previous_source: row.source,
         });
       }),
   );
@@ -350,7 +327,7 @@ export function registerManageExercises(
         openWorldHint: false,
       },
       inputSchema: {
-        id: z.string().min(1).describe("Exercise id slug to delete."),
+        id: z.string().min(1).describe("Exercise id to delete (from search_exercises)."),
       },
     },
     (args) =>
@@ -363,14 +340,11 @@ export function registerManageExercises(
             .eq("id", args.id),
           "exercise lookup",
         ) as ExerciseLookup[];
-        if (existing.length === 0) {
-          throw new ToolError(`No exercise with id '${args.id}'.`);
-        }
-        assertVisible(existing[0], db.ownerId, args.id);
-        if (existing[0].source !== "custom") {
+        const row = visibleRow(existing, db.ownerId, args.id);
+        if (row.source !== "custom") {
           throw new ToolError(
             `'${args.id}' is a seeded exercise (source ` +
-              `'${existing[0].source}') — deleting it would just be undone ` +
+              `'${row.source}') — deleting it would just be undone ` +
               "by the next re-seed. Only custom exercises can be deleted.",
           );
         }
@@ -394,7 +368,7 @@ export function registerManageExercises(
         return jsonResult({
           deleted: true,
           id: args.id,
-          name: existing[0].name,
+          name: row.name,
         });
       }),
   );
