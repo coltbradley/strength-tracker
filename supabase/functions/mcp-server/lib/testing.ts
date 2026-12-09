@@ -334,3 +334,24 @@ export function fakeDb(
   );
   return { db: t.db, calls: t.calls };
 }
+
+/**
+ * Run `fn` with one environment variable set to `value` (undefined unsets it),
+ * then put back whatever was there before, even if `fn` throws. For secrets a
+ * tool reads at call time, such as LIBRARY_EDITORS.
+ */
+export async function withEnv<T>(
+  name: string,
+  value: string | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const before = Deno.env.get(name);
+  const put = (v: string | undefined) =>
+    v === undefined ? Deno.env.delete(name) : Deno.env.set(name, v);
+  put(value);
+  try {
+    return await fn();
+  } finally {
+    put(before);
+  }
+}

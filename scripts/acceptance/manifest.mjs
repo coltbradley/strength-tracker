@@ -697,6 +697,7 @@ export const OPERATOR = {
   "BE-055": "In the deployed in-app coach (TEST account), ask something that needs a read tool and ask it to draft a program; both work as before. Ask it to forget a memory or delete a program; it says it cannot, because the tool is not offered.",
   "BE-100": "After the migration deploys, run the read-only has_function_privilege query in docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md against production: anon false, authenticated and service_role true.",
   "BE-036": "With an ephemeral coach token (the in-app coach), ask it to confirm or delete a confirmed plan or edit an exercise; it is refused.",
+  "BE-022": "From Claude Desktop with the TEST account's MCP token (an account not in LIBRARY_EDITORS), ask for update_exercise to rename a shared library row such as Barbell_Squat: it is refused, says nothing was changed, and search_exercises still shows the old name. Renaming one of the TEST account's own custom exercises still works.",
   "BE-038": MCP,
   "BE-039": MCP,
   "BE-042": MCP,

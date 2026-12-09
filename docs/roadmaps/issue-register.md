@@ -4,7 +4,7 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-224 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+225 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 19 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
@@ -210,7 +210,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-019 | Atomic training-plan replacement | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-019) |
 | [ ] | BE-020 | Permanent bearer approval flag is an authority decision | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-020) |
 | [x] | BE-021 | Shared-exercise actor attribution | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-021) |
-| [ ] | BE-022 | Shared exercise edit policy still permits any permanent account | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-022) |
+| [x] | BE-022 | Shared exercise edit policy still permits any permanent account | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-022) |
 | [x] | BE-023 | Whitespace and write-field bounds remain incomplete | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-023) |
 | [x] | BE-024 | Plan read pagination fixed; nested write size unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-024) |
 | [x] | BE-025 | Activation and repeat annotations remain understated | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-025) |
@@ -320,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 224.
+Accepted 0, partial 0, failed 0, pending 225.
 
 No results recorded yet.
 

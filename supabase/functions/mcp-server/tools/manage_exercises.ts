@@ -14,6 +14,11 @@
 //  - a custom exercise someone else owns does not exist as far as this caller
 //    is concerned. The service role bypasses RLS, so that has to be enforced
 //    HERE; the database policy only covers the PWA path.
+// Separately, a shared row (any source but 'custom') is changed only by a
+// caller named in the LIBRARY_EDITORS secret, which names nobody by default
+// (ST-20, lib/libraryEditors.ts). update_exercise is the one MCP path that
+// writes a shared row; delete_exercise refuses them all and add_exercise only
+// ever inserts a custom one.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
@@ -26,6 +31,7 @@ import {
   type RequestContext,
   ToolError,
 } from "../lib/errors.ts";
+import { assertMayEditLibraryRow } from "../lib/libraryEditors.ts";
 import { trimmedSingleLineName } from "../lib/writeValidation.ts";
 
 /** An exercise plus its owner row, if it has one (seeded rows do not). */
@@ -236,8 +242,11 @@ export function registerManageExercises(
     {
       title: "Update exercise",
       description:
-        "Update fields on an existing exercise (any source). Only the fields " +
-        "passed are changed. Editing a seeded row ('free-exercise-db' or " +
+        "Update fields on an existing exercise. Only the fields passed are " +
+        "changed. Your own custom exercises are always editable. A shared " +
+        "library row (any source but 'custom') can be changed only by a " +
+        "library editor the operator has named; anyone else is refused and " +
+        "nothing changes. Editing a seeded row ('free-exercise-db' or " +
         "'curated') re-tags it source='edited' so re-seeds never revert the " +
         "edit; it stays a shared library row. The id " +
         "itself cannot change (history references it), and exercises cannot " +
@@ -283,6 +292,11 @@ export function registerManageExercises(
           );
         }
         assertVisible(existing[0], db.ownerId, args.id);
+
+        // ST-20: a shared row needs a listed library editor; the default list
+        // names nobody. After the visibility check (another account's custom
+        // row stays unknown) and before anything is written.
+        assertMayEditLibraryRow(args.id, existing[0].source, db.ownerId);
 
         const patch: Record<string, unknown> = {};
         for (

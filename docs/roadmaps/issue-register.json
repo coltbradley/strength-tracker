@@ -6,8 +6,8 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 224,
-    "decision": 20,
+    "completed_code": 225,
+    "decision": 19,
     "needs_reproduction": 17,
     "deferred": 7
   },
@@ -10378,19 +10378,26 @@
       "source_ids": [
         "MCP-1"
       ],
-      "status": "decision",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/manage_exercises.ts:46 non-custom row returns from visibility gate.",
         "supabase/functions/mcp-server/tools/manage_exercises.ts:295 permanent caller may patch shared fields; coach is refused.",
-        "docs/superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md: options memo for the owner decision (ST-20, 2026-12-08, at 9ead8cb); no behaviour change."
+        "docs/superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md: options memo for the owner decision (ST-20, 2026-12-08, at 9ead8cb); no behaviour change.",
+        "ST-20 (2026-12-09, feat/library-editors-gate; owner chose option B): supabase/functions/mcp-server/lib/libraryEditors.ts parses the LIBRARY_EDITORS secret (comma-separated user UUIDs; each entry trimmed and lower-cased; a non-UUID entry names no one; unset, empty or junk is nobody) and assertMayEditLibraryRow refuses a non-custom row for an unlisted caller. tools/manage_exercises.ts update_exercise calls it after the canSeeExercise visibility check and before any write; the ephemeral refusal still runs first. update_exercise is the only MCP write to a shared row (delete_exercise refuses all shared rows, add_exercise inserts custom only, every other exercises access is a read). RLS already blocked clients: exercises_update_own_custom is the only UPDATE policy (USING source = 'custom' and an owner row; WITH CHECK source = 'custom'); no migration. Decision: docs/decisions.md 2026-12-09 \"Shared exercise edits need a listed library editor\"."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
+        "ST-20 (2026-12-09): mcp-server tools/library_editors.test.ts: an unlisted caller (LIBRARY_EDITORS unset, empty, blank, '*', junk words, a near-miss UUID, someone else) is refused on free-exercise-db, curated and edited rows with only the lookup query made (no update, insert, delete or RPC), for name, equipment, category, muscles, level and mechanic; a listed editor (upper case, padded, beside junk) writes source 'edited' and updated_by = the caller with no exercise_owners call; a listed editor is still refused instructions on a shared row; an unlisted owner edits their own custom row including instructions; another account's custom row gets the same reply listed or not, never the library refusal; a listed account's ephemeral token is refused before any query. RED witnessed with the gate call removed (the two refusal tests fail). lib/libraryEditors.test.ts pins the parse. validate-db \"ST-20\": exercises_update_own_custom is the only update policy (authenticated); OWNER and OTHER reach no row by plain update and get 42501 on an upsert for each shared source, the rows stay untouched, and an owner cannot re-tag their custom row 'edited' (42501)."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Colt chooses open shared edits, operator allowlist, or private copy flow; preserve actor and ownership invariant.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet observed against the deployed mcp-server; the hosted LIBRARY_EDITORS value (unset by default) is not visible from the repo.",
+      "next_action": "After deploy, from Claude Desktop with a TEST account that is not listed, try update_exercise on a shared row: refused, row unchanged. Optionally set LIBRARY_EDITORS to the owner's UUID and confirm the owner's edit lands as 'edited'.",
       "files": [
-        "supabase/functions/mcp-server/tools/manage_exercises.ts"
+        "supabase/functions/mcp-server/tools/manage_exercises.ts",
+        "supabase/functions/mcp-server/lib/libraryEditors.ts",
+        "supabase/functions/mcp-server/lib/libraryEditors.test.ts",
+        "supabase/functions/mcp-server/tools/library_editors.test.ts",
+        "supabase/functions/mcp-server/tools/manage_exercises.test.ts",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Decision and tests cover seeded update permissions without hiding another account's private exercises."
@@ -10408,10 +10415,10 @@
       "notes": "Do not rebuild attribution fix; remaining broad-write policy was explicitly deferred by October plan.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Colt chooses open shared edits, operator allowlist, or private copy flow; preserve actor and ownership invariant.",
+      "implementation_boundary": "Implemented on feat/library-editors-gate (ST-20, option B); deployed acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -10419,6 +10426,11 @@
           "date": "2026-10-03",
           "status": "decision",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-20 option B: shared-row edits through update_exercise need a caller listed in LIBRARY_EDITORS (nobody by default); RLS already refused clients (exercises_update_own_custom); Deno tests and a validate-db check pin it. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-022"

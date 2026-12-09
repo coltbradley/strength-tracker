@@ -12,9 +12,15 @@ import {
   registerManageExercises,
 } from "./manage_exercises.ts";
 import { payload } from "../lib/testing.ts";
+import { withEnv } from "../lib/testing.ts";
 
 const h = (name: string, fixtures: Record<string, unknown[]> = {}) =>
   toolHarness(registerManageExercises, name, fixtures);
+
+/** Run as a listed library editor: LIBRARY_EDITORS names TEST_USER (ST-20).
+ *  Unlisted callers on shared rows: tools/library_editors.test.ts. */
+const asLibraryEditor = <T>(fn: () => Promise<T>) =>
+  withEnv("LIBRARY_EDITORS", TEST_USER, fn);
 
 // --- assertInstructionsAllowed (pure) ---------------------------------------
 
@@ -250,7 +256,9 @@ Deno.test("MCP-1: update_exercise stamps updated_by with the token's user", asyn
       },
     ],
   });
-  await t.run({ id: "Barbell_Squat", name: "Barbell Back Squat" });
+  await asLibraryEditor(() =>
+    t.run({ id: "Barbell_Squat", name: "Barbell Back Squat" })
+  );
   const update = t.calls[1].update as Record<string, unknown>;
   assertEquals(update.updated_by, TEST_USER);
   assertEquals(update.source, "edited");
@@ -488,7 +496,7 @@ Deno.test(
 );
 
 Deno.test(
-  "#168: update_exercise still edits every shared library row and re-tags it 'edited'",
+  "#168: a library editor still edits every shared library row, re-tagged 'edited'",
   async () => {
     for (const source of SHARED_SOURCES) {
       const t = h("update_exercise", {
@@ -501,10 +509,9 @@ Deno.test(
           },
         ],
       });
-      const result = await t.run({
-        id: "Barbell_Squat",
-        name: "Barbell Back Squat",
-      });
+      const result = await asLibraryEditor(() =>
+        t.run({ id: "Barbell_Squat", name: "Barbell Back Squat" })
+      );
       assertEquals(result.isError, undefined, source);
       assertEquals(t.calls.length, 2, source);
       assertEquals(
