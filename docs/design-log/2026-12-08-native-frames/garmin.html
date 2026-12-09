@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Garmin: activity list, detail, wellness, partial states · native frames 2026-12-08</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>/* Tokens copied from pwa/src/styles.css (light :root, then the dark block). */
+.t-light, .t-dark {
+    --demo-text-scale: 1;
+    /* The UA paints <input type="date">, scrollbars, autofill and selection
+     * from the page's colour scheme, so this must always match the palette
+     * below. Light is the default; the dark block further down flips it. */
+    color-scheme: light;
+
+    /* -- palette: values only, no meaning ---------------------------------
+     * --paper is ALSO hardcoded, LIGHT value only, in three static places a
+     * custom property cannot reach:
+     *   pwa/index.html      <meta name="theme-color"> (initial value; at
+     *                       runtime lib/theme.ts rewrites it from the
+     *                       resolved --paper, so dark needs no literal)
+     *   pwa/vite.config.ts  manifest.background_color
+     *   pwa/vite.config.ts  manifest.theme_color
+     * (a manifest cannot switch themes, so the installed splash stays light.)
+     */
+    --paper: #f7f6fa;
+    --paper-raised: #fcfbfd;
+    --paper-input: #fcfbfd;
+    --cream: #fcfbfd;
+
+    /* One ink triple, split into channels so every tint below derives from it
+     * instead of being retyped. This replaces 58 hand-inlined ink literals
+     * across 17 distinct alpha values. */
+    --ink-rgb: 48 43 58;
+
+    /* Aubergine carries primary actions and their text labels. Ochre is
+     * exposed only through the current-set semantic role below. */
+    --aubergine: #57417f;
+    --aubergine-press: #463269;
+    --current-set: #855600;
+    --completed-set: #665f71;
+    --control-outline: #766e7b;
+    --brick: #a8321f;
+    --shadow-rgb: 48 43 58;
+    --plate-edge: rgb(0 0 0 / 0.3);
+    --placeholder: #757575; /* the UA default, made explicit so dark can move it */
+    --mask-opaque: #000; /* alpha-only: a mask shows the layer where it is opaque, in either theme */
+
+    /* Competition plate colours. These are INFORMATION, not decoration: a
+     * lifter reads the stack by colour before reading any number, which is the
+     * whole reason the plate diagram is worth drawing. Desaturated from the
+     * IWF hues so a 44px strip cannot out-shout the load it describes — the
+     * plates explain the number, they do not compete with it. On the set
+     * screen, hue is otherwise reserved for the current-set marker. */
+    --plate-25: #b2404a;
+    --plate-20: #4a6fb8;
+    --plate-15: #c9a227;
+    --plate-10: #3f8a5c;
+    --plate-5: #3a3f47;
+    --plate-steel: #6f757e;
+    --plate-collar: #565b63;
+    --plate-2h: #9c4750;
+    --plate-1h: #8a8f97;
+    --teal: #2e6e7e;
+
+    /* Surfaces for the focus dock: white cards and mist keys on a lavender
+     * dock, taken from Version D. Values only; roles are named below. */
+    --white: #ffffff;
+    --mist: #ebe8f0;
+    --haze: #efedf3;
+    --straw: #f6ecd9;
+
+    /* -- colour roles: the only names component rules may reference -------- */
+    --bg: var(--paper);
+    --bg-raised: var(--paper-raised);
+    --bg-input: var(--paper-input);
+
+    /* Two ink text tiers, both AA on paper. There is no third: every "faint"
+     * grey in the old file (α .35–.45, 2.0–2.5:1) was real text at 9–16px, and
+     * once each clears 4.5:1 they all land on --text-dim. */
+    --text: rgb(var(--ink-rgb));
+    --text-dim: rgb(var(--ink-rgb) / 0.7);
+    --text-inverse: var(--cream);
+
+    /* Rule colours, and the 1px-solid shorthands built from them. Both forms
+     * exist because border-left, box-shadow and background need the colour
+     * without the "1px solid" baked in. */
+    --rule-hair-color: rgb(var(--ink-rgb) / 0.12);
+    --rule-color: rgb(var(--ink-rgb) / 0.22);
+    --rule-strong-color: rgb(var(--ink-rgb) / 0.28);
+    --rule-hair: var(--bw-hair) solid var(--rule-hair-color);
+    --rule: var(--bw-hair) solid var(--rule-color);
+    --rule-strong: var(--bw-hair) solid var(--rule-strong-color);
+
+    /* Where a hairline is the ONLY boundary of an interactive control or the
+     * only mark for a selected/upcoming state, use the explicit outline role.
+     * Decorative rules above stay lighter on purpose. */
+    --control-border-color: var(--control-outline);
+
+    --scrim: rgb(var(--shadow-rgb) / 0.35);
+
+    --accent: var(--aubergine);
+    --accent-press: var(--aubergine-press);
+    --accent-dim: var(--aubergine);
+    /* Multiplier on the check-in grid's accent tint (CheckinWeek.tsx). Cell text
+     * is --text on the composited fill, so a bright accent (dark theme) needs a
+     * weaker tint than a deep one to stay AA at the top of the scale. */
+    --heat-scale: 1;
+    --rest-surface: color-mix(in srgb, var(--aubergine) 7%, var(--paper-raised));
+    --rest-ready-surface: color-mix(in srgb, var(--aubergine) 16%, var(--paper-raised));
+    --danger: var(--brick);
+    --warn: var(--accent-dim);
+    --info: var(--teal);
+    --focus-set-current: var(--current-set);
+    --focus-set-completed: var(--completed-set);
+    --focus-set-completed-mark: var(--cream);
+    --focus-set-future: var(--control-outline);
+
+    /* Focus-dock surfaces. card = a number or a card sitting on the dock or
+     * the page; key = the small keys and chips on top of either; dock = the
+     * panel itself. A dark theme swaps these roles and nothing else. */
+    --surface-card: var(--white);
+    --surface-key: var(--mist);
+    --surface-key-press: color-mix(in srgb, var(--aubergine) 10%, var(--mist));
+    --surface-dock: var(--haze);
+    --surface-current: var(--straw);
+    /* a wash of the danger colour on a card: Remove, a failed count. Derived,
+     * so it follows --brick in dark with no block of its own. */
+    --surface-danger: color-mix(in srgb, var(--brick) 12%, var(--paper-raised));
+    --text-on-accent: var(--text-inverse);
+    --dock-edge: var(--rule-hair-color);
+    --lp-steel: var(--plate-1h);
+    --lp-edge: rgb(var(--ink-rgb) / 0.2);
+
+    /* State vocabulary roles (StateGlyph.tsx) — reuse the same three focus-set
+     * roles above wherever the meaning matches (done ~ completed, current ~
+     * current, upcoming ~ future) rather than mint parallel tokens for the
+     * same colours. "next" and "skipped" have no existing counterpart. */
+    --state-next: var(--text);
+    --state-skipped: var(--text-dim);
+
+    /* -- type ------------------------------------------------------------- */
+    --font-sans: Chivo, system-ui, -apple-system, sans-serif;
+    --font-mono: "Chivo Mono", ui-monospace, monospace;
+
+    /* 11px is the floor for anything a person has to read (Version D review
+     * item 14; WCAG tap-and-read comfort on a phone at arm's length). micro
+     * and label used to be 9.5px and 10.5px and carried sheet titles, RPE
+     * chips, scheme lines and state words; they keep their names (one more
+     * place to look, not a rename across 90 rules) and share the floor. */
+    --fs-micro: 11px; /* mono eyebrow labels */
+    --fs-label: 11px; /* mono secondary labels */
+    --fs-meta: 11px; /* mono metadata, button text */
+    --fs-caption: 12px; /* captions under a drawing, small keys */
+    --fs-sm: 13px; /* dense body */
+    --fs-body: 14px; /* row names, toasts, logged loads */
+    --fs-base: 16px; /* body + .input — must stay 16 or iOS zooms on focus */
+    --fs-lg: 18px; /* open-section headers */
+    --fs-title: 25px; /* screen titles */
+    --fs-display: 52px; /* the stepper value */
+    /* one-offs stay literal: .pad-key 21px, .pad-value 32px, .plate-target 42px */
+
+    --track-tight: -0.02em;
+    --track-1: 0.06em;
+    --track-2: 0.12em;
+    --track-3: 0.16em;
+
+    /* -- space ------------------------------------------------------------ */
+    --s-1: 2px;
+    --s-2: 4px;
+    --s-3: 6px;
+    --s-4: 8px;
+    --s-5: 10px;
+    --s-6: 12px;
+    --s-7: 14px;
+    --s-8: 16px;
+    --s-9: 24px;
+    --s-10: 40px;
+    --gutter: 18px; /* page and sheet side padding */
+    --screen-gap: var(--s-8); /* .screen / .session-scroll section rhythm */
+
+    /* -- responsive -------------------------------------------------------
+     * A custom property cannot be used inside a media query, so the three
+     * breakpoints are written literally everywhere and THIS is their contract:
+     *
+     *   <= 359px  narrow-phone guard (iPhone SE, and any phone in Display
+     *             Zoom). 320px of viewport is 284px of content: seven 44px
+     *             week cells (308px) and six 44px RPE keys (294px) do not fit
+     *             in it, so those two grids get an explicit escape here.
+     *   >= 600px  phone -> tablet. The column stops pretending to be a phone.
+     *   >= 900px  tablet -> desktop. The column gets side rules and sheets
+     *             centre instead of sliding up from the floor of a tall window.
+     *
+     * Almost every breakpoint moves TOKENS, not rules — .shell, .content,
+     * .topbar, .tabbar, .sheet, .rest-timer and .session-footer all already
+     * read --column and --gutter, so widening the app is three declarations
+     * rather than a second stylesheet. Only two things are genuinely
+     * structural (sheet anchoring and the shell's side rules) and those sit
+     * next to the rule they modify, per the house rule at the top of the file.
+     *
+     * This stays phone-first: the 480px case is the default and nothing below
+     * 600px changes except the two grids that cannot physically comply. */
+    --column: 480px;
+
+    /* -- tap targets ------------------------------------------------------
+     * .sheet-close and .set-note-add keep small INK and reach the 44px floor
+     * through the hit-extension family below. Verify that family by MEASURING
+     * the hit area (elementFromPoint), never by reading the rules: a pseudo-
+     * element's min-width and a scroll container's clipping both change the
+     * answer, and the note beside the family records where that still bites. */
+    --tap: 52px;
+    --tap-min: 44px;
+    --tap-md: 48px;
+    --tap-key: 56px;
+    --tap-log: 68px;
+    /* NOTE: no --tap-sm. There was one, at 36px, referenced by nothing — and
+     36px is under the 44px floor, so the only thing it could ever have done
+     was let a future control fall below it. */
+
+    /* -- lines, radii, depth ---------------------------------------------- */
+    --bw-hair: 1px;
+    --bw: 1.5px;
+    --bw-thick: 2px;
+    --radius: 2px; /* index cards do not have rounded corners */
+    --radius-pill: 999px;
+    --r-seg: 5px; /* focus set-progress bars */
+    --r-card: 14px; /* keys, info cards, added-load row */
+    --r-panel: 18px; /* number cards, LOG, the next-exercise card */
+    --r-dock: 24px; /* the dock's top corners */
+    --radius-card: 16px;
+    --shadow-toast: 0 6px 18px rgb(var(--shadow-rgb) / 0.14);
+    --rail-accent: inset 3px 0 0 var(--accent);
+
+    --z-rail: 1;
+    --z-sheet: 40;
+    --z-toast: 50;
+
+    /* -- motion ----------------------------------------------------------- */
+    --dur-sheet: 200ms;
+    --ease-sheet: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Named motions for live-session feedback (set logged, next set enters,
+     * mode switch) — transform/opacity only, so they cost nothing on the
+     * rest timer's 400ms re-render. Reduced-motion zeroes every animation
+     * and transition duration globally (see the @media block later in this
+     * file), which already covers anything built from these tokens. */
+    --motion-fast: 120ms;
+    --motion-med: 200ms;
+    --ease-out: var(--ease-sheet);
+  }
+.t-dark {
+    color-scheme: dark;
+
+    --paper: #16131c;
+    --paper-raised: #221e2a;
+    --paper-input: #2d2836;
+    --ink-rgb: 243 241 246;
+    --shadow-rgb: 0 0 0;
+    --scrim: rgb(0 0 0 / 0.6);
+    --placeholder: rgb(var(--ink-rgb) / 0.6);
+
+    /* the accent is ochre; text ON it is the dark paper (--text-inverse) */
+    --aubergine: #e6b04a;
+    --aubergine-press: #c99530;
+    --current-set: #e6b04a;
+    --completed-set: #9a93a5;
+    --control-outline: #8a8494;
+    --brick: #ec7a62;
+    --teal: #6fb7c4;
+
+    --heat-scale: 0.6;
+    --text-inverse: #16131c;
+    --focus-set-completed-mark: #16131c;
+
+    /* competition plates: same hues, lifted so the dark ones (5 kg, collar)
+     * still separate from the dark page; the edge flips to a light hairline */
+    --plate-5: #707885;
+    --plate-collar: #7b828c;
+    --plate-steel: #8f959e;
+    --plate-edge: rgb(255 255 255 / 0.28);
+
+    /* the rest of the competition plates and the generic stack/shaft grey
+     * (lib/loadPicture drawings): lifted a step so each one stays >= 3:1 on
+     * the dock and cards, hues unchanged so the stack still reads by colour */
+    --plate-25: #d4606b;
+    --plate-20: #6d93de;
+    --plate-15: #d9b440;
+    --plate-10: #4fa575;
+    --plate-2h: #c2646f;
+    --plate-1h: #9ba1aa;
+
+    /* Version D focus-dock surfaces (palette slots; the roles --surface-* and
+     * --text-on-accent in :root follow them). Stepped up from the page so the
+     * dock reads as a panel, cards sit above it, keys above cards, and the
+     * current row carries a warm ochre-tinted fill. --cream is the "ink on a
+     * dark fill" slot, which in dark is the page itself. */
+    --cream: #16131c;
+    --white: #2a2533;
+    --mist: #362f43;
+    --haze: #1e1a26;
+    --straw: #3b2f18;
+  }
+
+@font-face { font-family: "Chivo"; font-weight: 400 800; font-display: block;
+  src: url("../../../pwa/public/fonts/chivo-latin.woff2") format("woff2"); }
+@font-face { font-family: "Chivo"; font-weight: 400 800; font-display: block;
+  src: url("../../../pwa/public/fonts/chivo-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+2113, U+A720-A7FF; }
+@font-face { font-family: "Chivo Mono"; font-weight: 400 700; font-display: block;
+  src: url("../../../pwa/public/fonts/chivo-mono-latin.woff2") format("woff2"); }
+
+.t-light, .t-dark {
+  --mod-strength: var(--accent);
+  --mod-endurance: var(--info);
+  --mod-other: var(--control-border-color);
+}
+
+/* ---- board chrome (documentation, not app UI) ---- */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body.board { background: #d4d0db; color: #1c1922; font-family: Chivo, system-ui, sans-serif;
+  padding: 40px 48px 64px; -webkit-font-smoothing: antialiased; }
+.board > header { max-width: 1500px; margin-bottom: 28px; }
+.board h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+.board h1 small { font-family: "Chivo Mono", monospace; font-size: 14px; font-weight: 600;
+  letter-spacing: 0.12em; text-transform: uppercase; color: #4a4552; margin-left: 12px; }
+.board header p { font-size: 15px; line-height: 1.5; margin-top: 8px; color: #2b2731; max-width: 1200px; }
+.board h2 { font-size: 20px; font-weight: 800; margin: 40px 0 16px; letter-spacing: -0.01em; }
+.rowf { display: flex; flex-wrap: wrap; gap: 44px 44px; align-items: flex-start; }
+.frame { display: flex; flex-direction: column; gap: 10px; }
+.cap { max-width: 802px; }
+.cap b { font-family: "Chivo Mono", monospace; font-size: 14px; letter-spacing: 0.08em;
+  background: #1c1922; color: #f3f1f6; padding: 2px 7px; margin-right: 8px; }
+.cap .ttl { font-size: 17px; font-weight: 800; }
+.cap p { font-size: 14px; line-height: 1.45; color: #2b2731; margin-top: 4px; }
+.pair { display: flex; gap: 16px; }
+.mac-pair { display: flex; flex-direction: column; gap: 16px; }
+
+/* ---- device: iPhone 393 x 852 ---- */
+.ph { width: 393px; height: 852px; border-radius: 46px; overflow: hidden; position: relative;
+  background: var(--bg); color: var(--text); font-family: var(--font-sans);
+  display: flex; flex-direction: column; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
+  -webkit-font-smoothing: antialiased; flex: none; }
+.sb { height: 54px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 30px 0 44px; font-weight: 700; font-size: 16px; position: relative; }
+.sb .isl { position: absolute; left: 50%; top: 11px; transform: translateX(-50%);
+  width: 124px; height: 36px; border-radius: 20px; background: #000; }
+.sb svg { display: block; }
+.sb .ic { display: flex; gap: 6px; align-items: center; }
+.ab { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 var(--gutter); border-bottom: var(--rule-strong); }
+.ab .wm { font-family: var(--font-mono); font-weight: 700; font-size: 15px; letter-spacing: var(--track-3); }
+.ab .rt { display: flex; align-items: center; gap: 4px; }
+.ab .hb { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center;
+  justify-content: center; gap: 5px; color: var(--text-dim); font-family: var(--font-mono);
+  font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; }
+.ab .sync { width: 34px; height: 34px; border-radius: 50%; border: var(--bw-hair) solid var(--control-border-color);
+  display: inline-flex; align-items: center; justify-content: center; }
+.ab .back { justify-content: flex-start; color: var(--text); gap: 2px; font-size: 11px; }
+.ab .back span { font-size: 20px; line-height: 1; }
+.tb { flex: none; display: flex; border-top: var(--rule-strong); padding-bottom: 34px; position: relative; }
+.tb a { flex: 1; text-align: center; min-height: 52px; padding: 18px 0 10px; color: var(--text-dim);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2);
+  text-transform: uppercase; position: relative; text-decoration: none; }
+.tb a.on { color: var(--text); }
+.tb a.on::before { content: ""; position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
+  width: 5px; height: 5px; border-radius: 99px; background: var(--accent); }
+.tb .hi, .ph .hi { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+  width: 134px; height: 5px; border-radius: 3px; background: var(--text); }
+.sc { flex: 1; min-height: 0; overflow: hidden; padding: 14px var(--gutter) 24px;
+  display: flex; flex-direction: column; gap: 12px; position: relative; }
+.sc.tight { gap: 10px; }
+.sc > *, .main > *, .card > *, .sheet > * { flex-shrink: 0; }
+.scrolled { position: absolute; right: 8px; top: 6px; font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-dim); letter-spacing: var(--track-1); }
+
+/* ---- type ---- */
+.eb { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: var(--track-3);
+  text-transform: uppercase; color: var(--text-dim); display: flex; align-items: center; gap: 6px; }
+.eb.acc { color: var(--accent-dim); }
+.eb.ink { color: var(--text); }
+.ttl1 { font-size: 25px; font-weight: 800; letter-spacing: var(--track-tight); line-height: 1.12; }
+.ttl2 { font-size: 21px; font-weight: 800; letter-spacing: var(--track-tight); line-height: 1.15; }
+.ttl3 { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.body { font-size: 14px; line-height: 1.45; }
+.sm { font-size: 13px; line-height: 1.45; }
+.dim { color: var(--text-dim); }
+.mono { font-family: var(--font-mono); }
+.meta { font-family: var(--font-mono); font-size: 11px; letter-spacing: var(--track-1); color: var(--text-dim); line-height: 1.5; }
+.num { font-family: var(--font-mono); font-weight: 700; }
+.cap12 { font-size: 12px; line-height: 1.4; }
+
+/* ---- verdict + focus ---- */
+.vd { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; }
+.vd .ptr { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2);
+  color: var(--text-dim); margin-left: 6px; white-space: nowrap; vertical-align: 2px; }
+.vd.safety .g { color: var(--danger); margin-right: 6px; }
+.fl { display: flex; flex-direction: column; gap: 3px; }
+.fl .l1 { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-3);
+  text-transform: uppercase; color: var(--accent-dim); }
+.fl .l2 { font-size: 13px; color: var(--text-dim); line-height: 1.4; }
+
+/* ---- week strip (PWA port; glyph = modality, fill = done) ---- */
+.wk { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.wk .c { min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; border-radius: var(--radius); }
+.wk .c.today { background: var(--surface-key); }
+.wk .c .d { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--text-dim); }
+.wk .c.today .d { color: var(--text); }
+.wk .c .gl { display: flex; gap: 4px; height: 10px; align-items: center; }
+.wk .c .n { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+.wk .c .n.rest { letter-spacing: var(--track-1); }
+
+/* modality marks: shape carries the meaning, colour only repeats it */
+.mk { display: inline-block; width: 9px; height: 9px; flex: none; }
+.mk.s { background: var(--mod-strength); border: 1.5px solid var(--mod-strength); }
+.mk.e { background: var(--mod-endurance); border: 1.5px solid var(--mod-endurance); border-radius: 50%; }
+.mk.o { background: transparent; }
+.mk.s.o { border-color: var(--mod-strength); }
+.mk.e.o { border-color: var(--mod-endurance); }
+
+/* ---- cards ---- */
+.card { background: var(--surface-card); border: var(--rule-hair); border-radius: var(--radius-card);
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+.card.rail { box-shadow: var(--rail-accent); }
+.card.rail-d { box-shadow: inset 3px 0 0 var(--danger); }
+.card.flat { background: transparent; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row.sp { justify-content: space-between; }
+.row.top { align-items: flex-start; }
+.grow { flex: 1; min-width: 0; }
+.cue { display: flex; gap: 8px; font-size: 13px; line-height: 1.45; }
+.cue b { font-weight: 700; }
+.rc { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11px;
+  font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text); }
+.rc .ck { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--text); display: inline-flex;
+  align-items: center; justify-content: center; font-size: 11px; }
+.rc.dimr { color: var(--text-dim); }
+.rc.dimr .ck { border-color: var(--text-dim); }
+.steps { font-size: 13px; line-height: 1.5; }
+.steps .st { display: flex; gap: 8px; }
+.steps .st .k { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); width: 80px; flex: none;
+  letter-spacing: var(--track-1); padding-top: 2px; text-transform: uppercase; }
+
+/* ---- buttons (>= 44 px) ---- */
+.bp { min-height: 52px; border-radius: var(--r-card); background: var(--accent); color: var(--text-on-accent);
+  font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center; width: 100%; }
+.bo { min-height: 48px; border-radius: var(--r-card); border: var(--bw) solid var(--control-border-color);
+  color: var(--text); font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  width: 100%; background: transparent; }
+.bo.inl, .bp.inl { width: auto; padding: 0 18px; display: inline-flex; }
+.bg { min-height: 44px; min-width: 44px; justify-content: center; display: inline-flex; align-items: center; color: var(--text-dim);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; }
+.bg.ink { color: var(--text); }
+.chev { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: flex-end;
+  color: var(--text-dim); font-size: 22px; line-height: 1; flex: none; }
+
+/* ---- the maintained-modality line ---- */
+.ml { background: var(--surface-card); border: var(--rule-hair); border-radius: var(--radius-card);
+  padding: 10px 6px 10px 16px; display: flex; align-items: center; gap: 10px; min-height: 64px; position: relative; }
+.ml.rail { box-shadow: var(--rail-accent); }
+.ml.rail-d { box-shadow: inset 3px 0 0 var(--danger); }
+.ml .t { font-size: 15px; font-weight: 700; line-height: 1.3; }
+.ml .s { font-size: 13px; color: var(--text-dim); line-height: 1.4; }
+
+/* ---- training-picture panel ---- */
+.pic { display: flex; flex-direction: column; }
+.pic .r { display: flex; gap: 10px; min-height: 44px; padding: 8px 0; border-top: var(--rule-hair); align-items: baseline; }
+.pic .r:last-child { border-bottom: var(--rule-hair); }
+.pic .r.rail { box-shadow: var(--rail-accent); padding-left: 10px; }
+.pic .r.rail-d { box-shadow: inset 3px 0 0 var(--danger); padding-left: 10px; }
+.pic .k { width: 64px; flex: none; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text-dim); }
+.pic .v { font-size: 14px; line-height: 1.4; flex: 1; }
+.pic .v .s { display: block; font-size: 12px; color: var(--text-dim); }
+.hatch-chip { display: inline-block; width: 18px; height: 10px; vertical-align: -1px;
+  background: repeating-linear-gradient(135deg, var(--text-dim) 0 1.5px, transparent 1.5px 4px);
+  border: 1px solid var(--text-dim); }
+
+/* ---- segmented ---- */
+.segc { display: flex; border: var(--bw-hair) solid var(--control-border-color); border-radius: 10px; overflow: hidden; }
+.segc span { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2);
+  text-transform: uppercase; color: var(--text-dim); }
+.segc span + span { border-left: var(--bw-hair) solid var(--control-border-color); }
+.segc span.on { background: var(--text); color: var(--bg); }
+
+/* ---- lists ---- */
+.lst { display: flex; flex-direction: column; }
+.lst .wh { display: flex; justify-content: space-between; gap: 8px; padding: 12px 0 6px; flex-wrap: wrap; }
+.ar { display: flex; gap: 10px; padding: 10px 0; min-height: 60px; border-top: var(--rule-hair); align-items: center; }
+.ar .dt { width: 40px; flex: none; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  color: var(--text-dim); text-align: left; line-height: 1.35; letter-spacing: var(--track-1); }
+.ar .m { flex: 1; min-width: 0; }
+.ar .m .t { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ar .m .s { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); margin-top: 3px; line-height: 1.5; letter-spacing: 0.02em; }
+.ar .m .s b { color: var(--text); font-weight: 700; }
+.tag { display: inline-flex; align-items: center; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  letter-spacing: var(--track-1); padding: 1px 6px; border: var(--bw-hair) solid var(--control-border-color);
+  border-radius: 4px; color: var(--text-dim); text-transform: uppercase; white-space: nowrap; }
+.tag.ink { color: var(--text); border-color: var(--text); }
+
+/* ---- week view rows (TP 3.2) ---- */
+.wv { display: flex; flex-direction: column; }
+.wv .d { display: grid; grid-template-columns: 34px 1fr; gap: 8px; padding: 7px 0; border-top: var(--rule-hair); min-height: 44px; }
+.wv .d .dn { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--text-dim); padding-top: 3px; letter-spacing: var(--track-1); }
+.wv .d.today .dn { color: var(--accent-dim); }
+.wv .it { display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 1.5; flex-wrap: wrap; }
+.wv .it .k { font-weight: 700; }
+.wv .it .q { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); letter-spacing: 0.02em; }
+.wv .it .au { margin-left: auto; font-family: var(--font-mono); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.wv .it .au.est { color: var(--text-dim); font-weight: 600; }
+.wv .it.plan { color: var(--text-dim); }
+.tot { display: flex; flex-direction: column; gap: 0; }
+.tot .r { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 8px 0; border-top: var(--rule-hair); min-height: 44px; }
+.tot .r .k { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text-dim); padding-top: 2px; }
+.tot .r .v { font-size: 13px; line-height: 1.5; }
+.tot .r .v .s { color: var(--text-dim); font-size: 12px; display: block; }
+
+/* ---- sheet ---- */
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg-raised); border-radius: var(--r-dock) var(--r-dock) 0 0;
+  padding: 10px var(--gutter) 46px; display: flex; flex-direction: column; gap: 12px; }
+.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--rule-strong-color); align-self: center; margin-bottom: 4px; }
+.sheet ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.sheet li { font-size: 13px; line-height: 1.45; display: flex; gap: 8px; }
+.sheet li::before { content: "–"; color: var(--text-dim); flex: none; }
+
+/* ---- RPE keys (0-10 session scale, whole points) ---- */
+.rpe { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.rpe span { min-height: 44px; border-radius: 10px; background: var(--surface-key); display: flex; align-items: center;
+  justify-content: center; font-family: var(--font-mono); font-weight: 700; font-size: 15px; }
+.rpe span.on { background: var(--text); color: var(--bg); }
+
+/* ---- summary grid (activity detail) ---- */
+.sg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: var(--rule-hair); }
+.sg > div { padding: 9px 0; border-bottom: var(--rule-hair); min-height: 58px; }
+.sg > div:nth-child(odd) { padding-right: 10px; border-right: var(--rule-hair); }
+.sg > div:nth-child(even) { padding-left: 12px; }
+.sg.sg4 { grid-template-columns: repeat(4, 1fr); }
+.sg.sg4 > div { padding: 8px 10px; border-right: var(--rule-hair); }
+.sg.sg4 > div:nth-child(4n) { border-right: 0; }
+.sg .k { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text-dim); }
+.sg .v { font-size: 19px; font-weight: 800; letter-spacing: var(--track-tight); margin-top: 1px; }
+.sg .v small { font-size: 13px; font-weight: 600; color: var(--text-dim); letter-spacing: 0; }
+.sg .s { font-size: 12px; color: var(--text-dim); line-height: 1.35; }
+
+/* ---- tables ---- */
+table.tb2 { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; }
+table.tb2 th { text-align: right; font-size: 11px; font-weight: 700; color: var(--text-dim); letter-spacing: var(--track-1);
+  padding: 6px 4px; border-bottom: var(--rule); text-transform: uppercase; }
+table.tb2 td { text-align: right; padding: 7px 4px; border-bottom: var(--rule-hair); }
+table.tb2 th:first-child, table.tb2 td:first-child { text-align: left; }
+
+/* ---- charts (SVG reads the role tokens) ---- */
+svg.ch { display: block; width: 100%; height: auto; overflow: visible; }
+svg.ch text { font-family: var(--font-mono); font-size: 11px; fill: var(--text-dim); }
+svg.ch .ax { stroke: var(--rule-strong-color); stroke-width: 1; }
+svg.ch .grid { stroke: var(--rule-hair-color); stroke-width: 1; }
+svg.ch .l6 { fill: none; stroke: var(--text); stroke-width: 2; }
+svg.ch .l7 { fill: none; stroke: var(--text-dim); stroke-width: 1.25; stroke-dasharray: 2 3; }
+svg.ch .ln { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
+svg.ch .lnd { fill: none; stroke: var(--text-dim); stroke-width: 1.25; }
+svg.ch .bs { fill: var(--mod-strength); }
+svg.ch .be { fill: var(--mod-endurance); }
+svg.ch .bo2 { fill: var(--mod-other); }
+svg.ch .band { fill: var(--rule-hair-color); }
+svg.ch .band2 { fill: var(--rule-color); opacity: 0.55; }
+svg.ch .gap { fill: var(--surface-key); }
+svg.ch .area { fill: var(--rule-color); }
+svg.ch .xh { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 3; }
+svg.ch .dot { fill: var(--text); }
+svg.ch .doto { fill: var(--bg); stroke: var(--text); stroke-width: 1.5; }
+svg.ch .zb { fill: var(--control-border-color); }
+svg.ch .route { fill: none; stroke: var(--text); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+svg.ch .contour { fill: none; stroke: var(--rule-color); stroke-width: 1; }
+svg.ch .mapbg { fill: var(--surface-key); }
+svg.ch .pin { fill: var(--bg); stroke: var(--text); stroke-width: 2.5; }
+svg.ch .pinf { fill: var(--text); }
+svg.ch text.ink { fill: var(--text); font-weight: 700; }
+
+/* ---- notes, banners ---- */
+.note { border: var(--bw-hair) solid var(--control-border-color); border-radius: var(--radius-card); padding: 10px 6px 10px 14px;
+  display: flex; gap: 8px; align-items: flex-start; background: var(--bg-raised); }
+.note .x { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-dim); font-size: 18px; flex: none; margin-top: -8px; }
+.ban { border-top: var(--rule); border-bottom: var(--rule); padding: 9px 0; display: flex; gap: 10px; align-items: flex-start; }
+.ban .sp { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--text-dim); border-top-color: var(--text); flex: none; margin-top: 2px; }
+.attr { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); letter-spacing: 0.02em; line-height: 1.5; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sw { display: inline-block; width: 10px; height: 10px; }
+.sw.s { background: var(--mod-strength); } .sw.e { background: var(--mod-endurance); border-radius: 50%; }
+.sw.band { background: var(--rule-color); width: 14px; }
+.sw.l6 { width: 14px; height: 2px; background: var(--text); } .sw.l7 { width: 14px; height: 0; border-top: 1.5px dotted var(--text-dim); }
+
+/* ---- Mac (desk) ---- */
+.mac { width: 1440px; height: 900px; border-radius: 12px; overflow: hidden; background: var(--bg); color: var(--text);
+  font-family: var(--font-sans); display: grid; grid-template-columns: 232px 1fr; grid-template-rows: 52px 1fr;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3); position: relative; -webkit-font-smoothing: antialiased; flex: none; }
+.mac .tbar { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: var(--rule-strong); }
+.mac .tl { display: flex; gap: 8px; } .mac .tl i { width: 12px; height: 12px; border-radius: 50%; background: var(--rule-strong-color); display: block; }
+.mac .tbar .wm { font-family: var(--font-mono); font-weight: 700; font-size: 13px; letter-spacing: var(--track-3); margin-left: 70px; }
+.mac .tbar .rt { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.mac .side { border-right: var(--rule-strong); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; background: var(--surface-dock); }
+.mac .side a { min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px;
+  font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; }
+.mac .side a.on { background: var(--surface-key); font-weight: 800; }
+.mac .side a .sub { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+.mac .side .gh { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-3);
+  text-transform: uppercase; color: var(--text-dim); padding: 14px 12px 6px; }
+.mac .side .foot { margin-top: auto; padding: 10px 12px; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); line-height: 1.6; }
+.mac .main { overflow: hidden; padding: 22px 28px; display: flex; flex-direction: column; gap: 16px; position: relative; }
+.mgrid { display: grid; gap: 16px; }
+.strip { display: flex; border: var(--rule); border-radius: 10px; overflow: hidden; }
+.strip > div { padding: 8px 12px; border-right: var(--rule-hair); font-size: 12px; line-height: 1.4; }
+.strip > div:last-child { border-right: none; }
+.strip > div.now { background: var(--surface-key); }
+.strip .k { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text-dim); display: block; }
+.strip .now .k { color: var(--accent-dim); }
+
+/* entry-point map */
+.emap { display: grid; grid-template-columns: 1fr 64px 1fr; gap: 14px 0; align-items: center; }
+.emap .arw { text-align: center; font-family: var(--font-mono); font-size: 20px; color: var(--text-dim); }
+.emap .from, .emap .to { min-height: 64px; }
+</style></head>
+<body class="board">
+<header><h1>Garmin: activity list, detail, wellness, partial states<small>ST-176</small></h1><p>iPhone compact. Every Garmin-origin value carries attribution. Never drawn: Training Status, Body Battery, load ratio, any composite or readiness score, band or colour zones on load, predicted finish times. Spec: <code>docs/superpowers/specs/2026-12-08-native-focus-and-garmin-frames.md</code>. Illustrative data only.</p></header>
+
+<h2>Activity list and detail</h2><div class="rowf"><div class="frame" data-frame="G1"><div class="cap"><b>G1</b><span class="ttl">Activity list (Record › Endurance)</span><p>Date, sport, duration, distance, ascent and descent apart, RPE or “unrated”, source. One row per effort: “2 copies” marks an effort both sources hold and names the copy that counts. Week headers are counts and sums; an unknown descent is said, never folded into the sum.</p></div>
+<div class="pair"><div class="ph t-light" id="G1-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl1">Record</div><div class="segc"><span class="">Strength</span><span class="on">Endurance</span><span class="">Body</span></div><div class="lst">
+<div class="wh"><span class="eb ink">Week of 7 Dec</span><span class="meta">1 RUN · 40:00 · 7.1 KM</span></div>
+<div class="ar"><span class="dt">MON<br>7 DEC</span><div class="m"><div class="t">Treadmill run</div><div class="s">40:00 · 7.1 km · no elevation (indoor)<br><b>RPE 3</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="wh"><span class="eb ink">Week of 30 Nov</span><span class="meta">4 RUNS · 5:47 · 55.9 KM · ↑1,960 ↓1,981 M + 1 UNKNOWN</span></div>
+<div class="ar"><span class="dt">SAT<br>5 DEC</span><div class="m"><div class="t">Trail run<span class="tag">2 copies</span></div><div class="s">2:40:12 · 24.6 km · ↑1,330 ↓1,350 m<br><b>RPE 5</b> · your FIT file (counts) + Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">FRI<br>4 DEC</span><div class="m"><div class="t">Run</div><div class="s">55:02 · 9.8 km · ↑35 ↓31 m<br><b>RPE 3</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">WED<br>2 DEC</span><div class="m"><div class="t">Hill repeats</div><div class="s">1:10:20 · 11.2 km · ↑560 ↓600 m<br><b>RPE 7</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">TUE<br>1 DEC</span><div class="m"><div class="t">Run</div><div class="s">1:02:15 · 10.3 km · ↑35 ↓ unknown<br>unrated · file import</div></div><span class="chev">›</span></div>
+<div class="wh"><span class="eb ink">Week of 23 Nov</span><span class="meta">5 RUNS · 1 HIKE · 6:12 · 58.2 KM</span></div>
+<div class="ar"><span class="dt">SUN<br>29 NOV</span><div class="m"><div class="t">Hike</div><div class="s">1:30:05 · 5.2 km · ↑410 ↓405 m<br>unrated · Garmin</div></div><span class="chev">›</span></div>
+
+</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G1-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl1">Record</div><div class="segc"><span class="">Strength</span><span class="on">Endurance</span><span class="">Body</span></div><div class="lst">
+<div class="wh"><span class="eb ink">Week of 7 Dec</span><span class="meta">1 RUN · 40:00 · 7.1 KM</span></div>
+<div class="ar"><span class="dt">MON<br>7 DEC</span><div class="m"><div class="t">Treadmill run</div><div class="s">40:00 · 7.1 km · no elevation (indoor)<br><b>RPE 3</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="wh"><span class="eb ink">Week of 30 Nov</span><span class="meta">4 RUNS · 5:47 · 55.9 KM · ↑1,960 ↓1,981 M + 1 UNKNOWN</span></div>
+<div class="ar"><span class="dt">SAT<br>5 DEC</span><div class="m"><div class="t">Trail run<span class="tag">2 copies</span></div><div class="s">2:40:12 · 24.6 km · ↑1,330 ↓1,350 m<br><b>RPE 5</b> · your FIT file (counts) + Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">FRI<br>4 DEC</span><div class="m"><div class="t">Run</div><div class="s">55:02 · 9.8 km · ↑35 ↓31 m<br><b>RPE 3</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">WED<br>2 DEC</span><div class="m"><div class="t">Hill repeats</div><div class="s">1:10:20 · 11.2 km · ↑560 ↓600 m<br><b>RPE 7</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">TUE<br>1 DEC</span><div class="m"><div class="t">Run</div><div class="s">1:02:15 · 10.3 km · ↑35 ↓ unknown<br>unrated · file import</div></div><span class="chev">›</span></div>
+<div class="wh"><span class="eb ink">Week of 23 Nov</span><span class="meta">5 RUNS · 1 HIKE · 6:12 · 58.2 KM</span></div>
+<div class="ar"><span class="dt">SUN<br>29 NOV</span><div class="m"><div class="t">Hike</div><div class="s">1:30:05 · 5.2 km · ↑410 ↓405 m<br>unrated · Garmin</div></div><span class="chev">›</span></div>
+
+</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="G2a"><div class="cap"><b>G2a</b><span class="ttl">Activity detail · top</span><p>Name, time, device and Garmin attribution first. Route map drawn with its ST-177 note. One-tap RPE with the time it was recorded. Summary: time, distance, pace, HR with its source, power by source (never mixed).</p></div>
+<div class="pair"><div class="ph t-light" id="G2a-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div><div class="ttl1">Long trail run</div><div class="meta">SAT 5 DEC · 07:12–09:52 · FENIX 7 PRO SOLAR</div></div><div class="attr">FROM GARMIN · 2 COPIES: YOUR FIT FILE (COUNTS) AND GARMIN CONNECT</div><div style="position:relative"><svg class="ch" viewBox="0 0 357 190" role="img" aria-label="Route map (illustrative)" style="border-radius:14px;overflow:hidden">
+<rect class="mapbg" x="0" y="0" width="357" height="190" rx="14"/><ellipse class="contour" cx="196.35000000000002" cy="95" rx="30" ry="18" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="202.35000000000002" cy="92" rx="56" ry="32" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="208.35000000000002" cy="89" rx="82" ry="46" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="214.35000000000002" cy="86" rx="108" ry="60" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="220.35000000000002" cy="83" rx="134" ry="74" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="226.35000000000002" cy="80" rx="160" ry="88" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="232.35000000000002" cy="77" rx="186" ry="102" transform="rotate(-18 196.35000000000002 95)"/><path class="route" d="M40,150L62,128L70,100L96,86L128,92L150,70L178,52L214,46L246,62L270,88L296,104L312,132L286,156L248,160L204,150L170,160L130,166L88,162L52,158"/><circle class="pin" cx="40" cy="150" r="7"/><circle class="pinf" cx="40" cy="150" r="3"/><text x="104" y="80" class="ink">5</text><text x="222" y="40" class="ink">10</text><text x="320" y="126" class="ink">15</text><text x="178" y="154" class="ink">20</text></svg><div class="tag ink" style="position:absolute;left:10px;top:10px;background:var(--bg-raised);text-transform:none;letter-spacing:0">Illustrative · route storage undecided (ST-177)</div></div><div class="row sp" style="border-top:var(--rule-hair);border-bottom:var(--rule-hair);min-height:52px"><div><div class="eb">Session RPE</div><div class="ttl3">RPE 5 · recorded Sat 10:21, 29 min after</div></div><span class="bg ink">Change</span></div><div class="sg"><div><div class="k">Time</div><div class="v">2:40:12</div><div class="s">moving 2:31:40</div></div><div><div class="k">Distance</div><div class="v">24.6 <small>km</small></div><div class="s">5 laps of 5 km</div></div><div><div class="k">Pace</div><div class="v">6:31 <small>/km</small></div><div class="s">average · descriptive on trail</div></div><div><div class="k">Heart rate</div><div class="v">141 <small>avg</small></div><div class="s">max 168 · chest strap</div></div><div><div class="k">Power · Stryd</div><div class="v">248 <small>W</small></div><div class="s">your power source</div></div><div><div class="k">Power · Garmin</div><div class="v">262 <small>W</small></div><div class="s">shown here only, never mixed</div></div></div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G2a-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div><div class="ttl1">Long trail run</div><div class="meta">SAT 5 DEC · 07:12–09:52 · FENIX 7 PRO SOLAR</div></div><div class="attr">FROM GARMIN · 2 COPIES: YOUR FIT FILE (COUNTS) AND GARMIN CONNECT</div><div style="position:relative"><svg class="ch" viewBox="0 0 357 190" role="img" aria-label="Route map (illustrative)" style="border-radius:14px;overflow:hidden">
+<rect class="mapbg" x="0" y="0" width="357" height="190" rx="14"/><ellipse class="contour" cx="196.35000000000002" cy="95" rx="30" ry="18" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="202.35000000000002" cy="92" rx="56" ry="32" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="208.35000000000002" cy="89" rx="82" ry="46" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="214.35000000000002" cy="86" rx="108" ry="60" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="220.35000000000002" cy="83" rx="134" ry="74" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="226.35000000000002" cy="80" rx="160" ry="88" transform="rotate(-18 196.35000000000002 95)"/><ellipse class="contour" cx="232.35000000000002" cy="77" rx="186" ry="102" transform="rotate(-18 196.35000000000002 95)"/><path class="route" d="M40,150L62,128L70,100L96,86L128,92L150,70L178,52L214,46L246,62L270,88L296,104L312,132L286,156L248,160L204,150L170,160L130,166L88,162L52,158"/><circle class="pin" cx="40" cy="150" r="7"/><circle class="pinf" cx="40" cy="150" r="3"/><text x="104" y="80" class="ink">5</text><text x="222" y="40" class="ink">10</text><text x="320" y="126" class="ink">15</text><text x="178" y="154" class="ink">20</text></svg><div class="tag ink" style="position:absolute;left:10px;top:10px;background:var(--bg-raised);text-transform:none;letter-spacing:0">Illustrative · route storage undecided (ST-177)</div></div><div class="row sp" style="border-top:var(--rule-hair);border-bottom:var(--rule-hair);min-height:52px"><div><div class="eb">Session RPE</div><div class="ttl3">RPE 5 · recorded Sat 10:21, 29 min after</div></div><span class="bg ink">Change</span></div><div class="sg"><div><div class="k">Time</div><div class="v">2:40:12</div><div class="s">moving 2:31:40</div></div><div><div class="k">Distance</div><div class="v">24.6 <small>km</small></div><div class="s">5 laps of 5 km</div></div><div><div class="k">Pace</div><div class="v">6:31 <small>/km</small></div><div class="s">average · descriptive on trail</div></div><div><div class="k">Heart rate</div><div class="v">141 <small>avg</small></div><div class="s">max 168 · chest strap</div></div><div><div class="k">Power · Stryd</div><div class="v">248 <small>W</small></div><div class="s">your power source</div></div><div><div class="k">Power · Garmin</div><div class="v">262 <small>W</small></div><div class="s">shown here only, never mixed</div></div></div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="G2b"><div class="cap"><b>G2b</b><span class="ttl">Activity detail · charts and laps (scrolled)</span><p>Ascent and descent as two numbers, the source's descent beside the smoothed one. HR, pace, elevation and power on ONE time axis with a shared scrubber. Laps table with ↑ and ↓ per lap.</p></div>
+<div class="pair"><div class="ph t-light" id="G2b-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="sg"><div><div class="k">Ascent</div><div class="v">↑1,330 <small>m</small></div><div class="s">as Garmin measured it</div></div><div><div class="k">Descent</div><div class="v">↓1,350 <small>m</small></div><div class="s">from altitude, smoothed: 1,365 m</div></div></div><div class="row sp"><span class="eb ink">On one time axis</span><span class="meta">DRAG TO READ</span></div><svg class="ch" viewBox="0 0 357 326" role="img" aria-label="Heart rate, pace, elevation and power on one time axis"><text x="0" y="24" class="ink">HR</text><text x="0" y="38">bpm</text><line class="grid" x1="44" x2="353" y1="14" y2="14"/><line class="ax" x1="44" x2="353" y1="72" y2="72"/><path class="ln" d="M44,55.9L47.9,41.9L51.7,40.6L55.6,39.8L59.5,27.9L63.3,22L67.2,23L71,26L74.9,29.3L78.8,32.8L82.6,36.3L86.5,39.8L90.4,43L94.2,46L98.1,48.5L101.9,50.6L105.8,52.3L109.7,53.4L113.5,54.1L117.4,54.4L121.3,54.3L125.1,54L129,53.4L132.8,52.7L136.7,52L140.6,51.4L144.4,51L148.3,50.7L152.1,50.7L156,51L159.9,51.6L163.7,34.6L167.6,34.7L171.5,36.4L175.3,38.4L179.2,40.7L183.1,43.1L186.9,45.4L190.8,47.6L194.6,49.6L198.5,51.2L202.4,52.3L206.2,53L210.1,53.1L214,52.7L217.8,51.8L221.7,50.4L225.5,48.5L229.4,46.3L233.3,43.9L237.1,41.4L241,38.9L244.9,36.4L248.7,34.3L252.6,32.4L256.4,31L260.3,30.1L264.2,24.5L268,22L271.9,22L275.8,22L279.6,22L283.5,22L287.3,22.7L291.2,26.5L295.1,30.6L298.9,34.7L302.8,38.7L306.7,42.6L310.5,46L314.4,49.1L318.2,51.6L322.1,53.6L326,55L329.8,55.8L333.7,56.1L337.6,55.9L341.4,55.2L345.3,54.2L349.1,53L353,51.7"/><text x="353" y="10" text-anchor="end">110–175 bpm</text><text x="0" y="100" class="ink">Pace</text><text x="0" y="114">/km</text><line class="grid" x1="44" x2="353" y1="90" y2="90"/><line class="ax" x1="44" x2="353" y1="148" y2="148"/><path class="ln" d="M44,105.2L47.9,113L51.7,112.6L55.6,111.9L59.5,118.4L63.3,121.9L67.2,120.2L71,118.3L74.9,116.1L78.8,113.8L82.6,111.5L86.5,109.2L90.4,107.1L94.2,105.1L98.1,103.4L101.9,102L105.8,100.9L109.7,100.1L113.5,99.6L117.4,99.3L121.3,99.3L125.1,99.5L129,99.8L132.8,100.2L136.7,100.6L140.6,100.9L144.4,101.1L148.3,101.2L152.1,101.2L156,100.9L159.9,100.5L163.7,111.4L167.6,111.3L171.5,110.1L175.3,108.7L179.2,107.2L183.1,105.6L186.9,104.1L190.8,102.6L194.6,101.3L198.5,100.2L202.4,99.4L206.2,98.9L210.1,98.8L214,99L217.8,99.5L221.7,100.4L225.5,101.5L229.4,102.9L233.3,104.4L237.1,105.9L241,107.5L244.9,109L248.7,110.3L252.6,111.4L256.4,112.3L260.3,112.8L264.2,116.4L268,125.1L271.9,124.4L275.8,123.2L279.6,121.5L283.5,119.5L287.3,117.2L291.2,114.7L295.1,112L298.9,109.3L302.8,106.6L306.7,104.1L310.5,101.8L314.4,99.8L318.2,98.1L322.1,96.8L326,95.9L329.8,95.3L333.7,95L337.6,95.1L341.4,95.5L345.3,96L349.1,96.8L353,97.6"/><text x="353" y="86" text-anchor="end">11:00–4:30 /km, faster up</text><text x="0" y="176" class="ink">Elev</text><text x="0" y="190">m</text><line class="grid" x1="44" x2="353" y1="166" y2="166"/><line class="ax" x1="44" x2="353" y1="224" y2="224"/><path class="area" d="M44,212.4L47.9,210.5L51.7,208.7L55.6,207.1L59.5,203.9L63.3,199.9L67.2,196.2L71,193.1L74.9,190.5L78.8,188.4L82.6,186.9L86.5,185.9L90.4,185.4L94.2,185.5L98.1,185.9L101.9,186.6L105.8,187.7L109.7,188.9L113.5,190.3L117.4,191.7L121.3,193.1L125.1,194.5L129,195.7L132.8,196.9L136.7,198.1L140.6,199.1L144.4,200L148.3,201L152.1,202L156,203L159.9,204.1L163.7,202.6L167.6,201.1L171.5,199.9L175.3,199.1L179.2,198.6L183.1,198.5L186.9,198.7L190.8,199.4L194.6,200.3L198.5,201.5L202.4,202.9L206.2,204.4L210.1,205.9L214,207.4L217.8,208.8L221.7,209.9L225.5,210.8L229.4,211.4L233.3,211.6L237.1,211.4L241,210.8L244.9,209.9L248.7,208.7L252.6,207.2L256.4,205.4L260.3,203.6L264.2,200.9L268,196.1L271.9,191.5L275.8,187.1L279.6,183.2L283.5,179.7L287.3,176.9L291.2,174.6L295.1,172.9L298.9,171.9L302.8,171.6L306.7,171.8L310.5,172.6L314.4,173.9L318.2,175.6L322.1,177.6L326,179.9L329.8,182.2L333.7,184.7L337.6,187.1L341.4,189.4L345.3,191.6L349.1,193.7L353,195.5L353,224L44,224Z"/><path class="ln" d="M44,212.4L47.9,210.5L51.7,208.7L55.6,207.1L59.5,203.9L63.3,199.9L67.2,196.2L71,193.1L74.9,190.5L78.8,188.4L82.6,186.9L86.5,185.9L90.4,185.4L94.2,185.5L98.1,185.9L101.9,186.6L105.8,187.7L109.7,188.9L113.5,190.3L117.4,191.7L121.3,193.1L125.1,194.5L129,195.7L132.8,196.9L136.7,198.1L140.6,199.1L144.4,200L148.3,201L152.1,202L156,203L159.9,204.1L163.7,202.6L167.6,201.1L171.5,199.9L175.3,199.1L179.2,198.6L183.1,198.5L186.9,198.7L190.8,199.4L194.6,200.3L198.5,201.5L202.4,202.9L206.2,204.4L210.1,205.9L214,207.4L217.8,208.8L221.7,209.9L225.5,210.8L229.4,211.4L233.3,211.6L237.1,211.4L241,210.8L244.9,209.9L248.7,208.7L252.6,207.2L256.4,205.4L260.3,203.6L264.2,200.9L268,196.1L271.9,191.5L275.8,187.1L279.6,183.2L283.5,179.7L287.3,176.9L291.2,174.6L295.1,172.9L298.9,171.9L302.8,171.6L306.7,171.8L310.5,172.6L314.4,173.9L318.2,175.6L322.1,177.6L326,179.9L329.8,182.2L333.7,184.7L337.6,187.1L341.4,189.4L345.3,191.6L349.1,193.7L353,195.5"/><text x="353" y="162" text-anchor="end">300–900 m</text><text x="0" y="252" class="ink">Power</text><text x="0" y="266">W</text><line class="grid" x1="44" x2="353" y1="242" y2="242"/><line class="ax" x1="44" x2="353" y1="300" y2="300"/><path class="ln" d="M44,273.1L47.9,265.4L51.7,265.8L55.6,266.4L59.5,260.1L63.3,256.6L67.2,258.2L71,260.2L74.9,262.3L78.8,264.6L82.6,266.9L86.5,269.2L90.4,271.3L94.2,273.2L98.1,274.9L101.9,276.3L105.8,277.4L109.7,278.2L113.5,278.7L117.4,278.9L121.3,278.9L125.1,278.7L129,278.4L132.8,278.1L136.7,277.7L140.6,277.3L144.4,277.1L148.3,277L152.1,277.1L156,277.3L159.9,277.8L163.7,267L167.6,267.1L171.5,268.3L175.3,269.6L179.2,271.1L183.1,272.7L186.9,274.2L190.8,275.7L194.6,277L198.5,278L202.4,278.8L206.2,279.3L210.1,279.5L214,279.3L217.8,278.7L221.7,277.9L225.5,276.8L229.4,275.4L233.3,273.9L237.1,272.4L241,270.8L244.9,269.4L248.7,268L252.6,266.9L256.4,266.1L260.3,265.6L264.2,262.1L268,253.4L271.9,254.1L275.8,255.3L279.6,257L283.5,259L287.3,261.2L291.2,263.8L295.1,266.4L298.9,269.1L302.8,271.7L306.7,274.2L310.5,276.4L314.4,278.4L318.2,280.1L322.1,281.4L326,282.3L329.8,282.9L333.7,283.1L337.6,283.1L341.4,282.7L345.3,282.2L349.1,281.4L353,280.7"/><text x="353" y="238" text-anchor="end">Stryd · 150–340 W</text><text x="44" y="324" text-anchor="start">0:00</text><text x="121.25" y="324" text-anchor="middle">0:40</text><text x="198.5" y="324" text-anchor="middle">1:20</text><text x="275.75" y="324" text-anchor="middle">2:00</text><text x="353" y="324" text-anchor="end">2:40</text><line class="xh" x1="183.05" x2="183.05" y1="8" y2="310"/></svg><div class="meta" style="color:var(--text)">1:12:00 · 152 bpm · 7:48 /km · 812 m · 286 W</div><div class="eb ink">Laps</div><table class="tb2"><thead><tr><th>Lap</th><th>Time</th><th>km</th><th>Pace</th><th>HR</th><th>↑ m</th><th>↓ m</th></tr></thead><tbody>
+<tr><td>1</td><td>30:12</td><td>5.0</td><td>6:02</td><td>132</td><td>210</td><td>140</td></tr>
+<tr><td>2</td><td>34:40</td><td>5.0</td><td>6:56</td><td>146</td><td>380</td><td>250</td></tr>
+<tr><td>3</td><td>31:05</td><td>5.0</td><td>6:13</td><td>139</td><td>180</td><td>330</td></tr>
+<tr><td>4</td><td>35:30</td><td>5.0</td><td>7:06</td><td>149</td><td>400</td><td>260</td></tr>
+<tr><td>5</td><td>28:45</td><td>4.6</td><td>6:15</td><td>138</td><td>160</td><td>370</td></tr></tbody></table></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G2b-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="sg"><div><div class="k">Ascent</div><div class="v">↑1,330 <small>m</small></div><div class="s">as Garmin measured it</div></div><div><div class="k">Descent</div><div class="v">↓1,350 <small>m</small></div><div class="s">from altitude, smoothed: 1,365 m</div></div></div><div class="row sp"><span class="eb ink">On one time axis</span><span class="meta">DRAG TO READ</span></div><svg class="ch" viewBox="0 0 357 326" role="img" aria-label="Heart rate, pace, elevation and power on one time axis"><text x="0" y="24" class="ink">HR</text><text x="0" y="38">bpm</text><line class="grid" x1="44" x2="353" y1="14" y2="14"/><line class="ax" x1="44" x2="353" y1="72" y2="72"/><path class="ln" d="M44,55.9L47.9,41.9L51.7,40.6L55.6,39.8L59.5,27.9L63.3,22L67.2,23L71,26L74.9,29.3L78.8,32.8L82.6,36.3L86.5,39.8L90.4,43L94.2,46L98.1,48.5L101.9,50.6L105.8,52.3L109.7,53.4L113.5,54.1L117.4,54.4L121.3,54.3L125.1,54L129,53.4L132.8,52.7L136.7,52L140.6,51.4L144.4,51L148.3,50.7L152.1,50.7L156,51L159.9,51.6L163.7,34.6L167.6,34.7L171.5,36.4L175.3,38.4L179.2,40.7L183.1,43.1L186.9,45.4L190.8,47.6L194.6,49.6L198.5,51.2L202.4,52.3L206.2,53L210.1,53.1L214,52.7L217.8,51.8L221.7,50.4L225.5,48.5L229.4,46.3L233.3,43.9L237.1,41.4L241,38.9L244.9,36.4L248.7,34.3L252.6,32.4L256.4,31L260.3,30.1L264.2,24.5L268,22L271.9,22L275.8,22L279.6,22L283.5,22L287.3,22.7L291.2,26.5L295.1,30.6L298.9,34.7L302.8,38.7L306.7,42.6L310.5,46L314.4,49.1L318.2,51.6L322.1,53.6L326,55L329.8,55.8L333.7,56.1L337.6,55.9L341.4,55.2L345.3,54.2L349.1,53L353,51.7"/><text x="353" y="10" text-anchor="end">110–175 bpm</text><text x="0" y="100" class="ink">Pace</text><text x="0" y="114">/km</text><line class="grid" x1="44" x2="353" y1="90" y2="90"/><line class="ax" x1="44" x2="353" y1="148" y2="148"/><path class="ln" d="M44,105.2L47.9,113L51.7,112.6L55.6,111.9L59.5,118.4L63.3,121.9L67.2,120.2L71,118.3L74.9,116.1L78.8,113.8L82.6,111.5L86.5,109.2L90.4,107.1L94.2,105.1L98.1,103.4L101.9,102L105.8,100.9L109.7,100.1L113.5,99.6L117.4,99.3L121.3,99.3L125.1,99.5L129,99.8L132.8,100.2L136.7,100.6L140.6,100.9L144.4,101.1L148.3,101.2L152.1,101.2L156,100.9L159.9,100.5L163.7,111.4L167.6,111.3L171.5,110.1L175.3,108.7L179.2,107.2L183.1,105.6L186.9,104.1L190.8,102.6L194.6,101.3L198.5,100.2L202.4,99.4L206.2,98.9L210.1,98.8L214,99L217.8,99.5L221.7,100.4L225.5,101.5L229.4,102.9L233.3,104.4L237.1,105.9L241,107.5L244.9,109L248.7,110.3L252.6,111.4L256.4,112.3L260.3,112.8L264.2,116.4L268,125.1L271.9,124.4L275.8,123.2L279.6,121.5L283.5,119.5L287.3,117.2L291.2,114.7L295.1,112L298.9,109.3L302.8,106.6L306.7,104.1L310.5,101.8L314.4,99.8L318.2,98.1L322.1,96.8L326,95.9L329.8,95.3L333.7,95L337.6,95.1L341.4,95.5L345.3,96L349.1,96.8L353,97.6"/><text x="353" y="86" text-anchor="end">11:00–4:30 /km, faster up</text><text x="0" y="176" class="ink">Elev</text><text x="0" y="190">m</text><line class="grid" x1="44" x2="353" y1="166" y2="166"/><line class="ax" x1="44" x2="353" y1="224" y2="224"/><path class="area" d="M44,212.4L47.9,210.5L51.7,208.7L55.6,207.1L59.5,203.9L63.3,199.9L67.2,196.2L71,193.1L74.9,190.5L78.8,188.4L82.6,186.9L86.5,185.9L90.4,185.4L94.2,185.5L98.1,185.9L101.9,186.6L105.8,187.7L109.7,188.9L113.5,190.3L117.4,191.7L121.3,193.1L125.1,194.5L129,195.7L132.8,196.9L136.7,198.1L140.6,199.1L144.4,200L148.3,201L152.1,202L156,203L159.9,204.1L163.7,202.6L167.6,201.1L171.5,199.9L175.3,199.1L179.2,198.6L183.1,198.5L186.9,198.7L190.8,199.4L194.6,200.3L198.5,201.5L202.4,202.9L206.2,204.4L210.1,205.9L214,207.4L217.8,208.8L221.7,209.9L225.5,210.8L229.4,211.4L233.3,211.6L237.1,211.4L241,210.8L244.9,209.9L248.7,208.7L252.6,207.2L256.4,205.4L260.3,203.6L264.2,200.9L268,196.1L271.9,191.5L275.8,187.1L279.6,183.2L283.5,179.7L287.3,176.9L291.2,174.6L295.1,172.9L298.9,171.9L302.8,171.6L306.7,171.8L310.5,172.6L314.4,173.9L318.2,175.6L322.1,177.6L326,179.9L329.8,182.2L333.7,184.7L337.6,187.1L341.4,189.4L345.3,191.6L349.1,193.7L353,195.5L353,224L44,224Z"/><path class="ln" d="M44,212.4L47.9,210.5L51.7,208.7L55.6,207.1L59.5,203.9L63.3,199.9L67.2,196.2L71,193.1L74.9,190.5L78.8,188.4L82.6,186.9L86.5,185.9L90.4,185.4L94.2,185.5L98.1,185.9L101.9,186.6L105.8,187.7L109.7,188.9L113.5,190.3L117.4,191.7L121.3,193.1L125.1,194.5L129,195.7L132.8,196.9L136.7,198.1L140.6,199.1L144.4,200L148.3,201L152.1,202L156,203L159.9,204.1L163.7,202.6L167.6,201.1L171.5,199.9L175.3,199.1L179.2,198.6L183.1,198.5L186.9,198.7L190.8,199.4L194.6,200.3L198.5,201.5L202.4,202.9L206.2,204.4L210.1,205.9L214,207.4L217.8,208.8L221.7,209.9L225.5,210.8L229.4,211.4L233.3,211.6L237.1,211.4L241,210.8L244.9,209.9L248.7,208.7L252.6,207.2L256.4,205.4L260.3,203.6L264.2,200.9L268,196.1L271.9,191.5L275.8,187.1L279.6,183.2L283.5,179.7L287.3,176.9L291.2,174.6L295.1,172.9L298.9,171.9L302.8,171.6L306.7,171.8L310.5,172.6L314.4,173.9L318.2,175.6L322.1,177.6L326,179.9L329.8,182.2L333.7,184.7L337.6,187.1L341.4,189.4L345.3,191.6L349.1,193.7L353,195.5"/><text x="353" y="162" text-anchor="end">300–900 m</text><text x="0" y="252" class="ink">Power</text><text x="0" y="266">W</text><line class="grid" x1="44" x2="353" y1="242" y2="242"/><line class="ax" x1="44" x2="353" y1="300" y2="300"/><path class="ln" d="M44,273.1L47.9,265.4L51.7,265.8L55.6,266.4L59.5,260.1L63.3,256.6L67.2,258.2L71,260.2L74.9,262.3L78.8,264.6L82.6,266.9L86.5,269.2L90.4,271.3L94.2,273.2L98.1,274.9L101.9,276.3L105.8,277.4L109.7,278.2L113.5,278.7L117.4,278.9L121.3,278.9L125.1,278.7L129,278.4L132.8,278.1L136.7,277.7L140.6,277.3L144.4,277.1L148.3,277L152.1,277.1L156,277.3L159.9,277.8L163.7,267L167.6,267.1L171.5,268.3L175.3,269.6L179.2,271.1L183.1,272.7L186.9,274.2L190.8,275.7L194.6,277L198.5,278L202.4,278.8L206.2,279.3L210.1,279.5L214,279.3L217.8,278.7L221.7,277.9L225.5,276.8L229.4,275.4L233.3,273.9L237.1,272.4L241,270.8L244.9,269.4L248.7,268L252.6,266.9L256.4,266.1L260.3,265.6L264.2,262.1L268,253.4L271.9,254.1L275.8,255.3L279.6,257L283.5,259L287.3,261.2L291.2,263.8L295.1,266.4L298.9,269.1L302.8,271.7L306.7,274.2L310.5,276.4L314.4,278.4L318.2,280.1L322.1,281.4L326,282.3L329.8,282.9L333.7,283.1L337.6,283.1L341.4,282.7L345.3,282.2L349.1,281.4L353,280.7"/><text x="353" y="238" text-anchor="end">Stryd · 150–340 W</text><text x="44" y="324" text-anchor="start">0:00</text><text x="121.25" y="324" text-anchor="middle">0:40</text><text x="198.5" y="324" text-anchor="middle">1:20</text><text x="275.75" y="324" text-anchor="middle">2:00</text><text x="353" y="324" text-anchor="end">2:40</text><line class="xh" x1="183.05" x2="183.05" y1="8" y2="310"/></svg><div class="meta" style="color:var(--text)">1:12:00 · 152 bpm · 7:48 /km · 812 m · 286 W</div><div class="eb ink">Laps</div><table class="tb2"><thead><tr><th>Lap</th><th>Time</th><th>km</th><th>Pace</th><th>HR</th><th>↑ m</th><th>↓ m</th></tr></thead><tbody>
+<tr><td>1</td><td>30:12</td><td>5.0</td><td>6:02</td><td>132</td><td>210</td><td>140</td></tr>
+<tr><td>2</td><td>34:40</td><td>5.0</td><td>6:56</td><td>146</td><td>380</td><td>250</td></tr>
+<tr><td>3</td><td>31:05</td><td>5.0</td><td>6:13</td><td>139</td><td>180</td><td>330</td></tr>
+<tr><td>4</td><td>35:30</td><td>5.0</td><td>7:06</td><td>149</td><td>400</td><td>260</td></tr>
+<tr><td>5</td><td>28:45</td><td>4.6</td><td>6:15</td><td>138</td><td>160</td><td>370</td></tr></tbody></table></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="G2c"><div class="cap"><b>G2c</b><span class="ttl">Activity detail · zones, notes, plan, receipt (scrolled)</span><p>Time in zone in one neutral fill with its basis line. The athlete's notes (fuel, shoes and mileage, HR source; ST-111). The planned effort it fulfilled with both receipts, each claiming only what was proven. Attribution footer.</p></div>
+<div class="pair"><div class="ph t-light" id="G2c-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="row sp"><span class="eb ink">Time in zone</span><span class="meta">HR ZONES</span></div>
+<div class="meta">AET 146 BPM (CONFIRMED 12 OCT) · LTHR 168 BPM</div><svg class="ch" viewBox="0 0 357 124" role="img" aria-label="Time in heart-rate zone"><text x="0" y="16" class="ink">Z1</text><text x="24" y="16">&lt; 131</text><rect class="zb" x="92" y="6" height="14" width="93.64285714285714"/><text x="357" y="16" text-anchor="end">38 min</text><text x="0" y="40" class="ink">Z2</text><text x="24" y="40">131–146</text><rect class="zb" x="92" y="30" height="14" width="207"/><text x="357" y="40" text-anchor="end">84 min</text><text x="0" y="64" class="ink">Z3</text><text x="24" y="64">146–160</text><rect class="zb" x="92" y="54" height="14" width="73.92857142857143"/><text x="357" y="64" text-anchor="end">30 min</text><text x="0" y="88" class="ink">Z4</text><text x="24" y="88">160–168</text><rect class="zb" x="92" y="78" height="14" width="17.25"/><text x="357" y="88" text-anchor="end">7 min</text><text x="0" y="112" class="ink">Z5</text><text x="24" y="112">&gt; 168</text><rect class="zb" x="92" y="102" height="14" width="2.4642857142857144"/><text x="357" y="112" text-anchor="end">1 min</text></svg><div class="sm dim">Domains: moderate 122 · heavy 34 · severe 4 min <span class="meta">(UPPER EDGE: POWER VS CP, STRYD)</span></div><div class="row sp"><span class="eb ink">Your notes on this run</span><span class="bg ink">Edit</span></div><div class="pic">
+<div class="r"><span class="k">Fuel</span><span class="v">180 g carbs · 71 g/h · gut 1 of 3<span class="s">per hour over moving time · sodium 900 mg · fluid 1,500 ml</span></span></div>
+<div class="r"><span class="k">Shoes</span><span class="v">Speedgoat 5 · 412 km<span class="s">including this run</span></span></div>
+<div class="r"><span class="k">HR from</span><span class="v">Chest strap</span></div>
+<div class="r"><span class="k">Note</span><span class="v">Felt strong on the last climb.</span></div></div><div class="card" style="gap:6px"><div class="eb"><i class="mk e" aria-hidden="true"></i>Planned effort it fulfilled</div>
+<div class="ttl3">Long trail run · 2:30 on feet · RPE 4–5 · HR ceiling 148</div>
+<div class="meta">SAT 5 DEC · MATCHED AUTOMATICALLY · <span style="color:var(--text)">CHANGE</span></div>
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Thu 3 Dec</span></div>
+<div><span class="rc"><span class="ck">✓</span>On your watch · step targets found in this file</span></div></div><div class="attr">Recorded on Garmin Fenix 7 Pro Solar. Copies: your FIT file (uploaded Sat 12:04, the copy that counts) and Garmin Connect (Garmin API).</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G2c-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="row sp"><span class="eb ink">Time in zone</span><span class="meta">HR ZONES</span></div>
+<div class="meta">AET 146 BPM (CONFIRMED 12 OCT) · LTHR 168 BPM</div><svg class="ch" viewBox="0 0 357 124" role="img" aria-label="Time in heart-rate zone"><text x="0" y="16" class="ink">Z1</text><text x="24" y="16">&lt; 131</text><rect class="zb" x="92" y="6" height="14" width="93.64285714285714"/><text x="357" y="16" text-anchor="end">38 min</text><text x="0" y="40" class="ink">Z2</text><text x="24" y="40">131–146</text><rect class="zb" x="92" y="30" height="14" width="207"/><text x="357" y="40" text-anchor="end">84 min</text><text x="0" y="64" class="ink">Z3</text><text x="24" y="64">146–160</text><rect class="zb" x="92" y="54" height="14" width="73.92857142857143"/><text x="357" y="64" text-anchor="end">30 min</text><text x="0" y="88" class="ink">Z4</text><text x="24" y="88">160–168</text><rect class="zb" x="92" y="78" height="14" width="17.25"/><text x="357" y="88" text-anchor="end">7 min</text><text x="0" y="112" class="ink">Z5</text><text x="24" y="112">&gt; 168</text><rect class="zb" x="92" y="102" height="14" width="2.4642857142857144"/><text x="357" y="112" text-anchor="end">1 min</text></svg><div class="sm dim">Domains: moderate 122 · heavy 34 · severe 4 min <span class="meta">(UPPER EDGE: POWER VS CP, STRYD)</span></div><div class="row sp"><span class="eb ink">Your notes on this run</span><span class="bg ink">Edit</span></div><div class="pic">
+<div class="r"><span class="k">Fuel</span><span class="v">180 g carbs · 71 g/h · gut 1 of 3<span class="s">per hour over moving time · sodium 900 mg · fluid 1,500 ml</span></span></div>
+<div class="r"><span class="k">Shoes</span><span class="v">Speedgoat 5 · 412 km<span class="s">including this run</span></span></div>
+<div class="r"><span class="k">HR from</span><span class="v">Chest strap</span></div>
+<div class="r"><span class="k">Note</span><span class="v">Felt strong on the last climb.</span></div></div><div class="card" style="gap:6px"><div class="eb"><i class="mk e" aria-hidden="true"></i>Planned effort it fulfilled</div>
+<div class="ttl3">Long trail run · 2:30 on feet · RPE 4–5 · HR ceiling 148</div>
+<div class="meta">SAT 5 DEC · MATCHED AUTOMATICALLY · <span style="color:var(--text)">CHANGE</span></div>
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Thu 3 Dec</span></div>
+<div><span class="rc"><span class="ck">✓</span>On your watch · step targets found in this file</span></div></div><div class="attr">Recorded on Garmin Fenix 7 Pro Solar. Copies: your FIT file (uploaded Sat 12:04, the copy that counts) and Garmin Connect (Garmin API).</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div></div>
+<h2>Empty and partial states</h2><div class="rowf"><div class="frame" data-frame="G3a"><div class="cap"><b>G3a</b><span class="ttl">Partial · treadmill, no GPS</span><p>No map is drawn and the space says why. Ascent and descent are “not recorded indoors (not zero)”. The elevation chart row says so instead of drawing a flat line.</p></div>
+<div class="pair"><div class="ph t-light" id="G3a-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div><div class="ttl1">Treadmill run</div><div class="meta">MON 7 DEC · 06:40–07:20 · FENIX 7 PRO SOLAR</div></div><div class="attr">FROM GARMIN</div><div class="card flat" style="border:var(--bw-hair) dashed var(--control-border-color);min-height:74px;justify-content:center"><div class="ttl3">No route: indoor run, no GPS</div><div class="sm dim">Nothing to draw. Distance and pace come from the watch.</div></div><div class="row sp" style="border-top:var(--rule-hair);border-bottom:var(--rule-hair);min-height:52px"><div><div class="eb">Session RPE</div><div class="ttl3">RPE 3 · recorded Mon 07:48, 28 min after</div></div><span class="bg ink">Change</span></div><div class="sg"><div><div class="k">Time</div><div class="v">40:00</div><div class="s">moving 40:00</div></div><div><div class="k">Distance</div><div class="v">7.1 <small>km</small></div><div class="s">watch estimate (no footpod)</div></div><div><div class="k">Pace</div><div class="v">5:38 <small>/km</small></div><div class="s">indoor estimate, may be off</div></div><div><div class="k">Heart rate</div><div class="v">136 <small>avg</small></div><div class="s">max 151 · wrist</div></div><div><div class="k">Ascent</div><div class="v">—</div><div class="s">not recorded indoors (not zero)</div></div><div><div class="k">Descent</div><div class="v">—</div><div class="s">not recorded indoors (not zero)</div></div></div><svg class="ch" viewBox="0 0 357 202" role="img" aria-label="Heart rate, pace, elevation and power on one time axis"><text x="0" y="24" class="ink">HR</text><text x="0" y="38">bpm</text><line class="grid" x1="44" x2="353" y1="14" y2="14"/><line class="ax" x1="44" x2="353" y1="56" y2="56"/><path class="ln" d="M44,45.9L51.7,44.4L59.5,42.9L67.2,41.5L74.9,40.3L82.6,39.2L90.4,38.3L98.1,37.6L105.8,37.1L113.5,36.6L121.3,36.2L129,35.7L136.7,35.1L144.4,34.4L152.1,33.5L159.9,32.4L167.6,32.2L175.3,31.8L183.1,31.3L190.8,30.7L198.5,30.2L206.2,29.7L214,29.3L221.7,29.1L229.4,29.1L237.1,29.3L244.9,29.6L252.6,30.1L260.3,30.6L268,31.2L275.8,31.7L283.5,32.1L291.2,32.4L298.9,32.5L306.7,32.4L314.4,32.1L322.1,31.7L329.8,31.2L337.6,30.6L345.3,30.1L353,29.6"/><text x="353" y="10" text-anchor="end">110–160</text><text x="0" y="84" class="ink">Pace</text><text x="0" y="98">/km</text><line class="grid" x1="44" x2="353" y1="74" y2="74"/><line class="ax" x1="44" x2="353" y1="116" y2="116"/><path class="ln" d="M44,108.1L51.7,108.1L59.5,108.1L67.2,108.1L74.9,108.1L82.6,89.7L90.4,89.7L98.1,89.7L105.8,89.6L113.5,89.5L121.3,89.2L129,88.9L136.7,88.6L144.4,88.3L152.1,88L159.9,87.7L167.6,87.4L175.3,87.3L183.1,87.2L190.8,87.1L198.5,87.2L206.2,87.3L214,87.5L221.7,87.8L229.4,88.1L237.1,88.4L244.9,88.7L252.6,89L260.3,89.3L268,89.5L275.8,89.7L283.5,89.7L291.2,89.7L298.9,89.6L306.7,89.5L314.4,89.3L322.1,105.5L329.8,105.5L337.6,105.5L345.3,105.5L353,105.5"/><text x="353" y="70" text-anchor="end">5:00–6:36</text><text x="0" y="144" class="ink">Elev</text><text x="0" y="158">m</text><line class="grid" x1="44" x2="353" y1="134" y2="134"/><line class="ax" x1="44" x2="353" y1="176" y2="176"/><text x="198.5" y="159" text-anchor="middle" class="ink">No elevation indoors</text><text x="44" y="200" text-anchor="start">0:00</text><text x="121.25" y="200" text-anchor="middle">0:10</text><text x="198.5" y="200" text-anchor="middle">0:20</text><text x="275.75" y="200" text-anchor="middle">0:30</text><text x="353" y="200" text-anchor="end">0:40</text></svg></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G3a-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div><div class="ttl1">Treadmill run</div><div class="meta">MON 7 DEC · 06:40–07:20 · FENIX 7 PRO SOLAR</div></div><div class="attr">FROM GARMIN</div><div class="card flat" style="border:var(--bw-hair) dashed var(--control-border-color);min-height:74px;justify-content:center"><div class="ttl3">No route: indoor run, no GPS</div><div class="sm dim">Nothing to draw. Distance and pace come from the watch.</div></div><div class="row sp" style="border-top:var(--rule-hair);border-bottom:var(--rule-hair);min-height:52px"><div><div class="eb">Session RPE</div><div class="ttl3">RPE 3 · recorded Mon 07:48, 28 min after</div></div><span class="bg ink">Change</span></div><div class="sg"><div><div class="k">Time</div><div class="v">40:00</div><div class="s">moving 40:00</div></div><div><div class="k">Distance</div><div class="v">7.1 <small>km</small></div><div class="s">watch estimate (no footpod)</div></div><div><div class="k">Pace</div><div class="v">5:38 <small>/km</small></div><div class="s">indoor estimate, may be off</div></div><div><div class="k">Heart rate</div><div class="v">136 <small>avg</small></div><div class="s">max 151 · wrist</div></div><div><div class="k">Ascent</div><div class="v">—</div><div class="s">not recorded indoors (not zero)</div></div><div><div class="k">Descent</div><div class="v">—</div><div class="s">not recorded indoors (not zero)</div></div></div><svg class="ch" viewBox="0 0 357 202" role="img" aria-label="Heart rate, pace, elevation and power on one time axis"><text x="0" y="24" class="ink">HR</text><text x="0" y="38">bpm</text><line class="grid" x1="44" x2="353" y1="14" y2="14"/><line class="ax" x1="44" x2="353" y1="56" y2="56"/><path class="ln" d="M44,45.9L51.7,44.4L59.5,42.9L67.2,41.5L74.9,40.3L82.6,39.2L90.4,38.3L98.1,37.6L105.8,37.1L113.5,36.6L121.3,36.2L129,35.7L136.7,35.1L144.4,34.4L152.1,33.5L159.9,32.4L167.6,32.2L175.3,31.8L183.1,31.3L190.8,30.7L198.5,30.2L206.2,29.7L214,29.3L221.7,29.1L229.4,29.1L237.1,29.3L244.9,29.6L252.6,30.1L260.3,30.6L268,31.2L275.8,31.7L283.5,32.1L291.2,32.4L298.9,32.5L306.7,32.4L314.4,32.1L322.1,31.7L329.8,31.2L337.6,30.6L345.3,30.1L353,29.6"/><text x="353" y="10" text-anchor="end">110–160</text><text x="0" y="84" class="ink">Pace</text><text x="0" y="98">/km</text><line class="grid" x1="44" x2="353" y1="74" y2="74"/><line class="ax" x1="44" x2="353" y1="116" y2="116"/><path class="ln" d="M44,108.1L51.7,108.1L59.5,108.1L67.2,108.1L74.9,108.1L82.6,89.7L90.4,89.7L98.1,89.7L105.8,89.6L113.5,89.5L121.3,89.2L129,88.9L136.7,88.6L144.4,88.3L152.1,88L159.9,87.7L167.6,87.4L175.3,87.3L183.1,87.2L190.8,87.1L198.5,87.2L206.2,87.3L214,87.5L221.7,87.8L229.4,88.1L237.1,88.4L244.9,88.7L252.6,89L260.3,89.3L268,89.5L275.8,89.7L283.5,89.7L291.2,89.7L298.9,89.6L306.7,89.5L314.4,89.3L322.1,105.5L329.8,105.5L337.6,105.5L345.3,105.5L353,105.5"/><text x="353" y="70" text-anchor="end">5:00–6:36</text><text x="0" y="144" class="ink">Elev</text><text x="0" y="158">m</text><line class="grid" x1="44" x2="353" y1="134" y2="134"/><line class="ax" x1="44" x2="353" y1="176" y2="176"/><text x="198.5" y="159" text-anchor="middle" class="ink">No elevation indoors</text><text x="44" y="200" text-anchor="start">0:00</text><text x="121.25" y="200" text-anchor="middle">0:10</text><text x="198.5" y="200" text-anchor="middle">0:20</text><text x="275.75" y="200" text-anchor="middle">0:30</text><text x="353" y="200" text-anchor="end">0:40</text></svg></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="G3b"><div class="cap"><b>G3b</b><span class="ttl">Partial · no heart rate (scrolled)</span><p>The HR row and time in zone say “not evaluable”. The run is never folded into easy (training-picture 4.1). Session load is unaffected.</p></div>
+<div class="pair"><div class="ph t-light" id="G3b-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl2">Run · Thu 26 Nov</div><div class="attr">FROM GARMIN · 48:10 · 8.4 KM · ↑62 ↓60 M</div><div class="sg"><div><div class="k">Heart rate</div><div class="v">—</div><div class="s">no heart rate in this activity</div></div><div><div class="k">Pace</div><div class="v">5:44 <small>/km</small></div><div class="s">average</div></div></div><div class="eb ink">On one time axis</div><svg class="ch" viewBox="0 0 357 262" role="img" aria-label="Heart rate, pace, elevation and power on one time axis"><text x="0" y="24" class="ink">HR</text><text x="0" y="38">bpm</text><line class="grid" x1="44" x2="353" y1="14" y2="14"/><line class="ax" x1="44" x2="353" y1="56" y2="56"/><text x="198.5" y="39" text-anchor="middle" class="ink">No heart rate in this activity</text><text x="0" y="84" class="ink">Pace</text><text x="0" y="98">/km</text><line class="grid" x1="44" x2="353" y1="74" y2="74"/><line class="ax" x1="44" x2="353" y1="116" y2="116"/><path class="ln" d="M44,85L47.9,90.6L51.7,90.4L55.6,89.9L59.5,94.6L63.3,97.1L67.2,95.9L71,94.5L74.9,92.9L78.8,91.2L82.6,89.6L86.5,87.9L90.4,86.4L94.2,84.9L98.1,83.7L101.9,82.7L105.8,81.9L109.7,81.3L113.5,80.9L117.4,80.7L121.3,80.7L125.1,80.9L129,81.1L132.8,81.4L136.7,81.7L140.6,81.9L144.4,82.1L148.3,82.1L152.1,82.1L156,81.9L159.9,81.6L163.7,89.5L167.6,89.4L171.5,88.6L175.3,87.6L179.2,86.5L183.1,85.3L186.9,84.2L190.8,83.1L194.6,82.2L198.5,81.4L202.4,80.8L206.2,80.5L210.1,80.4L214,80.5L217.8,80.9L221.7,81.5L225.5,82.3L229.4,83.3L233.3,84.4L237.1,85.5L241,86.7L244.9,87.7L248.7,88.7L252.6,89.5L256.4,90.1L260.3,90.5L264.2,93.1L268,99.4L271.9,98.9L275.8,98L279.6,96.8L283.5,95.4L287.3,93.7L291.2,91.9L295.1,89.9L298.9,88L302.8,86.1L306.7,84.2L310.5,82.6L314.4,81.1L318.2,79.9L322.1,78.9L326,78.2L329.8,77.8L333.7,77.6L337.6,77.7L341.4,78L345.3,78.4L349.1,78.9L353,79.5"/><text x="353" y="70" text-anchor="end">11:00–4:30 /km, faster up</text><text x="0" y="144" class="ink">Elev</text><text x="0" y="158">m</text><line class="grid" x1="44" x2="353" y1="134" y2="134"/><line class="ax" x1="44" x2="353" y1="176" y2="176"/><path class="area" d="M44,167.6L47.9,166.2L51.7,164.9L55.6,163.8L59.5,161.5L63.3,158.5L67.2,155.9L71,153.6L74.9,151.7L78.8,150.2L82.6,149.1L86.5,148.4L90.4,148.1L94.2,148.1L98.1,148.4L101.9,149L105.8,149.7L109.7,150.6L113.5,151.6L117.4,152.6L121.3,153.6L125.1,154.6L129,155.5L132.8,156.4L136.7,157.2L140.6,158L144.4,158.7L148.3,159.3L152.1,160L156,160.8L159.9,161.6L163.7,160.5L167.6,159.4L171.5,158.6L175.3,158L179.2,157.6L183.1,157.5L186.9,157.7L190.8,158.2L194.6,158.8L198.5,159.7L202.4,160.7L206.2,161.8L210.1,162.9L214,164L217.8,165L221.7,165.8L225.5,166.4L229.4,166.9L233.3,167L237.1,166.9L241,166.5L244.9,165.8L248.7,164.9L252.6,163.8L256.4,162.6L260.3,161.2L264.2,159.3L268,155.8L271.9,152.5L275.8,149.3L279.6,146.5L283.5,144L287.3,141.9L291.2,140.2L295.1,139L298.9,138.3L302.8,138L306.7,138.2L310.5,138.8L314.4,139.7L318.2,141L322.1,142.4L326,144L329.8,145.8L333.7,147.5L337.6,149.3L341.4,151L345.3,152.6L349.1,154L353,155.3L353,176L44,176Z"/><path class="ln" d="M44,167.6L47.9,166.2L51.7,164.9L55.6,163.8L59.5,161.5L63.3,158.5L67.2,155.9L71,153.6L74.9,151.7L78.8,150.2L82.6,149.1L86.5,148.4L90.4,148.1L94.2,148.1L98.1,148.4L101.9,149L105.8,149.7L109.7,150.6L113.5,151.6L117.4,152.6L121.3,153.6L125.1,154.6L129,155.5L132.8,156.4L136.7,157.2L140.6,158L144.4,158.7L148.3,159.3L152.1,160L156,160.8L159.9,161.6L163.7,160.5L167.6,159.4L171.5,158.6L175.3,158L179.2,157.6L183.1,157.5L186.9,157.7L190.8,158.2L194.6,158.8L198.5,159.7L202.4,160.7L206.2,161.8L210.1,162.9L214,164L217.8,165L221.7,165.8L225.5,166.4L229.4,166.9L233.3,167L237.1,166.9L241,166.5L244.9,165.8L248.7,164.9L252.6,163.8L256.4,162.6L260.3,161.2L264.2,159.3L268,155.8L271.9,152.5L275.8,149.3L279.6,146.5L283.5,144L287.3,141.9L291.2,140.2L295.1,139L298.9,138.3L302.8,138L306.7,138.2L310.5,138.8L314.4,139.7L318.2,141L322.1,142.4L326,144L329.8,145.8L333.7,147.5L337.6,149.3L341.4,151L345.3,152.6L349.1,154L353,155.3"/><text x="353" y="130" text-anchor="end">300–900 m</text><text x="0" y="204" class="ink">Power</text><text x="0" y="218">W</text><line class="grid" x1="44" x2="353" y1="194" y2="194"/><line class="ax" x1="44" x2="353" y1="236" y2="236"/><text x="198.5" y="219" text-anchor="middle" class="ink">No power in this activity</text><text x="44" y="260" text-anchor="start">0:00</text><text x="121.25" y="260" text-anchor="middle">0:40</text><text x="198.5" y="260" text-anchor="middle">1:20</text><text x="275.75" y="260" text-anchor="middle">2:00</text><text x="353" y="260" text-anchor="end">2:40</text></svg><div class="eb ink">Time in zone</div><div class="card flat" style="padding:12px 14px"><div class="ttl3">Not evaluable</div><div class="sm dim">No heart rate, so HR zones cannot be read, and this run is never counted as easy. Moderate and heavy need HR, so they are not evaluable. Pace against CS still reads: severe 0 min.</div></div><div class="sm dim">Session load uses your RPE and minutes, so a missing heart rate changes nothing there.</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G3b-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl2">Run · Thu 26 Nov</div><div class="attr">FROM GARMIN · 48:10 · 8.4 KM · ↑62 ↓60 M</div><div class="sg"><div><div class="k">Heart rate</div><div class="v">—</div><div class="s">no heart rate in this activity</div></div><div><div class="k">Pace</div><div class="v">5:44 <small>/km</small></div><div class="s">average</div></div></div><div class="eb ink">On one time axis</div><svg class="ch" viewBox="0 0 357 262" role="img" aria-label="Heart rate, pace, elevation and power on one time axis"><text x="0" y="24" class="ink">HR</text><text x="0" y="38">bpm</text><line class="grid" x1="44" x2="353" y1="14" y2="14"/><line class="ax" x1="44" x2="353" y1="56" y2="56"/><text x="198.5" y="39" text-anchor="middle" class="ink">No heart rate in this activity</text><text x="0" y="84" class="ink">Pace</text><text x="0" y="98">/km</text><line class="grid" x1="44" x2="353" y1="74" y2="74"/><line class="ax" x1="44" x2="353" y1="116" y2="116"/><path class="ln" d="M44,85L47.9,90.6L51.7,90.4L55.6,89.9L59.5,94.6L63.3,97.1L67.2,95.9L71,94.5L74.9,92.9L78.8,91.2L82.6,89.6L86.5,87.9L90.4,86.4L94.2,84.9L98.1,83.7L101.9,82.7L105.8,81.9L109.7,81.3L113.5,80.9L117.4,80.7L121.3,80.7L125.1,80.9L129,81.1L132.8,81.4L136.7,81.7L140.6,81.9L144.4,82.1L148.3,82.1L152.1,82.1L156,81.9L159.9,81.6L163.7,89.5L167.6,89.4L171.5,88.6L175.3,87.6L179.2,86.5L183.1,85.3L186.9,84.2L190.8,83.1L194.6,82.2L198.5,81.4L202.4,80.8L206.2,80.5L210.1,80.4L214,80.5L217.8,80.9L221.7,81.5L225.5,82.3L229.4,83.3L233.3,84.4L237.1,85.5L241,86.7L244.9,87.7L248.7,88.7L252.6,89.5L256.4,90.1L260.3,90.5L264.2,93.1L268,99.4L271.9,98.9L275.8,98L279.6,96.8L283.5,95.4L287.3,93.7L291.2,91.9L295.1,89.9L298.9,88L302.8,86.1L306.7,84.2L310.5,82.6L314.4,81.1L318.2,79.9L322.1,78.9L326,78.2L329.8,77.8L333.7,77.6L337.6,77.7L341.4,78L345.3,78.4L349.1,78.9L353,79.5"/><text x="353" y="70" text-anchor="end">11:00–4:30 /km, faster up</text><text x="0" y="144" class="ink">Elev</text><text x="0" y="158">m</text><line class="grid" x1="44" x2="353" y1="134" y2="134"/><line class="ax" x1="44" x2="353" y1="176" y2="176"/><path class="area" d="M44,167.6L47.9,166.2L51.7,164.9L55.6,163.8L59.5,161.5L63.3,158.5L67.2,155.9L71,153.6L74.9,151.7L78.8,150.2L82.6,149.1L86.5,148.4L90.4,148.1L94.2,148.1L98.1,148.4L101.9,149L105.8,149.7L109.7,150.6L113.5,151.6L117.4,152.6L121.3,153.6L125.1,154.6L129,155.5L132.8,156.4L136.7,157.2L140.6,158L144.4,158.7L148.3,159.3L152.1,160L156,160.8L159.9,161.6L163.7,160.5L167.6,159.4L171.5,158.6L175.3,158L179.2,157.6L183.1,157.5L186.9,157.7L190.8,158.2L194.6,158.8L198.5,159.7L202.4,160.7L206.2,161.8L210.1,162.9L214,164L217.8,165L221.7,165.8L225.5,166.4L229.4,166.9L233.3,167L237.1,166.9L241,166.5L244.9,165.8L248.7,164.9L252.6,163.8L256.4,162.6L260.3,161.2L264.2,159.3L268,155.8L271.9,152.5L275.8,149.3L279.6,146.5L283.5,144L287.3,141.9L291.2,140.2L295.1,139L298.9,138.3L302.8,138L306.7,138.2L310.5,138.8L314.4,139.7L318.2,141L322.1,142.4L326,144L329.8,145.8L333.7,147.5L337.6,149.3L341.4,151L345.3,152.6L349.1,154L353,155.3L353,176L44,176Z"/><path class="ln" d="M44,167.6L47.9,166.2L51.7,164.9L55.6,163.8L59.5,161.5L63.3,158.5L67.2,155.9L71,153.6L74.9,151.7L78.8,150.2L82.6,149.1L86.5,148.4L90.4,148.1L94.2,148.1L98.1,148.4L101.9,149L105.8,149.7L109.7,150.6L113.5,151.6L117.4,152.6L121.3,153.6L125.1,154.6L129,155.5L132.8,156.4L136.7,157.2L140.6,158L144.4,158.7L148.3,159.3L152.1,160L156,160.8L159.9,161.6L163.7,160.5L167.6,159.4L171.5,158.6L175.3,158L179.2,157.6L183.1,157.5L186.9,157.7L190.8,158.2L194.6,158.8L198.5,159.7L202.4,160.7L206.2,161.8L210.1,162.9L214,164L217.8,165L221.7,165.8L225.5,166.4L229.4,166.9L233.3,167L237.1,166.9L241,166.5L244.9,165.8L248.7,164.9L252.6,163.8L256.4,162.6L260.3,161.2L264.2,159.3L268,155.8L271.9,152.5L275.8,149.3L279.6,146.5L283.5,144L287.3,141.9L291.2,140.2L295.1,139L298.9,138.3L302.8,138L306.7,138.2L310.5,138.8L314.4,139.7L318.2,141L322.1,142.4L326,144L329.8,145.8L333.7,147.5L337.6,149.3L341.4,151L345.3,152.6L349.1,154L353,155.3"/><text x="353" y="130" text-anchor="end">300–900 m</text><text x="0" y="204" class="ink">Power</text><text x="0" y="218">W</text><line class="grid" x1="44" x2="353" y1="194" y2="194"/><line class="ax" x1="44" x2="353" y1="236" y2="236"/><text x="198.5" y="219" text-anchor="middle" class="ink">No power in this activity</text><text x="44" y="260" text-anchor="start">0:00</text><text x="121.25" y="260" text-anchor="middle">0:40</text><text x="198.5" y="260" text-anchor="middle">1:20</text><text x="275.75" y="260" text-anchor="middle">2:00</text><text x="353" y="260" text-anchor="end">2:40</text></svg><div class="eb ink">Time in zone</div><div class="card flat" style="padding:12px 14px"><div class="ttl3">Not evaluable</div><div class="sm dim">No heart rate, so HR zones cannot be read, and this run is never counted as easy. Moderate and heavy need HR, so they are not evaluable. Pace against CS still reads: severe 0 min.</div></div><div class="sm dim">Session load uses your RPE and minutes, so a missing heart rate changes nothing there.</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="G3c"><div class="cap"><b>G3c</b><span class="ttl">Partial · descent unknown, rated late</span><p>A file with gain only: descent reads “unknown”, never 0, and the week's total becomes a floor (W2, G1). An unrated run offers one-tap RPE and says a late rating is stored with its real time.</p></div>
+<div class="pair"><div class="ph t-light" id="G3c-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div><div class="ttl1">Run</div><div class="meta">TUE 1 DEC · 18:05–19:07 · FROM A FILE YOU IMPORTED (TCX)</div></div><div class="attr">FILE IMPORT · NOT FROM GARMIN CONNECT</div><div style="position:relative"><svg class="ch" viewBox="0 0 357 150" role="img" aria-label="Route map (illustrative)" style="border-radius:14px;overflow:hidden">
+<rect class="mapbg" x="0" y="0" width="357" height="150" rx="14"/><ellipse class="contour" cx="196.35000000000002" cy="75" rx="30" ry="18" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="202.35000000000002" cy="72" rx="56" ry="32" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="208.35000000000002" cy="69" rx="82" ry="46" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="214.35000000000002" cy="66" rx="108" ry="60" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="220.35000000000002" cy="63" rx="134" ry="74" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="226.35000000000002" cy="60" rx="160" ry="88" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="232.35000000000002" cy="57" rx="186" ry="102" transform="rotate(-18 196.35000000000002 75)"/><path class="route" d="M40,150L62,128L70,100L96,86L128,92L150,70L178,52L214,46L246,62L270,88L296,104L312,132L286,156L248,160L204,150L170,160L130,166L88,162L52,158"/><circle class="pin" cx="40" cy="150" r="7"/><circle class="pinf" cx="40" cy="150" r="3"/><text x="104" y="80" class="ink">5</text><text x="222" y="40" class="ink">10</text><text x="320" y="126" class="ink">15</text><text x="178" y="154" class="ink">20</text></svg><div class="tag ink" style="position:absolute;left:10px;top:10px;background:var(--bg-raised);text-transform:none;letter-spacing:0">Illustrative · route storage undecided (ST-177)</div></div><div class="sg"><div><div class="k">Time</div><div class="v">1:02:15</div><div class="s">moving 1:00:48</div></div><div><div class="k">Distance</div><div class="v">10.3 <small>km</small></div></div><div><div class="k">Ascent</div><div class="v">↑35 <small>m</small></div><div class="s">from the file</div></div><div><div class="k">Descent</div><div class="v">unknown</div><div class="s">the file has gain only; unknown is not zero</div></div></div><div class="card" style="gap:8px"><div class="eb">Session RPE · not rated yet</div><div class="sm">How hard was it? <span class="dim">Optional. A rating today is stored with today's time, a week after the run, and reads as late.</span></div><div class="rpe"><span class="">0</span><span class="">1</span><span class="">2</span><span class="">3</span><span class="">4</span><span class="">5</span><span class="">6</span><span class="">7</span><span class="">8</span><span class="">9</span><span class="">10</span><span class="dim" style="font-size:11px;letter-spacing:.06em">SKIP</span></div></div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G3c-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="hb back"><span>‹</span>Endurance</span>
+      <span class="rt"><span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div><div class="ttl1">Run</div><div class="meta">TUE 1 DEC · 18:05–19:07 · FROM A FILE YOU IMPORTED (TCX)</div></div><div class="attr">FILE IMPORT · NOT FROM GARMIN CONNECT</div><div style="position:relative"><svg class="ch" viewBox="0 0 357 150" role="img" aria-label="Route map (illustrative)" style="border-radius:14px;overflow:hidden">
+<rect class="mapbg" x="0" y="0" width="357" height="150" rx="14"/><ellipse class="contour" cx="196.35000000000002" cy="75" rx="30" ry="18" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="202.35000000000002" cy="72" rx="56" ry="32" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="208.35000000000002" cy="69" rx="82" ry="46" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="214.35000000000002" cy="66" rx="108" ry="60" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="220.35000000000002" cy="63" rx="134" ry="74" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="226.35000000000002" cy="60" rx="160" ry="88" transform="rotate(-18 196.35000000000002 75)"/><ellipse class="contour" cx="232.35000000000002" cy="57" rx="186" ry="102" transform="rotate(-18 196.35000000000002 75)"/><path class="route" d="M40,150L62,128L70,100L96,86L128,92L150,70L178,52L214,46L246,62L270,88L296,104L312,132L286,156L248,160L204,150L170,160L130,166L88,162L52,158"/><circle class="pin" cx="40" cy="150" r="7"/><circle class="pinf" cx="40" cy="150" r="3"/><text x="104" y="80" class="ink">5</text><text x="222" y="40" class="ink">10</text><text x="320" y="126" class="ink">15</text><text x="178" y="154" class="ink">20</text></svg><div class="tag ink" style="position:absolute;left:10px;top:10px;background:var(--bg-raised);text-transform:none;letter-spacing:0">Illustrative · route storage undecided (ST-177)</div></div><div class="sg"><div><div class="k">Time</div><div class="v">1:02:15</div><div class="s">moving 1:00:48</div></div><div><div class="k">Distance</div><div class="v">10.3 <small>km</small></div></div><div><div class="k">Ascent</div><div class="v">↑35 <small>m</small></div><div class="s">from the file</div></div><div><div class="k">Descent</div><div class="v">unknown</div><div class="s">the file has gain only; unknown is not zero</div></div></div><div class="card" style="gap:8px"><div class="eb">Session RPE · not rated yet</div><div class="sm">How hard was it? <span class="dim">Optional. A rating today is stored with today's time, a week after the run, and reads as late.</span></div><div class="rpe"><span class="">0</span><span class="">1</span><span class="">2</span><span class="">3</span><span class="">4</span><span class="">5</span><span class="">6</span><span class="">7</span><span class="">8</span><span class="">9</span><span class="">10</span><span class="dim" style="font-size:11px;letter-spacing:.06em">SKIP</span></div></div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="G3d"><div class="cap"><b>G3d</b><span class="ttl">Partial · backfill still running</span><p>The list works while history imports, says how far back it has reached, and asks nothing of the athlete.</p></div>
+<div class="pair"><div class="ph t-light" id="G3d-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl1">Record</div><div class="segc"><span class="">Strength</span><span class="on">Endurance</span><span class="">Body</span></div><div class="ban"><span class="sp"></span><div><div class="ttl3">Importing your Garmin history</div><div class="sm dim">Done back to 14 Mar 2025 · 212 activities so far. Older weeks appear as they arrive; nothing to do.</div></div></div><div class="lst">
+<div class="wh"><span class="eb ink">Week of 7 Dec</span><span class="meta">1 RUN · 40:00 · 7.1 KM</span></div>
+<div class="ar"><span class="dt">MON<br>7 DEC</span><div class="m"><div class="t">Treadmill run</div><div class="s">40:00 · 7.1 km · no elevation (indoor)<br><b>RPE 3</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="wh"><span class="eb ink">Week of 30 Nov</span><span class="meta">4 RUNS · 5:47 · 55.9 KM · ↑1,960 ↓1,981 M + 1 UNKNOWN</span></div>
+<div class="ar"><span class="dt">SAT<br>5 DEC</span><div class="m"><div class="t">Trail run<span class="tag">2 copies</span></div><div class="s">2:40:12 · 24.6 km · ↑1,330 ↓1,350 m<br><b>RPE 5</b> · your FIT file (counts) + Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">FRI<br>4 DEC</span><div class="m"><div class="t">Run</div><div class="s">55:02 · 9.8 km · ↑35 ↓31 m<br><b>RPE 3</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">WED<br>2 DEC</span><div class="m"><div class="t">Hill repeats</div><div class="s">1:10:20 · 11.2 km · ↑560 ↓600 m<br><b>RPE 7</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">TUE<br>1 DEC</span><div class="m"><div class="t">Run</div><div class="s">1:02:15 · 10.3 km · ↑35 ↓ unknown<br>unrated · file import</div></div><span class="chev">›</span></div>
+<div class="wh"><span class="eb ink">Week of 23 Nov</span><span class="meta">5 RUNS · 1 HIKE · 6:12 · 58.2 KM</span></div>
+<div class="ar"><span class="dt">SUN<br>29 NOV</span><div class="m"><div class="t">Hike</div><div class="s">1:30:05 · 5.2 km · ↑410 ↓405 m<br>unrated · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt"></span><div class="m"><div class="s">BEFORE 14 MAR 2025: STILL IMPORTING</div></div></div>
+</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G3d-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl1">Record</div><div class="segc"><span class="">Strength</span><span class="on">Endurance</span><span class="">Body</span></div><div class="ban"><span class="sp"></span><div><div class="ttl3">Importing your Garmin history</div><div class="sm dim">Done back to 14 Mar 2025 · 212 activities so far. Older weeks appear as they arrive; nothing to do.</div></div></div><div class="lst">
+<div class="wh"><span class="eb ink">Week of 7 Dec</span><span class="meta">1 RUN · 40:00 · 7.1 KM</span></div>
+<div class="ar"><span class="dt">MON<br>7 DEC</span><div class="m"><div class="t">Treadmill run</div><div class="s">40:00 · 7.1 km · no elevation (indoor)<br><b>RPE 3</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="wh"><span class="eb ink">Week of 30 Nov</span><span class="meta">4 RUNS · 5:47 · 55.9 KM · ↑1,960 ↓1,981 M + 1 UNKNOWN</span></div>
+<div class="ar"><span class="dt">SAT<br>5 DEC</span><div class="m"><div class="t">Trail run<span class="tag">2 copies</span></div><div class="s">2:40:12 · 24.6 km · ↑1,330 ↓1,350 m<br><b>RPE 5</b> · your FIT file (counts) + Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">FRI<br>4 DEC</span><div class="m"><div class="t">Run</div><div class="s">55:02 · 9.8 km · ↑35 ↓31 m<br><b>RPE 3</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">WED<br>2 DEC</span><div class="m"><div class="t">Hill repeats</div><div class="s">1:10:20 · 11.2 km · ↑560 ↓600 m<br><b>RPE 7</b> · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt">TUE<br>1 DEC</span><div class="m"><div class="t">Run</div><div class="s">1:02:15 · 10.3 km · ↑35 ↓ unknown<br>unrated · file import</div></div><span class="chev">›</span></div>
+<div class="wh"><span class="eb ink">Week of 23 Nov</span><span class="meta">5 RUNS · 1 HIKE · 6:12 · 58.2 KM</span></div>
+<div class="ar"><span class="dt">SUN<br>29 NOV</span><div class="m"><div class="t">Hike</div><div class="s">1:30:05 · 5.2 km · ↑410 ↓405 m<br>unrated · Garmin</div></div><span class="chev">›</span></div>
+<div class="ar"><span class="dt"></span><div class="m"><div class="s">BEFORE 14 MAR 2025: STILL IMPORTING</div></div></div>
+</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div></div>
+<h2>Wellness</h2><div class="rowf"><div class="frame" data-frame="G4a"><div class="cap"><b>G4a</b><span class="ttl">Wellness (Record › Body)</span><p>Sleep duration, resting HR, overnight HRV and weight, each a trend with its 7-day mean and count against the athlete's own 28-day band, each labelled with Garmin as origin. Weight marks which readings came from the scale and which were typed.</p></div>
+<div class="pair"><div class="ph t-light" id="G4a-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl1">Record</div><div class="segc"><span class="">Strength</span><span class="">Endurance</span><span class="on">Body</span></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<div class="card" style="gap:3px;padding:10px 12px;min-width:0"><div class="row sp" style="gap:4px"><span class="eb ink" style="letter-spacing:.1em">Sleep</span><span class="tag">Garmin</span></div>
+<div class="ttl2" style="font-size:20px">7 h 12 min</div><div class="meta">7-DAY MEAN · n=7</div><svg class="ch" viewBox="0 0 148 54" role="img"><rect class="band2" x="2" width="144" y="13.905882352941173" height="15.058823529411779"/><path class="lnd" d="M2,21.1L7.3,26.7L12.7,15.4 M23.3,22.9L28.7,30.5L34,17.3L39.3,13.5L44.7,19.2L50,24.8L55.3,22.9L60.7,11.6L66,21.1L71.3,28.6L76.7,19.2L82,15.4L87.3,22.9L92.7,24.8L98,17.3L103.3,21.1L108.7,11.6L114,22.9L119.3,17.3L124.7,26.7L130,15.4L135.3,19.2L140.7,21.1L146,17.3"/><circle class="dot" cx="2" cy="21.1" r="2.3"/><circle class="dot" cx="7.3" cy="26.7" r="2.3"/><circle class="dot" cx="12.7" cy="15.4" r="2.3"/><circle class="dot" cx="23.3" cy="22.9" r="2.3"/><circle class="dot" cx="28.7" cy="30.5" r="2.3"/><circle class="dot" cx="34" cy="17.3" r="2.3"/><circle class="dot" cx="39.3" cy="13.5" r="2.3"/><circle class="dot" cx="44.7" cy="19.2" r="2.3"/><circle class="dot" cx="50" cy="24.8" r="2.3"/><circle class="dot" cx="55.3" cy="22.9" r="2.3"/><circle class="dot" cx="60.7" cy="11.6" r="2.3"/><circle class="dot" cx="66" cy="21.1" r="2.3"/><circle class="dot" cx="71.3" cy="28.6" r="2.3"/><circle class="dot" cx="76.7" cy="19.2" r="2.3"/><circle class="dot" cx="82" cy="15.4" r="2.3"/><circle class="dot" cx="87.3" cy="22.9" r="2.3"/><circle class="dot" cx="92.7" cy="24.8" r="2.3"/><circle class="dot" cx="98" cy="17.3" r="2.3"/><circle class="dot" cx="103.3" cy="21.1" r="2.3"/><circle class="dot" cx="108.7" cy="11.6" r="2.3"/><circle class="dot" cx="114" cy="22.9" r="2.3"/><circle class="dot" cx="119.3" cy="17.3" r="2.3"/><circle class="dot" cx="124.7" cy="26.7" r="2.3"/><circle class="dot" cx="130" cy="15.4" r="2.3"/><circle class="dot" cx="135.3" cy="19.2" r="2.3"/><circle class="dot" cx="140.7" cy="21.1" r="2.3"/><circle class="dot" cx="146" cy="17.3" r="2.3"/><line class="ln" x1="114" x2="146" y1="19.176470588235297" y2="19.176470588235297" style="stroke-width:2.5"/><text x="2" y="52">28 days ago</text><text x="146" y="52" text-anchor="end">today</text></svg><div class="cap12 dim">Band 6 h 41 – 7 h 29 (n=27)</div></div>
+<div class="card" style="gap:3px;padding:10px 12px;min-width:0"><div class="row sp" style="gap:4px"><span class="eb ink" style="letter-spacing:.1em">Rest HR</span><span class="tag">Garmin</span></div>
+<div class="ttl2" style="font-size:20px">52 bpm</div><div class="meta">7-DAY MEAN · n=7</div><svg class="ch" viewBox="0 0 148 54" role="img"><rect class="band2" x="2" width="144" y="15.599999999999994" height="12.800000000000011"/><path class="lnd" d="M2,18L7.3,22L12.7,14L18,18L23.3,22L28.7,26L34,18L39.3,22L44.7,22L50,14L55.3,18L60.7,26L66,22L71.3,30L76.7,22L82,18L87.3,26L92.7,22L98,18L103.3,22L108.7,26L114,22L119.3,22L124.7,18L130,26L135.3,22L140.7,22L146,26"/><circle class="dot" cx="2" cy="18" r="2.3"/><circle class="dot" cx="7.3" cy="22" r="2.3"/><circle class="dot" cx="12.7" cy="14" r="2.3"/><circle class="dot" cx="18" cy="18" r="2.3"/><circle class="dot" cx="23.3" cy="22" r="2.3"/><circle class="dot" cx="28.7" cy="26" r="2.3"/><circle class="dot" cx="34" cy="18" r="2.3"/><circle class="dot" cx="39.3" cy="22" r="2.3"/><circle class="dot" cx="44.7" cy="22" r="2.3"/><circle class="dot" cx="50" cy="14" r="2.3"/><circle class="dot" cx="55.3" cy="18" r="2.3"/><circle class="dot" cx="60.7" cy="26" r="2.3"/><circle class="dot" cx="66" cy="22" r="2.3"/><circle class="dot" cx="71.3" cy="30" r="2.3"/><circle class="dot" cx="76.7" cy="22" r="2.3"/><circle class="dot" cx="82" cy="18" r="2.3"/><circle class="dot" cx="87.3" cy="26" r="2.3"/><circle class="dot" cx="92.7" cy="22" r="2.3"/><circle class="dot" cx="98" cy="18" r="2.3"/><circle class="dot" cx="103.3" cy="22" r="2.3"/><circle class="dot" cx="108.7" cy="26" r="2.3"/><circle class="dot" cx="114" cy="22" r="2.3"/><circle class="dot" cx="119.3" cy="22" r="2.3"/><circle class="dot" cx="124.7" cy="18" r="2.3"/><circle class="dot" cx="130" cy="26" r="2.3"/><circle class="dot" cx="135.3" cy="22" r="2.3"/><circle class="dot" cx="140.7" cy="22" r="2.3"/><circle class="dot" cx="146" cy="26" r="2.3"/><line class="ln" x1="114" x2="146" y1="22" y2="22" style="stroke-width:2.5"/><text x="2" y="52">28 days ago</text><text x="146" y="52" text-anchor="end">today</text></svg><div class="cap12 dim">Band 50–54 bpm (n=28)</div></div>
+<div class="card" style="gap:3px;padding:10px 12px;min-width:0"><div class="row sp" style="gap:4px"><span class="eb ink" style="letter-spacing:.1em">HRV</span><span class="tag">Garmin</span></div>
+<div class="ttl2" style="font-size:20px">61 ms</div><div class="meta">7-DAY MEAN · n=6</div><svg class="ch" viewBox="0 0 148 54" role="img"><rect class="band2" x="2" width="144" y="12.399999999999999" height="17.6"/><path class="lnd" d="M2,25.2L7.3,20.4L12.7,22L18,26.8 M28.7,23.6L34,18.8L39.3,17.2L44.7,22L50,25.2L55.3,20.4L60.7,15.6L66,18.8 M76.7,23.6L82,22L87.3,17.2L92.7,20.4L98,18.8L103.3,22L108.7,15.6L114,20.4 M124.7,22L130,18.8L135.3,17.2L140.7,20.4L146,22"/><circle class="dot" cx="2" cy="25.2" r="2.3"/><circle class="dot" cx="7.3" cy="20.4" r="2.3"/><circle class="dot" cx="12.7" cy="22" r="2.3"/><circle class="dot" cx="18" cy="26.8" r="2.3"/><circle class="dot" cx="28.7" cy="23.6" r="2.3"/><circle class="dot" cx="34" cy="18.8" r="2.3"/><circle class="dot" cx="39.3" cy="17.2" r="2.3"/><circle class="dot" cx="44.7" cy="22" r="2.3"/><circle class="dot" cx="50" cy="25.2" r="2.3"/><circle class="dot" cx="55.3" cy="20.4" r="2.3"/><circle class="dot" cx="60.7" cy="15.6" r="2.3"/><circle class="dot" cx="66" cy="18.8" r="2.3"/><circle class="dot" cx="76.7" cy="23.6" r="2.3"/><circle class="dot" cx="82" cy="22" r="2.3"/><circle class="dot" cx="87.3" cy="17.2" r="2.3"/><circle class="dot" cx="92.7" cy="20.4" r="2.3"/><circle class="dot" cx="98" cy="18.8" r="2.3"/><circle class="dot" cx="103.3" cy="22" r="2.3"/><circle class="dot" cx="108.7" cy="15.6" r="2.3"/><circle class="dot" cx="114" cy="20.4" r="2.3"/><circle class="dot" cx="124.7" cy="22" r="2.3"/><circle class="dot" cx="130" cy="18.8" r="2.3"/><circle class="dot" cx="135.3" cy="17.2" r="2.3"/><circle class="dot" cx="140.7" cy="20.4" r="2.3"/><circle class="dot" cx="146" cy="22" r="2.3"/><line class="ln" x1="114" x2="146" y1="20.4" y2="20.4" style="stroke-width:2.5"/><text x="2" y="52">28 days ago</text><text x="146" y="52" text-anchor="end">today</text></svg><div class="cap12 dim">Overnight · band 55–66 ms (n=25) · 1 night missing</div></div>
+<div class="card" style="gap:3px;padding:10px 12px;min-width:0"><div class="row sp" style="gap:4px"><span class="eb ink" style="letter-spacing:.1em">Weight</span><span class="tag">Garmin + you</span></div>
+<div class="ttl2" style="font-size:20px">78.4 kg</div><div class="meta">LATEST · MON 7 DEC</div><svg class="ch" viewBox="0 0 148 54" role="img"><rect class="band2" x="2" width="144" y="16.666666666666792" height="10.666666666666416"/><path class="lnd" d="M2,14 M18,19.3 M39.3,16.7 M55.3,22 M76.7,24.7 M92.7,22 M114,27.3 M130,24.7 M146,27.3"/><circle class="dot" cx="2" cy="14" r="2.3"/><circle class="dot" cx="18" cy="19.3" r="2.3"/><circle class="doto" cx="39.3" cy="16.7" r="3"/><circle class="dot" cx="55.3" cy="22" r="2.3"/><circle class="dot" cx="76.7" cy="24.7" r="2.3"/><circle class="dot" cx="92.7" cy="22" r="2.3"/><circle class="dot" cx="114" cy="27.3" r="2.3"/><circle class="dot" cx="130" cy="24.7" r="2.3"/><circle class="dot" cx="146" cy="27.3" r="2.3"/><text x="2" y="52">28 days ago</text><text x="146" y="52" text-anchor="end">today</text></svg><div class="cap12 dim">9 in 28 days: 7 Garmin scale ●, 2 typed by you ○</div></div>
+</div>
+<div class="sm dim">Each tile opens its own trend. The band is your own 28-day mean ± half a standard deviation; the bold segment is the 7-day mean.</div>
+<div class="meta">EACH SIGNAL ON ITS OWN, WITH ITS COUNT. NO READINESS SCORE, SLEEP STAGES, BODY BATTERY OR TRAINING STATUS, ON PURPOSE.</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G4a-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl1">Record</div><div class="segc"><span class="">Strength</span><span class="">Endurance</span><span class="on">Body</span></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<div class="card" style="gap:3px;padding:10px 12px;min-width:0"><div class="row sp" style="gap:4px"><span class="eb ink" style="letter-spacing:.1em">Sleep</span><span class="tag">Garmin</span></div>
+<div class="ttl2" style="font-size:20px">7 h 12 min</div><div class="meta">7-DAY MEAN · n=7</div><svg class="ch" viewBox="0 0 148 54" role="img"><rect class="band2" x="2" width="144" y="13.905882352941173" height="15.058823529411779"/><path class="lnd" d="M2,21.1L7.3,26.7L12.7,15.4 M23.3,22.9L28.7,30.5L34,17.3L39.3,13.5L44.7,19.2L50,24.8L55.3,22.9L60.7,11.6L66,21.1L71.3,28.6L76.7,19.2L82,15.4L87.3,22.9L92.7,24.8L98,17.3L103.3,21.1L108.7,11.6L114,22.9L119.3,17.3L124.7,26.7L130,15.4L135.3,19.2L140.7,21.1L146,17.3"/><circle class="dot" cx="2" cy="21.1" r="2.3"/><circle class="dot" cx="7.3" cy="26.7" r="2.3"/><circle class="dot" cx="12.7" cy="15.4" r="2.3"/><circle class="dot" cx="23.3" cy="22.9" r="2.3"/><circle class="dot" cx="28.7" cy="30.5" r="2.3"/><circle class="dot" cx="34" cy="17.3" r="2.3"/><circle class="dot" cx="39.3" cy="13.5" r="2.3"/><circle class="dot" cx="44.7" cy="19.2" r="2.3"/><circle class="dot" cx="50" cy="24.8" r="2.3"/><circle class="dot" cx="55.3" cy="22.9" r="2.3"/><circle class="dot" cx="60.7" cy="11.6" r="2.3"/><circle class="dot" cx="66" cy="21.1" r="2.3"/><circle class="dot" cx="71.3" cy="28.6" r="2.3"/><circle class="dot" cx="76.7" cy="19.2" r="2.3"/><circle class="dot" cx="82" cy="15.4" r="2.3"/><circle class="dot" cx="87.3" cy="22.9" r="2.3"/><circle class="dot" cx="92.7" cy="24.8" r="2.3"/><circle class="dot" cx="98" cy="17.3" r="2.3"/><circle class="dot" cx="103.3" cy="21.1" r="2.3"/><circle class="dot" cx="108.7" cy="11.6" r="2.3"/><circle class="dot" cx="114" cy="22.9" r="2.3"/><circle class="dot" cx="119.3" cy="17.3" r="2.3"/><circle class="dot" cx="124.7" cy="26.7" r="2.3"/><circle class="dot" cx="130" cy="15.4" r="2.3"/><circle class="dot" cx="135.3" cy="19.2" r="2.3"/><circle class="dot" cx="140.7" cy="21.1" r="2.3"/><circle class="dot" cx="146" cy="17.3" r="2.3"/><line class="ln" x1="114" x2="146" y1="19.176470588235297" y2="19.176470588235297" style="stroke-width:2.5"/><text x="2" y="52">28 days ago</text><text x="146" y="52" text-anchor="end">today</text></svg><div class="cap12 dim">Band 6 h 41 – 7 h 29 (n=27)</div></div>
+<div class="card" style="gap:3px;padding:10px 12px;min-width:0"><div class="row sp" style="gap:4px"><span class="eb ink" style="letter-spacing:.1em">Rest HR</span><span class="tag">Garmin</span></div>
+<div class="ttl2" style="font-size:20px">52 bpm</div><div class="meta">7-DAY MEAN · n=7</div><svg class="ch" viewBox="0 0 148 54" role="img"><rect class="band2" x="2" width="144" y="15.599999999999994" height="12.800000000000011"/><path class="lnd" d="M2,18L7.3,22L12.7,14L18,18L23.3,22L28.7,26L34,18L39.3,22L44.7,22L50,14L55.3,18L60.7,26L66,22L71.3,30L76.7,22L82,18L87.3,26L92.7,22L98,18L103.3,22L108.7,26L114,22L119.3,22L124.7,18L130,26L135.3,22L140.7,22L146,26"/><circle class="dot" cx="2" cy="18" r="2.3"/><circle class="dot" cx="7.3" cy="22" r="2.3"/><circle class="dot" cx="12.7" cy="14" r="2.3"/><circle class="dot" cx="18" cy="18" r="2.3"/><circle class="dot" cx="23.3" cy="22" r="2.3"/><circle class="dot" cx="28.7" cy="26" r="2.3"/><circle class="dot" cx="34" cy="18" r="2.3"/><circle class="dot" cx="39.3" cy="22" r="2.3"/><circle class="dot" cx="44.7" cy="22" r="2.3"/><circle class="dot" cx="50" cy="14" r="2.3"/><circle class="dot" cx="55.3" cy="18" r="2.3"/><circle class="dot" cx="60.7" cy="26" r="2.3"/><circle class="dot" cx="66" cy="22" r="2.3"/><circle class="dot" cx="71.3" cy="30" r="2.3"/><circle class="dot" cx="76.7" cy="22" r="2.3"/><circle class="dot" cx="82" cy="18" r="2.3"/><circle class="dot" cx="87.3" cy="26" r="2.3"/><circle class="dot" cx="92.7" cy="22" r="2.3"/><circle class="dot" cx="98" cy="18" r="2.3"/><circle class="dot" cx="103.3" cy="22" r="2.3"/><circle class="dot" cx="108.7" cy="26" r="2.3"/><circle class="dot" cx="114" cy="22" r="2.3"/><circle class="dot" cx="119.3" cy="22" r="2.3"/><circle class="dot" cx="124.7" cy="18" r="2.3"/><circle class="dot" cx="130" cy="26" r="2.3"/><circle class="dot" cx="135.3" cy="22" r="2.3"/><circle class="dot" cx="140.7" cy="22" r="2.3"/><circle class="dot" cx="146" cy="26" r="2.3"/><line class="ln" x1="114" x2="146" y1="22" y2="22" style="stroke-width:2.5"/><text x="2" y="52">28 days ago</text><text x="146" y="52" text-anchor="end">today</text></svg><div class="cap12 dim">Band 50–54 bpm (n=28)</div></div>
+<div class="card" style="gap:3px;padding:10px 12px;min-width:0"><div class="row sp" style="gap:4px"><span class="eb ink" style="letter-spacing:.1em">HRV</span><span class="tag">Garmin</span></div>
+<div class="ttl2" style="font-size:20px">61 ms</div><div class="meta">7-DAY MEAN · n=6</div><svg class="ch" viewBox="0 0 148 54" role="img"><rect class="band2" x="2" width="144" y="12.399999999999999" height="17.6"/><path class="lnd" d="M2,25.2L7.3,20.4L12.7,22L18,26.8 M28.7,23.6L34,18.8L39.3,17.2L44.7,22L50,25.2L55.3,20.4L60.7,15.6L66,18.8 M76.7,23.6L82,22L87.3,17.2L92.7,20.4L98,18.8L103.3,22L108.7,15.6L114,20.4 M124.7,22L130,18.8L135.3,17.2L140.7,20.4L146,22"/><circle class="dot" cx="2" cy="25.2" r="2.3"/><circle class="dot" cx="7.3" cy="20.4" r="2.3"/><circle class="dot" cx="12.7" cy="22" r="2.3"/><circle class="dot" cx="18" cy="26.8" r="2.3"/><circle class="dot" cx="28.7" cy="23.6" r="2.3"/><circle class="dot" cx="34" cy="18.8" r="2.3"/><circle class="dot" cx="39.3" cy="17.2" r="2.3"/><circle class="dot" cx="44.7" cy="22" r="2.3"/><circle class="dot" cx="50" cy="25.2" r="2.3"/><circle class="dot" cx="55.3" cy="20.4" r="2.3"/><circle class="dot" cx="60.7" cy="15.6" r="2.3"/><circle class="dot" cx="66" cy="18.8" r="2.3"/><circle class="dot" cx="76.7" cy="23.6" r="2.3"/><circle class="dot" cx="82" cy="22" r="2.3"/><circle class="dot" cx="87.3" cy="17.2" r="2.3"/><circle class="dot" cx="92.7" cy="20.4" r="2.3"/><circle class="dot" cx="98" cy="18.8" r="2.3"/><circle class="dot" cx="103.3" cy="22" r="2.3"/><circle class="dot" cx="108.7" cy="15.6" r="2.3"/><circle class="dot" cx="114" cy="20.4" r="2.3"/><circle class="dot" cx="124.7" cy="22" r="2.3"/><circle class="dot" cx="130" cy="18.8" r="2.3"/><circle class="dot" cx="135.3" cy="17.2" r="2.3"/><circle class="dot" cx="140.7" cy="20.4" r="2.3"/><circle class="dot" cx="146" cy="22" r="2.3"/><line class="ln" x1="114" x2="146" y1="20.4" y2="20.4" style="stroke-width:2.5"/><text x="2" y="52">28 days ago</text><text x="146" y="52" text-anchor="end">today</text></svg><div class="cap12 dim">Overnight · band 55–66 ms (n=25) · 1 night missing</div></div>
+<div class="card" style="gap:3px;padding:10px 12px;min-width:0"><div class="row sp" style="gap:4px"><span class="eb ink" style="letter-spacing:.1em">Weight</span><span class="tag">Garmin + you</span></div>
+<div class="ttl2" style="font-size:20px">78.4 kg</div><div class="meta">LATEST · MON 7 DEC</div><svg class="ch" viewBox="0 0 148 54" role="img"><rect class="band2" x="2" width="144" y="16.666666666666792" height="10.666666666666416"/><path class="lnd" d="M2,14 M18,19.3 M39.3,16.7 M55.3,22 M76.7,24.7 M92.7,22 M114,27.3 M130,24.7 M146,27.3"/><circle class="dot" cx="2" cy="14" r="2.3"/><circle class="dot" cx="18" cy="19.3" r="2.3"/><circle class="doto" cx="39.3" cy="16.7" r="3"/><circle class="dot" cx="55.3" cy="22" r="2.3"/><circle class="dot" cx="76.7" cy="24.7" r="2.3"/><circle class="dot" cx="92.7" cy="22" r="2.3"/><circle class="dot" cx="114" cy="27.3" r="2.3"/><circle class="dot" cx="130" cy="24.7" r="2.3"/><circle class="dot" cx="146" cy="27.3" r="2.3"/><text x="2" y="52">28 days ago</text><text x="146" y="52" text-anchor="end">today</text></svg><div class="cap12 dim">9 in 28 days: 7 Garmin scale ●, 2 typed by you ○</div></div>
+</div>
+<div class="sm dim">Each tile opens its own trend. The band is your own 28-day mean ± half a standard deviation; the bold segment is the 7-day mean.</div>
+<div class="meta">EACH SIGNAL ON ITS OWN, WITH ITS COUNT. NO READINESS SCORE, SLEEP STAGES, BODY BATTERY OR TRAINING STATUS, ON PURPOSE.</div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="G4b"><div class="cap"><b>G4b</b><span class="ttl">Wellness · partial and empty</span><p>While history imports: means with small counts, “not enough nights yet” instead of a band, nothing estimated, and an empty weight card with one action.</p></div>
+<div class="pair"><div class="ph t-light" id="G4b-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl1">Record</div><div class="segc"><span class="">Strength</span><span class="">Endurance</span><span class="on">Body</span></div>
+<div class="ban"><span class="sp"></span><div><div class="ttl3">Importing wellness history</div><div class="sm dim">Done back to 2 Oct. Bands fill in as nights arrive.</div></div></div>
+<div class="card" style="gap:4px;padding:12px 14px"><div class="row sp"><span class="eb ink">Sleep</span><span class="tag">Garmin</span></div>
+<div class="row" style="align-items:baseline;gap:8px"><span class="ttl2">6 h 58 min</span><span class="meta">7-DAY MEAN (n=5)</span></div><div class="sm dim">Band: not enough nights yet (n=9)</div></div>
+<div class="card" style="gap:4px;padding:12px 14px"><div class="row sp"><span class="eb ink">Resting HR</span><span class="tag">Garmin</span></div>
+<div class="row" style="align-items:baseline;gap:8px"><span class="ttl2">54 bpm</span><span class="meta">7-DAY MEAN (n=5)</span></div><div class="sm dim">Band: not enough nights yet (n=9)</div></div>
+<div class="card" style="gap:4px;padding:12px 14px"><div class="row sp"><span class="eb ink">HRV, overnight</span><span class="tag">Garmin</span></div>
+<div class="row" style="align-items:baseline;gap:8px"><span class="ttl2">Not enough data</span><span class="meta">n=3</span></div><div class="sm dim">The watch has recorded HRV on 3 nights. Nothing is estimated in between.</div></div>
+<div class="card" style="gap:6px;padding:12px 14px"><div class="eb ink">Weight</div><div class="ttl3">No weigh-ins in the last 28 days</div><div class="sm dim">From your Garmin scale when it syncs, or typed here.</div><span class="bo">Log weight</span></div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="G4b-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="ttl1">Record</div><div class="segc"><span class="">Strength</span><span class="">Endurance</span><span class="on">Body</span></div>
+<div class="ban"><span class="sp"></span><div><div class="ttl3">Importing wellness history</div><div class="sm dim">Done back to 2 Oct. Bands fill in as nights arrive.</div></div></div>
+<div class="card" style="gap:4px;padding:12px 14px"><div class="row sp"><span class="eb ink">Sleep</span><span class="tag">Garmin</span></div>
+<div class="row" style="align-items:baseline;gap:8px"><span class="ttl2">6 h 58 min</span><span class="meta">7-DAY MEAN (n=5)</span></div><div class="sm dim">Band: not enough nights yet (n=9)</div></div>
+<div class="card" style="gap:4px;padding:12px 14px"><div class="row sp"><span class="eb ink">Resting HR</span><span class="tag">Garmin</span></div>
+<div class="row" style="align-items:baseline;gap:8px"><span class="ttl2">54 bpm</span><span class="meta">7-DAY MEAN (n=5)</span></div><div class="sm dim">Band: not enough nights yet (n=9)</div></div>
+<div class="card" style="gap:4px;padding:12px 14px"><div class="row sp"><span class="eb ink">HRV, overnight</span><span class="tag">Garmin</span></div>
+<div class="row" style="align-items:baseline;gap:8px"><span class="ttl2">Not enough data</span><span class="meta">n=3</span></div><div class="sm dim">The watch has recorded HRV on 3 nights. Nothing is estimated in between.</div></div>
+<div class="card" style="gap:6px;padding:12px 14px"><div class="eb ink">Weight</div><div class="ttl3">No weigh-ins in the last 28 days</div><div class="sm dim">From your Garmin scale when it syncs, or typed here.</div><span class="bo">Log weight</span></div></main>
+<nav class="tb"><a class="">Train</a><a class="">Program</a><a class="on">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div></div>
+</body></html>
