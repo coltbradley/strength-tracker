@@ -6584,3 +6584,65 @@ export until the account is deleted. A hard delete would be a delete policy
 (the second after `bodyweight_log`) or a withdraw function, plus a sync
 tombstone that already works, and `check-invariants` lists
 `screening_answers` as no-delete until then.
+
+## 2026-12-08: guardrail_safety reads resting HR (#132)
+
+GitHub issue #132; closes the seam the TP-4 entry above left open. Migration
+`20261209050000_guardrail_safety_resting_hr.sql`. Branch
+`fix/guardrail-resting-hr`.
+
+**What changed.** `guardrail_safety` passed a NULL resting HR to `gr_illness`
+(20261207060200: "nothing records resting HR now"), so the CONVENTION rule
+`illness.resting_hr` (more than `bpm_above_baseline`, default 10, above the
+athlete's baseline is a flag, never a stop on its own) could never fire. It
+now reads `v_wellness_signals` (item `resting_hr_bpm`) and passes
+`latest_value - baseline_mean` to `gr_illness`. Replayed from
+`pg_get_functiondef` of the chain (20261207060200's body; TP-5, TP-6, TP-7 and
+TP-12 call it and never replaced it); only the resting-HR lines changed.
+`gr_illness`, the catalogue and the vectors are as they were.
+
+**Decisions.**
+- **Only model-eligible rows feed it** (the issue's open question). The
+  output reaches the model through MCP `get_guardrails`, the season, program
+  and phase-change checks and the snapshots they freeze, the listening loop
+  and `coach_safety`. Filtering at the source means nothing downstream has to
+  withhold a verdict, and no frozen snapshot can carry a Garmin-derived flag
+  the athlete's terms never cleared. The cost: an athlete whose Garmin data is
+  not cleared (`data_origin_policy`, `data_origin_overrides`) gets no flag in
+  their own Today either. The other option, reading every row and withholding
+  the verdict on the model path, would split one function's answer by caller,
+  and every caller above would have to know which verdict to strip.
+- **Stale.** A night counts only when its day is today or yesterday in the
+  athlete's `app_tz`, and only when the check is for the athlete's today
+  (`p_on` is today): `v_wellness_signals` anchors its windows on today, so a
+  check for another day does not read this morning's night. Yesterday is
+  allowed because a watch dates a night by the morning it ends and the pull
+  may not have run yet; anything older says nothing about this morning.
+- **Evaluable.** TP-4's rule unchanged: 6 weeks of history, 3 of the last 7
+  nights, 14 of the 28 before, a non-zero SD. A thinner baseline cannot say
+  "above".
+- **Which origin.** Of the rows that qualify, the NEWEST night wins whatever
+  its origin, compared only with its own origin's baseline (origins never
+  share a mean, TP-4). Illness raises resting HR within a day or two, so the
+  freshest night is the evidence. A typed night (`manual`) with no evaluable
+  typed history of its own is never held against the watch's baseline: the
+  two are measured differently, and a 10 bpm gap between methods is not a
+  fever. On the same night, the watch wins over a typed entry, because it
+  measures the same way every night, asleep. Today that tie cannot occur
+  (`wellness_daily`'s key is user, day, source, and the only source is
+  `garmin`); it decides once a second source exists.
+- **The flag only adds.** It is its own `gr_illness` call. `gr_illness`
+  returns one verdict and checks a raised resting HR before a past fever's
+  easy days, so the delta in the fever call would have swapped "N easy days
+  after the fever" for the flag. During a fever the flag is not asked: the
+  fever's block already says no training (gr_illness's own order).
+- **What reaches the text.** The verdict quotes the bpm delta (`gr_illness`'s
+  reason and `resting_hr_delta`), never the resting HR or the baseline.
+- **Strength never waits.** An athlete with no wellness rows gets exactly the
+  output before this change (validate-db compares it). The read is the one
+  owner-filtered view; `blocks_running` and `blocks_training` never consider
+  the flag.
+
+**Not changed:** `training_picture_today` (TP-5) already words an
+`illness.resting_hr` verdict as a watch item ("resting HR above your
+baseline", row 9), so the Today verdict shows the flag with no change there.
