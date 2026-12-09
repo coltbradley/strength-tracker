@@ -224,11 +224,11 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
 - The MCP server runs as the service role with no `auth.uid()`: the token IS the identity, every
   tool filters and stamps `db.ownerId`, and the `Db` handle is built per request, never cached at
   module scope. OAuth tokens must carry `client_id`. (§ MCP identity.)
-- The in-app coach uses the existing MCP server as its tool surface. `delete_program`,
-  `delete_exercise`, `update_exercise`, `set_training_plan`, `confirm_training_plan`,
-  `confirm_program`, `forget` and `update_memory` are OFF for it at the connector
-  (`supabase/functions/coach/lib/disabledTools.ts`, where a new destructive tool is disabled or
-  reviewed), and destructive/shared-row tools also refuse ephemeral tokens in code. (§ Coach:
+- The in-app coach uses the existing MCP server as its tool surface through a reviewed allowlist
+  at the connector (`supabase/functions/coach/lib/disabledTools.ts`): a new tool stays off for it
+  until listed there with a reason. `delete_program`, `delete_exercise`, `update_exercise`,
+  `set_training_plan`, `confirm_training_plan`, `confirm_program`, `forget` and `update_memory`
+  stay OFF, and destructive/shared-row tools also refuse ephemeral tokens in code. (§ Coach:
   disabled tools.)
 - The coach mints a short-lived token per turn and revokes it in `finally`. Quota is reserved before
   any tokens are spent; `record()` errors are read and reported; a turn is recorded against its
@@ -280,7 +280,7 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   credentials.
 
 Not to be changed casually (security or data-loss decisions, reasons in `docs/rules/process.md`):
-RLS policies (above all removed DELETE policies), the coach's disabled tools, CI and deploy workflow
+RLS policies (above all removed DELETE policies), the coach's tool allowlist, CI and deploy workflow
 ordering and flags (read their inline comments first).
 
 ## Working rules

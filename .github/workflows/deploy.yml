@@ -49,6 +49,16 @@ on:
 # actions and tools") describes.
 permissions: {}
 
+# Deno is pinned to one exact version, here and nowhere else in this file. A
+# floating `v2.x` moved under CI silently (a new 2.x can change deno.lock
+# handling and check behaviour with no commit of ours), so the version is a
+# reviewed edit. Keep it equal to the other workflow's DENO_VERSION (CI must
+# test on the toolchain the deploy gate uses; check-deploy-contract.test.mjs
+# pins both) and to scripts/cloud/environment-setup.sh. docs/deploy.md has the
+# upgrade steps.
+env:
+  DENO_VERSION: "2.9.8"
+
 concurrency:
   group: deploy
   # never cancel a run that may be mid `db push`; the next one queues behind it
@@ -176,7 +186,7 @@ jobs:
       - if: steps.gate.outputs.on == 'true'
         uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
-          deno-version: v2.x
+          deno-version: ${{ env.DENO_VERSION }}
           # Keyed on the functions' deno.lock files.
           cache: true
       # One step per deployed function, same commands and permissions as

@@ -1133,12 +1133,12 @@ Implementation receipt: Author RED-to-GREEN regressions and final independent re
 
 ### BE-055: Coach positive tool allowlist
 
-Status: `deferred`. Sources: `G10-O01`.
+Status: `completed_code`. Sources: `G10-O01`.
 
 Files:
 
-- Modify: `supabase/functions/coach/index.ts`.
-- Create test: `supabase/functions/coach/index.test.ts`.
+- Modify: `supabase/functions/coach/index.ts`, `supabase/functions/coach/lib/disabledTools.ts`.
+- Extend test: `supabase/functions/coach/index.test.ts`, `supabase/functions/mcp-server/lib/coachSurface.test.ts`.
 
 Evidence: supabase/functions/coach/index.ts:1181 configs disables named tools while new tools are exposed by default.
 
@@ -1146,13 +1146,16 @@ Acceptance assertions:
 
 - New registered MCP tool is disabled for coach until reviewed/added..
 
-Activation gate: Existing roadmap/feature gate or bounded later hardening scope, see cited evidence and current roadmap.
+Implementation boundary: ST-39, spec `docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md` (branch `fix/coach-allowlist-anon-grant`). The connector toolset is off by default; the 59 reviewed tools are on, each with its reason; the 8 disabled tools are named off. The coach's surface is unchanged.
 
-Proposed work: Use explicit reviewed enabled tool inventory when broadening coach capability; include unlisted-tool regression.
+- [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
+- [x] Verify the cited roadmap/activation gate before scheduling product implementation. Owner go, 2026-12-09 (ST-39).
+- [x] Add the unlisted-tool regression to `coachSurface.test.ts` and the provider-request assertion to `index.test.ts`; witness RED against the deny-list shape (`default_config` undefined).
+- [x] Implement `COACH_ALLOWED_TOOLS` and `coachToolset()`; prove the allowlist equals the deny-list surface (67 registered, 59 offered under both requests).
+- [x] Run coach and mcp-server `deno check` and `deno test`; update the register and decisions.md.
+- [ ] Observe a turn on the deployed coach and record that it sees the same tools (live acceptance).
 
-- [ ] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
-- [ ] Verify the cited roadmap/activation gate before scheduling product implementation. Keep this item in the register so it is not rediscovered as a missing capability.
-- [ ] Once authorized and gated, replace this step with exact interfaces and failing regression steps in the listed files. Do not treat this proposal as completed software.
+Implementation receipt: RED witnessed: the new request test failed against the deny-list toolset (`default_config` undefined). GREEN: coach 126 passed, mcp-server 553 passed. An unlisted probe tool resolves on under origin/main's request and off under the new one. Pending: deployed-coach acceptance.
 
 <a id="be-056"></a>
 
@@ -1511,7 +1514,7 @@ Proposed work: Reject malformed shape as provider failure and validate row rejec
 
 ### BE-076: Provider reads no deadline and serial
 
-Status: `deferred`. Sources: `G12-F06, A-77`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F06, A-77`.
 
 Files:
 
@@ -1537,7 +1540,7 @@ Proposed work: Bound per-provider fetch and page work; isolate provider timeout 
 
 ### BE-077: Endurance credential bookkeeping still swallows errors
 
-Status: `deferred`. Sources: `G12-F07, A-22, EDGE-14`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F07, A-22, EDGE-14`.
 
 Files:
 
@@ -1562,7 +1565,7 @@ Proposed work: Check bookkeeping write results and report partial data-versus-st
 
 ### BE-078: Endurance request size/malformed JSON/default routes
 
-Status: `deferred`. Sources: `G12-F08, G12-F11, A-142`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F08, G12-F11, A-142`.
 
 Files:
 
@@ -1587,7 +1590,7 @@ Proposed work: Bound body reader, whitelist routes, validate optional JSON and e
 
 ### BE-079: Endurance backfill window and request frequency unbounded
 
-Status: `deferred`. Sources: `G12-F09, A-157`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F09, A-157`.
 
 Files:
 
@@ -1923,11 +1926,12 @@ Investigation boundary: Run synchronized owner phase insert/update reproduction;
 
 ### BE-100: coach_enabled anonymous execution grant residue
 
-Status: `deferred`. Sources: `A-48`.
+Status: `completed_code`. Sources: `A-48`.
 
 Files:
 
 - Reference: `supabase/migrations/20260907020000_coach_access.sql`.
+- Create: `supabase/migrations/20261209210000_coach_enabled_not_anon.sql`.
 - Extend test: `scripts/validate-db.mjs`.
 
 Evidence: supabase/migrations/20260907020000_coach_access.sql:75 SECURITY INVOKER function; anon revoke at 94 does not remove inherited PUBLIC execute.
@@ -1936,13 +1940,15 @@ Acceptance assertions:
 
 - Unneeded anon execute removed without preventing intended authenticated visibility..
 
-Activation gate: Existing roadmap/feature gate or bounded later hardening scope, see cited evidence and current roadmap.
+Implementation boundary: ST-55, spec `docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md` part 2 (branch `fix/coach-allowlist-anon-grant`). Revoke EXECUTE from public and anon; grant authenticated and service_role explicitly.
 
-Proposed work: Verify hosted privilege and decide narrow cleanup; function is invoker/RLS and cannot expose another user switch.
+- [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
+- [x] Verify the cited roadmap/activation gate before scheduling product implementation. Owner go, 2026-12-09 (ST-55).
+- [x] Add the BE-100 checks to `scripts/validate-db.mjs`; witness RED on the chain without the migration (anon true through PUBLIC; anon refused only at the table).
+- [x] Add `20261209210000_coach_enabled_not_anon.sql`; run validate-db and check-selects under Node 22.
+- [ ] Run the plan's read-only `has_function_privilege` query on production after deploy (no production credentials on the branch).
 
-- [ ] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
-- [ ] Verify the cited roadmap/activation gate before scheduling product implementation. Keep this item in the register so it is not rediscovered as a missing capability.
-- [ ] Once authorized and gated, replace this step with exact interfaces and failing regression steps in the listed files. Do not treat this proposal as completed software.
+Implementation receipt: replayed chain before: ACL `{=X/postgres,postgres=X/postgres,authenticated=X/postgres}`, anon/authenticated/service_role all true. RED: 2 validate-db failures without the migration. GREEN: all checks passed (686 ok). Pending: the hosted privilege read.
 
 <a id="be-105"></a>
 

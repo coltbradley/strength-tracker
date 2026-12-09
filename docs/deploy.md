@@ -100,7 +100,7 @@ Check a release with `gh run list` and two log lines:
 
 ### Pinned actions and tools (BE-087, BE-089)
 
-Every action in `deploy.yml` and `ci.yml` is pinned to a full commit SHA, with
+Every action in `deploy.yml`, `ci.yml`, `swift.yml` and `live-load-sync.yml` is pinned to a full commit SHA, with
 its release in a trailing comment (`actions/checkout@3d3c42e… # v7.0.1`), and
 the Supabase CLI is pinned by `version: 3.5.0`. An upstream release changes
 nothing here until a commit does. The token is least-privilege: nothing at the
@@ -126,8 +126,14 @@ workflow level, `contents: read` for every job, `contents: write` only for
    `node --test scripts/check-deploy-contract.test.mjs`, and watch the first
    deploy the same way.
 
-A bad upgrade is undone by reverting its PR. Deno (`v2.x`), Node (`.nvmrc`),
-`postgres:16` and the runner image still float within a major. CI resolves
+Deno is pinned to one exact version, `DENO_VERSION` (2.9.8) in `ci.yml` and
+`deploy.yml` and `npm install -g deno@2.9.8` in `scripts/cloud/environment-setup.sh`;
+a floating `v2.x` once changed lockfile and check behaviour with no commit of
+ours. Move all three together in their own PR
+(`check-deploy-contract.test.mjs` fails if they disagree) and run the Deno
+commands under the new version first. A bad upgrade is undone by reverting its
+PR. Node (`.nvmrc`), `postgres:16` and the runner image still float within a
+major. CI resolves
 every function's graph against its committed `deno.lock` with `--frozen`
 before running it, uses `npm ci` for every install, and fails any job that
 rewrote or created a lockfile, so a dependency change shows up as a red check
@@ -631,6 +637,32 @@ supabase secrets set --remote="$PROJECT_REF" --yes ENDURANCE_SYNC_DAILY_REQUESTS
 To see who is near a limit, in the SQL editor (no client can read the table):
 `select * from endurance_sync_usage order by day desc, bytes desc limit 20;`.
 Raising a limit needs no migration and no counter reset.
+
+What the routes answer besides that (ST-43 to ST-46,
+`docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no
+setting to change:
+
+- Any path but `/sweep`, `/poll`, `/backfill`, `/upload`, `/mac` and
+  `/mac/file` is **404** (a POST to the function root used to run a poll).
+- A `/poll` or `/backfill` body over 4 KiB is **413**; one that is not empty or
+  a JSON object, a field `/poll` does not take, or a `/backfill` field other
+  than `since` is **400**. A `since` outside 400 days back through tomorrow is
+  **400**, not clamped; no `since` is still the 400-day default.
+- One server run per athlete at a time: a `/poll` or `/backfill` while the
+  athlete's last run started under 150 s ago is **429** with `Retry-After` and
+  `result.status = "busy"`, and calls no one; the sweep skips that athlete for
+  the hour.
+- A run whose data landed but a status write failed is `partial`: **503**,
+  retryable, `last_error` begins "Status bookkeeping failed" and
+  `last_success_at` is not stamped. The next run repeats the bookkeeping and
+  imports nothing twice.
+- Each run's Garmin work has a deadline (120 s in all; activities 40 s,
+  wellness 60 s, weight 15 s); a Garmin request it cuts off is a retryable
+  error naming the deadline. The sweep runs four athletes at a time.
+- A key Garmin rejects at the token exchange is marked in
+  `last_result.credential_rejected`, and the hourly sweep stops asking with
+  that same key (it records `sweep_skipped_at` each hour instead). Changing
+  the key resumes the sweep; `/poll`, `/backfill` and the Mac pull always try.
 
 Three Vault rows. Never in a migration, config file or chat:
 

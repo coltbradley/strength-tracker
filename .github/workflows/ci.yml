@@ -15,6 +15,16 @@ on:
 # the checkout: CI never writes to the repository.
 permissions: {}
 
+# Deno is pinned to one exact version, here and nowhere else in this file. A
+# floating `v2.x` moved under CI silently (a new 2.x can change deno.lock
+# handling and check behaviour with no commit of ours), so the version is a
+# reviewed edit. Keep it equal to the other workflow's DENO_VERSION (CI must
+# test on the toolchain the deploy gate uses; check-deploy-contract.test.mjs
+# pins both) and to scripts/cloud/environment-setup.sh. docs/deploy.md has the
+# upgrade steps.
+env:
+  DENO_VERSION: "2.9.8"
+
 # Bounded work in progress (BE-089). A pull request has one live run: a newer
 # push to the same PR cancels the older run, whose result no longer matters.
 # A push to main or a manual dispatch gets a group of its own (its run id), so
@@ -137,7 +147,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
-          deno-version: v2.x
+          deno-version: ${{ env.DENO_VERSION }}
       # BE-089 / A-144: each function's committed deno.lock is its reviewed
       # dependency graph. Resolve every graph, tests included, against it with
       # --frozen before any step below executes it, so a graph the lock does

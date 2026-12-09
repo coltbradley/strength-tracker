@@ -7,17 +7,21 @@
 // the Garmin pull and any later source cannot disagree about it.
 import {
   type CachedToken,
+  type Deadline,
   type Fetch,
   GarminClient,
   type GarminActivitySummary,
   GarminError,
+  GarminKeyRejected,
   keyFingerprint,
   mintToken,
   parseHrv,
   parseRestingHr,
   parseSleepSeconds,
   parseWeights,
+  rejectedKeyTag,
   sha256Hex,
+  startDeadline,
   tokenUsable,
   type WeightSample,
 } from "./garmin.ts";
@@ -139,6 +143,20 @@ export interface Store {
   saveToken(userId: string, token: CachedToken): Promise<void>;
   dropToken(userId: string): Promise<void>;
   writeStatus(userId: string, provider: "garmin", patch: StatusPatch): Promise<void>;
+  /**
+   * Take this athlete's run slot (BE-079): set last_attempt_at to `at` only if
+   * it is null or older than `staleBefore`, in one atomic statement, so of
+   * several callers at once exactly one gets it. Creates the status row when
+   * there is none. Not claimed: the last attempt that holds the slot.
+   */
+  claimRun(
+    userId: string,
+    provider: "garmin",
+    at: string,
+    staleBefore: string,
+  ): Promise<{ claimed: true } | { claimed: false; lastAttemptAt: string | null }>;
+  /** The rejected-key marker the last run left in integration_status.last_result, or null. */
+  credentialRejection(userId: string, provider: "garmin"): Promise<CredentialRejection | null>;
   readProgress(userId: string, provider: "garmin"): Promise<Progress>;
   newestStartedAt(userId: string, source: Source): Promise<string | null>;
   /** Canonical rows of this source whose laps and streams never landed, oldest first. */
@@ -148,6 +166,44 @@ export interface Store {
   /** A live (unrevoked, unexpired) Garmin ingest device by its token's sha256, or null. */
   resolveIngestToken(tokenSha256: string): Promise<{ deviceId: string; userId: string } | null>;
 }
+
+/**
+ * Garmin refused this connection's key at the token exchange
+ * (`last_result.credential_rejected`, written by the run that was refused).
+ * While the configured key is the same one (its tag matches), the hourly
+ * sweep skips the connection instead of asking Garmin again; /poll, /backfill
+ * and the Mac pull still try it, and any run that gets past the key exchange
+ * writes a new last_result and clears it.
+ */
+export interface CredentialRejection {
+  /** The refused run's start. */
+  at: string;
+  http_status: number;
+  /** rejectedKeyTag of the refused key: never the key, never its token-cache fingerprint. */
+  key_tag: string;
+  /** The last time the sweep skipped the connection for it. */
+  sweep_skipped_at?: string;
+  note?: string;
+}
+
+/** The marker from a stored last_result, or null for anything that is not one. */
+export function credentialRejectionOf(lastResult: unknown): CredentialRejection | null {
+  const m = (lastResult as { credential_rejected?: unknown } | null)?.credential_rejected as Record<string, unknown> | undefined;
+  if (!m || typeof m !== "object") return null;
+  if (typeof m.at !== "string" || typeof m.http_status !== "number" || typeof m.key_tag !== "string" || !/^[0-9a-f]{16}$/.test(m.key_tag)) {
+    return null;
+  }
+  return {
+    at: m.at,
+    http_status: m.http_status,
+    key_tag: m.key_tag,
+    ...(typeof m.sweep_skipped_at === "string" ? { sweep_skipped_at: m.sweep_skipped_at } : {}),
+    ...(typeof m.note === "string" ? { note: m.note } : {}),
+  };
+}
+
+const REJECTED_KEY_NOTE =
+  "Garmin rejected this key. The hourly sweep skips this connection until the key changes; /poll, /backfill and the Mac pull still try it.";
 
 export interface GarminConnection {
   vaultSecret: string | null;
@@ -353,7 +409,15 @@ export interface GarminDeps {
 }
 
 export interface GarminRunResult {
-  status: "not_connected" | "disabled" | "mac_pull" | "ok" | "failed";
+  /**
+   * `partial` (BE-077): every data stage succeeded and what it fetched is
+   * saved, but a status or token-cache write failed (`bookkeeping_errors`);
+   * retryable, and never presented as success. `busy` (BE-079): another
+   * server run holds this athlete's slot, so this one called no one.
+   * `skipped`: the hourly sweep left a connection whose key Garmin rejected
+   * alone (`skipped`, and `credential_rejected` in its last_result).
+   */
+  status: "not_connected" | "disabled" | "mac_pull" | "ok" | "partial" | "failed" | "busy" | "skipped";
   activities?: {
     /** Activities read from list windows listed to their end. */
     listed: number;
@@ -396,6 +460,18 @@ export interface GarminRunResult {
   key_expires_at?: string | null;
   errors?: string[];
   retryable?: boolean;
+  /**
+   * Bookkeeping writes that failed (BE-077): integration_status writes and
+   * the token cache. The counts above are what was saved regardless; a later
+   * run repeats the bookkeeping and imports nothing twice.
+   */
+  bookkeeping_errors?: string[];
+  /** With bookkeeping_errors: whether this run's outcome reached integration_status. */
+  status_saved?: boolean;
+  /** `busy`: when the run holding the slot started, and seconds until another may. */
+  busy?: { since: string | null; retry_after_s: number };
+  /** `skipped`: why, and since when. */
+  skipped?: { reason: "credential_rejected"; rejected_at: string; note: string };
 }
 
 /**
@@ -447,6 +523,15 @@ export interface RunLimits {
   wellnessBudgetMs?: number;
   /** Days per weight call; unset is one call for the whole range. A backfill of years splits it. */
   weightChunkDays?: number;
+  /**
+   * Wall time for all of one run's Garmin work (BE-076). Each stage's
+   * deadline is the smaller of its own budget and what is left of this.
+   */
+  runBudgetMs?: number;
+  /** The activity stage's Garmin work: listing and downloads. */
+  activityBudgetMs?: number;
+  /** The weight stage's Garmin work. */
+  weightBudgetMs?: number;
 }
 
 const OVERLAP_MS = 48 * 3_600_000;
@@ -480,6 +565,29 @@ const WELLNESS_CHUNK_DAYS = 7;
 const WELLNESS_DAYS_PER_RUN = 30;
 /** ...and no longer than this: an edge worker's lifetime is 150 s on Free. */
 const WELLNESS_BUDGET_MS = 60_000;
+/**
+ * A server run's Garmin work, every stage and the token exchange together
+ * (BE-076): inside the 150 s edge worker with room for the bookkeeping writes
+ * after it. A request in flight when a deadline passes is cut off.
+ */
+export const RUN_BUDGET_MS = 120_000;
+/** The activity stage: up to 20 list pages and 25 downloads, normally a few seconds. */
+export const ACTIVITY_BUDGET_MS = 40_000;
+/** The weight stage: one range call on the server. */
+export const WEIGHT_BUDGET_MS = 15_000;
+/**
+ * How long one athlete's server run holds its slot (BE-079): no second
+ * server run for the athlete starts within this of the last one's start. The
+ * run budget plus room for the bookkeeping after it, so a run is over before
+ * its lease is.
+ */
+export const RUN_LEASE_MS = 150_000;
+
+/** "40 s", "45 min", "50 ms": a budget as a message says it. */
+function duration(ms: number): string {
+  if (ms >= 60_000 && ms % 60_000 === 0) return `${ms / 60_000} min`;
+  return ms >= 1_000 ? `${Math.round(ms / 1_000)} s` : `${Math.max(0, Math.round(ms))} ms`;
+}
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -635,21 +743,40 @@ function noOriginalFile(e: unknown): boolean {
   return e instanceof GarminError && e.status === 404;
 }
 
-async function bearer(t: GarminTarget, key: string, deps: GarminDeps): Promise<{ token: string; renew: () => Promise<string> }> {
+/**
+ * The bearer for this run: the cached one, or minted within `deadline`. The
+ * cache only saves a later run a mint, so a failed save or drop is reported
+ * through `cacheFailed` (BE-077) and the run carries on with the token it has.
+ */
+async function bearer(
+  t: GarminTarget,
+  key: string,
+  deps: GarminDeps,
+  deadline: Deadline,
+  cacheFailed: (what: string, e: unknown) => Promise<void>,
+): Promise<{ token: string; renew: (d: Deadline | null) => Promise<string> }> {
   const fp = await keyFingerprint(key, deps.base);
   const nowS = Math.floor(deps.now().getTime() / 1000);
-  const mint = async () => {
-    const tok = await mintToken(key, deps.fetchFn, deps.base);
-    await t.saveToken(tok);
+  const mint = async (d: Deadline | null) => {
+    const tok = await mintToken(key, deps.fetchFn, deps.base, d);
+    try {
+      await t.saveToken(tok);
+    } catch (e) {
+      await cacheFailed("token cache save", e);
+    }
     return tok.token;
   };
   const cached = await t.readToken();
-  const token = tokenUsable(cached, fp, nowS) ? cached!.token : await mint();
+  const token = tokenUsable(cached, fp, nowS) ? cached!.token : await mint(deadline);
   return {
     token,
-    renew: async () => {
-      await t.dropToken();
-      return await mint();
+    renew: async (d) => {
+      try {
+        await t.dropToken();
+      } catch (e) {
+        await cacheFailed("token cache drop", e);
+      }
+      return await mint(d);
     },
   };
 }
@@ -722,18 +849,72 @@ export function storeTarget(store: Store, userId: string, capture?: GarminDeps["
  * The server's pull for one user (/sweep, /poll, /backfill). A connection the
  * owner's Mac pulls is left alone: Garmin refuses the key from here, and a run
  * that can only fail would overwrite the Mac's honest status with an error.
+ *
+ * With `claimLeaseMs` (the handler's runs), the run first takes the athlete's
+ * slot (BE-079): of several requests at once exactly one runs, and the rest
+ * are `busy` without a Garmin call. Only a run that would reach Garmin
+ * claims, so a user with nothing connected gets no status row.
+ *
+ * `scheduled` (the hourly sweep) leaves alone a connection whose configured
+ * key is the one Garmin last rejected (CredentialRejection): asking again
+ * with the same key gets the same refusal, every hour, for good. The skip is
+ * recorded in last_result, never silent; a changed key runs again, and so do
+ * /poll, /backfill and the Mac pull, which never pass `scheduled`.
  */
 export async function syncGarmin(
   store: Store,
   userId: string,
   deps: GarminDeps,
-  opts: { since?: Date } = {},
+  opts: { since?: Date; limits?: RunLimits; claimLeaseMs?: number; scheduled?: boolean } = {},
 ): Promise<GarminRunResult> {
   const conn = await store.garminConnection(userId);
   if (conn?.pullMode === "mac") {
     return { status: "mac_pull", key_expires_at: conn.keyExpiresAt };
   }
-  return await runGarmin(storeTarget(store, userId, deps.capture), deps, { ...opts, pulledBy: "server", userId });
+  if (opts.scheduled && conn?.enabled && conn.vaultSecret !== null) {
+    const rejected = await store.credentialRejection(userId, "garmin");
+    // Reading the key is a Vault read, not a Garmin call. No key at all is
+    // not skipped: the run says so without calling Garmin either.
+    const key = rejected ? await store.readVaultSecret(conn.vaultSecret) : null;
+    if (rejected && key !== null && rejected.key_tag === await rejectedKeyTag(key, deps.base)) {
+      const marker: CredentialRejection = { ...rejected, sweep_skipped_at: deps.now().toISOString(), note: REJECTED_KEY_NOTE };
+      const result: GarminRunResult = {
+        status: "skipped",
+        skipped: { reason: "credential_rejected", rejected_at: rejected.at, note: REJECTED_KEY_NOTE },
+        key_expires_at: conn.keyExpiresAt,
+      };
+      try {
+        await store.writeStatus(userId, "garmin", { last_result: { credential_rejected: marker } });
+      } catch (e) {
+        // Checked like any bookkeeping write (BE-077): the result says so.
+        try {
+          await deps.capture?.(e, { stage: "bookkeeping", user_id: userId });
+        } catch {
+          // best effort
+        }
+        result.bookkeeping_errors = [`status (sweep skip): ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)];
+        result.status_saved = false;
+      }
+      return result;
+    }
+  }
+  if (opts.claimLeaseMs !== undefined && conn?.enabled) {
+    const lease = opts.claimLeaseMs;
+    const at = deps.now();
+    const claim = await store.claimRun(userId, "garmin", at.toISOString(), new Date(at.getTime() - lease).toISOString());
+    if (!claim.claimed) {
+      const last = claim.lastAttemptAt === null ? NaN : Date.parse(claim.lastAttemptAt);
+      const left = Number.isNaN(last) ? lease : last + lease - at.getTime();
+      return {
+        status: "busy",
+        busy: { since: claim.lastAttemptAt, retry_after_s: Math.min(Math.ceil(lease / 1000), Math.max(1, Math.ceil(left / 1000))) },
+        key_expires_at: conn.keyExpiresAt,
+      };
+    }
+  }
+  return await runGarmin(storeTarget(store, userId, deps.capture), deps, {
+    since: opts.since, limits: opts.limits, pulledBy: "server", userId,
+  });
 }
 
 /**
@@ -741,6 +922,11 @@ export async function syncGarmin(
  * Each of the three stages runs even if another failed, whatever the failure
  * (Garmin's or ours); the run's outcome and every error are written to
  * integration_status for the owner to see.
+ *
+ * Every stage's Garmin work runs under a deadline within the run's own
+ * (BE-076), and every bookkeeping write is checked (BE-077): a failed one
+ * never stops a stage, is repaired in the outcome write, and makes the run
+ * `partial`, never `ok`.
  */
 export async function runGarmin(
   t: GarminTarget,
@@ -759,40 +945,118 @@ export async function runGarmin(
     wellnessDaysPerRun: opts.limits?.wellnessDaysPerRun ?? WELLNESS_DAYS_PER_RUN,
     wellnessBudgetMs: opts.limits?.wellnessBudgetMs ?? WELLNESS_BUDGET_MS,
     weightChunkDays: opts.limits?.weightChunkDays ?? Infinity,
+    runBudgetMs: opts.limits?.runBudgetMs ?? RUN_BUDGET_MS,
+    activityBudgetMs: opts.limits?.activityBudgetMs ?? ACTIVITY_BUDGET_MS,
+    weightBudgetMs: opts.limits?.weightBudgetMs ?? WEIGHT_BUDGET_MS,
   };
   const stamp = opts.pulledBy ? { pulled_by: opts.pulledBy } : {};
+  /** Wall clock (not deps.now, which tests pin): when this run's Garmin work must be over. */
+  const runEnds = Date.now() + lim.runBudgetMs;
+  const runLabel = `the run's ${duration(lim.runBudgetMs)} deadline`;
+
+  // --- bookkeeping (BE-077). Every integration_status write, and the token
+  // cache, is checked here and never thrown: the imports are idempotent, so a
+  // stage carries on, and what a failed write would have said is re-sent with
+  // the outcome write (`repair`). The run is then `partial`, not `ok`.
+  const bookkeepingErrors: string[] = [];
+  let repair: StatusPatch = {};
+  const noteBookkeeping = async (what: string, e: unknown, quote = true): Promise<void> => {
+    const msg = quote ? `${what}: ${e instanceof Error ? e.message : String(e)}` : `${what} failed`;
+    bookkeepingErrors.push(msg.slice(0, 300));
+    // Ours (the database, Storage, the Keychain) is reported; the Mac's call
+    // to our own routes failing (a GarminError) is the server's to report.
+    if (e instanceof GarminError) return;
+    try {
+      await deps.capture?.(e, { stage: "bookkeeping", user_id: opts.userId });
+    } catch {
+      // reporting is best effort, as in record(); the error is still returned
+    }
+  };
+  const bookkeep = async (what: string, patch: StatusPatch): Promise<boolean> => {
+    try {
+      await t.writeStatus(patch);
+    } catch (e) {
+      repair = { ...repair, ...patch };
+      await noteBookkeeping(`status (${what})`, e);
+      return false;
+    }
+    // Written now: nothing of these fields is left to repair.
+    for (const k of Object.keys(patch) as (keyof StatusPatch)[]) delete repair[k];
+    return true;
+  };
+  const bookkeepingInfo = (saved: boolean): Pick<GarminRunResult, "bookkeeping_errors" | "status_saved"> =>
+    bookkeepingErrors.length > 0 ? { bookkeeping_errors: [...bookkeepingErrors], status_saved: saved } : {};
 
   if (conn.vaultSecret === null) {
     // Fail closed: never a default secret name, which would be another
     // account's key synced into this user's rows.
     const msg = "Garmin is connected but its credentials name no Vault secret; reconnect Garmin.";
-    await t.writeStatus({
+    const saved = await bookkeep("run outcome", {
       ...stamp, last_attempt_at: now.toISOString(), key_expires_at: conn.keyExpiresAt,
       last_error: msg, last_error_at: now.toISOString(), last_error_retryable: false,
     });
-    return { status: "not_connected", errors: [msg], retryable: false, key_expires_at: conn.keyExpiresAt };
+    return { status: "not_connected", errors: [msg], retryable: false, key_expires_at: conn.keyExpiresAt, ...bookkeepingInfo(saved) };
   }
 
-  await t.writeStatus({ ...stamp, last_attempt_at: now.toISOString(), key_expires_at: conn.keyExpiresAt });
+  await bookkeep("attempt", { ...stamp, last_attempt_at: now.toISOString(), key_expires_at: conn.keyExpiresAt });
 
-  const fail = async (e: GarminError): Promise<GarminRunResult> => {
-    await t.writeStatus({
-      last_error: e.message.slice(0, 500), last_error_at: now.toISOString(), last_error_retryable: e.retryable,
+  const fail = async (e: GarminError, lastResult?: Record<string, unknown>): Promise<GarminRunResult> => {
+    const saved = await bookkeep("run outcome", {
+      ...repair, last_error: e.message.slice(0, 500), last_error_at: now.toISOString(), last_error_retryable: e.retryable,
+      ...(lastResult ? { last_result: lastResult } : {}),
     });
-    return { status: "failed", errors: [e.message], retryable: e.retryable, key_expires_at: conn.keyExpiresAt };
+    return { status: "failed", errors: [e.message], retryable: e.retryable, key_expires_at: conn.keyExpiresAt, ...bookkeepingInfo(saved) };
   };
 
   const key = await t.readSecret(conn.vaultSecret);
   if (!key) return await fail(new GarminError(`No Garmin Personal API key in Vault under "${conn.vaultSecret}".`, null, false));
 
   let client: GarminClient;
+  const mintDeadline = startDeadline(runLabel, runEnds - Date.now());
   try {
-    const b = await bearer(t, key, deps);
+    // Never the cache error's text: a failed encrypt can quote its input, the bearer.
+    const b = await bearer(t, key, deps, mintDeadline, (what, e) => noteBookkeeping(what, e, false));
     client = new GarminClient(b.token, deps.fetchFn, deps.base, b.renew);
   } catch (e) {
+    if (e instanceof GarminKeyRejected) {
+      // The key itself was refused: marked, so the hourly sweep stops asking
+      // with this same key (syncGarmin `scheduled`). A tag of it, never it.
+      const marker: CredentialRejection = {
+        at: now.toISOString(), http_status: e.status ?? 401, key_tag: await rejectedKeyTag(key, deps.base), note: REJECTED_KEY_NOTE,
+      };
+      return await fail(e, { credential_rejected: marker });
+    }
     if (e instanceof GarminError) return await fail(e);
     throw e;
+  } finally {
+    mintDeadline.release();
   }
+
+  /**
+   * Start one stage's Garmin work under its deadline (BE-076): the smaller of
+   * its own budget and what is left of the run's. A request in flight when it
+   * passes is cut off (GarminDeadlineError, retryable) and the stage's catch
+   * records it like any retryable failure. `ms` is the budget the stage got;
+   * `end` (in the stage's finally) lifts the deadline. A run whose deadline
+   * passed before the stage began skips it, retryably.
+   */
+  const beginStage = (name: string, budgetMs: number): { deadline: Deadline; ms: number; end: () => void } => {
+    const left = runEnds - Date.now();
+    if (left <= 0) {
+      throw new GarminError(`The run's ${duration(lim.runBudgetMs)} deadline passed before the ${name} stage began; the next run does it.`, null, true);
+    }
+    const ms = Math.min(budgetMs, left);
+    const d = startDeadline(budgetMs <= left ? `the ${name} stage's ${duration(budgetMs)} deadline` : runLabel, ms);
+    client.setDeadline(d);
+    return {
+      deadline: d,
+      ms,
+      end: () => {
+        client.setDeadline(null);
+        d.release();
+      },
+    };
+  };
 
   /**
    * An error as one the owner can read: Garmin's as it is, ours (the database,
@@ -848,10 +1112,16 @@ export async function runGarmin(
   if (opts.since && opts.since.getTime() < since.getTime()) since = opts.since;
   if (since.getTime() < floor) since = new Date(floor);
   if (since.getTime() < normalSince.getTime() && progress.activities_pending_from !== since.toISOString()) {
-    await t.writeStatus({ activities_pending_from: since.toISOString() });
+    // Not saved (BE-077): the outcome write repairs it, and the import is idempotent.
+    await bookkeep("activities_pending_from", { activities_pending_from: since.toISOString() });
   }
   let stoppedAt: string | null = null;
+  /** Downloads left for the next run because the stage's deadline passed between them, not while Garmin was answering. */
+  let deadlineDeferred = 0;
+  let endActivityStage = () => {};
   try {
+    const stage = beginStage("activity", lim.activityBudgetMs);
+    endActivityStage = stage.end;
     const listing = await listActivityWindows(client, since, isoDate(new Date(now.getTime() + DAY_MS)), lim.maxListPages);
     const listed = listing.rows;
     acts.listed = listed.length;
@@ -893,7 +1163,12 @@ export async function runGarmin(
           acts.already_held++;
           continue;
         }
-        if (downloads >= lim.maxDownloads) {
+        // The download cap, or the stage's deadline passing between downloads
+        // (time spent on our side, not waiting on Garmin): what is left is the
+        // next run's, oldest first, and not an error (BE-076).
+        const outOfTime = stage.deadline.signal.aborted;
+        if (downloads >= lim.maxDownloads || outOfTime) {
+          if (outOfTime) deadlineDeferred++;
           acts.deferred++;
           stoppedAt ??= whenUtc(s.startTimeGMT);
           continue;
@@ -964,11 +1239,17 @@ export async function runGarmin(
     if (listing.capped) stoppedAt ??= listing.capped.resumeFrom;
   } catch (e) {
     // A failed or malformed list page lands here too: nothing listed this run
-    // is used, and the pending start stays where it was (A-76).
+    // is used, and the pending start stays where it was (A-76). So does a
+    // request the stage's deadline cut off (BE-076).
     await record("activities", e);
     // The stage stopped: everything from `since` is still pending, unless a
     // later start was already noted.
     stoppedAt ??= since.toISOString();
+  } finally {
+    endActivityStage();
+  }
+  if (deadlineDeferred > 0) {
+    deps.log?.({ event: "garmin_stage_deadline", user_id: opts.userId, stage: "activity", deferred: deadlineDeferred });
   }
   if (noFileIds.length > 0) {
     // The owner's view of what acts.no_file counts: Garmin ids only, never a body.
@@ -980,14 +1261,10 @@ export async function runGarmin(
     deps.log?.({ event: "garmin_activity_non_fit_file", user_id: opts.userId, count: nonFit.length, activities: nonFit });
   }
   // Save where unfinished work starts, or clear it once a run got through.
-  try {
-    if (stoppedAt !== null) {
-      await t.writeStatus({ activities_pending_from: stoppedAt });
-    } else if (progress.activities_pending_from !== null || since.getTime() < normalSince.getTime()) {
-      await t.writeStatus({ activities_pending_from: null });
-    }
-  } catch (e) {
-    await record("activities", e);
+  if (stoppedAt !== null) {
+    await bookkeep("activities_pending_from", { activities_pending_from: stoppedAt });
+  } else if (progress.activities_pending_from !== null || since.getTime() < normalSince.getTime()) {
+    await bookkeep("activities_pending_from", { activities_pending_from: null });
   }
 
   // --- wellness and weight: each from ITS OWN last successful day, not from
@@ -1011,8 +1288,15 @@ export async function runGarmin(
   // an older range a backfill asked for, kept in its own checkpoint
   // (wellness_backfill_next) so it advances run by run without pulling the
   // forward progress back.
+  //
+  // A checkpoint write that fails (BE-077) does not stop the stage: the rows
+  // are upserts, the in-memory checkpoint goes on, and the outcome write
+  // repairs the saved one.
   let wellnessDays = 0;
+  let endWellnessStage = () => {};
   try {
+    const stage = beginStage("wellness", lim.wellnessBudgetMs);
+    endWellnessStage = stage.end;
     let through = progress.wellness_through;
     let backfillNext = progress.wellness_backfill_next;
     let backfillFrom = progress.wellness_backfill_from;
@@ -1025,7 +1309,7 @@ export async function runGarmin(
       if (backfillNext !== null && asked >= backfillNext) return;
       backfillNext = asked;
       backfillFrom = asked;
-      await t.writeStatus({ wellness_backfill_next: asked, wellness_backfill_from: asked });
+      await bookkeep("wellness_backfill", { wellness_backfill_next: asked, wellness_backfill_from: asked });
     };
     let forwardStart: string;
     if (through) {
@@ -1045,10 +1329,11 @@ export async function runGarmin(
     }
     // The budget is checked before EVERY Garmin request, not between chunks:
     // a slow upstream stops the stage within one request of the budget, and
-    // the days done so far are written and their progress saved.
+    // the days done so far are written and their progress saved. A request
+    // still in flight when the stage's deadline passes is cut off (BE-076).
     const clock = deps.elapsedMs ?? Date.now;
     const started = clock();
-    const inBudget = () => clock() - started < lim.wellnessBudgetMs;
+    const inBudget = () => clock() - started < stage.ms;
     let daysLeft = lim.wellnessDaysPerRun;
     const more = () => daysLeft > 0 && inBudget();
     /** Fetches from `from`; returns the last day done, or the day before `from` if none. */
@@ -1078,7 +1363,7 @@ export async function runGarmin(
       if (last < from) break;
       // Never move progress backwards.
       if (!through || last > through) {
-        await t.writeStatus({ wellness_through: last });
+        await bookkeep("wellness_through", { wellness_through: last });
         through = last;
       }
       from = addDays(last, 1);
@@ -1092,30 +1377,36 @@ export async function runGarmin(
         const done = from > end;
         backfillNext = done ? null : from;
         if (done) backfillFrom = null;
-        await t.writeStatus({ wellness_backfill_next: backfillNext, ...(done ? { wellness_backfill_from: null } : {}) });
+        await bookkeep("wellness_backfill", { wellness_backfill_next: backfillNext, ...(done ? { wellness_backfill_from: null } : {}) });
       }
       if (backfillNext !== null && backfillNext > end) {
         backfillNext = null;
         backfillFrom = null;
-        await t.writeStatus({ wellness_backfill_next: null, wellness_backfill_from: null });
+        await bookkeep("wellness_backfill", { wellness_backfill_next: null, wellness_backfill_from: null });
       }
     }
   } catch (e) {
     await record("wellness", e);
+  } finally {
+    endWellnessStage();
   }
 
   // scale bodyweight, through bodyweight_log (ST-109). One range call.
   let weights = 0;
   let weightsSkipped: GarminRunResult["weights_skipped"];
+  let endWeightStage = () => {};
   try {
+    endWeightStage = beginStage("weight", lim.weightBudgetMs).end;
     // The start is the earliest of: the stage's own progress less the overlap
     // (or the first-run window), a backfill's `since`, and a start saved by an
     // earlier run that failed. It is saved before the call, so a failure keeps
     // the same start for the next run instead of a window shifted by a day.
+    // A save that fails (BE-077) is repaired in the outcome write; readings
+    // are inserted by sample id, so a repeat stores none twice.
     let first = maxDay(isoDate(stageStart(progress.weight_through)), floorDay);
     if (progress.weight_pending_from && progress.weight_pending_from < first) first = maxDay(progress.weight_pending_from, floorDay);
     if (first !== progress.weight_pending_from) {
-      await t.writeStatus({ weight_pending_from: first });
+      await bookkeep("weight_pending_from", { weight_pending_from: first });
     }
     // Chunk by chunk, oldest first; each chunk's end is saved as the next
     // start, so a failure part-way keeps what landed and resumes after it.
@@ -1127,7 +1418,7 @@ export async function runGarmin(
       if (w.samples.length) weights += await t.insertBodyweight(w.samples);
       skipped += w.skippedNoUtcTime;
       from = addDays(to, 1);
-      if (from <= today) await t.writeStatus({ weight_pending_from: from });
+      if (from <= today) await bookkeep("weight_pending_from", { weight_pending_from: from });
     }
     if (skipped > 0) {
       weightsSkipped = {
@@ -1135,12 +1426,14 @@ export async function runGarmin(
         reason: "Garmin sent no UTC time (timestampGMT) for these readings, only local wall-clock time, so they were not placed.",
       };
     }
-    await t.writeStatus({
+    await bookkeep("weight_through", {
       weight_pending_from: null,
       ...(!progress.weight_through || today > progress.weight_through ? { weight_through: today } : {}),
     });
   } catch (e) {
     await record("weight", e);
+  } finally {
+    endWeightStage();
   }
 
   const summary = {
@@ -1149,25 +1442,42 @@ export async function runGarmin(
     weights_inserted: weights,
     ...(weightsSkipped ? { weights_skipped: weightsSkipped } : {}),
   };
+  // The outcome, carrying every field a failed write left behind (the
+  // repair). A run with a failed bookkeeping write is never stamped a
+  // success: it records why, so the owner's health view shows it failing
+  // until a clean run (BE-077). Its counts are what was saved regardless.
+  const dataFailed = errors.length > 0;
+  const lastResult = (): Record<string, unknown> =>
+    bookkeepingErrors.length > 0 ? { ...summary, bookkeeping_errors: bookkeepingErrors.slice(0, 5) } : summary;
+  const outcome: StatusPatch = dataFailed
+    ? {
+      last_error: errors.map((e) => e.message).join(" | ").slice(0, 500),
+      last_error_at: now.toISOString(),
+      last_error_retryable: errors.every((e) => e.retryable),
+      last_result: lastResult(),
+    }
+    : bookkeepingErrors.length > 0
+    ? {
+      last_error: `Status bookkeeping failed (${bookkeepingErrors.join(" | ")}); the data this run fetched is saved, and the next run repeats the bookkeeping.`.slice(0, 500),
+      last_error_at: now.toISOString(),
+      last_error_retryable: true,
+      last_result: lastResult(),
+    }
+    : { last_success_at: now.toISOString(), last_error: null, last_error_at: null, last_error_retryable: null, last_result: summary };
+  const saved = await bookkeep("run outcome", { ...repair, ...outcome });
+  // A failed outcome write is a bookkeeping error too: an otherwise clean run
+  // whose success could not be recorded is partial, not ok.
   const result: GarminRunResult = {
-    status: errors.length === 0 ? "ok" : "failed",
+    status: dataFailed ? "failed" : bookkeepingErrors.length > 0 ? "partial" : "ok",
     ...summary,
     key_expires_at: conn.keyExpiresAt,
+    ...bookkeepingInfo(saved),
   };
-  if (errors.length === 0) {
-    await t.writeStatus({
-      last_success_at: now.toISOString(), last_error: null, last_error_at: null, last_error_retryable: null,
-      last_result: summary,
-    });
-    return result;
+  if (dataFailed) {
+    result.errors = errors.map((e) => e.message);
+    result.retryable = errors.every((e) => e.retryable);
+  } else if (result.status === "partial") {
+    result.retryable = true;
   }
-  result.errors = errors.map((e) => e.message);
-  result.retryable = errors.every((e) => e.retryable);
-  await t.writeStatus({
-    last_error: errors.map((e) => e.message).join(" | ").slice(0, 500),
-    last_error_at: now.toISOString(),
-    last_error_retryable: result.retryable,
-    last_result: summary,
-  });
   return result;
 }
