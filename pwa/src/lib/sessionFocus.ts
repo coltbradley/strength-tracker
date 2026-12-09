@@ -248,6 +248,26 @@ export function supersetRoundView(
   };
 }
 
+/**
+ * The member of a run that goes next, for a run WITHOUT the paired round UI (a
+ * two-member run with a timed or done member, or a circuit of three or more).
+ * The same rule `supersetRoundView` uses for its NOW member, over any number of
+ * members: among the members still to do, the one with the fewest working sets
+ * logged, the first in run order on a tie. Mid-round that is the member that
+ * still owes the round; once every member has caught up it is the next round's
+ * first member. Null when every member is finished (#190).
+ */
+export function nextRoundMember(
+  members: readonly RoundMemberProgress[],
+): number | null {
+  let best: number | null = null;
+  members.forEach((member, i) => {
+    if (memberFinished(member)) return;
+    if (best === null || member.progress < members[best].progress) best = i;
+  });
+  return best;
+}
+
 /** One side of a logging decision, counted for the KIND of set being logged
  *  (working sets for a working set, warmups for a warmup). */
 export interface RoundCount {

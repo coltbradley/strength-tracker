@@ -149,6 +149,7 @@ import {
 import type { OutboxEntry } from "../lib/outbox";
 import {
   memberPlacement,
+  nextRoundMember,
   roundPartners,
   supersetGroupEntries,
   supersetRoundView,
@@ -1579,6 +1580,30 @@ export function Session() {
   // secondary button never has to be read twice.
   const advanceTo = partnerEntry ?? nextEntry;
 
+  /** For a run with no paired round UI (a timed or done member, or a circuit
+   *  of three or more), the member that goes next: the one still owing this
+   *  round, or the next round's first member once it closes, by the same rule
+   *  as the paired round (`nextRoundMember`). Null for a straight set, a paired
+   *  run (its `roundView` answers) and a finished run (#190). Progress is read
+   *  from `setsOf`, so a log can ask about the sets it has just added. */
+  const unpairedRunNext = (
+    key: string,
+    setsOf: (e: ExerciseEntry) => { set_type: string }[] = setsForEntry,
+    skippedOf: (e: ExerciseEntry) => boolean = (e) => isExerciseSkipped(skips, e.key),
+  ): ExerciseEntry | null => {
+    if (twoMemberSuperset(orderedEntries, key) !== null) return null;
+    const run = supersetGroupEntries(orderedEntries, key);
+    if (run.length < 2) return null;
+    const index = nextRoundMember(
+      run.map((e) => ({
+        progress: progressSets(e, setsOf(e)),
+        target: targetSets(e),
+        skipped: skippedOf(e),
+      })),
+    );
+    return index === null ? null : run[index];
+  };
+
   // ---- helpers every surface shares ----------------------------------------
   //
   // Defined once, ahead of anything that renders, so the Focus dock, the List
@@ -2355,6 +2380,19 @@ export function Session() {
         if (nextEntry) {
           setFocusKey(nextEntry.key);
           setOpenKey(nextEntry.key);
+        }
+      } else if (!placement.roundOpenAfter) {
+        // A round just closed in a run without the paired round UI: the open
+        // card moves to the next round's first member, as the paired round's
+        // NOW does (#190). Mid-round the card stays where the lifter put it.
+        const goingOn = unpairedRunNext(
+          entryToLog.key,
+          (e) => setsForEntryOf(e, next, rx, knownRxIds),
+          (e) => isExerciseSkipped(skips, e.key) && e.key !== entryToLog.key,
+        );
+        if (goingOn && goingOn.key !== entryToLog.key) {
+          setFocusKey(goingOn.key);
+          setOpenKey(goingOn.key);
         }
       }
 
@@ -3595,7 +3633,9 @@ export function Session() {
         ? `Next: ${going.name} · by feel`
         : `Next: ${going.name} · set ${Math.min(entryProgress(going) + 1, total)} of ${total}`;
     }
-    const target = openEntry && !entryDone(openEntry) ? openEntry : advanceTo;
+    const target =
+      (openEntry ? unpairedRunNext(openEntry.key) : null) ??
+      (openEntry && !entryDone(openEntry) ? openEntry : advanceTo);
     if (!target) return null;
     const position = nextPositionText(target, draftOf(target)) ?? "by feel";
     return `Next: ${target.name} · ${position}`;
@@ -4121,6 +4161,13 @@ export function Session() {
     if (focusSupersetPair) {
       const member = supersetInfo.get(nowEntry.key)?.tag ?? "";
       return `NEXT SET · ${member} · ${nowEntry.name}${position ? ` · ${position}` : ""}`;
+    }
+    // a run without the paired round UI names the member that goes next (#190)
+    const runNext = unpairedRunNext(nowEntry.key);
+    if (runNext) {
+      const runPosition = nextPositionText(runNext, draftOf(runNext));
+      const member = supersetInfo.get(runNext.key)?.tag ?? "";
+      return `NEXT SET · ${member} · ${runNext.name}${runPosition ? ` · ${runPosition}` : ""}`;
     }
     return position === null ? "NEXT SET" : `NEXT SET · ${position.toUpperCase()}`;
   })();
