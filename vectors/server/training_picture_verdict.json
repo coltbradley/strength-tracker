@@ -1,5 +1,5 @@
 {
-  "about": "The Today verdict's precedence table (TP-5, ST-124). The SQL function training_picture_verdict in supabase/migrations/20261208170000_tp5_today_verdict.sql (row 8 names the strength.fatigue_flags rule since 20261209060000, #155) is the authority; these cases are hand-computed from the table in docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 3.1 and replayed against it by scripts/guardrail-vectors.test.mjs. The native Today (TP-14) replays the same file: facts in, the same row and sentence out. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Every case is dated Tuesday 2026-12-08, so a day renders as today, yesterday, a weekday within the week (Sat) or a date (Nov 28). Safety facts are guardrail_safety's verdicts as it returns them; a rule-stating verdict's evidence is checked against guardrail_evidence(rule) by the test, not written here. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry.",
+  "about": "The Today verdict's precedence table (TP-5, ST-124). The SQL function training_picture_verdict in supabase/migrations/20261208170000_tp5_today_verdict.sql (row 8 names the strength.fatigue_flags rule since 20261209060000, #155; since 20261209140000, #156, row 7 skips a phase whose not_yet_on is set: the day of the athlete's Not yet, which training_picture_today sets only while it stands) is the authority; these cases are hand-computed from the table in docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 3.1 and replayed against it by scripts/guardrail-vectors.test.mjs. The native Today (TP-14) replays the same file: facts in, the same row and sentence out. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Every case is dated Tuesday 2026-12-08, so a day renders as today, yesterday, a weekday within the week (Sat) or a date (Nov 28). Safety facts are guardrail_safety's verdicts as it returns them; a rule-stating verdict's evidence is checked against guardrail_evidence(rule) by the test, not written here. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry.",
   "functions": {
     "training_picture_verdict": {
       "args": ["jsonb"],
@@ -254,6 +254,45 @@
           "args": [{"today": "2026-12-08", "phases": [
             {"phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build", "model_eligible": false}]}],
           "expect": {"row": 7, "model_eligible": false}
+        },
+        {
+          "name": "row 7 quiet (#156): a phase the athlete said Not yet to does not fire, and is not ranked lower",
+          "args": [{"today": "2026-12-08", "phases": [
+            {"phase_id": "ph1", "phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build",
+             "not_yet_on": "2026-12-05"}]}],
+          "expect": {"row": 9, "key": "on_plan", "sentence": "On plan. Nothing flagged.", "points_at": null, "also": 0, "rows": []}
+        },
+        {
+          "name": "row 7 quiet (#156): not_yet_on null is no Not yet; the phase fires",
+          "args": [{"today": "2026-12-08", "phases": [
+            {"phase_id": "ph1", "phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build",
+             "not_yet_on": null}]}],
+          "expect": {"row": 7, "sentence": "Ready to move to Build.", "also": 0, "rows": [7]}
+        },
+        {
+          "name": "row 7 quiet (#156): the lead's quiet phase leaves the other track's ready phase, which is not outranked or counted",
+          "args": [{"today": "2026-12-08", "lead": "endurance", "phases": [
+            {"phase_id": "ph1", "phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build",
+             "not_yet_on": "2026-12-08"},
+            {"phase_id": "ph2", "phase": "Accumulation", "track": "strength", "ready": true, "passed": 1, "next_phase": "Intensification"}]}],
+          "expect": {"row": 7, "sentence": "Ready to move to Intensification.", "side": "lifting", "also": 0, "rows": [7],
+                     "params": {"phase_id": "ph2", "phase": "Accumulation"}}
+        },
+        {
+          "name": "row 7 quiet (#156): the verdict falls through to row 8",
+          "args": [{"today": "2026-12-08",
+            "phases": [{"phase": "Accumulation", "track": "strength", "ready": true, "passed": 1, "next_phase": "Intensification",
+                        "not_yet_on": "2026-12-01"}],
+            "fatigue_flags": [{"exercise_id": "Barbell_Squat", "lift": "Barbell Squat", "flag": "e1rm_down", "latest_on": "2026-12-07", "on_strength_line": true, "slot": 1}]}],
+          "expect": {"row": 8, "sentence": "Watch Barbell Squat: e1RM down two sessions in a row.", "rows": [8]}
+        },
+        {
+          "name": "row 7 quiet (#156): the safety rows are read as before (a red flag still wins; only row 7 leaves rows)",
+          "args": [{"today": "2026-12-08",
+            "safety": [{"rule": "red_flag.bone_stress", "outcome": "refer", "signs": ["pain hopping"], "reported_at": "2026-12-07T08:00:00Z"}],
+            "proposals": [{"source": "phase_transitions", "id": "t1", "summary": "extend Base to Dec 20", "proposed_at": "2026-12-01T00:00:00Z"}],
+            "phases": [{"phase": "Base", "track": "running", "ready": true, "passed": 2, "next_phase": "Build", "not_yet_on": "2026-12-06"}]}],
+          "expect": {"row": 1, "key": "red_flag", "sentence": "Stop running: pain hopping. See a clinician.", "also": 0, "rows": [1, 6]}
         },
         {
           "name": "row 8: a fatigue flag on the Strength line's lift is named first, stating strength.fatigue_flags; no load in the sentence",

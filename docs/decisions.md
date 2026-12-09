@@ -6204,7 +6204,7 @@ Migration `20261208170000_tp5_today_verdict.sql`. Branch
   answers "Not yet" to a row-7 card that fires from gates alone. There is no
   place to record that answer without a schema change (an athlete-written
   dismissal, or a `report_prompts` kind), so it waits for that spec's approval
-  (#156).
+  (#156; done: see "Row 7 stays quiet after Not yet (#156)" below).
 - Fatigue flags as a catalogue rule, so row 8 can carry evidence (#155; done:
   see "Fatigue flags are a catalogue rule (#155)" below).
 
@@ -7598,3 +7598,213 @@ proposals") and 8. Migration
   by a test, serves both runtimes.
 - *Leaving the engine's fingerprint NULL.* NULL means "written before #189";
   an engine row from today without one would claim to be older than it is.
+
+## 2026-12-09: Fuel and protein coach rules (TP-11, ST-130)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`
+sections 5.2, 5.3, 6.2, 6.3, 6.5, 7 and 10. Migration
+`20261209150000_fuel_rules.sql`. Branch `feat/tp11-fuel-rules`. Builds on
+TP-10's `v_fuel_history`, TP-7's allowed actions, TP-13's evidence policy and
+the `coach_observations` frozen-evidence rule.
+
+**What landed.**
+- **`fuel.gut_training` is an allowed action**, kind `fuel` of
+  `guardrail_allowed_actions` (no scope). Inside `ultra.fuelling`'s window
+  (`from_days_before`) before an A race of its `min_race_km` or more, it
+  offers `gut_training.next` (the default) and, beside a step up,
+  `gut_training.hold`. The pure rule is `gr_gut_training`, vectored. Safety
+  that holds running holds it; outside the window it is `not_evaluable`, with
+  the reason.
+- **`fuel.under_fuelling` is an observation** in `coach_observations`: topic
+  `fueling`, open, no check-back date, so the coach's context lists it at
+  once. A daily job (`observe_under_fuelling`, pg_cron "under-fuelling",
+  10:47 UTC) records it. The coach's `record_observation` may record it too,
+  citing the rule. Either way a trigger on `coach_observations` accepts it only
+  when `fuel_under_fuelling` says `due`, read under the athlete's observation
+  lock, and freezes the engine's count into the evidence (`under_fuelling`).
+  The pure rule is `gr_under_fuelling`, vectored. A new observation
+  supersedes an open earlier one.
+- **`protein.target`**, shown and never tracked: `protein_target(user,
+  model_read)` gives the g/kg band a day and a meal, and whole grams at the
+  latest bodyweight. Nothing is captured.
+- **`nutrition.no_tracking`**, a catalogue row with no parameter: calorie
+  counting, macro tracking, food diaries, meal photos and protein intake
+  capture are refused, so the coach reads the refusal with its four evidence
+  fields in `get_guardrails`. validate-db holds that no table or column
+  captures intake.
+- **`coach_fuel(user)`** is the state document's `fuel` field (spec 5.2):
+  the last long runs' g/h, total and gut tap (or `not_reported`), and the
+  gut-training actions when active. `coach_state` still says `unknown`: #188
+  owned it while this was built, and reading `coach_fuel` there is #205.
+- **MCP `get_fuelling`** (read, on for the in-app coach) returns
+  `coach_fuel`, `fuel_under_fuelling` and the model's `protein_target`.
+  `record_observation` passes the trigger's refusal (23514) through as the
+  database's words.
+
+**Every number is a catalogue parameter**, read through `guardrail_param`.
+New parameters: `fuel.gut_training.median_runs` 3 (2-5),
+`fuel.under_fuelling.repeat_weeks` 6 (4-12), and `protein.target`'s 1.6 and
+1.8 g/kg a day and 0.3 and 0.4 g/kg a meal. TP-1 kept the first two in the
+summaries until the piece that computes them needed them. The window, the
+42.2 km and the 90 g/h ceiling are `ultra.fuelling`'s. The CONVENTION ones
+keep the ST-181 marker. The gut tap's cut points (0-1 up, 2 hold, 3 down) are
+the 0-3 scale's own words: the rule's definition, as TP-7's one-RPE margin.
+
+**Choices, each the conservative reading:**
+- **Protein is MODERATE, not CONVENTION.** Spec 6.3 tags the band STRONG
+  (1.6) and MODERATE (1.8), and the evidence policy says never label studied
+  evidence "not tested in studies". The row takes the weaker of the two. Its
+  numbers are fixed defaults with no override bounds (only CONVENTION rows have
+  bounds), so the athlete cannot move them; the owner confirms them with the
+  ST-181 list.
+- **The step needs a known intake.** "+10 after gut <= 1" steps up only when
+  the latest long run also reported its carbohydrate. A tap with no intake
+  holds. Gut 3 steps down whatever was reported. With no reported run, the
+  target is the start with no step.
+- **The median** is of the last `median_runs` long runs (`v_fuel_history`'s
+  over 90 minutes) with carbohydrate reported, rounded to 0.1 g/h like the
+  rate. `median_n` is its count. A reported 0 g is an answer and counts. The
+  target is clamped to [0, ceiling] and says when the ceiling cut it.
+- **The ceiling** is the race's live plan (`race_plans.fuelling
+  .carbs_g_per_h`), else `ultra.fuelling.max_g_per_h`. Only the athlete writes
+  race plans (no service-role writer), so a plan above 90 is the athlete
+  asking.
+- **"Fires" means 3 of the last 5 runs of 2 h or more with carbohydrate
+  reported, strictly under 30 g/h** (30.0 is not under). With fewer than 5
+  such runs, 3 under still holds; 2 never does. A short run, or one with only a
+  gut tap, never counts.
+- **Twice is refused in SQL, for every writer.** The trigger, not the job,
+  holds the throttle. It counts any row citing the rule (the engine's
+  `engine_rule` marker, or `fuel.under_fuelling` in `rule_evidence`), except a
+  PERSONAL finding (`basis personal_evidence`), which cites a rule it would
+  tune.
+- **A pattern must be current.** An observation also needs a counted run
+  newer than the last observation and from inside the repeat window
+  (`stale` otherwise). Without that, the first daily run would record a
+  year-old pattern, and the same five runs would be restated every 6 weeks
+  after the athlete stopped running long. This is a reading, not a new number:
+  it reuses `repeat_weeks`. The owner confirms it with ST-181.
+- **What a model may read.** g/h is built on the run's file (its duration).
+  `coach_fuel` and `fuel_under_fuelling` are model reads, so a run the model
+  may not read keeps its total and gut tap and withholds its g/h. The action
+  carries `model_eligible` (every run in its median may be read), and
+  `coach_fuel` withholds its g/h figures otherwise, as `coach_state` withholds
+  the long run. The under-fuelling count is evaluated over the actual last
+  runs, and one the model may not read withholds the count and records nothing
+  (`withheld`): counted, never measured (TP-9). Evaluating the readable runs
+  alone could skip newer runs that disagree. `protein_target(user, true)`
+  reads `v_bodyweight_model`.
+- **Deleting an observation** is the athlete's choice (owner delete policy):
+  the rule may be recorded again on a newer run. No append-only marker was
+  added for this.
+
+**Not done here:**
+- The state document's `fuel` field in `coach_state`: #205, not
+  `copilot-ready`.
+- Showing protein "once when a strength development block starts" and the
+  native fuel surfaces: the app's (TP-14, TP-15) and the coach's. The read is
+  `protein_target`.
+- Spec 6.2's race-plan and debrief comparison and the "drink to thirst"
+  language are coach-prompt work outside ST-130.
+- AGENTS.md is 21 words under its budget and gains nothing; the rules are in
+  `docs/rules/endurance-and-wellbeing.md` (Fuel rules).
+
+**Rejected:**
+- *Gut training inside kind `running`.* It is not an alternative to `long_run`
+  but a figure for the same run, and `coach_state` would have shown its id
+  with no number while #188 changes that function.
+- *Only the job may record the observation.* TP-13 built `record_observation`
+  for it ("the existing observation path"); the trigger makes both paths one
+  rule.
+- *Counting the readable runs alone* toward under-fuelling. See "What a model
+  may read".
+
+## 2026-12-09: Row 7 stays quiet after Not yet (#156)
+
+Approved: native-focus decision 6 (entry above, "Native focus and Garmin
+frames approved"); spec `docs/superpowers/specs/2026-12-08-native-focus-and-garmin-frames.md`
+§4 X4. Training-picture spec §3.1, row 7. Migration
+`20261209140000_row7_not_yet_quiet.sql`. Branch `fix/row7-not-yet-quiet`.
+Closes TP-5's "Left open" item (#156).
+
+**Where a "Not yet" is recorded.**
+- **A coach's proposal:** `phase_transitions.dismissed_at`, as before (only
+  the athlete dismisses, `guard_phase_transition`). It is now read.
+- **A card that fired from the gates alone:** a `report_prompts` row of the
+  new kind `phase_advance`, `skipped = true`, naming the phase in the new
+  column `report_prompts.phase_id`. No new table, no per-user setting.
+  - `report_prompts` already records asks and skips, and TP-10's fuel prompt
+    uses it the same way: a recorded skip keeps a prompt from repeating.
+  - The column is needed. Two tracks can each have a phase ready on the same
+    day and the card names one of them; the time alone cannot say which.
+    `phase_id` is a composite key to the athlete's own phase (`on delete
+    cascade`). A CHECK holds that a `phase_advance` prompt names a phase and
+    no other kind does. The kind CHECK is rebuilt from TP-10's replayed list
+    with `phase_advance` appended; TP-10's "only a fuel prompt names a run"
+    is untouched and keeps `activity_id` null here.
+  - Not an athlete-written dismissed transition: an athlete's
+    `phase_transitions` row is confirmed on insert
+    (`phase_transitions_athlete_confirmed`), and that table is phase state.
+    A "Not yet" changes no state.
+  - Only from the athlete's own session (`guard_phase_advance_prompt`, as
+    for a dismissal): the service role, so the MCP server and the coach,
+    cannot answer "Not yet" for them or change the answer.
+  - `skipped = false` is an ask, not an answer; only a skip quiets row 7.
+  - `phase_id` is nullable with no default, so a PostgREST bulk insert of
+    any other kind that omits it writes NULL, which is right. No row builder
+    changes.
+- **Sync: none.** `report_prompts` is in `sync.never_sync` (20261208010000,
+  "server-side prompt scheduling"; TP-10 kept it there). No stream's shape
+  changes, so the migration has no `sync.stream_changed`. The device that
+  wrote the Not yet holds it in its outbox until it lands; every device
+  reads the quiet through `training_picture_today`.
+
+**"Something changes", precisely.** A Not yet counts for a current phase
+when it names that phase and was said in the phase's current run: after the
+confirmation of the transition that began the run (the confirmed transition
+into the phase, other than an extension, effective on `v_phase_state`'s
+`phase_started_on`), and on or after that day. A prompt is said at
+`responded_at`, else `scheduled_for`, never later than now; a dismissal at
+`dismissed_at`. The newest such Not yet stands, and row 7 stays quiet for the
+phase until:
+1. **a new phase starts:** the phase is no longer current (an advance, skip
+   or drop back, or a new season), or a new run of it (repeat, restart, drop
+   back into it) is confirmed after the Not yet and in effect; or
+2. **a new gate passes:** a gate of the phase passes today that did not pass
+   on the day the Not yet was said, as `evaluate_phase_gates` measures that
+   day (the same gates, matched by list and position, from the same run
+   start).
+
+Not a change: time passing, the same gates still passing, a gate that passed
+then failing and passing again, an extension, a deadline (`at_max`). Gates
+are measured by the day, so a gate that first passes later on the same day
+as the Not yet is not new. A Not yet said after row 7 returns starts again
+from its own day.
+
+**The verdict.** `training_picture_verdict` (from #155's replayed body): a
+phase fact whose `not_yet_on` is set (the day of the standing Not yet, or
+null) never matches row 7. The phase is quiet, not ranked lower, and is not
+in `rows` or `also`. `vectors/server/training_picture_verdict.json` gains
+five cases. `training_picture_today` (from #175's replayed body) sets
+`not_yet_on`; only its ROW 7 loop changes, and #175's two fenced statements
+are untouched. The Today JSON gains no key: the season sub-line keeps the
+phase, and the season card still reads `evaluate_phase_gates`. Rows 1-6, 8
+and 9 read nothing new; validate-db shows a red flag still winning over a
+quiet phase.
+
+**Choices:**
+- **Which coach proposals count:** a dismissed `advance` from the phase,
+  on the live plan. A dismissed extension, repeat, drop back or skip says
+  something else (stay longer, go back, jump ahead), so row 7 still fires
+  after one (validate-db, for an extension).
+- **Re-measured, never stored.** What passed on the day of the Not yet is
+  `evaluate_phase_gates` as of that day, not a snapshot: no derived value is
+  stored, and the client never says what passed. It costs one more
+  evaluation, only when row 7 would fire and a Not yet stands. Two index
+  probes per current phase run on every read, so view-perf's
+  `training_picture_today` probes time them.
+- **Known limit.** `key_session_done` passes on a race's linked activity, or
+  a strength test's sets on its day, whatever date it is evaluated for, so a
+  key session done after the Not yet reads as passing on its day too, and
+  does not bring row 7 back. The gate evaluator, not this rule, is the
+  place to fix that (#203).

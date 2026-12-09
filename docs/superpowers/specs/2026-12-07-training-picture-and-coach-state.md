@@ -81,7 +81,7 @@ It always points at one line below it. It is never a grade or a colour band.
 | 4 | Pain over the rule's threshold, or worse next morning | "Hold {side}: {site} {nrs}/10 since {day}." | feel line |
 | 5 | Logged gap of 15+ days on a side | "Returning after {n} days off {side}: {detraining action}." | today line |
 | 6 | Pending proposal | "Decision waiting: {proposal summary}." | proposal card |
-| 7 | A phase's exit gates pass | "Ready to move to {next phase}." | season card |
+| 7 | A phase's exit gates pass, unless the athlete's "Not yet" to it stands (#156) | "Ready to move to {next phase}." | season card |
 | 8 | Strength fatigue flag | "Watch {lift}: {flag}." | strength line |
 | 9 | Otherwise | "On plan." plus "Nothing flagged." or one watch item (pain under threshold) | — |
 
@@ -611,7 +611,7 @@ carries `{tag, source, population, risk}`. The model:
 | `adaptation_proposals` provenance | Section 5.4 columns, nullable, no defaults (NULL = written before provenance existed) | Server-set; the existing guard keeps rows fixed once decided |
 | `guardrail_overrides.basis` | `athlete_choice` / `personal_evidence`, default `athlete_choice` | Existing policies |
 | `activity_streams.channel` | Widened with `rr` (beat-to-beat intervals, ms) | Sync only, as today |
-| `report_prompts.kind` | Widened with `fuel` and `screening` | Existing |
+| `report_prompts.kind` | Widened with `fuel` and `screening`; `phase_advance` with `phase_id` (#156: a gates-only "Not yet" to row 7) | Existing; a `phase_advance` prompt only from the athlete's own session |
 | `guardrail_catalogue()` | New CONVENTION rows: `load.coverage`, `load.estimate`, `load.usual`, `progression.*`, `fuel.gut_training`, `fuel.under_fuelling`, `zones.change_threshold`, `zones.aet_bands` | A replacing migration plus vectors (`vectors/server/guardrails.json`) |
 
 **Derived (views and invoker functions, nothing stored):**

@@ -7,8 +7,10 @@ import { MCP_MAX_REQUEST_BODY_BYTES } from "../lib/requestBody.ts";
 import { assertEvidenceWithinRequestLimit, trimmedText } from "../lib/writeValidation.ts";
 import { type CitedRule, readRuleEvidence, RULE_KEY } from "../lib/evidence.ts";
 import {
+  dbRefusal,
   guard,
   jsonResult,
+  OBSERVATION_REFUSED,
   ToolError,
   type RequestContext,
 } from "../lib/errors.ts";
@@ -163,7 +165,10 @@ export function registerCoachObservations(
         "never as a live number. When the conclusion applies a guardrail " +
         "rule (an under-fuelling pattern, a gut-training step), pass its key " +
         "in rules: the server freezes the rule's tag, source, population and " +
-        "risk with it. When it is the athlete's own response over 3 or more " +
+        "risk with it. fuel.under_fuelling is the engine's count (get_fuelling): " +
+        "it is accepted only when that count holds, at most once per its repeat " +
+        "window, and the engine's numbers are frozen with it; the engine records " +
+        "it daily on its own. When it is the athlete's own response over 3 or more " +
         "comparable exposures, pass basis 'personal_evidence' with exposures: " +
         "that may tune a CONVENTION default only, and the athlete decides in " +
         "the app whether to.",
@@ -245,21 +250,23 @@ export function registerCoachObservations(
           ...(ruleEvidence.length === 0 ? {} : { rule_evidence: ruleEvidence }),
           ...(args.basis === undefined ? {} : { basis: args.basis, exposures: args.exposures }),
         };
-        const rows = must(
-          await db.client
-            .from("coach_observations")
-            .insert({
-              user_id: db.ownerId,
-              topic: args.topic,
-              observation: args.observation,
-              recommendation: args.recommendation ?? null,
-              evidence,
-              check_back_on: args.check_back_on ?? null,
-              status: "open",
-            })
-            .select("id, topic, observation, check_back_on, created_at"),
-          "record observation",
-        ) as unknown as ObservationRow[];
+        const res = await db.client
+          .from("coach_observations")
+          .insert({
+            user_id: db.ownerId,
+            topic: args.topic,
+            observation: args.observation,
+            recommendation: args.recommendation ?? null,
+            evidence,
+            check_back_on: args.check_back_on ?? null,
+            status: "open",
+          })
+          .select("id, topic, observation, check_back_on, created_at");
+        // TP-11: an observation citing fuel.under_fuelling is the engine's
+        // count, accepted at most once per its repeat window; the database
+        // refuses it otherwise and says why, for the model.
+        if (res.error) throw dbRefusal(res.error, "record observation", [OBSERVATION_REFUSED]);
+        const rows = must(res, "record observation") as unknown as ObservationRow[];
 
         return jsonResult({
           data: {

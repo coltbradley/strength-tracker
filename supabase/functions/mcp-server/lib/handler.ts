@@ -93,6 +93,7 @@ import {
 import { registerCalculateZones, registerGetGuardrails } from "../tools/guardrails.ts";
 import { registerGetZoneSets, registerProposeZoneSet } from "../tools/zone_sets.ts";
 import { registerGetTrainingState } from "../tools/training_state.ts";
+import { registerGetFuelling } from "../tools/fuelling.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
 // C · the loop
@@ -206,6 +207,10 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   // TP-8 the coach's state document: a read of coach_state for db.ownerId,
   // the same JSON the in-app coach's per-turn block renders.
   registerGetTrainingState(server, db, ctx);
+  // TP-11 fuel and protein: a read (coach_fuel, fuel_under_fuelling and
+  // protein_target for db.ownerId, every one a model read). On for the in-app
+  // coach: it writes nothing (reviewed against coach/lib/disabledTools.ts).
+  registerGetFuelling(server, db, ctx);
   return server;
 }
 

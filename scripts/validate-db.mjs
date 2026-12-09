@@ -13976,6 +13976,576 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- #156: Today row 7 stays quiet after "Not yet" (20261209140000) ----------
+// docs/decisions.md 2026-12-09 "Row 7 stays quiet after Not yet (#156)";
+// native-focus decision 6. A gates-only "Not yet" is a report_prompts row of
+// kind phase_advance naming the phase, skipped; a coach's advance the athlete
+// dismissed counts the same. Row 7 then stays quiet for that phase until a
+// gate passes that did not pass on the day it was said, or a new phase run
+// starts. The pure table's side is replayed from
+// vectors/server/training_picture_verdict.json (scripts/guardrail-vectors.test.mjs).
+console.log("\n#156 Today row 7 after Not yet:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f56${String(n).padStart(2, "0")}`;
+  const N = { gates: u(1), run: u(2), coach: u(3), other: u(4) };
+  const everyone = Object.values(N);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'st156-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [N.gates])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const at = (n, hour = 12) => `${day(n)}T${String(hour).padStart(2, "0")}:00:00Z`;
+  // A finished lift of `sets` working sets of the same squat (no fatigue
+  // flag: the e1RM never drops), written as the PWA's outbox would.
+  const session = async (uid, n, sets = 2) => {
+    const id = (await one(`insert into sessions (id, user_id, started_at, ended_at) values (gen_random_uuid(), $1, $2, $3) returning id`,
+      [uid, at(n, 8), at(n, 9)])).id;
+    for (let i = 0; i < sets; i++) {
+      await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                      values (gen_random_uuid(), $1, $2, 'Barbell_Squat', $3, 'working', 80, 5, $4)`, [uid, id, i, at(n, 8)]);
+    }
+  };
+  const plan = async (uid) => (await one(
+    `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at, lead)
+     values ($1, '#156 season', $2, $3, now(), 'strength') returning id`, [uid, day(-60), day(120)])).id;
+  const phase = async (uid, planId, pos, name, kind, s, e, gates = { all: [], any: [] }) => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+     values ($1, $2, $3, $4, 'strength', $5, $6, $7, $8) returning id`,
+    [uid, planId, pos, name, kind, s, e, JSON.stringify(gates)])).id;
+  // The athlete's own confirmed transition, and a coach's proposal.
+  const move = async (uid, planId, kind, from, to, on, revised = null) => (await asUser(uid,
+    `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on)
+     values ($1, $2, $3, $4, $5, $6, $7) returning id`, [uid, planId, from, to, kind, on, revised])).rows[0].id;
+  const propose = async (uid, planId, kind, from, to, on, revised = null) => (await asService(
+    `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on,
+                                    reason, proposed_by, confirmed_at)
+     values ($1, $2, $3, $4, $5, $6, $7, 'The gates pass', 'coach', null) returning id`,
+    [uid, planId, from, to, kind, on, revised])).rows[0].id;
+  // The guard stamps confirmed_at and dismissed_at with now(). A run that
+  // began weeks ago was confirmed then, and a dismissal can be days old, so
+  // the fixture backdates the stamp with the guard off (test harness only, as
+  // TP-9's pastConfirmed does).
+  const backdate = async (id, column, n) => {
+    await db.exec(`alter table phase_transitions disable trigger phase_transitions_guard`);
+    try {
+      await db.query(`update phase_transitions set ${column} = $2::timestamptz where id = $1`, [id, at(n, 6)]);
+    } finally {
+      await db.exec(`alter table phase_transitions enable trigger phase_transitions_guard`);
+    }
+  };
+  // "Not yet" on a gates-only card, as the app records it: a phase_advance
+  // prompt, answered (n days ago, or now) and skipped.
+  const notYet = (uid, phaseId, n = null, skipped = true) => {
+    const when = n === null ? new Date().toISOString() : at(n);
+    return asUser(uid,
+      `insert into report_prompts (id, user_id, kind, scheduled_for, channel, responded_at, skipped, phase_id)
+       values (gen_random_uuid(), $1, 'phase_advance', $2::timestamptz, 'in_app', $2::timestamptz, $3, $4)`,
+      [uid, when, skipped, phaseId]);
+  };
+  const picture = async (uid) => (await asUser(uid, `select training_picture_today($1::uuid) as t`, [uid])).rows[0].t;
+  const verdictOf = async (uid) => {
+    const v = (await picture(uid)).verdict;
+    return [v.row, v.sentence, v.rows];
+  };
+  const QUIET = [9, "On plan. Nothing flagged.", []];
+  // Ready on one of two ways out: two sessions in three weeks passes on the
+  // fixture's two lifts; six working sets (four logged) does not, yet.
+  const twoWays = { all: [], any: [{ gate: "sessions_done", count: 2, window_weeks: 3 }, { gate: "working_sets_done", min_sets: 6 }] };
+  const season = async (uid, gates, extra = []) => {
+    const planId = await plan(uid);
+    const acc = await phase(uid, planId, 0, "Accumulation", "accumulation", day(-20), day(20), gates);
+    const int = await phase(uid, planId, 1, "Intensification", "intensification", day(21), day(60), extra[0]);
+    const real = extra.length > 0 ? await phase(uid, planId, 2, "Realization", "realization", day(61), day(100)) : null;
+    const start = await move(uid, planId, "start", null, acc, day(-20));
+    await backdate(start, "confirmed_at", -20);
+    await session(uid, -5);
+    await session(uid, -4);
+    return { plan: planId, acc, int, real };
+  };
+  const G = await season(N.gates, twoWays);
+  const R = await season(N.run, { all: [{ gate: "sessions_done", count: 2, window_weeks: 3 }], any: [] },
+    [{ all: [{ gate: "time_in_phase", min_weeks: 0 }], any: [] }]);
+  const C = await season(N.coach, twoWays);
+  const O = await season(N.other, twoWays);
+
+  await check("#156: report_prompts takes phase_advance, naming one of the athlete's own phases; only it names a phase; fuel kept", async () => {
+    const def = (await one(`select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'report_prompts_kind_check'`)).d;
+    assertEq([...def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]), [
+      "daily_readiness", "ostrc_weekly", "next_morning_pain", "followup", "session_rpe", "red_flag", "stage_check",
+      "screening", "fuel", "phase_advance"], "the replayed kinds, phase_advance appended");
+    const act = (await asService(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, fidelity)
+                                  values ($1, 'manual', 'st156-1', 'run', now() - interval '2 days', 6000, 6000, 0) returning id`,
+      [N.other])).rows[0].id;
+    const insert = (cols, vals) => asUser(N.other,
+      `insert into report_prompts (id, user_id, scheduled_for, channel, skipped, ${cols})
+       values (gen_random_uuid(), '${N.other}', now(), 'in_app', true, ${vals})`);
+    assertEq(await codeOf(() => insert("kind", "'phase_advance'")), "23514", "a Not yet names its phase");
+    assertEq(await codeOf(() => insert("kind, phase_id", `'daily_readiness', '${O.acc}'`)), "23514", "only phase_advance names a phase");
+    assertEq(await codeOf(() => insert("kind, phase_id, activity_id", `'phase_advance', '${O.acc}', '${act}'`)), "23514",
+      "TP-10's rule holds: only a fuel prompt names a run");
+    assertEq(await codeOf(() => insert("kind", "'fuel'")), "23514", "a fuel prompt still names its run");
+    await insert("kind, activity_id", `'fuel', '${act}'`);
+    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'report_prompts'`)).n, 1,
+      "report_prompts stays never-synced: no stream changes");
+    const fn = await one(`select p.prosecdef, has_function_privilege('authenticated', p.oid, 'execute') as authed,
+                                 has_function_privilege('anon', p.oid, 'execute') as anon
+                            from pg_proc p where p.oid = 'public.guard_phase_advance_prompt()'::regprocedure`);
+    assertEq(fn, { prosecdef: false, authed: false, anon: false }, "the guard is an invoker trigger nobody calls");
+  });
+
+  await check("#156 row 7: after a gates-only Not yet the phase is quiet; time, the same gates and an extension change nothing", async () => {
+    assertEq(await verdictOf(N.gates), [7, "Ready to move to Intensification.", [7]], "the card fires from the gates alone");
+    await notYet(N.gates, G.acc, -3, false);
+    assertEq(await verdictOf(N.gates), [7, "Ready to move to Intensification.", [7]], "asked but not skipped is no Not yet");
+    await notYet(N.gates, G.acc, -3);
+    assertEq(await verdictOf(N.gates), QUIET, "quiet: not ranked lower, gone from rows");
+    const p = await picture(N.gates);
+    assertEq(p.season.phases.map((x) => [x.phase, x.started_on]), [["Accumulation", day(-20)]], "the season line keeps the phase");
+    const gates = (await asUser(N.gates, `select evaluate_phase_gates($1, $2) as g`, [N.gates, G.acc])).rows[0].g;
+    assertEq([gates.ready, gates.any.map((g) => g.status)], [true, ["pass", "not_met"]], "the season card still reads ready");
+    await move(N.gates, G.plan, "extend", G.acc, G.acc, today, day(30));
+    const after = await picture(N.gates);
+    assertEq([after.verdict.row, after.season.phases[0].ends_on, after.season.phases[0].started_on], [9, day(30), day(-20)],
+      "an extension is not a new run: still quiet");
+  });
+
+  await check("#156 row 7: a gate that did not pass on the day of the Not yet brings it back; a new Not yet quiets it again", async () => {
+    await session(N.gates, -1); // six working sets: the second way out passes
+    const v = (await picture(N.gates)).verdict;
+    assertEq([v.row, v.sentence, v.params.passed], [7, "Ready to move to Intensification.", 2], "a new gate passed since day -3");
+    await notYet(N.gates, G.acc);
+    assertEq(await verdictOf(N.gates), QUIET, "said again today: quiet from today's gates");
+  });
+
+  await check("#156 row 7: a new phase run brings it back: a repeat confirmed after the Not yet, then the next phase", async () => {
+    assertEq(await verdictOf(N.run), [7, "Ready to move to Intensification.", [7]], "ready");
+    await notYet(N.run, R.acc, -2);
+    assertEq(await verdictOf(N.run), QUIET, "quiet");
+    // A repeat of the phase, confirmed now and effective a week ago: a new run
+    // the Not yet (two days ago, before it was confirmed) did not answer.
+    await move(N.run, R.plan, "repeat", R.acc, R.acc, day(-6));
+    const p = await picture(N.run);
+    assertEq([p.verdict.row, p.verdict.sentence, p.season.phases[0].started_on], [7, "Ready to move to Intensification.", day(-6)],
+      "a new run of the phase");
+    await notYet(N.run, R.acc);
+    assertEq(await verdictOf(N.run), QUIET, "quiet in the new run");
+    await move(N.run, R.plan, "advance", R.acc, R.int, today);
+    assertEq(await verdictOf(N.run), [7, "Ready to move to Realization.", [7]], "the next phase: Accumulation's Not yet is not its");
+  });
+
+  await check("#156 row 7: a coach's advance the athlete dismissed quiets it the same way; a dismissed extension does not", async () => {
+    assertEq(await verdictOf(N.coach), [7, "Ready to move to Intensification.", [7]], "ready");
+    const ext = await propose(N.coach, C.plan, "extend", C.acc, C.acc, today, day(30));
+    const v6 = (await picture(N.coach)).verdict;
+    assertEq([v6.row, v6.sentence.startsWith("Decision waiting: extend Accumulation to "), v6.rows], [6, true, [6, 7]], "row 6 first");
+    await asUser(N.coach, `update phase_transitions set dismissed_at = now() where id = $1`, [ext]);
+    assertEq(await verdictOf(N.coach), [7, "Ready to move to Intensification.", [7]], "declining an extension is no Not yet to moving on");
+    const adv = await propose(N.coach, C.plan, "advance", C.acc, C.int, today);
+    assertEq(await verdictOf(N.coach), [6, "Decision waiting: move to Intensification.", [6, 7]], "the coach's advance waits");
+    await asUser(N.coach, `update phase_transitions set dismissed_at = now() where id = $1`, [adv]);
+    assertEq(await verdictOf(N.coach), QUIET, "dismissed: quiet, not back on row 7");
+    await backdate(adv, "dismissed_at", -3);
+    assertEq(await verdictOf(N.coach), QUIET, "dismissed three days ago, the same gates: still quiet");
+    await session(N.coach, -1);
+    assertEq(await verdictOf(N.coach), [7, "Ready to move to Intensification.", [7]], "a gate passed since: back");
+  });
+
+  await check("#156: the safety rows are unaffected: a red flag still stops running over a quiet phase", async () => {
+    await notYet(N.coach, C.acc);
+    assertEq(await verdictOf(N.coach), QUIET, "quiet");
+    await db.query(`insert into red_flags (id, user_id, focal_bone_tenderness, reported_at)
+                    values (gen_random_uuid(), $1, true, now() - interval '1 day')`, [N.coach]);
+    assertEq(await verdictOf(N.coach), [1, "Stop running: focal bone tenderness. See a clinician.", [1]], "row 1, as before");
+    // With the flag's 28 days over, what was underneath.
+    await db.query(`update red_flags set reported_at = now() - interval '29 days' where user_id = $1`, [N.coach]);
+    assertEq(await verdictOf(N.coach), QUIET, "and quiet underneath");
+  });
+
+  await check("#156: another athlete, the service role and anon cannot say Not yet for an athlete; RLS parity", async () => {
+    const as = (uid, owner, phaseId) => asUser(uid,
+      `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, phase_id)
+       values (gen_random_uuid(), '${owner}', 'phase_advance', now(), 'in_app', true, '${phaseId}')`);
+    assertEq(await codeOf(() => as(N.other, N.other, G.acc)), "23503", "never another athlete's phase");
+    assertEq(await codeOf(() => as(N.other, N.gates, G.acc)), "42501", "never as another athlete");
+    assertEq(await codeOf(() => asService(
+      `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, phase_id)
+       values (gen_random_uuid(), $1, 'phase_advance', now(), 'in_app', true, $2)`, [N.gates, G.acc])), "42501",
+      "the service role (so the coach) cannot answer for the athlete");
+    assertEq(await codeOf(() => asService(
+      `update report_prompts set skipped = false where user_id = $1 and kind = 'phase_advance'`, [N.gates])), "42501",
+      "nor change the athlete's answers");
+    assertEq((await asUser(N.other, `update report_prompts set skipped = false where user_id = '${N.gates}' returning id`)).rows.length, 0,
+      "another athlete updates nothing (RLS)");
+    assertEq((await asUser(N.other, `select count(*)::int as n from report_prompts where user_id = '${N.gates}'`)).rows[0].n, 0,
+      "nor sees it");
+    await db.exec(`set role anon`);
+    const anon = [
+      await codeOf(() => db.query(`insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, phase_id)
+                                   values (gen_random_uuid(), '${N.gates}', 'phase_advance', now(), 'in_app', true, '${G.acc}')`)),
+      await codeOf(() => db.query(`select training_picture_today($1::uuid)`, [N.gates])),
+    ];
+    await db.exec(`reset role`);
+    assertEq(anon, ["42501", "42501"], "anon writes and reads nothing");
+    assertEq(await codeOf(() => asUser(N.other, `select training_picture_today($1::uuid)`, [N.gates])), "42501",
+      "never another athlete's Today");
+    for (const uid of everyone) {
+      const mine = await picture(uid);
+      const svc = (await asService(`select training_picture_today($1::uuid) as t`, [uid])).rows[0].t;
+      assertEq(JSON.stringify(svc), JSON.stringify(mine), `service read equals the athlete's (${uid.slice(-2)})`);
+    }
+    assertEq((await verdictOf(N.other))[0], 7, "the other athlete's own card still fires: nothing they tried reached it");
+  });
+}
+
+// --- TP-11: fuel and protein coach rules (20261209150000) ---------------------
+// docs/decisions.md 2026-12-09 "Fuel and protein coach rules (TP-11, ST-130)".
+// The pure rules (gr_gut_training, gr_under_fuelling) are replayed case by case
+// from vectors/server/guardrails.json; these checks are the data half: the
+// gut-training action's window, steps and ceiling over v_fuel_history, the
+// under-fuelling observation and its throttle in coach_observations, protein
+// shown and never captured, what a model may read, and owner scoping.
+console.log("\nTP-11 fuel and protein rules:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f11${n}`;
+  const T = { gut: u("01"), under: u("02"), other: u("03"), garmin: u("04"), protein: u("05"), stale: u("06") };
+  const everyone = Object.values(T);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'tp11-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return `${e.code ?? "error"}: ${e.message}`;
+    }
+  };
+  let seq = 0;
+  // A run as a sync writes it. 'manual' may reach the model; 'garmin'
+  // (garmin_api) may not, by default.
+  const run = async (uid, o = {}) => {
+    seq += 1;
+    return (await asService(
+      `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, fidelity, fit_file_id)
+       values ($1, $2, $3, 'run', now() - $4::interval, $5, $5, $6, $7) returning id`,
+      [uid, o.source ?? "manual", `tp11-${seq}`, o.ago, o.moving ?? 7200, o.source === "garmin" ? 30 : 0,
+       o.source === "garmin" ? `tp11:${seq}` : null])).rows[0].id;
+  };
+  const annotate = (uid, activityId, f) => asUser(uid,
+    `insert into activity_annotations (user_id, activity_id, carbs_g, gi_symptoms) values ($1, $2, $3, $4)`,
+    [uid, activityId, f.carbs_g ?? null, f.gi_symptoms ?? null]);
+  // A long run (2 h unless said) with what the athlete reported after it.
+  const longRun = async (uid, ago, f = {}, o = {}) => {
+    const id = await run(uid, { ago, ...o });
+    if (f.carbs_g !== undefined || f.gi_symptoms !== undefined) await annotate(uid, id, f);
+    return id;
+  };
+  const call = (fn, uid, via = "service", extra = "") => {
+    const sql = `select ${fn}($1${extra}) as v`;
+    return (via === "rls" ? asUser(uid, sql, [uid]) : asService(sql, [uid])).then((r) => r.rows[0].v);
+  };
+  const fuelActions = (uid, via) => call("guardrail_allowed_actions", uid, via, `, 'fuel', '{}'::jsonb`);
+  const brief = (a) => a.actions.map((x) => [x.id, x.move, Number(x.target_g_per_h), x.default]);
+  const underOf = (uid, via) => call("fuel_under_fuelling", uid, via);
+  const observe = async (uid) => (await one(`select observe_under_fuelling($1) as n`, [uid])).n;
+  const observations = async (uid) => (await db.query(
+    `select id, topic, observation, status, superseded_by, evidence from coach_observations where user_id = $1 order by created_at, id`,
+    [uid])).rows;
+  const RULES = ["fuel.gut_training", "fuel.under_fuelling", "protein.target", "nutrition.no_tracking"];
+
+  await check("TP-11: each rule carries {tag, source, population, risk}; the other 40 rules are the replayed chain's, byte for byte", async () => {
+    for (const r of RULES) {
+      const e = (await one(`select guardrail_evidence($1) as e`, [r])).e;
+      assertEq(Object.keys(e ?? {}).sort(), ["population", "risk", "source", "tag"], `${r}: the four fields`);
+      assert(Object.values(e).every((x) => typeof x === "string" && x.length > 0 && x !== "unknown"), `${r}: none blank or unknown`);
+    }
+    const cat = (await one(`select guardrail_catalogue() as c`)).c;
+    assertEq([cat["protein.target"].tag, cat["nutrition.no_tracking"].tag], ["MODERATE", "CONVENTION"], "tags");
+    assertEq(cat["nutrition.no_tracking"].params, {}, "a refusal has no number to move");
+    assertEq([cat["fuel.gut_training"].params.median_runs.default, cat["fuel.under_fuelling"].params.repeat_weeks.default], [3, 6],
+      "the median's length and the repeat window are parameters now");
+    // The replayed bodies: #155's catalogue and overlay, read from its file.
+    const src = await readFile(join(root, "supabase", "migrations", "20261209060000_fatigue_flag_rule.sql"), "utf8");
+    const [prevCat, prevEv] = [...src.matchAll(/\$json\$(\{[\s\S]*?\})\$json\$/g)].map((m) => m[1]);
+    const same = await one(`
+      select ($1::jsonb - 'fuel.gut_training' - 'fuel.under_fuelling')
+             = (guardrail_catalogue() - 'fuel.gut_training' - 'fuel.under_fuelling' - 'protein.target' - 'nutrition.no_tracking') as cat,
+             $2::jsonb = (guardrail_catalogue_evidence() - 'protein.target' - 'nutrition.no_tracking') as ev,
+             (select count(*) from jsonb_object_keys($1::jsonb))::int as before,
+             (select count(*) from jsonb_object_keys(guardrail_catalogue()))::int as after`, [prevCat, prevEv]);
+    assertEq(same, { cat: true, ev: true, before: 42, after: 44 }, "40 rules unchanged, the overlay unchanged, two rules added");
+    const prev = JSON.parse(prevCat);
+    for (const r of ["fuel.gut_training", "fuel.under_fuelling"]) {
+      assertEq([cat[r].tag, cat[r].precedence, cat[r].source], [prev[r].tag, prev[r].precedence, prev[r].source], `${r}: tag, precedence, source kept`);
+      for (const [p, d] of Object.entries(prev[r].params)) {
+        const now = cat[r].params[p];
+        assertEq([now.default, now.min, now.max], [d.default, d.min, d.max], `${r}.${p} kept`);
+      }
+    }
+  });
+
+  await check("TP-11 fuel.gut_training: only inside ultra.fuelling's window before an A race of 42.2 km or more", async () => {
+    const quiet = await fuelActions(T.gut);
+    assertEq([quiet.actions, quiet.not_evaluable.map((v) => v.rule)], [[], ["fuel.gut_training"]], "no race: no target, and why");
+    await asUser(T.gut, `insert into events (user_id, kind, name, event_on, priority, distance_km) values
+      ($1, 'race', 'B ultra', current_date + 20, 'B', 50),
+      ($1, 'race', 'A half', current_date + 10, 'A', 21.1),
+      ($1, 'race', 'A ultra later', current_date + 43, 'A', 60)`, [T.gut]);
+    assertEq((await fuelActions(T.gut)).actions, [], "a B race, a race under 42.2 km and one 43 days out never open it");
+    await asUser(T.gut, `insert into events (user_id, kind, name, event_on, priority, distance_km) values
+      ($1, 'race', 'A marathon', current_date + 30, 'A', 42.2)`, [T.gut]);
+    const a = await fuelActions(T.gut);
+    assertEq(brief(a), [["gut_training.next", "start", 45, true]], "42.2 km in 30 days, no history: start at 45 g/h");
+    assertEq([a.actions[0].race.name, a.actions[0].race.days_to_race, a.actions[0].ceiling_from, Number(a.actions[0].ceiling_g_per_h)],
+      ["A marathon", 30, "ultra.fuelling", 90], "the race and the ceiling it uses");
+    assertEq(a.actions[0].bounded_by, ["fuel.gut_training", "ultra.fuelling"], "bounded by both rules");
+    assertEq(a.evidence.map((e) => e.rule).sort(), ["fuel.gut_training", "ultra.fuelling"], "each rule's four fields ride along");
+    assertEq([a.params.start_g_per_h, a.params.step_g_per_h, a.params.median_runs, a.params.from_days_before,
+              a.params.min_race_km, a.params.max_g_per_h].map(Number), [45, 10, 3, 42, 42.2, 90], "every number read from the catalogue");
+  });
+
+  const G = {};
+  await check("TP-11 fuel.gut_training: the median of the last 3 reported long runs steps by the latest long run's gut tap", async () => {
+    G.r1 = await longRun(T.gut, "20 days", { carbs_g: 80, gi_symptoms: 1 });   // 40 g/h
+    G.r2 = await longRun(T.gut, "13 days", { carbs_g: 100, gi_symptoms: 1 });  // 50 g/h
+    await longRun(T.gut, "12 days", { carbs_g: 10 }, { moving: 4800 });        // 80 min: not a long run
+    G.r3 = await longRun(T.gut, "6 days", { carbs_g: 90, gi_symptoms: 0 });    // 45 g/h
+    let a = await fuelActions(T.gut);
+    assertEq(brief(a), [["gut_training.next", "up", 55, true], ["gut_training.hold", "hold", 45, false]],
+      "gut 0 with the carbohydrate reported: +10 over the median 45, and the hold beside it");
+    assertEq([Number(a.actions[0].from_g_per_h), a.actions[0].median_n, a.actions[0].basis.runs.length], [45, 3, 3],
+      "the median carries its count; the 80-minute run is not a long run");
+    assertEq(a.actions[0].basis.last_long_run.activity_id, G.r3, "the latest long run's tap decides");
+    G.r4 = await longRun(T.gut, "4 days", { carbs_g: 100, gi_symptoms: 2 });   // 50 g/h
+    assertEq(brief(await fuelActions(T.gut)), [["gut_training.next", "hold", 50, true]], "gut 2 holds at the median of 50, 45 and 50");
+    G.r5 = await longRun(T.gut, "3 days", { carbs_g: 110, gi_symptoms: 3 });   // 55 g/h
+    assertEq(brief(await fuelActions(T.gut)), [["gut_training.next", "down", 40, true]], "gut 3 steps down 10 from 50");
+    G.r6 = await longRun(T.gut, "2 days");
+    assertEq(brief(await fuelActions(T.gut)), [["gut_training.next", "hold", 50, true]],
+      "a long run with nothing reported holds; the median is of reported runs (55, 50, 45)");
+    assertEq((await call("coach_fuel", T.gut)).gut_training.last_gut_0_3, "not_reported", "a blank tap is not_reported, never zero");
+    G.r7 = await longRun(T.gut, "1 day", { gi_symptoms: 0 });
+    assertEq(brief(await fuelActions(T.gut)), [["gut_training.next", "hold", 50, true]],
+      "gut 0 with no carbohydrate reported holds: a tolerance at an unknown intake");
+    G.r8 = await longRun(T.gut, "20 hours", { carbs_g: 0, gi_symptoms: 0 });
+    assertEq(brief(await fuelActions(T.gut))[0], ["gut_training.next", "up", 60, true],
+      "a reported 0 g is an answer: median of 0, 55 and 50 is 50, +10");
+  });
+
+  await check("TP-11 fuel.gut_training: the ceiling is the race plan's g/h, else 90; an override within bounds moves the step", async () => {
+    const race = (await one(`select id from events where user_id = $1 and name = 'A marathon'`, [T.gut])).id;
+    await asUser(T.gut, `insert into race_plans (user_id, event_id, fuelling) values ($1, $2, '{"carbs_g_per_h": 52}')`, [T.gut, race]);
+    let a = await fuelActions(T.gut);
+    assertEq([brief(a)[0], a.actions[0].capped, a.actions[0].ceiling_from], [["gut_training.next", "up", 52, true], true, "race_plan"],
+      "capped at the plan's 52 g/h, and said");
+    await asUser(T.gut, `update race_plans set superseded_at = now() where event_id = $1`, [race]);
+    await asUser(T.gut, `insert into race_plans (user_id, event_id, fuelling) values ($1, $2, '{"carbs_g_per_h": 100}')`, [T.gut, race]);
+    a = await fuelActions(T.gut);
+    assertEq([Number(a.actions[0].ceiling_g_per_h), a.actions[0].capped], [100, false], "a plan above 90 is the athlete asking: the live plan is the ceiling");
+    await asUser(T.gut, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                         values ($1, 'fuel.gut_training', '{"step_g_per_h": 5, "median_runs": 2}', 'smaller steps')`, [T.gut]);
+    a = await fuelActions(T.gut);
+    assertEq([brief(a)[0], a.actions[0].median_n, Number(a.params.step_g_per_h)], [["gut_training.next", "up", 32.5, true], 2, 5],
+      "+5 over the median of the last 2 (0 and 55)");
+    assertEq((await codeOf(() => asUser(T.gut, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                                values ($1, 'fuel.gut_training', '{"step_g_per_h": 20}', 'too far')`, [T.gut])))?.split(":")[0],
+      "23514", "a step outside its bounds is refused");
+  });
+
+  await check("TP-11 fuel.gut_training: a run the model may not read withholds the action's g/h from the model; safety holds it", async () => {
+    const before = await call("coach_fuel", T.gut);
+    assertEq(before.gut_training.actions.map((x) => [x.id, x.move, x.target_g_per_h, x.default ?? false]),
+      [["gut_training.next", "up", 32.5, true], ["gut_training.hold", "hold", 27.5, false]], "every run readable: the numbers");
+    assertEq(before.long_runs.map((r) => [r.g_per_h, r.carbs_g, r.gut_0_3]), [[0, 0, 0], ["not_reported", "not_reported", 0]],
+      "the last 2 long runs (median_runs): a blank is not_reported, never zero");
+    await longRun(T.gut, "10 hours", { carbs_g: 120, gi_symptoms: 0 }, { source: "garmin" });  // 60 g/h, Garmin
+    const a = await fuelActions(T.gut);
+    assertEq([a.actions[0].model_eligible, Number(a.actions[0].target_g_per_h)], [false, 35], "the athlete's own read has it: +5 over 30");
+    const f = await call("coach_fuel", T.gut);
+    assertEq([f.gut_training.from_g_per_h, f.gut_training.actions.map((x) => x.target_g_per_h)], ["withheld", ["withheld", "withheld"]],
+      "the model read withholds every g/h the Garmin run went into");
+    assertEq([f.long_runs[0].g_per_h, f.long_runs[0].carbs_g, f.long_runs[0].gut_0_3], ["withheld", 120, 0],
+      "the run's g/h is withheld; the athlete's own total and tap are not");
+    const ep = (await one(`insert into symptom_episodes (id, user_id, body_region, opened_on) values (gen_random_uuid(), $1, 'shin', current_date) returning id`, [T.gut])).id;
+    await db.query(`insert into red_flags (id, user_id, episode_id, focal_bone_tenderness, reported_at) values (gen_random_uuid(), $1, $2, true, now())`, [T.gut, ep]);
+    const held = await fuelActions(T.gut);
+    assertEq([held.actions, held.held.map((v) => [v.rule, v.outcome])], [[], [["red_flag.bone_stress", "refer"]]], "no long run, so no target");
+    assertEq((await call("coach_fuel", T.gut)).gut_training, { held: [{ rule: "red_flag.bone_stress", outcome: "refer" }] }, "said in the state field");
+  });
+
+  const UN = {};
+  await check("TP-11 fuel.under_fuelling: 2 of the last 5 is not met and records nothing; a short or unreported run never counts", async () => {
+    // Oldest to newest: 35, 50, 25, 45, 20 g/h, all 2 h.
+    UN.r1 = await longRun(T.under, "12 days", { carbs_g: 70 });
+    UN.r2 = await longRun(T.under, "10 days", { carbs_g: 100 });
+    UN.r3 = await longRun(T.under, "8 days", { carbs_g: 50 });
+    UN.r4 = await longRun(T.under, "6 days", { carbs_g: 90 });
+    UN.r5 = await longRun(T.under, "4 days", { carbs_g: 40 });
+    await longRun(T.under, "3 days", { carbs_g: 10 }, { moving: 6000 });   // 100 min, 6 g/h: under 2 h
+    await longRun(T.under, "50 hours", { gi_symptoms: 1 });                 // nothing taken reported
+    const v = await underOf(T.under);
+    assertEq([v.status, v.runs_counted, v.runs_under], ["not_met", 5, 2], "2 of 5");
+    assertEq(v.runs.map((r) => [r.g_per_h, r.under]), [[20, true], [45, false], [25, true], [50, false], [35, false]],
+      "the last 5 runs of 2 h or more with carbohydrate reported, newest first");
+    assertEq(await observe(T.under), 0, "the job records nothing");
+    assertEq(await observations(T.under), [], "no observation");
+  });
+
+  await check("TP-11 fuel.under_fuelling: 3 of the last 5 records one frozen observation, tagged; never twice within 6 weeks", async () => {
+    UN.r6 = await longRun(T.under, "1 day", { carbs_g: 56 });   // 28 g/h
+    const v = await underOf(T.under);
+    assertEq([v.status, v.runs_counted, v.runs_under, v.runs.map((r) => r.g_per_h)], ["due", 5, 3, [28, 20, 45, 25, 50]], "3 of 5");
+    assertEq(await observe(T.under), 1, "recorded");
+    const [o] = await observations(T.under);
+    assertEq([o.topic, o.status], ["fueling", "open"], "the coach's own, open, due for a look now");
+    assert(o.observation.startsWith("Fuelling on long runs: 3 of your last 5 runs of 120 min or more with carbohydrate reported were under 30 g/h"),
+      o.observation);
+    assert(o.observation.includes("common coaching practice, not tested in studies"), "with its tag, in the athlete's words");
+    const ev = o.evidence;
+    assertEq([ev.engine_rule, ev.under_fuelling.runs_counted, ev.under_fuelling.runs_under, ev.under_fuelling.withheld_runs],
+      ["fuel.under_fuelling", 5, 3, 0], "the engine's count, frozen");
+    assertEq(ev.under_fuelling.runs.map((r) => [r.g_per_h, r.duration_min, r.under]),
+      [[28, 120, true], [20, 120, true], [45, 120, false], [25, 120, true], [50, 120, false]], "each run as it was read");
+    assertEq(Object.keys(ev.rule_evidence[0]).sort(), ["population", "risk", "rule", "source", "tag"], "the rule's four fields, frozen");
+    assertEq((await underOf(T.under)).status, "throttled", "now throttled");
+    assertEq(await observe(T.under), 0, "the job does not record it twice");
+    // The coach's record_observation path (the service role), citing the rule:
+    const cited = JSON.stringify({ rule_evidence: [{ rule: "fuel.under_fuelling", tag: "CONVENTION" }] });
+    const twice = await codeOf(() => asService(`insert into coach_observations (user_id, topic, observation, evidence)
+                                                values ($1, 'fueling', 'under-fuelled again', $2)`, [T.under, cited]));
+    assert(twice?.startsWith("23514: fuel.under_fuelling is recorded at most once every 6 weeks"), twice);
+    assertEq((await observations(T.under)).length, 1, "still one");
+  });
+
+  await check("TP-11 fuel.under_fuelling: after 6 weeks a newer run records it again and supersedes the open one; old runs are stale", async () => {
+    await db.query(`update coach_observations set created_at = now() - interval '43 days' where user_id = $1`, [T.under]);
+    const v = await underOf(T.under);
+    assertEq([v.status, v.next_allowed_on < v.on], ["due", true], "6 weeks on, with runs since");
+    assertEq(await observe(T.under), 1, "recorded again");
+    const [old, fresh] = await observations(T.under);
+    assertEq([old.status, old.superseded_by, fresh.status], ["superseded", fresh.id, "open"], "the earlier one is superseded by it");
+    // An athlete whose pattern is history: three 2-hour runs 50 days ago, all under.
+    for (const ago of ["52 days", "51 days", "50 days"]) await longRun(T.stale, ago, { carbs_g: 30 });
+    const s = await underOf(T.stale);
+    assertEq([s.status, s.runs_counted, s.runs_under], ["stale", 3, 3], "3 of 3 under, but none from the last 6 weeks");
+    assertEq(await observe(T.stale), 0, "nothing recorded from history");
+    const cited = JSON.stringify({ rule_evidence: [{ rule: "fuel.under_fuelling" }] });
+    const fromModel = await codeOf(() => asService(`insert into coach_observations (user_id, topic, observation, evidence)
+                                                    values ($1, 'fueling', 'under-fuelled', $2)`, [T.stale, cited]));
+    assert(fromModel?.startsWith("23514: fuel.under_fuelling is recorded only when at least 3 of the last 5"), fromModel);
+  });
+
+  await check("TP-11 fuel.under_fuelling: a run the model may not read withholds the count and records nothing; a PERSONAL finding is not the observation", async () => {
+    for (const [ago, carbs] of [["9 days", 40], ["7 days", 100], ["5 days", 30], ["3 days", 90]]) await longRun(T.garmin, ago, { carbs_g: carbs });
+    await longRun(T.garmin, "1 day", { carbs_g: 20 }, { source: "garmin" });
+    const v = await underOf(T.garmin);
+    assertEq([v.status, v.runs_counted, v.runs_under, v.withheld_runs], ["withheld", 5, "withheld", 1], "counted, never measured");
+    assertEq([v.runs[0].g_per_h, v.runs[0].duration_min, v.runs[0].under, v.runs[0].carbs_g], ["withheld", "withheld", "withheld", 20],
+      "the Garmin run's g/h and duration are withheld, its total is the athlete's");
+    assertEq(await observe(T.garmin), 0, "nothing recorded");
+    const personal = JSON.stringify({ rule_evidence: [{ rule: "fuel.under_fuelling" }], basis: "personal_evidence", exposures: 4 });
+    assertEq(await codeOf(() => asService(`insert into coach_observations (user_id, topic, observation, evidence)
+                                           values ($1, 'fueling', 'fine on 25 g/h over 4 runs', $2)`, [T.other, personal])), null,
+      "a PERSONAL finding cites the rule it would tune; it is not the observation and is not throttled");
+    const other = await underOf(T.other);
+    assertEq([other.status, other.last_observed_on], ["no_reported_runs", null], "and it does not count as one");
+  });
+
+  await check("TP-11 protein.target: display only, the band times the latest bodyweight; a model reads only the readings it may see", async () => {
+    let p = await call("protein_target", T.protein);
+    assertEq([p.display_only, p.bodyweight_kg, p.g_per_day, p.g_per_meal, p.g_per_kg_per_day.map(Number)],
+      [true, "unknown", "unknown", "unknown", [1.6, 1.8]], "no bodyweight: unknown, never a guess");
+    await asUser(T.protein, `insert into bodyweight_log (id, user_id, measured_at, weight_kg) values (gen_random_uuid(), $1, now() - interval '2 days', 80)`, [T.protein]);
+    p = await call("protein_target", T.protein);
+    assertEq([Number(p.bodyweight_kg), p.g_per_day, p.g_per_meal, p.g_per_kg_per_meal.map(Number)], [80, [128, 144], [24, 32], [0.3, 0.4]],
+      "1.6-1.8 g/kg a day and 0.3-0.4 a meal at 80 kg, whole grams");
+    assertEq(p.evidence, (await one(`select guardrail_evidence('protein.target') as e`)).e, "the rule's four fields");
+    await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, external_id)
+                     values (gen_random_uuid(), $1, now() - interval '1 day', 90, 'garmin_api', 'tp11-scale')`, [T.protein]);
+    assertEq((await call("protein_target", T.protein)).g_per_day, [144, 162], "the athlete's read: the newest reading, a Garmin scale's");
+    assertEq((await call("protein_target", T.protein, "service", ", true")).g_per_day, [128, 144],
+      "the model's read: the newest reading the model may see");
+    assertEq((await codeOf(() => asUser(T.protein, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                                    values ($1, 'protein.target', '{"min_g_per_kg_day": 2.2}', 'more')`, [T.protein])))?.split(":")[0],
+      "23514", "MODERATE: the band is not the athlete's to override");
+    const fns = (await db.query(`select p.proname, p.provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('protein_target', 'coach_fuel', 'fuel_under_fuelling') order by 1`)).rows;
+    assertEq(fns.map((r) => [r.proname, r.provolatile]), [["coach_fuel", "s"], ["fuel_under_fuelling", "s"], ["protein_target", "s"]],
+      "stable reads: they write nothing");
+  });
+
+  await check("TP-11 nutrition.no_tracking: no calorie, macro, food or protein intake column or table anywhere; nothing is stored as a rate", async () => {
+    const bad = /(calor|kcal|macro|protein|fat_g|food|meal|diet|nutri)/;
+    const cols = (await db.query(`select c.table_schema, c.table_name, c.column_name from information_schema.columns c
+        join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+       where t.table_type = 'BASE TABLE' and c.table_schema not in ('pg_catalog', 'information_schema')`)).rows;
+    assertEq(cols.filter((c) => bad.test(c.column_name) || bad.test(c.table_name)).map((c) => `${c.table_name}.${c.column_name}`), [],
+      "no intake capture");
+    assertEq(cols.filter((c) => c.table_schema === "public" && /(_per_h|per_kg|_per_kg_)/.test(c.column_name)).map((c) => `${c.table_name}.${c.column_name}`),
+      [], "no base table stores a rate or a per-kg target");
+    const mig = await readFile(join(root, "supabase", "migrations", "20261209150000_fuel_rules.sql"), "utf8");
+    assertEq([/\bcreate\s+table\b/i.test(mig), /\balter\s+table\b/i.test(mig)], [false, false], "TP-11 adds no table and no column");
+    const viewsReading = (await db.query(`select distinct v.relname from pg_depend d join pg_rewrite r on r.oid = d.objid
+        join pg_class v on v.oid = r.ev_class where d.refobjid = 'public.coach_observations'::regclass and v.relkind = 'v'`)).rows;
+    assertEq(viewsReading, [], "no view reads coach_observations: the frozen quote is never read back as a metric");
+    assertEq((await one(`select guardrail_override_valid('nutrition.no_tracking', '{"calories": 1}') as v`)).v, false,
+      "no override can switch the refusal off");
+  });
+
+  await check("TP-11: another athlete and anon are refused; the athlete and the service role read the same; invoker, no definer", async () => {
+    for (const [fn, extra] of [["fuel_under_fuelling", ""], ["coach_fuel", ""], ["protein_target", ""],
+                               ["guardrail_allowed_actions", ", 'fuel', '{}'::jsonb"]]) {
+      const other = await codeOf(() => asUser(T.other, `select ${fn}($1${extra})`, [T.under]));
+      assertEq(other, "42501: guardrails are evaluated for the signed-in athlete only", `${fn}: another athlete`);
+      await db.exec(`set role anon; select set_config('app.user_id', '', false);`);
+      const anon = await codeOf(() => db.query(`select ${fn}($1${extra})`, [T.under]));
+      await db.exec(`reset role`);
+      assertEq(anon?.split(":")[0], "42501", `${fn}: anon`);
+      for (const uid of [T.gut, T.under, T.protein]) {
+        assertEq(await call(fn, uid, "rls", extra), await call(fn, uid, "service", extra), `${fn}: rls = service (${uid.slice(-2)})`);
+      }
+    }
+    const job = await codeOf(() => asUser(T.under, `select observe_under_fuelling($1)`, [T.under]));
+    assertEq(job?.split(":")[0], "42501", "the job is not an athlete's to run");
+    const fns = (await db.query(`
+      select p.proname, p.prosecdef, p.provolatile,
+             has_function_privilege('anon', p.oid, 'execute') as anon,
+             has_function_privilege('authenticated', p.oid, 'execute') as authed
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('gr_gut_training', 'gr_under_fuelling', 'observation_cites_under_fuelling',
+             'fuel_under_fuelling', 'coach_fuel', 'protein_target', 'observe_under_fuelling', 'guard_under_fuelling_observation')
+       order by 1`)).rows;
+    assertEq(fns.map((r) => [r.proname, r.prosecdef, r.provolatile, r.anon, r.authed]), [
+      ["coach_fuel", false, "s", false, true],
+      ["fuel_under_fuelling", false, "s", false, true],
+      ["gr_gut_training", false, "i", true, true],
+      ["gr_under_fuelling", false, "i", true, true],
+      ["guard_under_fuelling_observation", false, "v", false, false],
+      ["observation_cites_under_fuelling", false, "i", true, true],
+      ["observe_under_fuelling", false, "v", false, false],
+      ["protein_target", false, "s", false, true],
+    ], "invoker throughout; pure rules immutable, reads stable; the job and the trigger are nobody's to call");
+  });
+}
+
 // --- #189 provenance on season, phase-change and zone-set proposals (20261209160000)
 // TP-9's provenance on the other proposals the server writes: the training
 // state's fingerprint, the coach turn's prompt and model, and on a phase change

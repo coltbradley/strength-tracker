@@ -333,3 +333,34 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   rate built on it) when it is false, never the athlete's own totals and
   taps, as `get_race_debriefs` keeps the debrief and withholds the splits.
 - Fuel presets are the second synced setting (`docs/rules/offline.md`).
+
+## Fuel rules (TP-11)
+
+- Every number is a catalogue parameter read through `guardrail_param`
+  (20261209150000): the gut-training start, step and median length, the
+  under-fuelling line, counts, run length and repeat window, and protein's
+  g/kg band. The window before an A race, its 42.2 km and the 90 g/h ceiling
+  are `ultra.fuelling`'s. Never write one as a literal in a reader.
+- The gut-training target is an allowed action (`guardrail_allowed_actions`
+  kind `fuel`): the model chooses `gut_training.next` or the hold beside a
+  step up, never another g/h. It steps up only after a long run that
+  reported both its carbohydrate and gut symptoms 0-1, holds after 2 or a
+  blank, and steps down after 3. The race plan's g/h is the ceiling, else 90.
+- The under-fuelling observation lives in `coach_observations`. It is never a
+  gate. A trigger accepts a row citing `fuel.under_fuelling`, from the daily
+  job or from `record_observation`, only when `fuel_under_fuelling` says
+  `due`. That means at least 3 of the last 5 reported runs of 2 h or more are
+  under 30 g/h, with one of them newer than the last observation and inside
+  the repeat window, none outside the model's reach, and no other observation
+  within that window. The trigger freezes the engine's count. A PERSONAL
+  finding citing the rule is not the observation. Keep the throttle in that
+  trigger, never in a tool.
+- Model reads (`coach_fuel`, `fuel_under_fuelling`, `get_fuelling`) withhold
+  g/h for a run the model may not read, and every figure built on one, while
+  keeping the athlete's total and gut tap. An under-fuelling count with such a
+  run in it is `withheld` and records nothing.
+- Protein is shown, never captured: `protein_target` is the band times the
+  latest bodyweight (`v_bodyweight_model` for a model). `nutrition.no_tracking`
+  refuses calorie counting, macro tracking, food diaries, meal photos and
+  protein logging. validate-db fails on any table or column that captures
+  intake, and on any base-table column that stores a rate.

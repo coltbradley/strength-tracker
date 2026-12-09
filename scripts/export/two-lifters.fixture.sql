@@ -144,6 +144,9 @@ begin
   insert into fuel_presets (user_id, label, carbs_g) values (u, 'Fixture gel ' || tag, 25);
   insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, activity_id)
     values (export_fixture.id(tag || 'fuelprompt'), u, 'fuel', now(), 'in_app', true, act);
+  -- #156: a "Not yet" to moving on from the phase (the athlete's own session).
+  insert into report_prompts (id, user_id, kind, scheduled_for, channel, responded_at, skipped, phase_id)
+    values (export_fixture.id(tag || 'notyet'), u, 'phase_advance', now(), 'in_app', now(), true, ph);
 
   -- coach
   insert into coach_memory (user_id, kind, fact, source) values (u, 'context', 'Trains before work', 'coach');
