@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
-import { must } from "../lib/db.ts";
+import { must, visibleExerciseIds } from "../lib/db.ts";
 import type { Db } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 
@@ -15,7 +15,8 @@ import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 
 interface Lift {
   exercise_id: string;
-  name: string;
+  /** null when the exercise is not visible to this caller (#98) */
+  name: string | null;
   e1rm_latest_kg: number | null;
   e1rm_4w_ago_kg: number | null;
   working_sets_this_week: number;
@@ -33,7 +34,7 @@ interface TrendRow {
   bw_28d_slope_kg_per_week: number | null;
   energy_14d_mean: number | null;
   energy_14d_n: number;
-  lifts: Lift[];
+  lifts: Lift[] | null;
 }
 
 export function registerGetTrends(
@@ -89,6 +90,18 @@ export function registerGetTrends(
           });
         }
 
+        // The view's lifts join `exercises` by id with no visibility check,
+        // and this is the service role: a set of the caller's naming another
+        // account's custom exercise would print its private name. Such an
+        // exercise reads as unnamed, never as forbidden, through the one
+        // visibility rule (#98).
+        const visible = await visibleExerciseIds(db, [
+          ...new Set((row.lifts ?? []).map((l) => l.exercise_id)),
+        ]);
+        const lifts = row.lifts?.map((l) =>
+          visible.has(l.exercise_id) ? l : { ...l, name: null }
+        ) ?? null;
+
         return jsonResult({
           data: {
             trends: {
@@ -103,7 +116,7 @@ export function registerGetTrends(
                 mean_14d: row.energy_14d_mean,
                 n_14d: row.energy_14d_n,
               },
-              lifts: row.lifts,
+              lifts,
             },
           },
           metadata: {

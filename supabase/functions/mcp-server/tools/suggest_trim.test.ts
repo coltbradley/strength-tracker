@@ -44,10 +44,13 @@ Deno.test("reads the day and its prescriptions, both scoped to the caller, and w
   const t = h(FIXTURES);
   const res = await t.run({ planned_workout_id: DAY, minutes: 30 });
   assertEquals(res.isError, undefined);
-  assertEquals(t.calls.map((c) => c.table), ["planned_workouts", "v_resolved_prescriptions"]);
-  for (const call of t.calls) {
+  assertEquals(t.calls.map((c) => c.table), ["planned_workouts", "v_resolved_prescriptions", "exercises"]);
+  for (const call of t.calls.filter((c) => c.table !== "exercises")) {
     assertEquals(call.filters[0], `eq:user_id=${TEST_USER}`, call.table);
   }
+  // The library is shared, so its read is scoped by the visibility rule
+  // (source and owner), not by user_id (#98).
+  assertStringIncludes(t.calls[2].columns, "exercise_owners(user_id)");
   assertEquals(t.rpcCalls, [], "no RPC");
   assertEquals(t.meta.readOnly, true);
 });
@@ -78,6 +81,35 @@ Deno.test("an unknown day and a draft day are errors, not empty proposals", asyn
   res = await h({ ...FIXTURES, v_resolved_prescriptions: [] }).run({ planned_workout_id: DAY, minutes: 30 });
   assertEquals(res.isError, true);
   assertStringIncludes(res.content[0].text, "draft");
+});
+
+Deno.test("#98: suggest_trim names only exercises this caller can see, never another account's custom lift", async () => {
+  // One of the caller's own prescriptions names another account's private
+  // exercise (a row written before ST-137). v_resolved_prescriptions joins
+  // `exercises` with no visibility check, so the view hands back its name.
+  const t = h({
+    ...FIXTURES,
+    v_resolved_prescriptions: [
+      row(0, "Barbell_Squat", "primary", { exercise_name: "Barbell Squat" }),
+      row(1, "My_Lift", "optional", { exercise_name: "My Lift" }),
+      row(2, "Their_Lift", "optional", { exercise_name: "Their Secret Lift" }),
+    ],
+    exercises: [
+      { id: "Barbell_Squat", name: "Barbell Squat", source: "curated", exercise_owners: [] },
+      { id: "My_Lift", name: "My Lift", source: "custom", exercise_owners: [{ user_id: TEST_USER }] },
+      { id: "Their_Lift", name: "Their Secret Lift", source: "custom", exercise_owners: [{ user_id: "someone-else" }] },
+    ],
+  });
+  // 27 minutes planned, 10 available: both optional entries are dropped.
+  const result = await t.run({ planned_workout_id: DAY, minutes: 10 });
+  const body = payload(result);
+  const named = (list: { exercise_ids: string[]; exercise_names: string[] }[]) =>
+    list.map((e) => [e.exercise_ids[0], e.exercise_names[0]]);
+  // An unnamed exercise reads as its id, the summary's fallback for any row
+  // without a name (lib/trimSession.ts, byte-identical to the PWA).
+  assertEquals(named(body.data.drop), [["Their_Lift", "Their_Lift"], ["My_Lift", "My Lift"]]);
+  assertEquals(named(body.data.keep), [["Barbell_Squat", "Barbell Squat"]]);
+  assertEquals(JSON.stringify(result).includes("Their Secret Lift"), false, "the private name is nowhere in the answer");
 });
 
 Deno.test("the description says it writes nothing and never drops primary", () => {

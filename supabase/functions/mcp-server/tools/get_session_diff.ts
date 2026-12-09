@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
-import { must } from "../lib/db.ts";
+import { must, visibleExerciseNames } from "../lib/db.ts";
 import {
   guard,
   jsonResult,
@@ -37,7 +37,6 @@ interface PrescriptionRow {
   reps_max: number;
   entered_load: number | null;
   entered_unit: string | null;
-  exercises: { name: string } | { name: string }[] | null;
 }
 
 interface LiveSetRow {
@@ -72,11 +71,6 @@ interface SkipRow {
   prescription_id: string | null;
   scope: string;
   reason: string | null;
-}
-
-function exerciseName(e: PrescriptionRow["exercises"]): string | null {
-  if (e === null) return null;
-  return Array.isArray(e) ? (e[0]?.name ?? null) : e.name;
 }
 
 export function registerGetSessionDiff(
@@ -134,7 +128,7 @@ export function registerGetSessionDiff(
                 await db.client
                   .from("prescriptions")
                   .select(
-                    "id, exercise_id, set_type, reps_min, reps_max, entered_load, entered_unit, exercises(name)",
+                    "id, exercise_id, set_type, reps_min, reps_max, entered_load, entered_unit",
                   )
                   .eq("planned_workout_id", session.planned_workout_id)
                   .eq("user_id", db.ownerId),
@@ -169,6 +163,14 @@ export function registerGetSessionDiff(
               .eq("session_id", args.session_id),
             "skips",
           ) as unknown as SkipRow[],
+        ]);
+
+        // Names through the one visibility rule, never an `exercises(name)`
+        // embed: this is the service role, so a prescription of the caller's
+        // naming another account's custom exercise would print its private
+        // name. Such an exercise reads as unnamed, never as forbidden (#98).
+        const nameOf = await visibleExerciseNames(db, [
+          ...new Set(prescriptions.map((p) => p.exercise_id)),
         ]);
 
         const setsByPrescription = new Map<string, LiveSetRow[]>();
@@ -206,7 +208,7 @@ export function registerGetSessionDiff(
           return {
             prescription_id: p.id,
             exercise_id: p.exercise_id,
-            exercise_name: exerciseName(p.exercises),
+            exercise_name: nameOf.get(p.exercise_id) ?? null,
             prescribed_set_type: p.set_type,
             reps_min: p.reps_min,
             reps_max: p.reps_max,

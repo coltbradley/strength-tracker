@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
-import { must } from "../lib/db.ts";
+import { must, visibleExerciseIds } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
 import { proposeTrim, type TrimRow } from "../lib/trimSession.ts";
 
@@ -80,7 +80,7 @@ export function registerSuggestTrim(
               "get_program for the current day ids.",
           );
         }
-        const rows = must(
+        const read = must(
           await db.client
             .from("v_resolved_prescriptions")
             .select(TRIM_COLUMNS)
@@ -89,11 +89,21 @@ export function registerSuggestTrim(
             .order("position", { ascending: true }),
           "prescriptions",
         ) as unknown as TrimRow[];
-        if (rows.length === 0) {
+        if (read.length === 0) {
           throw new ToolError(
             "That day has no exercises (a draft), so there is nothing to trim.",
           );
         }
+        // The view joins `exercises` with no visibility check and this is the
+        // service role: a row naming another account's custom exercise would
+        // print its private name. Such an exercise reads as unnamed (the
+        // summary falls back to its id), never as forbidden (#98).
+        const visible = await visibleExerciseIds(db, [
+          ...new Set(read.map((r) => r.exercise_id)),
+        ]);
+        const rows = read.map((r) =>
+          visible.has(r.exercise_id) ? r : { ...r, exercise_name: null }
+        );
         const proposal = proposeTrim(rows, args.minutes, {
           keepPrehab: args.keep_prehab ?? false,
         });

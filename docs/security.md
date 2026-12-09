@@ -108,7 +108,10 @@ all eight, so a missing or invisible exercise is 42501 before the FK.
 - The service role bypasses RLS and keeps its own check (`requireExercise`,
   `visibleExerciseIds`); the readers that label rows with names go through
   `visibleExerciseNames`, so a row written before the fix cannot print another
-  account's private name.
+  account's private name. The readers of views that join `exercises` for a
+  name (`v_resolved_prescriptions`, `v_goal_progress`, `v_trend_digest`) null
+  that name unless `visibleExerciseIds` returns the id (#98); the coach's
+  TRENDS line is still open (#167).
 - validate-db asserts each table and mutation, and a structural check fails if
   any `authenticated` insert or update policy on a table with a foreign key to
   `exercises` lacks the clause, so a new table cannot reopen it.
