@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BudgetStore } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import type { StatusPatch, Store, WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
 
 export const BUCKET = "activity-files";
@@ -221,6 +221,35 @@ export function supabaseStore(db: SupabaseClient): Store {
         { onConflict: "user_id,provider" },
       );
       if (error) fail("status", error);
+    },
+
+    async claimRun(userId, provider, at, staleBefore) {
+      // The row first (a first run has none), then one conditional UPDATE:
+      // concurrent claims serialise on the row lock, and Postgres re-checks
+      // the WHERE against the winner's committed row, so exactly one of them
+      // matches (BE-079). No migration: last_attempt_at is the run's own stamp.
+      const { error: rowErr } = await db.from("integration_status").upsert(
+        { user_id: userId, provider },
+        { onConflict: "user_id,provider", ignoreDuplicates: true },
+      );
+      if (rowErr) fail("claim run (status row)", rowErr);
+      const { data, error } = await db.from("integration_status").update({ last_attempt_at: at })
+        .eq("user_id", userId).eq("provider", provider)
+        .or(`last_attempt_at.is.null,last_attempt_at.lt.${staleBefore}`)
+        .select("last_attempt_at");
+      if (error) fail("claim run", error);
+      if ((data ?? []).length > 0) return { claimed: true };
+      const { data: held, error: readErr } = await db.from("integration_status").select("last_attempt_at")
+        .eq("user_id", userId).eq("provider", provider).maybeSingle();
+      if (readErr) fail("claim run (holder)", readErr);
+      return { claimed: false, lastAttemptAt: (held?.last_attempt_at as string | null | undefined) ?? null };
+    },
+
+    async credentialRejection(userId, provider) {
+      const { data, error } = await db.from("integration_status").select("last_result")
+        .eq("user_id", userId).eq("provider", provider).maybeSingle();
+      if (error) fail("credential rejection", error);
+      return credentialRejectionOf(data?.last_result ?? null);
     },
 
     async readProgress(userId, provider) {
