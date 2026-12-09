@@ -96,6 +96,20 @@ Deno.test("TP-6: no MCP tool confirms a zone set; the coach may only propose one
   assertEquals(new Set<string>(COACH_DISABLED_TOOLS).has("propose_zone_set"), false, "proposing stays on for the coach");
 });
 
+Deno.test("TP-12: no MCP tool reads or writes REDs screening answers; the coach reads them only in its context block", async () => {
+  // Spec 6.4 (D4): the in-app coach reads the full answers in its per-turn
+  // safety field (coach_safety, coach/context.ts), and the opt-in sheet names
+  // that coach. A tool would reach Claude Desktop too, and a write tool would
+  // let a model author a health answer or silence a referral. The table's
+  // trigger already refuses a service-role answer or acknowledgement; a tool
+  // that reads them must be decided here and in disabledTools.ts first
+  // (scripts/check-invariants.mjs check 6 fails on any Edge Function read).
+  const names = (await listTools()).map((t) => t.name);
+  assertEquals(names.filter((n) => /screen|reds|safety/i.test(n)), [], "a screening tool exists");
+  const off = new Set<string>(COACH_DISABLED_TOOLS);
+  assertEquals([...off].filter((n) => /screen|reds|safety/i.test(n)), [], "nothing to disable yet");
+});
+
 Deno.test("every destructive tool is either off for the coach or reviewed to stay on", async () => {
   const off = new Set<string>(COACH_DISABLED_TOOLS);
   const kept = new Set<string>(COACH_REVIEWED_DESTRUCTIVE_TOOLS);

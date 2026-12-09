@@ -9,9 +9,12 @@ import {
   buildCoachContextWithin,
   CONTEXT_CHAR_LIMIT,
   formatLoad,
+  formatSafety,
   formatStandingFacts,
   formatSummary,
   HIDDEN_EXERCISE,
+  parseSafety,
+  type SafetyField,
   weekDates,
 } from "./context.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
@@ -29,13 +32,44 @@ interface Recorded {
 }
 
 /**
+ * coach_safety's answer for one user (TP-12), tagged so a read for the wrong
+ * user shows up as THEIRS in the block. ME opted in to the general items and
+ * said yes to one; the sensitive items are not shared.
+ */
+function safetyFor(user: string): SafetyField {
+  const tag = user === ME ? "MINE" : "THEIRS";
+  return {
+    safety_version: 1,
+    blocks_running: false,
+    blocks_training: false,
+    verdicts: [{ rule: "pain.other", tag: "CONVENTION", outcome: "warn", reason: `${tag} running pain 4/10 near the rule.` }],
+    open_episodes: [{ body_region: `${tag} knee`, side: "left", opened_on: "2026-11-20", worst_nrs_14d: 4, pain_checks_14d: 3, next_morning: "worse" }],
+    screening: {
+      general: {
+        status: "answered",
+        asked_on: "2026-12-01",
+        screen_positive: true,
+        referral_acknowledged: false,
+        items: [
+          { item: "unintended_weight_loss", label: `${tag} unintended weight loss`, answer: "yes" },
+          { item: "recurrent_illness", label: "recurrent illness", answer: "no" },
+          { item: "bone_stress_injury_ever", label: "a past bone stress injury", answer: "not_answered" },
+          { item: "persistent_fatigue", label: "fatigue or a drop in performance that rest has not fixed", answer: "no" },
+        ],
+      },
+      sensitive: { status: "not_shared" },
+    },
+  };
+}
+
+/**
  * A PostgREST-shaped fake that APPLIES the filters it is given, so a query
  * that forgets `user_id` really does return the other user's rows, and
  * records every query so the test can prove each one was scoped.
  */
 function fakeDb(
   tables: Record<string, Row[]>,
-  opts: { failTables?: string[]; tz?: string } = {},
+  opts: { failTables?: string[]; tz?: string; failRpcs?: string[]; safety?: (user: string) => unknown } = {},
 ) {
   const queries: Recorded[] = [];
   const rpcs: { fn: string; args: Row }[] = [];
@@ -102,6 +136,10 @@ function fakeDb(
     },
     rpc(fn: string, args: Row) {
       rpcs.push({ fn, args });
+      if (opts.failRpcs?.includes(fn)) return Promise.resolve({ data: null, error: { message: `${fn} down` } });
+      if (fn === "coach_safety") {
+        return Promise.resolve({ data: (opts.safety ?? safetyFor)(String(args.p_user)), error: null });
+      }
       return Promise.resolve({ data: opts.tz ?? "America/Los_Angeles", error: null });
     },
   };
@@ -188,7 +226,7 @@ Deno.test("context: every read is scoped to the caller; another user's rows neve
       `${q.table} was read without user_id = caller`,
     );
   }
-  assertEquals(rpcs, [{ fn: "app_tz", args: { p_user_id: ME } }]);
+  assertEquals(rpcs, [{ fn: "app_tz", args: { p_user_id: ME } }, { fn: "coach_safety", args: { p_user: ME } }]);
 });
 
 Deno.test("context: carries profile, memory, confirmed injuries, season, counts and the day", async () => {
@@ -284,6 +322,8 @@ Deno.test("context: the block stays under its size limit with everything at its 
   // The safety-relevant sections come first, so a cut never costs them.
   assertStringIncludes(built.text, "WHAT YOU ALREADY KNOW ABOUT THEM");
   assertStringIncludes(built.text, "CURRENTLY BOTHERING THEM");
+  assertStringIncludes(built.text, "SAFETY (");
+  assertStringIncludes(built.text, "REDS SCREENING");
 });
 
 Deno.test("context: boundContext cuts at a line and says so", () => {
@@ -486,4 +526,62 @@ Deno.test("ST-140: standing facts footer offers remember, not forget", () => {
   assertStringIncludes(out, "Use `remember`");
   assertStringIncludes(out, "You cannot delete or reword these.");
   assertEquals(out.includes("`forget`"), false);
+});
+
+// TP-12: the state document's safety field, with the REDs screening answers.
+Deno.test("TP-12: the safety field carries the engine's verdicts and every screening answer the athlete shared", async () => {
+  const { db } = fakeDb(world());
+  const { text, failures } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(failures, []);
+  assertStringIncludes(text, "WARN pain.other [CONVENTION]: MINE running pain 4/10 near the rule.");
+  assertStringIncludes(text, "left MINE knee, since 2026-11-20: worst 4/10 over 3 checks; next morning worse");
+  assertStringIncludes(
+    text,
+    "Health screen (weight, illness, bone stress, fatigue), answered 2026-12-01 (a yes; the app shows a referral on their Today screen until they acknowledge it):",
+  );
+  assertStringIncludes(
+    text,
+    "MINE unintended weight loss: yes; recurrent illness: no; a past bone stress injury: not answered; " +
+      "fatigue or a drop in performance that rest has not fixed: no",
+  );
+  assertStringIncludes(text, "Periods and libido (their own opt-in): not shared (they have not opted in).");
+  // Safety is read early: before the profile, the plan and the week.
+  assert(text.indexOf("SAFETY (") < text.indexOf("PROFILE:"), "safety comes before the profile");
+  assert(text.indexOf("REDS SCREENING") < text.indexOf("THIS WEEK"), "and before the week");
+});
+
+Deno.test("TP-12: answers are never a count or a score in the block", () => {
+  const s = safetyFor(ME);
+  if (s.screening.general.status !== "answered") throw new Error("fixture");
+  s.screening.general.items = s.screening.general.items.map((i) => ({ ...i, answer: "yes" as const }));
+  const text = formatSafety(s).join("\n");
+  const screening = text.slice(text.indexOf("REDS SCREENING"));
+  assertStringIncludes(screening, "never add them up, score or grade them");
+  assert(!/\b\d+\s*(of|\/|yes answers|items)\b/i.test(screening), screening);
+  assert(!/score:|positives|total|severity|level/i.test(screening.replace("score or grade them", "")), screening);
+});
+
+Deno.test("TP-12: not opted in, or nothing answered, says so and carries no answer", () => {
+  const s = safetyFor(ME);
+  s.screening = { general: { status: "not_shared" }, sensitive: { status: "not_answered_yet" } };
+  s.verdicts = [];
+  s.open_episodes = [];
+  const text = formatSafety(s).join("\n");
+  assertStringIncludes(text, "Nothing flagged: no open red flag, illness, pain over its rule or REDs item in their data.");
+  assertStringIncludes(text, "Health screen (weight, illness, bone stress, fatigue): not shared (they have not opted in).");
+  assertStringIncludes(text, "Periods and libido (their own opt-in): opted in, nothing answered yet.");
+  const screening = text.slice(text.indexOf("REDS SCREENING"));
+  assert(!/: (yes|no|not answered)\b/.test(screening), screening);
+});
+
+Deno.test("TP-12: a failed or malformed safety read is unknown, never 'nothing flagged'", async () => {
+  for (const opts of [{ failRpcs: ["coach_safety"] }, { safety: () => "America/Los_Angeles" }, { safety: () => ({ safety_version: 2 }) }]) {
+    const { db } = fakeDb(world(), opts);
+    const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+    assertStringIncludes(built.text, "Could not read safety (red flags, illness, pain, REDs screening answers) just now");
+    assert(!built.text.includes("Nothing flagged"), built.text);
+    assertEquals(built.failures.length, 1);
+    assert(built.failures[0].startsWith("safety: coach_safety"), built.failures[0]);
+  }
+  assertEquals(parseSafety(safetyFor(ME)).safety_version, 1);
 });

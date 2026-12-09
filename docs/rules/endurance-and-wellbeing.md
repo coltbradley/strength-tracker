@@ -248,3 +248,32 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - A coach read of these withholds per effort as the other endurance reads do
   (`model_eligible`, `withheld_runs`); the MCP tools never return a zone set's
   `inputs`.
+
+## REDs screening (TP-12)
+
+- `screening_answers` (20261209010000) holds the athlete's REDs yes/no
+  answers, one row per answer set of one opt-in group: `general` (four
+  items) or `sensitive` (menstrual and libido, their own opt-in). The opt-ins
+  are TP-6's two columns on `athlete_training_prefs`. NULL is "not answered".
+  Nothing sums, counts, grades or stratifies the answers (IOC 2023: screen and
+  refer, never stratify); a screen positive is a boolean per set. Read them
+  only through `v_screening_answers` (live sets, opt-in on), never the table.
+- Consent is the athlete's own act: an opt-in turned on, an answer written and
+  a referral acknowledged are accepted only from the owner's session, so the
+  MCP server and the coach can do none of them. Opting out withdraws that
+  group's sets (stamps `withdrawn_at`); a withdrawn set is gone from every view,
+  the Today verdict, the coach's safety field and every device (a sync
+  tombstone), and is never deleted. Whether withdrawal should hard-delete is an
+  open owner question (decisions.md 2026-12-08).
+- A yes refers ("Worth a word with a sports physician: {item}.") as row 2 of
+  the Today verdict until the athlete acknowledges it; only the newest set of
+  a group can refer. The answers never enter `guardrail_safety`: its `refer`
+  blocks phase gates and its output reaches every MCP client and frozen
+  phase-change snapshots, and a screening answer (the menstrual item is cycle
+  data) never gates a rule.
+- The in-app coach reads the full answers (owner decision D4) only through
+  `coach_safety`, in its per-turn context block, which `record()` never
+  stores. No MCP tool reads or writes them (`coachSurface.test.ts`;
+  `scripts/check-invariants.mjs` check 6). The privacy sheet in
+  `screening_catalogue()` says the answers reach the model provider with every
+  coach message while opted in; change it in the same change as any new reader.

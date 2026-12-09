@@ -253,6 +253,9 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   invisible until the athlete confirms. Custom readiness items may never gate a rule. OSTRC is
   scored per instrument version and escalates on persistence; red flags are separate booleans. Cycle
   data is opt-in, never inferred, never gates a rule. (§ Subjective capture.)
+- REDs screening answers are opt-in yes/no items, never scored, written only from the athlete's
+  session, read only through `v_screening_answers` and, for the coach, `coach_safety`; withdrawal
+  stamps `withdrawn_at`, never deletes. (§ REDs screening; validate-db, check.)
 - Activity annotations, gear, race debriefs and running anchors (`zone_sets`) are the athlete's own
   tables, never columns on `activities`; a coach or engine row is a proposal hidden from fact views
   until the athlete confirms it (no tool can), and a revision supersedes. `v_weekly_continuity` is
