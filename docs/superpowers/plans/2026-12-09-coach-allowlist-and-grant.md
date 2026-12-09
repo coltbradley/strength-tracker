@@ -25,8 +25,8 @@ status: active
 
 Out of scope: changing what any MCP tool does, re-enabling or newly disabling
 any tool for the coach, renaming `disabledTools.ts` (its path is cited from
-AGENTS.md, the rules, the register and comments in four MCP tool files that
-other branches are editing), and any other function's grants.
+AGENTS.md, the rules, the register and comments in three MCP server files
+that other branches are editing), and any other function's grants.
 
 ## Part 1: the allowlist (ST-39, BE-055)
 
