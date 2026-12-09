@@ -177,7 +177,7 @@ the cursor's schema version covers exactly the streams it was issued for.
 | `my_body` | `bodyweight_log`, `checkins`, `symptom_episodes`, `symptom_reports`, `pain_checks`, `red_flags`, `cycle_context`, `cycle_events`, `wellness_daily`, `screening_answers` (only `withdrawn_at is null`) | a withdrawn screening answer set arrives as a tombstone (TP-12) |
 | `my_prefs` | `exercise_prefs`, `exercise_notes`, `coach_memory`, `coach_observations` (no `evidence`) | |
 | `my_mutations` | `client_mutations` | the server keeps 400 days of ledger and purges older rows, which arrive as tombstones (section 3, "Ledger retention"); the device may drop rows older than 30 days locally |
-| `my_endurance` | `activities` (only `discarded_at is null and duplicate_of is null`, as `v_live_activities`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs` | a discard or duplicate mark arrives as a tombstone |
+| `my_endurance` | `activities` (only `discarded_at is null and duplicate_of is null`, as `v_live_activities`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs`, `fuel_presets` (TP-10, retired ones included) | a discard or duplicate mark arrives as a tombstone |
 | `library` | `exercises` | seeded/curated/edited rows for everyone; a custom row only for its owner |
 
 `events`, `athlete_constraints`, `disruptions` and `phase_transitions` are in `my_plan`, not

@@ -66,6 +66,8 @@ export const SYNCED = {
   race_debriefs: { stream: "my_endurance", pk: ["id"] },
   // TP-6: running anchors and their proposals (the app shows and confirms them).
   zone_sets: { stream: "my_endurance", pk: ["id"] },
+  // TP-10: the athlete's fuel presets, retired ones included (the app hides them).
+  fuel_presets: { stream: "my_endurance", pk: ["id"] },
 
   exercises: { stream: "library", pk: ["id"] },
 };
@@ -213,6 +215,7 @@ export const ids = (u) => ({
   memory: id("90", u), obs: id("91", u), skip: id("92", u), mutation: id("93", u),
   zoneSet: id("94", u), zoneSetProposal: id("95", u),
   screening: id("96", u), screeningSensitive: id("97", u),
+  fuelPreset: id("98", u), fuelPreset2: id("99", u), fuelPreset3: id("9a", u),
 });
 
 export const customOf = (u) => (u === A ? "Custom_A_Press" : u === B ? "Custom_B_Row" : "Custom_C_Secret");
@@ -284,7 +287,8 @@ export function fixtureSql() {
       insert into activity_laps (activity_id, user_id, lap_index, started_at, elapsed_s, distance_m) values
         ('${x.act}','${u}',0, now() - interval '2 days', 1800, 5000), ('${x.act}','${u}',1, now() - interval '2 days' + interval '30 minutes', 1800, 5000);
       insert into gear (id, user_id, kind, name) values ('${x.gear}','${u}','shoe','Trail shoe');
-      insert into activity_annotations (id, user_id, activity_id, carbs_g, proposed_by, confirmed_at) values ('${x.annotation}','${u}','${x.act}', 40, 'athlete', now());
+      insert into activity_annotations (id, user_id, activity_id, carbs_g, gi_symptoms, proposed_by, confirmed_at) values ('${x.annotation}','${u}','${x.act}', 40, 1, 'athlete', now());
+      insert into fuel_presets (id, user_id, label, carbs_g) values ('${x.fuelPreset}','${u}','Gel', 25), ('${x.fuelPreset2}','${u}','Drink mix', 40);
       insert into race_plans (id, user_id, event_id, pacing) values ('${x.racePlan}','${u}','${x.event}','[]');
       insert into race_debriefs (id, user_id, event_id, finish_s, proposed_by, confirmed_at) values ('${x.debrief}','${u}','${x.event}', 2700, 'athlete', now());
       insert into athlete_training_prefs (user_id, power_source, screening_opt_in, screening_sensitive_opt_in)
@@ -349,6 +353,10 @@ export function mutationWaves() {
      update screening_answers set acknowledged_at = now() where id = '${a.screening}'`,
     `select set_config('app.user_id', '${A}', true);
      update athlete_training_prefs set screening_sensitive_opt_in = false where user_id = '${A}'`,
+    // TP-10: the athlete retires a preset (the guard stamps it) and adds another
+    `select set_config('app.user_id', '${A}', true);
+     update fuel_presets set retired_at = now() where id = '${a.fuelPreset2}';
+     insert into fuel_presets (id, user_id, label, carbs_g) values ('${a.fuelPreset3}', '${A}', 'Chews', 30)`,
   ];
 }
 
