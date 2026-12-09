@@ -12699,7 +12699,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 // in the long run's baseline, since a running phase began), safety composed
 // from coach_safety WITHOUT the screening answers, the numbers equal to the
 // views they come from, another account's private lift never named, no ratio
-// or score, the 4 KB cap and its order, and RLS parity. Spec:
+// or score, the 4 KB cap and its order, and RLS parity. #188: one athlete has
+// a measured outcome, the rest "none" (the TP-9 block holds the outcomes to
+// the stored rows). Spec:
 // docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md 5.2, 5.5.
 console.log("\nTP-8 coach state:");
 await db.exec("reset role; select set_config('app.user_id', '', false);");
@@ -12827,6 +12829,22 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   await db.query(`insert into goals (user_id, exercise_id, target_e1rm_kg) values ($1, 'TP8_Secret', 150)`, [C.lifter]);
   // PLAIN: lifts with no prescription, no season, no Garmin, no RPE.
   for (const n of [6, 3]) await sets(C.plain, await session(C.plain, n), "TP8_Squat", null, 100, [5, 5, 5]);
+  // #188: PLAIN also has one measured outcome, a squat deload confirmed while
+  // its window was current (written with the guard off, as the TP-9 fixture
+  // does: a past window can no longer be confirmed) and frozen by the
+  // check-back job today. Every other TP-8 athlete has none.
+  await db.exec(`alter table adaptation_proposals disable trigger adaptation_proposals_guard`);
+  try {
+    await db.query(
+      `insert into adaptation_proposals (user_id, kind, modality, exercise_id, starts_on, ends_on, change, explanation, evidence,
+         proposed_by, confirmed_at, confirmed_by, check_back_on)
+       values ($1, 'deload', 'strength', 'TP8_Squat', $2, $3, '{"volume_pct": -40, "intensity": "held"}', 'TP-8 outcome',
+               $4, 'coach', now() - interval '6 days', $1, $5)`,
+      [C.plain, day(-4), day(-2), JSON.stringify({ as_of: day(-5), items: [{ id: "gap.strength", source: "v_training_gaps" }] }), today]);
+  } finally {
+    await db.exec(`alter table adaptation_proposals enable trigger adaptation_proposals_guard`);
+  }
+  await one(`select evaluate_adaptation_outcomes() as n`);
   // The lenses: an A race of 5 km, of 21.1 km (with the athlete's own run in
   // its baseline), of 10 km, and a season whose A goal is a strength test.
   await event(C.five, 5);
@@ -12840,21 +12858,36 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   const FIELDS = ["state_version", "as_of", "tz", "season", "goal_lens", "safety", "load_week", "load_trend", "run",
     "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "feel_14d", "fuel", "gaps", "adaptations",
     "outcomes", "allowed_today", "evidence", "unknown", "truncated"];
-  const ORDER = ["evidence.detail", "feel_14d", "run_domains_7d", "anchors", "legs", "load_trend", "adaptations",
-    "gates", "flags", "strength", "season", "goal_lens"];
+  // #188: the outcomes go right after the citation text, the older ones
+  // first. A step that has nothing to cut is skipped: with no outcome
+  // ("none", never cut) neither applies; with one, there is nothing older.
+  const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "feel_14d", "run_domains_7d", "anchors", "legs",
+    "load_trend", "adaptations", "gates", "flags", "strength", "season", "goal_lens"];
+  const ORDER_NONE = ORDER.filter((k) => !k.startsWith("outcomes"));
+  const ORDER_ONE = ORDER.filter((k) => k !== "outcomes.older");
 
   await check("TP-8 shape: state_version 1, every spec 5.2 field, today's date and zone, what is not built named", async () => {
     for (const uid of everyone) {
       const s = await state(uid);
       assertEq(Object.keys(s).sort(), [...FIELDS].sort(), `fields (${uid.slice(-2)})`);
       assertEq([s.state_version, s.as_of, s.tz], [1, today, "UTC"], "version, date, zone");
-      assertEq([s.fuel, s.outcomes], ["unknown", "unknown"], "TP-10 and TP-9 are not built: unknown, never empty");
-      for (const k of ["fuel", "outcomes", "planned_runs"]) assert(s.unknown.includes(k), `${k} named under unknown`);
+      assertEq(s.fuel, "unknown", "TP-10 is not built: unknown, never empty");
+      for (const k of ["fuel", "planned_runs"]) assert(s.unknown.includes(k), `${k} named under unknown`);
+      assert(!s.unknown.includes("outcomes"), "#188: outcomes are built; never named under unknown");
+      // #188: an athlete with a measured outcome has it; one without has "none", never [].
+      if (uid === C.plain) {
+        assert(Array.isArray(s.outcomes) && s.outcomes.length === 1, JSON.stringify(s.outcomes));
+        assertEq(Object.keys(s.outcomes[0]).sort(), ["evaluated_on", "kind", "measures", "modality", "proposal_id"], "compact");
+        assertEq([s.outcomes[0].kind, s.outcomes[0].modality, s.outcomes[0].evaluated_on], ["deload", "strength", today], "the deload");
+      } else {
+        assertEq(s.outcomes, "none", `no outcome yet: none, never an empty list (${uid.slice(-2)})`);
+      }
       assert(!s.unknown.includes("screening"), "screening is not missing here: it is carried by coach_safety only");
       const sizes = Object.entries(s).map(([k, v]) => `${k} ${JSON.stringify(v).length}`).join(", ");
       // Only the rich athlete loses a section; anyone else at most the
       // catalogue's citation text (a rule's source and population).
-      assertEq(s.truncated, ORDER.slice(0, s.truncated.length), `cut in order (${uid.slice(-2)}: ${sizes})`);
+      const order = uid === C.plain ? ORDER_ONE : ORDER_NONE;
+      assertEq(s.truncated, order.slice(0, s.truncated.length), `cut in order (${uid.slice(-2)}: ${sizes})`);
       if (uid !== C.full) assert(s.truncated.length <= 1, `only evidence.detail (${uid.slice(-2)}: ${sizes})`);
     }
     const plain = await state(C.plain);
@@ -12975,16 +13008,24 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     for (const k of ["safety", "load_week", "run", "gaps", "allowed_today"]) assert(typeof full[k] === "object", `${k} kept`);
     assertEq(Object.keys(full.evidence[0]).sort(), ["id", "risk", "tag"], "ids, tags and risks stay");
     const doc = await state(C.ultra, "service");
+    assertEq(doc.outcomes, "none", "the ultra athlete has no outcome");
     const capped = async (cap) => (await one(`select coach_state_capped($1::jsonb, $2) as d`, [JSON.stringify(doc), cap])).d;
     const cut = await capped(1500);
     assert(cut.truncated.length > 0, "1,500 bytes forces a cut");
-    assertEq(cut.truncated, ORDER.slice(0, cut.truncated.length), "in order, lowest priority first");
+    assertEq(cut.truncated, ORDER_NONE.slice(0, cut.truncated.length), "in order, lowest priority first");
     for (const k of ["safety", "load_week", "run", "gaps", "allowed_today"]) assertEq(cut[k], doc[k], `${k} is never cut`);
     assertEq(cut.evidence.map((e) => e.id), doc.evidence.map((e) => e.id), "the evidence ids stay");
     const all = await capped(0);
-    assertEq(all.truncated, ORDER, "with no room, every step is taken, once");
+    assertEq(all.truncated, ORDER_NONE, "with no room, every step is taken, once");
+    assertEq(all.outcomes, "none", "#188: 'none' is never cut to 'truncated': no outcome is claimed");
     assertEq(Object.keys(all.evidence[0]).sort(), ["id", "risk", "tag"], "evidence.detail keeps id, tag and risk");
     assertEq(await capped(4096), doc, "under the cap: unchanged");
+    // #188: one outcome, so nothing older to drop; then the list goes whole,
+    // right after the citation text.
+    const plain = await state(C.plain, "service");
+    const plainAll = (await one(`select coach_state_capped($1::jsonb, 0) as d`, [JSON.stringify(plain)])).d;
+    assertEq(plainAll.truncated, ORDER_ONE, "outcomes are cut right after the citation text");
+    assertEq(plainAll.outcomes, "truncated", "a list of outcomes is cut whole");
   });
 
   await check("TP-8: RLS parity; another athlete and anon are refused; invoker, nothing stored", async () => {
@@ -13549,6 +13590,119 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     };
     for (const r of (await db.query(`select outcome from adaptation_outcomes`)).rows) walk(r.outcome, "outcome");
     assertEq(bad, [], "measurements only");
+  });
+
+  // #188 (20261209120000): the coach state document carries the last three
+  // outcomes, newest evaluated_on first, each its proposal id, kind, modality,
+  // date and the measurements exactly as the job froze them. QUIET is an
+  // athlete with little else, so the document fits whole; the lifter's fuller
+  // one shows the cut.
+  const quiet = u(5);
+  const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "feel_14d", "run_domains_7d", "anchors", "legs",
+    "load_trend", "adaptations", "gates", "flags", "strength", "season", "goal_lens"];
+  const stateOf = async (uid) => (await asUser(uid, `select coach_state($1::uuid) as s`, [uid])).rows[0].s;
+  // The rows the state should carry: the newest visible ones, compacted.
+  const storedFor = async (uid, except) => (await asService(
+    `select proposal_id, outcome ->> 'kind' as kind, outcome ->> 'modality' as modality, evaluated_on::text as evaluated_on,
+            outcome -> 'measures' as measures
+       from adaptation_outcomes where user_id = $1 and proposal_id <> all($2::uuid[])
+      order by evaluated_on desc, created_at desc, id`, [uid, except])).rows;
+  // An outcome measured on an earlier day by the job's own function (the
+  // date is all the fixture chooses).
+  const measuredOn = async (uid, k, kind, change) => {
+    const id = await pastConfirmed(uid, { kind, modality: "strength", starts_on: day(-k - 12), ends_on: day(-k - 8),
+      change, check_back_on: day(-k) });
+    await db.query(`insert into adaptation_outcomes (user_id, proposal_id, evaluated_on, outcome)
+                    values ($1, $2, $3, adaptation_outcome_measures($2))`, [uid, id, day(-k)]);
+    return id;
+  };
+  // The newest of all names another account's private lift (a row from
+  // before a visibility fix could exist, as TP-8's fixture writes a pin).
+  const namingTheirs = async (uid) => {
+    const id = await pastConfirmed(uid, { kind: "deload", modality: "strength", starts_on: day(-9), ends_on: day(-7),
+      change: { volume_pct: -40, intensity: "held" }, check_back_on: day(-5) });
+    await db.query(`insert into adaptation_outcomes (user_id, proposal_id, evaluated_on, outcome) values ($1, $2, $3, $4)`,
+      [uid, id, today, JSON.stringify({ version: 1, proposal_id: id, kind: "deload", modality: "strength", exercise_id: null,
+        windows: {}, not_evaluable: [], measures: { e1rm: [{ exercise_id: "TP9_Theirs", before_best_kg: 50, before_sessions: 1,
+          after_best_kg: 50, after_sessions: 1, band_kg: [47.5, 52.5], vs_band: "inside" }] } })]);
+    return id;
+  };
+
+  await check("#188 coach_state: the last three outcomes, newest first, as stored; another account's lift left out; none without", async () => {
+    await db.exec(`insert into auth.users (id, email) values ('${quiet}', 'tp9-quiet@example.test');
+                   insert into user_config (user_id, tz) values ('${quiet}', 'UTC');`);
+    const ids = [];
+    for (const k of [40, 30, 20, 10]) ids.push(await measuredOn(quiet, k, "illness_swap", { easy_days: 2 }));
+    const hidden = await namingTheirs(quiet);
+    const stored = await storedFor(quiet, [hidden]);
+    assertEq(stored.length, 4, "four visible outcomes stored");
+    const s = await stateOf(quiet);
+    assertEq(s.truncated, [], "this document fits whole");
+    eqc(s.outcomes, stored.slice(0, 3), "the newest three, each as stored: proposal id, kind, modality, date, measures");
+    assertEq(s.outcomes.map((o) => o.evaluated_on), [day(-10), day(-20), day(-30)], "newest evaluated_on first, at most three");
+    for (const o of s.outcomes) {
+      assertEq(Object.keys(o).sort(), ["evaluated_on", "kind", "measures", "modality", "proposal_id"],
+        "compact: no windows, version or not_evaluable");
+    }
+    assert(!s.unknown.includes("outcomes"), "no longer unknown");
+    const text = JSON.stringify(s);
+    assert(!text.includes("TP9_Theirs") && !text.includes(hidden),
+      "an outcome naming another account's private lift is left out whole, never edited");
+    // Frozen: a check-in in the newest outcome's windows moves its live
+    // measurement; the state still carries what the job stored.
+    await db.query(`insert into checkins (id, user_id, kind, energy, recorded_at)
+                    values (gen_random_uuid(), $1, 'spontaneous', 2, ($2::date + time '07:00') at time zone 'UTC')`, [quiet, day(-15)]);
+    const live = (await one(`select adaptation_outcome_measures($1) as m`, [ids[3]])).m;
+    assert(JSON.stringify(sorted(live.measures)) !== JSON.stringify(sorted(stored[0].measures)), "the live measures moved");
+    eqc((await stateOf(quiet)).outcomes, s.outcomes, "the state did not: frozen, never recomputed");
+    assertEq((await stateOf(P.other)).outcomes, "none", "no outcome yet: none, never an empty list");
+  });
+
+  await check("#188 coach_state outcomes: another athlete and anon refused; RLS parity; every document under 4 KB", async () => {
+    assertEq(await codeOf(() => asUser(P.other, `select coach_state($1::uuid)`, [quiet])), "42501", "never another athlete's outcomes");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select coach_state($1::uuid)`, [quiet]));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon may not call it");
+    for (const uid of [quiet, P.lifter, P.runner, P.other]) {
+      const svc = (await asService(`select coach_state($1::uuid) as s`, [uid])).rows[0].s;
+      assertEq(JSON.stringify(svc), JSON.stringify(await stateOf(uid)), `the service read equals the athlete's own (${uid.slice(-2)})`);
+      const n = (await asUser(uid, `select octet_length(coach_state($1::uuid)::text)::int n`, [uid])).rows[0].n;
+      assert(n <= 4096, `${uid.slice(-2)}: ${n} bytes`);
+    }
+  });
+
+  await check("#188 cap: the older outcomes go first, oldest first, the newest stays whole; then the list; today's sections untouched", async () => {
+    // The pure cap on the quiet athlete's document with its citation text
+    // already gone, so each step below is the outcomes'.
+    const s = await stateOf(quiet);
+    const base = { ...s, evidence: s.evidence.map((e) => ({ id: e.id, tag: e.tag, risk: e.risk })) };
+    const capped = async (cap) => (await one(`select coach_state_capped($1::jsonb, $2) as d`, [JSON.stringify(base), cap])).d;
+    const size = async (doc) => (await one(`select octet_length($1::jsonb::text)::int n`, [JSON.stringify(doc)])).n;
+    const kept = ["feel_14d", "run_domains_7d", "anchors", "legs", "load_trend", "adaptations", "gates", "flags", "strength",
+      "season", "goal_lens", "safety", "load_week", "run", "gaps", "allowed_today", "evidence"];
+    const a = await capped((await size(base)) - 1);
+    assertEq([a.truncated, a.outcomes], [["evidence.detail", "outcomes.older"], base.outcomes.slice(0, 2)],
+      "one byte over: the oldest outcome goes, the other two stay whole");
+    const b = await capped((await size(a)) - 1);
+    assertEq([b.truncated, b.outcomes], [["evidence.detail", "outcomes.older"], base.outcomes.slice(0, 1)], "then the next oldest");
+    const c = await capped((await size(b)) - 1);
+    assertEq([c.truncated, c.outcomes], [["evidence.detail", "outcomes.older", "outcomes"], "truncated"], "then the newest, whole");
+    for (const k of kept) assertEq(c[k], base[k], `${k} is kept`);
+    assertEq((await capped(0)).truncated, ORDER, "with no room, every step is taken, once");
+    // The lifter's fuller document: whatever is cut is a prefix of the
+    // order, and every outcome it keeps is one of the newest, whole.
+    await measuredOn(P.lifter, 20, "illness_swap", { easy_days: 2 });
+    await measuredOn(P.lifter, 10, "volume_adjustment", { volume_pct: -10 });
+    const l = await stateOf(P.lifter);
+    const stored = await storedFor(P.lifter, []);
+    assert(stored.length >= 4, `${stored.length} stored`);
+    assertEq(l.truncated, ORDER.slice(0, l.truncated.length), `cut in order: ${l.truncated}`);
+    assert(Array.isArray(l.outcomes) && l.outcomes.length >= 1, `the newest outcome fits: ${JSON.stringify(l.truncated)}`);
+    eqc(l.outcomes, stored.slice(0, l.outcomes.length), "the newest, each as stored");
+    assertEq(l.outcomes.length < 3, l.truncated.includes("outcomes.older"), "fewer than three only when cut, and said");
+    assert(l.truncated.includes("outcomes.older") && !l.truncated.includes("outcomes"),
+      `this document is over with three: the older go, the newest stays (${JSON.stringify(l.truncated)})`);
   });
 }
 

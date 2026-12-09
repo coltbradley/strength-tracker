@@ -159,8 +159,11 @@ export const BUDGETS = {
   // 2026-12-09 on the owner's Mac at nice 5, runner scale 0.60: rls 1,562 ms,
   // service 1,157 (about 2,600 and 1,930 on the reference). The probes for
   // guardrail_allowed_actions, which it calls for both kinds, are 91 and 48 ms
-  // (rls, service; running 23) and keep the default.
-  ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates and guardrail_allowed_actions for both kinds, every one read in full for the athlete"),
+  // (rls, service; running 23) and keep the default. #188 added the last
+  // three outcomes: that read alone is 0.3 ms over the main athlete's eight;
+  // the probes measured rls 1,828 ms, service 1,263 at runner scale 0.61 on a
+  // loaded Mac (2026-12-09), inside the scaled budget.
+  ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates, guardrail_allowed_actions for both kinds and the last three adaptation_outcomes, every one read in full for the athlete"),
 };
 
 function both(view, ms, reason) {
@@ -572,7 +575,7 @@ ${scale >= 1 ? tp12Sql(U) : ""}
 export const DECEMBER_TABLES = [
   "activity_laps", "activity_streams", "wellness_daily", "events", "disruptions", "adaptation_proposals",
   "activity_annotations", "gear", "race_debriefs", "weekly_minimums", "phase_transitions", "guardrail_overrides",
-  "season_proposals",
+  "season_proposals", "adaptation_outcomes",
 ];
 
 /** Public views that read a December table, directly or through another view. */
@@ -898,6 +901,18 @@ function decemberSql({ id, tz, scale }) {
           '{"swap": "shorter_session"}', 'A busy week', ${evidence}, 'coach', null);
   update adaptation_proposals set confirmed_at = now()
    where id in (perf_seed.u('${K}adc1'), perf_seed.u('${K}adc2'), perf_seed.u('${K}adc3'));
+
+  -- TP-9's frozen outcomes, so coach_state's last-three read (#188) is timed
+  -- over real rows: the newest old proposals, each measured by the job's own
+  -- function on its check-back date. The job measures only confirmed
+  -- adaptations, and a window that has ended can no longer be confirmed, so
+  -- the seed writes the job's rows itself; the rows read are the same shape.
+  insert into adaptation_outcomes (user_id, proposal_id, evaluated_on, outcome)
+  select a.user_id, a.id, a.check_back_on, public.adaptation_outcome_measures(a.id)
+    from adaptation_proposals a
+   where a.user_id = ${U} and a.check_back_on < current_date
+   order by a.check_back_on desc, a.id
+   limit ${n(8)};
 
   -- The weekly minimum, reset a few times.
   insert into weekly_minimums (user_id, effective_from, min_lifts, min_runs, created_at)
