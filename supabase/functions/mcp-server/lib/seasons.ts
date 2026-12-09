@@ -455,6 +455,42 @@ export function assertNoSameTrackOverlap(phases: DatedPhase[]): void {
   }
 }
 
+export interface LedPhase extends DatedPhase {
+  block_lead?: string | null;
+}
+
+/**
+ * One lead per block (#199). Phases that share a day are one block, and a
+ * block has one lead: two different non-null `block_lead` values on phases
+ * that share a day are refused. Unset (null) inherits the season's lead and
+ * never conflicts. Mirrors block_lead_conflict() in
+ * supabase/migrations/20261209130000_one_lead_per_block.sql, which the
+ * database runs on the same draft; this says it first, naming the phases.
+ * Pure; exported for the test.
+ */
+export function assertOneLeadPerBlock(phases: LedPhase[]): void {
+  for (let i = 0; i < phases.length; i++) {
+    for (let j = i + 1; j < phases.length; j++) {
+      const a = phases[i];
+      const b = phases[j];
+      if (
+        a.block_lead != null && b.block_lead != null &&
+        a.block_lead !== b.block_lead &&
+        a.starts_on <= b.ends_on && b.starts_on <= a.ends_on
+      ) {
+        throw new ToolError(
+          `Phases "${a.name}" (${a.modality}, ${a.starts_on} to ${a.ends_on}) and ` +
+            `"${b.name}" (${b.modality}, ${b.starts_on} to ${b.ends_on}) share days, so ` +
+            `they are one block, and a block has one lead: they name two ` +
+            `(${a.block_lead} and ${b.block_lead}). Give the phases that share days ` +
+            "the same block_lead (strength, endurance or balanced), or leave " +
+            "block_lead unset on both to use the season's lead.",
+        );
+      }
+    }
+  }
+}
+
 /** Key-sorted JSON, so two proposals with the same content compare equal
  *  whatever order their keys arrived in (jsonb reorders keys). */
 export function canonicalJson(value: unknown): string {

@@ -89,6 +89,17 @@ export function dbRefusal(
 export const OPEN_PROPOSALS_FULL = "54000";
 
 /**
+ * SQLSTATE 23P01 (exclusion_violation) from the one-lead-per-block rule
+ * (20261209130000, #199): a season draft whose phases share days but name two
+ * different `block_lead` values. guard_season_proposal raises it on the
+ * season_proposals insert, the only 23P01 that insert can raise, and its
+ * message names both phases and their leads, so propose_season passes it
+ * through `dbRefusal`. validateSeason refuses the same draft first; this is
+ * the database's word when the two ever disagree.
+ */
+export const BLOCK_LEAD_CONFLICT = "23P01";
+
+/**
  * SQLSTATE 23514 from the coach_observations trigger
  * `guard_under_fuelling_observation()` (20261209150000, TP-11): an
  * observation citing fuel.under_fuelling is accepted only when the engine's

@@ -7404,6 +7404,93 @@ block lead (`v_phase_state.block_lead`, else `training_plans.lead`), nothing
 new is stored or inferred, and only a confirmed phase transition or a change
 of season moves it.
 
+## 2026-12-09: coach_state carries the last three outcomes (#188)
+
+GitHub issue #188, a TP-9 follow-up. It closes the first "Not done here" item
+of "Proposal provenance and outcome check-back (TP-9, ST-128)" above. Spec
+5.2 (`outcomes`: last 3) and 5.4. Migration
+`20261209120000_coach_state_outcomes.sql`. Branch `feat/coach-state-outcomes`.
+
+**What changed.**
+- `coach_state(uuid)` returns `outcomes`: the athlete's newest three
+  `adaptation_outcomes` rows, newest `evaluated_on` first.
+  - Each is `{proposal_id, kind, modality, evaluated_on, measures}`, with
+    `measures` exactly as the check-back job froze it.
+  - With none it is `"none"`, as `season` is, never `[]`.
+  - `outcomes` leaves the `unknown` list. The field is additive, so
+    `state_version` stays 1 (TP-8's versioning rule).
+- `coach_state_capped` gains two steps right after `evidence.detail`:
+  `outcomes.older`, then `outcomes` (below).
+- Both bodies are `pg_get_functiondef` of the replayed chain (20261209030000's,
+  never replaced). Only the named edits differ.
+- The readers (`trainingState.ts`, used by MCP `get_training_state` and the
+  coach's block) find exercise ids inside outcomes. They drop an outcome that
+  names a hidden one, whole; a list left empty reads `"none"`, as SQL says.
+  `TRAINING_STATE_READING` and the tool description say what outcomes are.
+- The coach's TRAINING STATE renders `outcomes` like every other field: one
+  line of compact JSON, after `adaptations` and before `allowed_today`. No
+  prose version: the numbers reach the model as frozen, each mean beside its
+  n, and a second presentation would be one more thing to keep in step.
+- view-perf seeds the job's outcomes for the newest old proposals (8 for a
+  main athlete), `adaptation_outcomes` joins `DECEMBER_TABLES`, and the
+  `coach_state` probes read them.
+
+**Choices, each the conservative reading:**
+- **Compact means the issue's five fields.** The windows, the outcome's
+  version and `not_evaluable` stay in `get_adaptation_proposals`. `measures`
+  names the lifts each measurement is about (`e1rm`, `rpe_at_load`).
+- **Frozen, never recomputed.** The state reads `adaptation_outcomes` as
+  stored. validate-db logs a check-in inside an outcome's window: the live
+  measurement moves, the state does not. Runs the model may not read were
+  counted, never measured, when the job froze them. Nothing is withheld,
+  unmasked or computed here.
+- **Visibility.** Every `exercise_id` anywhere in the stored outcome passes
+  the one SQL rule (`exercise_owners`, as in the rest of the document). An
+  outcome naming a lift the athlete may not see is left out whole and the next
+  newest takes its place. It is never edited: a frozen measurement with a lift
+  taken out would be a different measurement. The readers check again.
+- **The cut order (the decision).** The order is now `evidence.detail`,
+  `outcomes.older`, `outcomes`, then feel, run domains, anchors, legs, the
+  load line, adaptations, gates, flags, strength, season and goal lens as
+  before.
+  - Outcomes go before adaptations and before every signal from today.
+    They are the past, frozen, often the largest field, and
+    `get_adaptation_proposals` has them in full. Today's signals and the
+    adaptations in force or waiting are what a proposal made today stands on.
+  - Two steps, so the newest survives where it fits. `outcomes.older` drops
+    the older ones, oldest first, one at a time, until the document fits;
+    `outcomes` then cuts the list. An outcome is kept whole or not at all.
+  - `"none"` is never cut: cutting it would claim outcomes the athlete does
+    not have. `outcomes.older` applies only to a list of two or more.
+  - `safety`, `load_week`, `run`, `gaps`, `allowed_today` and the evidence ids
+    are still never cut.
+- **Measured** in jsonb text, the cap's measure. Measures run from under
+  0.1 KB (an illness swap) through 0.35 KB (a load adjustment) and 0.8 KB (a
+  one-lift deload) to 2.3 KB (a four-lift deload with three energy buckets and
+  two pain episodes).
+  - An athlete with little else keeps all three.
+  - TP-9's lifter (one lift, a knee, a pending proposal) keeps the newest.
+  - A document already near 4 KB names `outcomes` under `truncated`, and the
+    coach reads `get_adaptation_proposals`. view-perf's two-year athlete is
+    one: its document keeps only the core, as before.
+- **Cost.** The outcomes read is 0.3 ms over view-perf's main athlete's eight
+  outcomes. The `coach_state` probes measured rls 1,828 ms and service
+  1,263 ms at runner scale 0.61 on a loaded Mac, inside the 5 s budget.
+
+**Not done here:**
+- A rich athlete's document is at the cap before outcomes (#179 tracks the
+  cap's cost). There the state says `outcomes` was cut rather than carry them.
+
+**Rejected:**
+- *Outcomes after adaptations in the cut order.* Three outcomes run to
+  several KB. Placed later, they would cost today's feel, anchors, legs and
+  load line before going themselves.
+- *Compacting the measures to fit* (fewer lifts, no energy buckets). The model
+  would read an outcome in a shape the job never wrote, and the cap would cut
+  spec 5.4's measurement set instead of a decision.
+- *An empty list when there is none.* `[]` reads as "nothing happened";
+  `"none"` says nothing was measured yet.
+
 ## 2026-12-09: Fuel and protein coach rules (TP-11, ST-130)
 
 Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`

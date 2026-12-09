@@ -54,6 +54,21 @@ const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !
 const list = (x: unknown): Obj[] => (Array.isArray(x) ? x.filter(isObj) : []);
 
 /**
+ * Every `exercise_id` string anywhere inside a value. An outcome (#188) names
+ * its lifts inside its frozen measures (e1rm, rpe_at_load), at any depth.
+ */
+function idsInside(x: unknown, add: (id: unknown) => void): void {
+  if (Array.isArray(x)) {
+    for (const y of x) idsInside(y, add);
+  } else if (isObj(x)) {
+    for (const [k, v] of Object.entries(x)) {
+      if (k === "exercise_id") add(v);
+      else idsInside(v, add);
+    }
+  }
+}
+
+/**
  * The document, or an Error saying why it is not one this reader can use.
  * A version it does not know is refused: reading a v2 field as v1 would hand
  * the model a number in the wrong meaning.
@@ -85,16 +100,26 @@ export function exerciseIdsIn(state: TrainingState): string[] {
     : {};
   for (const l of list(allowed.lifts)) add(l.exercise_id);
   for (const n of list(allowed.not_evaluable)) add(n.exercise_id);
+  for (const o of list(state.outcomes)) idsInside(o, add);
   return [...ids];
 }
 
 /**
  * A copy without anything that names a hidden exercise: its panel row,
  * benchmark, fatigue flag and allowed actions are dropped; an adaptation keeps
- * its dates and loses the id. Never mutates its argument.
+ * its dates and loses the id; an outcome naming one anywhere in its measures
+ * is dropped whole, since a frozen measurement is never edited. Never mutates
+ * its argument.
  */
 export function withoutHiddenExercises(state: TrainingState, isHidden: (id: string) => boolean): TrainingState {
   const named = (x: Obj) => typeof x.exercise_id === "string" && isHidden(x.exercise_id);
+  const namesHidden = (x: unknown) => {
+    let hit = false;
+    idsInside(x, (id) => {
+      if (typeof id === "string" && isHidden(id)) hit = true;
+    });
+    return hit;
+  };
   const out: TrainingState = { ...state };
   if (isObj(state.strength)) {
     const s: Obj = { ...state.strength };
@@ -109,6 +134,13 @@ export function withoutHiddenExercises(state: TrainingState, isHidden: (id: stri
       const { exercise_id: _hidden, ...rest } = a;
       return rest;
     });
+  }
+  // #188: "none" and "truncated" are strings and pass through. A list left
+  // empty reads "none", as coach_state says when it leaves every one out:
+  // never an empty list read as "nothing happened".
+  if (Array.isArray(state.outcomes)) {
+    const shown = list(state.outcomes).filter((o) => !namesHidden(o));
+    out.outcomes = shown.length > 0 ? shown : "none";
   }
   if (isObj(state.allowed_today) && isObj(state.allowed_today.strength)) {
     const st: Obj = { ...state.allowed_today.strength };
@@ -154,6 +186,8 @@ export const TRAINING_STATE_READING =
   "name the lineage for CONVENTION). Never propose a number outside an action's range. Counts sit " +
   "beside every mean; never divide one count by another or combine signals into a score. 'unknown' " +
   "means not built or no data (ask), 'not_evaluable' means the engine cannot judge it, 'withheld' " +
-  "means the data source is not cleared to reach you (it still counts in the app). `truncated` names " +
+  "means the data source is not cleared to reach you (it still counts in the app). `outcomes` are the " +
+  "newest measured adaptations, frozen on evaluated_on: what the log showed then, never today's numbers " +
+  "and never a verdict ('none': nothing measured yet). `truncated` names " +
   "what was cut to keep the document under 4 KB: get_strength_status, get_zone_sets, get_guardrails " +
   "(a rule's source and population), get_checkin_buckets and get_adaptation_proposals have it. Loads are kg.";

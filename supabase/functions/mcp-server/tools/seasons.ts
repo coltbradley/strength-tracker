@@ -29,6 +29,7 @@ import { must, visibleExerciseIds } from "../lib/db.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { trimmedSingleLineName, trimmedText } from "../lib/writeValidation.ts";
 import {
+  BLOCK_LEAD_CONFLICT,
   dbRefusal,
   guard,
   jsonResult,
@@ -38,6 +39,7 @@ import {
 } from "../lib/errors.ts";
 import {
   assertNoSameTrackOverlap,
+  assertOneLeadPerBlock,
   canonicalJson,
   describeGate,
   DISRUPTION_KINDS,
@@ -188,7 +190,8 @@ export const seasonPhaseSchema = z.object({
     "The coach's preference, recorded. Never claim one is optimal.",
   ),
   block_lead: z.enum(LEADS).optional().describe(
-    "Whose key sessions are protected in this block; defaults to the season's lead.",
+    "Whose key sessions are protected in this block; defaults to the season's lead. " +
+      "Phases that share days are one block and must not name different leads.",
   ),
 });
 export type SeasonPhaseInput = z.infer<typeof seasonPhaseSchema>;
@@ -310,6 +313,15 @@ export function validateSeason(args: {
       modality: p.modality as Modality,
       starts_on: p.starts_on,
       ends_on: p.ends_on,
+    })),
+  );
+  assertOneLeadPerBlock(
+    phases.map((p) => ({
+      name: p.name,
+      modality: p.modality as Modality,
+      starts_on: p.starts_on,
+      ends_on: p.ends_on,
+      block_lead: p.block_lead,
     })),
   );
 
@@ -927,8 +939,11 @@ export function registerProposeSeason(server: McpServer, db: Db, ctx: RequestCon
               source_note: args.source_note ?? null,
             })
             .select("id");
-          // At the open-draft cap (ST-183) the database's own words go back.
-          if (inserted.error) throw dbRefusal(inserted.error, "This season draft", [OPEN_PROPOSALS_FULL]);
+          // At the open-draft cap (ST-183), or with two leads in one block
+          // (#199), the database's own words go back.
+          if (inserted.error) {
+            throw dbRefusal(inserted.error, "This season draft", [OPEN_PROPOSALS_FULL, BLOCK_LEAD_CONFLICT]);
+          }
         }
 
         return jsonResult({

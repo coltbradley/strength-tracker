@@ -156,8 +156,9 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
 - `goals` is written by MCP `set_goal` and the PWA's pin (an upsert that omits `target_date`);
   progress is only `v_goal_progress`; the exercise must be visible to the caller. (§ Goals.)
 - `training_plans` / `plan_phases` are strategy above programs: one live plan per user, revisions
-  supersede, nothing deleted; replacing a confirmed plan needs `confirm_change=true`. (§ Training
-  plans.)
+  supersede, nothing deleted; replacing a confirmed plan needs `confirm_change=true`. Phases that
+  share a day are one block, with at most one non-null `block_lead`. (§ Training plans; § One lead
+  per block; validate-db.)
 
 ### Database (→ `docs/rules/database.md`)
 

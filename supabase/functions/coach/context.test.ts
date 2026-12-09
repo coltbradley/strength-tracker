@@ -195,7 +195,19 @@ function stateFor(tag: string, extra: Record<string, unknown> = {}): Record<stri
     fuel: "unknown",
     gaps: { lifting: { last_on: "2026-12-07", days: 2, band: "0-7" }, running: "unknown" },
     adaptations: [{ id: "pr-x", kind: "load_adjustment", modality: "strength", exercise_id: "their-secret-lift", status: "pending" }],
-    outcomes: "unknown",
+    // #188: the last outcomes as stored; the newest names THEM's private lift
+    // inside its measures and is dropped whole.
+    outcomes: [
+      { proposal_id: `oc-${tag}-3`, kind: "deload", modality: "strength", evaluated_on: "2026-12-08",
+        measures: { e1rm: [{ exercise_id: "their-secret-lift", before_best_kg: 50, vs_band: "inside" }] } },
+      { proposal_id: `oc-${tag}-2`, kind: "deload", modality: "strength", evaluated_on: "2026-12-01",
+        measures: { lifting_sessions: { before: 8, during: 2, after: 3 },
+                    e1rm: [{ exercise_id: "barbell-squat", before_best_kg: 140, before_sessions: 4, after_best_kg: 141.5,
+                             after_sessions: 2, band_kg: [133, 147], vs_band: "inside" }],
+                    feel: { energy_morning: { before: { mean: 3.2, n: 9 }, during: { mean: 3.5, n: 2 }, after: { mean: null, n: 0 } } } } },
+      { proposal_id: `oc-${tag}-1`, kind: "illness_swap", modality: "strength", evaluated_on: "2026-11-20",
+        measures: { lifting_sessions: { before: 9, during: 0, after: 2 }, feel: {} } },
+    ],
     allowed_today: {
       strength: {
         step_kg: 2.5,
@@ -209,7 +221,7 @@ function stateFor(tag: string, extra: Record<string, unknown> = {}): Record<stri
       running: { actions: [{ id: "long_run", max_km: 12, max_min: 80, default: true, bounded_by: ["spike_cap"] }], held: [] },
     },
     evidence: [{ id: "progression.add", tag: "CONVENTION", source: "s", population: "p", risk: "fitness" }],
-    unknown: ["screening", "fuel", "outcomes", "planned_runs"],
+    unknown: ["screening", "fuel", "planned_runs"],
     truncated: [],
     ...extra,
   };
@@ -328,6 +340,25 @@ Deno.test("TP-8 context: another account's private lift is dropped from the stat
   assertStringIncludes(text, '"lift":"MINE Barbell Squat"');
   assertStringIncludes(text, 'flags: []');
   assertStringIncludes(text, `adaptations: [{"id":"pr-x","kind":"load_adjustment","modality":"strength","status":"pending"}]`);
+  assert(!text.includes("oc-MINE-3"), "an outcome naming it is dropped whole, never edited");
+});
+
+Deno.test("#188 context: the last outcomes are one compact line, as stored, in the spec's place", async () => {
+  const { db } = fakeDb(world());
+  const { text, failures } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(failures, []);
+  const block = text.slice(text.indexOf("TRAINING STATE"));
+  const lines = block.split("\n").filter((l) => l.startsWith("outcomes: "));
+  assertEquals(lines.length, 1, "one line");
+  const visible = (STATES[ME] as { outcomes: unknown[] }).outcomes.slice(1);
+  assertEquals(lines[0], `outcomes: ${JSON.stringify(visible)}`, "compact JSON of the frozen rows, numbers untouched");
+  assertStringIncludes(lines[0], '"energy_morning":{"before":{"mean":3.2,"n":9}');
+  assert(block.indexOf("adaptations: ") < block.indexOf("outcomes: ") &&
+    block.indexOf("outcomes: ") < block.indexOf("allowed_today: "), "after adaptations, before allowed_today");
+  // 'none' renders as the document says it.
+  const { db: noneDb } = fakeDb(world(), { states: { [ME]: stateFor("MINE", { outcomes: "none" }) } });
+  const none = await buildCoachContext({ db: noneDb, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertStringIncludes(none.text, '\noutcomes: "none"\n');
 });
 
 Deno.test("TP-8 context: a failed or unknown-version state is said, never read as none", async () => {

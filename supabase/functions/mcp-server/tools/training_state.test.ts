@@ -2,7 +2,8 @@
 // what it withholds, its size and its shape) is proven against Postgres in
 // scripts/validate-db.mjs ("TP-8"). Here: the tool asks for the owner only,
 // refuses a version it does not know, and drops every entry naming an
-// exercise the caller may not see, wherever the document names it.
+// exercise the caller may not see, wherever the document names it, an
+// outcome's frozen measures included (#188).
 //
 //   deno test --allow-env --allow-net tools/training_state.test.ts
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
@@ -11,6 +12,21 @@ import { registerGetTrainingState } from "./training_state.ts";
 import { exerciseIdsIn, parseTrainingState, withoutHiddenExercises } from "../lib/trainingState.ts";
 
 const OTHER = "00000000-0000-4000-8000-0000000000ff";
+
+const OUTCOMES = [
+  {
+    proposal_id: "p3", kind: "deload", modality: "strength", evaluated_on: "2026-12-08",
+    measures: { e1rm: [{ exercise_id: "secret", before_best_kg: 50, vs_band: "inside" }] },
+  },
+  {
+    proposal_id: "p2", kind: "load_adjustment", modality: "strength", evaluated_on: "2026-12-01",
+    measures: { rpe_at_load: [{ exercise_id: "Barbell_Squat", load_kg: 100 }], rep_floor: { during: { reached: 2, sets: 3 } } },
+  },
+  {
+    proposal_id: "p1", kind: "illness_swap", modality: "strength", evaluated_on: "2026-11-20",
+    measures: { lifting_sessions: { before: 2, during: 0, after: 1 }, feel: {} },
+  },
+];
 
 function doc(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -23,6 +39,9 @@ function doc(extra: Record<string, unknown> = {}): Record<string, unknown> {
     },
     flags: [{ exercise_id: "secret", flag: "e1rm_down" }, { exercise_id: "Barbell_Squat", flag: "missed_reps" }],
     adaptations: [{ id: "a1", kind: "deload", exercise_id: "secret" }, { id: "a2", kind: "deload" }],
+    // #188: the last three outcomes, as stored; one names the private lift
+    // deep inside its measures.
+    outcomes: OUTCOMES,
     allowed_today: {
       strength: {
         lifts: [
@@ -74,6 +93,17 @@ Deno.test("TP-8 get_training_state: another account's private lift is dropped wh
   assertEquals(body.data.adaptations, [{ id: "a1", kind: "deload" }, { id: "a2", kind: "deload" }]);
   assertEquals(body.data.allowed_today.strength.lifts.length, 1);
   assertEquals(body.data.allowed_today.strength.not_evaluable, []);
+  // #188: an outcome naming it anywhere in its measures is dropped whole.
+  assertEquals(body.data.outcomes, OUTCOMES.slice(1));
+});
+
+Deno.test("#188 get_training_state: outcomes pass as stored; 'none' stays; a list left empty reads 'none'", async () => {
+  const shown = payload(await harness(doc({ outcomes: OUTCOMES.slice(1) })).run({}));
+  assertEquals(shown.data.outcomes, OUTCOMES.slice(1), "the frozen numbers, untouched");
+  const none = payload(await harness(doc({ outcomes: "none" })).run({}));
+  assertEquals(none.data.outcomes, "none");
+  const onlyHidden = payload(await harness(doc({ outcomes: OUTCOMES.slice(0, 1) })).run({}));
+  assertEquals(onlyHidden.data.outcomes, "none", "never an empty list read as nothing happened");
 });
 
 Deno.test("TP-8 get_training_state: an unknown version or a failed read is an error, never a guessed document", async () => {
@@ -86,10 +116,19 @@ Deno.test("TP-8 get_training_state: an unknown version or a failed read is an er
 Deno.test("TP-8 trainingState helpers: ids from every place, and the input is never mutated", () => {
   const state = parseTrainingState(doc());
   assertEquals(exerciseIdsIn(state).sort(), ["Barbell_Squat", "secret"]);
+  // #188: an id only an outcome's measures name is found too.
+  const deep = parseTrainingState({
+    state_version: 1, as_of: "2026-12-09", tz: "UTC",
+    outcomes: [{ proposal_id: "p", measures: { e1rm: [{ exercise_id: "only_here" }] } }],
+  });
+  assertEquals(exerciseIdsIn(deep), ["only_here"]);
   const before = JSON.stringify(state);
   withoutHiddenExercises(state, (id) => id === "secret");
   assertEquals(JSON.stringify(state), before);
   // A truncated or unknown section is a string and passes through.
-  const cut = withoutHiddenExercises(parseTrainingState(doc({ strength: "truncated", flags: "truncated" })), () => true);
-  assertEquals([cut.strength, cut.flags], ["truncated", "truncated"]);
+  const cut = withoutHiddenExercises(
+    parseTrainingState(doc({ strength: "truncated", flags: "truncated", outcomes: "truncated" })),
+    () => true,
+  );
+  assertEquals([cut.strength, cut.flags, cut.outcomes], ["truncated", "truncated", "truncated"]);
 });
