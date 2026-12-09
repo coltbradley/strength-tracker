@@ -8293,3 +8293,88 @@ chain.
     answers ... until your account is deleted") stays true while no client
     offers the delete. The client that adds it changes that copy in the same
     change.
+
+## 2026-12-09: Custom exercise ids are server-made; one answer for not-yours and not-there (#99)
+
+Follows ST-137 (2026-12-08) and the owner's decision above ("Existence oracle
+(#99)"). Branch `fix/exercise-existence-oracle`, migration `20261209250000`.
+
+**The hole.** Custom ids were name slugs (`Secret_Lift`), so anyone could
+guess one. ST-137 closed the tables that reference an exercise. Three direct
+writes by another account still told a private slug from a missing one:
+`insert into exercise_owners` (23505 against 23503), `insert into exercises`
+(23505 against success), and an unfiltered `update exercises set id = ...` on
+the caller's own row (23505 against 23503; a filtered update was already
+refused by `exercises_read` checked on the new row). The MCP `update_exercise`
+and `delete_exercise` tools also worded "not there" differently from "not
+yours" (the #99 comment).
+
+**What changed.**
+- `add_custom_exercise` makes the id: the name folded to ASCII, collapsed to
+  `[0-9A-Za-z_]`, cut to 48 characters (`Exercise` when nothing is left), then
+  `-` and 16 hex characters of `md5(gen_random_uuid())` (64 bits). It creates
+  and claims the row in one transaction and returns the id. The old signature,
+  which took a client `p_id`, is dropped rather than overloaded. The function
+  stays SECURITY INVOKER and is now callable by `authenticated` as well as
+  `service_role`. For an authenticated caller the owner is `auth.uid()`
+  (`p_owner_id` must be null or the caller), and the function checks that the
+  claim landed. The service role names `p_owner_id` and writes the ownership
+  row itself, as BE-008 had it.
+- The PWA (`addCustomExercise`) and MCP `add_exercise` call it and use the id
+  it returns. `add_exercise` no longer takes an `id`.
+- `exercises_insert_custom` admits only that id shape. RLS checks a policy
+  before the primary key, so a guessed slug is 42501 whether or not it exists.
+- `claim_custom_exercise` is SECURITY DEFINER, and EXECUTE is revoked from
+  every role. `exercise_owners_insert` is dropped, so `exercise_owners` keeps
+  only its select policy.
+- `exercises_update_own_custom` checks the new row with its USING clause, so
+  re-keying a row onto any other id is 42501.
+- MCP: `update_exercise` and `delete_exercise` throw `unknownExercise(id)`,
+  which `requireExercise` now shares, for both "missing" and "another
+  account's". Every single-id "not yours or not there" reply in the server is
+  one string.
+- Existing rows: untouched (no DML). Old slug ids keep working everywhere.
+
+**Why a definer trigger, and no insert policy.** "A direct `exercise_owners`
+insert may claim only a row the caller just created" cannot be written as an
+invoker policy. The policy runs as the caller, and `exercises_read` hides an
+unclaimed custom row from the caller. Any check on `exercises` is false for
+exactly the row it has to allow. Inside an AFTER INSERT trigger, NEW is by
+construction the row the caller just created. Running the claim as the table
+owner lets every client insert into `exercise_owners` be refused. A refusal
+is the same 42501 for a stranger's id, a missing id and a fresh one. This is
+the strictest reading of the decision. The definer function is not callable
+by any client. EXECUTE is revoked, and a trigger function cannot be called
+directly anyway. A trigger needs no EXECUTE to fire.
+`sync.cap_exercise_owners` already follows this pattern. The DB-13 allowlist
+stays empty.
+
+**Why the shape is checked rather than the id being forced.** A policy
+cannot tell `add_custom_exercise`'s insert from a direct one: both run as the
+caller. A BEFORE trigger that silently replaced a client's id would hand an
+old app build a row under an id it does not know. The sets it then logged
+against its own slug would die in the outbox. Refusing the old shape fails
+loudly, and nothing half-creates. A client that hand-crafts a correctly shaped
+id gains nothing. It cannot hit another account's id without already holding
+it, and the row it makes is still claimed for it. Holding an exact server id
+is like holding any random key: whoever has it can learn the row exists, and
+nobody can guess it.
+
+**Rejected:**
+- *Accept and document the residual oracle* (an option in #99). The owner
+  chose the fix.
+- *A format check on the `exercise_owners` policy, with an invoker trigger.*
+  A shaped id that exists would still say 23505 against a missing one's
+  23503, and the policy would still not mean "just created".
+- *Widening `exercises_read` to show unclaimed rows written by the current
+  transaction (`xmin`).* That puts a cost on the hottest policy in the schema
+  and is fragile inside subtransactions.
+- *A SECURITY DEFINER `add_custom_exercise`.* It would be callable by
+  clients and widen DB-13.
+
+**Rollout.** On the deploy that ships this, an old PWA build's direct insert
+is refused with 42501 until its service-worker update, and the old MCP build
+gets "function not found" until `deploy.yml` ships the new one. Neither
+leaves a row behind. The native app has no create path yet. When it gets
+one, it must call `rpc/add_custom_exercise` with `p_owner_id: null` and use
+the returned id (PR body, #99).

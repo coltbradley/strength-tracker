@@ -270,9 +270,10 @@ export const CHECKS = {
     async pglite(db) {
       await seedUsers(db);
       await probe(db, "authenticated", OWNER, async () => {
-        await db.exec(`insert into exercises (id, name, source) values ('acceptance_probe_custom', 'Acceptance probe custom', 'custom')`);
-        await db.exec(`update exercises set name = 'Acceptance probe renamed', updated_by = '${OTHER}' where id = 'acceptance_probe_custom'`);
-        const r = await rows(db, `select updated_by from exercises where id = 'acceptance_probe_custom'`);
+        // A direct custom insert must carry the server id shape (#99).
+        await db.exec(`insert into exercises (id, name, source) values ('acceptance_probe_custom-0123456789abcdef', 'Acceptance probe custom', 'custom')`);
+        await db.exec(`update exercises set name = 'Acceptance probe renamed', updated_by = '${OTHER}' where id = 'acceptance_probe_custom-0123456789abcdef'`);
+        const r = await rows(db, `select updated_by from exercises where id = 'acceptance_probe_custom-0123456789abcdef'`);
         assert(r.length === 1, "owner cannot see their custom exercise");
         assert(r[0].updated_by === OWNER, `updated_by is ${r[0].updated_by}, expected the caller`);
       });
@@ -404,8 +405,35 @@ export const CHECKS = {
   },
 
   "custom-exercise-atomic": {
-    describe: "Custom exercise creation is one service-role function",
-    pglite: (db) => serviceOnly(db, ["add_custom_exercise"]),
+    describe: "Custom exercise creation is one invoker function that makes the id and claims the row; no client claims a row by hand",
+    async pglite(db) {
+      // #99: the function is SECURITY INVOKER, not callable by anon, and the
+      // id it returns is the server's. No authenticated insert policy remains
+      // on exercise_owners: the claim is the definer trigger's.
+      for (const f of await fnPrivileges(db, "add_custom_exercise")) {
+        assert(!f.anon, `${f.sig} is executable by anon`);
+        assert(f.authed && f.svc, `${f.sig} must be executable by authenticated and service_role`);
+      }
+      const definer = await rows(db, `select prosecdef from pg_proc where proname = 'add_custom_exercise'`);
+      assert(definer.every((r) => !r.prosecdef), "add_custom_exercise must be SECURITY INVOKER");
+      const claim = await rows(db, `select policyname from pg_policies where schemaname = 'public'
+        and tablename = 'exercise_owners' and cmd in ('INSERT', 'ALL')`);
+      assert(claim.length === 0, `exercise_owners accepts direct claims: ${claim.map((r) => r.policyname).join(", ")}`);
+      await seedUsers(db);
+      await probe(db, "authenticated", OWNER, async () => {
+        const [made] = await rows(db, `select add_custom_exercise(null, 'Acceptance probe made', array['chest'], array[]::text[],
+          'barbell', null, null, 'strength', 'intermediate', array[]::text[]) as id`);
+        assert(/^Acceptance_probe_made-[0-9a-f]{16}$/.test(made.id), `id is not server-made: ${made.id}`);
+        const [own] = await rows(db, `select user_id from exercise_owners where exercise_id = $1`, [made.id]);
+        assert(own?.user_id === OWNER, "the creator does not own the new row");
+        await expectSqlError(db, `insert into exercises (id, name, source) values ('Acceptance_Guess', 'Guess', 'custom')`,
+          ["42501"], "a slug id chosen by the client");
+      });
+      await probe(db, "authenticated", OTHER, async () => {
+        await expectSqlError(db, `insert into exercise_owners (exercise_id, user_id) values ('Acceptance_Missing', '${OTHER}')`,
+          ["42501"], "a direct ownership claim");
+      });
+    },
   },
 
   "history-guards": {

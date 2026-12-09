@@ -70,12 +70,6 @@
     {
       "file": "pwa/src/lib/data.ts",
       "kind": "insert",
-      "target": "exercises",
-      "count": 1
-    },
-    {
-      "file": "pwa/src/lib/data.ts",
-      "kind": "insert",
       "target": "prescriptions",
       "count": 2
     },
@@ -89,6 +83,12 @@
       "file": "pwa/src/lib/data.ts",
       "kind": "outbox_update",
       "target": "sessions",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "rpc",
+      "target": "add_custom_exercise",
       "count": 1
     },
     {
