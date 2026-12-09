@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must } from "../lib/db.ts";
 import {
+  dbError,
   guard,
   jsonResult,
   type RequestContext,
@@ -11,6 +12,103 @@ import {
 
 export const FEEDBACK_DETAIL_MAX_CHARS = 4_000;
 export const FEEDBACK_CONTEXT_MAX_CHARS = 16_000;
+
+/**
+ * The constraint that makes `operation_id` a per-owner retry key: unique on
+ * (user_id, operation_id), migration 20261209200000 (BE-043, ST-38).
+ */
+const OPERATION_CONSTRAINT = "feedback_operation_unique";
+
+interface FeedbackArgs {
+  kind: "feature" | "bug" | "data_gap" | "question";
+  title: string;
+  detail?: string;
+  context?: string;
+  operation_id?: string;
+}
+
+/**
+ * The row submit_feedback inserts. It emits every column on every row,
+ * `operation_id` included as null when absent, so a missing key never depends
+ * on PostgREST's NULL-fill (AGENTS.md, bulk inserts).
+ */
+export function feedbackRow(
+  ownerId: string,
+  args: FeedbackArgs,
+  ctx: RequestContext,
+) {
+  return {
+    user_id: ownerId,
+    kind: args.kind,
+    title: args.title.trim(),
+    detail: args.detail ?? null,
+    context: args.context ?? null,
+    source: ctx.ephemeral === true ? "in_app_coach" : "mcp",
+    operation_id: args.operation_id ?? null,
+  };
+}
+
+/**
+ * An earlier attempt with this operation_id committed: answer with that row,
+ * read as this owner only. The same report gets the same id back. A
+ * different report under the same key is refused rather than merged, because
+ * returning the first id would silently drop a report the caller meant to file.
+ * Nothing is compared by title alone, and `source` is provenance, not content.
+ */
+async function replayFeedback(
+  db: Db,
+  row: ReturnType<typeof feedbackRow> & { operation_id: string },
+) {
+  const { data, error } = await db.client
+    .from("feedback")
+    .select("id, kind, title, detail, context, created_at")
+    .eq("user_id", db.ownerId)
+    .eq("operation_id", row.operation_id)
+    .maybeSingle();
+  if (error) throw dbError("feedback replay", error);
+  if (data === null) {
+    // The constraint said the key exists for this owner and the read found
+    // nothing: never invent an id.
+    throw new Error(
+      `feedback operation_id ${row.operation_id} conflicted but no row was found for this user`,
+    );
+  }
+  const prior = data as {
+    id: string;
+    kind: string;
+    title: string;
+    detail: string | null;
+    context: string | null;
+    created_at: string;
+  };
+  const same = prior.kind === row.kind &&
+    prior.title === row.title &&
+    (prior.detail ?? null) === row.detail &&
+    (prior.context ?? null) === row.context;
+  if (!same) {
+    throw new ToolError(
+      `operation_id ${row.operation_id} was already used for a different ` +
+        `report (${prior.id}, "${prior.title}"). It is the retry key for ` +
+        `one report: to retry that report, resend it unchanged; to file a ` +
+        `separate report, use a new operation_id.`,
+    );
+  }
+  return jsonResult({
+    data: {
+      id: prior.id,
+      kind: prior.kind,
+      title: prior.title,
+      operation_id: row.operation_id,
+      replayed: true,
+      created_at: prior.created_at,
+    },
+    metadata: {
+      note:
+        "Already filed by an earlier attempt of this same call; nothing new " +
+        "was recorded. Tell the user it is filed, once.",
+    },
+  });
+}
 
 /**
  * The assistant's way of saying "I could not do that".
@@ -87,27 +185,50 @@ export function registerFeedback(
               "wording, the question asked, the tool call you wanted. A " +
               "request without its context is a wish; with it, it is a spec.",
           ),
+        operation_id: z
+          .string()
+          .guid()
+          .optional()
+          .describe(
+            "Optional UUID you generate once for this report. If the call " +
+              "fails or times out and you retry, send the SAME operation_id " +
+              "with the same report: the retry returns the report already " +
+              "filed instead of filing it twice. A separate report needs a " +
+              "new operation_id; reusing one for a different report is refused.",
+          ),
       },
     },
     (args) =>
       guard(ctx, "submit_feedback", async () => {
-        const row = must(
-          await db.client
-            .from("feedback")
-            .insert({
-              user_id: db.ownerId,
-              kind: args.kind,
-              title: args.title.trim(),
-              detail: args.detail ?? null,
-              context: args.context ?? null,
-              source: ctx.ephemeral === true ? "in_app_coach" : "mcp",
-            })
-            .select("id, created_at"),
-          "feedback",
-        ) as unknown as { id: string; created_at: string }[];
+        const row = feedbackRow(db.ownerId, args, ctx);
+        // Insert first and look only on a conflict: one query in the normal
+        // case, and two concurrent retries cannot both insert, because the
+        // per-owner constraint decides and the loser replays.
+        const inserted = await db.client
+          .from("feedback")
+          .insert(row)
+          .select("id, created_at");
+        if (
+          inserted.error && row.operation_id !== null &&
+          inserted.error.code === "23505" &&
+          inserted.error.message.includes(OPERATION_CONSTRAINT)
+        ) {
+          return await replayFeedback(db, { ...row, operation_id: row.operation_id });
+        }
+        const created = must(inserted, "feedback") as unknown as {
+          id: string;
+          created_at: string;
+        }[];
 
         return jsonResult({
-          data: { id: row[0]?.id ?? null, kind: args.kind, title: args.title },
+          data: {
+            id: created[0]?.id ?? null,
+            kind: args.kind,
+            title: args.title,
+            operation_id: row.operation_id,
+            replayed: false,
+            created_at: created[0]?.created_at ?? null,
+          },
           metadata: {
             note:
               "Filed. Tell the user what you recorded and why, in one " +

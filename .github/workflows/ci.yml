@@ -8,10 +8,41 @@ on:
   # manual dispatch is the recovery path
   workflow_dispatch:
 
+# Pins and permissions (BE-087). Every action is pinned to a full commit SHA,
+# with its release in the trailing comment; an upgrade changes both together
+# and is verified as docs/deploy.md ("Pinned actions and tools") describes.
+# The token gets nothing at the workflow level and each job asks only to read
+# the checkout: CI never writes to the repository.
+permissions: {}
+
+# Deno is pinned to one exact version, here and nowhere else in this file. A
+# floating `v2.x` moved under CI silently (a new 2.x can change deno.lock
+# handling and check behaviour with no commit of ours), so the version is a
+# reviewed edit. Keep it equal to the other workflow's DENO_VERSION (CI must
+# test on the toolchain the deploy gate uses; check-deploy-contract.test.mjs
+# pins both) and to scripts/cloud/environment-setup.sh. docs/deploy.md has the
+# upgrade steps.
+env:
+  DENO_VERSION: "2.9.8"
+
+# Bounded work in progress (BE-089). A pull request has one live run: a newer
+# push to the same PR cancels the older run, whose result no longer matters.
+# A push to main or a manual dispatch gets a group of its own (its run id), so
+# it is never cancelled or replaced by a later run; each one is the record for
+# its commit. deploy.yml has its own group and never cancels (see there).
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   database:
     name: migrations + views + RLS (PGlite)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Slowest observed run is about 14 minutes; this only stops a hung server
+    # or test from holding a runner for GitHub's six-hour default.
+    timeout-minutes: 45
     # A throwaway Postgres for sync-pull's concurrency proof (ST-136): PGlite
     # has one connection, so concurrent writers need a real server. Pinned,
     # rather than relying on binaries in the runner image. Trust auth: it is
@@ -26,12 +57,12 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # check-invariants diffs supabase/migrations against origin/main to
           # refuse edits to applied migrations; a depth-1 checkout has no base.
           fetch-depth: 0
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
       # Uses the reviewed, checksum-pinned fixture. Validation needs no upstream network.
@@ -44,6 +75,16 @@ jobs:
       # select strings are just strings) and only fails when that one tool is
       # actually called.
       - run: node scripts/check-selects.mjs
+      # BE-089: the coach eval harness's pure tests (scripts/coach-eval/README.md).
+      # stack.test.mjs replays the migration chain and the seed built above
+      # into the harness's own PGlite, in process, then applies every fixture
+      # state and runs every grading query, so a migration that breaks the
+      # eval fails here instead of in a paid run. fetch-turns.test.mjs
+      # (BE-056) drives the transcript exporter against a stub CLI. No
+      # PostgREST, Deno, network or API key; the rest of the harness stays a
+      # manual run.
+      - run: npm --prefix scripts/coach-eval ci
+      - run: node --test scripts/coach-eval/stack.test.mjs scripts/coach-eval/fetch-turns.test.mjs
       # The ChatGPT tunnel relay holds a real bearer; its tests pin that it
       # refuses browsers and never leaks the token. view-perf is the
       # performance budget for every view and read RPC on a production-shaped
@@ -81,15 +122,53 @@ jobs:
       # update/delete policy on append-only tables, AGENTS.md stays short and
       # names only real paths, plans carry status front matter.
       - run: node scripts/check-invariants.mjs --base origin/main
+      # BE-089: no step above may rewrite a committed lockfile or leave a new
+      # one behind. It runs after a failed step too, so drift is reported even
+      # when a test fails. Same step at the end of every job here.
+      - name: lockfiles unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          changed="$(git status --porcelain -- '*package-lock.json' '*deno.lock')"
+          if [ -n "$changed" ]; then
+            echo "::error title=Lockfile changed in CI::a step rewrote or created a lockfile; resolve it locally and commit the reviewed lock"
+            echo "$changed"
+            exit 1
+          fi
 
   mcp-server:
     name: edge function typecheck + tests (deno)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # About a minute normally.
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: denoland/setup-deno@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
-          deno-version: v2.x
+          deno-version: ${{ env.DENO_VERSION }}
+      # BE-089 / A-144: each function's committed deno.lock is its reviewed
+      # dependency graph. Resolve every graph, tests included, against it with
+      # --frozen before any step below executes it, so a graph the lock does
+      # not record fails here. The check and test commands below stay as they
+      # are because deploy.yml's backend checks repeat them exactly
+      # (check-deploy-contract.test.mjs); without --frozen they would rewrite
+      # the lock and pass. pull.ts resolves through endurance-sync's lock.
+      - name: deno.lock files are frozen
+        shell: bash
+        run: |
+          set -euo pipefail
+          frozen() {
+            deno install --frozen "$@" || {
+              echo "::error title=deno.lock out of date::$PWD: the lock does not record this graph; resolve it locally, review the deno.lock diff and commit it"
+              return 1
+            }
+          }
+          for dir in supabase/functions/mcp-server supabase/functions/coach supabase/functions/push-alerts supabase/functions/endurance-sync; do
+            (cd "$dir" && frozen --entrypoint index.ts $(git ls-files '*test.ts'))
+          done
+          (cd scripts/garmin-mac && frozen --config ../../supabase/functions/endurance-sync/deno.json --entrypoint pull.ts)
       - run: deno check index.ts
         working-directory: supabase/functions/mcp-server
       # --allow-env/--allow-net for protocol.test.ts: it sets the auth env vars
@@ -139,13 +218,28 @@ jobs:
         working-directory: scripts/garmin-mac
       - run: deno test --allow-read --allow-write --allow-run --allow-sys=hostname lock.test.ts
         working-directory: scripts/garmin-mac
+      # BE-089: see the database job's step of the same name.
+      - name: lockfiles unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          changed="$(git status --porcelain -- '*package-lock.json' '*deno.lock')"
+          if [ -n "$changed" ]; then
+            echo "::error title=Lockfile changed in CI::a step rewrote or created a lockfile; resolve it locally and commit the reviewed lock"
+            echo "$changed"
+            exit 1
+          fi
 
   pwa:
     name: pwa build + tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # About a minute normally.
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -156,3 +250,14 @@ jobs:
         working-directory: pwa
       - run: npm test -- --run
         working-directory: pwa
+      # BE-089: see the database job's step of the same name.
+      - name: lockfiles unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          changed="$(git status --porcelain -- '*package-lock.json' '*deno.lock')"
+          if [ -n "$changed" ]; then
+            echo "::error title=Lockfile changed in CI::a step rewrote or created a lockfile; resolve it locally and commit the reviewed lock"
+            echo "$changed"
+            exit 1
+          fi

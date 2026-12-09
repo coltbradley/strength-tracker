@@ -2146,6 +2146,33 @@ await check("feedback database rejects oversized detail and context", async () =
   assertEq(leaked.rows[0].n, 0, "failed inserts left no feedback rows");
 });
 
+// BE-043 (ST-38): submit_feedback's operation_id is a retry key per OWNER.
+// tools/feedback.ts replays only on a 23505 that names this constraint.
+await check("feedback operation_id is unique per owner, NULLs never collide", async () => {
+  const key = "38000000-0000-4000-8000-0000000000a1";
+  await db.exec(`insert into feedback (user_id, kind, title, operation_id) values ('${OWNER}', 'bug', 'op key fixture', '${key}')`);
+  let code = null;
+  let message = "";
+  try {
+    await db.exec(`insert into feedback (user_id, kind, title, operation_id) values ('${OWNER}', 'bug', 'op key fixture', '${key}')`);
+  } catch (e) {
+    code = e.code ?? null;
+    message = e.message;
+  }
+  assertEq(code, "23505", "a second row for the same owner and key is refused");
+  if (!message.includes("feedback_operation_unique")) throw new Error(`conflict names the constraint the tool matches: ${message}`);
+  // Another owner's identical key is their own report.
+  await db.exec(`insert into feedback (user_id, kind, title, operation_id) values ('${OTHER}', 'bug', 'op key fixture', '${key}')`);
+  // Keyless reports (the PWA's, and MCP reports without a key) never collide.
+  await db.exec(`insert into feedback (user_id, kind, title) values ('${OWNER}', 'bug', 'op keyless fixture'), ('${OWNER}', 'bug', 'op keyless fixture')`);
+  const r = await db.query(
+    `select user_id, count(*)::int as n from feedback where title in ('op key fixture', 'op keyless fixture')
+      group by user_id order by user_id`,
+  );
+  assertEq(r.rows.map((row) => [row.user_id, row.n]), [[OWNER, 3], [OTHER, 1]], "rows per owner");
+  await db.exec(`delete from feedback where title in ('op key fixture', 'op keyless fixture')`);
+});
+
 console.log("\nprograms are soft-deleted (nothing a model writes is unrecoverable):");
 
 await check("discarding a program takes its days off the calendar", async () => {
@@ -3170,6 +3197,46 @@ await check("coach_enabled leaks nothing when asked about someone else", async (
   // gets the default; definer would have made this a probe for anyone's state.
   const r = await asUser(CA_B, `select coach_enabled('${CA_A}') as on`);
   assertEq(r.rows[0].on, true, "the default, not A's real answer");
+});
+
+// ST-55 / BE-100 (20261209210000). 20260907020000 revoked EXECUTE from anon
+// only, and anon kept it through PUBLIC. Before the fix anon's call got as far
+// as the table (refused there in this harness, where anon has no table grant;
+// on Supabase it read zero rows through RLS and answered the default `true`).
+await check("BE-100: anon cannot execute coach_enabled; authenticated and service_role can", async () => {
+  const r = await db.query(`
+    select p.proacl::text as acl,
+           has_function_privilege('anon', p.oid, 'execute') as anon,
+           has_function_privilege('authenticated', p.oid, 'execute') as authed,
+           has_function_privilege('service_role', p.oid, 'execute') as svc
+      from pg_proc p
+     where p.oid = to_regprocedure('public.coach_enabled(uuid)')`);
+  assertEq(
+    [r.rows[0].anon, r.rows[0].authed, r.rows[0].svc],
+    [false, true, true],
+    "execute on coach_enabled (anon, authenticated, service_role)",
+  );
+  assert(!/(^\{|,)=X\//.test(r.rows[0].acl), `no PUBLIC grant left: ${r.rows[0].acl}`);
+});
+
+await check("BE-100: an anon call is refused at the function, before any read", async () => {
+  await db.exec("set role anon");
+  let refusal = null;
+  try {
+    await db.query(`select public.coach_enabled('${CA_B}') as on`);
+  } catch (e) {
+    refusal = { code: e.code, function: /function coach_enabled/.test(e.message) };
+  } finally {
+    await db.exec("reset role");
+  }
+  assertEq(refusal, { code: "42501", function: true }, "permission denied for function coach_enabled");
+});
+
+await check("BE-100: signed-in and service-role callers still get an answer", async () => {
+  const mine = await asUser(CA_A, `select coach_enabled('${CA_A}') as on`);
+  assertEq(mine.rows[0].on, false, "A still reads their own switch");
+  const svc = await asService(`select coach_enabled('${CA_A}') as on`);
+  assertEq(svc.rows[0].on, false, "the service role reads the real answer");
 });
 
 await check("deleting a user takes their switch with them", async () => {

@@ -119,12 +119,13 @@ Keeping the landscape clean is part of finishing:
   `sets`/`sessions`/`programs`/`planned_workouts` append-only/soft-delete
   design). Do not add a delete or update policy to an append-only table.
   Do not re-add a removed delete policy without reading why it was removed.
-- **The MCP tool surface exposed to the in-app coach** (disabled tools in
-  `supabase/functions/coach/lib/disabledTools.ts`): `delete_program`,
-  `delete_exercise`, `update_exercise`, `set_training_plan`,
-  `confirm_training_plan`, `confirm_program`, `forget` and `update_memory`
-  are deliberately off for the coach. Re-enabling them for the coach is a
-  security-relevant product decision, not a bug fix.
+- **The MCP tool surface exposed to the in-app coach** (the reviewed
+  allowlist in `supabase/functions/coach/lib/disabledTools.ts`; anything it
+  does not name is off): `delete_program`, `delete_exercise`,
+  `update_exercise`, `set_training_plan`, `confirm_training_plan`,
+  `confirm_program`, `forget` and `update_memory` are deliberately off for
+  the coach. Adding a tool to the allowlist, or re-enabling one of these, is
+  a security-relevant product decision, not a bug fix.
 - **`sets`, `sessions`, `set_voids`, `set_notes`**: written only by the PWA.
   MCP tools must never gain a write path to these.
 - **Derived-metric views** (e1RM, volume, adherence, rest): must stay

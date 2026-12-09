@@ -68,8 +68,12 @@ on:
   # dispatch is the recovery path (pick the ref in the Actions UI).
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Pins and permissions (BE-087): every action is pinned to a full commit SHA,
+# with its release in the trailing comment; an upgrade changes both together
+# and is verified as docs/deploy.md ("Pinned actions and tools") describes.
+# The token gets nothing at the workflow level and the job asks only to read
+# the checkout: this workflow never writes to the repository.
+permissions: {}
 
 concurrency:
   # One run per ref; a newer run supersedes a queued or running one. It is
@@ -85,6 +89,8 @@ jobs:
     # Xcode on a floating image would break on the migration day. Bump the
     # runner and DEVELOPER_DIR together, deliberately. macos-26 is what
     # macos-latest resolves to as of 2026-12 (arm64; Xcode 26.0.1 to 26.6).
+    permissions:
+      contents: read
     runs-on: macos-26
     # A cold build and test of all three packages is a few minutes; this only
     # stops a hung toolchain from burning minutes at 10x.
@@ -93,7 +99,7 @@ jobs:
       # The toolchain, pinned. swift-tools-version 6.0 needs Xcode 16 or later.
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Toolchain
         run: |
           if [[ ! -d "$DEVELOPER_DIR" ]]; then
