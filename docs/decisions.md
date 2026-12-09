@@ -8095,3 +8095,72 @@ one date" above).**
 - *A partial unique index (`where operation_id is not null`).* NULLs are
   already distinct in a full constraint, and a named constraint is what the
   tool matches on a conflict.
+
+## 2026-12-09: the in-app coach's tools are a reviewed allowlist (ST-39, BE-055)
+
+**Decision:** the coach's `mcp_toolset` is OFF by default
+(`default_config: { enabled: false }`) and turns on only `COACH_ALLOWED_TOOLS`
+in `supabase/functions/coach/lib/disabledTools.ts`, each entry with the reason
+it was reviewed in. The eight reviewed-off tools are still named
+`enabled: false` too. This is the review AGENTS.md asks for before the coach's
+disabled tools change ("not to be changed casually"); the owner approved it
+on 2026-12-09. Spec: `docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md`.
+
+**Why:** under the deny-list a tool the MCP server registered was on for the
+in-app coach unless someone remembered to turn it off. ST-140 made that loud
+for destructive tools only (`forget` had been on because nobody decided). A
+non-destructive tool can still widen what injected text in a screenshot can
+reach, so the default should be the safe one.
+
+**The surface did not change.** The allowlist is the 59 tools the coach had
+at `d03bf05`: 67 registered minus the 8 disabled. A one-off comparison read
+origin/main's request and this branch's request with the connector's
+resolution over the real `tools/list`: identical sets, and an unlisted probe
+tool on under the old request and off under the new one.
+`coachSurface.test.ts` pins `allowed = registered - disabled`.
+
+**Every registered tool must be classified.** The test fails on a tool in
+neither list, so a tool built for the coach is not silently missing (a
+quieter failure than a hole, but one nobody would notice with CI unreliable).
+At run time the connector default is the backstop: the MCP server can deploy
+through the Supabase integration before the coach function deploys through
+`deploy.yml`, and in that window a new tool is off for the coach.
+
+**Both layers kept.** `refuseIfEphemeral` still refuses the coach's token in
+code for `confirm_program`, `confirm_training_plan`, `update_exercise`,
+`delete_exercise`, `forget`, `update_memory`, `set_training_plan` with
+`confirm_change`, and `delete_program` on a confirmed program. The test now
+drives every disabled tool but `delete_program` through the real handler as
+the coach (`tools/delete_program.test.ts` covers that one, whose refusal
+follows its lookup).
+
+**Rejected:**
+- *Allowlist without the partition test* (unlisted tools simply off). Safe,
+  but the next tool written for the coach would be missing with a green CI.
+- *Renaming `disabledTools.ts`.* AGENTS.md, the rules, the register and
+  comments in three MCP server files cite the path, and other branches are
+  editing those files. The file says why it keeps the name.
+- *Dropping the explicit `enabled: false` entries.* Redundant under the
+  default, but they keep the eight off if `default_config` is ever lost.
+
+## 2026-12-09: coach_enabled is not executable by anon (ST-55, BE-100)
+
+**Decision:** `20261209210000_coach_enabled_not_anon.sql` revokes EXECUTE on
+`coach_enabled(uuid)` from PUBLIC and anon and grants it to `authenticated`
+and `service_role` explicitly.
+
+**Why:** 20260907020000 revoked anon's explicit grant only; anon inherited
+EXECUTE through PUBLIC (`=X/postgres`), the purge_expired_mcp_tokens trap.
+Low consequence: the function is SECURITY INVOKER, `coach_access`'s only
+policy is `to authenticated`, so an anonymous call answered the default `true`
+for any id. No anonymous caller exists, so the endpoint should not.
+
+**Who still calls it:** nothing in the PWA, the native apps or an Edge
+Function (they read `coach_access` directly). psql and any signed-in reader
+can, and `scripts/view-perf.mjs` times it as `authenticated`. The explicit
+grant matters: without PUBLIC, a role that had EXECUTE only through PUBLIC
+(service_role in the PGlite harness) would lose it.
+
+**Production was not checked** from this branch, which has no production
+credentials. The plan carries the read-only `has_function_privilege` query to
+run before and after the deploy.

@@ -694,6 +694,8 @@ export const OPERATOR = {
   "BE-077": "Read integration_status after any run whose last_error begins \"Status bookkeeping failed\": last_success_at was not stamped by it, and the next run cleared the error without a second copy of any activity.",
   "BE-078": "With a TEST account's JWT against the deployed function: POST the function root and an unknown path (404), a /backfill with a malformed body (400) and one over 4 KiB (413); a bodyless /poll still answers 200.",
   "BE-079": "With a TEST account's JWT against the deployed function: a /backfill since older than 400 days is 400, and two /poll calls sent at once give one 200 and one 429 with Retry-After.",
+  "BE-055": "In the deployed in-app coach (TEST account), ask something that needs a read tool and ask it to draft a program; both work as before. Ask it to forget a memory or delete a program; it says it cannot, because the tool is not offered.",
+  "BE-100": "After the migration deploys, run the read-only has_function_privilege query in docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md against production: anon false, authenticated and service_role true.",
   "BE-036": "With an ephemeral coach token (the in-app coach), ask it to confirm or delete a confirmed plan or edit an exercise; it is refused.",
   "BE-038": MCP,
   "BE-039": MCP,

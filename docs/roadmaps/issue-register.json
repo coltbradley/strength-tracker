@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 222,
+    "completed_code": 224,
     "decision": 20,
     "needs_reproduction": 17,
-    "deferred": 9
+    "deferred": 7
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -12525,19 +12525,23 @@
       "source_ids": [
         "G10-O01"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/functions/coach/index.ts:1181 configs disables named tools while new tools are exposed by default.",
-        "ST-140 (2026-12-08): the coach's disabled tools moved to supabase/functions/coach/lib/disabledTools.ts; mcp-server lib/coachSurface.test.ts fails on a disabled name that is not a registered tool and on any destructiveHint tool that is neither disabled nor in COACH_REVIEWED_DESTRUCTIVE_TOOLS. Non-destructive new tools are still on by default, so the positive allowlist remains deferred."
+        "ST-140 (2026-12-08): the coach's disabled tools moved to supabase/functions/coach/lib/disabledTools.ts; mcp-server lib/coachSurface.test.ts fails on a disabled name that is not a registered tool and on any destructiveHint tool that is neither disabled nor in COACH_REVIEWED_DESTRUCTIVE_TOOLS. Non-destructive new tools are still on by default, so the positive allowlist remains deferred.",
+        "ST-39 (2026-12-09, fix/coach-allowlist-anon-grant): supabase/functions/coach/lib/disabledTools.ts coachToolset() sends the connector default_config {enabled:false}, every COACH_ALLOWED_TOOLS entry enabled:true (59 tools, each with its review reason) and every COACH_DISABLED_TOOLS entry enabled:false (8, each with its reason); supabase/functions/coach/index.ts sends it. A tool the MCP server registers later is off for the in-app coach until listed. The allowlist equals the 59 tools the coach had under the deny-list (67 registered minus 8): origin/main's request and this request, read with the connector's resolution over the real tools/list, offer identical sets, and an unlisted probe tool is on under the old request and off under the new. refuseIfEphemeral code refusals unchanged. Decision: docs/decisions.md 2026-12-09 \"the in-app coach's tools are a reviewed allowlist\"; spec docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
+        "ST-39 (2026-12-09): mcp-server lib/coachSurface.test.ts fails on a registered tool in neither list or both, on a listed name that is not registered, on a reason-less entry, on an allowed destructiveHint tool outside COACH_REVIEWED_DESTRUCTIVE_TOOLS, and asserts an unlisted fake tool appended to the real tools/list is not offered by coachToolset (the deny-list shape offered it); it drives every disabled tool but delete_program through the real handler as an ephemeral caller and sees the in-code refusal before any database call. coach index.test.ts asserts the provider request carries default_config {enabled:false}, the allowlist on, the disabled tools off, nothing else, and an unlisted name resolves off; RED witnessed against the deny-list shape (default_config undefined). mcp-server deno check + deno test --allow-env --allow-net: 553 passed, 0 failed; coach deno check + deno test --allow-env: 126 passed, 0 failed."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Use explicit reviewed enabled tool inventory when broadening coach capability; include unlisted-tool regression.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: not yet observed against the hosted connector; the allowlist semantics rest on the documented mcp_toolset default_config/configs resolution.",
+      "next_action": "When a new MCP tool lands, review it into COACH_ALLOWED_TOOLS or COACH_DISABLED_TOOLS with a reason (coachSurface.test.ts fails until then). Confirm on the deployed coach that a turn still sees the same tools.",
       "files": [
         "supabase/functions/coach/index.ts",
-        "supabase/functions/coach/lib/disabledTools.ts"
+        "supabase/functions/coach/lib/disabledTools.ts",
+        "supabase/functions/coach/index.test.ts",
+        "supabase/functions/mcp-server/lib/coachSurface.test.ts"
       ],
       "acceptance": [
         "New registered MCP tool is disabled for coach until reviewed/added."
@@ -12555,10 +12559,10 @@
       "notes": "Opportunity with security benefit, present denial guards are tested but surface is not positive allowlist.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Use explicit reviewed enabled tool inventory when broadening coach capability; include unlisted-tool regression.",
+      "implementation_boundary": "Implemented on fix/coach-allowlist-anon-grant (ST-39); deployed-coach acceptance outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -12571,6 +12575,11 @@
           "date": "2026-12-08",
           "status": "deferred",
           "reason": "ST-140 added a destructive-tool review regression; the full positive allowlist is still not built."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-39: the coach's MCP toolset is a positive allowlist (default off, 59 reviewed tools on, 8 named off); an unlisted tool is not offered; the surface is unchanged; coachSurface.test.ts and index.test.ts pin it. Live acceptance pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-055"
@@ -15674,17 +15683,21 @@
       "source_ids": [
         "A-48"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/migrations/20260907020000_coach_access.sql:75 SECURITY INVOKER function; anon revoke at 94 does not remove inherited PUBLIC execute."
+        "supabase/migrations/20260907020000_coach_access.sql:75 SECURITY INVOKER function; anon revoke at 94 does not remove inherited PUBLIC execute.",
+        "ST-55 (2026-12-09, fix/coach-allowlist-anon-grant): on the replayed chain before the fix, coach_enabled(uuid)'s ACL was {=X/postgres,postgres=X/postgres,authenticated=X/postgres} and has_function_privilege was true for anon, authenticated and service_role (anon through PUBLIC). supabase/migrations/20261209210000_coach_enabled_not_anon.sql revokes EXECUTE from public and anon and grants it to authenticated and service_role. Nothing in the PWA, native apps or Edge Functions calls coach_enabled (they read coach_access directly); scripts/view-perf.mjs runs it as authenticated. Production privilege NOT checked: no production credentials on this branch; the read-only query is in docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-55 (2026-12-09): scripts/validate-db.mjs \"BE-100: anon cannot execute coach_enabled; authenticated and service_role can\" (has_function_privilege [false,true,true], no PUBLIC ACL entry), \"BE-100: an anon call is refused at the function, before any read\" (42501 naming coach_enabled) and \"BE-100: signed-in and service-role callers still get an answer\". RED without the migration: 2 failures (anon [true,true,true]; anon refused only at the table). GREEN under Node 22: all checks passed (686 ok)."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Verify hosted privilege and decide narrow cleanup; function is invoker/RLS and cannot expose another user switch.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: hosted privilege not read (no production credentials).",
+      "next_action": "After deploy, run the plan's read-only has_function_privilege query on production and record anon false, authenticated and service_role true.",
       "files": [
-        "supabase/migrations/20260907020000_coach_access.sql"
+        "supabase/migrations/20260907020000_coach_access.sql",
+        "supabase/migrations/20261209210000_coach_enabled_not_anon.sql",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Unneeded anon execute removed without preventing intended authenticated visibility."
@@ -15702,10 +15715,10 @@
       "notes": "No SECURITY DEFINER leak: generic definer scan correctly does not cover this function; documented low consequence.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Verify hosted privilege and decide narrow cleanup; function is invoker/RLS and cannot expose another user switch.",
+      "implementation_boundary": "Implemented on fix/coach-allowlist-anon-grant (ST-55); hosted privilege check outstanding.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -15713,6 +15726,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-55: 20261209210000 revokes coach_enabled EXECUTE from public and anon and grants authenticated and service_role; validate-db asserts it. Hosted privilege check pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-100"

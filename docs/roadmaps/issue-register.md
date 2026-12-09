@@ -4,7 +4,7 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-222 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 9 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+224 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
@@ -243,7 +243,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-052 | Standing-memory failure represented as no facts | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-052) |
 | [x] | BE-053 | Coach retry requires reattachment after reload | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-053) |
 | [x] | BE-054 | Coach status/error accessibility semantics absent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-054) |
-| [ ] | BE-055 | Coach positive tool allowlist | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
+| [x] | BE-055 | Coach positive tool allowlist | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
 | [x] | BE-056 | Eval transcript user ID interpolated into SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-056) |
 | [x] | BE-057 | Stored coach context replay removed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-057) |
 | [x] | BE-058 | Stored conversation has no token budget | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-058) |
@@ -286,7 +286,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-097 | Protected coach plan and cross-modality/endurance dashboard | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-097) |
 | [x] | BE-098 | Invalid user timezone still reaches SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-098) |
 | [ ] | BE-099 | Phase overlap trigger races on direct owner writes | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-099) |
-| [ ] | BE-100 | coach_enabled anonymous execution grant residue | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-100) |
+| [x] | BE-100 | coach_enabled anonymous execution grant residue | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-100) |
 | [x] | BE-101 | PWA-only release retries pending schema migration | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-101) |
 | [x] | BE-102 | Browser build rejects privileged Supabase key | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-102) |
 | [x] | BE-103 | Prescription history remains locked after every session reference | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-103) |
@@ -320,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 222.
+Accepted 0, partial 0, failed 0, pending 224.
 
 No results recorded yet.
 
