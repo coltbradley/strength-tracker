@@ -166,16 +166,53 @@ Deno.test("syncGarmin: a second run reuses the cached token and inserts nothing 
   assertEquals(g.calls.filter((c) => c.url.startsWith("/download-service")).length, 1, "no second download");
 });
 
-Deno.test("syncGarmin: no usable file keeps the summary at the lowest fidelity, and says so", async () => {
+Deno.test("syncGarmin: no original file (404) keeps the summary at the lowest fidelity and counts it, without failing the run", async () => {
   const store = connected();
+  const logs: Record<string, unknown>[] = [];
   const { d } = deps({ activities: [summary(222, "2026-01-15 09:00:00")], downloads: {} });
-  const r = await syncGarmin(store, U, d);
-  assertEquals(r.status, "failed");
-  assertEquals(r.retryable, false);
-  assertEquals(r.activities!.summary_only, 1);
+  const r = await syncGarmin(store, U, { ...d, log: (f) => logs.push(f) });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assertEquals([r.activities!.summary_only, r.activities!.no_file], [1, 1]);
   const a = store.activities[0];
   assertEquals([a.fidelity, a.sport_raw, a.descent_m, a.raw_file_path], [10, "trail_running", 65, null]);
-  assert(/activity 222/.test(store.status.get(U)!.last_error ?? ""), "visible in status");
+  const st = store.status.get(U)!;
+  assertEquals([st.last_error, st.last_success_at], [null, NOW.toISOString()]);
+  // Visible to the owner: a count in last_result, the ids in one log line.
+  assertEquals((st.last_result as { activities: { no_file: number } }).activities.no_file, 1);
+  assertEquals(logs.filter((l) => l.event === "garmin_activity_no_file"), [
+    { event: "garmin_activity_no_file", user_id: U, count: 1, activity_ids: ["222"] },
+  ]);
+});
+
+Deno.test("syncGarmin: a held file-less activity listed again is counted again, never a failure (#162)", async () => {
+  const store = connected();
+  const o = {
+    activities: [summary(222, "2026-01-15 09:00:00"), summary(111, "2026-01-15 07:00:00")],
+    downloads: { "111": await garminZip("111") } as Record<string, Uint8Array>,
+  };
+  const one = deps(o);
+  assertEquals((await syncGarmin(store, U, one.d)).status, "ok");
+  const logs: Record<string, unknown>[] = [];
+  const two = deps(o);
+  const r = await syncGarmin(store, U, { ...two.d, log: (f) => logs.push(f) });
+  assertEquals([r.status, r.errors, r.retryable], ["ok", undefined, undefined], JSON.stringify(r));
+  assertEquals([r.activities!.no_file, r.activities!.summary_only, r.activities!.already_held], [1, 0, 1]);
+  assertEquals(store.activities.length, 2, "no second row");
+  assertEquals((await store.findActivity(U, "garmin", "222"))!.needs_file, true, "still upgradable in place");
+  assertEquals(two.g.calls.filter((c) => c.url.startsWith("/download-service")).length, 1, "only the file-less one is asked for again");
+  assertEquals(store.status.get(U)!.last_error, null);
+  assertEquals((await store.readProgress(U)).activities_pending_from, null, "nothing left pending for it");
+  assertEquals(logs.filter((l) => l.event === "garmin_activity_no_file").map((l) => l.activity_ids), [["222"]]);
+});
+
+Deno.test("syncGarmin: a 404 whose summary cannot be held is still an error, since nothing stands in for it", async () => {
+  const store = connected();
+  // Garmin lists it with no duration, so there is no summary row to hold.
+  const { d } = deps({ activities: [summary(555, "2026-01-15 09:00:00", { duration: undefined })], downloads: {} });
+  const r = await syncGarmin(store, U, d);
+  assertEquals([r.status, r.retryable, r.activities!.no_file, r.activities!.summary_only], ["failed", false, 0, 0]);
+  assertEquals(store.activities.length, 0);
+  assert(/activity 555: .*HTTP 404/.test(store.status.get(U)!.last_error ?? ""), "visible in status");
 });
 
 Deno.test("syncGarmin: a retryable download failure stops the activity part and holds nothing newer", async () => {
