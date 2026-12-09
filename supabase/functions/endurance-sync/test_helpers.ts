@@ -4,7 +4,7 @@
 // nothing, the length of a real key so the truncation hint is exercised.
 import type { BudgetLimits, BudgetStore, BudgetUsage, SyncBudget } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import type { GarminConnection, StatusPatch, Store, WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type GarminConnection, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { heldFlags } from "./store.ts";
 import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
 
@@ -157,6 +157,12 @@ export class FakeStore implements Store {
   tokens = new Map<string, CachedToken>();
   status = new Map<string, StatusPatch>();
   statusWrites: StatusPatch[] = [];
+  /** A status write this returns true for is refused, as a database blip would (BE-077). */
+  failStatus: ((patch: StatusPatch) => boolean) | null = null;
+  /** Refuse every token-cache save. */
+  failTokenSave = false;
+  /** Every run claim asked for, and whether it got the slot (BE-079). */
+  claims: { userId: string; at: string; claimed: boolean }[] = [];
   /** Make the next insertStreams call throw (an import interrupted mid-way). */
   failNextStreams = false;
   private n = 0;
@@ -269,6 +275,7 @@ export class FakeStore implements Store {
     return Promise.resolve(this.tokens.get(userId) ?? null);
   }
   saveToken(userId: string, t: CachedToken) {
+    if (this.failTokenSave) return Promise.reject(new Error("token save: connection reset"));
     this.tokens.set(userId, t);
     return Promise.resolve();
   }
@@ -277,9 +284,23 @@ export class FakeStore implements Store {
     return Promise.resolve();
   }
   writeStatus(userId: string, _p: "garmin", patch: StatusPatch) {
+    if (this.failStatus?.(patch)) return Promise.reject(new Error("status: connection reset"));
     this.statusWrites.push(patch);
     this.status.set(userId, { ...(this.status.get(userId) ?? {}), ...patch });
     return Promise.resolve();
+  }
+  credentialRejection(userId: string) {
+    return Promise.resolve(credentialRejectionOf(this.status.get(userId)?.last_result ?? null));
+  }
+  /** store.ts's conditional update: the slot is free when the last attempt is null or older than `staleBefore`. */
+  claimRun(userId: string, _p: "garmin", at: string, staleBefore: string) {
+    const s = this.status.get(userId) ?? {};
+    const last = s.last_attempt_at ?? null;
+    const claimed = last === null || Date.parse(last) < Date.parse(staleBefore);
+    this.claims.push({ userId, at, claimed });
+    if (!claimed) return Promise.resolve({ claimed: false as const, lastAttemptAt: last });
+    this.status.set(userId, { ...s, last_attempt_at: at });
+    return Promise.resolve({ claimed: true as const });
   }
   newestStartedAt(userId: string, source: Source) {
     const rows = this.activities.filter((a) => a.user_id === userId && a.source === source)
