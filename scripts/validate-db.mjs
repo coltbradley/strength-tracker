@@ -11725,11 +11725,40 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 
   await check("TP-5 row 8: a fatigue flag names the lift on the Strength line; no load in the sentence", async () => {
     const p = await picture(V.flag);
-    assertEq([p.verdict.row, p.verdict.sentence, p.verdict.points_at, p.verdict.rule, p.verdict.evidence],
-      [8, "Watch Barbell Squat: e1RM down two sessions in a row.", "strength", null, null], "row 8");
+    assertEq([p.verdict.row, p.verdict.sentence, p.verdict.points_at, p.verdict.rule],
+      [8, "Watch Barbell Squat: e1RM down two sessions in a row.", "strength", "strength.fatigue_flags"], "row 8");
+    // #155: the flags are a catalogue rule, so row 8 carries its evidence.
+    assertEq(p.verdict.evidence, await evidenceOf("strength.fatigue_flags"), "the rule's evidence");
     assertEq(line(p, "strength").exercise_id, "Barbell_Squat", "the strength line shows the flagged lift");
     // "e1RM" is a name; a load would be a standalone number or carry a unit.
     assert(!/\b\d|\bkg\b|\blb\b/.test(p.verdict.sentence), `no load in the sentence: ${p.verdict.sentence}`);
+  });
+
+  // #155 (20261209060000): the fatigue flags' catalogue rule. The view still
+  // computes the flags; the rule is what states them with evidence.
+  await check("ST-97 strength.fatigue_flags: CONVENTION with all four evidence fields, no parameter, no override; row 8 carries exactly that evidence", async () => {
+    const rule = (await one(`select guardrail_catalogue() -> 'strength.fatigue_flags' as r`)).r;
+    assertEq([rule.tag, rule.precedence, rule.domain, rule.source, rule.params],
+      ["CONVENTION", 6, "strength", "Bell 2023 (coach consensus)", {}], "the catalogue row");
+    const ev = await evidenceOf("strength.fatigue_flags");
+    assertEq(Object.keys(ev).sort(), ["population", "risk", "source", "tag"], "exactly the four");
+    assertEq([ev.tag, ev.source, ev.risk], ["CONVENTION", "Bell 2023 (coach consensus)", "fitness"], "tag, source, risk");
+    assert(/^Not studied/.test(ev.population), `a practice-only threshold says so: ${ev.population}`);
+    const batch = (await one(`select guardrail_rules_evidence(array['strength.fatigue_flags']) as e`)).e;
+    assertEq(batch.map(({ rule: r, ...rest }) => [r, rest]), [["strength.fatigue_flags", ev]],
+      "the MCP server's batch read says the same");
+    const eff = (await asUser(V.flag, `select guardrail_effective($1) -> 'strength.fatigue_flags' as r`, [V.flag])).rows[0].r;
+    assertEq([eff.population, eff.risk, eff.overridable, eff.params], [ev.population, ev.risk, false, {}], "get_guardrails' view of it");
+    // No parameter, so nothing can move it or switch it off: it never gates.
+    assertEq(await codeOf(() => asUser(V.flag, `insert into guardrail_overrides (user_id, rule_key, value, reason)
+                                                values ($1, 'strength.fatigue_flags', '{"sessions": 3}', 'x')`, [V.flag])), "23514",
+      "no override");
+    // The reader: the flags the view computes for this lifter, and the verdict
+    // that states one, with the evidence exactly as guardrail_evidence returns it.
+    const flags = (await asUser(V.flag, `select flag from v_strength_fatigue_flags where user_id = $1`, [V.flag])).rows;
+    assertEq(flags.map((f) => f.flag), ["e1rm_down"], "the view's flag");
+    const v = await verdictOf(V.flag);
+    assertEq([v.row, v.rule, v.evidence], [8, "strength.fatigue_flags", ev], "row 8 states the rule with its evidence");
   });
 
   await check("TP-5 row 9: pain under the rule is the one thing to watch", async () => {
