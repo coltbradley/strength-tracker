@@ -11,7 +11,8 @@ import "fake-indexeddb/auto";
 
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { viWaitFor } from "../test-wait";
 import { MemoryRouter } from "react-router-dom";
 import { cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
 import { resetAllSettings } from "../lib/settings";
@@ -59,18 +60,6 @@ vi.mock("../lib/sync", () => ({
 import { Session } from "./Session";
 import { outbox } from "../lib/sync";
 import { getExercises, getLastActuals, getServerSessionSets } from "../lib/data";
-
-// #148: every wait in this file is bounded at 5 s, not the 1 s default of
-// findBy* and vi.waitFor, and each test and hook at 30 s, not 5 and 10 s. On
-// a throttled CPU the first render alone (IndexedDB cache reads, the mocked
-// fetches, several effects) took over a second, so the verdict depended on
-// the machine's speed. A wait still fails when what it waits for never
-// happens.
-configure({ asyncUtilTimeout: 5_000 });
-vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
-function waitFor<T>(check: () => T | Promise<T>) {
-  return vi.waitFor(check, { timeout: 5_000 });
-}
 
 const active: ActiveSession = {
   id: "session-superset-1",
@@ -172,7 +161,6 @@ afterEach(() => {
   resetAllSettings();
 });
 
-
 const pause = (ms = 260) =>
   act(async () => {
     await new Promise((r) => setTimeout(r, ms));
@@ -180,7 +168,7 @@ const pause = (ms = 260) =>
 
 async function logMember(tag: string, expectedWrites: number) {
   fireEvent.click(await screen.findByRole("button", { name: `Log ${tag}` }));
-  await waitFor(() => expect(queuedSets()).toHaveLength(expectedWrites));
+  await viWaitFor(() => expect(queuedSets()).toHaveLength(expectedWrites));
   // the duplicate-tap lock holds for 200 ms
   await pause();
 }
@@ -352,7 +340,7 @@ describe("Session supersets", () => {
     fireEvent.click(saving);
     expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1);
     await act(async () => { release(); });
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull());
+    await viWaitFor(() => expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull());
   });
 
   it("keeps each member's staged draft across List and Focus, and across the unit switch", async () => {
@@ -456,7 +444,7 @@ describe("Session supersets", () => {
     const logOpen = async (name: string | null, n: number) => {
       if (name) fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${name} —`) }));
       fireEvent.click(await screen.findByRole("button", { name: "LOG SET" }));
-      await waitFor(() => expect(queuedSets()).toHaveLength(n));
+      await viWaitFor(() => expect(queuedSets()).toHaveLength(n));
       await new Promise((r) => setTimeout(r, 450));
     };
     await logOpen(null, 1);

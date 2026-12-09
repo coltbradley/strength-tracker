@@ -11,6 +11,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { viWaitFor } from "../test-wait";
 
 const navigateMock = vi.fn();
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigateMock }));
@@ -122,7 +123,7 @@ describe("End: finishing a session", () => {
     await screen.findByText(/SET.*LOGGED/);
     fireEvent.click(finishBtn);
 
-    await vi.waitFor(() => expect(navigateMock).toHaveBeenCalled());
+    await viWaitFor(() => expect(navigateMock).toHaveBeenCalled());
 
     const enqueueOrder = enqueue.mock.invocationCallOrder[0]!;
     const flushOrder = flush.mock.invocationCallOrder[0]!;
@@ -142,7 +143,7 @@ describe("End: finishing a session", () => {
     // about the fix under test and not an unrelated render-order race.
     await screen.findByText(/SET.*LOGGED/);
     fireEvent.click(finishBtn);
-    await vi.waitFor(() => expect(navigateMock).toHaveBeenCalled());
+    await viWaitFor(() => expect(navigateMock).toHaveBeenCalled());
 
     const summary = await cacheGet<{
       setCount: number;
@@ -188,7 +189,7 @@ describe("End: finishing a session", () => {
     await act(async () => {
       for (const listener of listeners) listener();
     });
-    await vi.waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/", { replace: true }));
+    await viWaitFor(() => expect(navigateMock).toHaveBeenCalledWith("/", { replace: true }));
   });
 
   it("never queues both End and Discard for one empty session (A-06)", async () => {
@@ -207,7 +208,7 @@ describe("End: finishing a session", () => {
     fireEvent.click(discard);
     release();
 
-    await vi.waitFor(() => expect(enqueue).toHaveBeenCalled());
+    await viWaitFor(() => expect(enqueue).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 50));
     const sessionWrites = enqueue.mock.calls
       .map((c) => c[0] as { table: string; patch?: Record<string, unknown> })
@@ -221,7 +222,7 @@ describe("End: finishing a session", () => {
     render(<End />);
     fireEvent.click(await screen.findByRole("button", { name: "Discard empty session" }));
 
-    await vi.waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/", { replace: true }));
+    await viWaitFor(() => expect(navigateMock).toHaveBeenCalledWith("/", { replace: true }));
     expect(await cacheGet(cacheKeys.activeSession)).toBeUndefined();
   });
 
