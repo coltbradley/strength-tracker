@@ -26,6 +26,7 @@ Deno.test({
   async fn() {
     configureEnv();
     let mintedDigest: string | null = null;
+    let minted: Record<string, unknown> | null = null;
     const revoked: string[] = [];
     const usageWrites: Record<string, unknown>[] = [];
     let providerCalls = 0;
@@ -42,7 +43,8 @@ Deno.test({
       if (path.endsWith("/rest/v1/coach_access")) return Response.json({ enabled: true, reason: null });
       if (path.endsWith("/rest/v1/rpc/reserve_coach_turn")) return Response.json({ ok: true });
       if (path.endsWith("/rest/v1/mcp_tokens") && method === "POST") {
-        mintedDigest = JSON.parse(await request.text()).token_sha256;
+        minted = JSON.parse(await request.text());
+        mintedDigest = minted!.token_sha256 as string;
         return Response.json([], { status: 201 });
       }
       if (path.endsWith("/rest/v1/mcp_tokens") && method === "PATCH") {
@@ -86,6 +88,11 @@ Deno.test({
       assertEquals(revoked, [`eq.${mintedDigest}`], "the minted token was revoked");
       assertEquals(usageWrites.length, 1, "the turn was recorded");
       assertEquals(typeof usageWrites[0].refused, "string", "as a refusal: nothing was generated");
+      // TP-9: the turn's token carries the prompt version and the model, for
+      // any proposal the turn makes; the usage row records the prompt version.
+      const { PROMPT_VERSION } = await import("./prompt.ts");
+      assertEquals([minted!.prompt_version, minted!.model_id], [PROMPT_VERSION, "claude-sonnet-5"]);
+      assertEquals(usageWrites[0].prompt_version, PROMPT_VERSION);
     } finally {
       JSON.stringify = originalStringify;
       globalThis.fetch = originalFetch;

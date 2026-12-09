@@ -87,6 +87,19 @@ const planReceiptMigrationPrivileges = (await db.query(`select
   has_table_privilege('service_role','plan_creation_receipts','update') as svc_update,
   has_table_privilege('service_role','plan_creation_receipts','delete') as svc_delete`)).rows[0];
 
+// TP-9: adaptation_outcomes' grants as the migration leaves them (owner select,
+// insert for the check-back job's roles, nobody updates or deletes).
+const tp9OutcomePrivileges = (await db.query(`select
+  has_table_privilege('anon','adaptation_outcomes','select') as anon_sel,
+  has_table_privilege('authenticated','adaptation_outcomes','select') as auth_sel,
+  has_table_privilege('authenticated','adaptation_outcomes','insert') as auth_ins,
+  has_table_privilege('authenticated','adaptation_outcomes','update') as auth_upd,
+  has_table_privilege('authenticated','adaptation_outcomes','delete') as auth_del,
+  has_table_privilege('service_role','adaptation_outcomes','select') as svc_sel,
+  has_table_privilege('service_role','adaptation_outcomes','insert') as svc_ins,
+  has_table_privilege('service_role','adaptation_outcomes','update') as svc_upd,
+  has_table_privilege('service_role','adaptation_outcomes','delete') as svc_del`)).rows[0];
+
 // platform-equivalent grants (Supabase grants these to `authenticated`)
 await db.exec(`
   grant usage on schema public, auth to authenticated;
@@ -13211,6 +13224,332 @@ console.log("\nST-141 endurance-sync daily budget:");
     assertEq((await usage(EB)).map((r) => r[0]), ["2026-10-01", "2026-12-08"], "another athlete's rows are not touched");
   });
   await asService(`delete from endurance_sync_usage where user_id = any($1::uuid[])`, [[EA, EB]]);
+}
+
+// --- TP-9 (ST-128): proposal provenance and outcome check-back (20261209080000) --
+console.log("\nTP-9 provenance and outcomes:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f09${String(n).padStart(2, "0")}`;
+  const P = { lifter: u(1), other: u(2), runner: u(3), gone: u(4) };
+  const everyone = Object.values(P);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'tp9-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+    insert into exercises (id, name, primary_muscles, category, source) values
+      ('TP9_Squat', 'TP9 Back Squat', array['quadriceps'], 'strength', 'curated'),
+      ('TP9_Theirs', 'TP9 Their Lift', array['quadriceps'], 'strength', 'custom');
+    insert into exercise_owners (exercise_id, user_id) values ('TP9_Theirs', '${P.other}');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  // jsonb keeps its own key order: compare with keys sorted.
+  const sorted = (x) => Array.isArray(x) ? x.map(sorted)
+    : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted(x[k])])) : x;
+  const eqc = (actual, expected, what) => assertEq(sorted(actual), sorted(expected), what);
+  const today = (await one(`select (now() at time zone 'UTC')::date::text as d`)).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const EVIDENCE = JSON.stringify({
+    as_of: today,
+    items: [{ id: "gap.strength", source: "v_training_gaps", side: "strength", days_since: 3 }],
+    rule_evidence: [{ rule: "detraining", tag: "CONVENTION", source: "s", population: "p", risk: "fitness" }],
+  });
+  const ALLOWED = JSON.stringify({ on: today, sides: { strength: { scope: { exercise_id: "TP9_Squat" },
+    actions: [{ id: "TP9_Squat.hold", rule: "progression.hold", bounded_by: ["progression.hold"] }], held: [], not_evaluable: [] } } });
+  const HASH = "a".repeat(64);
+  // A coach proposal as the MCP server writes it, through the service role.
+  const coachRow = (uid, x = {}) => asService(
+    `insert into adaptation_proposals (user_id, kind, modality, exercise_id, starts_on, ends_on, change, explanation, evidence,
+       proposed_by, confirmed_at, guardrail, state_doc_sha256, state_version, prompt_version, model_id, allowed_actions,
+       chosen_action_id, cited_evidence_ids, check_back_on)
+     values ($1, $2, 'strength', $3, $4, $5, $6, 'TP-9 check', $7, 'coach', null, '{"status":"passed"}', $8, $9, $10, $11, $12, $13, $14, $15)
+     returning id`,
+    [uid, x.kind ?? "deload", x.exercise_id ?? null, x.starts_on ?? today, x.ends_on ?? day(6),
+     JSON.stringify(x.change ?? { volume_pct: -40, intensity: "held" }), x.evidence ?? EVIDENCE,
+     "state_doc_sha256" in x ? x.state_doc_sha256 : HASH, "state_version" in x ? x.state_version : 1,
+     "prompt_version" in x ? x.prompt_version : "2026-12-09.1", "model_id" in x ? x.model_id : "claude-sonnet-5",
+     "allowed_actions" in x ? x.allowed_actions : ALLOWED, "chosen" in x ? x.chosen : "TP9_Squat.hold",
+     "cited" in x ? x.cited : ["gap.strength", "detraining"], x.check_back_on ?? null],
+  ).then((r) => r.rows[0].id);
+  // A confirmed adaptation in the past, as one confirmed while its window
+  // was current would stand today. The guard refuses confirming a past window
+  // now, so the fixture writes it with the guard off (test harness only).
+  const pastConfirmed = async (uid, x) => {
+    await db.exec(`alter table adaptation_proposals disable trigger adaptation_proposals_guard`);
+    try {
+      return (await one(
+        `insert into adaptation_proposals (user_id, kind, modality, exercise_id, starts_on, ends_on, change, explanation, evidence,
+           proposed_by, confirmed_at, confirmed_by, check_back_on)
+         values ($1, $2, $3, $4, $5, $6, $7, 'TP-9 past', $8, 'coach', now() - interval '20 days', $1, $9) returning id`,
+        [uid, x.kind, x.modality, x.exercise_id ?? null, x.starts_on, x.ends_on, JSON.stringify(x.change), EVIDENCE,
+         x.check_back_on])).id;
+    } finally {
+      await db.exec(`alter table adaptation_proposals enable trigger adaptation_proposals_guard`);
+    }
+  };
+  let ix = 0;
+  const session = async (uid, daysAgo) => (await one(
+    `insert into sessions (id, user_id, started_at, ended_at)
+     values (gen_random_uuid(), $1, ($2::date + time '17:00') at time zone 'UTC', ($2::date + time '18:00') at time zone 'UTC')
+     returning id`, [uid, day(-daysAgo)])).id;
+  const set = (uid, sess, ex, kg, reps, rpe, rx = null) => db.query(
+    `insert into sets (id, user_id, session_id, exercise_id, prescription_id, set_index, set_type, load_kg, reps, rpe, performed_at)
+     values (gen_random_uuid(), $1, $2, $3, $4, $5, 'working', $6, $7, $8,
+             (select started_at from sessions where id = $2) + make_interval(mins => $5::int))`,
+    [uid, sess, ex, rx, ix++, kg, reps, rpe]);
+  let ext = 0;
+  const run = (uid, daysAgo, minutes, source = "manual") => db.query(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s, distance_m, fidelity)
+     values ($1, $2, $3, 'running', 'run', ($4::date + time '07:00') at time zone 'UTC', $5, $5, 10000, 40)`,
+    [uid, source, `tp9-${++ext}`, day(-daysAgo), minutes * 60]);
+  const outcomeOf = async (pid) => (await one(`select outcome, evaluated_on::text as d from adaptation_outcomes where proposal_id = $1`, [pid]));
+
+  // The lifter's log: a squat before a deload and after it, rated at 100 kg
+  // both times; an energy answer before and during; a confirmed knee with a
+  // pain check before and after.
+  for (const [ago, kg, reps, rpe] of [[20, 100, 5, 8], [18, 105, 3, 9], [4, 100, 5, 7], [3, 110, 2, null]]) {
+    await set(P.lifter, await session(P.lifter, ago), "TP9_Squat", kg, reps, rpe);
+  }
+  await db.query(`insert into checkins (id, user_id, kind, energy, recorded_at) values
+    (gen_random_uuid(), $1, 'spontaneous', 3, ($2::date + time '07:00') at time zone 'UTC'),
+    (gen_random_uuid(), $1, 'spontaneous', 4, ($3::date + time '07:00') at time zone 'UTC')`, [P.lifter, day(-20), day(-10)]);
+  const knee = (await one(`insert into symptom_episodes (id, user_id, body_region, side, opened_on)
+                           values (gen_random_uuid(), $1, 'knee', 'left', $2) returning id`, [P.lifter, day(-30)])).id;
+  await db.query(`insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10, captured_at) values
+    (gen_random_uuid(), $1, $2, 'post', 4, ($3::date + time '09:00') at time zone 'UTC'),
+    (gen_random_uuid(), $1, $2, 'post', 2, ($4::date + time '09:00') at time zone 'UTC')`, [P.lifter, knee, day(-20), day(-5)]);
+
+  // Windows: before day(-42)..day(-15), during day(-14)..day(-8), after day(-7)..day(-2).
+  const deload = await pastConfirmed(P.lifter, { kind: "deload", modality: "strength", exercise_id: "TP9_Squat",
+    starts_on: day(-14), ends_on: day(-8), change: { volume_pct: -40, intensity: "held" }, check_back_on: day(-1) });
+
+  await check("TP-9 provenance: a coach row stores it; check_back_on defaults to ends_on + 7; every column is pinned once written", async () => {
+    const p = await coachRow(P.lifter, { exercise_id: "TP9_Squat" });
+    const row = await one(`select state_doc_sha256, state_version, prompt_version, model_id, chosen_action_id,
+                                  cited_evidence_ids, check_back_on::text as cb from adaptation_proposals where id = $1`, [p]);
+    assertEq([row.state_version, row.prompt_version, row.model_id, row.chosen_action_id, row.cited_evidence_ids, row.cb],
+      [1, "2026-12-09.1", "claude-sonnet-5", "TP9_Squat.hold", ["gap.strength", "detraining"], day(13)], "stored as written");
+    for (const [col, val] of [["state_doc_sha256", `'${"b".repeat(64)}'`], ["model_id", "'claude-opus-5-5'"],
+      ["prompt_version", "'x'"], ["cited_evidence_ids", "'{gap.strength}'"], ["allowed_actions", "allowed_actions || '{\"x\":1}'"],
+      ["check_back_on", "check_back_on + 1"], ["chosen_action_id", "null"]]) {
+      assertEq(await codeOf(() => asUser(P.lifter, `update adaptation_proposals set ${col} = ${val} where id = '${p}'`)), "23514",
+        `${col} is fixed for the athlete`);
+      assertEq(await codeOf(() => asService(`update adaptation_proposals set ${col} = ${val} where id = $1`, [p])), "23514",
+        `${col} is fixed for the service role`);
+    }
+    // Deciding still works, and leaves the provenance as it was.
+    await asUser(P.lifter, `update adaptation_proposals set dismissed_at = now() where id = '${p}'`);
+    assertEq((await one(`select model_id from adaptation_proposals where id = $1`, [p])).model_id, "claude-sonnet-5");
+  });
+
+  await check("TP-9 provenance: shapes are checked, cited ids must be in the frozen evidence, the chosen action in the list", async () => {
+    const bad = (x) => codeOf(() => coachRow(P.lifter, { exercise_id: "TP9_Squat", starts_on: day(1), ends_on: day(7), ...x }));
+    assertEq(await bad({ state_doc_sha256: "nothex" }), "23514", "a hash is 64 hex");
+    assertEq(await bad({ state_version: null }), "23514", "a hash comes with its version");
+    assertEq(await bad({ model_id: "Claude Sonnet!" }), "23514", "a model id is an id");
+    assertEq(await bad({ cited: ["flag.made_up"] }), "23514", "a cited id the evidence does not hold");
+    assertEq(await bad({ cited: [] }), "23514", "cited is one to ten ids, or nothing");
+    assertEq(await bad({ chosen: "TP9_Squat.next" }), "23514", "a chosen action the list does not hold");
+    assertEq(await bad({ allowed_actions: null }), "23514", "a chosen action needs its list");
+    assertEq(await bad({ check_back_on: day(8) }), "23514", "the check-back is after the window's last complete day");
+    // Written before TP-9: every provenance column null is still a valid row.
+    assertEq(typeof await coachRow(P.lifter, { kind: "volume_adjustment", change: { volume_pct: -10 }, starts_on: day(2),
+      ends_on: day(8), state_doc_sha256: null, state_version: null, prompt_version: null, model_id: null,
+      allowed_actions: null, chosen: null, cited: null }), "string", "NULL provenance");
+  });
+
+  await check("TP-9 provenance: an athlete's own adaptation carries none; a long-lived token claims no model", async () => {
+    const own = (cols, vals) => codeOf(() => asUser(P.lifter,
+      `insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on, change, explanation, evidence${cols})
+       values ('${P.lifter}', 'volume_adjustment', 'running', '${day(30)}', '${day(36)}', '{"volume_pct": -10}', 'mine', '${EVIDENCE}'${vals})`));
+    assertEq(await own(", model_id", ", 'claude-sonnet-5'"), "23514", "no model on an athlete row");
+    assertEq(await own(", cited_evidence_ids", ", '{gap.strength}'"), "23514", "no citation on an athlete row");
+    assertEq(await own("", ""), null, "the athlete's own adaptation lands");
+    const cb = await one(`select check_back_on::text as d from adaptation_proposals where user_id = $1 and explanation = 'mine'`, [P.lifter]);
+    assertEq(cb.d, day(43), "and gets its check-back, ends_on + 7");
+    assertEq(await codeOf(() => db.query(
+      `insert into mcp_tokens (token_sha256, user_id, label, model_id) values ($1, $2, 'desktop', 'claude-sonnet-5')`,
+      ["c".repeat(64), P.lifter])), "23514", "a long-lived token never claims a model");
+    await db.query(`insert into mcp_tokens (token_sha256, user_id, label, expires_at, prompt_version, model_id)
+                    values ($1, $2, 'coach', now() + interval '10 minutes', '2026-12-09.1', 'claude-sonnet-5')`, ["d".repeat(64), P.lifter]);
+    assertEq(await codeOf(() => db.query(`insert into coach_usage (user_id, model, prompt_version) values ($1, 'm', 'bad version!')`,
+      [P.lifter])), "23514", "coach_usage.prompt_version is a version");
+  });
+
+  await check("TP-9 job: runs as the scheduler only; neither it nor the measures is callable by a client", async () => {
+    const privs = (await db.query(`select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed, p.prosecdef
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('evaluate_adaptation_outcomes', 'adaptation_outcome_measures',
+                                                   'refuse_outcome_rewrite') order by 1`)).rows;
+    assertEq(privs.map((r) => [r.proname, r.anon, r.authed, r.prosecdef]), [
+      ["adaptation_outcome_measures", false, false, false], ["evaluate_adaptation_outcomes", false, false, false],
+      ["refuse_outcome_rewrite", false, false, false]], "revoked, invoker");
+    await db.exec(`select set_config('app.user_id', '${P.lifter}', false)`);
+    const signedIn = await codeOf(() => db.query(`select evaluate_adaptation_outcomes()`));
+    await db.exec(`select set_config('app.user_id', '', false)`);
+    assertEq(signedIn, "42501", "a signed-in session is refused");
+  });
+
+  await check("TP-9 job: a confirmed adaptation is measured once on its check-back; pending, dismissed, future and pre-TP-9 rows are not", async () => {
+    const future = await pastConfirmed(P.lifter, { kind: "volume_adjustment", modality: "strength", starts_on: day(-3),
+      ends_on: day(3), change: { volume_pct: -10 }, check_back_on: day(10) });
+    const before = await pastConfirmed(P.lifter, { kind: "volume_adjustment", modality: "running", starts_on: day(-30),
+      ends_on: day(-24), change: { volume_pct: -10 }, check_back_on: null });
+    const pending = await coachRow(P.lifter, { kind: "deload", starts_on: day(-20), ends_on: day(-14), exercise_id: "TP9_Squat",
+      check_back_on: day(-7) });
+    const n = (await one(`select evaluate_adaptation_outcomes() as n`)).n;
+    const measured = (await db.query(`select proposal_id from adaptation_outcomes where user_id = $1`, [P.lifter])).rows.map((r) => r.proposal_id);
+    assert(measured.includes(deload), "the deload whose check-back has come");
+    for (const [id, what] of [[future, "future"], [before, "pre-TP-9"], [pending, "pending"]]) {
+      assert(!measured.includes(id), `${what} is not measured`);
+    }
+    assert(n >= 1, `wrote ${n}`);
+    assertEq((await outcomeOf(deload)).d, today, "evaluated on the athlete's date");
+    assertEq((await one(`select evaluate_adaptation_outcomes() as n`)).n, 0, "never twice");
+  });
+
+  await check("TP-9 deload outcome: e1RM against the band, RPE at a fixed load, energy with n, pain trend, sessions", async () => {
+    const o = (await outcomeOf(deload)).outcome;
+    assertEq([o.version, o.kind, o.modality, o.exercise_id], [1, "deload", "strength", "TP9_Squat"], "header");
+    eqc(o.windows, {
+      before: { from: day(-42), to: day(-15), days: 28 }, during: { from: day(-14), to: day(-8), days: 7 },
+      after: { from: day(-7), to: day(-2), days: 6 } }, "fixed windows");
+    const e = o.measures.e1rm[0];
+    const e1rm = async (from, to) => Number((await one(
+      `select round(max(e1rm_kg), 1) as b from v_e1rm where user_id = $1 and exercise_id = 'TP9_Squat'
+          and (performed_at at time zone 'UTC')::date between $2::date and $3::date`, [P.lifter, from, to])).b);
+    const b = await e1rm(day(-42), day(-15));
+    const a = await e1rm(day(-7), day(-2));
+    assertEq([e.exercise_id, Number(e.before_best_kg), e.before_sessions, Number(e.after_best_kg), e.after_sessions],
+      ["TP9_Squat", b, 2, a, 2], "the best e1RM before and after, from v_e1rm, with their sessions");
+    const band = [Math.round(b * 0.95 * 10) / 10, Math.round(b * 1.05 * 10) / 10];
+    assertEq(e.band_kg.map(Number), band, "+-5% of before (TP-3's band)");
+    assertEq(e.vs_band, a < band[0] ? "below" : a > band[1] ? "above" : "inside", "a position, never a verdict");
+    eqc(o.measures.rpe_at_load, [{ exercise_id: "TP9_Squat", load_kg: 100,
+      before: { rated_sets: 1, rpe_hardest: 8, rpe_latest: 8 }, since: { rated_sets: 1, rpe_hardest: 7, rpe_latest: 7 } }],
+      "the heaviest load rated both before and since; the unrated set is not read as easy");
+    eqc(o.measures.lifting_sessions, { before: 2, during: 0, after: 2 }, "sessions per window");
+    eqc(o.measures.feel.energy_morning, { before: { mean: 3, n: 1 }, during: { mean: 4, n: 1 }, after: { mean: null, n: 0 } },
+      "a mean beside its n; none is null, never zero");
+    assertEq(o.measures.pain.map((p) => [p.body_region, p.before_last.nrs, p.since_first.nrs, p.since_last.nrs, p.since_checks]),
+      [["knee", 4, 2, 2, 1]], "the knee's last check before and its checks since");
+    assertEq(o.not_evaluable, [], "everything evaluable");
+  });
+
+  await check("TP-9 outcomes for a load adjustment and a replan: the rep floor as two counts; a long run beside the one before; withheld counted", async () => {
+    const prog =(await one(`insert into programs (user_id, name, confirmed_at) values ($1, 'TP9', now()) returning id`, [P.lifter])).id;
+    const pw = (await one(`insert into planned_workouts (user_id, program_id, day_index, label, scheduled_date)
+                           values ($1, $2, 0, 'A', $3) returning id`, [P.lifter, prog, day(-12)])).id;
+    const presc = (await one(`insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max,
+                                load_kg, set_type, tracking) values ($1, $2, 'TP9_Squat', 0, 3, 5, 5, 95, 'working', 'reps') returning id`,
+      [P.lifter, pw])).id;
+    const s = await session(P.lifter, 12);
+    for (const reps of [5, 5, 4]) await set(P.lifter, s, "TP9_Squat", 95, reps, null, presc);
+    const adj = await pastConfirmed(P.lifter, { kind: "load_adjustment", modality: "strength", exercise_id: "TP9_Squat",
+      starts_on: day(-13), ends_on: day(-9), change: { load_pct: -5 }, check_back_on: day(-2) });
+    // The runner: an hour-long run 40 days ago, a gap, then a replan; a
+    // longer run since that comes from a source the model may not read.
+    await run(P.runner, 40, 60);
+    await run(P.runner, 8, 40);
+    await run(P.runner, 6, 90, "garmin");
+    const replan = await pastConfirmed(P.runner, { kind: "detraining_replan", modality: "running", starts_on: day(-10),
+      ends_on: day(-4), change: { repeat_last_week: true }, check_back_on: day(-1) });
+    await one(`select evaluate_adaptation_outcomes() as n`);
+    const a = (await outcomeOf(adj)).outcome;
+    eqc(a.measures.rep_floor, { during: { reached: 2, sets: 3 }, after: { reached: 0, sets: 0 } }, "two counts, never divided");
+    const r = (await outcomeOf(replan)).outcome;
+    eqc(r.measures.runs.during, { runs: 1, withheld_runs: 1 }, "a withheld run is counted, never measured");
+    assertEq([Number(r.measures.long_run.reference_longest_min), Number(r.measures.long_run.since_longest_min),
+      r.measures.long_run.since_withheld_runs, r.measures.long_run.completed], [60, 40, 1, null],
+      "not reached by a readable run, and a withheld one may be it: not evaluable, never false");
+    assert(r.not_evaluable.some((x) => x.includes("may not read")), r.not_evaluable.join(" | "));
+    assertEq(r.measures.pain, [], "no pain checks: an empty trend, not a zero");
+  });
+
+  await check("TP-9 outcomes are frozen: a later set, a void and a re-run change nothing; nobody rewrites or deletes one", async () => {
+    const before = JSON.stringify((await outcomeOf(deload)).outcome);
+    const s = await session(P.lifter, 5);
+    await set(P.lifter, s, "TP9_Squat", 140, 5, 6);
+    const anySet = (await one(`select id from sets where user_id = $1 and load_kg = 100 order by performed_at desc limit 1`, [P.lifter])).id;
+    await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [anySet, P.lifter]);
+    await one(`select evaluate_adaptation_outcomes() as n`);
+    assertEq(JSON.stringify((await outcomeOf(deload)).outcome), before, "the stored outcome is what the log said then");
+    const live = await one(`select adaptation_outcome_measures($1) as m`, [deload]);
+    assert(JSON.stringify(live.m) !== before, "the live measurement moved, the frozen one did not");
+    for (const [who, run] of [["owner", (q) => db.query(q)], ["service", (q) => asService(q)], ["athlete", (q) => asUser(P.lifter, q)]]) {
+      const upd = await codeOf(() => run(`update adaptation_outcomes set evaluated_on = evaluated_on + 1 where proposal_id = '${deload}'`));
+      const del = await codeOf(() => run(`delete from adaptation_outcomes where proposal_id = '${deload}'`));
+      assert(["23514", "42501", null].includes(upd) && ["23514", "42501", null].includes(del), `${who}: ${upd} ${del}`);
+    }
+    assertEq(JSON.stringify((await outcomeOf(deload)).outcome), before, "still there, unchanged");
+    assertEq(await codeOf(() => db.query(`update adaptation_outcomes set evaluated_on = evaluated_on + 1 where proposal_id = $1`, [deload])),
+      "23514", "the owner's update is refused by the trigger");
+    assertEq(await codeOf(() => db.query(`delete from adaptation_outcomes where proposal_id = $1`, [deload])),
+      "23514", "and its delete");
+    assertEq(await codeOf(() => asUser(P.lifter, `insert into adaptation_outcomes (user_id, proposal_id, evaluated_on, outcome)
+      values ('${P.lifter}', '${deload}', '${today}', '{"version":1,"kind":"deload","windows":{},"measures":{},"not_evaluable":[]}')`)),
+      "42501", "an athlete writes no outcome");
+    assertEq(tp9OutcomePrivileges, { anon_sel: false, auth_sel: true, auth_ins: false, auth_upd: false, auth_del: false,
+      svc_sel: true, svc_ins: true, svc_upd: false, svc_del: false }, "grants before the platform fixture: select for the owner, insert for the job's roles");
+    // An account deletion still cascades through the outcome.
+    await db.exec(`insert into auth.users (id, email) values ('${P.gone}', 'tp9-gone@example.test') on conflict do nothing`);
+    const gone = await pastConfirmed(P.gone, { kind: "illness_swap", modality: "strength", starts_on: day(-12), ends_on: day(-8),
+      change: { easy_days: 2 }, check_back_on: day(-1) });
+    await one(`select evaluate_adaptation_outcomes() as n`);
+    assert((await outcomeOf(gone)) !== undefined, "measured");
+    await db.query(`delete from auth.users where id = $1`, [P.gone]);
+    assertEq((await one(`select count(*)::int as n from adaptation_outcomes where user_id = $1`, [P.gone])).n, 0, "cascaded");
+  });
+
+  await check("TP-9 outcomes: RLS parity; another athlete and anon see none; the export and sync carry them", async () => {
+    const mine = (await asUser(P.lifter, `select id from adaptation_outcomes order by id`)).rows.map((r) => r.id);
+    const svc = (await asService(`select id from adaptation_outcomes where user_id = $1 order by id`, [P.lifter])).rows.map((r) => r.id);
+    assert(mine.length >= 2, `${mine.length} outcomes`);
+    assertEq(mine, svc, "the athlete's read equals the service read filtered on them");
+    assertEq((await asUser(P.other, `select count(*)::int as n from adaptation_outcomes where user_id = '${P.lifter}'`)).rows[0].n, 0,
+      "another athlete sees none");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select count(*) from adaptation_outcomes`));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon may not read them");
+    const cat = (await asUser(P.lifter, `select ordinal, key_columns, row_count::int as n from export_catalogue() where table_name = 'adaptation_outcomes'`)).rows;
+    assertEq(cat, [{ ordinal: 51, key_columns: ["id"], n: mine.length }], "exported, appended");
+    const reg = (await db.query(`select stream, scope, pk_cols from sync.tables where tbl = 'adaptation_outcomes'`)).rows;
+    assertEq(reg, [{ stream: "my_plan", scope: "owner", pk_cols: ["id"] }], "synced with the proposals");
+  });
+
+  await check("TP-9 outcomes: no ratio, score or verdict word; every mean carries its n; no RPE averaged", async () => {
+    const bad = [];
+    const walk = (x, path) => {
+      if (Array.isArray(x)) x.forEach((y, i) => walk(y, `${path}[${i}]`));
+      else if (x && typeof x === "object") {
+        const keys = Object.keys(x);
+        for (const k of keys) {
+          if (/ratio|score|readiness|composite|acwr|tsb|percent|pct|adherence|fitness|fatigue|form$|rpe_mean|mean_rpe|avg_rpe|verdict|success|worked|improved/i.test(k)) {
+            bad.push(`${path}.${k}`);
+          }
+          if (/(^|_)mean/.test(k) && !keys.includes("n")) bad.push(`${path}.${k} without n`);
+          walk(x[k], `${path}.${k}`);
+        }
+      } else if (typeof x === "string" && /^(good|bad|worked|failed|success|improved|worse)$/i.test(x)) {
+        bad.push(`${path} = ${x}`);
+      }
+    };
+    for (const r of (await db.query(`select outcome from adaptation_outcomes`)).rows) walk(r.outcome, "outcome");
+    assertEq(bad, [], "measurements only");
+  });
 }
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);

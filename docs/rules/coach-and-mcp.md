@@ -141,6 +141,34 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   out; the TTL is the backstop for a function that dies mid-turn. Permanent
   tokens (anything a person pastes into a client) have `expires_at` NULL and
   must keep working untouched.
+- The per-turn token also carries the turn's `prompt_version` and `model_id`
+  (TP-9). The MCP server reads them with the token and stamps them on any
+  adaptation proposal the turn makes. A long-lived token cannot carry them
+  (CHECK `mcp_tokens_provenance_short_lived`), and an OAuth client has none.
+  So a proposal from Claude Desktop or any other client stores NULL: the
+  server does not know which model is behind it and never guesses.
+
+### Coach: proposal provenance (TP-9)
+
+- A proposal records how it was made, written by the server at insert and
+  never by the model:
+  - the training state's fingerprint: SHA-256 of `coach_state`'s canonical
+    JSON, the raw document. The turn's log line carries the same hash for the
+    document its block was built from;
+  - the prompt version and the model, from the token;
+  - the allowed actions it was checked against and the one it chose;
+  - the evidence ids it cites (`evidence_ids`, required). Each is an item id
+    from `get_adaptation_evidence`, a rule in its evidence, a rule id the
+    training state lists, or a rule bounding the chosen action, and each must
+    be present in what the proposal freezes (CHECK `adaptation_evidence_cites`).
+- A state that cannot be read refuses the proposal rather than storing it
+  without its fingerprint.
+- Every proposal is checked against the safety holds on each side it changes
+  (`lib/provenance.ts` `allowedActionsEngine`), so the stored `guardrail` is
+  the engine's answer, never `not_evaluated`.
+- Outcomes reach the model only as frozen rows, through
+  `get_adaptation_proposals`, with every entry that names a hidden exercise
+  dropped. decisions.md 2026-12-09 has the measurement set.
 
 ### Coach: disabled tools
 

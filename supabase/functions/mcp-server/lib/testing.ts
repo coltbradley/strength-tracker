@@ -74,8 +74,25 @@ function defaultRpc(name: string, args: unknown): { data?: unknown; error?: Fake
     const rules = (args as { p_rules?: string[] } | null)?.p_rules ?? [];
     return { data: rules.map((rule) => ({ rule, ...FAKE_RULE_EVIDENCE })) };
   }
+  // TP-9: a proposal reads the allowed actions for every side it changes and
+  // fingerprints the training state. Nothing allowed, nothing held, and a
+  // minimal state, unless a test says otherwise.
+  if (name === "guardrail_allowed_actions") {
+    const kind = (args as { p_kind?: string } | null)?.p_kind ?? "strength";
+    return { data: { kind, on: FAKE_TODAY, actions: [], held: [], not_evaluable: [], evidence: [] } };
+  }
+  if (name === "coach_state") return { data: FAKE_TRAINING_STATE };
   return { data: null };
 }
+
+const FAKE_TODAY = new Date().toISOString().slice(0, 10);
+/** What coach_state answers unless a test says otherwise: version 1, one rule id as evidence. */
+export const FAKE_TRAINING_STATE = {
+  state_version: 1,
+  as_of: FAKE_TODAY,
+  tz: "UTC",
+  evidence: [{ id: "detraining", tag: "CONVENTION", risk: "fitness" }],
+} as const;
 
 class FakeQuery {
   constructor(

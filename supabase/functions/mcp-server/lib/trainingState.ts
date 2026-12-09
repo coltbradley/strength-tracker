@@ -119,6 +119,33 @@ export function withoutHiddenExercises(state: TrainingState, isHidden: (id: stri
   return out;
 }
 
+/**
+ * Canonical JSON (TP-9, spec 5.4): object keys sorted, no whitespace, values
+ * as JSON.stringify writes them. The one serialisation both readers hash, so
+ * a proposal's state_doc_sha256 and the coach turn's log line agree whenever
+ * the document did.
+ */
+export function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map((x) => canonicalJson(x === undefined ? null : x)).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/**
+ * SHA-256 (hex) of the document's canonical JSON: the fingerprint a proposal
+ * stores (state_doc_sha256). The RAW document as coach_state returned it,
+ * before any reader drops a hidden exercise, so both readers hash the same
+ * thing. A fingerprint, never a metric.
+ */
+export async function stateDocSha256(state: TrainingState): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(state)));
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** How a reader should take the document; the tool and the coach block both say it. */
 export const TRAINING_STATE_READING =
   "Numbers come from the engine, never from you: choose among allowed_today (each action has an id, " +

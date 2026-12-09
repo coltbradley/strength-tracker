@@ -439,6 +439,7 @@ async function eligibilityWithoutStatistics() {
   // one it has with statistics), and training_picture_today against TP-12's
   // definition for every user (seconds per main lifter, the old way).
   const functions = await eligibilityFunctions();
+  const clientCallable = await clientCallableFunctions(functions);
   const fnTimed = await measure(db, { runs: 2, filter: (p) => functions.includes(p.object) });
   await oldToday();
   const today = [];
@@ -477,7 +478,25 @@ async function eligibilityWithoutStatistics() {
     await db.exec(`rollback;`).catch(() => {});
     throw e;
   }
-  return { stats, before, after, readers, timed, old, parity, analyzed, functions, fnTimed, today, todayBefore, todayAfter };
+  return {
+    stats, before, after, readers, timed, old, parity, analyzed, functions, clientCallable, fnTimed, today, todayBefore,
+    todayAfter,
+  };
+}
+
+/**
+ * The functions among `names` that anon or authenticated may execute, as the
+ * migrations leave the grants. Only those have an RLS path to time; one that
+ * no client may call (TP-9's check-back measurements, run by the scheduler or
+ * an operator as the service role) is timed as the service role alone.
+ */
+async function clientCallableFunctions(names) {
+  if (names.length === 0) return [];
+  return (await db.query(`
+    select distinct p.proname from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.proname = any(string_to_array($1, ','))
+       and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))
+     order by 1`, [names.join(",")])).rows.map((r) => r.proname);
 }
 
 /** Every public function whose body reads v_activity_model_eligibility (comments aside). */
@@ -644,12 +663,17 @@ test("#132: guardrail_safety reads the lifter's resting HR within its budget, Ga
 });
 
 test("#175: without statistics, every function that reads v_activity_model_eligibility is within its budget", (t) => {
-  const { functions, fnTimed } = noStats;
+  const { functions, clientCallable, fnTimed } = noStats;
   // Found from function bodies, so a new reader is timed here with no list to
-  // update; it needs a probe (listProbes) to be timed at all.
+  // update; it needs a probe (listProbes) to be timed at all. A function a
+  // client may execute needs both probes. One no client may execute (its
+  // grants say so, checked here) has no RLS path, and is timed as the service
+  // role, the role an operator runs it as.
   assert.ok(functions.includes("training_picture_today"), `training_picture_today reads v_activity_model_eligibility: ${functions}`);
+  assert.ok(clientCallable.includes("training_picture_today"), "the Today read is a client read: both probes");
   for (const f of functions) {
-    for (const role of ["rls", "service"]) assert.ok(fnTimed.some((r) => r.name === `${f} (${role})`), `${f} (${role}) has a probe and was timed`);
+    const roles = clientCallable.includes(f) ? ["rls", "service"] : ["service"];
+    for (const role of roles) assert.ok(fnTimed.some((r) => r.name === `${f} (${role})`), `${f} (${role}) has a probe and was timed`);
   }
   t.diagnostic(
     `without statistics, each against its own budget at runner scale ${fnTimed.scales.map((s) => s.toFixed(2)).join(", ")} ` +

@@ -22,6 +22,8 @@ export const SYNCED = {
   phase_transitions: { stream: "my_plan", pk: ["id"] },
   season_proposals: { stream: "my_plan", pk: ["id"] },
   adaptation_proposals: { stream: "my_plan", pk: ["id"] },
+  // TP-9: the frozen outcome of a confirmed adaptation, with its proposal.
+  adaptation_outcomes: { stream: "my_plan", pk: ["id"] },
   guardrail_overrides: { stream: "my_plan", pk: ["id"] },
   weekly_minimums: { stream: "my_plan", pk: ["id"] },
   events: { stream: "my_plan", pk: ["id"] },
@@ -213,6 +215,7 @@ export const ids = (u) => ({
   memory: id("90", u), obs: id("91", u), skip: id("92", u), mutation: id("93", u),
   zoneSet: id("94", u), zoneSetProposal: id("95", u),
   screening: id("96", u), screeningSensitive: id("97", u),
+  outcome: id("98", u),
 });
 
 export const customOf = (u) => (u === A ? "Custom_A_Press" : u === B ? "Custom_B_Row" : "Custom_C_Secret");
@@ -242,6 +245,9 @@ export function fixtureSql() {
       insert into season_proposals (id, user_id, objective, starts_on, ends_on, phases, live_plan_id) values ('${x.season}','${u}','Next season','2026-01-01','2026-03-01','${phases}','${x.plan}');
       insert into adaptation_proposals (id, user_id, kind, modality, starts_on, ends_on, change, explanation, evidence, proposed_by, guardrail, confirmed_at)
         values ('${x.adaptation}','${u}','deload','strength', current_date, current_date + 6, '{"volume_pct": -40, "intensity": "held"}', 'Squat e1RM down twice.', '${evidence}', 'coach', '{"status":"not_evaluated"}', null);
+      -- the check-back job's row (TP-9), written as the scheduler would
+      insert into adaptation_outcomes (id, user_id, proposal_id, evaluated_on, outcome)
+        values ('${x.outcome}','${u}','${x.adaptation}', current_date, '{"version": 1, "kind": "deload", "windows": {}, "measures": {"lifting_sessions": {"before": 2, "during": 1, "after": 2}}, "not_evaluable": []}');
       insert into guardrail_overrides (id, user_id, rule_key, value, reason) values ('${x.override}','${u}','quality_cap','{"per_week": 3}','race week, I know');
       insert into weekly_minimums (id, user_id, effective_from, min_lifts) values ('${x.minimums}','${u}', current_date - 7, 2);
       insert into events (id, user_id, kind, name, event_on, priority, distance_km) values ('${x.event}','${u}','race','Spring 10k', current_date - 3, 'B', 10);
