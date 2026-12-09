@@ -1,5 +1,5 @@
 {
-  "about": "The Today verdict's precedence table (TP-5, ST-124). The SQL function training_picture_verdict in supabase/migrations/20261208170000_tp5_today_verdict.sql is the authority; these cases are hand-computed from the table in docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 3.1 and replayed against it by scripts/guardrail-vectors.test.mjs. The native Today (TP-14) replays the same file: facts in, the same row and sentence out. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Every case is dated Tuesday 2026-12-08, so a day renders as today, yesterday, a weekday within the week (Sat) or a date (Nov 28). Safety facts are guardrail_safety's verdicts as it returns them; a rule-stating verdict's evidence is checked against guardrail_evidence(rule) by the test, not written here. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry.",
+  "about": "The Today verdict's precedence table (TP-5, ST-124). The SQL function training_picture_verdict in supabase/migrations/20261208170000_tp5_today_verdict.sql (row 8 names the strength.fatigue_flags rule since 20261209060000, #155) is the authority; these cases are hand-computed from the table in docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 3.1 and replayed against it by scripts/guardrail-vectors.test.mjs. The native Today (TP-14) replays the same file: facts in, the same row and sentence out. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Every case is dated Tuesday 2026-12-08, so a day renders as today, yesterday, a weekday within the week (Sat) or a date (Nov 28). Safety facts are guardrail_safety's verdicts as it returns them; a rule-stating verdict's evidence is checked against guardrail_evidence(rule) by the test, not written here. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry.",
   "functions": {
     "training_picture_verdict": {
       "args": ["jsonb"],
@@ -256,13 +256,13 @@
           "expect": {"row": 7, "model_eligible": false}
         },
         {
-          "name": "row 8: a fatigue flag on the Strength line's lift is named first; no load in the sentence",
+          "name": "row 8: a fatigue flag on the Strength line's lift is named first, stating strength.fatigue_flags; no load in the sentence",
           "args": [{"today": "2026-12-08", "fatigue_flags": [
             {"exercise_id": "Bench_Press", "lift": "Bench Press", "flag": "missed_reps", "latest_on": "2026-12-07", "on_strength_line": false, "slot": 2},
             {"exercise_id": "Barbell_Squat", "lift": "Barbell Squat", "flag": "rpe_up_at_load", "latest_on": "2026-12-03",
              "on_strength_line": true, "slot": 1, "load_kg": 120, "reps": 5}]}],
           "expect": {"row": 8, "key": "watch_lift", "sentence": "Watch Barbell Squat: RPE up at the same load and reps, two sessions in a row.",
-                     "points_at": "strength", "side": "lifting", "rule": null, "evidence": null, "also": 1,
+                     "points_at": "strength", "side": "lifting", "rule": "strength.fatigue_flags", "also": 1,
                      "params": {"exercise_id": "Barbell_Squat", "flag_kind": "rpe_up_at_load", "load_kg": 120, "reps": 5}}
         },
         {
@@ -270,13 +270,13 @@
           "args": [{"today": "2026-12-08", "fatigue_flags": [
             {"exercise_id": "Pullups", "lift": "Pullups", "flag": "e1rm_down", "latest_on": "2026-12-07", "on_strength_line": false},
             {"exercise_id": "Barbell_Deadlift", "lift": "Barbell Deadlift", "flag": "e1rm_down", "latest_on": "2026-12-01", "on_strength_line": false, "slot": 2}]}],
-          "expect": {"row": 8, "sentence": "Watch Barbell Deadlift: e1RM down two sessions in a row."}
+          "expect": {"row": 8, "sentence": "Watch Barbell Deadlift: e1RM down two sessions in a row.", "rule": "strength.fatigue_flags"}
         },
         {
           "name": "row 8: missed reps",
           "args": [{"today": "2026-12-08", "fatigue_flags": [
             {"exercise_id": "Bench_Press", "lift": "Bench Press", "flag": "missed_reps", "latest_on": "2026-12-07"}]}],
-          "expect": {"row": 8, "sentence": "Watch Bench Press: missed prescribed reps two sessions in a row."}
+          "expect": {"row": 8, "sentence": "Watch Bench Press: missed prescribed reps two sessions in a row.", "rule": "strength.fatigue_flags"}
         },
         {
           "name": "row 9: nothing flagged points at nothing",

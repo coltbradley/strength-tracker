@@ -6205,7 +6205,8 @@ Migration `20261208170000_tp5_today_verdict.sql`. Branch
   place to record that answer without a schema change (an athlete-written
   dismissal, or a `report_prompts` kind), so it waits for that spec's approval
   (#156).
-- Fatigue flags as a catalogue rule, so row 8 can carry evidence (#155).
+- Fatigue flags as a catalogue rule, so row 8 can carry evidence (#155; done:
+  see "Fatigue flags are a catalogue rule (#155)" below).
 
 ## 2026-12-08: sign-up is pinned off in config.toml, and the auth push refuses to reopen it (#93)
 
@@ -6646,3 +6647,65 @@ TP-12 call it and never replaced it); only the resting-HR lines changed.
 **Not changed:** `training_picture_today` (TP-5) already words an
 `illness.resting_hr` verdict as a watch item ("resting HR above your
 baseline", row 9), so the Today verdict shows the flag with no change there.
+
+## 2026-12-08: Fatigue flags are a catalogue rule (#155)
+
+GitHub issue #155, a TP-5 / TP-13 follow-up: it closes the "Left open" item of
+"The Today verdict (TP-5, ST-124)" above. Migration
+`20261209060000_fatigue_flag_rule.sql`. Branch `fix/fatigue-flag-evidence`.
+
+**What changed.**
+- `guardrail_catalogue()` gains `strength.fatigue_flags`: CONVENTION,
+  precedence 6, domain strength, no parameters, source "Bell 2023 (coach
+  consensus)" (adaptive spec section 7, Strength table). Its summary states the
+  like-with-like comparisons `v_strength_fatigue_flags` makes, and that flags
+  propose a conversation and never act. The 41 existing rules are byte for byte
+  the replayed chain's.
+- `guardrail_catalogue_evidence()` gains its population, "Not studied as a
+  threshold; a Delphi consensus of strength and physique coaches on
+  deloading", and its risk, `fitness`.
+- `training_picture_verdict` row 8 states the rule. The Today verdict's
+  "Watch {lift}: {flag}." now returns `rule: "strength.fatigue_flags"` and
+  that rule's `guardrail_evidence()`, as every rule-stating row already did.
+  This is an output change: the row 8 cases in
+  `vectors/server/training_picture_verdict.json` expect the rule, and the test
+  checks the evidence against `guardrail_evidence()`.
+- Each body is `pg_get_functiondef` of the replayed chain (TP-1's catalogue,
+  TP-13's overlay and TP-5's verdict, none replaced since). Only the added row,
+  the added entry and row 8's two lines differ.
+
+**Decisions.**
+- **No parameter.** The numbers (two sessions in a row; RPE up 1 or more at
+  one load and reps) are the adaptive spec's, and the view computes them with
+  no per-athlete input. A catalogue parameter the view does not read would
+  accept an athlete's override and change nothing. Making them movable means
+  the view reads `guardrail_param` per athlete; that is a separate change, made
+  only if the owner wants these thresholds overridable. With no parameter,
+  `guardrail_override_valid` refuses every override, as for
+  `progression.hold`.
+- **It never gates.** No rule function returns a verdict for it. The view
+  still computes the flags; row 8 is a watch line.
+- **Key and precedence.** `strength.fatigue_flags` (the issue's key), domain
+  `strength`, precedence 6 with the other volume and intensity defaults.
+- **Population and risk** are the repository's reading, as TP-13's are.
+  Bell 2023 (Sports Medicine Open 9:87) is an international Delphi consensus
+  of strength and physique coaches on deloading. It does not name these
+  thresholds, so the population starts "Not studied as a threshold", and the
+  evidence test holds such a rule to CONVENTION. The risk is `fitness`, the
+  CONVENTION admission test's "costs fitness at worst": acting on a flag is a
+  conversation or a proposed deload, never an automatic change. The wording is
+  the owner's to confirm.
+- **No ST-181 marker.** This change adds no number. The source keeps the
+  spec's words.
+
+**Not changed:**
+- `training_picture_today` (#175 is replacing it) passes the verdict through,
+  so the Today read carries the evidence with no change there. validate-db
+  reads row 8 through it.
+- `v_strength_fatigue_flags` keeps its own `evidence` column: the data series
+  a flag was read from. The rule's evidence rides on the reader that states
+  the flag.
+- The MCP listening loop (`get_adaptation_evidence`, `propose_deload`) still
+  lists fatigue-flag items with no `rule`. A proposal's frozen
+  `rule_evidence` does not cite this rule yet; that is a follow-up. TP-8's
+  state document can cite it for its `flags` when it lands.
