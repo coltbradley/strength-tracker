@@ -41,12 +41,13 @@ parse, validate and write.
    leave the planner with no statistics for these tables, and a plan chosen
    blind can be seconds instead of milliseconds. Without statistics the
    planner guesses that `v_live_activities` (`discarded_at is null and
-   duplicate_of is null`) keeps almost no rows, so the views that join
-   `v_activity_model_eligibility` (`v_endurance_session_load`,
-   `v_training_gaps`, `v_weekly_session_load`) re-aggregate it once per
-   activity: 3.2 s instead of 18 ms on 700 activities (audit C-3), 15 to 25 s
-   instead of 0.1 to 0.6 s on the perf dataset (ST-139; PGlite, one machine).
-   It is safe to run at any time.
+   duplicate_of is null`) keeps almost no rows. The views that read
+   `v_activity_model_eligibility` per activity used to re-aggregate it once
+   per activity then (15 to 25 s instead of 0.1 to 0.6 s on the perf
+   dataset, ST-139); since #140 they probe it per activity and stay under
+   1 s without statistics, but `training_picture_today` still joins it
+   (#175), and other plans are better with statistics too. It is safe to run
+   at any time.
 5. `scripts/garmin-mac/install.sh` from the main checkout, not a worktree.
 
 ## One run at a time
