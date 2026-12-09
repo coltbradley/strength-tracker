@@ -256,12 +256,22 @@ Deno.test("TP-13 get_adaptation_evidence: a gap's band names its rule, and the r
   const body = payload(await t.run({}));
   const gaps = (body.data.items as Record<string, unknown>[]).filter((i) => i.source === "v_training_gaps" && i.side);
   assertEquals(gaps.map((g) => g.rule), ["detraining", "detraining"]);
-  assertEquals(t.rpcCalls, [{ name: "guardrail_rules_evidence", args: { p_rules: ["detraining"] } }], "asked once, for the cited rule");
-  assertEquals(body.data.rule_evidence, [{ rule: "detraining", ...FAKE_RULE_EVIDENCE }]);
+  // The fixture's fatigue flag cites its own rule (#184): one call asks for both.
+  assertEquals(t.rpcCalls, [
+    { name: "guardrail_rules_evidence", args: { p_rules: ["detraining", "strength.fatigue_flags"] } },
+  ], "asked once, for the cited rules");
+  assertEquals(body.data.rule_evidence, [
+    { rule: "detraining", ...FAKE_RULE_EVIDENCE },
+    { rule: "strength.fatigue_flags", ...FAKE_RULE_EVIDENCE },
+  ]);
 });
 
 Deno.test("TP-13 get_adaptation_evidence: nothing cites a rule, so nothing is asked", async () => {
-  const t = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", listening({ v_training_gaps: [] }));
+  const t = toolHarness(
+    registerGetAdaptationEvidence,
+    "get_adaptation_evidence",
+    listening({ v_training_gaps: [], v_strength_fatigue_flags: [] }),
+  );
   const body = payload(await t.run({}));
   assertEquals(t.rpcCalls, []);
   assertEquals(body.data.rule_evidence, []);
@@ -290,6 +300,158 @@ Deno.test("TP-13 freezeEvidence: a rule no kept item cites is not frozen, includ
   const trimmed = freezeEvidence({ ...base, items: [...pad, gap] }, "both");
   assert(typeof trimmed.trimmed_items === "number");
   assertEquals("rule_evidence" in trimmed, false);
+});
+
+// --- #184: fatigue flags cite strength.fatigue_flags ----------------------------------
+//
+// Since #155 the catalogue has the rule. The listening loop's fatigue-flag items
+// name it, so its evidence is read from guardrail_rules_evidence (one row per rule,
+// each guardrail_evidence(rule)) with the other cited rules, and TP-9's freezing
+// path keeps it on any proposal that keeps a flag. The harness answers with what
+// guardrail_evidence('strength.fatigue_flags') returns (migration 20261209060000;
+// tag and source pinned by vectors/server/guardrails.json): distinct from
+// FAKE_RULE_EVIDENCE, so a frozen copy can only have come from that answer.
+
+const FATIGUE_FLAGS = {
+  tag: "CONVENTION",
+  source: "Bell 2023 (coach consensus)",
+  population: "Not studied as a threshold; a Delphi consensus of strength and physique coaches on deloading",
+  risk: "fitness",
+};
+const CATALOGUE: Record<string, Record<string, string>> = {
+  detraining: { ...FAKE_RULE_EVIDENCE },
+  "strength.fatigue_flags": FATIGUE_FLAGS,
+};
+const catalogueRpc = {
+  rpc: {
+    guardrail_rules_evidence: (a: unknown) => ({
+      data: (a as { p_rules: string[] }).p_rules.filter((r) => r in CATALOGUE).map((rule) => ({ rule, ...CATALOGUE[rule] })),
+    }),
+  },
+};
+const SQUAT_FLAGS = [
+  {
+    exercise_id: "Barbell_Squat", flag: "e1rm_down", latest_session_id: "s3",
+    latest_performed_at: `${day(-2)}T18:00:00Z`, load_kg: null, reps: null,
+    evidence: [{ best_e1rm_kg: 142 }, { best_e1rm_kg: 139 }, { best_e1rm_kg: 136 }],
+  },
+  {
+    exercise_id: "Barbell_Squat", flag: "rpe_up_at_load", latest_session_id: "s3",
+    latest_performed_at: `${day(-2)}T18:00:00Z`, load_kg: 120, reps: 5,
+    evidence: [{ rpe: 7 }, { rpe: 8.5 }],
+  },
+];
+type Item = Record<string, unknown>;
+const flagItems = (items: Item[]) => items.filter((i) => i.source === "v_strength_fatigue_flags");
+
+Deno.test("#184 get_adaptation_evidence: every fatigue-flag item names strength.fatigue_flags, its evidence read from the catalogue", async () => {
+  const t = toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence",
+    listening({ v_strength_fatigue_flags: SQUAT_FLAGS }), TEST_USER, undefined, catalogueRpc);
+  const body = payload(await t.run({}));
+  const flags = flagItems(body.data.items);
+  assertEquals(flags.map((f) => [f.id, f.rule]), [
+    ["flag.barbell_squat.e1rm_down", "strength.fatigue_flags"],
+    ["flag.barbell_squat.rpe_up_at_load", "strength.fatigue_flags"],
+  ]);
+  // Asked of the catalogue once, with the gap's rule, each rule once.
+  assertEquals(t.rpcCalls, [
+    { name: "guardrail_rules_evidence", args: { p_rules: ["detraining", "strength.fatigue_flags"] } },
+  ]);
+  assertEquals(
+    (body.data.rule_evidence as Item[]).find((r) => r.rule === "strength.fatigue_flags"),
+    { rule: "strength.fatigue_flags", ...FATIGUE_FLAGS },
+  );
+});
+
+Deno.test("#184 propose_deload citing a fatigue flag freezes strength.fatigue_flags' four evidence fields as the catalogue returned them", async () => {
+  // The harness's training state lists only `detraining`, so the rule cannot
+  // reach the snapshot through the state's evidence: only the flag item cites it.
+  for (const cite of ["flag.barbell_squat.e1rm_down", "strength.fatigue_flags"]) {
+    const t = toolHarness(registerProposeDeload, "propose_deload",
+      listening({ v_strength_fatigue_flags: SQUAT_FLAGS }), TEST_USER, undefined, catalogueRpc);
+    const res = await t.run({
+      modality: "strength",
+      explanation: "Squat e1RM fell 142 -> 139 -> 136; RPE at 120x5 rose 7 -> 8.5.",
+      evidence_ids: [cite],
+    });
+    assertEquals(res.isError ?? false, false, `${cite}: ${res.content[0].text}`);
+    const ins = t.calls.find((c) => c.table === "adaptation_proposals" && c.insert)!.insert as Item;
+    assertEquals(ins.cited_evidence_ids, [cite]);
+    const ev = ins.evidence as { items: Item[]; rule_evidence: Item[] };
+    assertEquals(flagItems(ev.items).map((f) => f.rule), ["strength.fatigue_flags", "strength.fatigue_flags"], cite);
+    const frozen = ev.rule_evidence.filter((r) => r.rule === "strength.fatigue_flags");
+    // Once, exactly the rule and its four fields, byte for byte what the catalogue said.
+    assertEquals(frozen, [{ rule: "strength.fatigue_flags", ...FATIGUE_FLAGS }], cite);
+    assertEquals(Object.keys(frozen[0]).sort(), ["population", "risk", "rule", "source", "tag"]);
+    // Read through the one evidence path (guardrail_rules_evidence), never a copy.
+    assertEquals(
+      t.rpcCalls.filter((c) => c.name === "guardrail_rules_evidence").map((c) => c.args),
+      [{ p_rules: ["detraining", "strength.fatigue_flags"] }],
+      `${cite}: asked once`,
+    );
+  }
+});
+
+Deno.test("#184 only fatigue-flag items gain the rule: every other evidence item is unchanged", async () => {
+  const EPISODE = "55555555-5555-4555-8555-000000000001";
+  // Every source the listening loop reads, so each kind of item is checked.
+  const everySource = (flags: unknown[]) =>
+    listening({
+      v_strength_fatigue_flags: flags,
+      v_weekly_fractional_sets: [{
+        week_start: day(-7), muscle: "quads", fractional_sets: 3, direct_sets: 2, indirect_sets: 2, below_minimum_dose: true,
+      }],
+      v_disruptions: [{
+        disruption_id: "66666666-6666-4666-8666-000000000001", kind: "travel", starts_on: day(-5), ends_on: day(-3),
+        ongoing: false, days: 3, fever_days: 0, episode_id: null,
+      }],
+      v_symptom_episode_state: [{
+        episode_id: EPISODE, body_region: "knee", side: "left", opened_on: day(-10), latest_severity: 12,
+        latest_is_substantial: false, consecutive_weeks: 1, persistent: false,
+      }],
+      pain_checks: [{ episode_id: EPISODE, phase: "during", nrs_0_10: 2, captured_at: `${day(-1)}T08:00:00Z` }],
+      v_wellbeing_signals: [{
+        item: "energy_morning", recent_mean: 2.5, recent_n: 4, baseline_mean: 3.4, baseline_sd: 0.4, baseline_n: 20,
+        history_days: 60, evaluable: true, lower: true,
+      }],
+      v_checkin_tag_counts: [{ tag: "slept_badly", last_7d: 2, prior_8w: 3 }],
+      v_phase_state: [{
+        track: "strength", phase_id: "p1", phase_name: "Build", phase_kind: "build", phase_started_on: day(-20),
+        current_ends_on: day(20), days_in_phase: 20,
+      }],
+      v_active_adaptations: [{
+        adaptation_id: "77777777-7777-4777-8777-000000000001", kind: "deload", modality: "running", exercise_id: null,
+        starts_on: day(-1), ends_on: day(5), change: { volume_pct: -40 }, in_effect: true,
+      }],
+      // Above its band with energy lower: the wellness flag item, which has a
+      // `flag` of its own and is not a strength fatigue flag.
+      v_wellness_signals: [{
+        item: "resting_hr_bpm", source: "garmin", origin: "garmin", attribution: "Garmin", model_eligible: true,
+        recent_mean: 58, recent_n: 6, baseline_mean: 52, baseline_sd: 2, baseline_n: 25, band_low: 51, band_high: 53,
+        history_days: 60, evaluable: true, position: "above", latest_day: day(-1), latest_value: 59,
+      }],
+    });
+  const read = async (flags: unknown[]) =>
+    payload(await toolHarness(registerGetAdaptationEvidence, "get_adaptation_evidence", everySource(flags)).run({}))
+      .data.items as Item[];
+  const items = await read(SQUAT_FLAGS);
+  assertEquals(items.some((i) => i.id === "wellness.wellness_and_energy"), true, "the wellness flag item is present");
+
+  // Which items cite a rule: the gaps' bands and the strength fatigue flags, nothing else.
+  assertEquals(items.filter((i) => "rule" in i).map((i) => [i.id, i.rule]), [
+    ["gap.strength", "detraining"],
+    ["gap.running", "detraining"],
+    ["flag.barbell_squat.e1rm_down", "strength.fatigue_flags"],
+    ["flag.barbell_squat.rpe_up_at_load", "strength.fatigue_flags"],
+  ]);
+  // A flag item is the view's row, its side and id, plus the rule: nothing else added or renamed.
+  assertEquals(flagItems(items), SQUAT_FLAGS.map((f) => ({
+    id: `flag.barbell_squat.${f.flag}`, source: "v_strength_fatigue_flags", side: "strength", ...f,
+    rule: "strength.fatigue_flags",
+  })));
+  // Every other item is exactly what the same read gives with no flags at all.
+  const others = items.filter((i) => i.source !== "v_strength_fatigue_flags");
+  assertEquals(others, await read([]));
 });
 
 // --- coach_observations ------------------------------------------------------------

@@ -6708,7 +6708,9 @@ GitHub issue #155, a TP-5 / TP-13 follow-up: it closes the "Left open" item of
 - The MCP listening loop (`get_adaptation_evidence`, `propose_deload`) still
   lists fatigue-flag items with no `rule`. A proposal's frozen
   `rule_evidence` does not cite this rule yet; that is a follow-up. TP-8's
-  state document can cite it for its `flags` when it lands.
+  state document can cite it for its `flags` when it lands. Done 2026-12-09
+  (#184, PR #200): every fatigue-flag item names the rule, and a proposal
+  keeping one freezes its four evidence fields through TP-9's path.
 
 ## 2026-12-09: The coach state document (TP-8, ST-127)
 
@@ -7357,3 +7359,47 @@ it reads and writes. The coach's fuel rules are TP-11.
   if dictated gut reports turn out to matter.
 - `fluid_ml` and `sodium_mg` stay ST-111's columns, asked for races and race
   rehearsals by the app; the server has no rehearsal marker yet.
+
+## 2026-12-09: Native focus and Garmin frames approved (ST-175, ST-176)
+
+Spec: `docs/superpowers/specs/2026-12-08-native-focus-and-garmin-frames.md`.
+Frames: `docs/design-log/2026-12-08-native-frames/`. PR #106.
+
+The owner reviewed the six frame sheets (38 frames, light and dark) and
+approved all twelve decisions in spec §8 as recommended. Native screens are
+built from these frames; a change to any of the rules below needs a new
+entry here.
+
+1. **No season.** A one-time onboarding pick creates a minimal `general`
+   season with that lead through `confirm_season`. "Decide later" lays the
+   app out as balanced, labelled "No focus set". No per-user focus column.
+2. **At-a-glance and Trends order.** Load stays first; Strength and Legs swap
+   by lead. This revises training-picture §3.1's "always in this order" for
+   the strength lead only.
+3. **Tabs.** One fixed tab set (Train · Program · Record · Trends) for every
+   lead; the lead sets defaults only.
+4. **Week on iPhone** lives at the top of Program, not in a fifth tab.
+5. **Balanced double day.** Ordered by planned time when both have one, else
+   lift first.
+6. **"Not yet" on a transition** dismisses the proposal; the verdict stops
+   pointing at it and a quiet season line remains. A gates-only proposal
+   stays quiet for that phase (#156).
+7. **Effective date of a confirmed transition.** Today by default, shown in
+   the sheet and changeable (`phase_transitions.effective_on`).
+8. **Conflicting leads in one block** read as balanced and the season card
+   says so. A server check that refuses conflicting `block_lead` values in
+   one block is a follow-up (GitHub issue filed with this entry).
+9. **Modality colour.** Two role aliases, `--mod-strength: var(--accent)` and
+   `--mod-endurance: var(--info)`, used only in charts and small modality
+   marks; shape carries the meaning, never colour alone. Added at native
+   time, not in the frozen PWA.
+10. **Map before ST-177.** Activity detail ships without a map (or with the
+    placeholder) rather than block ST-179 on route storage.
+11. **Predicted finish times** stay off these screens.
+12. **Duplicates.** One row per effort with a "2 copies" marker naming the
+    copy that counts; tapping it shows both.
+
+The focus rule itself (spec §2) is approved with them: focus is the existing
+block lead (`v_phase_state.block_lead`, else `training_plans.lead`), nothing
+new is stored or inferred, and only a confirmed phase transition or a change
+of season moves it.
