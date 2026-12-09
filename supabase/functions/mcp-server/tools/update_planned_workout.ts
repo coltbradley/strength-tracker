@@ -408,6 +408,7 @@ export function registerUpdatePlannedWorkout(
                 ? null
                 : String.fromCharCode(64 + p.superset_group),
             role: p.role ?? null,
+            target_rpe: p.target_rpe ?? null,
           })),
           note:
             confirmedNow

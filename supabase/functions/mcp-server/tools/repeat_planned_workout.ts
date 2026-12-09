@@ -94,6 +94,8 @@ function toPrescription(r: RxRow): Prescription {
     set_type: r.set_type,
     tracking: r.tracking,
     ...(r.role == null ? {} : { role: r.role }),
+    // #143: the coach's target travels with the prescription, like its reps.
+    ...(r.target_rpe == null ? {} : { target_rpe: Number(r.target_rpe) }),
   };
 }
 
@@ -264,7 +266,7 @@ export function registerRepeatPlannedWorkout(
             .select(
               "exercise_id, position, sets, reps_min, reps_max, load_kg, " +
                 "load_pct_tm, load_entry, rest_seconds, notes, superset_group, " +
-                "section, set_type, tracking, entered_load, entered_unit, role",
+                "section, set_type, tracking, entered_load, entered_unit, role, target_rpe",
             )
             .eq("user_id", db.ownerId)
             .eq("planned_workout_id", day.id)
@@ -384,6 +386,7 @@ export function registerRepeatPlannedWorkout(
             tracking: p.tracking,
             superset: p.superset_group == null ? null : String.fromCharCode(64 + p.superset_group),
             role: p.role ?? null,
+            target_rpe: p.target_rpe ?? null,
           })),
           note: last === null
             ? "This day had never been trained, so it was copied exactly: no loads or order to carry forward."

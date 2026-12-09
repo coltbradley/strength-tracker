@@ -137,6 +137,34 @@ Deno.test(
 );
 
 Deno.test(
+  "#143: target_rpe reaches the whole-day replacement on every row, null where none was written, and comes back in the result",
+  async () => {
+    const t = toolHarness(registerUpdatePlannedWorkout, "update_planned_workout", {
+      ...dayFixture,
+      exercises: [
+        { id: "Barbell_Squat", source: "curated", exercise_owners: null },
+        { id: "Barbell_Row", source: "curated", exercise_owners: null },
+      ],
+    });
+    const res = await t.run({
+      planned_workout_id: DAY,
+      prescriptions: [
+        { exercise_id: "Barbell_Squat", sets: 3, reps_min: 5, reps_max: 5, target_rpe: 8.5 },
+        { exercise_id: "Barbell_Row", sets: 3, reps_min: 8, reps_max: 8 },
+      ],
+    });
+    assertEquals(res.isError, undefined, res.content[0].text);
+    const rows = replaceArgs(t).p_rows as Record<string, unknown>[];
+    assertEquals(rows.map((r) => r.target_rpe), [8.5, null], "the target, and a null that stays null");
+    assertEquals(rows.every((r) => "target_rpe" in r), true, "every row names the key");
+    assertEquals(
+      payload(res).exercises.map((e: { target_rpe: number | null }) => e.target_rpe),
+      [8.5, null],
+    );
+  },
+);
+
+Deno.test(
   "ST-191: the result reports the confirmed state the database saw under the lock",
   async () => {
     // Looked up as a draft; the user approved and a confirm landed before the

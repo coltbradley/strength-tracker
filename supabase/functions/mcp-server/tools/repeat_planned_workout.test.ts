@@ -523,3 +523,61 @@ Deno.test("ST-191: a program confirmed between the check and the repeat is a ret
   const call = t.rpcCalls.find((c) => c.name === "repeat_planned_workout_atomic")!.args as Record<string, unknown>;
   assertEquals(call.p_confirm_change, false, "the decision was passed in");
 });
+
+Deno.test("#143: a repeated day carries each prescription's target_rpe forward, and a null stays null", async () => {
+  const row = (exercise_id: string, position: number, target_rpe: number | null) => ({
+    exercise_id, position, sets: 3, reps_min: 5, reps_max: 5,
+    load_kg: 100, load_pct_tm: null, load_entry: "total", entered_load: null, entered_unit: null,
+    rest_seconds: null, notes: null, superset_group: null, section: null,
+    set_type: "working", tracking: "reps", role: null, target_rpe,
+  });
+  const t = toolHarness(
+    registerRepeatPlannedWorkout,
+    "repeat_planned_workout",
+    {
+      planned_workouts: [{
+        id: DAY,
+        label: "Lower",
+        notes: null,
+        scheduled_date: "2026-09-20",
+        is_template: false,
+        programs: { id: "33333333-0000-4000-8000-000000000001", name: "Split", confirmed_at: null },
+      }],
+      prescriptions: [row("Barbell_Squat", 0, 8), row("Romanian_Deadlift", 1, null)],
+      exercises: [
+        { id: "Barbell_Squat", source: "curated", exercise_owners: null },
+        { id: "Romanian_Deadlift", source: "curated", exercise_owners: null },
+      ],
+      sessions: [],
+      v_session_set_counts: [],
+      v_live_sets: [],
+    },
+    undefined,
+    undefined,
+    {
+      rpc: {
+        lookup_plan_creation_receipt: () => ({ data: { found: false } }),
+        repeat_planned_workout_atomic: (args) => ({ data: {
+          planned_workout_id: "66666666-0000-4000-8000-0000000000d1",
+          program_id: "33333333-0000-4000-8000-000000000001",
+          day_index: 3,
+          confirmed: false,
+          tool_details: (args as { p_workout: { tool_details: unknown } }).p_workout.tool_details,
+          replayed: false,
+        } }),
+      },
+    },
+  );
+  const result = await t.run({ planned_workout_id: DAY, scheduled_date: "2026-09-27" });
+  assertEquals(result.isError ?? false, false, result.content[0].text);
+  const read = t.calls.find((c) => c.table === "prescriptions")!;
+  assertStringIncludes(read.columns, "target_rpe");
+  const rpc = t.rpcCalls.find((c) => c.name === "repeat_planned_workout_atomic")!;
+  const written = (rpc.args as { p_prescriptions: Record<string, unknown>[] }).p_prescriptions;
+  assertEquals(written.map((r) => [r.exercise_id, r.target_rpe]), [["Barbell_Squat", 8], ["Romanian_Deadlift", null]]);
+  assertEquals(
+    payload(result).exercises.map((e: { target_rpe: number | null }) => e.target_rpe),
+    [8, null],
+    "the result says what was copied",
+  );
+});

@@ -15574,6 +15574,258 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   await db.exec(`drop schema st206 cascade`);
 }
 
+// --- #143: prescriptions carry an optional target RPE (20261209240000) ---------
+// The column (sets.rpe's scale, null staying null), written only through the
+// plan functions and locked with the day, and the progression table reading
+// each exposure's own target, so every RPE row of spec 5.3 is reachable from
+// stored data. With no target stored, the answer is exactly TP-7's.
+console.log("\n#143 prescription target RPE:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const T = await freshId(); // the lifter
+  const O = await freshId(); // another athlete
+  await db.query(`insert into auth.users (id, email) values ($1, 'rpe143@example.test'), ($2, 'rpe143-other@example.test')`, [T, O]);
+  await db.exec(`
+    insert into exercises (id, name, primary_muscles, category, source) values
+      ('RPE143_Squat', 'RPE143 Back Squat', array['quadriceps'], 'strength', 'curated'),
+      ('RPE143_Front', 'RPE143 Front Squat', array['quadriceps'], 'strength', 'curated'),
+      ('RPE143_Bench', 'RPE143 Bench Press', array['chest'], 'strength', 'curated'),
+      ('RPE143_Row', 'RPE143 Barbell Row', array['lats'], 'strength', 'curated'),
+      ('RPE143_Press', 'RPE143 Overhead Press', array['shoulders'], 'strength', 'curated');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const rxRow = (exercise_id, position, o = {}) => ({
+    exercise_id, position, sets: o.sets ?? 3, reps_min: o.min ?? 5, reps_max: o.max ?? 5,
+    load_kg: o.kg ?? 100, load_pct_tm: null, load_entry: null, entered_load: null, entered_unit: null,
+    rest_seconds: null, notes: null, superset_group: null, section: null,
+    set_type: "working", tracking: "reps", role: null,
+    ...(o.omit ? {} : { target_rpe: o.target ?? null }),
+  });
+  const targets = async (dayId) => (await db.query(
+    `select exercise_id, target_rpe from prescriptions where planned_workout_id = $1 order by position`, [dayId]))
+    .rows.map((r) => [r.exercise_id, r.target_rpe === null ? null : Number(r.target_rpe)]);
+  const rxIdsOf = async (dayId) => (await db.query(
+    `select id from prescriptions where planned_workout_id = $1 order by position`, [dayId])).rows.map((r) => r.id);
+
+  // upsert_program's door: one draft program, two days, written as the MCP
+  // server writes it (service role, write_program_atomic).
+  const written = (await asService(`select write_program_atomic($1, $2, null, false, $3::jsonb) as r`, [T, await freshId(), JSON.stringify({
+    name: "RPE143 block",
+    workouts: [
+      { day_index: 0, label: "Lower", scheduled_date: day(7), prescriptions: [
+        rxRow("RPE143_Squat", 0, { target: 8 }), rxRow("RPE143_Front", 1, { target: 8 }),
+        rxRow("RPE143_Bench", 2), rxRow("RPE143_Row", 3, { omit: true, max: 8 }) ] },
+      { day_index: 1, label: "Upper", scheduled_date: day(9), prescriptions: [rxRow("RPE143_Press", 0, { target: 7.5 })] },
+    ],
+  })])).rows[0].r;
+  const program = written.program_id;
+  const [lowerDay, upperDay] = written.day_index_map.map((d) => d.planned_workout_id);
+
+  await check("#143 the column: sets.rpe's type and scale, nullable with no default, described", async () => {
+    const col = await one(`
+      select format_type(a.atttypid, a.atttypmod) as type, a.attnotnull as not_null, pg_get_expr(d.adbin, d.adrelid) as dflt,
+             col_description(a.attrelid, a.attnum) as comment,
+             (select format_type(b.atttypid, b.atttypmod) from pg_attribute b
+               where b.attrelid = 'public.sets'::regclass and b.attname = 'rpe') as sets_rpe_type
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = 'public.prescriptions'::regclass and a.attname = 'target_rpe'`);
+    assertEq([col.type, col.not_null, col.dflt, col.sets_rpe_type], ["numeric(3,1)", false, null, "numeric(3,1)"], "same type as sets.rpe, nullable, no default");
+    assert(/never read as easy/.test(col.comment), `comment: ${col.comment}`);
+    const stored = (await db.query(`select count(*) filter (where target_rpe is not null)::int as set_n from prescriptions where planned_workout_id <> all($1)`,
+      [[lowerDay, upperDay]])).rows[0];
+    assertEq(stored.set_n, 0, "every row written before this file, and every other row, stays NULL");
+  });
+
+  await check("#143 write_program_atomic (upsert_program): the target lands, an absent or null key stays NULL", async () => {
+    assertEq(await targets(lowerDay), [["RPE143_Squat", 8], ["RPE143_Front", 8], ["RPE143_Bench", null], ["RPE143_Row", null]],
+      "8, 8, an explicit null and an omitted key");
+    assertEq(await targets(upperDay), [["RPE143_Press", 7.5]], "a half point");
+    const v = (await db.query(`select exercise_id, target_rpe from v_resolved_prescriptions where planned_workout_id = $1 order by position`, [lowerDay])).rows;
+    assertEq(v.map((r) => r.target_rpe === null ? null : Number(r.target_rpe)), [8, 8, null, null], "v_resolved_prescriptions (get_program's read) says it");
+    const cols = (await db.query(`select attname from pg_attribute where attrelid = 'v_resolved_prescriptions'::regclass and attnum > 0 order by attnum`)).rows.map((r) => r.attname);
+    assertEq(cols.slice(-2), ["role", "target_rpe"], "appended after role: existing projections keep their order");
+    const opts = (await one(`select reloptions from pg_class where oid = 'v_resolved_prescriptions'::regclass`)).reloptions;
+    assert((opts ?? []).includes("security_invoker=true"), `still security_invoker: ${opts}`);
+  });
+
+  await check("#143 the scale: every half point from 5 to 10 lands; off the scale is refused (23514) and the day is untouched", async () => {
+    const scale = Array.from({ length: 11 }, (_, i) => 5 + i * 0.5);
+    const rows = scale.map((v, i) => rxRow("RPE143_Bench", i, { target: v }));
+    // update_planned_workout's door: the whole-day replacement, on the draft.
+    const scratch = (await asService(`select write_program_atomic($1, $2, null, false, $3::jsonb) as r`, [T, await freshId(), JSON.stringify({
+      name: "RPE143 scale", workouts: [{ day_index: 0, label: "Scale", scheduled_date: day(20), prescriptions: [rxRow("RPE143_Bench", 0)] }],
+    })])).rows[0].r.day_index_map[0].planned_workout_id;
+    await asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`, [T, scratch, JSON.stringify(rows)]);
+    assertEq((await targets(scratch)).map((r) => r[1]), scale, "5, 5.5 ... 10");
+    for (const bad of [4.5, 10.5, 7.3, 7.25, 0, 11, -8]) {
+      const code = await codeOf(() => asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`,
+        [T, scratch, JSON.stringify([rxRow("RPE143_Bench", 0, { target: bad })])]));
+      assertEq(code, "23514", `${bad} refused by the CHECK`);
+    }
+    assertEq((await targets(scratch)).map((r) => r[1]), scale, "a refused replacement rolled back whole");
+    assertEq(await codeOf(() => db.query(`update prescriptions set target_rpe = 4 where planned_workout_id = $1`, [scratch])), "23514",
+      "the CHECK binds every path, not only the functions");
+    await asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`,
+      [T, scratch, JSON.stringify([rxRow("RPE143_Bench", 0, { target: 9 }), rxRow("RPE143_Row", 1)])]);
+    assertEq(await targets(scratch), [["RPE143_Bench", 9], ["RPE143_Row", null]], "a null in a replacement stays null");
+  });
+
+  await check("#143 the owner's doors: create_planned_workout_atomic and apply_plan_edit write it; a patch without it keeps it", async () => {
+    const created = (await asUser(T, `select create_planned_workout_atomic($1, $2, $3, false, $4::jsonb, $5::jsonb) as r`, [T, await freshId(), program,
+      JSON.stringify({ label: "Copy", scheduled_date: day(11) }),
+      JSON.stringify([rxRow("RPE143_Squat", 0, { target: 8.5 }), rxRow("RPE143_Bench", 1, { omit: true })])])).rows[0].r;
+    const dayId = created.planned_workout_id;
+    assertEq(await targets(dayId), [["RPE143_Squat", 8.5], ["RPE143_Bench", null]], "a duplicated or created day keeps its target");
+    const ids = await rxIdsOf(dayId);
+    const edit = (target, patch) => asUser(T, `select apply_plan_edit($1, $2, $3::jsonb, '{}'::uuid[], null, false, $4::uuid[])`,
+      [dayId, target, JSON.stringify(patch), ids]);
+    await edit(ids[1], { target_rpe: 7 });
+    await edit(ids[0], { sets: 4 });
+    assertEq(await targets(dayId), [["RPE143_Squat", 8.5], ["RPE143_Bench", 7]], "patched in; a patch that does not name it keeps it");
+    await edit(ids[1], { target_rpe: null });
+    assertEq((await targets(dayId))[1], ["RPE143_Bench", null], "cleared back to no target");
+    assertEq(await codeOf(() => edit(ids[1], { target_rpe: 12 })), "23514", "the owner meets the same CHECK");
+    // repeat_planned_workout's door.
+    const rep = (await asService(`select repeat_planned_workout_atomic($1, $2, $3, $4, false, $5::jsonb, $6::jsonb) as r`, [T, await freshId(), lowerDay, program,
+      JSON.stringify({ label: "Lower again", scheduled_date: day(14), request: { planned_workout_id: lowerDay, scheduled_date: day(14), confirm_change: false } }),
+      JSON.stringify([rxRow("RPE143_Squat", 0, { target: 8 }), rxRow("RPE143_Bench", 1)])])).rows[0].r;
+    assertEq(await targets(rep.planned_workout_id), [["RPE143_Squat", 8], ["RPE143_Bench", null]], "a repeated day carries it");
+  });
+
+  await check("#143 the lock: once a session points at the day, its targets are fixed through every door", async () => {
+    const ids = await rxIdsOf(upperDay);
+    await db.query(`insert into sessions (id, user_id, planned_workout_id, started_at) values (gen_random_uuid(), $1, $2, now())`, [T, upperDay]);
+    assertEq(await codeOf(() => asUser(T, `select apply_plan_edit($1, $2, $3::jsonb, '{}'::uuid[], null, false, $4::uuid[])`,
+      [upperDay, ids[0], JSON.stringify({ target_rpe: 10 }), ids])), "55000", "the owner's patch");
+    assertEq(await codeOf(() => asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`,
+      [T, upperDay, JSON.stringify([rxRow("RPE143_Press", 0, { target: 10 })])])), "55000", "the MCP replacement");
+    assertEq(await codeOf(() => asUser(T, `update prescriptions set target_rpe = 10 where id = $1`, [ids[0]])), "55000",
+      "the owner's bare update meets the trigger too");
+    assertEq(await targets(upperDay), [["RPE143_Press", 7.5]], "unchanged");
+  });
+
+  await check("#143 another athlete and anon: cannot write a target, cannot read one, cannot ask the table about it", async () => {
+    const ids = await rxIdsOf(lowerDay);
+    assertEq(await codeOf(() => asUser(O, `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`,
+      [T, lowerDay, JSON.stringify([rxRow("RPE143_Squat", 0, { target: 10 })])])), "42501", "another athlete's replacement");
+    assertEq(await codeOf(() => asUser(O, `select apply_plan_edit($1, $2, $3::jsonb, '{}'::uuid[], null, false, $4::uuid[])`,
+      [lowerDay, ids[0], JSON.stringify({ target_rpe: 10 }), ids])), "42501", "another athlete's patch");
+    const touched = await asUser(O, `update prescriptions set target_rpe = 10 where id = $1 returning id`, [ids[0]]);
+    assertEq(touched.rows.length, 0, "RLS hides the row from another athlete's bare update");
+    assertEq((await asUser(O, `select count(*)::int as n from v_resolved_prescriptions where planned_workout_id = $1`, [lowerDay])).rows[0].n, 0,
+      "nor can they read it");
+    assertEq(await codeOf(() => asUser(O, `select guardrail_lift_exposures($1, 'RPE143_Squat', 2)`, [T])), "42501", "nor its exposures");
+    await db.exec(`set role anon`);
+    const anon = [];
+    for (const sql of [
+      `select guardrail_lift_exposures('${T}', 'RPE143_Squat', 2)`,
+      `select replace_planned_workout_prescriptions('${T}', '${lowerDay}', '[]'::jsonb, '{}'::jsonb, false)`,
+      `select apply_plan_edit('${lowerDay}', null, '{}'::jsonb, '{}'::uuid[], null, false, '{}'::uuid[])`,
+      `select count(*) from prescriptions`,
+    ]) anon.push(await codeOf(() => db.query(sql)));
+    await db.exec(`reset role`);
+    assertEq(anon, ["42501", "42501", "42501", "42501"], "anon may run none of it");
+    assertEq(await targets(lowerDay), [["RPE143_Squat", 8], ["RPE143_Front", 8], ["RPE143_Bench", null], ["RPE143_Row", null]], "unchanged");
+  });
+
+  // Exposures: finished sessions with working sets at the stored prescriptions
+  // (no session points at the day, as in TP-7, so nothing here is locked).
+  const [rxSquat, rxFront, rxBench, rxRowId] = await rxIdsOf(lowerDay);
+  let ix = 0;
+  const session = async (daysAgo) => (await one(
+    `insert into sessions (id, user_id, started_at, ended_at)
+     values (gen_random_uuid(), $1, now() - make_interval(days => $2::int, hours => 2), now() - make_interval(days => $2::int, hours => 1)) returning id`,
+    [T, daysAgo])).id;
+  const logged = async (sess, ex, rx, load, reps, rpe) => {
+    for (let i = 0; i < reps.length; i++) {
+      await db.query(
+        `insert into sets (id, user_id, session_id, exercise_id, prescription_id, set_index, set_type, load_kg, reps, rpe, performed_at)
+         values (gen_random_uuid(), $1, $2, $3, $4, $5, 'working', $6, $7, $8, (select started_at from sessions where id = $2) + make_interval(secs => $5::int))`,
+        [T, sess, ex, rx, ix++, load, reps[i], rpe?.[i] ?? null]);
+    }
+  };
+  {
+    const s = await session(2);
+    await logged(s, "RPE143_Squat", rxSquat, 100, [5, 5, 5], [7, null, 7.5]); // target 8: every rated set below
+    await logged(s, "RPE143_Front", rxFront, 100, [5, 5, 5], [7, 8, 7.5]); // target 8: the hardest AT target
+    await logged(s, "RPE143_Bench", rxBench, 100, [5, 5, 5], [9, 9.5, 9.5]); // no target: the rep rows decide
+    await logged(s, "RPE143_Row", rxRowId, 100, [5, 6, 5], [8, 8, 8]); // no target, 3x5-8: reps_max not reached
+  }
+  const lift = async (ex, scope = {}, uid = T) =>
+    (await asService(`select guardrail_allowed_actions($1, 'strength', $2::jsonb) as a`, [uid, JSON.stringify({ exercise_id: ex, ...scope })])).rows[0].a;
+  const brief = (a) => a.actions.map((x) => [x.id.split(".")[1], x.rule, x.move, x.load_kg.map(Number)]);
+
+  await check("#143 progression.add from stored data: every rated set below the prescription's target adds; nulls never averaged", async () => {
+    const a = await lift("RPE143_Squat");
+    assertEq(brief(a), [["next", "progression.add", "add", [102.5, 102.5]], ["hold", "progression.hold", "hold", [100, 100]]],
+      "hardest 7.5 under the stored 8: +2.5% (lower body), hold beside it");
+    const e = a.actions[0].exposure;
+    assertEq([Number(e.target_rpe), e.rated_sets, Number(e.hardest_rpe), e.below_target], [8, 2, 7.5, true], "two of three rated, compared with its own target");
+    assertEq(a.params.target_rpe, null, "no scope target was passed: the stored one decided");
+    assertEq(brief(await lift("RPE143_Squat", { target_rpe: 7 }))[0][1], "progression.add",
+      "a stored target outranks a scope target: a caller cannot narrow or widen it");
+  });
+
+  await check("#143 the tie holds: the hardest rated set AT the stored target holds, never adds", async () => {
+    const a = await lift("RPE143_Front");
+    assertEq(brief(a), [["next", "progression.hold", "hold", [100, 100]]], "hardest 8 at target 8: hold, and nothing raises the load");
+    assertEq([a.actions[0].exposure.at_target, a.actions[0].exposure.below_target], [true, false], "at, not below");
+  });
+
+  await check("#143 with no stored target the answer is TP-7's: rep rows decide, a scope target still applies", async () => {
+    const bench = await lift("RPE143_Bench");
+    assertEq(brief(bench)[0], ["next", "progression.double", "add", [100, 102.5]],
+      "ratings of 9.5 without a target never block double progression (upper body, +1.25% either side on the step)");
+    assertEq(bench.actions[0].exposure.target_rpe, null, "null stays null");
+    const row = await lift("RPE143_Row");
+    assertEq(brief(row), [["next", "progression.unrated", "hold", [100, 100]]], "rated 8s with no target and reps_max not reached: hold");
+    assert(row.actions[0].reason.includes("no target RPE"), `says why: ${row.actions[0].reason}`);
+    assertEq(brief(await lift("RPE143_Bench", { target_rpe: 10 }))[0][1], "progression.add",
+      "a scope target fills a prescription with none, exactly as before");
+  });
+
+  await check("#143 each exposure is compared with its OWN prescription's target: two bad in a row back off", async () => {
+    // Two days of the overhead press: an older one at target 7 (a set at 8 is
+    // 1 over: bad) and a newer one at 8.5 (a set at 9.5: bad). Read against
+    // the newer target, the older set at 8 would be under it, and only one
+    // exposure would be bad.
+    const two = (await asService(`select write_program_atomic($1, $2, null, false, $3::jsonb) as r`, [T, await freshId(), JSON.stringify({
+      name: "RPE143 press", workouts: [
+        { day_index: 0, label: "Press 1", scheduled_date: day(-6), prescriptions: [rxRow("RPE143_Press", 0, { kg: 60, target: 7 })] },
+        { day_index: 1, label: "Press 2", scheduled_date: day(-3), prescriptions: [rxRow("RPE143_Press", 0, { kg: 60, target: 8.5 })] },
+      ],
+    })])).rows[0].r.day_index_map.map((d) => d.planned_workout_id);
+    const [older] = await rxIdsOf(two[0]);
+    const [newer] = await rxIdsOf(two[1]);
+    await logged(await session(6), "RPE143_Press", older, 60, [5, 5, 5], [7, 8, null]);
+    await logged(await session(3), "RPE143_Press", newer, 60, [5, 5, 5], [9, 9.5, 9]);
+    const a = await lift("RPE143_Press");
+    assertEq(brief(a)[0], ["next", "progression.back_off", "reduce", [55, 55]], "-5% from 60 kg is 57: 55 on the step");
+    assertEq([a.actions[0].bad_in_a_row, a.actions[0].fatigue_flag, Number(a.actions[0].exposure.target_rpe)], [2, true, 8.5],
+      "two bad in a row, flagged; the newest judged at 8.5");
+    const ex = (await asService(`select guardrail_lift_exposures($1, 'RPE143_Press', 2) as e`, [T])).rows[0].e;
+    assertEq(ex.map((x) => Number(x.target_rpe)), [8.5, 7], "each exposure carries its own prescription's target, newest first");
+  });
+
+  await check("#143 the athlete through RLS and the MCP server get the same answer; the function stays invoker and not anon's", async () => {
+    const viaRls = (await asUser(T, `select guardrail_allowed_actions($1, 'strength', '{"exercise_id":"RPE143_Squat"}') as a`, [T])).rows[0].a;
+    assertEq(viaRls, await lift("RPE143_Squat"), "same answer");
+    const fn = await one(`select prosecdef, provolatile, has_function_privilege('anon', oid, 'execute') as anon,
+                                 has_function_privilege('authenticated', oid, 'execute') as authed
+                            from pg_proc where oid = 'public.guardrail_lift_exposures(uuid, text, integer, numeric)'::regprocedure`);
+    assertEq([fn.prosecdef, fn.provolatile, fn.anon, fn.authed], [false, "s", false, true], "invoker, stable, the athlete only");
+  });
+}
+
 // --- #199 one lead per block (20261209130000) -------------------------------
 // Phases of one plan that share a day are one block, and a block has one lead:
 // two different non-null block_lead values in it are refused on every write
