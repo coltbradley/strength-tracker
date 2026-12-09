@@ -35,6 +35,25 @@ export function supersetGroupEntries(
   return allMembers.length === run.length ? run : [];
 }
 
+/**
+ * Every OTHER member of the entry's superset run, whatever each one tracks:
+ * the members a log's round and rest decision is counted against (#100).
+ *
+ * A plank held for time or a carry ticked off as done is a round member
+ * exactly like a reps member: the in-round gap is not a rest, and rest starts
+ * only after the round's last member. Only the paired round UI
+ * (`twoMemberSuperset`) is limited to reps members; the rest rule must never
+ * follow it, or a reps + time pair is logged as two straight sets and the
+ * second member stores the in-round gap as its rest on an append-only row.
+ * Empty for a straight set, a group of one, and a reused letter after a gap.
+ */
+export function roundPartners(
+  entries: readonly ExerciseEntry[],
+  key: string | null,
+): readonly ExerciseEntry[] {
+  return supersetGroupEntries(entries, key).filter((entry) => entry.key !== key);
+}
+
 /** Only a consecutive ordinary two-member run can use the paired round UI. */
 export function twoMemberSuperset(
   entries: readonly ExerciseEntry[],
@@ -283,4 +302,19 @@ export function circuitPlacement(
       (o) => !o.finished && o.progress <= mine.progress,
     ),
   };
+}
+
+/**
+ * Where one log falls in its round, counted against every other member of
+ * its run (`roundPartners`, in the kind being logged): one partner is a pair
+ * (`roundPlacement`), two or more a circuit (`circuitPlacement`), none a
+ * straight set. What each member tracks never enters into it (#100).
+ */
+export function memberPlacement(
+  mine: Pick<RoundCount, "progress">,
+  others: readonly RoundCount[],
+): RoundPlacement {
+  return others.length === 1
+    ? roundPlacement(mine, others[0])
+    : circuitPlacement(mine, others);
 }
