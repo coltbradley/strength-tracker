@@ -7224,6 +7224,15 @@ complete days to `check_back_on - 1`.
 - **Running measurements use only runs the model may read.** Outcomes reach
   the model through MCP, so a withheld run is counted, never measured
   (`data_origin_policy`, TP-8's rule).
+- **Timing the measurements.** `adaptation_outcome_measures` reads
+  `v_activity_model_eligibility` three times, each in the LATERAL `OFFSET 0`
+  form (#140), so #175's view-perf test finds it. It is timed as the service
+  role on the main lifter's latest replan, both sides, under the default
+  500 ms budget. It has no RLS probe because no client may execute it.
+  #175's test now asks for an RLS probe only from functions anon or
+  authenticated can execute, read from the grants, and still requires both
+  probes for `training_picture_today`. Granting the function to clients just
+  to time it would widen the surface for a read no app makes.
 - **Energy** is a mean with its n per time-of-day bucket (TP-4's buckets).
   An empty window is `{mean: null, n: 0}`, never zero.
 - **Pain** covers confirmed episodes only: the last check before, and the
