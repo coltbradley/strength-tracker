@@ -346,7 +346,14 @@ export function mockGarmin(o: MockGarminOptions = {}): MockGarmin {
     if (url.pathname === "/activitylist-service/activities/search/activities") {
       const start = Number(url.searchParams.get("start"));
       const limit = Number(url.searchParams.get("limit"));
-      return reply(JSON.stringify((o.activities ?? []).slice(start, start + limit)));
+      // As Garmin lists: the asked days only (by GMT date here), newest first.
+      const from = url.searchParams.get("startDate") ?? "";
+      const to = url.searchParams.get("endDate") ?? "9999-12-31";
+      const at = (a: Record<string, unknown>) => String(a.startTimeGMT ?? "");
+      const inRange = (o.activities ?? [])
+        .filter((a) => at(a).slice(0, 10) >= from && at(a).slice(0, 10) <= to)
+        .sort((a, b) => at(b).localeCompare(at(a)));
+      return reply(JSON.stringify(inRange.slice(start, start + limit)));
     }
     const dl = /^\/download-service\/files\/activity\/(.+)$/.exec(url.pathname);
     if (dl) {
