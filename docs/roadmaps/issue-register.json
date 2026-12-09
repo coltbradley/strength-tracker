@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 216,
+    "completed_code": 218,
     "decision": 20,
     "needs_reproduction": 17,
-    "deferred": 15
+    "deferred": 13
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
