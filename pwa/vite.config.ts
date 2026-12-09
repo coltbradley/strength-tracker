@@ -120,7 +120,16 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
-    // Storage shim for Node 25+, whose built-in localStorage shadows jsdom's.
+    // Storage shim for Node 25+, whose built-in localStorage shadows jsdom's,
+    // and the suite's RTL wait bound (src/test-wait.ts).
     setupFiles: ["src/test-setup.ts"],
+    // #148, #174: every test and hook may take 60 s, not 5 and 10 s. Under
+    // background QoS beside a CPU-heavy job, tests that normally finish in
+    // well under 2 s took over 30, and failed on the clock with every value
+    // right. A bound here only catches a hang. Waits have their own bound in
+    // src/test-wait.ts; a test that asserts on a real timer needs fake timers,
+    // not a bigger bound.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });

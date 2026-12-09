@@ -7,13 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
-  configure,
   fireEvent,
   render,
   screen,
   within,
   waitFor,
 } from "@testing-library/react";
+import { viWaitFor } from "../test-wait";
 import { MemoryRouter } from "react-router-dom";
 import { cacheGet, cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
 import type {
@@ -67,15 +67,6 @@ vi.mock("../lib/currentUser", () => ({
 import { outbox } from "../lib/sync";
 import { getServerSessionSets } from "../lib/data";
 import { Session } from "./Session";
-
-// #148: every wait in this file is bounded at 5 s, not the 1 s default of
-// findBy*, waitFor and vi.waitFor, and each test and hook at 30 s, not 5 and
-// 10 s. On a throttled CPU the first render alone took over a second, a whole
-// test over five and the IndexedDB seeding in beforeEach over ten, so the
-// verdict depended on the machine's speed. A wait still fails when what it
-// waits for never happens.
-configure({ asyncUtilTimeout: 5_000 });
-vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 afterEach(cleanup);
 
@@ -286,9 +277,8 @@ describe("Session log lock", () => {
     fireEvent.click(sheet.getByRole("button", { name: "increase reps by 1" }));
     fireEvent.click(saveButton);
 
-    await vi.waitFor(
-      () => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1),
-      { timeout: 5_000 },
+    await viWaitFor(() =>
+      expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1),
     );
     const [correctionSessionId, replacement, originalId] =
       vi.mocked(outbox.enqueueCorrection).mock.calls[0] ?? [];
@@ -375,11 +365,11 @@ describe("Session log lock", () => {
     // name — assert that it now shows that heading instead of the more sheet.
     // The more sheet is now closed but still in the DOM. The demo sheet renders
     // on top as a modal.
-    await vi.waitFor(() => {
+    await viWaitFor(() => {
       expect(
         screen.getByRole("heading", { level: 2, name: /back squat/i }),
       ).toBeTruthy();
-    }, { timeout: 5_000 });
+    });
   });
 });
 
