@@ -49,13 +49,24 @@ const ELIGIBILITY_REWRITES = {
   v_run_domain_time: "20261208162000_run_intensity_views.sql",
   v_anchor_candidates: "20261208162000_run_intensity_views.sql",
 };
+// #175: training_picture_today joined the eligibility view per activity in two
+// statements (4.7 of its 6.2 s here without statistics). 20261209040000 fences
+// both as the views are fenced; without statistics the function is held to its
+// with-statistics budget. The migration of the definition it replaced, and the
+// two statements, as they read in both definitions.
+const TODAY_REWRITE = "20261209010000_reds_screening.sql";
+const TODAY_STATEMENTS = {
+  ineligible_runs: /select coalesce\(array_agg\(\(a\.started_at at time zone v_tz\)::date\), '\{\}'\) into v_ineligible_runs[^;]*;/,
+  origin: /select jsonb_build_object\(\s*'attribution'[^;]*?into v_origin[^;]*;/,
+};
 
 before(async () => {
   db = await bootDatabase();
   // Seeded without statistics, as straight after a bulk load such as the
-  // first Garmin backfill: the views that read v_activity_model_eligibility
-  // are timed and compared then. It ends with ANALYZE, so every other test
-  // runs with statistics, as seedDataset's default would have left them.
+  // first Garmin backfill: the views and functions that read
+  // v_activity_model_eligibility are timed and compared then. It ends with
+  // ANALYZE, so every other test runs with statistics, as seedDataset's
+  // default would have left them.
   counts = await seedDataset(db, { analyze: false });
   noStats = await eligibilityWithoutStatistics();
 });
@@ -400,11 +411,13 @@ async function liveActivityEstimate() {
 }
 
 /**
- * #140, run by `before` on the dataset as seeded, without statistics: time
- * every eligibility reader, compare the rewritten views with the definitions
- * they replaced, and keep the main lifter's rows of every reader. Then ANALYZE
- * and read those rows again in the same transaction (one now(), which the run
- * views' 56-day bound reads), so only the statistics differ between the reads.
+ * #140 and #175, run by `before` on the dataset as seeded, without
+ * statistics: time every eligibility reader (views and functions), compare the
+ * rewritten views and training_picture_today with the definitions they
+ * replaced, and keep the main lifter's rows of every reader and their Today.
+ * Then ANALYZE and read those again in the same transaction (one now(), which
+ * the run views' 56-day bound reads), so only the statistics differ between
+ * the reads.
  */
 async function eligibilityWithoutStatistics() {
   const [{ n: stats }] = (await db.query(`select count(*)::int n from pg_statistic where starelid = 'public.activities'::regclass`)).rows;
@@ -422,16 +435,35 @@ async function eligibilityWithoutStatistics() {
   for (const [v, o] of Object.entries(old)) {
     for (const u of NOISE_USERS.slice(0, 4)) parity.push({ view: v, user: u.id, ...(await diffAs(u.id, `public.${v}`, o)) });
   }
+  // #175: the functions that read the view, each against its own budget (the
+  // one it has with statistics), and training_picture_today against TP-12's
+  // definition for every user (seconds per main lifter, the old way).
+  const functions = await eligibilityFunctions();
+  const fnTimed = await measure(db, { runs: 2, filter: (p) => functions.includes(p.object) });
+  await oldToday();
+  const today = [];
+  for (const u of [...MAIN_USERS, ...NOISE_USERS]) today.push({ user: u.id, ...(await todayAs(u.id)) });
   const U = MAIN_USERS[0].id;
   const analyzed = [];
-  let after;
+  let after, todayBefore, todayAfter;
+  // The main lifter's Today through RLS, inside the transaction below.
+  const todayNow = async () => {
+    await db.exec(`set local role authenticated; select set_config('app.user_id', '${U}', true);`);
+    try {
+      return (await db.query(`select public.training_picture_today('${U}') today, perf_seed.today_statements_new('${U}') statements`)).rows[0];
+    } finally {
+      await db.exec(`reset role; select set_config('app.user_id', '', true);`);
+    }
+  };
   await db.exec(`begin;`);
   try {
     for (const v of readers) {
       await db.exec(`create temp table nostats_${v} on commit drop as select * from public.${v} where user_id = '${U}';`);
     }
+    todayBefore = await todayNow();
     await db.exec(`analyze;`);
     after = await liveActivityEstimate();
+    todayAfter = await todayNow();
     for (const v of readers) {
       const q = (x, y) => `select count(*)::int n from (${x} except all ${y}) d`;
       const now = `select * from public.${v} where user_id = '${U}'`;
@@ -445,7 +477,70 @@ async function eligibilityWithoutStatistics() {
     await db.exec(`rollback;`).catch(() => {});
     throw e;
   }
-  return { stats, before, after, readers, timed, old, parity, analyzed };
+  return { stats, before, after, readers, timed, old, parity, analyzed, functions, fnTimed, today, todayBefore, todayAfter };
+}
+
+/** Every public function whose body reads v_activity_model_eligibility (comments aside). */
+async function eligibilityFunctions() {
+  return (await db.query(`
+    select distinct p.proname from pg_proc p
+     where p.pronamespace = 'public'::regnamespace
+       and regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') ~ 'v_activity_model_eligibility'
+     order by 1`)).rows.map((r) => r.proname);
+}
+
+/**
+ * #175: training_picture_today as TP-12 left it, as
+ * perf_seed.training_picture_today_old; and the two statements 20261209040000
+ * rewrote, old and new, each pair in a function of its own
+ * (perf_seed.today_statements_old/_new) that returns what they compute. The
+ * first statement reaches the Today JSON only through a phase that is ready to
+ * move (verdict row 7), which the dataset never has, so it is compared here.
+ */
+async function oldToday() {
+  const file = await readFile(join(root, "supabase", "migrations", TODAY_REWRITE), "utf8");
+  const m = file.match(/create or replace function public\.training_picture_today\(p_user uuid\)([\s\S]*?\n\$\$);/);
+  assert.ok(m, `old training_picture_today found in ${TODAY_REWRITE}`);
+  const [{ src }] = (await db.query(`select prosrc src from pg_proc where oid = 'public.training_picture_today(uuid)'::regprocedure`)).rows;
+  const statements = (body, version) => {
+    const found = Object.entries(TODAY_STATEMENTS).map(([k, re]) => {
+      const s = body.match(re);
+      assert.ok(s, `${k} statement found in the ${version} training_picture_today`);
+      return s[0];
+    });
+    return `
+      create or replace function perf_seed.today_statements_${version}(p_user uuid) returns jsonb
+      language plpgsql stable set search_path = public, pg_temp as $f$
+      declare v_tz text; v_today date; v_week date; v_base jsonb; v_ineligible_runs date[]; v_origin jsonb;
+      begin
+        v_tz := public.app_tz(p_user);
+        v_today := public.guardrail_today(p_user);
+        v_week := date_trunc('week', v_today::timestamp)::date;
+        v_base := public.guardrail_run_baseline(p_user, v_today);
+        ${found.join("\n")}
+        -- array_agg has no order (the function reads it as a set), so sort it.
+        return jsonb_build_object('ineligible_runs', (select coalesce(jsonb_agg(d order by d), '[]') from unnest(v_ineligible_runs) d),
+                                  'origin', v_origin);
+      end $f$;
+      grant execute on function perf_seed.today_statements_${version}(uuid) to authenticated;`;
+  };
+  await db.exec(`
+    create or replace function perf_seed.training_picture_today_old(p_user uuid) ${m[1]};
+    grant usage on schema perf_seed to authenticated;
+    grant execute on function perf_seed.training_picture_today_old(uuid) to authenticated;
+    ${statements(m[1], "old")}
+    ${statements(src, "new")}`);
+}
+
+/** training_picture_today and its two statements, new and old, as one user through RLS, in one statement (one now()). */
+async function todayAs(userId) {
+  await db.exec(`begin; set local role authenticated; select set_config('app.user_id', '${userId}', true);`);
+  try {
+    return (await db.query(`select public.training_picture_today('${userId}') new, perf_seed.training_picture_today_old('${userId}') old,
+        perf_seed.today_statements_new('${userId}') statements_new, perf_seed.today_statements_old('${userId}') statements_old`)).rows[0];
+  } finally {
+    await db.exec(`rollback;`);
+  }
 }
 
 test("#140: without statistics, every view that reads v_activity_model_eligibility is within 1 s", (t) => {
@@ -546,4 +641,49 @@ test("#132: guardrail_safety reads the lifter's resting HR within its budget, Ga
   } finally {
     await db.query(`delete from public.data_origin_overrides where user_id = '${U}' and reason = 'view-perf #132'`);
   }
+});
+
+test("#175: without statistics, every function that reads v_activity_model_eligibility is within its budget", (t) => {
+  const { functions, fnTimed } = noStats;
+  // Found from function bodies, so a new reader is timed here with no list to
+  // update; it needs a probe (listProbes) to be timed at all.
+  assert.ok(functions.includes("training_picture_today"), `training_picture_today reads v_activity_model_eligibility: ${functions}`);
+  for (const f of functions) {
+    for (const role of ["rls", "service"]) assert.ok(fnTimed.some((r) => r.name === `${f} (${role})`), `${f} (${role}) has a probe and was timed`);
+  }
+  t.diagnostic(
+    `without statistics, each against its own budget at runner scale ${fnTimed.scales.map((s) => s.toFixed(2)).join(", ")} ` +
+      `(fastest of runs, PGlite):\n${formatTable(fnTimed)}`,
+  );
+  assert.deepEqual(
+    fnTimed.filter((r) => r.over).map((r) => `${r.name}: ${r.best_ms} ms > ${r.budget_ms} ms in each of ${r.rounds} rounds`),
+    [],
+    "over budget without statistics: read v_activity_model_eligibility in a LATERAL subquery with OFFSET 0, never a join (20261209040000)",
+  );
+});
+
+test("20261209040000: training_picture_today returns the same JSON as before the rewrite, with and without statistics", async () => {
+  const same = (r, label) => {
+    assert.deepEqual(r.new, r.old, `${label}: the Today JSON`);
+    assert.deepEqual(r.statements_new, r.statements_old, `${label}: the two rewritten statements`);
+  };
+  // Without statistics: every user, old against new.
+  for (const r of noStats.today) same(r, `${r.user}, without statistics`);
+  // The main lifter, before and after ANALYZE in one transaction (one now()).
+  assert.deepEqual(noStats.todayBefore, noStats.todayAfter, "main lifter, before and after ANALYZE");
+  // With statistics: every user, old against new.
+  for (const u of [...MAIN_USERS, ...NOISE_USERS]) same({ user: u.id, ...(await todayAs(u.id)) }, `${u.id}, with statistics`);
+  // The comparison means something only if the rewritten statements found
+  // something: withheld runs in the phase gates' window, this week's
+  // attribution, and a spike-cap baseline with both withheld and eligible runs.
+  const { today, statements } = noStats.todayAfter;
+  const legs = today.lines.find((l) => l.line === "legs");
+  const cover = {
+    ineligible_runs: statements.ineligible_runs.length,
+    attribution: statements.origin.attribution.length,
+    baseline_withheld: statements.origin.baseline_withheld_runs,
+    baseline_eligible: legs.baseline_runs - legs.baseline_withheld_runs,
+  };
+  for (const [k, n] of Object.entries(cover)) assert.ok(n > 0, `case ${k} not in the data: ${JSON.stringify(cover)}`);
+  assert.deepEqual(legs.attribution, statements.origin.attribution, "the legs line shows the statement's attribution");
 });
