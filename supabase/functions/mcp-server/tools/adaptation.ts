@@ -21,6 +21,10 @@
 // The evidence on a proposal is built HERE, from the database, and frozen:
 // the model writes the explanation, never the numbers it cites.
 //
+// A one-lift strength load change is matched against the engine's allowed
+// actions (TP-7, lib/guardrails.ts checkLiftLoadChoice) before anything is
+// written: the model chooses among the loads code computed, never outside them.
+//
 // Everything is scoped to db.ownerId in code: the service role bypasses RLS.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
@@ -37,6 +41,7 @@ import {
   type RequestContext,
   ToolError,
 } from "../lib/errors.ts";
+import { type ActionCheck, type AllowedAction, checkLiftLoadChoice, refuseIfBlocked } from "../lib/guardrails.ts";
 import {
   ADAPTATION_KINDS,
   ADAPTATION_MODALITIES,
@@ -82,6 +87,21 @@ const DISRUPTION_SIDES: Record<string, readonly Side[]> = {
   travel: BOTH_SIDES,
   stress: BOTH_SIDES,
 };
+
+/** What a proposal result says about the allowed action its change matched. */
+function allowedActionSummary(a: AllowedAction | null) {
+  if (a === null) return null;
+  return {
+    id: a.id,
+    rule: a.rule,
+    tag: a.tag,
+    move: a.move ?? null,
+    from_load_kg: a.from_load_kg ?? null,
+    load_kg: a.load_kg ?? null,
+    load_pct: a.load_pct ?? null,
+    default: a.default,
+  };
+}
 
 /** Key-order independent JSON, to compare a draft's change with a stored one. */
 function canonical(v: unknown): string {
@@ -239,6 +259,25 @@ async function propose(
     );
   }
 
+  // The allowed actions (TP-7, spec 5.1-5.3). A strength load change for one
+  // lift must fall inside that lift's allowed actions: the progression table
+  // on its last exposure at a prescription, capped by safety and the lift's
+  // gap. The model chose a number; the engine says whether it may.
+  const loadPct = typeof args.change.load_pct === "number" ? args.change.load_pct : null;
+  let allowed: ActionCheck | null = null;
+  if (args.kind === "load_adjustment" && args.modality !== "running" && loadPct !== null) {
+    if (args.exercise_id !== undefined) {
+      allowed = await checkLiftLoadChoice(db, { exercise_id: args.exercise_id, load_pct: loadPct });
+      refuseIfBlocked(allowed, "This load adjustment");
+    } else if (loadPct > 0) {
+      throw new ToolError(
+        "A strength load increase is per lift: the progression table is applied to one lift's last " +
+          "exposure at a prescription. Pass exercise_id and keep load_pct inside that lift's allowed " +
+          "actions (a refusal lists them); a whole-side increase is not an allowed action.",
+      );
+    }
+  }
+
   const evidence = await buildEvidence(db, today);
   if (args.kind === "detraining_replan") {
     // Every side the replan changes needs its own gap: one in the log over 7
@@ -383,12 +422,18 @@ async function propose(
         change: stored ? stored.change : draft.change,
         evidence_items: (frozen.items as unknown[]).length,
         guardrail: verdict.status,
+        ...(allowed === null ? {} : { allowed_action: allowedActionSummary(allowed.allowed_action) }),
       },
     },
     metadata: {
       already_proposed: stored !== undefined,
       spec_notes: specNotes(draft),
       guardrail_note: verdict.note ?? null,
+      ...(allowed === null ? {} : {
+        allowed_action_note: allowed.note ??
+          "Checked against this lift's allowed actions (the progression table on its last exposure, " +
+            "capped by safety and the gap since it): the load change is inside the action named.",
+      }),
       note:
         "Proposed, NOT confirmed, and NOT in effect. The app cannot confirm or " +
         "dismiss a proposal yet: that surface arrives in a later app release, so " +
@@ -504,7 +549,13 @@ export function registerProposeAdjustment(
         "by days and side is in the evidence's reference), illness_swap or " +
         "stress_swap (both need disruption_id; record_disruption proposes " +
         "one). Write explanation citing the athlete's own numbers; the " +
-        "server freezes the evidence it read. It lands UNCONFIRMED; the " +
+        "server freezes the evidence it read. A strength load_adjustment " +
+        "for one lift (exercise_id) must fall inside that lift's allowed " +
+        "actions: the progression table (get_guardrails, progression.*) on " +
+        "its last exposure at a prescription, capped by pain in lifting, " +
+        "illness and the gap since the lift; load_pct is relative to that " +
+        "last load, and a refusal lists the allowed loads. A whole-side load " +
+        "increase is refused: name the lift. It lands UNCONFIRMED; the " +
         "proposal is NOT in effect: confirming or dismissing it comes in a later " +
         "app release, so until then it only waits. For a deload use " +
         "propose_deload; to move between phases use propose_phase_change.",
