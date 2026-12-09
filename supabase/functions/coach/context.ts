@@ -40,6 +40,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   exerciseIdsIn,
   parseTrainingState,
+  stateDocSha256,
   TRAINING_STATE_FIELDS,
   TRAINING_STATE_READING,
   type TrainingState,
@@ -99,6 +100,12 @@ export interface BuiltContext {
   /** Sections whose read failed; logged by the caller, never shown as "none". */
   failures: string[];
   truncated: boolean;
+  /**
+   * TP-9: SHA-256 of the canonical JSON of the coach_state document the block
+   * was built from (before hidden exercises are dropped), the same fingerprint
+   * a proposal made during the turn stores. Null when the read failed.
+   */
+  stateDocSha256?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1008,12 +1015,14 @@ export function formatTrainingState(state: TrainingState, safetyShown = false): 
  * entry naming a hidden one is dropped. A failed read or check throws, so the
  * section is "unknown", never "none".
  */
-async function trainingState(db: Client, userId: string): Promise<TrainingState> {
+async function trainingState(db: Client, userId: string): Promise<{ state: TrainingState; sha: string }> {
   const { data, error } = await db.rpc("coach_state", { p_user: userId });
   if (error) throw new Error(`coach_state: ${error.message}`);
   const state = parseTrainingState(data);
+  // TP-9: fingerprinted as returned, the way a proposal fingerprints it.
+  const sha = await stateDocSha256(state);
   const hidden = await hiddenExerciseIds(db, userId, exerciseIdsIn(state));
-  return withoutHiddenExercises(state, (id) => hidden.has(id));
+  return { state: withoutHiddenExercises(state, (id) => hidden.has(id)), sha };
 }
 
 // ---------------------------------------------------------------------------
@@ -1346,7 +1355,11 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
 
   const unknown = (what: string) => [`\n(Could not read ${what} just now; do not read its absence as "none".)`];
   // The training state (TP-8) reads beside the other sections, in its own slot.
-  const stateRead = attempt("training_state", () => trainingState(db, userId), null as TrainingState | null);
+  const stateRead = attempt(
+    "training_state",
+    () => trainingState(db, userId),
+    null as { state: TrainingState; sha: string } | null,
+  );
   const [memory, prof, hurt, safe, seasonLines, summaryLines, trendLine, obs, adapt, week] = await Promise.all([
     attempt("memory", () => standingFacts(db, userId), null as string | null),
     attempt("profile", () => profile(db, userId, today), ["Training constraints on record: could not be read."]),
@@ -1412,11 +1425,11 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
     ...adapt,
   );
   // After the prose it complements, ahead of the week lines a cut takes first.
-  const state = await stateRead;
+  const stateDoc = await stateRead;
   lines.push(
-    ...(state === null
+    ...(stateDoc === null
       ? unknown("the training state (coach_state: allowed actions and the engine's numbers)")
-      : formatTrainingState(state, !failures.some((f) => f.startsWith("safety:")))),
+      : formatTrainingState(stateDoc.state, !failures.some((f) => f.startsWith("safety:")))),
   );
   if (week !== null) {
     lines.push(
@@ -1438,7 +1451,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
       "week, or anything you are unsure of.",
   );
   const bounded = boundContext(lines.join("\n"));
-  return { text: bounded.text, failures, truncated: bounded.truncated };
+  return { text: bounded.text, failures, truncated: bounded.truncated, stateDocSha256: stateDoc?.sha ?? null };
 }
 
 /** How long a turn waits for the block before going on without it. */

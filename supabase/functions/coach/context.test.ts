@@ -20,7 +20,7 @@ import {
   type TrendDigest,
   weekDates,
 } from "./context.ts";
-import { TRAINING_STATE_FIELDS } from "../mcp-server/lib/trainingState.ts";
+import { stateDocSha256, TRAINING_STATE_FIELDS, type TrainingState } from "../mcp-server/lib/trainingState.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
 
 const ME = "00000000-0000-4000-8000-0000000000a1";
@@ -344,7 +344,15 @@ Deno.test("TP-8 context: a failed or unknown-version state is said, never read a
     assertStringIncludes(built.failures[0], why);
     assertStringIncludes(built.text, "Could not read the training state (coach_state");
     assert(!built.text.includes("allowed_today:"), "nothing from a document it could not read");
+    assertEquals(built.stateDocSha256, null, "no document, no fingerprint");
   }
+});
+
+Deno.test("TP-9 context: the turn carries the fingerprint of the document as returned, before hidden lifts are dropped", async () => {
+  const { db } = fakeDb(world());
+  const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(built.stateDocSha256, await stateDocSha256(STATES[ME] as unknown as TrainingState),
+    "the same hash a proposal made during the turn stores (lib/provenance.ts stateProvenance)");
 });
 
 Deno.test("TP-8 context: the state's safety points at the SAFETY section, and carries it when that read failed", async () => {
