@@ -148,6 +148,12 @@ export const BUDGETS = {
   ...both("v_run_best_efforts", 2500, "per run: time, distance and power unnested into 5 s buckets, then each of six durations' best window; 8 weeks of runs"),
   ...both("v_run_domain_time", 2500, "per run: time (twice, shifted), heart rate and the upper channel unnested and classified sample by sample; 8 weeks of runs"),
   ...both("v_anchor_candidates", 5000, "reads v_run_best_efforts in full, plus the drift test's per-minute HR and speed for every flat run of 40+ minutes; 8 weeks of runs; read by the nightly job"),
+  // TP-5. Measured 2026-12-08 on the owner's Mac mini at nice 5, beside other
+  // suites, runner scale 0.70: rls 913-935 ms, service 631-693 (about 1,330
+  // and 990 on the reference; more, since this Mac's views run faster than
+  // its calibration says). Every row's facts are read every time, so this is
+  // the whole read whatever the verdict.
+  ...both("training_picture_today", 3000, "one athlete's Today: v_strength_fatigue_flags (v_adherence in full, most of the cost), v_legs_weekly, v_wellbeing_signals, the load band, the Strength panel, and the guardrail engine (safety, phase gates, the spike-cap baseline)"),
 };
 
 function both(view, ms, reason) {
@@ -1112,6 +1118,15 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "this week vs usual (service)", object: "v_weekly_load_vs_usual", role: "service_role",
       sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes from public.v_weekly_load_vs_usual t
              where t.user_id = ${U} and t.in_progress` },
+  );
+  probes.push(
+    // TP-5: the Today glance, as the native Today asks for it (the athlete,
+    // through RLS) and as a service read does (the coach state, TP-8, builds
+    // on it). The whole answer is serialized, so nothing is skipped.
+    { name: "training_picture_today (rls)", object: "training_picture_today", role: "authenticated",
+      sql: `select length(public.training_picture_today(${U})::text)` },
+    { name: "training_picture_today (service)", object: "training_picture_today", role: "service_role",
+      sql: `select length(public.training_picture_today(${U})::text)` },
   );
   return probes;
 }
