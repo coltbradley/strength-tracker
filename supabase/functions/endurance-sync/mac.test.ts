@@ -174,6 +174,55 @@ Deno.test("mac backfill: an activity with no original file (404) does not end it
   assertEquals(logs.at(-1), { event: "backfill_done", since: "2025-11-17", complete: true });
 });
 
+Deno.test("mac backfill: an activity imported from a GPX (no .fit in its download) does not end it while wellness is still pending", async () => {
+  const s = await setup();
+  const o = await garminOpts();
+  // 303 was imported into Garmin from a GPX file, the newest activity: its
+  // download is a ZIP holding the .gpx and no .fit, and every pass's listing
+  // (from the newest held, less the overlap) asks for it again.
+  o.activities = [summary(101, "2025-12-01 07:00:00"), summary(303, "2026-01-15 07:00:00")];
+  const gpx = new TextEncoder().encode(`<?xml version="1.0"?><gpx version="1.1" creator="x"><trk><trkseg></trkseg></trk></gpx>`);
+  o.downloads = { ...o.downloads, "303": await makeZip([{ name: "Lunch_Run.gpx", bytes: gpx, deflate: true }]) };
+  const g = mockGarmin(o);
+  const logs: Record<string, unknown>[] = [];
+  const waits: number[] = [];
+  const code = await backfill(s.target, { fetchFn: g.fetchFn, now: () => NOW, log: (f) => logs.push(f) }, {
+    since: "2025-11-17",
+    maxPasses: 20,
+    lost: () => false,
+    // Two weeks of wellness a pass, so its history takes several passes.
+    limits: { ...BACKFILL_LIMITS, wellnessDaysPerRun: 14 },
+    wait: (ms) => {
+      waits.push(ms);
+      return Promise.resolve();
+    },
+  });
+  const passes = logs.filter((l) => l.event === "backfill_pass").map((l) => l.result as GarminRunResult);
+  assertEquals(code, 0, JSON.stringify(passes.map((r) => [r.status, r.errors])));
+  assert(passes.length > 2, `wellness took several passes (${passes.length})`);
+  assertEquals(passes.map((r) => r.status), passes.map(() => "ok"), "no pass failed on the GPX original");
+  assertEquals(passes.map((r) => r.activities?.non_fit_file), passes.map(() => 1), "counted on every pass that listed it");
+  assertEquals(passes.map((r) => r.activities?.no_file), passes.map(() => 0), "not a 404");
+  assertEquals([passes[0].activities?.inserted, passes[0].activities?.summary_only], [1, 1]);
+  assertEquals(waits, [], "no failed pass to back off from");
+  const progress = await s.target.readProgress();
+  assertEquals(
+    [progress.activities_pending_from, progress.wellness_backfill_next, progress.weight_pending_from],
+    [null, null, null],
+    "every stage through",
+  );
+  assertEquals(s.store.wellness.size, 61, "2025-11-17 through 2026-01-16, every day");
+  const imported = s.store.activities.find((a) => a.external_id === "303")!;
+  assertEquals([imported.fidelity, imported.raw_file_path], [10, null]);
+  assertEquals(s.store.activities.length, 2, "held once, not once a pass");
+  assertEquals(s.store.status.get(U)!.last_error, null);
+  const lines = logs.filter((l) => l.event === "garmin_activity_non_fit_file");
+  assertEquals(lines.length, passes.length, "one line a pass");
+  assertEquals(lines[0].activities, [{ activity_id: "303", extensions: ["gpx"] }]);
+  assert(!JSON.stringify(logs).includes("Lunch_Run"), "never the file's name");
+  assertEquals(logs.at(-1), { event: "backfill_done", since: "2025-11-17", complete: true });
+});
+
 Deno.test("mac routes: unknown and revoked tokens are refused before anything is read", async () => {
   const s = await setup();
   const call = (token: string | null) =>

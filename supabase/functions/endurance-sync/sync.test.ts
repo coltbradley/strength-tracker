@@ -14,9 +14,18 @@ import {
   tokenUsable,
 } from "./garmin.ts";
 import { handle, type HandlerDeps, secretsEqual } from "./handler.ts";
-import { ingestParsed, ingestUpload, MAX_DOWNLOADS_PER_RUN, syncGarmin, UPLOAD_MAX_ENTRY_BYTES } from "./ingest.ts";
-import { buildStreams, fitLap, MAX_LAPS, parseActivityFile, parseFit } from "./parse.ts";
+import {
+  fitFromDownload,
+  ingestParsed,
+  ingestUpload,
+  MAX_DOWNLOADS_PER_RUN,
+  NonFitOriginal,
+  syncGarmin,
+  UPLOAD_MAX_ENTRY_BYTES,
+} from "./ingest.ts";
+import { buildStreams, fitLap, MAX_LAPS, ParseError, parseActivityFile, parseFit } from "./parse.ts";
 import { safeErrorCode, supabaseStore, vaultSecretName } from "./store.ts";
+import { ZipError } from "./zip.ts";
 import {
   assert,
   assertEquals,
@@ -213,6 +222,85 @@ Deno.test("syncGarmin: a 404 whose summary cannot be held is still an error, sin
   assertEquals([r.status, r.retryable, r.activities!.no_file, r.activities!.summary_only], ["failed", false, 0, 0]);
   assertEquals(store.activities.length, 0);
   assert(/activity 555: .*HTTP 404/.test(store.status.get(U)!.last_error ?? ""), "visible in status");
+});
+
+const text = (s: string) => new TextEncoder().encode(s);
+const GPX = text(`<?xml version="1.0"?><gpx version="1.1" creator="x"><trk><trkseg></trkseg></trk></gpx>`);
+const TCX = text(`<?xml version="1.0"?><TrainingCenterDatabase><Activities></Activities></TrainingCenterDatabase>`);
+
+Deno.test("fitFromDownload: a ZIP with no .fit is a NonFitOriginal carrying only extensions; no files or a corrupt archive is not", async () => {
+  const nonFit = async (entries: Parameters<typeof makeZip>[0]) => {
+    const e = await assertRejects(async () => fitFromDownload(await makeZip(entries), "9"), /held no \.fit file/, "no .fit");
+    assert(e instanceof NonFitOriginal, `a NonFitOriginal, not ${e.constructor.name}`);
+    assert(!(e instanceof ParseError), "never mistaken for a FIT that will not parse");
+    return e;
+  };
+  const one = await nonFit([{ name: "Imported Trail Run.GPX", bytes: GPX, deflate: true }]);
+  assertEquals([one.garminId, one.extensions], ["9", ["gpx"]]);
+  assert(!one.message.includes("Imported"), "the file's name stays out of the message");
+  assertEquals(
+    (await nonFit([{ name: "a/b.tcx", bytes: TCX }, { name: "notes.txt", bytes: text("x") }, { name: "c.tcx", bytes: TCX }, { name: "README", bytes: text("x") }]))
+      .extensions,
+    ["(none)", "tcx", "txt"],
+  );
+  // A ZIP holding no file at all is not a GPX or TCX original: still a ParseError.
+  const empty = await assertRejects(async () => fitFromDownload(await makeZip([{ name: "dir/", bytes: new Uint8Array(0) }]), "9"), /held no files/, "no files");
+  assert(empty instanceof ParseError && !(empty instanceof NonFitOriginal), "no files is a ParseError");
+  // A corrupt archive is a ZipError, as before.
+  const zip = await makeZip([{ name: "9.gpx", bytes: GPX }]);
+  const corrupt = await assertRejects(() => fitFromDownload(zip.slice(0, zip.length - 10), "9"), /not a zip/, "corrupt");
+  assert(corrupt instanceof ZipError, "a corrupt archive stays a ZipError");
+  // A .fit beside a .gpx is the FIT.
+  const both = await makeZip([{ name: "9.gpx", bytes: GPX }, { name: "9_ACTIVITY.fit", bytes: FIXTURE, deflate: true }]);
+  assertEquals((await fitFromDownload(both, "9")).length, FIXTURE.length);
+});
+
+Deno.test("syncGarmin: a GPX or TCX original (no .fit in the download) holds the summary and counts it, without failing the run", async () => {
+  for (const [ext, bytes] of [["gpx", GPX], ["tcx", TCX]] as const) {
+    const store = connected();
+    const logs: Record<string, unknown>[] = [];
+    const o = { activities: [summary(666, "2026-01-15 09:00:00")], downloads: { "666": await makeZip([{ name: `Imported_Trail_Run.${ext}`, bytes, deflate: true }]) } };
+    const r = await syncGarmin(store, U, { ...deps(o).d, log: (f) => logs.push(f) });
+    assertEquals([r.status, r.errors, r.retryable], ["ok", undefined, undefined], `${ext}: ${JSON.stringify(r)}`);
+    assertEquals([r.activities!.summary_only, r.activities!.non_fit_file, r.activities!.no_file], [1, 1, 0], ext);
+    assertEquals(store.activities.length, 1, ext);
+    const a = store.activities[0];
+    assertEquals([a.fidelity, a.origin, a.raw_file_path], [10, "garmin_api", null], ext);
+    assertEquals((await store.findActivity(U, "garmin", "666"))!.needs_file, true, `${ext}: upgradable in place if a FIT appears`);
+    const st = store.status.get(U)!;
+    assertEquals([st.last_error, st.last_success_at], [null, NOW.toISOString()], ext);
+    assertEquals((st.last_result as { activities: { non_fit_file: number } }).activities.non_fit_file, 1, ext);
+    // Visible to the owner: one line a run, the Garmin id and the extension only.
+    assertEquals(logs.filter((l) => l.event === "garmin_activity_non_fit_file"), [
+      { event: "garmin_activity_non_fit_file", user_id: U, count: 1, activities: [{ activity_id: "666", extensions: [ext] }] },
+    ], ext);
+    assert(!JSON.stringify(logs).includes("Imported_Trail_Run"), `${ext}: never the file's name`);
+    assert(!logs.some((l) => l.event === "garmin_activity_no_file"), `${ext}: not a 404`);
+    // Listed again (the next poll's overlap): counted again, never a failure, no second row.
+    const again = await syncGarmin(store, U, deps(o).d);
+    assertEquals([again.status, again.activities!.non_fit_file, again.activities!.summary_only], ["ok", 1, 0], `${ext} again`);
+    assertEquals(store.activities.length, 1, `${ext}: held once`);
+    assertEquals(store.status.get(U)!.last_error, null, `${ext} again`);
+  }
+});
+
+Deno.test("syncGarmin: a .fit that will not parse, or a corrupt archive, still holds the summary and records an error", async () => {
+  const fit = await garminZip("x");
+  for (
+    const [what, bytes] of [
+      ["a broken .fit", await makeZip([{ name: "777_ACTIVITY.fit", bytes: FIXTURE.slice(0, 100), deflate: true }])],
+      ["a broken .fit beside a .gpx", await makeZip([{ name: "777.gpx", bytes: GPX }, { name: "777_ACTIVITY.fit", bytes: FIXTURE.slice(0, 100) }])],
+      ["a corrupt archive", fit.slice(0, fit.length - 10)],
+    ] as const
+  ) {
+    const store = connected();
+    const logs: Record<string, unknown>[] = [];
+    const { d } = deps({ activities: [summary(777, "2026-01-15 09:00:00")], downloads: { "777": bytes } });
+    const r = await syncGarmin(store, U, { ...d, log: (f) => logs.push(f) });
+    assertEquals([r.status, r.activities!.summary_only, r.activities!.non_fit_file, r.activities!.no_file], ["failed", 1, 0, 0], what);
+    assert(/activity 777: /.test(store.status.get(U)!.last_error ?? ""), `${what}: visible in status`);
+    assertEquals(logs.filter((l) => l.event === "garmin_activity_non_fit_file"), [], what);
+  }
 });
 
 Deno.test("syncGarmin: a retryable download failure stops the activity part and holds nothing newer", async () => {
