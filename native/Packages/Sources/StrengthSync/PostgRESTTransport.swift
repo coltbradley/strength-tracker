@@ -2,6 +2,7 @@
 //   sessions, sets      upsert on id,     ignore duplicates
 //   set_voids           upsert on set_id, ignore duplicates
 //   set_notes           upsert on set_id, MERGE (last-write-wins, updated_at stamped at enqueue)
+//   exercise_prefs      upsert on (user_id, exercise_id), MERGE (last-write-wins on updated_at)
 //   bodyweight_log      upsert on id, ignore duplicates; PATCH and DELETE by id, row asked back
 //   session patch       rpc apply_session_patch(p_session_id, p_patch, p_field_timestamps, p_precondition)
 // Raw HTTP so the PostgREST code AND the HTTP status both reach `classify`.
@@ -60,6 +61,11 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
             return await upsert("checkins", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .insertSessionSkip:
             return await upsert("session_skips", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
+        case .setExercisePref:
+            // Merges on replay: the `exercise_prefs_lww` trigger keeps the
+            // newer stamp, so a late replay cannot clobber a newer choice.
+            return await upsert("exercise_prefs", onConflict: "user_id,exercise_id", merge: true, body: m.args,
+                                owner: m.ownerId)
         case .logBodyweight:
             return await upsert("bodyweight_log", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .editBodyweight:

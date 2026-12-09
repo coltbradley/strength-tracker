@@ -15,6 +15,7 @@ public enum MutationEnvelopes {
         "start_session": 1, "patch_session": 1, "finish_session": 1, "discard_session": 1,
         "log_set": 1, "void_set": 1, "set_set_note": 1, "skip_entries": 1,
         "apply_plan_edit": 1, "swap_day_order": 1, "create_planned_workout": 1,
+        "set_exercise_pref": 1,
         "log_bodyweight": 1, "edit_bodyweight": 1, "delete_bodyweight": 1,
     ]
 
@@ -67,6 +68,11 @@ public enum MutationEnvelopes {
         case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
             // Held plan edits keep the args they were first sent with.
             return (m.name.rawValue, a)
+        case .setExercisePref:
+            // The queued upsert IS the args, every column with its nulls
+            // (mutationOps.ts: `defined({ ...p })` keeps null). `user_id`
+            // must be the caller; the server refuses another account's.
+            return ("set_exercise_pref", a)
         case .logBodyweight, .editBodyweight, .deleteBodyweight:
             // The queued row IS the args ({id, measured_at, weight_kg};
             // {id, weight_kg}; {id}), exactly the keys the server allows.

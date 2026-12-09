@@ -44,6 +44,11 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case applyPlanEdit = "apply_plan_edit"
     case swapDayOrder = "swap_day_order"
     case createPlannedWorkout = "create_planned_workout"
+    /// `exercise_prefs` merging upsert on (user_id, exercise_id): the
+    /// per-exercise presentation record, last-write-wins on its client
+    /// `updated_at` (ExercisePrefs.swift). Every column on every row; all
+    /// values null is the tombstone that clears it.
+    case setExercisePref = "set_exercise_pref"
     /// `bodyweight_log` insert under a client id (a weigh-in on a day with
     /// no session), upsert on id, ignore duplicates (Bodyweight.swift).
     case logBodyweight = "log_bodyweight"
@@ -268,20 +273,36 @@ public final class MutationLog: @unchecked Sendable {
     /// its replacement, its void and its note together).
     @discardableResult
     public func append(_ mutations: [NewMutation], now: Date = Date()) throws -> [Mutation] {
-        let created = ISOTime.string(now)
+        let rows = try db.write { db in try insert(mutations, now: now, db) }
+        notify()
+        return rows
+    }
+
+    /// Append writes AND set one device-local value in ONE transaction: a
+    /// local state change and the queued upload that carries it never part.
+    @discardableResult
+    public func append<T: Encodable>(_ mutations: [NewMutation], setting value: T, for key: String,
+                                     now: Date = Date()) throws -> [Mutation] {
         let rows = try db.write { db -> [Mutation] in
-            try mutations.map { new in
-                var m = Mutation(
-                    seq: nil, mutationId: new.id, name: new.name, version: 1, args: new.args, createdAt: created,
-                    state: .pending, attempts: 0, lastErrorMessage: nil, lastErrorCode: nil, lastErrorStatus: nil,
-                    dependsOn: String(data: try jsonEncoder.encode(new.dependsOn), encoding: .utf8)!,
-                    ownerId: ownerId, ackedAt: nil, sessionId: new.sessionId, entityId: new.entityId, wireId: nil)
-                try m.insert(db)
-                return m
-            }
+            try db.execute(sql: "INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)",
+                           arguments: [key, try jsonEncoder.encode(value)])
+            return try insert(mutations, now: now, db)
         }
         notify()
         return rows
+    }
+
+    private func insert(_ mutations: [NewMutation], now: Date, _ db: Database) throws -> [Mutation] {
+        let created = ISOTime.string(now)
+        return try mutations.map { new in
+            var m = Mutation(
+                seq: nil, mutationId: new.id, name: new.name, version: 1, args: new.args, createdAt: created,
+                state: .pending, attempts: 0, lastErrorMessage: nil, lastErrorCode: nil, lastErrorStatus: nil,
+                dependsOn: String(data: try jsonEncoder.encode(new.dependsOn), encoding: .utf8)!,
+                ownerId: ownerId, ackedAt: nil, sessionId: new.sessionId, entityId: new.entityId, wireId: nil)
+            try m.insert(db)
+            return m
+        }
     }
 
     public func markSending(_ id: String) throws {

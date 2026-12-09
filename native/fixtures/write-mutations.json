@@ -413,6 +413,78 @@
     {
       "body" : {
         "args" : {
+          "bar_kg" : 15,
+          "exercise_id" : "Barbell_Squat",
+          "load_entry" : null,
+          "load_step_kg" : null,
+          "load_style" : null,
+          "load_unit" : null,
+          "rest_seconds" : null,
+          "updated_at" : "2026-12-06T09:00:00.000Z",
+          "user_id" : "00000000-0000-4000-8000-0000000000a1"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000017",
+        "name" : "set_exercise_pref",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "bar_kg" : null,
+          "exercise_id" : "Dumbbell_Row",
+          "load_entry" : "total",
+          "load_step_kg" : null,
+          "load_style" : null,
+          "load_unit" : null,
+          "rest_seconds" : 90,
+          "updated_at" : "2026-12-06T09:01:00.000Z",
+          "user_id" : "00000000-0000-4000-8000-0000000000a1"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000018",
+        "name" : "set_exercise_pref",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "bar_kg" : null,
+          "exercise_id" : "Barbell_Squat",
+          "load_entry" : null,
+          "load_step_kg" : null,
+          "load_style" : null,
+          "load_unit" : null,
+          "rest_seconds" : null,
+          "updated_at" : "2026-12-06T09:02:00.000Z",
+          "user_id" : "00000000-0000-4000-8000-0000000000a1"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000019",
+        "name" : "set_exercise_pref",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
           "id" : "00000000-0000-4000-8000-000000000501",
           "measured_at" : "2026-12-05T07:00:00.000Z",
           "weight_kg" : 82
@@ -422,7 +494,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000017",
+        "mutation_id" : "00000000-0000-4000-9100-000000000020",
         "name" : "log_bodyweight",
         "version" : 1
       },
@@ -439,7 +511,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000018",
+        "mutation_id" : "00000000-0000-4000-9100-000000000021",
         "name" : "edit_bodyweight",
         "version" : 1
       },
@@ -457,7 +529,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000019",
+        "mutation_id" : "00000000-0000-4000-9100-000000000022",
         "name" : "log_bodyweight",
         "version" : 1
       },
@@ -473,7 +545,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000020",
+        "mutation_id" : "00000000-0000-4000-9100-000000000023",
         "name" : "delete_bodyweight",
         "version" : 1
       },

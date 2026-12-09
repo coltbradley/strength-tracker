@@ -293,6 +293,25 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
         }
     }
 
+    /// The caller's `exercise_prefs` rows, FRESH, never cached: the device
+    /// copy already lives in the account's log, so a cached server read could
+    /// only be older than what this phone holds. Paged by primary key until a
+    /// short page; a read past the ceiling throws rather than merge a partial
+    /// list (the merge would upload rows it was merely not shown).
+    public func exercisePrefRows() async throws -> [ExercisePrefRow] {
+        let page = 1000
+        var rows: [ExercisePrefRow] = []
+        for n in 0..<10 {
+            let got = try decode([ExercisePrefRow].self, try await get("exercise_prefs", [
+                ("select", "exercise_id,bar_kg,rest_seconds,load_step_kg,load_unit,load_entry,load_style,updated_at"),
+                ("order", "exercise_id.asc"), ("limit", "\(page)"), ("offset", "\(n * page)"),
+            ]))
+            rows += got
+            if got.count < page { return rows }
+        }
+        throw ReadError.refused("exercise_prefs: more rows than one sync will read")
+    }
+
     /// `v_bodyweight` only, never one table (docs/rules/record.md): a read of
     /// the standalone log alone goes blank for a lifter who only ever weighs
     /// in before training. The owner filter is the PWA's (data.ts getBodyweight).
