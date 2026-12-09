@@ -16,7 +16,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
-import { must } from "../lib/db.ts";
+import { must, visibleExerciseNames } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 import { chunk, inChunks } from "../lib/chunk.ts";
 import { lastTimeFor } from "../lib/lastTime.ts";
@@ -227,16 +227,14 @@ export function registerFindSimilarDays(
         const programById = new Map(programs.map((p) => [p.id, p] as const));
 
         // Names for every exercise the answer mentions, so the reader is not
-        // handed slugs. The user's own plan only names exercises they can see.
+        // handed slugs. Through the one visibility rule: this is the service
+        // role, so a planned row (or a performed set) naming another
+        // account's custom exercise would otherwise print its private name.
+        // Such an exercise reads as unnamed, never as forbidden (#98).
         const allIds = [
           ...new Set([...query, ...matched.flatMap((m) => m.planned)]),
         ];
-        const names = await inChunks<{ id: string; name: string }>(
-          allIds,
-          "exercise names",
-          (ids) => db.client.from("exercises").select("id, name").in("id", ids),
-        );
-        const nameOf = new Map(names.map((e) => [e.id, e.name] as const));
+        const nameOf = await visibleExerciseNames(db, allIds);
 
         const querySet = new Set(query);
         const matches = matched.map((m) => {
