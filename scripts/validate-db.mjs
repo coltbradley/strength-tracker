@@ -16538,8 +16538,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 
   await check("ST-178: a client cannot insert, update or delete a route, not even its own", async () => {
     const C = await activity(E.owner, "c");
-    assert(await codeOf(() => asUser(E.owner, routeSql.replaceAll("$1", `'${C}'`).replaceAll("$2", `'${E.owner}'`)
-      .replaceAll("$3", `array['${POLY}']`).replaceAll("$4", "200").replaceAll("$5", `'${sha("c")}'`)), "a client insert is refused");
+    const own = routeSql.replaceAll("$1", `'${C}'`).replaceAll("$2", `'${E.owner}'`)
+      .replaceAll("$3", `array['${POLY}']`).replaceAll("$4", "200").replaceAll("$5", `'${sha("c")}'`);
+    assert(await codeOf(() => asUser(E.owner, own)), "a client insert is refused, even of its own activity's route");
     const upd = await codeOf(async () => {
       const r = await asUser(E.owner, `update activity_routes set trim_radius_m = 2000, segments = array['??'] where activity_id = '${A}'`);
       if ((r.affectedRows ?? 0) !== 0) throw Object.assign(new Error("updated"), { code: "UPDATED" });
