@@ -169,8 +169,11 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
         "different measurements and both are shown), and each recorded stream " +
         "reduced to min, max, mean and a short series of bucket means keyed by " +
         "elapsed seconds. Channels the watch did not record are absent, not " +
-        "zero. Power is one source per activity (power_source). Refused when " +
-        "the activity's data source is not cleared to reach the model.",
+        "zero. Power is one source per activity (power_source). The athlete's " +
+        "confirmed post-run annotation comes with it: fuel totals and per hour, " +
+        "gut symptoms (gi_symptoms 0 none to 3 severe), gear, HR source; a null " +
+        "is not reported, never zero or none. Refused when the activity's data " +
+        "source is not cleared to reach the model.",
       inputSchema: {
         activity_id: z.string().guid().describe("The activity's id, from get_activities."),
         series_points: z.number().int().min(5).max(120).optional()
@@ -230,7 +233,7 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
           // proposals for it still wait for their yes (never their content).
           db.client.from("v_activity_annotations").select(
             "annotation_id, carbs_g, sodium_mg, fluid_ml, carbs_g_per_h, sodium_mg_per_h, fluid_ml_per_h, " +
-              "gear_id, gear_name, hr_source, note, proposed_by, confirmed_at",
+              "gi_symptoms, gear_id, gear_name, hr_source, note, proposed_by, confirmed_at",
           ).eq("user_id", db.ownerId).eq("activity_id", id).maybeSingle(),
           db.client.from("v_activity_annotation_proposals").select("annotation_id")
             .eq("user_id", db.ownerId).eq("canonical_activity_id", id),

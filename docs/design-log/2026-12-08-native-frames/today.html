@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Today in each focus · native frames 2026-12-08</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>/* Tokens copied from pwa/src/styles.css (light :root, then the dark block). */
+.t-light, .t-dark {
+    --demo-text-scale: 1;
+    /* The UA paints <input type="date">, scrollbars, autofill and selection
+     * from the page's colour scheme, so this must always match the palette
+     * below. Light is the default; the dark block further down flips it. */
+    color-scheme: light;
+
+    /* -- palette: values only, no meaning ---------------------------------
+     * --paper is ALSO hardcoded, LIGHT value only, in three static places a
+     * custom property cannot reach:
+     *   pwa/index.html      <meta name="theme-color"> (initial value; at
+     *                       runtime lib/theme.ts rewrites it from the
+     *                       resolved --paper, so dark needs no literal)
+     *   pwa/vite.config.ts  manifest.background_color
+     *   pwa/vite.config.ts  manifest.theme_color
+     * (a manifest cannot switch themes, so the installed splash stays light.)
+     */
+    --paper: #f7f6fa;
+    --paper-raised: #fcfbfd;
+    --paper-input: #fcfbfd;
+    --cream: #fcfbfd;
+
+    /* One ink triple, split into channels so every tint below derives from it
+     * instead of being retyped. This replaces 58 hand-inlined ink literals
+     * across 17 distinct alpha values. */
+    --ink-rgb: 48 43 58;
+
+    /* Aubergine carries primary actions and their text labels. Ochre is
+     * exposed only through the current-set semantic role below. */
+    --aubergine: #57417f;
+    --aubergine-press: #463269;
+    --current-set: #855600;
+    --completed-set: #665f71;
+    --control-outline: #766e7b;
+    --brick: #a8321f;
+    --shadow-rgb: 48 43 58;
+    --plate-edge: rgb(0 0 0 / 0.3);
+    --placeholder: #757575; /* the UA default, made explicit so dark can move it */
+    --mask-opaque: #000; /* alpha-only: a mask shows the layer where it is opaque, in either theme */
+
+    /* Competition plate colours. These are INFORMATION, not decoration: a
+     * lifter reads the stack by colour before reading any number, which is the
+     * whole reason the plate diagram is worth drawing. Desaturated from the
+     * IWF hues so a 44px strip cannot out-shout the load it describes — the
+     * plates explain the number, they do not compete with it. On the set
+     * screen, hue is otherwise reserved for the current-set marker. */
+    --plate-25: #b2404a;
+    --plate-20: #4a6fb8;
+    --plate-15: #c9a227;
+    --plate-10: #3f8a5c;
+    --plate-5: #3a3f47;
+    --plate-steel: #6f757e;
+    --plate-collar: #565b63;
+    --plate-2h: #9c4750;
+    --plate-1h: #8a8f97;
+    --teal: #2e6e7e;
+
+    /* Surfaces for the focus dock: white cards and mist keys on a lavender
+     * dock, taken from Version D. Values only; roles are named below. */
+    --white: #ffffff;
+    --mist: #ebe8f0;
+    --haze: #efedf3;
+    --straw: #f6ecd9;
+
+    /* -- colour roles: the only names component rules may reference -------- */
+    --bg: var(--paper);
+    --bg-raised: var(--paper-raised);
+    --bg-input: var(--paper-input);
+
+    /* Two ink text tiers, both AA on paper. There is no third: every "faint"
+     * grey in the old file (α .35–.45, 2.0–2.5:1) was real text at 9–16px, and
+     * once each clears 4.5:1 they all land on --text-dim. */
+    --text: rgb(var(--ink-rgb));
+    --text-dim: rgb(var(--ink-rgb) / 0.7);
+    --text-inverse: var(--cream);
+
+    /* Rule colours, and the 1px-solid shorthands built from them. Both forms
+     * exist because border-left, box-shadow and background need the colour
+     * without the "1px solid" baked in. */
+    --rule-hair-color: rgb(var(--ink-rgb) / 0.12);
+    --rule-color: rgb(var(--ink-rgb) / 0.22);
+    --rule-strong-color: rgb(var(--ink-rgb) / 0.28);
+    --rule-hair: var(--bw-hair) solid var(--rule-hair-color);
+    --rule: var(--bw-hair) solid var(--rule-color);
+    --rule-strong: var(--bw-hair) solid var(--rule-strong-color);
+
+    /* Where a hairline is the ONLY boundary of an interactive control or the
+     * only mark for a selected/upcoming state, use the explicit outline role.
+     * Decorative rules above stay lighter on purpose. */
+    --control-border-color: var(--control-outline);
+
+    --scrim: rgb(var(--shadow-rgb) / 0.35);
+
+    --accent: var(--aubergine);
+    --accent-press: var(--aubergine-press);
+    --accent-dim: var(--aubergine);
+    /* Multiplier on the check-in grid's accent tint (CheckinWeek.tsx). Cell text
+     * is --text on the composited fill, so a bright accent (dark theme) needs a
+     * weaker tint than a deep one to stay AA at the top of the scale. */
+    --heat-scale: 1;
+    --rest-surface: color-mix(in srgb, var(--aubergine) 7%, var(--paper-raised));
+    --rest-ready-surface: color-mix(in srgb, var(--aubergine) 16%, var(--paper-raised));
+    --danger: var(--brick);
+    --warn: var(--accent-dim);
+    --info: var(--teal);
+    --focus-set-current: var(--current-set);
+    --focus-set-completed: var(--completed-set);
+    --focus-set-completed-mark: var(--cream);
+    --focus-set-future: var(--control-outline);
+
+    /* Focus-dock surfaces. card = a number or a card sitting on the dock or
+     * the page; key = the small keys and chips on top of either; dock = the
+     * panel itself. A dark theme swaps these roles and nothing else. */
+    --surface-card: var(--white);
+    --surface-key: var(--mist);
+    --surface-key-press: color-mix(in srgb, var(--aubergine) 10%, var(--mist));
+    --surface-dock: var(--haze);
+    --surface-current: var(--straw);
+    /* a wash of the danger colour on a card: Remove, a failed count. Derived,
+     * so it follows --brick in dark with no block of its own. */
+    --surface-danger: color-mix(in srgb, var(--brick) 12%, var(--paper-raised));
+    --text-on-accent: var(--text-inverse);
+    --dock-edge: var(--rule-hair-color);
+    --lp-steel: var(--plate-1h);
+    --lp-edge: rgb(var(--ink-rgb) / 0.2);
+
+    /* State vocabulary roles (StateGlyph.tsx) — reuse the same three focus-set
+     * roles above wherever the meaning matches (done ~ completed, current ~
+     * current, upcoming ~ future) rather than mint parallel tokens for the
+     * same colours. "next" and "skipped" have no existing counterpart. */
+    --state-next: var(--text);
+    --state-skipped: var(--text-dim);
+
+    /* -- type ------------------------------------------------------------- */
+    --font-sans: Chivo, system-ui, -apple-system, sans-serif;
+    --font-mono: "Chivo Mono", ui-monospace, monospace;
+
+    /* 11px is the floor for anything a person has to read (Version D review
+     * item 14; WCAG tap-and-read comfort on a phone at arm's length). micro
+     * and label used to be 9.5px and 10.5px and carried sheet titles, RPE
+     * chips, scheme lines and state words; they keep their names (one more
+     * place to look, not a rename across 90 rules) and share the floor. */
+    --fs-micro: 11px; /* mono eyebrow labels */
+    --fs-label: 11px; /* mono secondary labels */
+    --fs-meta: 11px; /* mono metadata, button text */
+    --fs-caption: 12px; /* captions under a drawing, small keys */
+    --fs-sm: 13px; /* dense body */
+    --fs-body: 14px; /* row names, toasts, logged loads */
+    --fs-base: 16px; /* body + .input — must stay 16 or iOS zooms on focus */
+    --fs-lg: 18px; /* open-section headers */
+    --fs-title: 25px; /* screen titles */
+    --fs-display: 52px; /* the stepper value */
+    /* one-offs stay literal: .pad-key 21px, .pad-value 32px, .plate-target 42px */
+
+    --track-tight: -0.02em;
+    --track-1: 0.06em;
+    --track-2: 0.12em;
+    --track-3: 0.16em;
+
+    /* -- space ------------------------------------------------------------ */
+    --s-1: 2px;
+    --s-2: 4px;
+    --s-3: 6px;
+    --s-4: 8px;
+    --s-5: 10px;
+    --s-6: 12px;
+    --s-7: 14px;
+    --s-8: 16px;
+    --s-9: 24px;
+    --s-10: 40px;
+    --gutter: 18px; /* page and sheet side padding */
+    --screen-gap: var(--s-8); /* .screen / .session-scroll section rhythm */
+
+    /* -- responsive -------------------------------------------------------
+     * A custom property cannot be used inside a media query, so the three
+     * breakpoints are written literally everywhere and THIS is their contract:
+     *
+     *   <= 359px  narrow-phone guard (iPhone SE, and any phone in Display
+     *             Zoom). 320px of viewport is 284px of content: seven 44px
+     *             week cells (308px) and six 44px RPE keys (294px) do not fit
+     *             in it, so those two grids get an explicit escape here.
+     *   >= 600px  phone -> tablet. The column stops pretending to be a phone.
+     *   >= 900px  tablet -> desktop. The column gets side rules and sheets
+     *             centre instead of sliding up from the floor of a tall window.
+     *
+     * Almost every breakpoint moves TOKENS, not rules — .shell, .content,
+     * .topbar, .tabbar, .sheet, .rest-timer and .session-footer all already
+     * read --column and --gutter, so widening the app is three declarations
+     * rather than a second stylesheet. Only two things are genuinely
+     * structural (sheet anchoring and the shell's side rules) and those sit
+     * next to the rule they modify, per the house rule at the top of the file.
+     *
+     * This stays phone-first: the 480px case is the default and nothing below
+     * 600px changes except the two grids that cannot physically comply. */
+    --column: 480px;
+
+    /* -- tap targets ------------------------------------------------------
+     * .sheet-close and .set-note-add keep small INK and reach the 44px floor
+     * through the hit-extension family below. Verify that family by MEASURING
+     * the hit area (elementFromPoint), never by reading the rules: a pseudo-
+     * element's min-width and a scroll container's clipping both change the
+     * answer, and the note beside the family records where that still bites. */
+    --tap: 52px;
+    --tap-min: 44px;
+    --tap-md: 48px;
+    --tap-key: 56px;
+    --tap-log: 68px;
+    /* NOTE: no --tap-sm. There was one, at 36px, referenced by nothing — and
+     36px is under the 44px floor, so the only thing it could ever have done
+     was let a future control fall below it. */
+
+    /* -- lines, radii, depth ---------------------------------------------- */
+    --bw-hair: 1px;
+    --bw: 1.5px;
+    --bw-thick: 2px;
+    --radius: 2px; /* index cards do not have rounded corners */
+    --radius-pill: 999px;
+    --r-seg: 5px; /* focus set-progress bars */
+    --r-card: 14px; /* keys, info cards, added-load row */
+    --r-panel: 18px; /* number cards, LOG, the next-exercise card */
+    --r-dock: 24px; /* the dock's top corners */
+    --radius-card: 16px;
+    --shadow-toast: 0 6px 18px rgb(var(--shadow-rgb) / 0.14);
+    --rail-accent: inset 3px 0 0 var(--accent);
+
+    --z-rail: 1;
+    --z-sheet: 40;
+    --z-toast: 50;
+
+    /* -- motion ----------------------------------------------------------- */
+    --dur-sheet: 200ms;
+    --ease-sheet: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Named motions for live-session feedback (set logged, next set enters,
+     * mode switch) — transform/opacity only, so they cost nothing on the
+     * rest timer's 400ms re-render. Reduced-motion zeroes every animation
+     * and transition duration globally (see the @media block later in this
+     * file), which already covers anything built from these tokens. */
+    --motion-fast: 120ms;
+    --motion-med: 200ms;
+    --ease-out: var(--ease-sheet);
+  }
+.t-dark {
+    color-scheme: dark;
+
+    --paper: #16131c;
+    --paper-raised: #221e2a;
+    --paper-input: #2d2836;
+    --ink-rgb: 243 241 246;
+    --shadow-rgb: 0 0 0;
+    --scrim: rgb(0 0 0 / 0.6);
+    --placeholder: rgb(var(--ink-rgb) / 0.6);
+
+    /* the accent is ochre; text ON it is the dark paper (--text-inverse) */
+    --aubergine: #e6b04a;
+    --aubergine-press: #c99530;
+    --current-set: #e6b04a;
+    --completed-set: #9a93a5;
+    --control-outline: #8a8494;
+    --brick: #ec7a62;
+    --teal: #6fb7c4;
+
+    --heat-scale: 0.6;
+    --text-inverse: #16131c;
+    --focus-set-completed-mark: #16131c;
+
+    /* competition plates: same hues, lifted so the dark ones (5 kg, collar)
+     * still separate from the dark page; the edge flips to a light hairline */
+    --plate-5: #707885;
+    --plate-collar: #7b828c;
+    --plate-steel: #8f959e;
+    --plate-edge: rgb(255 255 255 / 0.28);
+
+    /* the rest of the competition plates and the generic stack/shaft grey
+     * (lib/loadPicture drawings): lifted a step so each one stays >= 3:1 on
+     * the dock and cards, hues unchanged so the stack still reads by colour */
+    --plate-25: #d4606b;
+    --plate-20: #6d93de;
+    --plate-15: #d9b440;
+    --plate-10: #4fa575;
+    --plate-2h: #c2646f;
+    --plate-1h: #9ba1aa;
+
+    /* Version D focus-dock surfaces (palette slots; the roles --surface-* and
+     * --text-on-accent in :root follow them). Stepped up from the page so the
+     * dock reads as a panel, cards sit above it, keys above cards, and the
+     * current row carries a warm ochre-tinted fill. --cream is the "ink on a
+     * dark fill" slot, which in dark is the page itself. */
+    --cream: #16131c;
+    --white: #2a2533;
+    --mist: #362f43;
+    --haze: #1e1a26;
+    --straw: #3b2f18;
+  }
+
+@font-face { font-family: "Chivo"; font-weight: 400 800; font-display: block;
+  src: url("../../../pwa/public/fonts/chivo-latin.woff2") format("woff2"); }
+@font-face { font-family: "Chivo"; font-weight: 400 800; font-display: block;
+  src: url("../../../pwa/public/fonts/chivo-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+2113, U+A720-A7FF; }
+@font-face { font-family: "Chivo Mono"; font-weight: 400 700; font-display: block;
+  src: url("../../../pwa/public/fonts/chivo-mono-latin.woff2") format("woff2"); }
+
+.t-light, .t-dark {
+  --mod-strength: var(--accent);
+  --mod-endurance: var(--info);
+  --mod-other: var(--control-border-color);
+}
+
+/* ---- board chrome (documentation, not app UI) ---- */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body.board { background: #d4d0db; color: #1c1922; font-family: Chivo, system-ui, sans-serif;
+  padding: 40px 48px 64px; -webkit-font-smoothing: antialiased; }
+.board > header { max-width: 1500px; margin-bottom: 28px; }
+.board h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+.board h1 small { font-family: "Chivo Mono", monospace; font-size: 14px; font-weight: 600;
+  letter-spacing: 0.12em; text-transform: uppercase; color: #4a4552; margin-left: 12px; }
+.board header p { font-size: 15px; line-height: 1.5; margin-top: 8px; color: #2b2731; max-width: 1200px; }
+.board h2 { font-size: 20px; font-weight: 800; margin: 40px 0 16px; letter-spacing: -0.01em; }
+.rowf { display: flex; flex-wrap: wrap; gap: 44px 44px; align-items: flex-start; }
+.frame { display: flex; flex-direction: column; gap: 10px; }
+.cap { max-width: 802px; }
+.cap b { font-family: "Chivo Mono", monospace; font-size: 14px; letter-spacing: 0.08em;
+  background: #1c1922; color: #f3f1f6; padding: 2px 7px; margin-right: 8px; }
+.cap .ttl { font-size: 17px; font-weight: 800; }
+.cap p { font-size: 14px; line-height: 1.45; color: #2b2731; margin-top: 4px; }
+.pair { display: flex; gap: 16px; }
+.mac-pair { display: flex; flex-direction: column; gap: 16px; }
+
+/* ---- device: iPhone 393 x 852 ---- */
+.ph { width: 393px; height: 852px; border-radius: 46px; overflow: hidden; position: relative;
+  background: var(--bg); color: var(--text); font-family: var(--font-sans);
+  display: flex; flex-direction: column; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
+  -webkit-font-smoothing: antialiased; flex: none; }
+.sb { height: 54px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 30px 0 44px; font-weight: 700; font-size: 16px; position: relative; }
+.sb .isl { position: absolute; left: 50%; top: 11px; transform: translateX(-50%);
+  width: 124px; height: 36px; border-radius: 20px; background: #000; }
+.sb svg { display: block; }
+.sb .ic { display: flex; gap: 6px; align-items: center; }
+.ab { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 var(--gutter); border-bottom: var(--rule-strong); }
+.ab .wm { font-family: var(--font-mono); font-weight: 700; font-size: 15px; letter-spacing: var(--track-3); }
+.ab .rt { display: flex; align-items: center; gap: 4px; }
+.ab .hb { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center;
+  justify-content: center; gap: 5px; color: var(--text-dim); font-family: var(--font-mono);
+  font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; }
+.ab .sync { width: 34px; height: 34px; border-radius: 50%; border: var(--bw-hair) solid var(--control-border-color);
+  display: inline-flex; align-items: center; justify-content: center; }
+.ab .back { justify-content: flex-start; color: var(--text); gap: 2px; font-size: 11px; }
+.ab .back span { font-size: 20px; line-height: 1; }
+.tb { flex: none; display: flex; border-top: var(--rule-strong); padding-bottom: 34px; position: relative; }
+.tb a { flex: 1; text-align: center; min-height: 52px; padding: 18px 0 10px; color: var(--text-dim);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2);
+  text-transform: uppercase; position: relative; text-decoration: none; }
+.tb a.on { color: var(--text); }
+.tb a.on::before { content: ""; position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
+  width: 5px; height: 5px; border-radius: 99px; background: var(--accent); }
+.tb .hi, .ph .hi { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+  width: 134px; height: 5px; border-radius: 3px; background: var(--text); }
+.sc { flex: 1; min-height: 0; overflow: hidden; padding: 14px var(--gutter) 24px;
+  display: flex; flex-direction: column; gap: 12px; position: relative; }
+.sc.tight { gap: 10px; }
+.sc > *, .main > *, .card > *, .sheet > * { flex-shrink: 0; }
+.scrolled { position: absolute; right: 8px; top: 6px; font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-dim); letter-spacing: var(--track-1); }
+
+/* ---- type ---- */
+.eb { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: var(--track-3);
+  text-transform: uppercase; color: var(--text-dim); display: flex; align-items: center; gap: 6px; }
+.eb.acc { color: var(--accent-dim); }
+.eb.ink { color: var(--text); }
+.ttl1 { font-size: 25px; font-weight: 800; letter-spacing: var(--track-tight); line-height: 1.12; }
+.ttl2 { font-size: 21px; font-weight: 800; letter-spacing: var(--track-tight); line-height: 1.15; }
+.ttl3 { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.body { font-size: 14px; line-height: 1.45; }
+.sm { font-size: 13px; line-height: 1.45; }
+.dim { color: var(--text-dim); }
+.mono { font-family: var(--font-mono); }
+.meta { font-family: var(--font-mono); font-size: 11px; letter-spacing: var(--track-1); color: var(--text-dim); line-height: 1.5; }
+.num { font-family: var(--font-mono); font-weight: 700; }
+.cap12 { font-size: 12px; line-height: 1.4; }
+
+/* ---- verdict + focus ---- */
+.vd { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; }
+.vd .ptr { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2);
+  color: var(--text-dim); margin-left: 6px; white-space: nowrap; vertical-align: 2px; }
+.vd.safety .g { color: var(--danger); margin-right: 6px; }
+.fl { display: flex; flex-direction: column; gap: 3px; }
+.fl .l1 { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-3);
+  text-transform: uppercase; color: var(--accent-dim); }
+.fl .l2 { font-size: 13px; color: var(--text-dim); line-height: 1.4; }
+
+/* ---- week strip (PWA port; glyph = modality, fill = done) ---- */
+.wk { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.wk .c { min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; border-radius: var(--radius); }
+.wk .c.today { background: var(--surface-key); }
+.wk .c .d { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--text-dim); }
+.wk .c.today .d { color: var(--text); }
+.wk .c .gl { display: flex; gap: 4px; height: 10px; align-items: center; }
+.wk .c .n { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+.wk .c .n.rest { letter-spacing: var(--track-1); }
+
+/* modality marks: shape carries the meaning, colour only repeats it */
+.mk { display: inline-block; width: 9px; height: 9px; flex: none; }
+.mk.s { background: var(--mod-strength); border: 1.5px solid var(--mod-strength); }
+.mk.e { background: var(--mod-endurance); border: 1.5px solid var(--mod-endurance); border-radius: 50%; }
+.mk.o { background: transparent; }
+.mk.s.o { border-color: var(--mod-strength); }
+.mk.e.o { border-color: var(--mod-endurance); }
+
+/* ---- cards ---- */
+.card { background: var(--surface-card); border: var(--rule-hair); border-radius: var(--radius-card);
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+.card.rail { box-shadow: var(--rail-accent); }
+.card.rail-d { box-shadow: inset 3px 0 0 var(--danger); }
+.card.flat { background: transparent; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row.sp { justify-content: space-between; }
+.row.top { align-items: flex-start; }
+.grow { flex: 1; min-width: 0; }
+.cue { display: flex; gap: 8px; font-size: 13px; line-height: 1.45; }
+.cue b { font-weight: 700; }
+.rc { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11px;
+  font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text); }
+.rc .ck { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--text); display: inline-flex;
+  align-items: center; justify-content: center; font-size: 11px; }
+.rc.dimr { color: var(--text-dim); }
+.rc.dimr .ck { border-color: var(--text-dim); }
+.steps { font-size: 13px; line-height: 1.5; }
+.steps .st { display: flex; gap: 8px; }
+.steps .st .k { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); width: 80px; flex: none;
+  letter-spacing: var(--track-1); padding-top: 2px; text-transform: uppercase; }
+
+/* ---- buttons (>= 44 px) ---- */
+.bp { min-height: 52px; border-radius: var(--r-card); background: var(--accent); color: var(--text-on-accent);
+  font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center; width: 100%; }
+.bo { min-height: 48px; border-radius: var(--r-card); border: var(--bw) solid var(--control-border-color);
+  color: var(--text); font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  width: 100%; background: transparent; }
+.bo.inl, .bp.inl { width: auto; padding: 0 18px; display: inline-flex; }
+.bg { min-height: 44px; min-width: 44px; justify-content: center; display: inline-flex; align-items: center; color: var(--text-dim);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; }
+.bg.ink { color: var(--text); }
+.chev { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: flex-end;
+  color: var(--text-dim); font-size: 22px; line-height: 1; flex: none; }
+
+/* ---- the maintained-modality line ---- */
+.ml { background: var(--surface-card); border: var(--rule-hair); border-radius: var(--radius-card);
+  padding: 10px 6px 10px 16px; display: flex; align-items: center; gap: 10px; min-height: 64px; position: relative; }
+.ml.rail { box-shadow: var(--rail-accent); }
+.ml.rail-d { box-shadow: inset 3px 0 0 var(--danger); }
+.ml .t { font-size: 15px; font-weight: 700; line-height: 1.3; }
+.ml .s { font-size: 13px; color: var(--text-dim); line-height: 1.4; }
+
+/* ---- training-picture panel ---- */
+.pic { display: flex; flex-direction: column; }
+.pic .r { display: flex; gap: 10px; min-height: 44px; padding: 8px 0; border-top: var(--rule-hair); align-items: baseline; }
+.pic .r:last-child { border-bottom: var(--rule-hair); }
+.pic .r.rail { box-shadow: var(--rail-accent); padding-left: 10px; }
+.pic .r.rail-d { box-shadow: inset 3px 0 0 var(--danger); padding-left: 10px; }
+.pic .k { width: 64px; flex: none; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text-dim); }
+.pic .v { font-size: 14px; line-height: 1.4; flex: 1; }
+.pic .v .s { display: block; font-size: 12px; color: var(--text-dim); }
+.hatch-chip { display: inline-block; width: 18px; height: 10px; vertical-align: -1px;
+  background: repeating-linear-gradient(135deg, var(--text-dim) 0 1.5px, transparent 1.5px 4px);
+  border: 1px solid var(--text-dim); }
+
+/* ---- segmented ---- */
+.segc { display: flex; border: var(--bw-hair) solid var(--control-border-color); border-radius: 10px; overflow: hidden; }
+.segc span { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2);
+  text-transform: uppercase; color: var(--text-dim); }
+.segc span + span { border-left: var(--bw-hair) solid var(--control-border-color); }
+.segc span.on { background: var(--text); color: var(--bg); }
+
+/* ---- lists ---- */
+.lst { display: flex; flex-direction: column; }
+.lst .wh { display: flex; justify-content: space-between; gap: 8px; padding: 12px 0 6px; flex-wrap: wrap; }
+.ar { display: flex; gap: 10px; padding: 10px 0; min-height: 60px; border-top: var(--rule-hair); align-items: center; }
+.ar .dt { width: 40px; flex: none; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  color: var(--text-dim); text-align: left; line-height: 1.35; letter-spacing: var(--track-1); }
+.ar .m { flex: 1; min-width: 0; }
+.ar .m .t { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ar .m .s { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); margin-top: 3px; line-height: 1.5; letter-spacing: 0.02em; }
+.ar .m .s b { color: var(--text); font-weight: 700; }
+.tag { display: inline-flex; align-items: center; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  letter-spacing: var(--track-1); padding: 1px 6px; border: var(--bw-hair) solid var(--control-border-color);
+  border-radius: 4px; color: var(--text-dim); text-transform: uppercase; white-space: nowrap; }
+.tag.ink { color: var(--text); border-color: var(--text); }
+
+/* ---- week view rows (TP 3.2) ---- */
+.wv { display: flex; flex-direction: column; }
+.wv .d { display: grid; grid-template-columns: 34px 1fr; gap: 8px; padding: 7px 0; border-top: var(--rule-hair); min-height: 44px; }
+.wv .d .dn { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--text-dim); padding-top: 3px; letter-spacing: var(--track-1); }
+.wv .d.today .dn { color: var(--accent-dim); }
+.wv .it { display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 1.5; flex-wrap: wrap; }
+.wv .it .k { font-weight: 700; }
+.wv .it .q { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); letter-spacing: 0.02em; }
+.wv .it .au { margin-left: auto; font-family: var(--font-mono); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.wv .it .au.est { color: var(--text-dim); font-weight: 600; }
+.wv .it.plan { color: var(--text-dim); }
+.tot { display: flex; flex-direction: column; gap: 0; }
+.tot .r { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 8px 0; border-top: var(--rule-hair); min-height: 44px; }
+.tot .r .k { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text-dim); padding-top: 2px; }
+.tot .r .v { font-size: 13px; line-height: 1.5; }
+.tot .r .v .s { color: var(--text-dim); font-size: 12px; display: block; }
+
+/* ---- sheet ---- */
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg-raised); border-radius: var(--r-dock) var(--r-dock) 0 0;
+  padding: 10px var(--gutter) 46px; display: flex; flex-direction: column; gap: 12px; }
+.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--rule-strong-color); align-self: center; margin-bottom: 4px; }
+.sheet ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.sheet li { font-size: 13px; line-height: 1.45; display: flex; gap: 8px; }
+.sheet li::before { content: "–"; color: var(--text-dim); flex: none; }
+
+/* ---- RPE keys (0-10 session scale, whole points) ---- */
+.rpe { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.rpe span { min-height: 44px; border-radius: 10px; background: var(--surface-key); display: flex; align-items: center;
+  justify-content: center; font-family: var(--font-mono); font-weight: 700; font-size: 15px; }
+.rpe span.on { background: var(--text); color: var(--bg); }
+
+/* ---- summary grid (activity detail) ---- */
+.sg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: var(--rule-hair); }
+.sg > div { padding: 9px 0; border-bottom: var(--rule-hair); min-height: 58px; }
+.sg > div:nth-child(odd) { padding-right: 10px; border-right: var(--rule-hair); }
+.sg > div:nth-child(even) { padding-left: 12px; }
+.sg.sg4 { grid-template-columns: repeat(4, 1fr); }
+.sg.sg4 > div { padding: 8px 10px; border-right: var(--rule-hair); }
+.sg.sg4 > div:nth-child(4n) { border-right: 0; }
+.sg .k { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text-dim); }
+.sg .v { font-size: 19px; font-weight: 800; letter-spacing: var(--track-tight); margin-top: 1px; }
+.sg .v small { font-size: 13px; font-weight: 600; color: var(--text-dim); letter-spacing: 0; }
+.sg .s { font-size: 12px; color: var(--text-dim); line-height: 1.35; }
+
+/* ---- tables ---- */
+table.tb2 { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; }
+table.tb2 th { text-align: right; font-size: 11px; font-weight: 700; color: var(--text-dim); letter-spacing: var(--track-1);
+  padding: 6px 4px; border-bottom: var(--rule); text-transform: uppercase; }
+table.tb2 td { text-align: right; padding: 7px 4px; border-bottom: var(--rule-hair); }
+table.tb2 th:first-child, table.tb2 td:first-child { text-align: left; }
+
+/* ---- charts (SVG reads the role tokens) ---- */
+svg.ch { display: block; width: 100%; height: auto; overflow: visible; }
+svg.ch text { font-family: var(--font-mono); font-size: 11px; fill: var(--text-dim); }
+svg.ch .ax { stroke: var(--rule-strong-color); stroke-width: 1; }
+svg.ch .grid { stroke: var(--rule-hair-color); stroke-width: 1; }
+svg.ch .l6 { fill: none; stroke: var(--text); stroke-width: 2; }
+svg.ch .l7 { fill: none; stroke: var(--text-dim); stroke-width: 1.25; stroke-dasharray: 2 3; }
+svg.ch .ln { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
+svg.ch .lnd { fill: none; stroke: var(--text-dim); stroke-width: 1.25; }
+svg.ch .bs { fill: var(--mod-strength); }
+svg.ch .be { fill: var(--mod-endurance); }
+svg.ch .bo2 { fill: var(--mod-other); }
+svg.ch .band { fill: var(--rule-hair-color); }
+svg.ch .band2 { fill: var(--rule-color); opacity: 0.55; }
+svg.ch .gap { fill: var(--surface-key); }
+svg.ch .area { fill: var(--rule-color); }
+svg.ch .xh { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 3; }
+svg.ch .dot { fill: var(--text); }
+svg.ch .doto { fill: var(--bg); stroke: var(--text); stroke-width: 1.5; }
+svg.ch .zb { fill: var(--control-border-color); }
+svg.ch .route { fill: none; stroke: var(--text); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+svg.ch .contour { fill: none; stroke: var(--rule-color); stroke-width: 1; }
+svg.ch .mapbg { fill: var(--surface-key); }
+svg.ch .pin { fill: var(--bg); stroke: var(--text); stroke-width: 2.5; }
+svg.ch .pinf { fill: var(--text); }
+svg.ch text.ink { fill: var(--text); font-weight: 700; }
+
+/* ---- notes, banners ---- */
+.note { border: var(--bw-hair) solid var(--control-border-color); border-radius: var(--radius-card); padding: 10px 6px 10px 14px;
+  display: flex; gap: 8px; align-items: flex-start; background: var(--bg-raised); }
+.note .x { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-dim); font-size: 18px; flex: none; margin-top: -8px; }
+.ban { border-top: var(--rule); border-bottom: var(--rule); padding: 9px 0; display: flex; gap: 10px; align-items: flex-start; }
+.ban .sp { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--text-dim); border-top-color: var(--text); flex: none; margin-top: 2px; }
+.attr { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); letter-spacing: 0.02em; line-height: 1.5; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sw { display: inline-block; width: 10px; height: 10px; }
+.sw.s { background: var(--mod-strength); } .sw.e { background: var(--mod-endurance); border-radius: 50%; }
+.sw.band { background: var(--rule-color); width: 14px; }
+.sw.l6 { width: 14px; height: 2px; background: var(--text); } .sw.l7 { width: 14px; height: 0; border-top: 1.5px dotted var(--text-dim); }
+
+/* ---- Mac (desk) ---- */
+.mac { width: 1440px; height: 900px; border-radius: 12px; overflow: hidden; background: var(--bg); color: var(--text);
+  font-family: var(--font-sans); display: grid; grid-template-columns: 232px 1fr; grid-template-rows: 52px 1fr;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3); position: relative; -webkit-font-smoothing: antialiased; flex: none; }
+.mac .tbar { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: var(--rule-strong); }
+.mac .tl { display: flex; gap: 8px; } .mac .tl i { width: 12px; height: 12px; border-radius: 50%; background: var(--rule-strong-color); display: block; }
+.mac .tbar .wm { font-family: var(--font-mono); font-weight: 700; font-size: 13px; letter-spacing: var(--track-3); margin-left: 70px; }
+.mac .tbar .rt { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.mac .side { border-right: var(--rule-strong); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; background: var(--surface-dock); }
+.mac .side a { min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px;
+  font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; }
+.mac .side a.on { background: var(--surface-key); font-weight: 800; }
+.mac .side a .sub { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+.mac .side .gh { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-3);
+  text-transform: uppercase; color: var(--text-dim); padding: 14px 12px 6px; }
+.mac .side .foot { margin-top: auto; padding: 10px 12px; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); line-height: 1.6; }
+.mac .main { overflow: hidden; padding: 22px 28px; display: flex; flex-direction: column; gap: 16px; position: relative; }
+.mgrid { display: grid; gap: 16px; }
+.strip { display: flex; border: var(--rule); border-radius: 10px; overflow: hidden; }
+.strip > div { padding: 8px 12px; border-right: var(--rule-hair); font-size: 12px; line-height: 1.4; }
+.strip > div:last-child { border-right: none; }
+.strip > div.now { background: var(--surface-key); }
+.strip .k { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: var(--track-2); text-transform: uppercase; color: var(--text-dim); display: block; }
+.strip .now .k { color: var(--accent-dim); }
+
+/* entry-point map */
+.emap { display: grid; grid-template-columns: 1fr 64px 1fr; gap: 14px 0; align-items: center; }
+.emap .arw { text-align: center; font-family: var(--font-mono); font-size: 20px; color: var(--text-dim); }
+.emap .from, .emap .to { min-height: 64px; }
+</style></head>
+<body class="board">
+<header><h1>Today in each focus<small>ST-175 · frames 1</small></h1><p>iPhone 393 × 852, light and dark. The block's lead (strength, endurance, balanced) decides what leads Today; the other modality always keeps its own line. Verdict first, always: a guardrail from either side wins placement. Spec: <code>docs/superpowers/specs/2026-12-08-native-focus-and-garmin-frames.md</code>. Illustrative data only.</p></header>
+
+<h2>Today</h2><div class="rowf"><div class="frame" data-frame="T1"><div class="cap"><b>T1</b><span class="ttl">Today · strength focus</span><p>Off-season. The lift is the hero with the filled Go. Running keeps a full line: nothing planned today, runs this week against the athlete's own minimum (two counts), one tap to its history. At-a-glance lines: Load, then the lead's line (Strength), then Legs, Feel.</p></div>
+<div class="pair"><div class="ph t-light" id="T1-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Strength focus · Off-season</span><span class="l2">Strength: accumulation, week 3 of 6 · Running: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">11</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"></span><span class="n rest">rest</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Lower A · Squat focus</div>
+<div class="meta">7 MOVEMENTS · 22 SETS · ABOUT 55 MIN</div>
+<div class="sm"><b>Barbell Squat</b> 3×5 @ 120 kg<br><span class="dim">then Romanian Deadlift 3×8 @ 90 kg</span></div>
+<div class="cue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none;margin-top:3px"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span><b>Coach</b> Bar speed is the readout today. If the top set grinds, cut the last one.</span></div>
+<span class="bp">Go</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk e" aria-hidden="true"></i>Endurance</div>
+<div class="t">Nothing planned today</div><div class="s">Runs this week 1 · your minimum 2 · next: Fri easy 40 min</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 469 AU · 2 of 2 rated<span class="s">usual week 1,000–1,450</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 142 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 48 min in 30 days<span class="s">next allowed ≤ 53 min</span></span></div><div class="r"><span class="k">Feel</span><span class="v">Energy AM 3.6 (n=5)<span class="s">no open episodes</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="T1-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Strength focus · Off-season</span><span class="l2">Strength: accumulation, week 3 of 6 · Running: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">11</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"></span><span class="n rest">rest</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Lower A · Squat focus</div>
+<div class="meta">7 MOVEMENTS · 22 SETS · ABOUT 55 MIN</div>
+<div class="sm"><b>Barbell Squat</b> 3×5 @ 120 kg<br><span class="dim">then Romanian Deadlift 3×8 @ 90 kg</span></div>
+<div class="cue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none;margin-top:3px"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span><b>Coach</b> Bar speed is the readout today. If the top set grinds, cut the last one.</span></div>
+<span class="bp">Go</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk e" aria-hidden="true"></i>Endurance</div>
+<div class="t">Nothing planned today</div><div class="s">Runs this week 1 · your minimum 2 · next: Fri easy 40 min</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 469 AU · 2 of 2 rated<span class="s">usual week 1,000–1,450</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 142 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 48 min in 30 days<span class="s">next allowed ≤ 53 min</span></span></div><div class="r"><span class="k">Feel</span><span class="v">Energy AM 3.6 (n=5)<span class="s">no open episodes</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="T2"><div class="cap"><b>T2</b><span class="ttl">Today · endurance focus</span><p>Ultra specific. The run is the hero: steps, one target type, the receipt that claims only what was proven. Lifting keeps its line with a short week shown as plain counts, never as failure. Verdict row 9 points at the Feel line (accent rail).</p></div>
+<div class="pair"><div class="ph t-light" id="T2-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd watch">On plan. One thing to watch: left knee.<span class="ptr">Feel ↓</span></div><div class="fl"><span class="l1">Endurance focus · Ultra specific</span><span class="l2">Running: specific, week 4 of 8 · Strength: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">9</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">13</span></div></div><div class="card">
+<div class="eb acc"><i class="mk e" aria-hidden="true"></i>Today · Run</div>
+<div class="ttl2">Hill repeats</div>
+<div class="meta">ABOUT 70 MIN · ONE TARGET: RPE</div>
+<div class="steps"><div class="st"><span class="k">Warm-up</span><span>15 min easy, 4 strides</span></div><div class="st"><span class="k">Work</span><span>6 × 4 min uphill at RPE 7–8, jog down</span></div><div class="st"><span class="k">Cool-down</span><span>10 min easy</span></div></div>
+
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Mon</span></div>
+<span class="bp">Open run</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk s" aria-hidden="true"></i>Strength</div>
+<div class="t">Nothing planned today</div><div class="s">Lifts this week 0 · your minimum 1 · next: Thu maintenance</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 120 AU · 1 of 1 rated<span class="s">usual week 1,500–2,100</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 2:20 in 30 days · next allowed ≤ 2:34<span class="s">descent last week 1,981 m + 1 run unknown</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 138 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div><div class="r rail"><span class="k">Feel</span><span class="v">Left knee 2/10 since Fri, better in the morning<span class="s">energy AM 3.4 (n=6)</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="T2-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd watch">On plan. One thing to watch: left knee.<span class="ptr">Feel ↓</span></div><div class="fl"><span class="l1">Endurance focus · Ultra specific</span><span class="l2">Running: specific, week 4 of 8 · Strength: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">9</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">13</span></div></div><div class="card">
+<div class="eb acc"><i class="mk e" aria-hidden="true"></i>Today · Run</div>
+<div class="ttl2">Hill repeats</div>
+<div class="meta">ABOUT 70 MIN · ONE TARGET: RPE</div>
+<div class="steps"><div class="st"><span class="k">Warm-up</span><span>15 min easy, 4 strides</span></div><div class="st"><span class="k">Work</span><span>6 × 4 min uphill at RPE 7–8, jog down</span></div><div class="st"><span class="k">Cool-down</span><span>10 min easy</span></div></div>
+
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Mon</span></div>
+<span class="bp">Open run</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk s" aria-hidden="true"></i>Strength</div>
+<div class="t">Nothing planned today</div><div class="s">Lifts this week 0 · your minimum 1 · next: Thu maintenance</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 120 AU · 1 of 1 rated<span class="s">usual week 1,500–2,100</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 2:20 in 30 days · next allowed ≤ 2:34<span class="s">descent last week 1,981 m + 1 run unknown</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 138 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div><div class="r rail"><span class="k">Feel</span><span class="v">Left knee 2/10 since Fri, better in the morning<span class="s">energy AM 3.4 (n=6)</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="T3"><div class="cap"><b>T3</b><span class="ttl">Today · balanced</span><p>Speed build. Whichever session is planned is the hero; the other side keeps its line. No minimum is set, so the line shows the count alone. At-a-glance keeps the training-picture order (Legs before Strength).</p></div>
+<div class="pair"><div class="ph t-light" id="T3-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Balanced · Speed build to the half</span><span class="l2">Running: build, week 2 of 5 · Strength: intensification, week 2 of 4</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">9</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">13</span></div></div><div class="card">
+<div class="eb acc"><i class="mk e" aria-hidden="true"></i>Today · Run</div>
+<div class="ttl2">Threshold run</div>
+<div class="meta">ABOUT 60 MIN · ONE TARGET: PACE</div>
+<div class="steps"><div class="st"><span class="k">Warm-up</span><span>15 min easy</span></div><div class="st"><span class="k">Work</span><span>5 × 5 min at 4:05–4:15 /km, 2 min jog</span></div><div class="st"><span class="k">Cool-down</span><span>10 min easy</span></div></div>
+
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Mon</span></div>
+<span class="bp">Open run</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk s" aria-hidden="true"></i>Strength</div>
+<div class="t">Nothing planned today</div><div class="s">Lifts this week 1 · next: Thu Lower B</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 336 AU · 1 of 1 rated<span class="s">usual week 1,300–1,800</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 1:30 in 30 days · next allowed ≤ 1:39<span class="s">no runs yet this week</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 140 kg e1RM · up<span class="s">above its ±5% band, 4 weeks</span></span></div><div class="r"><span class="k">Feel</span><span class="v">Energy AM 3.8 (n=4)<span class="s">no open episodes</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="T3-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Balanced · Speed build to the half</span><span class="l2">Running: build, week 2 of 5 · Strength: intensification, week 2 of 4</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">9</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">13</span></div></div><div class="card">
+<div class="eb acc"><i class="mk e" aria-hidden="true"></i>Today · Run</div>
+<div class="ttl2">Threshold run</div>
+<div class="meta">ABOUT 60 MIN · ONE TARGET: PACE</div>
+<div class="steps"><div class="st"><span class="k">Warm-up</span><span>15 min easy</span></div><div class="st"><span class="k">Work</span><span>5 × 5 min at 4:05–4:15 /km, 2 min jog</span></div><div class="st"><span class="k">Cool-down</span><span>10 min easy</span></div></div>
+
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Mon</span></div>
+<span class="bp">Open run</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk s" aria-hidden="true"></i>Strength</div>
+<div class="t">Nothing planned today</div><div class="s">Lifts this week 1 · next: Thu Lower B</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 336 AU · 1 of 1 rated<span class="s">usual week 1,300–1,800</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 1:30 in 30 days · next allowed ≤ 1:39<span class="s">no runs yet this week</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 140 kg e1RM · up<span class="s">above its ±5% band, 4 weeks</span></span></div><div class="r"><span class="k">Feel</span><span class="v">Energy AM 3.8 (n=4)<span class="s">no open episodes</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="T4a"><div class="cap"><b>T4a</b><span class="ttl">No season · onboarding pick</span><p>Shown once, when the account has no confirmed season. A pick creates a minimal general season with that lead (owner decision 1). Nothing new is stored per user.</p></div>
+<div class="pair"><div class="ph t-light" id="T4a-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+
+<main class="sc "><div class="eb acc" style="margin-top:18px">Set up · 2 of 3</div>
+<div class="ttl1">What leads your training right now?</div>
+<div class="body dim">This decides what Today shows first. Nothing is hidden: the other side always keeps its own line, and its history is one tap away.</div>
+<div class="card" style="border:2px solid var(--text);padding:13px 15px;min-height:76px">
+<div class="row sp"><span class="ttl3">Strength</span><span style="width:22px;height:22px;border-radius:50%;border:2px solid var(--text);display:inline-flex;align-items:center;justify-content:center"><i style="width:10px;height:10px;border-radius:50%;background:var(--text);display:block"></i></span></div>
+<div class="sm dim">Lifting leads. Runs keep their line on Today and show when planned.</div></div>
+<div class="card" style=";min-height:76px">
+<div class="row sp"><span class="ttl3">Endurance</span><span style="width:22px;height:22px;border-radius:50%;border:2px solid var(--control-border-color);display:inline-flex;align-items:center;justify-content:center"></span></div>
+<div class="sm dim">Running leads. Lifts keep their line on Today and show when planned.</div></div>
+<div class="card" style=";min-height:76px">
+<div class="row sp"><span class="ttl3">Balanced</span><span style="width:22px;height:22px;border-radius:50%;border:2px solid var(--control-border-color);display:inline-flex;align-items:center;justify-content:center"></span></div>
+<div class="sm dim">Both develop. Whatever is planned shows, side by side.</div></div>
+<div style="flex:1"></div>
+<div class="meta">This starts a simple season (a general goal) that you or your coach can replace. It changes only when you confirm a new phase or season, never by itself.</div>
+<span class="bp">Continue</span>
+<span class="bg" style="align-self:center">Decide later</span></main>
+<span class="hi"></span>
+
+</div><div class="ph t-dark" id="T4a-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+
+<main class="sc "><div class="eb acc" style="margin-top:18px">Set up · 2 of 3</div>
+<div class="ttl1">What leads your training right now?</div>
+<div class="body dim">This decides what Today shows first. Nothing is hidden: the other side always keeps its own line, and its history is one tap away.</div>
+<div class="card" style="border:2px solid var(--text);padding:13px 15px;min-height:76px">
+<div class="row sp"><span class="ttl3">Strength</span><span style="width:22px;height:22px;border-radius:50%;border:2px solid var(--text);display:inline-flex;align-items:center;justify-content:center"><i style="width:10px;height:10px;border-radius:50%;background:var(--text);display:block"></i></span></div>
+<div class="sm dim">Lifting leads. Runs keep their line on Today and show when planned.</div></div>
+<div class="card" style=";min-height:76px">
+<div class="row sp"><span class="ttl3">Endurance</span><span style="width:22px;height:22px;border-radius:50%;border:2px solid var(--control-border-color);display:inline-flex;align-items:center;justify-content:center"></span></div>
+<div class="sm dim">Running leads. Lifts keep their line on Today and show when planned.</div></div>
+<div class="card" style=";min-height:76px">
+<div class="row sp"><span class="ttl3">Balanced</span><span style="width:22px;height:22px;border-radius:50%;border:2px solid var(--control-border-color);display:inline-flex;align-items:center;justify-content:center"></span></div>
+<div class="sm dim">Both develop. Whatever is planned shows, side by side.</div></div>
+<div style="flex:1"></div>
+<div class="meta">This starts a simple season (a general goal) that you or your coach can replace. It changes only when you confirm a new phase or season, never by itself.</div>
+<span class="bp">Continue</span>
+<span class="bg" style="align-self:center">Decide later</span></main>
+<span class="hi"></span>
+
+</div></div></div>
+<div class="frame" data-frame="T4b"><div class="cap"><b>T4b</b><span class="ttl">No season · Today after “Decide later”</span><p>No focus: laid out as balanced and said so in words. A quiet Choose link, no card, no repeated prompt.</p></div>
+<div class="pair"><div class="ph t-light" id="T4b-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">Nothing flagged.</div><div class="row sp"><div class="fl"><span class="l1">No focus set</span><span class="l2">Shown balanced until you choose one.</span></div><span class="bg ink">Choose ›</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"></span><span class="n rest">rest</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Full Body · Squat Focus</div>
+<div class="meta">9 MOVEMENTS · 30 SETS</div>
+<div class="sm"><b>Barbell Squat</b> 1×8–15 @ 60 kg · 1×6–8 @ 85 kg · 3×3–5 @ 112.5 kg<br><span class="dim">then Barbell Bench Press 4×5 @ 85 kg</span></div>
+<div class="cue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none;margin-top:3px"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span><b>Coach</b> Bar speed is the readout today. If the top set grinds, cut the last one.</span></div>
+<span class="bp">Go</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk e" aria-hidden="true"></i>Endurance</div>
+<div class="t">Nothing planned today</div><div class="s">Runs this week 0</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 412 AU · 1 of 1 rated<span class="s">usual: not enough rated weeks yet</span></span></div><div class="r"><span class="k">Legs</span><span class="v">No runs in the last 30 days</span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 128 kg e1RM · steady</span></div><div class="r"><span class="k">Feel</span><span class="v">Not enough check-ins</span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="T4b-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">Nothing flagged.</div><div class="row sp"><div class="fl"><span class="l1">No focus set</span><span class="l2">Shown balanced until you choose one.</span></div><span class="bg ink">Choose ›</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"></span><span class="n rest">rest</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Full Body · Squat Focus</div>
+<div class="meta">9 MOVEMENTS · 30 SETS</div>
+<div class="sm"><b>Barbell Squat</b> 1×8–15 @ 60 kg · 1×6–8 @ 85 kg · 3×3–5 @ 112.5 kg<br><span class="dim">then Barbell Bench Press 4×5 @ 85 kg</span></div>
+<div class="cue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none;margin-top:3px"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span><b>Coach</b> Bar speed is the readout today. If the top set grinds, cut the last one.</span></div>
+<span class="bp">Go</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk e" aria-hidden="true"></i>Endurance</div>
+<div class="t">Nothing planned today</div><div class="s">Runs this week 0</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 412 AU · 1 of 1 rated<span class="s">usual: not enough rated weeks yet</span></span></div><div class="r"><span class="k">Legs</span><span class="v">No runs in the last 30 days</span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 128 kg e1RM · steady</span></div><div class="r"><span class="k">Feel</span><span class="v">Not enough check-ins</span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="T5"><div class="cap"><b>T5</b><span class="ttl">A double day (balanced)</span><p>Lift and run both planned. Balanced gives both the same card and its own filled button; with no planned times the lift comes first (owner decision 5). The separation rule shows its evidence level.</p></div>
+<div class="pair"><div class="ph t-light" id="T5-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Thursday 10 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Balanced · Speed build to the half</span><span class="l2">Running: build, week 2 of 5 · Strength: intensification, week 2 of 4</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">9</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">13</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Lower B · heavy</div>
+<div class="meta">6 MOVEMENTS · 18 SETS · ABOUT 50 MIN</div>
+<div class="sm"><b>Trap Bar Deadlift</b> 4×3 @ 160 kg</div>
+
+<span class="bp">Go</span></div><div class="meta" style="color:var(--text)">KEEP THEM 3 H+ APART (MODERATE EVIDENCE), 6 H IF YOU CAN (COMMON COACHING PRACTICE)</div><div class="card">
+<div class="eb acc"><i class="mk e" aria-hidden="true"></i>Today · Run</div>
+<div class="ttl2">Easy run</div>
+<div class="meta">40 MIN · RPE 2–3 · HR CEILING 146</div>
+
+
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Tue</span></div>
+<span class="bp">Open run</span></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="T5-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Thursday 10 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Balanced · Speed build to the half</span><span class="l2">Running: build, week 2 of 5 · Strength: intensification, week 2 of 4</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">9</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">13</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Lower B · heavy</div>
+<div class="meta">6 MOVEMENTS · 18 SETS · ABOUT 50 MIN</div>
+<div class="sm"><b>Trap Bar Deadlift</b> 4×3 @ 160 kg</div>
+
+<span class="bp">Go</span></div><div class="meta" style="color:var(--text)">KEEP THEM 3 H+ APART (MODERATE EVIDENCE), 6 H IF YOU CAN (COMMON COACHING PRACTICE)</div><div class="card">
+<div class="eb acc"><i class="mk e" aria-hidden="true"></i>Today · Run</div>
+<div class="ttl2">Easy run</div>
+<div class="meta">40 MIN · RPE 2–3 · HR CEILING 146</div>
+
+
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Tue</span></div>
+<span class="bp">Open run</span></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="T6"><div class="cap"><b>T6</b><span class="ttl">A lift on an endurance-led day</span><p>The athlete added a lift that was not planned. After Finish, Today keeps the run first; the lift shows done in its own slot. Same tabs, same accent, no retheme.</p></div>
+<div class="pair"><div class="ph t-light" id="T6-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Endurance focus · Ultra specific</span><span class="l2">Running: specific, week 4 of 8 · Strength: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">9</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">13</span></div></div><div class="card">
+<div class="eb acc"><i class="mk e" aria-hidden="true"></i>Today · Run</div>
+<div class="ttl2">Easy run</div>
+<div class="meta">50 MIN · RPE 2–3 · HR CEILING 146</div>
+
+
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Mon</span></div>
+<span class="bp">Open run</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk s" aria-hidden="true"></i>Lift · done 12:40</div>
+<div class="t">Upper maintenance · 38 min <span class="tag" style="margin-left:4px">Added today</span></div><div class="s">14 sets · session RPE 6<br>Lifts this week 1 · your minimum 1</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 120 AU · 1 of 1 rated<span class="s">usual week 1,500–2,100</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 2:20 in 30 days · next allowed ≤ 2:34<span class="s">descent last week 1,981 m + 1 run unknown</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 138 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div><div class="r"><span class="k">Feel</span><span class="v">Left knee 2/10 since Fri, better in the morning<span class="s">energy AM 3.4 (n=6)</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="T6-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Endurance focus · Ultra specific</span><span class="l2">Running: specific, week 4 of 8 · Strength: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">9</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">13</span></div></div><div class="card">
+<div class="eb acc"><i class="mk e" aria-hidden="true"></i>Today · Run</div>
+<div class="ttl2">Easy run</div>
+<div class="meta">50 MIN · RPE 2–3 · HR CEILING 146</div>
+
+
+<div><span class="rc"><span class="ck">✓</span>Copied to your watch · Mon</span></div>
+<span class="bp">Open run</span></div><div class="ml"><div class="grow">
+<div class="eb"><i class="mk s" aria-hidden="true"></i>Lift · done 12:40</div>
+<div class="t">Upper maintenance · 38 min <span class="tag" style="margin-left:4px">Added today</span></div><div class="s">14 sets · session RPE 6<br>Lifts this week 1 · your minimum 1</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 120 AU · 1 of 1 rated<span class="s">usual week 1,500–2,100</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 2:20 in 30 days · next allowed ≤ 2:34<span class="s">descent last week 1,981 m + 1 run unknown</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 138 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div><div class="r"><span class="k">Feel</span><span class="v">Left knee 2/10 since Fri, better in the morning<span class="s">energy AM 3.4 (n=6)</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="T7"><div class="cap"><b>T7</b><span class="ttl">A run on a strength-led day</span><p>A Garmin run arrived. It lands in the run slot under the lift, which keeps the hero and its Go. One-tap RPE is offered inline, optional, never a modal.</p></div>
+<div class="pair"><div class="ph t-light" id="T7-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Strength focus · Off-season</span><span class="l2">Strength: accumulation, week 3 of 6 · Running: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">11</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"></span><span class="n rest">rest</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Lower A · Squat focus</div>
+<div class="meta">7 MOVEMENTS · 22 SETS · ABOUT 55 MIN</div>
+<div class="sm"><b>Barbell Squat</b> 3×5 @ 120 kg<br><span class="dim">then Romanian Deadlift 3×8 @ 90 kg</span></div>
+
+<span class="bp">Go</span></div><div class="card">
+<div class="row sp"><div class="eb"><i class="mk e" aria-hidden="true"></i>Run · arrived 07:52</div><span class="tag">Added today</span></div>
+<div class="row sp"><div><div class="ttl3">Run · 35:40 · 6.1 km</div><div class="meta">↑48 M ↓51 M · UNRATED · FROM GARMIN</div></div><span class="chev">›</span></div>
+<div class="sm">How hard was it? <span class="dim">0 is rest, 10 is maximal. Optional.</span></div>
+<div class="rpe"><span class="">0</span><span class="">1</span><span class="">2</span><span class="">3</span><span class="">4</span><span class="">5</span><span class="">6</span><span class="">7</span><span class="">8</span><span class="">9</span><span class="">10</span><span class="dim" style="font-size:11px;letter-spacing:.06em">SKIP</span></div></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 469 AU · 2 of 2 rated<span class="s">usual week 1,000–1,450</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 142 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="T7-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd plain">On plan. Nothing flagged.</div><div class="fl"><span class="l1">Strength focus · Off-season</span><span class="l2">Strength: accumulation, week 3 of 6 · Running: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">11</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"></span><span class="n rest">rest</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Lower A · Squat focus</div>
+<div class="meta">7 MOVEMENTS · 22 SETS · ABOUT 55 MIN</div>
+<div class="sm"><b>Barbell Squat</b> 3×5 @ 120 kg<br><span class="dim">then Romanian Deadlift 3×8 @ 90 kg</span></div>
+
+<span class="bp">Go</span></div><div class="card">
+<div class="row sp"><div class="eb"><i class="mk e" aria-hidden="true"></i>Run · arrived 07:52</div><span class="tag">Added today</span></div>
+<div class="row sp"><div><div class="ttl3">Run · 35:40 · 6.1 km</div><div class="meta">↑48 M ↓51 M · UNRATED · FROM GARMIN</div></div><span class="chev">›</span></div>
+<div class="sm">How hard was it? <span class="dim">0 is rest, 10 is maximal. Optional.</span></div>
+<div class="rpe"><span class="">0</span><span class="">1</span><span class="">2</span><span class="">3</span><span class="">4</span><span class="">5</span><span class="">6</span><span class="">7</span><span class="">8</span><span class="">9</span><span class="">10</span><span class="dim" style="font-size:11px;letter-spacing:.06em">SKIP</span></div></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 469 AU · 2 of 2 rated<span class="s">usual week 1,000–1,450</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 142 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div>
+<div class="frame" data-frame="T8"><div class="cap"><b>T8</b><span class="ttl">A guardrail from the maintained side wins</span><p>Strength focus, but a running pain rule fires. The verdict (precedence row 4) sits above the lead's hero and points at Feel; the held run and the Feel line carry the danger rail. The lift is untouched.</p></div>
+<div class="pair"><div class="ph t-light" id="T8-light">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd safety"><span class="g">⚠</span>Hold running: left shin 4/10 since Sat.<span class="ptr">Feel ↓</span></div><div class="fl"><span class="l1">Strength focus · Off-season</span><span class="l2">Strength: accumulation, week 3 of 6 · Running: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">11</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"></span><span class="n rest">rest</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Lower A · Squat focus</div>
+<div class="meta">7 MOVEMENTS · 22 SETS · ABOUT 55 MIN</div>
+<div class="sm"><b>Barbell Squat</b> 3×5 @ 120 kg<br><span class="dim">then Romanian Deadlift 3×8 @ 90 kg</span></div>
+
+<span class="bp">Go</span></div><div class="ml rail-d"><div class="grow">
+<div class="eb"><i class="mk e" aria-hidden="true"></i>Run · on hold</div>
+<div class="t">Easy run 30 min</div><div class="s">Shin pain is over the running rule (2–3/10). The plan is not changed; you decide.</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 469 AU · 2 of 2 rated<span class="s">usual week 1,000–1,450</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 142 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 48 min in 30 days<span class="s">running on hold</span></span></div><div class="r rail-d"><span class="k">Feel</span><span class="v">Left shin 4/10 since Sat<span class="s">next-morning check due tomorrow</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div><div class="ph t-dark" id="T8-dark">
+<div class="sb"><span>9:41</span><span class="isl"></span><span class="ic">
+<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.4 0 4.6.9 6.2 2.4l1.3-1.4C13.5 1.3 10.9.2 8 .2S2.5 1.3.5 3.2l1.3 1.4C3.4 3.1 5.6 2.2 8 2.2zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.3-1.4C11.6 4.6 9.9 3.9 8 3.9S4.4 4.6 3 5.8l1.3 1.4c1-.9 2.3-1.4 3.7-1.4zM8 9.4c-.6 0-1.1.2-1.5.6L8 11.8 9.5 10c-.4-.4-.9-.6-1.5-.6z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="8" rx="2" fill="currentColor"/><rect x="24" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity="0.45"/></svg>
+</span></div>
+<header class="ab"><span class="wm">SET</span>
+    <span class="rt"><span class="hb"><span class="sync"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span>
+    <span class="hb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Coach</span><span class="hb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span></header>
+<main class="sc "><div class="eb acc">Tuesday 8 December</div><div class="vd safety"><span class="g">⚠</span>Hold running: left shin 4/10 since Sat.<span class="ptr">Feel ↓</span></div><div class="fl"><span class="l1">Strength focus · Off-season</span><span class="l2">Strength: accumulation, week 3 of 6 · Running: maintenance</span></div><div class="wk" role="list"><div class="c"><span class="d">M</span><span class="gl"><i class="mk s" aria-hidden="true"></i><i class="mk e" aria-hidden="true"></i></span><span class="n">7</span></div><div class="c today"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i><i class="mk e o" aria-hidden="true"></i></span><span class="n">8</span></div><div class="c"><span class="d">W</span><span class="gl"></span><span class="n rest">rest</span></div><div class="c"><span class="d">T</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">10</span></div><div class="c"><span class="d">F</span><span class="gl"><i class="mk e o" aria-hidden="true"></i></span><span class="n">11</span></div><div class="c"><span class="d">S</span><span class="gl"><i class="mk s o" aria-hidden="true"></i></span><span class="n">12</span></div><div class="c"><span class="d">S</span><span class="gl"></span><span class="n rest">rest</span></div></div><div class="card">
+<div class="eb acc"><i class="mk s" aria-hidden="true"></i>Today · Lift</div>
+<div class="ttl2">Lower A · Squat focus</div>
+<div class="meta">7 MOVEMENTS · 22 SETS · ABOUT 55 MIN</div>
+<div class="sm"><b>Barbell Squat</b> 3×5 @ 120 kg<br><span class="dim">then Romanian Deadlift 3×8 @ 90 kg</span></div>
+
+<span class="bp">Go</span></div><div class="ml rail-d"><div class="grow">
+<div class="eb"><i class="mk e" aria-hidden="true"></i>Run · on hold</div>
+<div class="t">Easy run 30 min</div><div class="s">Shin pain is over the running rule (2–3/10). The plan is not changed; you decide.</div></div><span class="chev">›</span></div><div class="eb">At a glance</div><div class="pic"><div class="r"><span class="k">Load</span><span class="v">Week so far 469 AU · 2 of 2 rated<span class="s">usual week 1,000–1,450</span></span></div><div class="r"><span class="k">Strength</span><span class="v">Squat 142 kg e1RM · steady<span class="s">inside its ±5% band over 4 weeks</span></span></div><div class="r"><span class="k">Legs</span><span class="v">Longest run 48 min in 30 days<span class="s">running on hold</span></span></div><div class="r rail-d"><span class="k">Feel</span><span class="v">Left shin 4/10 since Sat<span class="s">next-morning check due tomorrow</span></span></div></div></main>
+<nav class="tb"><a class="on">Train</a><a class="">Program</a><a class="">Record</a><a class="">Trends</a><span class="hi"></span></nav>
+
+</div></div></div></div>
+</body></html>

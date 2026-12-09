@@ -302,3 +302,34 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `scripts/check-invariants.mjs` check 6). The privacy sheet in
   `screening_catalogue()` says the answers reach the model provider with every
   coach message while opted in; change it in the same change as any new reader.
+
+## Fuel capture (TP-10)
+
+- The post-run fuel answer is ST-111's annotation: `carbs_g`, a TOTAL built
+  by tapping the athlete's presets, and `gi_symptoms` (20261209100000), one
+  optional tap, 0 none, 1 mild, 2 moderate, 3 severe. NULL is not reported,
+  never zero or none; a reported 0 g (nothing taken) is an answer and reads
+  0 g/h. The gut tap follows every annotation rule: it alone says something,
+  it is fixed once written, and a coach row carrying it is a proposal.
+- g/h is `v_activity_annotations.carbs_g_per_h` (carbs over moving hours,
+  elapsed when moving is unknown) and nothing else: no table stores a rate.
+  `v_fuel_history` reads it, never recomputes it, and holds no mean; a
+  summary built on it (TP-11's gut-training median, the under-fuelling
+  count) carries its own count and counts only reported runs.
+- `v_fuel_history` decides which runs are asked: a counted run of more than
+  90 minutes, or a race (a live race event on or before today linked to it).
+  Its `prompt_status` is `answered` (a fuel answer the athlete confirmed,
+  even if later revised or withdrawn), `skipped`, `asked`, `due` (within 7
+  days and none of those) or `not_asked`. A coach proposal and a save with
+  only gear or a note are not answers. The app asks once: a skip, or the ask
+  itself, is a `report_prompts` row of kind `fuel` naming the run
+  (`activity_id`, which only a fuel prompt has). It is not an event-driven
+  ask, so `v_event_ask_today`'s one-a-day cap never counts it. Answers,
+  skips and race links made on any copy of a run follow `duplicate_of` to
+  the counted copy, the one reason the view reads `activities` (ST-77's
+  allowlist).
+- `model_eligible` on each row is the run's, through the fenced probe. A
+  coach read withholds what the run's file measured (its duration and the
+  rate built on it) when it is false, never the athlete's own totals and
+  taps, as `get_race_debriefs` keeps the debrief and withholds the splits.
+- Fuel presets are the second synced setting (`docs/rules/offline.md`).
