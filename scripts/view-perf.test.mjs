@@ -30,10 +30,34 @@ import { root } from "./lib/pglite-chain.mjs";
 
 let db;
 let counts;
+/** #140: what the eligibility readers did before ANALYZE (eligibilityWithoutStatistics). */
+let noStats;
+
+// #140: without planner statistics on activities (a fresh bulk load, before
+// autovacuum's ANALYZE) a view that JOINED v_activity_model_eligibility per
+// activity re-aggregated the athlete's whole eligibility view once per
+// activity: 7.5 to 44 s here. 20261209020000 reads it in a fenced LATERAL
+// subquery instead. Every reader, direct or through another view, is held to
+// this budget (scaled by runner speed, as the others are) on the dataset
+// without statistics.
+const NO_STATS_BUDGET_MS = 1000;
+/** The views 20261209020000 rewrote, and the migration of the definition each replaced. */
+const ELIGIBILITY_REWRITES = {
+  v_endurance_session_load: "20261208140000_tp2_load_views.sql",
+  v_legs_weekly: "20261208150000_legs_and_feel_views.sql",
+  v_run_best_efforts: "20261208162000_run_intensity_views.sql",
+  v_run_domain_time: "20261208162000_run_intensity_views.sql",
+  v_anchor_candidates: "20261208162000_run_intensity_views.sql",
+};
 
 before(async () => {
   db = await bootDatabase();
-  counts = await seedDataset(db);
+  // Seeded without statistics, as straight after a bulk load such as the
+  // first Garmin backfill: the views that read v_activity_model_eligibility
+  // are timed and compared then. It ends with ANALYZE, so every other test
+  // runs with statistics, as seedDataset's default would have left them.
+  counts = await seedDataset(db, { analyze: false });
+  noStats = await eligibilityWithoutStatistics();
 });
 after(async () => {
   await db?.close();
@@ -315,4 +339,143 @@ test("20261208190100: v_activity_descent returns the same rows as before the rew
     rows += d.total;
   }
   assert.ok(rows > 400, `rows compared: ${rows}`);
+});
+
+/** Every public view that reads v_activity_model_eligibility, directly or through another view. */
+async function eligibilityReaders() {
+  return (await db.query(`
+    with recursive readers(oid) as (
+      select r.ev_class from pg_depend d join pg_rewrite r on r.oid = d.objid
+       where d.refobjid = 'public.v_activity_model_eligibility'::regclass and r.ev_class <> d.refobjid
+      union
+      select r.ev_class from readers x join pg_depend d on d.refobjid = x.oid join pg_rewrite r on r.oid = d.objid
+       where r.ev_class <> x.oid)
+    select c.relname from readers x join pg_class c on c.oid = x.oid
+     where c.relnamespace = 'public'::regnamespace order by 1`)).rows.map((r) => r.relname);
+}
+
+/** The planner's row estimate for the main lifter's live activities, and the real count. */
+async function liveActivityEstimate() {
+  const U = MAIN_USERS[0].id;
+  const [{ "QUERY PLAN": plan }] = (await db.query(`explain (format json) select * from public.v_live_activities where user_id = '${U}'`)).rows;
+  const [{ n }] = (await db.query(`select count(*)::int n from public.v_live_activities where user_id = '${U}'`)).rows;
+  return { estimated: plan[0].Plan["Plan Rows"], actual: n };
+}
+
+/**
+ * #140, run by `before` on the dataset as seeded, without statistics: time
+ * every eligibility reader, compare the rewritten views with the definitions
+ * they replaced, and keep the main lifter's rows of every reader. Then ANALYZE
+ * and read those rows again in the same transaction (one now(), which the run
+ * views' 56-day bound reads), so only the statistics differ between the reads.
+ */
+async function eligibilityWithoutStatistics() {
+  const [{ n: stats }] = (await db.query(`select count(*)::int n from pg_statistic where starelid = 'public.activities'::regclass`)).rows;
+  const before = await liveActivityEstimate();
+  const readers = await eligibilityReaders();
+  const timed = await measure(db, { runs: 2, filter: (p) => readers.includes(p.object), budget: () => NO_STATS_BUDGET_MS });
+  // The old definitions are quadratic per athlete without statistics (seconds
+  // for a main lifter), so compare on noise users here, one per time zone;
+  // with statistics, the parity test compares every user.
+  const old = {};
+  for (const [v, migration] of Object.entries(ELIGIBILITY_REWRITES)) {
+    old[v] = await oldView(v, migration, new RegExp(`create or replace view ${v} with \\(security_invoker = true\\) as([\\s\\S]*?);\\n`));
+  }
+  const parity = [];
+  for (const [v, o] of Object.entries(old)) {
+    for (const u of NOISE_USERS.slice(0, 4)) parity.push({ view: v, user: u.id, ...(await diffAs(u.id, `public.${v}`, o)) });
+  }
+  const U = MAIN_USERS[0].id;
+  const analyzed = [];
+  let after;
+  await db.exec(`begin;`);
+  try {
+    for (const v of readers) {
+      await db.exec(`create temp table nostats_${v} on commit drop as select * from public.${v} where user_id = '${U}';`);
+    }
+    await db.exec(`analyze;`);
+    after = await liveActivityEstimate();
+    for (const v of readers) {
+      const q = (x, y) => `select count(*)::int n from (${x} except all ${y}) d`;
+      const now = `select * from public.${v} where user_id = '${U}'`;
+      const [{ n: total }] = (await db.query(`select count(*)::int n from nostats_${v}`)).rows;
+      const [{ n: onlyBefore }] = (await db.query(q(`table nostats_${v}`, now))).rows;
+      const [{ n: onlyAfter }] = (await db.query(q(now, `table nostats_${v}`))).rows;
+      analyzed.push({ view: v, total, onlyBefore, onlyAfter });
+    }
+    await db.exec(`commit;`);
+  } catch (e) {
+    await db.exec(`rollback;`).catch(() => {});
+    throw e;
+  }
+  return { stats, before, after, readers, timed, old, parity, analyzed };
+}
+
+test("#140: without statistics, every view that reads v_activity_model_eligibility is within 1 s", (t) => {
+  const { stats, before, after, readers, timed } = noStats;
+  // The probe means something only if the planner was blind, as after a bulk
+  // load: no statistics on activities, so it expected almost none of the
+  // lifter's live activities (the default IS NULL selectivity, twice), and
+  // ANALYZE corrected that.
+  assert.equal(stats, 0, "activities had statistics before ANALYZE");
+  assert.ok(before.estimated <= 10 && before.actual >= 500, `expected ${before.estimated} of ${before.actual} live activities`);
+  assert.ok(after.estimated >= before.actual / 2, `after ANALYZE: expected ${after.estimated} of ${after.actual}`);
+  // Found from the catalog, so a new reader is timed here with no list to
+  // update; these are the ones #140 measured.
+  for (const v of ["v_endurance_session_load", "v_training_gaps", "v_weekly_session_load", "v_legs_weekly",
+                   "v_run_best_efforts", "v_run_domain_time", "v_anchor_candidates"]) {
+    assert.ok(readers.includes(v), `${v} reads v_activity_model_eligibility: ${readers}`);
+  }
+  for (const v of readers) {
+    for (const role of ["rls", "service"]) assert.ok(timed.some((r) => r.name === `${v} (${role})`), `${v} (${role}) timed`);
+  }
+  t.diagnostic(
+    `without statistics, budget ${NO_STATS_BUDGET_MS} ms at runner scale ` +
+      `${timed.scales.map((s) => s.toFixed(2)).join(", ")} (fastest of runs, PGlite):\n${formatTable(timed)}`,
+  );
+  assert.deepEqual(
+    timed.filter((r) => r.over).map((r) => `${r.name}: ${r.best_ms} ms > ${r.budget_ms} ms in each of ${r.rounds} rounds`),
+    [],
+    "over budget without statistics: read v_activity_model_eligibility in a LATERAL subquery with OFFSET 0, never a join (20261209020000)",
+  );
+});
+
+test("20261209020000: the eligibility readers return the same rows as before the rewrite, with and without statistics", async () => {
+  // Without statistics: noise users, old against new; the main lifter's rows
+  // of every reader, before ANALYZE against after it.
+  for (const d of noStats.parity) {
+    assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `${d.view}, ${d.user}, without statistics: ${JSON.stringify(d)}`);
+  }
+  for (const d of noStats.analyzed) {
+    assert.deepEqual([d.onlyBefore, d.onlyAfter], [0, 0], `${d.view}, main lifter, before and after ANALYZE: ${JSON.stringify(d)}`);
+    assert.ok(d.total > 0, `${d.view}: the main lifter has rows`);
+  }
+  // With statistics: every user, old against new.
+  const compared = {};
+  for (const [v, old] of Object.entries(noStats.old)) {
+    for (const u of [...MAIN_USERS, ...NOISE_USERS]) {
+      const d = await diffAs(u.id, `public.${v}`, old);
+      assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `${v}, ${u.id}: ${JSON.stringify(d)}`);
+      compared[v] = (compared[v] ?? 0) + d.total;
+    }
+  }
+  const withoutStats = {};
+  for (const d of noStats.parity) withoutStats[d.view] = (withoutStats[d.view] ?? 0) + d.total;
+  for (const v of Object.keys(noStats.old)) {
+    assert.ok(compared[v] > 0 && withoutStats[v] > 0, `${v}: rows compared ${compared[v]} with statistics, ${withoutStats[v]} without`);
+  }
+  // The comparison means something only if the rows reach both answers: the
+  // main lifter's do (noise users' best efforts are all withheld).
+  const U = MAIN_USERS[0].id;
+  const cover = (await db.query(`select
+      (select count(*) filter (where model_eligible) from public.v_endurance_session_load where user_id = '${U}')::int load_eligible,
+      (select count(*) filter (where not model_eligible) from public.v_endurance_session_load where user_id = '${U}')::int load_withheld,
+      (select count(*) filter (where model_eligible) from public.v_run_best_efforts where user_id = '${U}')::int bests_eligible,
+      (select count(*) filter (where not model_eligible) from public.v_run_best_efforts where user_id = '${U}')::int bests_withheld,
+      (select count(*) filter (where model_eligible) from public.v_run_domain_time where user_id = '${U}')::int domains_eligible,
+      (select count(*) filter (where not model_eligible) from public.v_run_domain_time where user_id = '${U}')::int domains_withheld,
+      (select count(*) filter (where runs > 0 and withheld_runs = 0) from public.v_legs_weekly where user_id = '${U}')::int legs_eligible,
+      (select count(*) filter (where withheld_runs > 0) from public.v_legs_weekly where user_id = '${U}')::int legs_withheld,
+      (select count(*) filter (where withheld_runs > 0) from public.v_anchor_candidates where user_id = '${U}')::int anchors_withheld`)).rows[0];
+  for (const [k, n] of Object.entries(cover)) assert.ok(n > 0, `case ${k} not in the data: ${JSON.stringify(cover)}`);
 });

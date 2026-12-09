@@ -108,6 +108,16 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   copy cleared the run, the athlete would hold a switch over a third party's
   terms, which `data_origin_overrides` (operator-written) exists to refuse.
   (ST-185, audit C-7; validate-db "ST-185 C-7".)
+- A view that needs one activity's eligibility reads it through the view, in
+  a LATERAL subquery with `OFFSET 0` (`left join lateral (select
+  me.model_eligible from v_activity_model_eligibility me where me.activity_id
+  = a.id and me.user_id = a.user_id offset 0) m on true`), never a plain join
+  or an unfenced lateral, which the planner flattens into one. Without
+  statistics on `activities` (a fresh backfill, before autovacuum's ANALYZE)
+  a join re-aggregates the athlete's whole eligibility view once per
+  activity: 7.5 to 44 s per read on the perf dataset, against 0.07 to 0.5 s
+  fenced (#140, 20261209020000). `scripts/view-perf.test.mjs` finds every
+  reader from `pg_depend` and times it without statistics.
 
 ## Subjective capture
 
