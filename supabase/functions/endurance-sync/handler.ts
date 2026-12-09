@@ -12,8 +12,14 @@
 //                   the owner's Mac pull (mac.ts): an ingest device token,
 //                   not a JWT, and only for a connection whose pull_mode is mac.
 //
+// /poll, /backfill and /upload are charged against the athlete's daily budget
+// (budget.ts, ST-141) before a body is read, parsed or stored; over it is 429
+// with a Retry-After. /sweep and /mac are not athletes' requests and never
+// touch it.
+//
 // "Nothing connected" is 200, a state of this deployment rather than an
 // error: the strength app must not notice whether endurance is set up at all.
+import { type BudgetGate, openBudget, type SyncBudget } from "./budget.ts";
 import { type GarminDeps, type GarminRunResult, ingestUpload, type Store, syncGarmin, UPLOAD_MAX_BYTES } from "./ingest.ts";
 import { ZipError } from "./zip.ts";
 import { json, readBounded } from "./http.ts";
@@ -27,9 +33,13 @@ export interface HandlerDeps {
   resolveUser: (req: Request) => Promise<string | null>;
   /** null disables /sweep (503): an unset secret must never mean "open". */
   sweepSecret: string | null;
+  /** The athlete's daily request and byte budget for the user routes. Required: no budget is not "unlimited". */
+  budget: SyncBudget;
   log?: (fields: Record<string, unknown>) => void;
   /** Report an error that is OURS (the database), never Garmin saying no. */
   capture?: (e: unknown, tags: Record<string, string | undefined>) => Promise<void>;
+  /** The upload pipeline; injected only by tests, to prove a refused upload never reaches a parser. */
+  ingestUpload?: typeof ingestUpload;
 }
 
 const BACKFILL_MAX_DAYS = 400;
@@ -58,15 +68,32 @@ function pullStatus(r: GarminRunResult): number {
 /** Multipart framing around a 25 MB file is small; this is its allowance. */
 const MULTIPART_OVERHEAD = 64 * 1024;
 
-async function readUpload(req: Request): Promise<{ name: string; bytes: Uint8Array } | Response> {
+async function readUpload(
+  req: Request,
+  gate: BudgetGate,
+  budgetDown: (e: unknown) => Promise<Response>,
+): Promise<{ name: string; bytes: Uint8Array } | Response> {
   const tooBig = () => json({ error: `Upload is over ${UPLOAD_MAX_BYTES} bytes.` }, 413);
   const declared = Number(req.headers.get("content-length") ?? "0");
   if (declared > UPLOAD_MAX_BYTES + MULTIPART_OVERHEAD) return tooBig();
+  // A declared size over today's byte budget is refused before a byte is read.
+  if (declared > 0) {
+    const over = gate.precheckBytes(declared);
+    if (over) return over;
+  }
   const type = req.headers.get("content-type") ?? "";
   const multipart = type.startsWith("multipart/form-data");
   // Bounded BEFORE either parser runs.
   let body = await readBounded(req, multipart ? UPLOAD_MAX_BYTES + MULTIPART_OVERHEAD : UPLOAD_MAX_BYTES);
   if (body === null) return tooBig();
+  // Charged on what arrived (a chunked or lying body included), still before
+  // the multipart parser or any file parser runs.
+  try {
+    const over = await gate.chargeBytes(body.byteLength);
+    if (over) return over;
+  } catch (e) {
+    return await budgetDown(e);
+  }
   if (multipart) {
     let form: FormData;
     try {
@@ -126,12 +153,32 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
   const userId = await deps.resolveUser(req);
   if (!userId) return json({ error: "Sign in first" }, 401);
 
+  // The athlete's daily budget (ST-141): one request charged before any body
+  // is read, parsed or stored. A store that cannot answer closes the route
+  // (503, retryable), never opens it.
+  const budgetDown = async (e: unknown): Promise<Response> => {
+    await deps.capture?.(e, { stage: "budget", user_id: userId });
+    return json({ error: "Could not check today's endurance sync budget. Try again shortly." }, 503);
+  };
+  const refusedByBudget = (res: Response): Response => {
+    log({ mode, user_id: userId, ms: Date.now() - started, budget: "refused", status: res.status });
+    return res;
+  };
+  let gate: BudgetGate;
+  try {
+    const opened = await openBudget(deps.budget, userId);
+    if (opened instanceof Response) return refusedByBudget(opened);
+    gate = opened;
+  } catch (e) {
+    return await budgetDown(e);
+  }
+
   if (mode === "upload") {
-    const got = await readUpload(req);
-    if (got instanceof Response) return got;
+    const got = await readUpload(req, gate, budgetDown);
+    if (got instanceof Response) return got.status === 429 ? refusedByBudget(got) : got;
     if (got.bytes.length === 0) return json({ error: "Empty upload." }, 400);
     try {
-      const results = await ingestUpload(deps.store, userId, got.name, got.bytes);
+      const results = await (deps.ingestUpload ?? ingestUpload)(deps.store, userId, got.name, got.bytes);
       log({ mode, user_id: userId, ms: Date.now() - started, files: results.length,
         statuses: results.map((r) => r.status) });
       const anyOk = results.some((r) => r.status !== "rejected");
