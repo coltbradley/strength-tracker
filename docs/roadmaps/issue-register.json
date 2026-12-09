@@ -6,10 +6,10 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 214,
+    "completed_code": 216,
     "decision": 20,
     "needs_reproduction": 17,
-    "deferred": 17
+    "deferred": 15
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -14715,17 +14715,21 @@
         "INFRA-5",
         "A-35"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
-        " .github/workflows/deploy.yml:29 contents:write workflow-wide; actions tagged at 45 and CLI latest at 100; CI similarly tags actions."
+        " .github/workflows/deploy.yml:29 contents:write workflow-wide; actions tagged at 45 and CLI latest at 100; CI similarly tags actions.",
+        "2026-12-09 (ST-49, chore/ci-workflow-hygiene): every action in .github/workflows/deploy.yml and .github/workflows/ci.yml is pinned to the full commit SHA its tag resolved to that day, release in a trailing comment (checkout v7.0.1, setup-node v6.5.0, setup-deno v2.0.5, supabase/setup-cli v3.2.0, actions-gh-pages v4.1.0; the runners' own logs had downloaded those commits). The Supabase CLI was already pinned (version: 3.5.0, since 2026-12-07) and its flags are unchanged. deploy.yml's workflow-wide contents: write is now permissions: {} with contents: read on changes and supabase and contents: write on pages only (its gh-pages push); ci.yml has permissions: {} and contents: read per job. The upgrade process is written in docs/deploy.md (Pinned actions and tools)."
       ],
       "test_evidence": [
-        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03)."
+        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03).",
+        "2026-12-09: both workflows parse (Ruby Psych) and a structural comparison with origin/main shows deploy.yml differs only in action refs and permissions. node --test scripts/check-deploy-contract.test.mjs scripts/check-invariants.test.mjs scripts/release-ledger.test.mjs: 38 passed, 0 failed, with check-deploy-contract.test.mjs unchanged. The workflows were not executed: GitHub Actions cannot run locally."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Pin actions/CLI, scope permissions per job and review update process in a small infra slice.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: the pinned workflows have not run on GitHub Actions yet.",
+      "next_action": "Watch the first CI run on the PR and the first deploy after merge (the change touches deploy.yml, so every job runs): changes and supabase succeed on a read-only token, the gh-pages push succeeds on contents: write, and the receipt line has served_sha equal to sha. Then record acceptance and archive the plan.",
       "files": [
-        ".github/workflows/deploy.yml"
+        ".github/workflows/deploy.yml",
+        ".github/workflows/ci.yml",
+        "docs/deploy.md"
       ],
       "acceptance": [
         "Changes/Supabase jobs lack unused content write permission; dependency versions pinned and intentional upgrades verified."
@@ -14748,13 +14752,13 @@
           "title": "workflow hygiene (unpinned actions, wide permissions, `latest` CLI)"
         }
       ],
-      "notes": "P3 preventive hygiene, no exploitation observed.",
+      "notes": "P3 preventive hygiene, no exploitation observed. 2026-12-09: implemented on chore/ci-workflow-hygiene (spec docs/superpowers/plans/2026-12-09-ci-workflow-hygiene.md). Deno v2.x, Node 22 and the runner images still float within a major, recorded there as deliberate.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Pin actions/CLI, scope permissions per job and review update process in a small infra slice.",
+      "implementation_boundary": "Pin actions to commit SHAs with release comments, keep the CLI at 3.5.0 and every deploy flag, scope the token per job, document the upgrade process. Job order, gates, needs, concurrency and flags unchanged.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -14762,6 +14766,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-49 (owner go 2026-12-09): actions pinned to commit SHAs in deploy.yml and ci.yml, token scoped per job (only pages writes), upgrade verification documented in docs/deploy.md. Not yet run on GitHub Actions; acceptance pending the first CI and deploy runs."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-087"
@@ -14839,19 +14848,24 @@
         "INFRA-7",
         "A-144"
       ],
-      "status": "deferred",
+      "status": "completed_code",
       "source_evidence": [
         " .github/workflows/ci.yml:1 Deno checks lack --frozen and no concurrency.",
-        "scripts/coach-eval/stack.test.mjs:1 not in CI node test line."
+        "scripts/coach-eval/stack.test.mjs:1 not in CI node test line.",
+        "2026-12-09 (ST-50, chore/ci-workflow-hygiene): ci.yml's deno job first resolves every function's graph (index.ts and every tracked *test.ts) and scripts/garmin-mac/pull.ts with deno install --frozen, before any check or test runs; every install in both workflows is npm ci; every ci.yml job ends with a lockfiles-unchanged step that fails on a modified or new package-lock.json or deno.lock. The database job runs npm --prefix scripts/coach-eval ci and node --test scripts/coach-eval/stack.test.mjs scripts/coach-eval/fetch-turns.test.mjs (pure: in-process PGlite and a stub CLI), listed in AGENTS.md (Tests, by area) and scripts/coach-eval/README.md. ci.yml has a concurrency group per pull request with cancel-in-progress only for pull_request; push and workflow_dispatch runs each get their own group and are never cancelled; jobs have timeout-minutes 45/20/20. deploy.yml keeps group: deploy, cancel-in-progress: false and no timeouts."
       ],
       "test_evidence": [
-        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03)."
+        "node --test scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs: 17 passed; relay/supervisor tests: 8 passed, 0 failed (local loopback escalation, 2026-10-03).",
+        "2026-12-09, Deno 2.9.8 (the version CI resolved that day): with push-alerts' @sentry/deno range moved off its lock, deno install --frozen exited 1 while the unfrozen deno check index.ts (CI's and deploy's command) exited 0 and rewrote deno.lock; with the committed locks the frozen step and the whole deno job sequence passed (mcp-server 544, coach 126, push-alerts 30, endurance-sync 121, garmin-mac 22 tests) and no lockfile changed.",
+        "2026-12-09, Node 22: node --test scripts/coach-eval/stack.test.mjs scripts/coach-eval/fetch-turns.test.mjs: 6 passed, 0 failed. The new stack.test.mjs assertions were witnessed failing on a renamed fixture column, a renamed column in a checks.mjs grading query and a misspelled case check key. The workflows were not executed: GitHub Actions cannot run locally."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Add frozen lock checks and justified pure eval suite coverage; define CI concurrency without cancelling releases.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-09: the new CI steps have not run on GitHub Actions yet.",
+      "next_action": "Watch the first CI run on the PR: the frozen step, the coach-eval steps and the three lockfiles-unchanged steps pass, and a superseded PR run is cancelled while main runs are not. Then record acceptance and archive the plan.",
       "files": [
         ".github/workflows/ci.yml",
-        "scripts/coach-eval/stack.test.mjs"
+        "scripts/coach-eval/stack.test.mjs",
+        "scripts/coach-eval/README.md",
+        "AGENTS.md"
       ],
       "acceptance": [
         "Locks cannot drift in CI, pure stack tests run where documented, work-in-progress validation is bounded."
@@ -14874,13 +14888,13 @@
           "title": "CI/doc gaps"
         }
       ],
-      "notes": "Backend release gating consequence is BE-083, not duplicated here.",
+      "notes": "Backend release gating consequence is BE-083, not duplicated here. 2026-12-09: implemented on chore/ci-workflow-hygiene (spec docs/superpowers/plans/2026-12-09-ci-workflow-hygiene.md).",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Add frozen lock checks and justified pure eval suite coverage; define CI concurrency without cancelling releases.",
+      "implementation_boundary": "Frozen deno resolution and a lockfile guard in ci.yml without changing the check/test commands deploy.yml repeats; the pure coach-eval tests in the database job; per-PR cancelling concurrency that never cancels push, dispatch or deploy runs.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -14888,6 +14902,11 @@
           "date": "2026-10-03",
           "status": "deferred",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-09",
+          "status": "completed_code",
+          "reason": "ST-50 (owner go 2026-12-09): frozen deno resolution and a lockfile guard in ci.yml, the pure coach-eval tests in CI with stack.test.mjs extended, per-PR cancelling concurrency and job timeouts. Not yet run on GitHub Actions; acceptance pending the first CI run."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-089"

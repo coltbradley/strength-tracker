@@ -12,7 +12,10 @@ status: active
 - **Files:** `.github/workflows/deploy.yml`, `.github/workflows/ci.yml`,
   `scripts/coach-eval/stack.test.mjs`, plus the docs that describe them
   (`docs/deploy.md`, the "Tests, by area" block in `AGENTS.md`,
-  `scripts/coach-eval/README.md`) and the register.
+  `scripts/coach-eval/README.md`), the register and its derived views, and
+  an operator acceptance channel for each item in
+  `scripts/acceptance/manifest.mjs` (`generate.test.mjs` requires one for
+  every `completed_code` item).
 - **Status stays `active`** until the first CI and deploy runs after merge
   have been watched (below); the workflows cannot be run locally.
 
@@ -73,10 +76,13 @@ documented, work-in-progress validation is bounded.
    (`check-deploy-contract.test.mjs`) and the deploy gate is unchanged.
 3. **No lockfile changes.** Every `ci.yml` job ends with "lockfiles
    unchanged": it fails if any tracked `package-lock.json` or `deno.lock` was
-   modified, or a new one appeared, during the run.
+   modified, or a new one appeared, during the run. It runs under
+   `if: ${{ !cancelled() }}`, so drift is reported even when an earlier test
+   failed.
 4. **Eval coverage.** The database job runs `npm --prefix scripts/coach-eval
    ci` and `node --test scripts/coach-eval/stack.test.mjs
-   scripts/coach-eval/fetch-turns.test.mjs` after the seed build. Both are
+   scripts/coach-eval/fetch-turns.test.mjs` right after `check-selects`, beside
+   the other schema-replay checks and before the long `node --test` list. Both are
    pure: in-process PGlite and a stub CLI, with no PostgREST, Deno, network or
    key. `stack.test.mjs` already pinned the auth.users-before-mcp_tokens
    order; it now also applies every fixture state (and switches out of the
@@ -135,6 +141,15 @@ documented, work-in-progress validation is bounded.
   one-commit fix, and the deploy gate (unfrozen) is unaffected.
 - A cancelled PR run reports its required checks as cancelled until the
   newest run finishes.
+- Pre-existing, not this change: `ci.yml`'s database job is red on `main`
+  (runs on 2026-12-09) at the long `node --test` step, because BE-074 and
+  BE-075 were closed as `completed_code` without an acceptance channel in
+  `scripts/acceptance/manifest.mjs`, which fails `generate.test.mjs` and the
+  committed-checklist tests after it. This change gives BE-087 and BE-089
+  their channels, so it adds nothing to that failure, but the checklist
+  cannot be regenerated until BE-074 and BE-075 have channels too. The new
+  coach-eval steps run before that step, and the lockfile guard runs after a
+  failure, so the first CI run still exercises them.
 - Observed, not changed: GitHub keeps one pending run per concurrency group,
   so with `group: deploy` a third push while one deploy runs replaces the
   queued one (it never started, so nothing is cancelled mid-deploy). The run
@@ -160,16 +175,24 @@ Not executed on GitHub Actions in this change. Locally, on 2026-12-09:
   scripts/coach-eval/fetch-turns.test.mjs` under Node 22.
 - The deno job's sequence (frozen step, then every `deno check` and
   `deno test`) under Deno 2.9.8, the version CI resolved that day, with no
-  lockfile change afterwards.
+  lockfile change afterwards; the frozen step and the guard, extracted from
+  `ci.yml` and run as written, pass on the committed locks and fail on the
+  drifted push-alerts lock.
+- `node --test scripts/acceptance/*.test.mjs`: the same 15 failures as
+  `main`, all from the BE-074/BE-075 coverage gap above; BE-087 and BE-089
+  are covered.
 
 After merge (the orchestrator watches; this change touches `deploy.yml`, so
 the first push runs every job):
 
-- CI on the PR: the frozen step, the coach-eval steps and three "lockfiles
-  unchanged" steps pass; checkout, setup-node and setup-deno run from the
-  pinned SHAs.
+- CI on the PR: the frozen step, the coach-eval steps and the three
+  "lockfiles unchanged" steps pass; checkout, setup-node and setup-deno run
+  from the pinned SHAs. The database job as a whole stays red until the
+  BE-074/BE-075 acceptance gap is fixed.
 - The first deploy: `changes` and `supabase` succeed on a read-only token,
   every `backend check:` passes, `db push` reports the remote up to date, the
   four functions deploy, the gh-pages push succeeds on `contents: write`, and
   the `receipt` line has `served_sha` equal to `sha`.
-- Then set this plan to `done` and move it to `docs/superpowers/archive/`.
+- Then record acceptance on BE-087 and BE-089, set this plan to `done` and
+  move it to `docs/superpowers/archive/plans/` (the register names it only in
+  its notes, so `validate-issue-register.mjs` does not depend on the path).
