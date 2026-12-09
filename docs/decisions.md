@@ -8050,6 +8050,52 @@ MODERATE and fixed. Section 10's questions:
 - **Worker readings accepted as built:** TP-2 and TP-5 judgment calls, the
   TP-12 screening question wording, #155 and #109 evidence wording.
 
+## 2026-12-09: The MCP timezone is cached per request; feedback takes a retry key (ST-37, ST-38)
+
+Register `BE-037` and `BE-043`, deferred since 2026-10-03, done after the
+owner's go. Spec:
+`docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`.
+Branch `fix/mcp-tz-cache-feedback-idempotency`.
+
+**Timezone (supersedes the isolate-lifetime cache in "2026-08-27 'today' is
+one date" above).**
+- What changed: `lib/dates.ts` `appTz` caches the zone for one request, in a
+  `WeakMap` keyed by the per-request `Db` handle. Each entry records the owner
+  it was read for, and a lookup for any other owner is a miss.
+- The bound: a committed change to `user_config.tz`, or to the `app_config`
+  default, is used by every request that starts after it. A failed read or an
+  unusable zone is not cached.
+- Why not a module-scope TTL: the old `Map<ownerId, tz>` was keyed correctly
+  but broke the MCP identity rule that nothing derived from a user id is
+  cached at module scope. It also never evicted. Any TTL leaves this server's
+  "today" disagreeing with `app_tz(user_id)` in the views, which is the defect
+  the August decision fixed.
+- The cost: one `app_tz` RPC per request that needs a date, shared by
+  every caller inside it.
+- Found on the way: three `evidence_policy.test.ts` assertions listed every
+  RPC call. They passed only because an earlier test had cached the zone, and
+  one failed when run alone on main. They now assert the catalogue calls.
+
+**Feedback retry key.**
+- What changed: `submit_feedback` takes an optional `operation_id`, backed by
+  `feedback.operation_id` and `unique (user_id, operation_id)` (migration
+  `20261209200000`). It follows `upsert_program` and
+  `repeat_planned_workout`. It is not named `request_id`, because the
+  guard's error text already gives the model a server `request_id`.
+- Insert first. A conflict on that constraint reads the owner's own row. The
+  same report returns its id with `replayed: true`. A different report under
+  the key is refused, never merged.
+- No title matching. `source` is not compared.
+- `feedback` is never synced, so there is no `sync.stream_changed`.
+
+**Rejected:**
+- *A per-isolate TTL for the timezone (60 s, 5 min).* See above.
+- *Returning the first id when a key is reused for different content.* It
+  would silently drop a report the caller meant to file.
+- *A partial unique index (`where operation_id is not null`).* NULLs are
+  already distinct in a full constraint, and a named constraint is what the
+  tool matches on a conflict.
+
 ## 2026-12-09: the in-app coach's tools are a reviewed allowlist (ST-39, BE-055)
 
 **Decision:** the coach's `mcp_toolset` is OFF by default

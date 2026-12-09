@@ -50,10 +50,9 @@ This row is the fallback. Each person's `user_config.tz` overrides it;
 `app_tz(user_id)` falls back to this default and then UTC. SQL views use the
 owner of each row, and MCP `lib/dates.ts` resolves the caller's timezone when
 it supplies dates such as `training_maxes.effective_date`.
-Set the user's timezone before recording a training max. The current MCP
-implementation caches timezone values by owner for the life of an isolate;
-a changed timezone takes effect on cold start or function redeployment.
-The cache-lifetime consequence remains tracked as `BE-037` in the issue register.
+Set the user's timezone before recording a training max. The MCP server
+reads the timezone once per request (`BE-037`), so a changed timezone is used
+by the next MCP call, with no cold start or redeploy needed.
 
 ## 2. Your user
 
