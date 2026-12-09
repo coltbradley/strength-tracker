@@ -273,7 +273,7 @@ export function registerManageExercises(
         // ST-20: a shared row needs a listed library editor; the default list
         // names nobody. After the visibility check (another account's custom
         // row stays unknown) and before anything is written.
-        assertMayEditLibraryRow(args.id, existing[0].source, db.ownerId);
+        assertMayEditLibraryRow(args.id, row.source, db.ownerId);
 
         const patch: Record<string, unknown> = {};
         for (
