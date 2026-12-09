@@ -1189,9 +1189,9 @@ export function judge(attempts) {
 /**
  * Time every probe; returns rows sorted slowest first. `scale` overrides the
  * runner calibration (tests); `retries` rounds re-time what came out over;
- * `budget` maps a probe name to its unscaled budget (default: BUDGETS).
+ * `budgetOf` maps a probe name to its unscaled budget (default: BUDGETS).
  */
-export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retries = RETRIES, scale, filter, budget = budgetFor, log = () => {} } = {}) {
+export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retries = RETRIES, scale, filter, budgetOf = budgetFor, log = () => {} } = {}) {
   const probes = (await listProbes(db, userId)).filter((p) => !filter || filter(p));
   const roundScale = async () => scale ?? runnerScale(await calibrate(db));
   const timed = async (p, budget) => {
@@ -1212,7 +1212,7 @@ export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retr
   const scales = [s];
   const state = [];
   for (const p of probes) {
-    const a = await timed(p, budget(p.name) * s);
+    const a = await timed(p, budgetOf(p.name) * s);
     state.push({ p, attempts: [a], rows: a.rows });
     log(`  ${Math.min(...a.times).toFixed(1).padStart(9)} ms  ${p.name}`);
   }
@@ -1225,7 +1225,7 @@ export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retr
     s = await roundScale();
     scales.push(s);
     log(`  retry ${round} (runner scale ${s.toFixed(2)}): ${suspects.map((x) => x.p.name).join(", ")}`);
-    for (const x of suspects) x.attempts.push(await timed(x.p, budget(x.p.name) * s));
+    for (const x of suspects) x.attempts.push(await timed(x.p, budgetOf(x.p.name) * s));
   }
   const rows = state
     .map(({ p, attempts, rows }) => ({ name: p.name, object: p.object, role: p.role, rows, ...judge(attempts) }))

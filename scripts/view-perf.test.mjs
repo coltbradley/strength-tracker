@@ -373,7 +373,7 @@ async function eligibilityWithoutStatistics() {
   const [{ n: stats }] = (await db.query(`select count(*)::int n from pg_statistic where starelid = 'public.activities'::regclass`)).rows;
   const before = await liveActivityEstimate();
   const readers = await eligibilityReaders();
-  const timed = await measure(db, { runs: 2, filter: (p) => readers.includes(p.object), budget: () => NO_STATS_BUDGET_MS });
+  const timed = await measure(db, { runs: 2, filter: (p) => readers.includes(p.object), budgetOf: () => NO_STATS_BUDGET_MS });
   // The old definitions are quadratic per athlete without statistics (seconds
   // for a main lifter), so compare on noise users here, one per time zone;
   // with statistics, the parity test compares every user.
@@ -430,7 +430,8 @@ test("#140: without statistics, every view that reads v_activity_model_eligibili
     for (const role of ["rls", "service"]) assert.ok(timed.some((r) => r.name === `${v} (${role})`), `${v} (${role}) timed`);
   }
   t.diagnostic(
-    `without statistics, budget ${NO_STATS_BUDGET_MS} ms at runner scale ` +
+    `the lifter's live activities: ${before.actual}; the planner expected ${before.estimated} without statistics, ` +
+      `${after.estimated} after ANALYZE. Without statistics, budget ${NO_STATS_BUDGET_MS} ms at runner scale ` +
       `${timed.scales.map((s) => s.toFixed(2)).join(", ")} (fastest of runs, PGlite):\n${formatTable(timed)}`,
   );
   assert.deepEqual(
