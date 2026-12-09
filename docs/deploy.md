@@ -645,6 +645,15 @@ To see who is near a limit, in the SQL editor (no client can read the table):
 `select * from endurance_sync_usage order by day desc, bytes desc limit 20;`.
 Raising a limit needs no migration and no counter reset.
 
+GPS routes (ST-178): every import now derives the activity's route into
+`activity_routes` (migration `20261209270000`). Push the migration before the
+function. A function deployed first only logs `route: "failed"` per import and
+imports everything else, because a route never fails an import. Once both are
+live, backfill the activities already held, once, from the owner's Mac:
+`scripts/garmin-mac/run.sh routes` (`scripts/garmin-mac/README.md`, step 6).
+Run it again after a change to the derivation version or to
+`user_config.route_privacy_radius_m`.
+
 What the routes answer besides that (ST-43 to ST-46,
 `docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no
 setting to change:

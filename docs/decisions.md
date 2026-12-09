@@ -8293,3 +8293,62 @@ chain.
     answers ... until your account is deleted") stays true while no client
     offers the delete. The client that adds it changes that copy in the same
     change.
+
+## 2026-12-09: GPS route geometry (ST-178)
+
+Linear ST-178 builds the owner's ST-177 decision ("GPS routes (ST-177)" in
+"Owner decisions, taken as recommended" above). Plan:
+`docs/superpowers/plans/2026-12-09-route-geometry.md`. Branch
+`feat/route-geometry`. Migration `20261209270000`.
+
+- **One table, owner-only.** `activity_routes`, one row per canonical activity
+  whose raw file has GPS that survives the trim, keyed by `activity_id`, with
+  the composite `(activity_id, user_id)` FK the other activity child tables
+  use. RLS: the owner's SELECT only. No client insert, update or delete
+  policy or grant: endurance-sync derives the row from the file, as the
+  service role. anon has no grant at all.
+- **What a row holds.** Encoded polylines (precision 5), one per drawn stretch;
+  the point count (at most 500); the bounding box; kilometre markers from the
+  true start, only on drawn stretches; the trim radius used, the source file's
+  hash and the derivation version, so a better algorithm, a new radius or a
+  replaced file re-derives. No row means not derived yet, no GPS, or nothing
+  left after the trim: an empty route is never stored.
+- **The trim hides circles, not only the ends.** Every point within the radius
+  of the track's first or last point is dropped wherever it falls, and the
+  line breaks there. A loop past the front door mid-run hides that pass too,
+  which a cut of the first and last stretch would not. Fragments under 50 m
+  between hidden stretches are dropped. Simplification runs after the trim,
+  so no stored point is inside a circle (a chord may cross one).
+- **The radius.** No setting existed. `user_config.route_privacy_radius_m`:
+  default 200 m, 100 to 2,000 m, owner-editable through the existing update
+  policy. The 100 m floor is also `activity_routes.trim_radius_m`'s check, so
+  an untrimmed track cannot be stored.
+- **Never synced.** `sync.never_sync`, not a stream. The native spec keeps
+  samples "on demand, not synced", and a route is a location trace: activity
+  detail (ST-179) fetches it by `activity_id` under RLS and caches what it
+  showed, rather than every device holding every route. A map needs the
+  network for its tiles anyway. `user_config` gains a column with a default,
+  so `my_config` re-pulls (`sync.stream_changed('my_config', true, ...)`).
+- **In the personal export** (row 53 of `export_catalogue()`): it is the
+  athlete's own data, read with their own token.
+- **Never exposed.** No view and no SQL function but `export_catalogue()` reads
+  the table (validate-db). No Edge Function but endurance-sync names it
+  (`check-invariants` check 7), so no MCP tool or coach context block can.
+  `AGENTS.md` is at its word budget, so the rule lives in
+  `docs/rules/endurance-and-wellbeing.md` and those two checks.
+- **Ingest.** A route is derived after a canonical row's laps and streams land
+  (inserted, repaired, upgraded), from the same file. A failure is reported
+  and returned as `route: "failed"`; the import never fails for it. A
+  lower-fidelity duplicate gets no second route.
+- **Backfill.** A `/mac` op `routes` pages the owner's activities by id and
+  derives on the server from the stored files, skipping current routes without
+  a download. `scripts/garmin-mac/run.sh routes [--after <id>]` loops it.
+  Idempotent and resumable, no migration reads a file, and no service-role
+  key leaves Supabase. Other athletes' older uploads have no driver yet: their
+  new imports get routes at ingest.
+- **Formats.** FIT (records' positions), GPX (`trkpt`, with or without
+  `<time>`) and TCX (`Trackpoint/Position`). A GPX without times is still
+  refused as an activity; only its route is readable.
+- **Not done here.** Any screen (ST-179 draws it). Per-activity jitter of the
+  radius against triangulating the circle's centre from many runs' entry
+  points: the rows are owner-only, so it waits for a decision to share routes.

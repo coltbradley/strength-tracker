@@ -1,0 +1,398 @@
+// GPS route geometry (ST-178), as the owner decided in ST-177 (docs/decisions.md
+// 2026-12-09): one simplified route per activity, owner-only, start and end
+// trimmed for privacy, never sent to the coach or any model.
+//
+// Pure. A stored file's bytes become its positioned track (trackFromFile), and
+// the track becomes what activity_routes stores (deriveRoute). Nothing here
+// touches the database: ingest.ts writes the row (writeRoute, backfillRoutes).
+//
+// THE TRIM. Every point within the radius of the track's first point or of its
+// last point is dropped, wherever in the activity it falls, and the line is
+// broken there (a new segment) rather than drawn across the circle: a loop
+// that passes the front door mid-run hides that pass too. A fragment shorter
+// than MIN_SEGMENT_M between hidden stretches is dropped as well: it is GPS
+// jitter at the circle's edge and would only trace the circle. The trim runs
+// on the full-resolution track, before simplifying, so no stored point is
+// inside a circle (a simplified chord between two kept points may cross one).
+// The radius is never below MIN_PRIVACY_RADIUS_M: deriveRoute refuses a
+// smaller one, as the table's check does.
+//
+// SIMPLIFYING. Douglas-Peucker, run once to rank every point by the deviation
+// at which it would be kept (a child never outranks its parent), then the
+// MAX_ROUTE_POINTS most significant points at or above MIN_TOLERANCE_M are
+// kept, every segment's two ends always. A track over MAX_DP_INPUT points is
+// thinned evenly first, so the cost is bounded whatever the file.
+//
+// STORED. Each segment as an encoded polyline (Google's algorithm, precision 5:
+// 1e-5 degree steps, about a metre), the bounding box of the stored points,
+// and where each whole kilometre from the TRUE start falls (the file's own
+// distance when every point has one, else summed along the track), kept only
+// on a stretch that is drawn. No row (null) when the file has no GPS or
+// nothing is left after the trim: an empty route is never stored.
+import { Decoder, Stream } from "@garmin/fitsdk";
+import { attr, blocks, detectFormat, haversine, ParseError, tag } from "./parse.ts";
+
+/** Bump when the derivation changes; the backfill re-derives every older row. */
+export const ROUTE_VERSION = 1;
+/** user_config.route_privacy_radius_m's default (20261209270000). */
+export const DEFAULT_PRIVACY_RADIUS_M = 200;
+/** user_config.route_privacy_radius_m and activity_routes.trim_radius_m bounds. */
+export const MIN_PRIVACY_RADIUS_M = 100;
+export const MAX_PRIVACY_RADIUS_M = 2000;
+/** "A few hundred points": what a phone-width map can show, across every segment. */
+export const MAX_ROUTE_POINTS = 500;
+/** activity_routes.segments' cardinality bound. */
+export const MAX_SEGMENTS = 50;
+/** A point that moves the line by less than this is GPS noise, not shape. */
+export const MIN_TOLERANCE_M = 2;
+/** A stretch between hidden ones shorter than this is dropped (above). */
+export const MIN_SEGMENT_M = 50;
+/**
+ * Points the simplifier ranks at most; a longer track is thinned evenly first.
+ * Douglas-Peucker is quadratic at worst (a zigzag splits one point at a time),
+ * so this bounds the derivation's CPU inside an edge worker's budget whatever
+ * the file: 5,000 points is a 25 m spacing on a 100 km ultra, for a 500-point line.
+ */
+export const MAX_DP_INPUT = 5_000;
+/** activity_routes.km_markers' length bound. */
+export const MAX_KM_MARKERS = 1000;
+/** The most rounding to 1e-5 degrees moves a point (0.79 m at worst), rounded up. */
+export const ROUNDING_SLACK_M = 1;
+
+export interface TrackPoint {
+  lat: number;
+  lon: number;
+  /** Metres from the activity's start as the file measured it, or null. */
+  dist: number | null;
+}
+
+/** What activity_routes stores, less the activity, its owner and the file's hash. */
+export interface RouteGeometry {
+  segments: string[];
+  point_count: number;
+  min_lat: number;
+  max_lat: number;
+  min_lon: number;
+  max_lon: number;
+  /** [km, lat, lon] */
+  km_markers: [number, number, number][];
+  source_points: number;
+  trim_radius_m: number;
+  derivation_version: number;
+}
+
+// ------------------------------------------------------------- reading
+
+/** A coordinate the file really gave: finite, in range, and not the 0,0 a watch writes before a fix. */
+function position(lat: number | null, lon: number | null): { lat: number; lon: number } | null {
+  if (lat === null || lon === null || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  if (lat === 0 && lon === 0) return null;
+  return { lat, lon };
+}
+
+/** A number from XML text; empty is absent, never 0 (Number("") is 0). */
+function xmlNumber(s: string | null): number | null {
+  if (s === null || s.trim() === "") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Semicircles (FIT's sint32 angle) to degrees. */
+const SEMICIRCLE_DEG = 180 / 2 ** 31;
+
+function fitTrack(bytes: Uint8Array): TrackPoint[] {
+  const whole = bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
+  const stream = Stream.fromArrayBuffer(whole ? bytes.buffer as ArrayBuffer : bytes.slice().buffer);
+  if (!Decoder.isFIT(stream)) throw new ParseError("not a FIT file");
+  const decoder = new Decoder(stream);
+  if (!decoder.checkIntegrity()) throw new ParseError("FIT file failed its integrity check (CRC or size)");
+  // Positions and distance only: no component expansion or type names, a
+  // quarter of parse.ts's decode.
+  const { messages, errors } = decoder.read({
+    applyScaleAndOffset: true,
+    expandSubFields: false,
+    expandComponents: false,
+    convertTypesToStrings: false,
+    convertDateTimesToDates: false,
+    mergeHeartRates: false,
+  });
+  if (errors.length > 0) throw new ParseError(`FIT decode: ${String((errors[0] as Error)?.message ?? errors[0])}`);
+  const records = ((messages as Record<string, Record<string, unknown>[] | undefined>).recordMesgs ?? []);
+  const out: TrackPoint[] = [];
+  for (const r of records) {
+    const lat = typeof r.positionLat === "number" ? r.positionLat * SEMICIRCLE_DEG : null;
+    const lon = typeof r.positionLong === "number" ? r.positionLong * SEMICIRCLE_DEG : null;
+    const p = position(lat, lon);
+    if (!p) continue;
+    const d = typeof r.distance === "number" && Number.isFinite(r.distance) && r.distance >= 0 ? r.distance : null;
+    out.push({ ...p, dist: d });
+  }
+  return out;
+}
+
+/** Every <trkpt> in file order. A point needs no <time>: a drawn GPX has none. */
+export function gpxTrack(text: string): TrackPoint[] {
+  const out: TrackPoint[] = [];
+  for (const p of blocks(text, "trkpt")) {
+    const pos = position(xmlNumber(attr(p.attrs, "lat")), xmlNumber(attr(p.attrs, "lon")));
+    if (pos) out.push({ ...pos, dist: null });
+  }
+  return out;
+}
+
+/** Every <Trackpoint> with a <Position>, in file order, with its DistanceMeters. */
+export function tcxTrack(text: string): TrackPoint[] {
+  const out: TrackPoint[] = [];
+  for (const tp of blocks(text, "Trackpoint")) {
+    const where = tag(tp.body, "Position");
+    if (where === null) continue;
+    const pos = position(xmlNumber(tag(where, "LatitudeDegrees")), xmlNumber(tag(where, "LongitudeDegrees")));
+    if (!pos) continue;
+    const d = xmlNumber(tag(tp.body, "DistanceMeters"));
+    out.push({ ...pos, dist: d !== null && d >= 0 ? d : null });
+  }
+  return out;
+}
+
+/** The positioned points of a stored FIT, GPX or TCX, in file order. None is []. */
+export function trackFromFile(name: string, bytes: Uint8Array): TrackPoint[] {
+  const fmt = detectFormat(name, bytes);
+  if (fmt === "fit") return fitTrack(bytes);
+  if (fmt === "gpx") return gpxTrack(new TextDecoder().decode(bytes));
+  if (fmt === "tcx") return tcxTrack(new TextDecoder().decode(bytes));
+  throw new ParseError(`${name}: not a FIT, GPX or TCX file`);
+}
+
+// ------------------------------------------------------------- geometry
+
+const metres = (a: TrackPoint, b: TrackPoint) => haversine([a.lat, a.lon], [b.lat, b.lon]);
+const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
+
+/** Distance from (px, py) to the segment (ax, ay)-(bx, by), in the same units. */
+function toSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * Douglas-Peucker as ranks: rank[i] is the tolerance at which point i would
+ * still be kept, capped by its parent's so a child never outranks it. The
+ * ends are Infinity. Iterative: a long track never recurses.
+ */
+export function dpRanks(xs: number[], ys: number[]): Float64Array {
+  const n = xs.length;
+  const rank = new Float64Array(n);
+  if (n === 0) return rank;
+  rank[0] = Infinity;
+  rank[n - 1] = Infinity;
+  const stack: [number, number, number][] = [[0, n - 1, Infinity]];
+  while (stack.length > 0) {
+    const [a, b, cap] = stack.pop()!;
+    if (b - a < 2) continue;
+    let best = a + 1;
+    let bestD = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = toSegment(xs[i], ys[i], xs[a], ys[a], xs[b], ys[b]);
+      if (d > bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    const r = Math.min(bestD, cap);
+    rank[best] = r;
+    stack.push([a, best, r], [best, b, r]);
+  }
+  return rank;
+}
+
+/** Google's encoded polyline, precision 5, for already-rounded points. */
+export function encodePolyline(points: { lat: number; lon: number }[]): string {
+  let out = "";
+  let pLat = 0;
+  let pLon = 0;
+  const one = (v: number) => {
+    let s = v < 0 ? ~(v << 1) : v << 1;
+    let chunk = "";
+    while (s >= 0x20) {
+      chunk += String.fromCharCode((0x20 | (s & 0x1f)) + 63);
+      s >>>= 5;
+    }
+    return chunk + String.fromCharCode(s + 63);
+  };
+  for (const p of points) {
+    const lat = Math.round(p.lat * 1e5);
+    const lon = Math.round(p.lon * 1e5);
+    out += one(lat - pLat) + one(lon - pLon);
+    pLat = lat;
+    pLon = lon;
+  }
+  return out;
+}
+
+/** The inverse of encodePolyline (what a map client does; the tests use it). */
+export function decodePolyline(s: string): { lat: number; lon: number }[] {
+  const out: { lat: number; lon: number }[] = [];
+  let i = 0;
+  let lat = 0;
+  let lon = 0;
+  const one = (): number => {
+    let shift = 0;
+    let result = 0;
+    let b: number;
+    do {
+      if (i >= s.length) throw new Error("truncated polyline");
+      b = s.charCodeAt(i++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    return result & 1 ? ~(result >> 1) : result >> 1;
+  };
+  while (i < s.length) {
+    lat += one();
+    lon += one();
+    out.push({ lat: lat / 1e5, lon: lon / 1e5 });
+  }
+  return out;
+}
+
+/** Metres from the start along the track: the file's own when every point has one and it never falls. */
+function cumulative(track: TrackPoint[]): number[] {
+  const own = track.every((p, i) => p.dist !== null && (i === 0 || p.dist >= track[i - 1].dist!));
+  if (own) return track.map((p) => p.dist!);
+  const out = [0];
+  for (let i = 1; i < track.length; i++) out.push(out[i - 1] + metres(track[i - 1], track[i]));
+  return out;
+}
+
+/**
+ * The route activity_routes stores for this track, trimmed by `radiusM`
+ * around its first and last point, or null when nothing is left to draw (no
+ * GPS, or every point hidden). A radius outside the column's bounds throws.
+ */
+export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry | null {
+  if (!Number.isInteger(radiusM) || radiusM < MIN_PRIVACY_RADIUS_M || radiusM > MAX_PRIVACY_RADIUS_M) {
+    throw new RangeError(`privacy radius ${radiusM} m is outside ${MIN_PRIVACY_RADIUS_M}..${MAX_PRIVACY_RADIUS_M} m`);
+  }
+  const pts = track.filter((p) => position(p.lat, p.lon) !== null);
+  if (pts.length < 2) return null;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  // Rounding to 1e-5 degrees moves a point by under a metre, so the circles
+  // are a metre wider than the radius: no STORED point is inside the radius.
+  const reach = radiusM + ROUNDING_SLACK_M;
+  const hidden = (p: TrackPoint) => metres(p, first) <= reach || metres(p, last) <= reach;
+
+  // 1. The trim: runs of consecutive points outside both circles.
+  let runs: { from: number; to: number; length: number }[] = [];
+  let start = -1;
+  const close = (end: number) => {
+    if (start < 0) return;
+    let length = 0;
+    for (let i = start + 1; i <= end; i++) length += metres(pts[i - 1], pts[i]);
+    runs.push({ from: start, to: end, length });
+    start = -1;
+  };
+  for (let i = 0; i < pts.length; i++) {
+    if (hidden(pts[i])) close(i - 1);
+    else if (start < 0) start = i;
+  }
+  close(pts.length - 1);
+  runs = runs.filter((r) => r.to > r.from && r.length >= MIN_SEGMENT_M);
+  if (runs.length > MAX_SEGMENTS) {
+    const keep = new Set([...runs].sort((a, b) => b.length - a.length || a.from - b.from).slice(0, MAX_SEGMENTS));
+    runs = runs.filter((r) => keep.has(r));
+  }
+  if (runs.length === 0) return null;
+
+  // 2. Rank, on a local metric projection, after thinning to MAX_DP_INPUT.
+  const total = runs.reduce((n, r) => n + r.to - r.from + 1, 0);
+  const stride = Math.max(1, Math.ceil(total / MAX_DP_INPUT));
+  let latSum = 0;
+  for (const r of runs) for (let i = r.from; i <= r.to; i++) latSum += pts[i].lat;
+  const cosLat = Math.cos(((latSum / total) * Math.PI) / 180);
+  const R = 6371008.8;
+  const toRad = Math.PI / 180;
+  const ranked: { seg: number; idx: number; rank: number }[] = [];
+  runs.forEach((r, seg) => {
+    const idx: number[] = [];
+    for (let i = r.from; i <= r.to; i++) if ((i - r.from) % stride === 0 || i === r.to) idx.push(i);
+    const xs = idx.map((i) => R * pts[i].lon * toRad * cosLat);
+    const ys = idx.map((i) => R * pts[i].lat * toRad);
+    const rank = dpRanks(xs, ys);
+    idx.forEach((i, k) => ranked.push({ seg, idx: i, rank: rank[k] }));
+  });
+
+  // 3. Keep every segment's ends, then the most significant points.
+  const ends = ranked.filter((p) => p.rank === Infinity);
+  const rest = ranked.filter((p) => p.rank !== Infinity && p.rank >= MIN_TOLERANCE_M)
+    .sort((a, b) => b.rank - a.rank || a.seg - b.seg || a.idx - b.idx)
+    .slice(0, Math.max(0, MAX_ROUTE_POINTS - ends.length));
+  const kept = [...ends, ...rest].sort((a, b) => a.seg - b.seg || a.idx - b.idx);
+
+  // 4. Round, drop a point that rounds onto the one before it, encode.
+  const segments: string[] = [];
+  /** The runs that became a segment: markers go only where a line is drawn. */
+  const drawnRuns: number[] = [];
+  let pointCount = 0;
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  for (let seg = 0; seg < runs.length; seg++) {
+    const line: { lat: number; lon: number }[] = [];
+    for (const k of kept) {
+      if (k.seg !== seg) continue;
+      const p = { lat: round5(pts[k.idx].lat), lon: round5(pts[k.idx].lon) };
+      const prev = line[line.length - 1];
+      if (prev && prev.lat === p.lat && prev.lon === p.lon) continue;
+      line.push(p);
+    }
+    if (line.length < 2) continue;
+    drawnRuns.push(seg);
+    segments.push(encodePolyline(line));
+    pointCount += line.length;
+    for (const p of line) {
+      minLat = Math.min(minLat, p.lat);
+      maxLat = Math.max(maxLat, p.lat);
+      minLon = Math.min(minLon, p.lon);
+      maxLon = Math.max(maxLon, p.lon);
+    }
+  }
+  if (segments.length === 0) return null;
+
+  // 5. Kilometre markers, from the true start, only on a drawn stretch.
+  const cum = cumulative(pts);
+  const drawn = new Int32Array(pts.length).fill(-1);
+  for (const seg of drawnRuns) drawn.fill(seg, runs[seg].from, runs[seg].to + 1);
+  const markers: [number, number, number][] = [];
+  let i = 1;
+  for (let km = 1; markers.length < MAX_KM_MARKERS && km * 1000 <= cum[cum.length - 1]; km++) {
+    const at = km * 1000;
+    while (i < cum.length && cum[i] < at) i++;
+    if (i >= cum.length) break;
+    if (cum[i - 1] > at || drawn[i - 1] < 0 || drawn[i - 1] !== drawn[i]) continue;
+    const span = cum[i] - cum[i - 1];
+    const f = span > 0 ? (at - cum[i - 1]) / span : 0;
+    const p: TrackPoint = {
+      lat: pts[i - 1].lat + f * (pts[i].lat - pts[i - 1].lat),
+      lon: pts[i - 1].lon + f * (pts[i].lon - pts[i - 1].lon),
+      dist: null,
+    };
+    if (hidden(p)) continue;
+    markers.push([km, round5(p.lat), round5(p.lon)]);
+  }
+
+  return {
+    segments,
+    point_count: pointCount,
+    min_lat: minLat,
+    max_lat: maxLat,
+    min_lon: minLon,
+    max_lon: maxLon,
+    km_markers: markers,
+    source_points: pts.length,
+    trim_radius_m: radiusM,
+    derivation_version: ROUTE_VERSION,
+  };
+}

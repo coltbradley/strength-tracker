@@ -345,9 +345,12 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
     if (got instanceof Response) return got.status === 429 ? refusedByBudget(got) : got;
     if (got.bytes.length === 0) return json({ error: "Empty upload." }, 400);
     try {
-      const results = await (deps.ingestUpload ?? ingestUpload)(deps.store, userId, got.name, got.bytes);
+      const results = await (deps.ingestUpload ?? ingestUpload)(deps.store, userId, got.name, got.bytes, deps.capture);
+      // A failed route (ST-178) never fails the upload: counted here, and the
+      // route backfill derives it later.
+      const routesFailed = results.filter((r) => r.route === "failed").length;
       log({ mode, user_id: userId, ms: Date.now() - started, files: results.length,
-        statuses: results.map((r) => r.status) });
+        statuses: results.map((r) => r.status), ...(routesFailed > 0 ? { routes_failed: routesFailed } : {}) });
       const anyOk = results.some((r) => r.status !== "rejected");
       return json({ mode, results }, anyOk ? 200 : 422);
     } catch (e) {

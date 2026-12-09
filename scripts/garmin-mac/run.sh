@@ -5,6 +5,7 @@
 #
 #   scripts/garmin-mac/run.sh                 one pull
 #   scripts/garmin-mac/run.sh backfill        all the history Garmin lists
+#   scripts/garmin-mac/run.sh routes          GPS routes for held activities (ST-178)
 #
 # Prints JSON lines only (counts and errors), never a secret. Under launchd
 # they go to ~/Library/Logs/strength-tracker/garmin-pull.log; by hand, to the

@@ -2,11 +2,14 @@
 // mocked Garmin Personal API. No assertion library, as in normalize.test.ts.
 // No real credential appears anywhere here; FAKE_KEY is 133 characters of
 // nothing, the length of a real key so the truncation hint is exercised.
+import { Encoder, Profile } from "@garmin/fitsdk";
 import type { BudgetLimits, BudgetStore, BudgetUsage, SyncBudget } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type GarminConnection, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type GarminConnection, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { heldFlags } from "./store.ts";
 import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
+import { haversine } from "./parse.ts";
+import type { TrackPoint } from "./route.ts";
 
 export function assertEquals(actual: unknown, expected: unknown, what?: string): void {
   const a = JSON.stringify(actual);
@@ -197,7 +200,8 @@ export class FakeStore implements Store {
     const match = row.fit_file_id
       ? this.activities.find((x) => x.user_id === userId && x.duplicate_of === null && x.fit_file_id === row.fit_file_id)
       : undefined;
-    const id = `act-${++this.n}`;
+    // uuid-shaped, in insertion order: the route backfill pages by id (ST-178).
+    const id = `00000000-0000-4000-8000-${String(++this.n).padStart(12, "0")}`;
     const duplicate_of = match && match.fidelity >= row.fidelity ? match.id : null;
     if (match && duplicate_of === null) match.duplicate_of = id;
     this.activities.push({ ...row, id, user_id: userId, duplicate_of });
@@ -249,7 +253,10 @@ export class FakeStore implements Store {
         .map((a) => ({ id: a.id, raw_file_path: a.raw_file_path! })),
     );
   }
+  /** Every stored file read, by path (the route backfill skips current routes without one). */
+  rawFileReads: string[] = [];
   getRawFile(path: string) {
+    this.rawFileReads.push(path);
     return Promise.resolve(this.files.get(path) ?? null);
   }
   upsertWellness(rows: WellnessRow[]) {
@@ -316,6 +323,44 @@ export class FakeStore implements Store {
     const d = this.devices.get(sha);
     const live = d && !d.revoked && (!d.expiresAt || Date.parse(d.expiresAt) > Date.now());
     return Promise.resolve(live ? { deviceId: d!.deviceId, userId: d!.userId } : null);
+  }
+
+  // ST-178 routes: activity id -> row (with its owner); user -> privacy radius.
+  routes = new Map<string, RouteRow & { user_id: string }>();
+  radius = new Map<string, number>();
+  /** Make every upsertRoute throw, as a database refusing the row would. */
+  failRoutes: string | null = null;
+  routePrivacyRadius(userId: string) {
+    return Promise.resolve(this.radius.get(userId) ?? null);
+  }
+  upsertRoute(userId: string, row: RouteRow) {
+    if (this.failRoutes) return Promise.reject(new Error(`store route: ${this.failRoutes}`));
+    const a = this.activities.find((x) => x.id === row.activity_id);
+    // The composite FK (activity_id, user_id) -> activities (id, user_id).
+    if (!a || a.user_id !== userId) return Promise.reject(new Error("store route: activity_routes_activity_user_fkey"));
+    this.routes.set(row.activity_id, { ...row, user_id: userId });
+    return Promise.resolve();
+  }
+  deleteRoute(userId: string, activityId: string) {
+    if (this.routes.get(activityId)?.user_id === userId) this.routes.delete(activityId);
+    return Promise.resolve();
+  }
+  routeCandidates(userId: string, after: string | null, limit: number) {
+    return Promise.resolve(
+      this.activities
+        .filter((a) => a.user_id === userId && a.duplicate_of === null && a.raw_file_path && (after === null || a.id > after))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .slice(0, limit)
+        .map((a) => {
+          const r = this.routes.get(a.id);
+          return {
+            id: a.id,
+            raw_file_path: a.raw_file_path!,
+            raw_sha256: a.raw_sha256,
+            route: r ? { source_sha256: r.source_sha256, derivation_version: r.derivation_version, trim_radius_m: r.trim_radius_m } : null,
+          };
+        }),
+    );
   }
 }
 
@@ -460,3 +505,70 @@ export function mockGarmin(o: MockGarminOptions = {}): MockGarmin {
   };
   return m;
 }
+
+// --------------------------------------------------- synthetic GPS (ST-178)
+//
+// Every track the route tests use is generated here, around a point in the
+// open South Atlantic: synthetic, nobody's route. Never commit a real track.
+
+export const ORIGIN = { lat: -40, lon: -30 };
+export const EARTH_R = 6371008.8;
+const R = EARTH_R;
+
+/** A point `north` and `east` metres from ORIGIN. */
+export function at(north: number, east: number): TrackPoint {
+  return {
+    lat: ORIGIN.lat + (north / R) * (180 / Math.PI),
+    lon: ORIGIN.lon + (east / (R * Math.cos((ORIGIN.lat * Math.PI) / 180))) * (180 / Math.PI),
+    dist: null,
+  };
+}
+
+/** Points every `step` metres along straight legs through the given corners (north, east). */
+export function legs(corners: [number, number][], step = 5): TrackPoint[] {
+  const out: TrackPoint[] = [at(...corners[0])];
+  for (let c = 1; c < corners.length; c++) {
+    const [n0, e0] = corners[c - 1];
+    const [n1, e1] = corners[c];
+    const n = Math.max(1, Math.round(Math.hypot(n1 - n0, e1 - e0) / step));
+    for (let i = 1; i <= n; i++) out.push(at(n0 + ((n1 - n0) * i) / n, e0 + ((e1 - e0) * i) / n));
+  }
+  return out;
+}
+
+/** A loop of `radius` metres that starts and ends at ORIGIN. */
+export function loop(radius: number, n: number): TrackPoint[] {
+  const out: TrackPoint[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    out.push(at(radius * Math.sin(a), radius * (1 - Math.cos(a))));
+  }
+  return out;
+}
+
+/** A small activity FIT with a GPS track, one record a second (positions in semicircles). */
+export function gpsFit(track: TrackPoint[], o: { distance?: (i: number) => number; serial?: number; noFix?: number[] } = {}): Uint8Array {
+  const M = Profile.MesgNum;
+  const start = new Date("2026-03-01T07:00:00Z");
+  const t = (s: number) => new Date(start.getTime() + s * 1000);
+  const semi = (deg: number) => Math.round((deg * 2 ** 31) / 180);
+  const enc = new Encoder();
+  const on = (n: number, msg: Record<string, unknown>) => (enc.onMesg as (n: number, m: unknown) => void).call(enc, n, msg);
+  on(M.FILE_ID, { type: "activity", manufacturer: "development", product: 1, serialNumber: o.serial ?? 77, timeCreated: start });
+  let cum = 0;
+  track.forEach((p, i) => {
+    if (i > 0) cum += haversine([track[i - 1].lat, track[i - 1].lon], [p.lat, p.lon]);
+    const rec: Record<string, unknown> = { timestamp: t(i), heartRate: 140, distance: o.distance ? o.distance(i) : cum };
+    if (!o.noFix?.includes(i)) {
+      rec.positionLat = semi(p.lat);
+      rec.positionLong = semi(p.lon);
+    }
+    on(M.RECORD, rec);
+  });
+  on(M.SESSION, {
+    timestamp: t(track.length - 1), startTime: start, totalElapsedTime: track.length, totalTimerTime: track.length,
+    totalDistance: cum, sport: "running", subSport: "generic",
+  });
+  return enc.close();
+}
+
