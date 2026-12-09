@@ -34,6 +34,8 @@ const TABLE = {
   set_note: ["set_notes", "set_id", true],
   insert_checkin: ["checkins", "id", false],
   insert_symptom_episode: ["symptom_episodes", "id", false],
+  // merges; the exercise_prefs_lww trigger keeps the newer client stamp
+  set_exercise_pref: ["exercise_prefs", "user_id, exercise_id", true],
 };
 
 let db;
@@ -155,6 +157,15 @@ test("the result is what the lifter did", async () => {
     assert.deepEqual(skips.rows.map((r) => [r.exercise_id, r.scope, r.reason, r.prescription_id]), [
       ["Barbell_Squat", "warmups", null, RX],
       ["Face_Pull", "exercise", "Shoulder tight", null],
+    ]);
+    // Exercise prefs (ST-153): the cleared one is a tombstone row, never a
+    // delete, and the replay of its older value above did not resurrect it.
+    const prefs = await db.query(`select exercise_id, bar_kg::float8 as bar_kg, rest_seconds, load_entry, load_style,
+        updated_at = '2026-12-06T09:02:00.000Z'::timestamptz as cleared_at
+        from exercise_prefs order by exercise_id`);
+    assert.deepEqual(prefs.rows, [
+      { exercise_id: "Barbell_Squat", bar_kg: null, rest_seconds: null, load_entry: null, load_style: null, cleared_at: true },
+      { exercise_id: "Dumbbell_Row", bar_kg: null, rest_seconds: 90, load_entry: "total", load_style: null, cleared_at: false },
     ]);
   } finally {
     await db.exec("reset role; reset app.user_id;");
@@ -333,6 +344,8 @@ async function outcome(d) {
     session: (await d.query("select ended_at is not null as ended, session_rpe::float8 as rpe from sessions where id = $1", [SESSION])).rows,
     notes: (await d.query("select note from set_notes n join sets s on s.id = n.set_id where s.session_id = $1 order by note", [SESSION])).rows,
     skips: (await d.query("select exercise_id, scope, reason from session_skips where session_id = $1 order by exercise_id", [SESSION])).rows,
+    prefs: (await d.query(`select exercise_id, bar_kg::float8 as bar_kg, rest_seconds, load_step_kg::float8 as load_step_kg,
+        load_unit, load_entry, load_style, updated_at from exercise_prefs order by exercise_id`)).rows,
   }));
 }
 

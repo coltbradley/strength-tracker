@@ -42,18 +42,17 @@ enum PlateClass: CaseIterable { case p25, p20, p15, p10, p5, p2h, p1h
     }
 }
 
-/// One side's plates, heaviest first (innermost), and the words for them.
+/// One side's plates, heaviest first (innermost), and the words for them
+/// (LoadPictureText.plateText: "Bar only" on a bar, "Sled only" on a sled).
 struct PlateLoadout {
     let plates: [(cls: PlateClass, label: String)]
     let text: String
 
-    init(totalKg: Double, barKg: Double, inventory: [Double], unit: LoadUnit) {
-        let split = Plates.split(totalKg, barKg: barKg, inventoryKg: inventory, unit: unit)
+    init(split: PlateSplit, baseKg: Double, unit: LoadUnit, baseName: LoadPresentation.BaseName) {
         plates = split.plates.flatMap { p in
             Array(repeating: (PlateClass.of(p.plate, unit: unit), Format.formatPlate(p.plate, unit)), count: p.count)
         }
-        let words = plates.isEmpty ? (barKg > 0 ? "Bar only" : "No plates") : "\(plates.map(\.label).joined(separator: " + ")) per side"
-        text = split.exact ? words : "\(words) · closest is \(formatLoad(split.achievedKg, unit)) \(unit.rawValue)"
+        text = LoadPictureText.plateText(split, baseKg: baseKg, unit: unit, baseName: baseName)
     }
 }
 
@@ -115,64 +114,157 @@ struct DumbbellDrawing: View {
     }
 }
 
+/// A generic weight stack: equal plates and a pin rod, with NO pin position.
+/// A stack's per-plate weight differs by machine, so any position drawn from
+/// the load would be invented; the caption ("Pin at 40 lb") is the claim.
+struct StackDrawing: View {
+    var scale: CGFloat = 1
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: 2 * scale) {
+                ForEach(0..<6, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 2 * scale).fill(Theme.plateSteel).frame(width: 64 * scale, height: 7 * scale)
+                }
+            }
+            Rectangle().fill(Theme.textDim).frame(width: 3 * scale, height: 56 * scale)
+        }
+        .frame(height: 60 * scale)
+        .accessibilityHidden(true)
+    }
+}
+
 /// The picture of the staged set in Focus, or the compact LOAD NEXT card
-/// under the rest clock. Barbells get plates, dumbbells get bells; anything
-/// else draws nothing (a machine's stack is never given an invented pin).
+/// under the rest clock (components/session/LoadPicture.tsx), by the
+/// exercise's load presentation (LoadPresentation): plates on a bar or a
+/// sled, a pin stack, one or two bells; bodyweight and anything else draw
+/// nothing. Presentation only: nothing here feeds load_kg.
 struct LoadPicture: View {
     @Bindable var model: SessionModel
     let entry: Entry
     var compact = false
+    /// Opens this exercise's settings (base weight, plates or stack, ...).
+    var openSettings: (() -> Void)? = nil
 
     var body: some View {
+        let p = model.presentation(entry)
         if let total = model.stagedTotalKg(entry), total > 0 {
-            if model.isBarbell(entry) {
-                let loadout = PlateLoadout(totalKg: total, barKg: model.barKg, inventory: model.plateInventory, unit: model.unit)
-                let bar = "Bar \(formatLoad(model.barKg, model.unit)) \(model.unit.rawValue)"
-                if compact {
-                    card {
-                        PlateDrawing(loadout: loadout, scale: 0.6, barLength: 24).fixedSize()
-                        caption(loadout.text, sub: nil)
-                    }
-                } else {
-                    VStack(spacing: Tokens.s4) {
-                        PlateDrawing(loadout: loadout)
-                        Text(loadout.text).font(Typeface.mono(16, .bold)).foregroundStyle(Theme.text)
-                            .accessibilityIdentifier("plate-text")
-                        Text(bar).font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Tokens.s8)
+            switch p.picture {
+            case .plates: plates(p, total)
+            case .stack: stack(p, total)
+            case .pair, .single: bells(p, total)
+            case .bodyweight, .plain: EmptyView()
+            }
+        }
+    }
+
+    var unit: LoadUnit { model.unit }
+
+    @ViewBuilder
+    func plates(_ p: LoadPresentation, _ total: Double) -> some View {
+        if let split = p.plateSplit(totalKg: total, inventoryKg: model.plateInventory, unit: unit) {
+            let loadout = PlateLoadout(split: split, baseKg: p.baseKg, unit: unit, baseName: p.baseName)
+            if compact {
+                card {
+                    PlateDrawing(loadout: loadout, scale: 0.6, barLength: 24).fixedSize()
+                    caption(loadout.text)
                 }
-            } else if (entry.equipment ?? "").lowercased() == "dumbbell" {
-                let pair = model.draft(for: entry).loadEntry == .perSide
-                let one = pair ? total / 2 : total
-                let text = pair
-                    ? "\(formatLoad(one, model.unit)) + \(formatLoad(one, model.unit)) = \(formatLoad(total, model.unit)) \(model.unit.rawValue) total"
-                    : "\(formatLoad(one, model.unit)) \(model.unit.rawValue) · one dumbbell is the total"
-                if compact {
-                    card {
-                        DumbbellDrawing(implementKg: one, pair: pair).scaleEffect(0.5).frame(width: 110, height: 34)
-                        caption(text, sub: nil)
+            } else {
+                VStack(spacing: Tokens.s4) {
+                    PlateDrawing(loadout: loadout)
+                    Text(loadout.text).font(Typeface.mono(16, .bold)).foregroundStyle(Theme.text)
+                        .accessibilityIdentifier("plate-text")
+                    settingsLink(LoadPictureText.baseText(p, unit: unit) + (openSettings == nil ? "" : " · change ›"))
+                        .accessibilityIdentifier("plate-base")
+                    styleSwitch(p)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Tokens.s8)
+            }
+        } else if !compact {
+            // A sled nobody has weighed: ask, never draw an empty sled as truth.
+            VStack(spacing: Tokens.s4) {
+                Text(LoadPictureText.baseText(p, unit: unit)).font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
+                settingsLink("Set \(p.baseName.rawValue.lowercased()) weight ›").accessibilityIdentifier("plate-base")
+                styleSwitch(p)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Tokens.s6)
+        }
+    }
+
+    @ViewBuilder
+    func stack(_ p: LoadPresentation, _ total: Double) -> some View {
+        let text = LoadPictureText.stackText(totalKg: total, unit: unit)
+        if compact {
+            card {
+                StackDrawing(scale: 0.5).frame(width: 40, height: 34)
+                caption(text)
+            }
+        } else {
+            VStack(spacing: Tokens.s4) {
+                StackDrawing()
+                Text(text).font(Typeface.mono(16, .bold)).foregroundStyle(Theme.text)
+                    .accessibilityIdentifier("stack-text")
+                Text("Pin-stack machine · the number on the pin is the load")
+                    .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+                styleSwitch(p)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Tokens.s8)
+        }
+    }
+
+    @ViewBuilder
+    func bells(_ p: LoadPresentation, _ total: Double) -> some View {
+        let pair = p.picture == .pair
+        let one = pair ? total / 2 : total
+        let d = model.draft(for: entry)
+        let shown = d.typedForWrite(unit).flatMap { $0.unit == unit ? $0.value : nil }
+        let text = LoadPictureText.bellText(implementKg: one, pair: pair, unit: unit, word: p.bellWord ?? "dumbbell",
+                                            shown: shown)
+        if compact {
+            card {
+                DumbbellDrawing(implementKg: one, pair: pair).scaleEffect(0.5).frame(width: 110, height: 34)
+                caption(text)
+            }
+        } else {
+            VStack(spacing: Tokens.s4) {
+                DumbbellDrawing(implementKg: one, pair: pair)
+                Text(text).font(Typeface.mono(16, .bold)).foregroundStyle(Theme.text)
+                if p.canToggleEntry {
+                    let word = p.bellWord ?? "dumbbell"
+                    Button(pair ? "Switch to one \(word)" : "Switch to two \(word)s") {
+                        model.setLoadEntry(entry, pair ? .total : .perSide)
                     }
-                } else {
-                    VStack(spacing: Tokens.s4) {
-                        DumbbellDrawing(implementKg: one, pair: pair)
-                        Text(text).font(Typeface.mono(16, .bold)).foregroundStyle(Theme.text)
-                        Button(pair ? "Switch to one dumbbell" : "Switch to two dumbbells") {
-                            let next: LoadEntryMode = pair ? .total : .perSide
-                            model.entryOverride[entry.exerciseId] = next
-                            var d = model.draft(for: entry)
-                            d.loadEntry = next
-                            d.carried = nil
-                            model.drafts[entry.id] = d
-                        }
-                        .buttonStyle(LinkButtonStyle())
-                        .accessibilityIdentifier("per-hand")
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Tokens.s8)
+                    .buttonStyle(LinkButtonStyle())
+                    .accessibilityIdentifier("per-hand")
                 }
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Tokens.s8)
+        }
+    }
+
+    /// "Switch to the plate sled" / "Switch to the pin stack", where a
+    /// plate-loaded sibling is plausible or a choice was already made.
+    @ViewBuilder
+    func styleSwitch(_ p: LoadPresentation) -> some View {
+        if p.canSwitchStyle, let style = p.style {
+            Button(style == .plates ? "Switch to the pin stack" : "Switch to the plate sled") {
+                model.setLoadStyle(entry, style == .plates ? .stack : .plates)
+            }
+            .buttonStyle(LinkButtonStyle())
+            .accessibilityIdentifier("load-style")
+        }
+    }
+
+    @ViewBuilder
+    func settingsLink(_ text: String) -> some View {
+        if let openSettings {
+            Button(text, action: openSettings).buttonStyle(LinkButtonStyle())
+        } else {
+            Text(text).font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
         }
     }
 
@@ -183,7 +275,7 @@ struct LoadPicture: View {
             .accessibilityIdentifier("load-next")
     }
 
-    func caption(_ text: String, sub: String?) -> some View {
+    func caption(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Load next").eyebrow(size: 13)
             Text(text).font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)

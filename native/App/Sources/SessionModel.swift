@@ -132,11 +132,13 @@ func shownText(_ t: TypedValue, in unit: LoadUnit) -> String {
 }
 
 /// A plan number with no typed pair in this unit, staged as a loadable value
-/// on the unit's step grid (5 lb / 2.5 kg; per hand 2.5 lb / 1 kg).
-func stagedPlanValue(sideKg: Double, unit: LoadUnit, perSide: Bool) -> Double {
-    let step: Double = unit == .kg ? (perSide ? 1 : 2.5) : (perSide ? 2.5 : 5)
+/// on the exercise's step grid (LoadPresentation.stepKg: the lifter's own step,
+/// else 5 lb / 2.5 kg, per hand 2.5 lb / 1 kg).
+func stagedPlanValue(sideKg: Double, unit: LoadUnit, stepKg: Double) -> Double {
+    let step = Plates.plateDisplayValue(stepKg, unit)
     let v = toTypedDisplay(sideKg, unit)
-    let onGrid = (v / step).rounded() * step
+    guard step > 0 else { return v }
+    let onGrid = ((v / step).rounded() * step * 100).rounded() / 100
     return abs(onGrid - v) < 1e-9 ? v : (onGrid > 0 ? onGrid : v)
 }
 
@@ -158,8 +160,11 @@ final class SessionModel {
     var error: String?
     /// Why LOG is refused right now (the session's sets could not be read).
     var blockedReason: String?
-    /// Session-local per-side choice per exercise (not an account pref).
-    var entryOverride: [String: LoadEntryMode] = [:]
+    /// The lifter's per-exercise prefs (ExercisePref, synced through the
+    /// account's log): read on load and after each change made here.
+    var prefs: [String: ExercisePref] = [:]
+    /// This phone's settings, for the gym inventory (device-local).
+    var settings = DeviceSettings()
     /// "Last time" per exercise (the previous session's run).
     var lastActuals: [String: LastActual] = [:]
     /// Entries skipped in THIS session (written as session_skips at Finish).
@@ -198,6 +203,7 @@ final class SessionModel {
     func load() async {
         loading = true
         defer { loading = false }
+        prefs = account.prefs.state().prefs
         var rx: [ResolvedPrescription] = []
         if let pw = session.plannedWorkoutId, let r = await account.reads.prescriptions(plannedWorkoutId: pw) {
             rx = r.value
@@ -348,16 +354,98 @@ final class SessionModel {
 
     func firstUnfinished() -> Entry? { entries.first { !isFinished($0) } }
 
-    func loadEntryMode(_ e: Entry) -> LoadEntryMode {
-        if let o = entryOverride[e.exerciseId] { return o }
-        if let p = e.brackets.first?.loadEntry, let m = LoadEntryMode(rawValue: p) { return m }
-        return defaultLoadEntry(equipment: e.equipment, name: e.name)
+    // MARK: load presentation (ST-153)
+
+    /// This gym, in the unit on screen.
+    var gym: GymInventory { settings.gym(unit) }
+
+    func pref(_ e: Entry) -> ExercisePref { prefs[e.exerciseId] ?? ExercisePref() }
+
+    func overrides(_ e: Entry) -> LoadOverrides {
+        let p = pref(e)
+        return LoadOverrides(loadEntry: p.loadEntry.flatMap(LoadEntryMode.init(rawValue:)),
+                             loadStyle: p.loadStyle.flatMap(LoadStyleMode.init(rawValue:)),
+                             barKg: p.barKg, stepKg: p.loadStepKg)
     }
 
-    func offersPerSide(_ e: Entry) -> Bool {
-        let eq = e.equipment?.lowercased()
-        return entryOverride[e.exerciseId] != nil || e.brackets.contains { $0.loadEntry == "per_side" }
-            || eq == "dumbbell" || eq == "kettlebells" || eq == "kettlebell"
+    /// How `e`'s load is entered and drawn: the lifter's pref, then the
+    /// prescription, then the equipment guess. Never changes `load_kg`.
+    func presentation(_ e: Entry) -> LoadPresentation {
+        LoadPresentation.resolve(equipment: e.equipment, name: e.name,
+                                 prescribed: e.brackets.first?.loadEntry.flatMap(LoadEntryMode.init(rawValue:)),
+                                 overrides: overrides(e), unit: unit, gym: gym)
+    }
+
+    func loadEntryMode(_ e: Entry) -> LoadEntryMode { presentation(e).mode }
+
+    func offersPerSide(_ e: Entry) -> Bool { presentation(e).canToggleEntry }
+
+    /// The ± step in the unit on screen.
+    func stepValue(_ e: Entry) -> Double { Plates.plateDisplayValue(presentation(e).stepKg, unit) }
+
+    /// Rest before the next set: the coach's bracket, then this movement's
+    /// own pref, then the device default (settings.ts getExerciseRestSeconds).
+    func restSeconds(_ e: Entry, bracket: ResolvedPrescription?) -> Int {
+        bracket?.restSeconds ?? pref(e).restSeconds ?? defaultRest
+    }
+
+    /// Change `e`'s pref and queue its upload (one transaction). Refused while
+    /// another account is live, as a set is.
+    @discardableResult
+    func updatePref(_ e: Entry, _ change: (inout ExercisePref) -> Void) -> Bool {
+        guard identityMatches else {
+            error = "This workout belongs to a different account than the one signed in, so nothing was changed."
+            return false
+        }
+        do {
+            if try account.prefs.update(e.exerciseId, change) { account.flushSoon() }
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+        prefs = account.prefs.state().prefs
+        return true
+    }
+
+    func clearPrefs(_ e: Entry) {
+        guard identityMatches else { return }
+        if (try? account.prefs.clear(e.exerciseId)) == true { account.flushSoon() }
+        prefs = account.prefs.state().prefs
+        restage(e)
+    }
+
+    /// One or two implements. The lifter holding them decides, for every
+    /// session from now on (ExercisePref.loadEntry), never just this one.
+    func setLoadEntry(_ e: Entry, _ mode: LoadEntryMode) {
+        guard updatePref(e, { $0.loadEntry = mode.rawValue }) else { return }
+        var d = draft(for: e)
+        d.loadEntry = mode
+        d.carried = nil
+        drafts[e.id] = d
+    }
+
+    func setLoadStyle(_ e: Entry, _ style: LoadStyleMode) {
+        updatePref(e) { $0.loadStyle = style.rawValue }
+    }
+
+    /// The bar or sled weight, kg; nil goes back to the guess.
+    func setBaseKg(_ e: Entry, _ kg: Double?) {
+        updatePref(e) { $0.barKg = kg.map { ($0 * 100).rounded() / 100 } }
+    }
+
+    func setRest(_ e: Entry, _ seconds: Int?) {
+        updatePref(e) { $0.restSeconds = seconds }
+    }
+
+    /// The coarse step, kg; nil goes back to the gym's.
+    func setStep(_ e: Entry, _ kg: Double?) {
+        guard updatePref(e, { $0.loadStepKg = kg }) else { return }
+        restage(e)
+    }
+
+    /// Drop an untouched staged draft so it is staged again on the new grid.
+    private func restage(_ e: Entry) {
+        if let d = drafts[e.id], d.source != nil { drafts[e.id] = nil }
     }
 
     /// Superset label (A1, A2…), or nil for a straight set (Entries.supersetInfo).
@@ -399,7 +487,7 @@ final class SessionModel {
                 load = jsNumberText(entered)
             } else if let kg = b.resolvedLoadKg ?? b.loadKg {
                 let side = mode == .perSide ? kg / 2 : kg
-                load = jsNumberText(stagedPlanValue(sideKg: side, unit: unit, perSide: mode == .perSide))
+                load = jsNumberText(stagedPlanValue(sideKg: side, unit: unit, stepKg: presentation(e).stepKg))
                 source = "plan \(formatLoadWithUnit(kg, unit, typed: b.enteredLoad.flatMap { v in b.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v, unit: $0) } }))"
             }
         }
@@ -501,7 +589,7 @@ final class SessionModel {
         // first; once the whole run is finished, the first unfinished entry.
         let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
         if decision.startsRest {
-            rest.start(sessionId: session.id, seconds: bracket?.restSeconds ?? defaultRest, exerciseName: e.name,
+            rest.start(sessionId: session.id, seconds: restSeconds(e, bracket: bracket), exerciseName: e.name,
                        next: upNext.map { "\($0.name), \(nextSetLabel($0))" })
         } else {
             // Mid-round: no rest, straight to the member who still owes it.
@@ -731,15 +819,8 @@ extension SessionModel {
         return b.loadKg
     }
 
-    var isBarbell: (Entry) -> Bool {
-        { ($0.equipment ?? "").lowercased() == "barbell" }
-    }
-
-    /// Bar and plates on hand for this unit (the PWA's device defaults).
-    var barKg: Double { unit == .kg ? 20 : 45 * kgPerLb }
-    var plateInventory: [Double] {
-        unit == .kg ? [25, 20, 15, 10, 5, 2.5, 1.25] : [45, 35, 25, 10, 5, 2.5].map { $0 * kgPerLb }
-    }
+    /// Plates on hand in the unit on screen (this phone's gym).
+    var plateInventory: [Double] { gym.platesKg }
 }
 
 /// An exercise added mid-session (session-local; it becomes real only through its sets).
