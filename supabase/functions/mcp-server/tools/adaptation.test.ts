@@ -2,6 +2,7 @@ import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
 import { payload, TEST_USER, toolHarness } from "../lib/testing.ts";
 import type { GuardrailEngine } from "../lib/adaptation.ts";
 import { freezeEvidence, isSummaryItem, specNotes } from "../lib/adaptation.ts";
+import { type AllowedActions, describeAction, matchLiftLoad } from "../lib/guardrails.ts";
 import {
   registerGetAdaptationEvidence,
   registerGetAdaptationProposals,
@@ -741,4 +742,168 @@ Deno.test("D-8: an id without RFC version bits is accepted, as every other tool 
     refused = true;
   }
   assertEquals(refused, true, "a malformed id is still refused at the schema");
+});
+
+// ---------------------------------------------------------------------------
+// TP-7: a one-lift load change is matched against the allowed actions
+
+const EVIDENCE = { tag: "CONVENTION", source: "test source", population: "test population", risk: "fitness" };
+const squatAction = (o: Record<string, unknown>) => ({
+  modality: "strength",
+  exercise_id: "Barbell_Squat",
+  exercise_name: "Barbell Squat",
+  tag: "CONVENTION",
+  precedence: 6,
+  outcome: "ok",
+  reason: "x",
+  evidence: EVIDENCE,
+  from_load_kg: 100,
+  ...o,
+});
+/** What guardrail_allowed_actions answers for the squat: double progression, or hold. */
+const SQUAT_ALLOWED = {
+  kind: "strength",
+  on: today,
+  actions: [
+    squatAction({
+      id: "Barbell_Squat.next", rule: "progression.double", move: "add", default: true,
+      load_kg: [102.5, 102.5], load_pct: [2.5, 2.5], bounded_by: ["progression.double", "progression.add", "detraining"],
+    }),
+    squatAction({
+      id: "Barbell_Squat.hold", rule: "progression.hold", move: "hold", default: false,
+      load_kg: [100, 100], load_pct: [0, 0], bounded_by: ["progression.hold"],
+    }),
+  ],
+  held: [],
+  not_evaluable: [],
+  evidence: [],
+  params: {},
+};
+const withAllowed = (answer: unknown) => ({
+  rpc: { guardrail_allowed_actions: () => ({ data: answer }) },
+});
+const loadChange = (load_pct: number, exercise_id: string | null = "Barbell_Squat") => ({
+  kind: "load_adjustment",
+  modality: "strength",
+  change: { load_pct },
+  ...(exercise_id === null ? {} : { exercise_id }),
+  explanation: "All three sets of five at 100 kg, unrated.",
+});
+const harness = (answer: unknown) =>
+  toolHarness(registerProposeAdjustment, "propose_adjustment", fixtures(), TEST_USER, undefined, withAllowed(answer));
+
+Deno.test("TP-7 propose_adjustment: a load change inside the lift's allowed actions is proposed and names the action", async () => {
+  const t = harness(SQUAT_ALLOWED);
+  const body = payload(await t.run(loadChange(2.5)));
+  const call = t.rpcCalls.find((c) => c.name === "guardrail_allowed_actions")!;
+  // Owner-scoped, one lift, and no target RPE from the model: it cannot widen its own range.
+  assertEquals(call.args, { p_user: TEST_USER, p_kind: "strength", p_scope: { exercise_id: "Barbell_Squat" } });
+  const ins = t.calls.find((c) => c.table === "adaptation_proposals" && c.insert)!.insert as Record<string, unknown>;
+  assertEquals([ins.kind, ins.exercise_id, ins.change], ["load_adjustment", "Barbell_Squat", { load_pct: 2.5 }]);
+  assertEquals(body.data.proposal.allowed_action.id, "Barbell_Squat.next");
+  assertEquals(body.data.proposal.allowed_action.load_kg, [102.5, 102.5]);
+  assertStringIncludes(body.metadata.allowed_action_note, "inside the action named");
+
+  // Holding is an allowed action too.
+  assertEquals(payload(await harness(SQUAT_ALLOWED).run(loadChange(0))).data.proposal.allowed_action.id, "Barbell_Squat.hold");
+});
+
+Deno.test("TP-7 propose_adjustment: a load change outside every allowed action is refused, nothing written, the loads listed", async () => {
+  for (const pct of [5, 2.51, -10]) {
+    const t = harness(SQUAT_ALLOWED);
+    const res = await t.run(loadChange(pct));
+    assertEquals(res.isError, true, `${pct}% refused`);
+    const text = res.content[0].text;
+    assertStringIncludes(text, "This load adjustment was refused by the guardrails");
+    assertStringIncludes(text, "BLOCK progression.double [CONVENTION]");
+    assertStringIncludes(text, "outside every allowed action for this lift");
+    assertStringIncludes(text, "Barbell_Squat.next 102.5 kg (+2.5%), progression.double [CONVENTION], the default");
+    assertStringIncludes(text, "Barbell_Squat.hold 100 kg (0%)");
+    assertStringIncludes(text, "progression.double: CONVENTION; source test source; population test population; risk fitness");
+    assertEquals(t.calls.some((c) => c.insert !== undefined), false, `${pct}%: nothing written`);
+  }
+});
+
+Deno.test("TP-7 propose_adjustment: a whole-side load increase is refused; a whole-side reduction and running are not matched", async () => {
+  const t = harness(SQUAT_ALLOWED);
+  const res = await t.run(loadChange(5, null));
+  assertStringIncludes(res.content[0].text, "A strength load increase is per lift");
+  assertEquals(t.rpcCalls.some((c) => c.name === "guardrail_allowed_actions"), false, "refused before asking");
+  assertEquals(t.calls.some((c) => c.insert !== undefined), false);
+
+  const down = harness(SQUAT_ALLOWED);
+  const body = payload(await down.run(loadChange(-10, null)));
+  assertEquals(body.data.proposal.status, "proposed_unconfirmed");
+  assertEquals("allowed_action" in body.data.proposal, false, "no lift, no allowed action named");
+  assertEquals(down.rpcCalls.some((c) => c.name === "guardrail_allowed_actions"), false);
+
+  const run = harness(SQUAT_ALLOWED);
+  payload(await run.run({ kind: "load_adjustment", modality: "running", change: { load_pct: 5 }, explanation: "x" }));
+  assertEquals(run.rpcCalls.some((c) => c.name === "guardrail_allowed_actions"), false, "running is not a lift");
+});
+
+Deno.test("TP-7 propose_adjustment: a lift held by a fever is refused in either direction", async () => {
+  const fever = {
+    ...SQUAT_ALLOWED,
+    actions: [],
+    held: [{
+      rule: "illness.fever", tag: "CONVENTION", precedence: 1, outcome: "block",
+      reason: "Fever or chest symptoms: no training. Return gradually once they clear.", evidence: EVIDENCE,
+    }],
+  };
+  for (const pct of [2.5, -10]) {
+    const t = harness(fever);
+    const res = await t.run(loadChange(pct));
+    assertStringIncludes(res.content[0].text, "BLOCK illness.fever [CONVENTION]: Fever or chest symptoms");
+    assertEquals(t.calls.some((c) => c.insert !== undefined), false);
+  }
+});
+
+Deno.test("TP-7 propose_adjustment: a lift the table cannot judge refuses an increase and lets a reduction through, said", async () => {
+  const unjudged = {
+    ...SQUAT_ALLOWED,
+    actions: [],
+    not_evaluable: [{
+      rule: "progression.unrated", tag: "CONVENTION", precedence: 6, outcome: "ok", evidence: EVIDENCE,
+      exercise_id: "Barbell_Squat", exercise_name: "Barbell Squat",
+      reason: "No finished session with working sets logged at a reps prescription of this lift: nothing to progress from.",
+    }],
+  };
+  const up = harness(unjudged);
+  const res = await up.run(loadChange(2.5));
+  assertStringIncludes(res.content[0].text, "BLOCK progression.unrated [CONVENTION]: No finished session");
+  assertStringIncludes(res.content[0].text, "unknown is never read as ready");
+  assertEquals(up.calls.some((c) => c.insert !== undefined), false);
+
+  const body = payload(await harness(unjudged).run(loadChange(-10)));
+  assertEquals(body.data.proposal.allowed_action, null, "no action matched");
+  assertStringIncludes(body.metadata.allowed_action_note, "not checked against the progression table");
+});
+
+Deno.test("TP-7 propose_adjustment: no answer from the engine is an error, never a pass", async () => {
+  const t = harness(null);
+  const res = await t.run(loadChange(2.5));
+  assertEquals(res.isError, true);
+  assertEquals(t.calls.some((c) => c.insert !== undefined), false);
+});
+
+Deno.test("TP-7 matchLiftLoad: both ends inclusive, a hair outside refused, another lift's actions never match", () => {
+  const backOff = {
+    ...SQUAT_ALLOWED,
+    actions: [
+      squatAction({
+        id: "Barbell_Squat.next", rule: "progression.back_off", move: "reduce", default: true, outcome: "warn",
+        load_kg: [85, 90], load_pct: [-15, -10], bounded_by: ["progression.back_off"],
+      }),
+      squatAction({
+        id: "Bench.next", exercise_id: "Bench", rule: "progression.add", move: "add", default: true,
+        load_kg: [102.5, 102.5], load_pct: [2.5, 2.5], bounded_by: ["progression.add"],
+      }),
+    ],
+  } as unknown as AllowedActions;
+  const m = (load_pct: number) => matchLiftLoad(backOff, { exercise_id: "Barbell_Squat", load_pct });
+  assertEquals([m(-15).refused, m(-10).refused, m(-12.5).allowed_action?.id], [false, false, "Barbell_Squat.next"]);
+  assertEquals([m(-15.01).refused, m(-9.99).refused, m(2.5).refused], [true, true, true], "the bench's +2.5% is not the squat's");
+  assertEquals(m(2.5).verdicts[0].rule, "progression.back_off", "refused under the lift's default rule");
+  assertStringIncludes(describeAction(backOff.actions[0]), "Barbell_Squat.next 85-90 kg (-15% to -10%), progression.back_off");
 });

@@ -238,13 +238,19 @@ async function oldView(name, migration, pattern) {
   return `perf_seed.${name}_old`;
 }
 
-/** Rows in a and not in b, and in b and not in a, as one user through RLS. */
+/**
+ * Rows in a and not in b, and in b and not in a, as one user through RLS.
+ * Each side is read once, into a temp table of this transaction, rather than
+ * once per direction: the old definition is often the slow part (#139).
+ */
 async function diffAs(userId, a, b, where = "true") {
   await db.exec(`begin; set local role authenticated; select set_config('app.user_id', '${userId}', true);`);
   try {
-    const q = (x, y) => `select count(*)::int n from (select * from ${x} where ${where} except all select * from ${y} where ${where}) d`;
-    const total = (await db.query(`select count(*)::int n from ${a} where ${where}`)).rows[0].n;
-    return { total, onlyNew: (await db.query(q(a, b))).rows[0].n, onlyOld: (await db.query(q(b, a))).rows[0].n };
+    await db.exec(`create temp table diff_a on commit drop as select * from ${a} where ${where};
+                   create temp table diff_b on commit drop as select * from ${b} where ${where};`);
+    const q = (x, y) => `select count(*)::int n from (table ${x} except all table ${y}) d`;
+    const total = (await db.query(`select count(*)::int n from diff_a`)).rows[0].n;
+    return { total, onlyNew: (await db.query(q("diff_a", "diff_b"))).rows[0].n, onlyOld: (await db.query(q("diff_b", "diff_a"))).rows[0].n };
   } finally {
     await db.exec(`rollback;`);
   }
@@ -283,29 +289,60 @@ test("20261207053000: the strength views return the same rows as before the rewr
     assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `fatigue flags, ${u.id}: ${JSON.stringify(d)}`);
   }
   for (const r of (await db.query(`select distinct flag from public.v_strength_fatigue_flags`)).rows) flags.add(r.flag);
-  // The old gate view is the quadratic one: every baseline for the noise
-  // users, and the main user through MCP's own four-week window.
+  // The old gate view is the quadratic one: each row runs correlated
+  // subqueries over CTEs, 25-40 ms a row here, so every noise-user baseline
+  // (~5,000) took about 9 minutes on CI (#139). So compare a sample of each
+  // noise user's baselines, and the main user through MCP's own four-week
+  // window. The sample is every SAMPLE_EVERY-th day counted back from today,
+  // as the dataset is dated (prime to 7, so it cycles through the weekdays),
+  // plus every day the user trained a planned day late: the date bound on
+  // working_sets_done_vs_plan bites only for a baseline on such a day, and
+  // they are ~3% of sessions, so a periodic sample alone can miss them all.
+  // A date filter reaches the old view's baseline rows before their
+  // subqueries run; each sampled baseline still reads every session after
+  // it. The branch checks below count exactly the compared rows.
+  const SAMPLE_EVERY = 29;
+  const noise = NOISE_USERS.map((u) => `'${u.id}'`).join(",");
+  const lateDays = new Map((await db.query(`
+      select s.user_id::text, array_agg(distinct to_char((s.started_at at time zone public.app_tz(s.user_id))::date, 'YYYY-MM-DD')) days
+        from public.sessions s join public.planned_workouts w on w.id = s.planned_workout_id
+       where s.user_id in (${noise}) and (s.started_at at time zone public.app_tz(s.user_id))::date > w.scheduled_date
+       group by s.user_id`)).rows.map((r) => [r.user_id, r.days]));
+  const sampleOf = (userId) =>
+    `((current_date - baseline_date) % ${SAMPLE_EVERY} = 0 or baseline_date = any('{${(lateDays.get(userId) ?? []).join(",")}}'::date[]))`;
   let gates = 0;
   for (const u of NOISE_USERS) {
-    const d = await diffAs(u.id, "public.v_strength_gate_inputs", gateOld);
+    const d = await diffAs(u.id, "public.v_strength_gate_inputs", gateOld, sampleOf(u.id));
     assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `gate inputs, ${u.id}: ${JSON.stringify(d)}`);
     gates += d.total;
   }
   const main = await diffAs(MAIN_USERS[0].id, "public.v_strength_gate_inputs", gateOld, "baseline_date >= current_date - 28");
   assert.deepEqual([main.onlyNew, main.onlyOld], [0, 0], `gate inputs, main user: ${JSON.stringify(main)}`);
   assert.ok(gates > 100 && main.total > 10, `rows compared: ${gates} + ${main.total}`);
-  // The comparison means something only if the data reaches every branch.
+  // The comparison means something only if the compared rows reach every branch.
+  const compared = NOISE_USERS.map((u) => `(user_id = '${u.id}' and ${sampleOf(u.id)})`).join(" or ");
   const cover = (await db.query(`select count(*) filter (where rep_pr_at_load)::int pr,
       count(*) filter (where rpe_drop_at_load)::int rpe_drop, count(*) filter (where rpe_drop_at_load = false)::int rpe_same,
       count(*) filter (where rpe_comparable_n = 0)::int rpe_none, count(*) filter (where working_sets_done_vs_plan > 0)::int vs_plan,
       count(*) filter (where e1rm_best3_baseline_kg is null)::int no_e1rm
-      from public.v_strength_gate_inputs where user_id in (${NOISE_USERS.map((u) => `'${u.id}'`).join(",")})`)).rows[0];
-  // A planned day trained after its own date is the one case the date bound
-  // on working_sets_done_vs_plan excludes anything.
-  cover.late_days = (await db.query(`select count(*)::int n from public.sessions s
-      join public.planned_workouts w on w.id = s.planned_workout_id
-      where (s.started_at at time zone public.app_tz(s.user_id))::date > w.scheduled_date
-        and s.user_id in (${NOISE_USERS.map((u) => `'${u.id}'`).join(",")})`)).rows[0].n;
+      from public.v_strength_gate_inputs where ${compared}`)).rows[0];
+  // The date bound excludes something for a compared baseline that has, in
+  // its session or later, a set done for a planned day dated before it.
+  cover.date_bound = (await db.query(`
+      with lift_sessions as (
+        select user_id, exercise_id, session_id, min(performed_at) as performed_at
+          from public.v_live_sets where set_type = 'working' and reps > 0
+         group by user_id, exercise_id, session_id)
+      select count(*)::int n from (select * from public.v_strength_gate_inputs where ${compared}) g
+       where exists (
+           select 1 from public.v_live_sets v
+             join lift_sessions ls on ls.user_id = v.user_id and ls.exercise_id = v.exercise_id and ls.session_id = v.session_id
+             join public.prescriptions p on p.id = v.prescription_id
+             join public.v_plan_workouts w on w.id = p.planned_workout_id
+            where v.user_id = g.user_id and v.exercise_id = g.exercise_id
+              and v.set_type = 'working' and v.reps > 0 and p.set_type = 'working' and p.tracking = 'reps'
+              and (ls.performed_at, ls.session_id) >= (g.baseline_performed_at, g.baseline_session_id)
+              and w.scheduled_date < g.baseline_date)`)).rows[0].n;
   for (const [k, v] of Object.entries(cover)) assert.ok(v > 0, `gate branch ${k} not exercised: ${JSON.stringify(cover)}`);
   assert.ok(flags.size >= 2, `fatigue flag kinds exercised: ${[...flags]}`);
 });

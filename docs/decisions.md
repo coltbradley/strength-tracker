@@ -6360,3 +6360,111 @@ spec left room):
 Garmin's SDK); hosted-Postgres timings (view-perf is PGlite); spec 10's Q4
 (chest strap often enough for DFA) and Q5 (Stryd or Garmin native power) are
 still the owner's.
+
+## 2026-12-08: Allowed actions and the progression table (TP-7, ST-126)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`
+sections 5.1–5.3, 7, 8 and 10. Migration
+`20261208200000_allowed_actions_progression.sql`. Branch
+`feat/tp7-allowed-actions`.
+
+**What landed.**
+- **`gr_progression`**, the progression table as a pure function: the steps
+  are arguments, the newest exposure decides, earlier ones count bad
+  exposures in a row. Cases are in `vectors/server/guardrails.json` with
+  `gr_load_range` (the loads on the lifter's step), replayed by
+  `scripts/guardrail-vectors.test.mjs`.
+- **`guardrail_progression_table(user)`**, the visible table: the five rows
+  in the spec's order, what triggers each, what it offers in the athlete's own
+  numbers, the rule's evidence and every parameter's default, effective value
+  and bounds.
+- **`guardrail_allowed_actions(user, kind, scope)`**, the closed list. For
+  `strength`: per lift (one lift in scope, or every Strength panel lift from
+  `v_primary_lifts`) `.next` (the table), `.hold`, `.gap_return` and
+  `.pain_return`, the first being the lift's default. Each action carries its
+  rule's verdict fields and evidence, `bounded_by` and a load range in kg and
+  as a percentage of the last load. For `running`: `long_run`, the spike
+  cap's allowance from `guardrail_run_baseline`.
+- **The MCP check** (`lib/guardrails.ts`, `checkLiftLoadChoice`). A
+  `propose_adjustment` load change for one lift must fall inside one of that
+  lift's actions, or it is refused through `refuseIfBlocked`. The refusal
+  lists the allowed loads with their evidence. The result names the action
+  matched. A whole-side load increase is refused: progression is per lift.
+
+**The tie at target RPE: a set at exactly target holds.** Section 5.3 (and
+the load research before it) sends "every rated set at or below target RPE"
+to `progression.add` and "at target RPE" to `progression.hold`, so at exactly
+target both match (TP-1's entry left it open). The conservative reading wins:
+`add` needs every rated set **below** target, and the hardest rated set at
+target, or under 1 RPE over it, holds. "1 RPE or more over target" (the
+`progression.back_off` summary) is passed to the pure function as a margin of
+1. It defines the rule, it is not a section 10 placeholder, so it is not a
+catalogue parameter. The catalogue summaries keep the spec's words. The
+visible table's `when` column says the tie as settled. **For the owner
+(ST-181):** confirm this reading when the progression placeholders are
+confirmed, and reword `progression.add`'s summary in that migration.
+
+**Readings the table left open, chosen here (each the conservative one):**
+- **Target RPE has no home.** `prescriptions` has no target RPE column; a
+  coach's "@8" lives in `prescriptions.notes` as text. The target is a scope
+  input (`target_rpe`, 5–10 in half points), and without one a rating is not
+  compared with anything. The rep rows decide: double progression at
+  `reps_max`, else hold (`progression.unrated`, "no target RPE"). Ratings
+  without a target never block double progression, so rating a set is never
+  worse than not rating it. The MCP check passes no target, so the model
+  cannot widen its own range by naming one. A column for it is #143.
+- **An exposure** is one finished session's working sets of the lift at a
+  working, reps-tracked prescription of that lift (`v_live_sets`, so voids and
+  discarded sessions are out). Open sessions, warm-ups, timed and done
+  prescriptions and unprescribed sets never count. A session with several
+  prescriptions of the lift counts the heaviest. Its load is the lowest
+  working load there, the load every set carried.
+- **Fewer sets than prescribed** (no set under the floor) holds under
+  `progression.hold`. Add and double both need every set.
+- **One bad exposure** holds under `progression.back_off`, counting 1 of 2.
+- **Lower body** is `exercise_pattern()` squat, hinge, single-leg or calf;
+  every other pattern takes the smaller upper-body step.
+- **The step** is `scope.step_kg`, else 2.5 kg (the server's plate rounding in
+  `v_resolved_prescriptions`). `exercise_prefs.load_step_kg` is presentation
+  only and no derived read uses it (2026-10-01 entry), so it is not read.
+- **Loads on the step.** An increase is offered as the two loads either side
+  of its target, as the spec says, never below the last load. A reduction
+  (back-off, gap return, pain return) rounds both ends **down**, so it never
+  offers more than its rule's percentage and is always under the last load.
+  Hold is the last load as it was.
+- **Precedence inside the list.** Safety first: a fever leaves no strength or
+  running action, pain in lifting removes every increase (and, when it
+  blocks, offers its verdict's return ramp), and a running red flag holds
+  `long_run`. Then the lift's own gap (`gr_detraining` on the days since its
+  last exposure, read as total inactivity, the conservative band): from 15
+  days the return load replaces the table, and at 8–14 days about 95% is
+  offered beside it. Then the table. Hold is offered beside any increase or
+  back-off: CONVENTION rows are visible defaults (spec 7), and holding never
+  raises a load.
+- **A lift the table cannot judge** (no exposure at a prescription, or
+  bodyweight) is listed in `not_evaluable` under `progression.unrated`. The
+  MCP check refuses an increase for it, because unknown is never read as
+  ready. A hold or reduction passes, said as unchecked.
+
+**Not done here:**
+- No deload action: there is no deload row in the catalogue, and its numbers
+  must not be hard-coded. `propose_deload` keeps its spec notes.
+- The match covers one-lift strength load changes. Running proposals have no
+  long-run path to match yet; TP-8 shows the list (`allowed_today`), and TP-9
+  stores `allowed_actions` and `chosen_action_id` on the proposal. Until then
+  the stored `guardrail` column still says `not_evaluated` (the ST-97
+  follow-up in `lib/adaptation.ts`).
+- No new MCP tool: the refusal and the result say the ids. TP-8's
+  `get_training_state` carries the list.
+
+**Rejected:**
+- *Reading a target RPE from `prescriptions.notes`.* Free text is the
+  coach's cue; a regex would turn prose into a gate.
+- *Letting the model pass `target_rpe` to the check.* It would let the model
+  unlock `progression.add` by naming a high target.
+- *Refusing every reduction outside the list for a lift the table cannot
+  judge.* Lifters who log without a program would lose load proposals
+  entirely, and a reduction costs fitness at worst.
+- *Adding `rpe_margin` as a catalogue parameter.* It replaces the 41-row
+  catalogue body while other pieces read it in parallel, and the margin is the
+  rule's definition, not a placeholder.
