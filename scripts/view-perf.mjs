@@ -1043,6 +1043,10 @@ async function decemberProbes(db, userId) {
               perf_seed.u('${userId}ph3'))::text)` },
     { name: "guardrail_safety (service)", object: "guardrail_safety", role: "service_role",
       sql: `select length(public.guardrail_safety(${U})::text)` },
+    // #132: it reads v_wellness_signals for resting HR. The athlete's own
+    // reads (Today, allowed actions) call it through RLS.
+    { name: "guardrail_safety (rls)", object: "guardrail_safety", role: "authenticated",
+      sql: `select length(public.guardrail_safety(${U})::text)` },
   );
   return probes;
 }
