@@ -13976,6 +13976,242 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- #156: Today row 7 stays quiet after "Not yet" (20261209140000) ----------
+// docs/decisions.md 2026-12-09 "Row 7 stays quiet after Not yet (#156)";
+// native-focus decision 6. A gates-only "Not yet" is a report_prompts row of
+// kind phase_advance naming the phase, skipped; a coach's advance the athlete
+// dismissed counts the same. Row 7 then stays quiet for that phase until a
+// gate passes that did not pass on the day it was said, or a new phase run
+// starts. The pure table's side is replayed from
+// vectors/server/training_picture_verdict.json (scripts/guardrail-vectors.test.mjs).
+console.log("\n#156 Today row 7 after Not yet:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f56${String(n).padStart(2, "0")}`;
+  const N = { gates: u(1), run: u(2), coach: u(3), other: u(4) };
+  const everyone = Object.values(N);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'st156-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [N.gates])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const at = (n, hour = 12) => `${day(n)}T${String(hour).padStart(2, "0")}:00:00Z`;
+  // A finished lift of `sets` working sets of the same squat (no fatigue
+  // flag: the e1RM never drops), written as the PWA's outbox would.
+  const session = async (uid, n, sets = 2) => {
+    const id = (await one(`insert into sessions (id, user_id, started_at, ended_at) values (gen_random_uuid(), $1, $2, $3) returning id`,
+      [uid, at(n, 8), at(n, 9)])).id;
+    for (let i = 0; i < sets; i++) {
+      await db.query(`insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, performed_at)
+                      values (gen_random_uuid(), $1, $2, 'Barbell_Squat', $3, 'working', 80, 5, $4)`, [uid, id, i, at(n, 8)]);
+    }
+  };
+  const plan = async (uid) => (await one(
+    `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at, lead)
+     values ($1, '#156 season', $2, $3, now(), 'strength') returning id`, [uid, day(-60), day(120)])).id;
+  const phase = async (uid, planId, pos, name, kind, s, e, gates = { all: [], any: [] }) => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+     values ($1, $2, $3, $4, 'strength', $5, $6, $7, $8) returning id`,
+    [uid, planId, pos, name, kind, s, e, JSON.stringify(gates)])).id;
+  // The athlete's own confirmed transition, and a coach's proposal.
+  const move = async (uid, planId, kind, from, to, on, revised = null) => (await asUser(uid,
+    `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on)
+     values ($1, $2, $3, $4, $5, $6, $7) returning id`, [uid, planId, from, to, kind, on, revised])).rows[0].id;
+  const propose = async (uid, planId, kind, from, to, on, revised = null) => (await asService(
+    `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on,
+                                    reason, proposed_by, confirmed_at)
+     values ($1, $2, $3, $4, $5, $6, $7, 'The gates pass', 'coach', null) returning id`,
+    [uid, planId, from, to, kind, on, revised])).rows[0].id;
+  // The guard stamps confirmed_at and dismissed_at with now(). A run that
+  // began weeks ago was confirmed then, and a dismissal can be days old, so
+  // the fixture backdates the stamp with the guard off (test harness only, as
+  // TP-9's pastConfirmed does).
+  const backdate = async (id, column, n) => {
+    await db.exec(`alter table phase_transitions disable trigger phase_transitions_guard`);
+    try {
+      await db.query(`update phase_transitions set ${column} = $2::timestamptz where id = $1`, [id, at(n, 6)]);
+    } finally {
+      await db.exec(`alter table phase_transitions enable trigger phase_transitions_guard`);
+    }
+  };
+  // "Not yet" on a gates-only card, as the app records it: a phase_advance
+  // prompt, answered (n days ago, or now) and skipped.
+  const notYet = (uid, phaseId, n = null, skipped = true) => {
+    const when = n === null ? new Date().toISOString() : at(n);
+    return asUser(uid,
+      `insert into report_prompts (id, user_id, kind, scheduled_for, channel, responded_at, skipped, phase_id)
+       values (gen_random_uuid(), $1, 'phase_advance', $2::timestamptz, 'in_app', $2::timestamptz, $3, $4)`,
+      [uid, when, skipped, phaseId]);
+  };
+  const picture = async (uid) => (await asUser(uid, `select training_picture_today($1::uuid) as t`, [uid])).rows[0].t;
+  const verdictOf = async (uid) => {
+    const v = (await picture(uid)).verdict;
+    return [v.row, v.sentence, v.rows];
+  };
+  const QUIET = [9, "On plan. Nothing flagged.", []];
+  // Ready on one of two ways out: two sessions in three weeks passes on the
+  // fixture's two lifts; six working sets (four logged) does not, yet.
+  const twoWays = { all: [], any: [{ gate: "sessions_done", count: 2, window_weeks: 3 }, { gate: "working_sets_done", min_sets: 6 }] };
+  const season = async (uid, gates, extra = []) => {
+    const planId = await plan(uid);
+    const acc = await phase(uid, planId, 0, "Accumulation", "accumulation", day(-20), day(20), gates);
+    const int = await phase(uid, planId, 1, "Intensification", "intensification", day(21), day(60), extra[0]);
+    const real = extra.length > 0 ? await phase(uid, planId, 2, "Realization", "realization", day(61), day(100)) : null;
+    const start = await move(uid, planId, "start", null, acc, day(-20));
+    await backdate(start, "confirmed_at", -20);
+    await session(uid, -5);
+    await session(uid, -4);
+    return { plan: planId, acc, int, real };
+  };
+  const G = await season(N.gates, twoWays);
+  const R = await season(N.run, { all: [{ gate: "sessions_done", count: 2, window_weeks: 3 }], any: [] },
+    [{ all: [{ gate: "time_in_phase", min_weeks: 0 }], any: [] }]);
+  const C = await season(N.coach, twoWays);
+  const O = await season(N.other, twoWays);
+
+  await check("#156: report_prompts takes phase_advance, naming one of the athlete's own phases; only it names a phase; fuel kept", async () => {
+    const def = (await one(`select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'report_prompts_kind_check'`)).d;
+    assertEq([...def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]), [
+      "daily_readiness", "ostrc_weekly", "next_morning_pain", "followup", "session_rpe", "red_flag", "stage_check",
+      "screening", "fuel", "phase_advance"], "the replayed kinds, phase_advance appended");
+    const act = (await asService(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, fidelity)
+                                  values ($1, 'manual', 'st156-1', 'run', now() - interval '2 days', 6000, 6000, 0) returning id`,
+      [N.other])).rows[0].id;
+    const insert = (cols, vals) => asUser(N.other,
+      `insert into report_prompts (id, user_id, scheduled_for, channel, skipped, ${cols})
+       values (gen_random_uuid(), '${N.other}', now(), 'in_app', true, ${vals})`);
+    assertEq(await codeOf(() => insert("kind", "'phase_advance'")), "23514", "a Not yet names its phase");
+    assertEq(await codeOf(() => insert("kind, phase_id", `'daily_readiness', '${O.acc}'`)), "23514", "only phase_advance names a phase");
+    assertEq(await codeOf(() => insert("kind, phase_id, activity_id", `'phase_advance', '${O.acc}', '${act}'`)), "23514",
+      "TP-10's rule holds: only a fuel prompt names a run");
+    assertEq(await codeOf(() => insert("kind", "'fuel'")), "23514", "a fuel prompt still names its run");
+    await insert("kind, activity_id", `'fuel', '${act}'`);
+    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'report_prompts'`)).n, 1,
+      "report_prompts stays never-synced: no stream changes");
+    const fn = await one(`select p.prosecdef, has_function_privilege('authenticated', p.oid, 'execute') as authed,
+                                 has_function_privilege('anon', p.oid, 'execute') as anon
+                            from pg_proc p where p.oid = 'public.guard_phase_advance_prompt()'::regprocedure`);
+    assertEq(fn, { prosecdef: false, authed: false, anon: false }, "the guard is an invoker trigger nobody calls");
+  });
+
+  await check("#156 row 7: after a gates-only Not yet the phase is quiet; time, the same gates and an extension change nothing", async () => {
+    assertEq(await verdictOf(N.gates), [7, "Ready to move to Intensification.", [7]], "the card fires from the gates alone");
+    await notYet(N.gates, G.acc, -3, false);
+    assertEq(await verdictOf(N.gates), [7, "Ready to move to Intensification.", [7]], "asked but not skipped is no Not yet");
+    await notYet(N.gates, G.acc, -3);
+    assertEq(await verdictOf(N.gates), QUIET, "quiet: not ranked lower, gone from rows");
+    const p = await picture(N.gates);
+    assertEq(p.season.phases.map((x) => [x.phase, x.started_on]), [["Accumulation", day(-20)]], "the season line keeps the phase");
+    const gates = (await asUser(N.gates, `select evaluate_phase_gates($1, $2) as g`, [N.gates, G.acc])).rows[0].g;
+    assertEq([gates.ready, gates.any.map((g) => g.status)], [true, ["pass", "not_met"]], "the season card still reads ready");
+    await move(N.gates, G.plan, "extend", G.acc, G.acc, today, day(30));
+    const after = await picture(N.gates);
+    assertEq([after.verdict.row, after.season.phases[0].ends_on, after.season.phases[0].started_on], [9, day(30), day(-20)],
+      "an extension is not a new run: still quiet");
+  });
+
+  await check("#156 row 7: a gate that did not pass on the day of the Not yet brings it back; a new Not yet quiets it again", async () => {
+    await session(N.gates, -1); // six working sets: the second way out passes
+    const v = (await picture(N.gates)).verdict;
+    assertEq([v.row, v.sentence, v.params.passed], [7, "Ready to move to Intensification.", 2], "a new gate passed since day -3");
+    await notYet(N.gates, G.acc);
+    assertEq(await verdictOf(N.gates), QUIET, "said again today: quiet from today's gates");
+  });
+
+  await check("#156 row 7: a new phase run brings it back: a repeat confirmed after the Not yet, then the next phase", async () => {
+    assertEq(await verdictOf(N.run), [7, "Ready to move to Intensification.", [7]], "ready");
+    await notYet(N.run, R.acc, -2);
+    assertEq(await verdictOf(N.run), QUIET, "quiet");
+    // A repeat of the phase, confirmed now and effective a week ago: a new run
+    // the Not yet (two days ago, before it was confirmed) did not answer.
+    await move(N.run, R.plan, "repeat", R.acc, R.acc, day(-6));
+    const p = await picture(N.run);
+    assertEq([p.verdict.row, p.verdict.sentence, p.season.phases[0].started_on], [7, "Ready to move to Intensification.", day(-6)],
+      "a new run of the phase");
+    await notYet(N.run, R.acc);
+    assertEq(await verdictOf(N.run), QUIET, "quiet in the new run");
+    await move(N.run, R.plan, "advance", R.acc, R.int, today);
+    assertEq(await verdictOf(N.run), [7, "Ready to move to Realization.", [7]], "the next phase: Accumulation's Not yet is not its");
+  });
+
+  await check("#156 row 7: a coach's advance the athlete dismissed quiets it the same way; a dismissed extension does not", async () => {
+    assertEq(await verdictOf(N.coach), [7, "Ready to move to Intensification.", [7]], "ready");
+    const ext = await propose(N.coach, C.plan, "extend", C.acc, C.acc, today, day(30));
+    const v6 = (await picture(N.coach)).verdict;
+    assertEq([v6.row, v6.sentence.startsWith("Decision waiting: extend Accumulation to "), v6.rows], [6, true, [6, 7]], "row 6 first");
+    await asUser(N.coach, `update phase_transitions set dismissed_at = now() where id = $1`, [ext]);
+    assertEq(await verdictOf(N.coach), [7, "Ready to move to Intensification.", [7]], "declining an extension is no Not yet to moving on");
+    const adv = await propose(N.coach, C.plan, "advance", C.acc, C.int, today);
+    assertEq(await verdictOf(N.coach), [6, "Decision waiting: move to Intensification.", [6, 7]], "the coach's advance waits");
+    await asUser(N.coach, `update phase_transitions set dismissed_at = now() where id = $1`, [adv]);
+    assertEq(await verdictOf(N.coach), QUIET, "dismissed: quiet, not back on row 7");
+    await backdate(adv, "dismissed_at", -3);
+    assertEq(await verdictOf(N.coach), QUIET, "dismissed three days ago, the same gates: still quiet");
+    await session(N.coach, -1);
+    assertEq(await verdictOf(N.coach), [7, "Ready to move to Intensification.", [7]], "a gate passed since: back");
+  });
+
+  await check("#156: the safety rows are unaffected: a red flag still stops running over a quiet phase", async () => {
+    await notYet(N.coach, C.acc);
+    assertEq(await verdictOf(N.coach), QUIET, "quiet");
+    await db.query(`insert into red_flags (id, user_id, focal_bone_tenderness, reported_at)
+                    values (gen_random_uuid(), $1, true, now() - interval '1 day')`, [N.coach]);
+    assertEq(await verdictOf(N.coach), [1, "Stop running: focal bone tenderness. See a clinician.", [1]], "row 1, as before");
+    // With the flag's 28 days over, what was underneath.
+    await db.query(`update red_flags set reported_at = now() - interval '29 days' where user_id = $1`, [N.coach]);
+    assertEq(await verdictOf(N.coach), QUIET, "and quiet underneath");
+  });
+
+  await check("#156: another athlete, the service role and anon cannot say Not yet for an athlete; RLS parity", async () => {
+    const as = (uid, owner, phaseId) => asUser(uid,
+      `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, phase_id)
+       values (gen_random_uuid(), '${owner}', 'phase_advance', now(), 'in_app', true, '${phaseId}')`);
+    assertEq(await codeOf(() => as(N.other, N.other, G.acc)), "23503", "never another athlete's phase");
+    assertEq(await codeOf(() => as(N.other, N.gates, G.acc)), "42501", "never as another athlete");
+    assertEq(await codeOf(() => asService(
+      `insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, phase_id)
+       values (gen_random_uuid(), $1, 'phase_advance', now(), 'in_app', true, $2)`, [N.gates, G.acc])), "42501",
+      "the service role (so the coach) cannot answer for the athlete");
+    assertEq(await codeOf(() => asService(
+      `update report_prompts set skipped = false where user_id = $1 and kind = 'phase_advance'`, [N.gates])), "42501",
+      "nor change the athlete's answers");
+    assertEq((await asUser(N.other, `update report_prompts set skipped = false where user_id = '${N.gates}' returning id`)).rows.length, 0,
+      "another athlete updates nothing (RLS)");
+    assertEq((await asUser(N.other, `select count(*)::int as n from report_prompts where user_id = '${N.gates}'`)).rows[0].n, 0,
+      "nor sees it");
+    await db.exec(`set role anon`);
+    const anon = [
+      await codeOf(() => db.query(`insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, phase_id)
+                                   values (gen_random_uuid(), '${N.gates}', 'phase_advance', now(), 'in_app', true, '${G.acc}')`)),
+      await codeOf(() => db.query(`select training_picture_today($1::uuid)`, [N.gates])),
+    ];
+    await db.exec(`reset role`);
+    assertEq(anon, ["42501", "42501"], "anon writes and reads nothing");
+    assertEq(await codeOf(() => asUser(N.other, `select training_picture_today($1::uuid)`, [N.gates])), "42501",
+      "never another athlete's Today");
+    for (const uid of everyone) {
+      const mine = await picture(uid);
+      const svc = (await asService(`select training_picture_today($1::uuid) as t`, [uid])).rows[0].t;
+      assertEq(JSON.stringify(svc), JSON.stringify(mine), `service read equals the athlete's (${uid.slice(-2)})`);
+    }
+    assertEq((await verdictOf(N.other))[0], 7, "the other athlete's own card still fires: nothing they tried reached it");
+  });
+}
+
 // --- #199 one lead per block (20261209130000) -------------------------------
 // Phases of one plan that share a day are one block, and a block has one lead:
 // two different non-null block_lead values in it are refused on every write
