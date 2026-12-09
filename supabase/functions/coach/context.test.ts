@@ -12,9 +12,11 @@ import {
   formatSafety,
   formatStandingFacts,
   formatSummary,
+  formatTrendsLine,
   HIDDEN_EXERCISE,
   parseSafety,
   type SafetyField,
+  type TrendDigest,
   weekDates,
 } from "./context.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
@@ -313,8 +315,9 @@ Deno.test("context: the block stays under its size limit with everything at its 
   w.coach_observations = Array.from({ length: 30 }, () => ({ ...w.coach_observations[0], observation: long("obs") }));
   w.events = Array.from({ length: 30 }, (_, i) => ({ ...w.events[0], id: `e${i}`, name: "n".repeat(120) }));
   w.v_plan_workouts = Array.from({ length: 40 }, (_, i) => ({ ...w.v_plan_workouts[0], id: `w${i}`, label: "l".repeat(120), notes: long("n"), plan_note: long("p"), scheduled_date: "2026-12-09", exercise_count: 15 }));
+  // Fifteen different exercises a day: a ramp of one id would collapse.
   w.v_resolved_prescriptions = w.v_plan_workouts.flatMap((d) =>
-    Array.from({ length: 15 }, (_, i) => ({ ...w.v_resolved_prescriptions[0], planned_workout_id: d.id, position: i, exercise_name: `E${i}${"n".repeat(70)}`, notes: long("rx") }))
+    Array.from({ length: 15 }, (_, i) => ({ ...w.v_resolved_prescriptions[0], planned_workout_id: d.id, position: i, exercise_id: `ex-${i}`, exercise_name: `E${i}${"n".repeat(70)}`, notes: long("rx") }))
   );
   const { db } = fakeDb(w);
   const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
@@ -584,4 +587,238 @@ Deno.test("TP-12: a failed or malformed safety read is unknown, never 'nothing f
     assert(built.failures[0].startsWith("safety: coach_safety"), built.failures[0]);
   }
   assertEquals(parseSafety(safetyFor(ME)).safety_version, 1);
+});
+
+// ---------------------------------------------------------------------------
+// TRENDS (#159): the line's content, through formatTrendsLine directly. Every
+// mean carries its count; loads go through formatLoad; at most six lifts.
+
+type TrendLift = NonNullable<TrendDigest["lifts"]>[number];
+const trendLift = (exercise_id: string, name: string, over: Partial<TrendLift> = {}): TrendLift => ({
+  exercise_id,
+  name,
+  e1rm_latest_kg: 140,
+  e1rm_4w_ago_kg: 132,
+  working_sets_this_week: 12,
+  working_sets_last_week: 10,
+  ...over,
+});
+const DIGEST: TrendDigest = {
+  bw_latest_kg: 82.3,
+  bw_7d_mean_kg: 82.1,
+  bw_7d_n: 5,
+  bw_28d_mean_kg: 81.8,
+  bw_28d_n: 18,
+  bw_28d_slope_kg_per_week: 0.3,
+  energy_14d_mean: 3.6,
+  energy_14d_n: 9,
+  lifts: [],
+};
+const NO_BODY: TrendDigest = {
+  bw_latest_kg: null,
+  bw_7d_mean_kg: null,
+  bw_7d_n: 0,
+  bw_28d_mean_kg: null,
+  bw_28d_n: 0,
+  bw_28d_slope_kg_per_week: null,
+  energy_14d_mean: null,
+  energy_14d_n: 0,
+  lifts: [],
+};
+
+Deno.test("#159 TRENDS: bodyweight latest, 7d and 28d means each with n, and a signed slope, in kg", () => {
+  assertEquals(
+    formatTrendsLine({ ...DIGEST, energy_14d_n: 0 }, "kg"),
+    "\nTRENDS: bodyweight 82.3 kg (7d avg 82.1 kg, n=5; 28d avg 81.8 kg, n=18, +0.3 kg/wk)",
+  );
+  assertStringIncludes(formatTrendsLine({ ...DIGEST, bw_28d_slope_kg_per_week: -0.2 }, "kg"), "n=18, -0.2 kg/wk)");
+});
+
+Deno.test("#159 TRENDS: the same line in lb converts every load, the slope included", () => {
+  assertEquals(
+    formatTrendsLine({ ...DIGEST, energy_14d_n: 0 }, "lb"),
+    "\nTRENDS: bodyweight 181.4 lb (7d avg 181 lb, n=5; 28d avg 180.3 lb, n=18, +0.7 lb/wk)",
+  );
+  assertStringIncludes(formatTrendsLine({ ...DIGEST, bw_28d_slope_kg_per_week: -0.2 }, "lb"), "n=18, -0.4 lb/wk)");
+});
+
+Deno.test("#159 TRENDS: no weigh-in in 7 days shows the latest alone, with no 7d mean and no 28d part", () => {
+  const line = "\nTRENDS: bodyweight 82.3 kg";
+  assertEquals(formatTrendsLine({ ...DIGEST, bw_7d_n: 0, bw_7d_mean_kg: null, energy_14d_n: 0 }, "kg"), line);
+  // A mean sent with a zero count is still not printed.
+  assertEquals(formatTrendsLine({ ...DIGEST, bw_7d_n: 0, energy_14d_n: 0 }, "kg"), line);
+});
+
+Deno.test("#170 TRENDS: a null 28-day slope is unknown, never flat; a real 0 is still +0", () => {
+  const one = formatTrendsLine({ ...DIGEST, bw_28d_n: 1, bw_28d_slope_kg_per_week: null, energy_14d_n: 0 }, "kg");
+  assertEquals(one, "\nTRENDS: bodyweight 82.3 kg (7d avg 82.1 kg, n=5; 28d avg 81.8 kg, n=1, slope unknown)");
+  assert(!one.includes("kg/wk") && !one.includes("+0"), one);
+  assertStringIncludes(formatTrendsLine({ ...DIGEST, bw_28d_slope_kg_per_week: 0 }, "kg"), "n=18, +0 kg/wk)");
+  assertStringIncludes(formatTrendsLine({ ...DIGEST, bw_28d_slope_kg_per_week: null }, "lb"), "n=18, slope unknown)");
+});
+
+Deno.test("#159 TRENDS: no 28-day count leaves the 28d part out", () => {
+  assertEquals(
+    formatTrendsLine({ ...DIGEST, bw_28d_n: 0, energy_14d_n: 0 }, "kg"),
+    "\nTRENDS: bodyweight 82.3 kg (7d avg 82.1 kg, n=5)",
+  );
+});
+
+Deno.test("#159 TRENDS: energy appears only with a count, as X.X/5 (n=N)", () => {
+  assertStringIncludes(formatTrendsLine(DIGEST, "kg"), "; energy 14d avg 3.6/5 (n=9)");
+  assertEquals(formatTrendsLine({ ...NO_BODY, energy_14d_mean: 3, energy_14d_n: 2 }, "kg"), "\nTRENDS: energy 14d avg 3.0/5 (n=2)");
+  assert(!formatTrendsLine({ ...DIGEST, energy_14d_n: 0 }, "kg").includes("energy"));
+  assert(!formatTrendsLine({ ...DIGEST, energy_14d_mean: null }, "kg").includes("energy"));
+});
+
+Deno.test("#159 TRENDS: a null digest and a digest with nothing to show are both not enough data", () => {
+  assertEquals(formatTrendsLine(null, "kg"), "\nTRENDS: not enough data yet.");
+  assertEquals(formatTrendsLine(NO_BODY, "kg"), "\nTRENDS: not enough data yet.");
+  assertEquals(formatTrendsLine({ ...NO_BODY, lifts: null }, "lb"), "\nTRENDS: not enough data yet.");
+  // A count with no mean is still nothing to show.
+  assertEquals(formatTrendsLine({ ...NO_BODY, energy_14d_n: 4 }, "kg"), "\nTRENDS: not enough data yet.");
+});
+
+Deno.test("#159 TRENDS: never a mean without its count, and never n=0", () => {
+  for (const bw7 of [0, 1, 5]) {
+    for (const bw28 of [0, 1, 18]) {
+      for (const energy of [0, 9]) {
+        for (const mean of [null, 80]) {
+          const line = formatTrendsLine({
+            ...DIGEST,
+            bw_7d_n: bw7,
+            bw_7d_mean_kg: mean,
+            bw_28d_n: bw28,
+            bw_28d_mean_kg: mean,
+            energy_14d_n: energy,
+            energy_14d_mean: mean === null ? null : 3.5,
+          }, "kg");
+          const avgs = line.match(/ avg /g)?.length ?? 0;
+          const counts = line.match(/n=[1-9]\d*/g)?.length ?? 0;
+          assertEquals(avgs, counts, line);
+          assert(!line.includes("n=0"), line);
+        }
+      }
+    }
+  }
+});
+
+Deno.test("#159 TRENDS: each lift has its e1RM, the 4-week-ago figure and set counts, in the display unit", () => {
+  const one = { ...NO_BODY, lifts: [trendLift("barbell-squat", "Barbell Squat")] };
+  assertEquals(
+    formatTrendsLine(one, "kg"),
+    "\nTRENDS: Barbell Squat e1RM 140 kg (was 132 kg 4w ago), 12 sets this wk vs 10 last",
+  );
+  assertEquals(
+    formatTrendsLine(one, "lb"),
+    "\nTRENDS: Barbell Squat e1RM 308.6 lb (was 291 lb 4w ago), 12 sets this wk vs 10 last",
+  );
+  const unknown = formatTrendsLine(
+    { ...NO_BODY, lifts: [trendLift("barbell-squat", "Barbell Squat", { e1rm_latest_kg: null, e1rm_4w_ago_kg: null })] },
+    "kg",
+  );
+  assertStringIncludes(unknown, "Barbell Squat e1RM no e1RM yet, 12 sets this wk vs 10 last");
+  assert(!unknown.includes("was"), unknown);
+});
+
+Deno.test("#159 TRENDS: at most six lifts are listed", () => {
+  const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"];
+  const line = formatTrendsLine({ ...DIGEST, lifts: names.map((n) => trendLift(n.toLowerCase(), `${n} Lift`)) }, "kg");
+  assertEquals(line.match(/ e1RM /g)?.length, 6, line);
+  for (const shown of names.slice(0, 6)) assertStringIncludes(line, `${shown} Lift e1RM`);
+  assert(!line.includes("Golf") && !line.includes("Hotel"), line);
+  // Bodyweight and energy still lead the line.
+  assert(line.startsWith("\nTRENDS: bodyweight 82.3 kg"), line);
+  assertStringIncludes(line, "energy 14d avg 3.6/5 (n=9); Alpha Lift e1RM");
+});
+
+// ---------------------------------------------------------------------------
+// TRENDS visibility (#167): v_trend_digest joins `exercises` with no
+// visibility check, and the coach reads it as the service role.
+
+function worldWithTrendLifts(): Record<string, Row[]> {
+  const w = world();
+  w.v_trend_digest = w.v_trend_digest.map((r) =>
+    r.user_id !== ME ? r : {
+      ...r,
+      // One of the caller's own lifts names another account's private
+      // exercise: a set written before ST-137 (20261208020000), or by a path
+      // that skipped requireExercise.
+      lifts: [
+        trendLift("barbell-squat", "Barbell Squat"),
+        trendLift("my-sled-push", "My Sled Push", { e1rm_latest_kg: 200, e1rm_4w_ago_kg: null, working_sets_this_week: 4, working_sets_last_week: 3 }),
+        trendLift("their-secret-lift", "THEIRS Secret Lift", { e1rm_latest_kg: 60, e1rm_4w_ago_kg: null, working_sets_this_week: 2, working_sets_last_week: 1 }),
+      ],
+    }
+  );
+  return w;
+}
+
+Deno.test("#167: TRENDS names only exercises this caller can see; another account's private lift is never named", async () => {
+  const { db, queries } = fakeDb(worldWithTrendLifts());
+  const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(built.failures, []);
+  assert(!built.text.includes("THEIRS Secret Lift"), built.text);
+  assert(!built.text.includes("their-secret-lift"), built.text);
+  const trends = built.text.split("\n").find((l) => l.startsWith("TRENDS:"));
+  assert(trends !== undefined, built.text);
+  // Shared and own custom lifts are named exactly as before.
+  assertStringIncludes(trends, "bodyweight 80 kg (7d avg 80.2 kg, n=3; 28d avg 80.5 kg, n=9, -0.2 kg/wk)");
+  assertStringIncludes(trends, "Barbell Squat e1RM 140 kg (was 132 kg 4w ago), 12 sets this wk vs 10 last");
+  assertStringIncludes(trends, "My Sled Push e1RM 200 kg, 4 sets this wk vs 3 last");
+  // The hidden lift keeps its line and its numbers: unnamed, never dropped.
+  assertStringIncludes(trends, `${HIDDEN_EXERCISE} e1RM 60 kg, 2 sets this wk vs 1 last`);
+  assertEquals(trends.match(/ e1RM /g)?.length, 3, trends);
+  // The check reads ids only; no names read is ever sent the hidden id.
+  for (const q of queries.filter((q) => q.table === "exercises")) {
+    const custom = q.eqs.some(([c, v]) => c === "source" && v === "custom");
+    if (!custom) for (const [, vs] of q.ins) assert(!vs.includes("their-secret-lift"), "a hidden id was sent to a names read");
+  }
+  assert(
+    queries.some((q) => q.table === "exercise_owners" && q.eqs.some(([c, v]) => c === "user_id" && v === ME)),
+    "ownership is checked against the caller",
+  );
+});
+
+Deno.test("#167: a failed visibility check fails TRENDS closed, says so and is reported", async () => {
+  for (const failed of ["exercises", "exercise_owners"]) {
+    const { db } = fakeDb(worldWithTrendLifts(), { failTables: [failed] });
+    const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+    assertStringIncludes(built.text, "TRENDS: could not be read just now.");
+    assert(!built.text.includes("THEIRS Secret Lift"), built.text);
+    assert(!built.text.includes("bodyweight 80 kg"), "a half-checked section is not shown as the whole");
+    assert(
+      built.failures.some((f) => f.startsWith("trends:") && f.includes(`${failed}:`)),
+      built.failures.join("; "),
+    );
+  }
+});
+
+Deno.test("context: two different hidden exercises in a row stay two entries in the week line", async () => {
+  const w = world();
+  w.exercises.push({ id: "their-other-lift", source: "custom", name: "THEIRS Other Lift" });
+  w.exercise_owners.push({ exercise_id: "their-other-lift", user_id: THEM });
+  const rx = (position: number, exercise_id: string, exercise_name: string) => ({
+    ...w.v_resolved_prescriptions[2],
+    planned_workout_id: "w-fri",
+    position,
+    exercise_id,
+    exercise_name,
+  });
+  w.v_resolved_prescriptions.push(
+    rx(1, "their-secret-lift", "THEIRS Secret Lift"),
+    rx(2, "their-other-lift", "THEIRS Other Lift"),
+    rx(3, "bench-press", "Bench Press"),
+    rx(4, "bench-press", "Bench Press"),
+  );
+  w.v_plan_workouts = w.v_plan_workouts.map((d) => d.id === "w-fri" ? { ...d, exercise_count: 5 } : d);
+  const { db } = fakeDb(w);
+  const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(built.failures, []);
+  assert(!built.text.includes("THEIRS"), built.text);
+  // A ramp of one exercise (positions 3 and 4) is still one entry.
+  assertStringIncludes(
+    built.text,
+    `Fri 2026-12-11 | UPCOMING | Upper A | Bench Press, ${HIDDEN_EXERCISE}, ${HIDDEN_EXERCISE}, Bench Press | id w-fri`,
+  );
 });

@@ -1,11 +1,17 @@
 // Property / fuzz proof that the plate math "adds up" in the unit the lifter
 // sees. See the header of plates.ts for the invariants.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { split, type PlateSplit } from "./plates";
 import { formatPlate } from "./format";
 import { convertedLoadValue, formatLoad } from "./displayLoad";
 import { plateText, plateVisuals } from "./loadPicture";
 import { KG_PER_LB, lbToKg, toDisplay, type Unit } from "./units";
+
+// #148: every test here is a CPU-bound sweep (up to ~27,000 splits, ~160 ms
+// here) whose verdict is the list of violations, not the time it took; at
+// the 5 s default a throttled CPU failed them on speed. The bound only
+// catches a hang.
+vi.setConfig({ testTimeout: 60_000 });
 
 export const KG_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
 export const LB_PLATES = [45, 35, 25, 10, 5, 2.5];
@@ -153,16 +159,28 @@ describe("exactness: every buildable load is reported exact", () => {
 describe("fewest plates, and the best achievable total", () => {
   it("matches an exhaustive search on odd inventories", () => {
     const invs = [[25, 20, 15], [20, 15, 10, 5], [25, 10], [45, 25, 10, 5, 2.5], [1.25], [20, 15, 10, 2.5]];
+    const MAX_WANT = 200;
+    // Brute force, per inventory: the fewest plates (per side, in cents of
+    // the unit shown) that make each exact sum up to MAX_WANT, Infinity when
+    // none does. best[s] does not depend on how far the table goes, so one
+    // table per inventory answers every `want` below. Rebuilding it for each
+    // want and unit (972 tables) was 94% of this test's time (~370 ms, now
+    // ~25 ms) and timed it out under CPU load (#148).
+    const fewest = new Map<number[], number[]>();
+    for (const list of invs) {
+      const cents = list.map((p) => Math.round(p * 100));
+      const best = new Array<number>(Math.round(MAX_WANT * 100) + 1).fill(Infinity);
+      best[0] = 0;
+      for (let s = 1; s < best.length; s++)
+        for (const c of cents) if (s >= c && best[s - c] + 1 < best[s]) best[s] = best[s - c] + 1;
+      fewest.set(list, best);
+    }
     for (const unit of ["kg", "lb"] as const) {
       for (const list of invs) {
-        for (let want = 0; want <= 200; want += 2.5) {
-          // brute force best <= want then fewest plates
-          const cents = list.map((p) => Math.round(p * 100));
+        const best = fewest.get(list)!;
+        for (let want = 0; want <= MAX_WANT; want += 2.5) {
+          // best <= want, then fewest plates
           const W = Math.round(want * 100);
-          const best = new Array<number>(W + 1).fill(Infinity);
-          best[0] = 0;
-          for (let s = 1; s <= W; s++)
-            for (const c of cents) if (s >= c && best[s - c] + 1 < best[s]) best[s] = best[s - c] + 1;
           let target = W;
           while (best[target] === Infinity) target--;
           const bar = unit === "lb" ? 45 : 20;

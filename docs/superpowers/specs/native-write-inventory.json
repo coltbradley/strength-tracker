@@ -488,6 +488,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/lib/guardrails.ts",
+      "kind": "rpc",
+      "target": "guardrail_allowed_actions",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/lib/originPolicy.ts",
       "kind": "rpc",
       "target": "origin_model_eligible",
