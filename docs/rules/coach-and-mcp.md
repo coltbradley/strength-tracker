@@ -69,6 +69,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   - `outcomes` is the last three measured adaptations, frozen as the
     check-back job stored them, or `none`. Over 4 KB they go right after the
     citation text, the older ones first (#188).
+  - `not_yet` is the athlete's standing Not yet to moving on from a current
+    phase, read by the rule Today's row 7 reads (`phase_not_yet_on`), and
+    never cut. The coach does not propose advancing from a listed phase
+    unless they ask. Where the phase's gate results are withheld, it carries
+    the Not yet said in the phase's current run (#206).
   - Both readers refuse a `state_version` they do not know.
   (decisions.md 2026-12-09.)
 - Not yet: the spec's live-state payload (sets still queued on the device).

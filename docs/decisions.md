@@ -7808,3 +7808,78 @@ quiet phase.
   key session done after the Not yet reads as passing on its day too, and
   does not bring row 7 back. The gate evaluator, not this rule, is the
   place to fix that (#203).
+
+## 2026-12-09: coach_state carries a standing Not yet (#206)
+
+GitHub issue #206, a #156 follow-up. Migration
+`20261209170000_coach_state_not_yet.sql`. Branch `fix/coach-state-not-yet`.
+#156 quieted Today's row 7 after the athlete's "Not yet", but `coach_state`
+still reported the gates as ready, so the in-app coach could propose the same
+advance again, and Today then showed it as row 6.
+
+**What changed.**
+- #156's "does the Not yet still stand" moved, unchanged, out of
+  `training_picture_today` into two invoker functions, and both readers call
+  them:
+  - `phase_not_yet_said_on(user, phase)`: the day of the newest Not yet said
+    in the phase's current run, or null (none, or the phase is no longer
+    current). A new phase or a new run clears it here.
+  - `phase_not_yet_on(user, phase, gates)`: that day while no gate in `gates`
+    passes that did not pass on it. `gates` is the phase's evaluation today,
+    which both callers already hold; an evaluation of another phase is
+    refused (22023). The whole rule.
+- `training_picture_today`'s row 7 calls `phase_not_yet_on` under the same
+  condition as before (ready, a gate passed, a next phase). Its JSON is
+  unchanged: validate-db compares it with #156's own body, loaded from its
+  migration, at every step of the #206 fixtures and for #156's athletes, and
+  view-perf's #175 parity test compares it with TP-12's. The two index probes
+  now run only when row 7 would fire. #175's fenced statements are untouched.
+- `coach_state` returns `not_yet`: `"none"`, or one `{phase_id, track, on}`
+  per current phase of the confirmed season whose Not yet stands. It is
+  computed in the gates statement, from the evaluation the gates line shows.
+  The field is additive, so `state_version` stays 1.
+- Both bodies are `pg_get_functiondef` of the replayed chain (#156's
+  20261209140000 and #188's 20261209120000, neither replaced since; TP-11
+  changed neither). Only the named edits differ.
+- The readers render `not_yet` on the line after `gates`
+  (`TRAINING_STATE_FIELDS`). `TRAINING_STATE_READING` and the
+  `get_training_state` description say what it is. The prompt's context-block
+  rules tell the coach not to propose advancing from a listed phase, or ask
+  again, unless the athlete asks to move on (`PROMPT_VERSION` 2026-12-09.2).
+
+**Choices, each the conservative reading:**
+- **Its own field, never cut, not inside `gates`.** The issue's example put
+  `not_yet_on` beside the gate summary; rendered on the next line, it is.
+  Inside `gates`, the cap would take it with the gates at step 10. The
+  documents that reach the cap (a season and a long log, #179) belong to the
+  athletes most likely to have a phase to say Not yet to. A standing answer
+  is something every proposal must respect, like the other never-cut fields.
+  It costs 93 bytes a phase in jsonb text (120 when withheld), at most four
+  (the gates line's cap), or 19 bytes for `"none"`.
+  - `coach_state_capped`'s body is unchanged: it cuts only the keys it names.
+    Its comment now names `not_yet` among what is never cut.
+- **Asked for every phase on the gates line, not only a ready one.** Today
+  asks only when row 7 would fire: the card is all it changes. The coach can
+  propose an advance whenever the engine allows it, so the document asks for
+  each phase. The extra evaluation, of the day it was said, runs only when a
+  Not yet was said in the current run.
+- **A phase whose gate results are withheld** (a running phase with a run the
+  model may not read since it began, TP-8). "A gate passed since" is read
+  from those results, so the document cannot say it either way.
+  - The entry carries the Not yet said in the current run, marked
+    `gates_since: "withheld"`. Only a new run clears it.
+  - The model learns nothing from a withheld run, and the coach keeps to the
+    athlete's word.
+  - Today, the athlete's own read, still applies the whole rule and brings
+    row 7 back when a gate passes. validate-db pins both sides.
+- **Which phases:** the confirmed season's current phases, the gates line's
+  list. An unconfirmed season has no gates line and `not_yet` is `"none"`.
+- **Rejected:**
+  - *A second copy of the rule in `coach_state`:* two copies drift.
+  - *The full rule on a withheld phase:* a Not yet that vanished would tell
+    the model that a gate passed over a run it may not read.
+  - *Leaving withheld phases out:* a runner whose watch data is not cleared
+    would get the same advance proposed again, the bug this fixes.
+
+**Not done here:** a skip past the phase is still proposable after a Not yet.
+#156 counts only a dismissed advance, and the prompt names advancing.
