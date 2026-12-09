@@ -15,9 +15,10 @@
 // The endurance half may never become a dependency of the strength half. A
 // failure here is recorded in integration_status and nowhere else.
 import { createClient } from "@supabase/supabase-js";
+import { budgetLimitsFromEnv } from "./budget.ts";
 import { handle, json } from "./handler.ts";
 import { captureError, pgCodeOf, withRequestScope } from "./sentry.ts";
-import { supabaseStore } from "./store.ts";
+import { supabaseBudgetStore, supabaseStore } from "./store.ts";
 
 function serviceClient() {
   return createClient(
@@ -64,8 +65,16 @@ export function handleSyncRequest(req: Request): Promise<Response> {
         return enduranceHealth();
       }
       try {
+        const db = serviceClient();
         return await handle(req, {
-          store: supabaseStore(serviceClient()),
+          store: supabaseStore(db),
+          // ST-141: per-athlete daily request and byte budget for /upload,
+          // /poll and /backfill (docs/deploy.md has the settings).
+          budget: {
+            store: supabaseBudgetStore(db),
+            limits: budgetLimitsFromEnv((name) => Deno.env.get(name)),
+            now: () => new Date(),
+          },
           garmin: {
             fetchFn: (input, init) => fetch(input, init),
             now: () => new Date(),

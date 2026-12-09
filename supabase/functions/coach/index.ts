@@ -255,6 +255,11 @@ async function mintToken(
     user_id: userId,
     label: "coach (in-app, short-lived)",
     expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
+    // TP-9: what this turn runs on, for the MCP server to stamp on any
+    // proposal the turn makes. MODEL is a complete model id (no alias, no
+    // fallback), so it is the id the API response names.
+    prompt_version: PROMPT_VERSION,
+    model_id: MODEL,
   });
   if (error) throw new Error(`mint token: ${error.message}`);
   db.rpc("purge_expired_mcp_tokens").then(
@@ -570,6 +575,8 @@ async function record(a: {
   generationBegan: boolean;
   promptChars: number;
   startedAt: number;
+  /** TP-9: the fingerprint of the training state the turn's block carried. */
+  stateDocSha256?: string | null;
 }): Promise<void> {
   // A turn that threw after generating is metered by estimate and counts
   // toward the day cap; one that failed before any output stays a free refusal.
@@ -595,9 +602,12 @@ async function record(a: {
       event: "coach_turn",
       user_id: a.userId,
       ms: Date.now() - a.startedAt,
-      // Which system prompt answered (TP-8). The usage row gains a column for
-      // it with the proposal provenance (TP-9); until then the log has it.
+      // Which system prompt answered (TP-8; the usage row has it too, TP-9),
+      // and the fingerprint of the training state its block carried: a
+      // proposal made during the turn stores the same hash when the state had
+      // not changed in between (TP-9).
       prompt_version: PROMPT_VERSION,
+      state_doc_sha256: a.stateDocSha256 ?? null,
       turns: a.turns.length,
       attachments: attachments.length,
       tools: a.tools,
@@ -612,6 +622,7 @@ async function record(a: {
     turn_id: a.turnId,
     reservation_state: "settled",
     model: MODEL,
+    prompt_version: PROMPT_VERSION,
     input_tokens: acct.usage.input,
     output_tokens: acct.usage.output,
     cache_read_tokens: acct.usage.cacheRead,
@@ -1396,6 +1407,7 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
           generationBegan,
           promptChars,
           startedAt,
+          stateDocSha256: context.stateDocSha256 ?? null,
         });
         // The turn is over, so the credential for it is too. Anthropic's
         // connector only holds the token for the length of the request; the

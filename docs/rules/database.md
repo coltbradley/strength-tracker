@@ -45,6 +45,20 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   place. It is deletable, unlike the training record, for the same reason
   `coach_memory` is: an opinion that stopped applying makes every future
   answer worse.
+- Proposal provenance and adaptation outcomes (TP-9, decisions.md
+  2026-12-09) are snapshots of the same kind:
+  - `adaptation_proposals`' provenance columns (the training state's
+    SHA-256, prompt version, model, the allowed actions it was checked
+    against, the evidence ids it cites, `check_back_on`) are written by the
+    server at insert and pinned by the table's guard.
+  - `adaptation_outcomes` holds one frozen measurement per confirmed
+    adaptation: counts, means with their n, positions against a band. It is
+    append-only. Owner select; the daily `evaluate_adaptation_outcomes()`
+    job (pg_cron, as the scheduler) is the one writer. A trigger refuses any
+    update, and any delete that is not an account deletion cascading.
+  - Nothing reads an outcome as today's numbers.
+    `adaptation_outcome_measures()` is the live computation, and only the
+    job calls it.
 
 ## Guarded extensions, pg_cron and push-alerts
 

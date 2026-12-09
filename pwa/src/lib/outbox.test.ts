@@ -19,6 +19,7 @@ import {
   type OutboxOp,
 } from "./db";
 import type { SessionInsert, SetInsert } from "./types";
+import { viWaitFor } from "../test-wait";
 
 interface Call {
   kind: "insert" | "update";
@@ -3237,7 +3238,7 @@ describe("successful operation subscribers", () => {
       events.push({ op: syncedOp, ownerId }),
     );
     const flush = box.flush();
-    await vi.waitFor(() => expect(finishRequest).toBeTypeOf("function"));
+    await viWaitFor(() => expect(finishRequest).toBeTypeOf("function"));
     who = BOB;
     finishRequest?.(null);
     await flush;

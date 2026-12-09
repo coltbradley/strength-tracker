@@ -13,6 +13,7 @@ vi.mock("../lib/supabase", () => ({
 vi.mock("../lib/errors", () => ({ reportError: vi.fn() }));
 
 import { ConnectedApps } from "./ConnectedApps";
+import { viWaitFor } from "../test-wait";
 
 afterEach(() => {
   cleanup();
@@ -42,10 +43,10 @@ describe("ConnectedApps", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Disconnect ChatGPT" }),
     );
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(h.revokeGrant).toHaveBeenCalledWith({ clientId: "c1" }),
     );
-    await vi.waitFor(() => expect(screen.queryByText("ChatGPT")).toBeNull());
+    await viWaitFor(() => expect(screen.queryByText("ChatGPT")).toBeNull());
   });
 
   it("says none rather than rendering an empty list", async () => {

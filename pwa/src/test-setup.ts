@@ -1,4 +1,4 @@
-// Vitest setup (NEW-SESS-1).
+// Vitest setup (NEW-SESS-1, #174).
 //
 // Node 25+ ships a built-in `localStorage` / `sessionStorage` global that is
 // unusable without --localstorage-file (it warns and reads back undefined).
@@ -8,6 +8,8 @@
 // working Storage, point it at jsdom's own; only if jsdom has none either does
 // a small in-memory Storage stand in. A global that already works is never
 // touched, and non-DOM test files (no `window`) are skipped entirely.
+
+import { WAIT_TIMEOUT_MS } from "./test-wait";
 
 type StorageName = "localStorage" | "sessionStorage";
 
@@ -52,4 +54,12 @@ if (typeof window !== "undefined") {
       writable: true,
     });
   }
+}
+
+// #174: every RTL findBy* / waitFor in the suite is bounded at WAIT_TIMEOUT_MS
+// (test-wait.ts), not RTL's 1 s default. DOM files only: a node-environment
+// file has no `window`, never renders, and need not load RTL.
+if (typeof window !== "undefined") {
+  const { configure } = await import("@testing-library/react");
+  configure({ asyncUtilTimeout: WAIT_TIMEOUT_MS });
 }

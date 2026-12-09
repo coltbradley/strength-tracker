@@ -1227,6 +1227,19 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "coach_state (service)", object: "coach_state", role: "service_role",
       sql: `select length(public.coach_state(${U})::text)` },
   );
+  probes.push(
+    // TP-9: the check-back job measures one confirmed adaptation a call, once,
+    // daily (evaluate_adaptation_outcomes). Timed on the athlete's latest
+    // replan, which spans both sides: lifting sessions, every running read
+    // (each run's eligibility through the LATERAL OFFSET 0 probe), the long
+    // run against the 8 weeks before, and the pain trend. Execute is revoked
+    // from clients, so there is no RLS path: the service role is the role an
+    // operator runs it as, and the scheduler bypasses RLS like it.
+    { name: "adaptation_outcome_measures (service)", object: "adaptation_outcome_measures", role: "service_role",
+      sql: `select length(public.adaptation_outcome_measures(
+              (select id from public.adaptation_proposals
+                where user_id = ${U} and kind = 'detraining_replan' order by starts_on desc, id limit 1))::text)` },
+  );
   return probes;
 }
 

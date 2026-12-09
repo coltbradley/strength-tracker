@@ -73,10 +73,15 @@ begin
     values (u, 'Next season ' || tag, d + 70, d + 120, plan,
             jsonb_build_array(jsonb_build_object('name', 'Accumulation', 'kind', 'accumulation',
               'modality', 'strength', 'starts_on', d + 70, 'ends_on', d + 120)));
-  insert into adaptation_proposals (user_id, kind, modality, starts_on, ends_on, change, explanation, evidence)
-    values (u, 'deload', 'strength', d + 1, d + 7, '{"volume_pct": -40, "intensity": "held"}', 'Fixture deload',
+  insert into adaptation_proposals (id, user_id, kind, modality, starts_on, ends_on, change, explanation, evidence)
+    values (export_fixture.id(tag || 'adaptation'), u, 'deload', 'strength', d + 1, d + 7,
+            '{"volume_pct": -40, "intensity": "held"}', 'Fixture deload',
             jsonb_build_object('as_of', d::text, 'items',
               jsonb_build_array(jsonb_build_object('source', 'v_training_gaps', 'side', 'strength', 'days_since', 3))));
+  -- TP-9: its frozen outcome, as the check-back job (the scheduler) writes it
+  insert into adaptation_outcomes (user_id, proposal_id, evaluated_on, outcome)
+    values (u, export_fixture.id(tag || 'adaptation'), d + 14,
+            '{"version": 1, "kind": "deload", "windows": {}, "measures": {}, "not_evaluable": []}');
 
   -- the training record: a session, a correction (void + replacement at the
   -- same set_index and performed_at), a set note and a skip

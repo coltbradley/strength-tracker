@@ -448,9 +448,11 @@ select sync.register('fuel_presets', 'my_endurance', 'owner', '{id}');
 select sync.stream_changed('my_endurance', false,
   'TP-10: fuel_presets registered (new table, backfilled); activity_annotations.gi_symptoms (nullable, no default)');
 
--- export_catalogue() from its live definition (20261209010000, not replaced
--- since), with fuel_presets appended so every existing ordinal stays put.
--- Ordinal 52: TP-9 (ST-128) appends adaptation_outcomes at 51.
+-- export_catalogue() from its replayed definition (TP-9's
+-- 20261209080000_proposal_provenance_outcomes.sql, not replaced since; row 51
+-- is its adaptation_outcomes), with fuel_presets appended at 52 so every
+-- existing ordinal stays put. This file applies after TP-9's, so a body
+-- without row 51 would drop adaptation_outcomes from the personal export.
 create or replace function public.export_catalogue()
 returns table (
   ordinal      int,      -- a stable reading order: the training record first
@@ -532,6 +534,8 @@ begin
     (49, 'athlete_training_prefs', array['user_id'],               null,               (select count(*) from athlete_training_prefs)),
     -- TP-12: REDs screening answers, withdrawn sets included
     (50, 'screening_answers',    array['id'],                      null,               (select count(*) from screening_answers)),
+    -- TP-9: the frozen outcomes of the athlete's adaptations
+    (51, 'adaptation_outcomes',  array['id'],                      null,               (select count(*) from adaptation_outcomes)),
     -- TP-10: fuel presets, retired ones included
     (52, 'fuel_presets',         array['id'],                      null,               (select count(*) from fuel_presets))
   ) as v(ordinal, table_name, key_columns, rest_filter, row_count)

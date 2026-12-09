@@ -7,7 +7,9 @@ import {
   isFocusEligible,
   pinnedOverviewEntryKey,
   memberFinished,
+  memberPlacement,
   railState,
+  roundPartners,
   roundPlacement,
   supersetRoundView,
   remainingProgress,
@@ -344,5 +346,115 @@ describe("roundPlacement — what a member log means for rest", () => {
       secondOfRound: false,
       roundOpenAfter: true,
     });
+  });
+});
+
+describe("#100: a timed or done member is a round member like a reps member", () => {
+  /** A1 push-ups for reps, then an A2 tracked by `tracking`, as one superset. */
+  const mixedPair = (tracking: "time" | "done") => {
+    const a1 = entry("push-up", 3);
+    const a2 = entry(tracking === "time" ? "plank" : "carry", 3, tracking);
+    for (const item of [a1, a2]) item.brackets[0]!.superset_group = 1;
+    return [a1, a2] as const;
+  };
+  /** What Session's logSet asks: this member's placement against every other
+   *  member of its run, from the working sets each has logged so far. */
+  const placementOf = (
+    run: readonly ExerciseEntry[],
+    key: string,
+    progress: Record<string, number>,
+  ) =>
+    memberPlacement(
+      { progress: progress[key] ?? 0 },
+      roundPartners(run, key).map((other) => ({
+        progress: progress[other.key] ?? 0,
+        finished: (progress[other.key] ?? 0) >= 3,
+      })),
+    );
+
+  for (const tracking of ["time", "done"] as const) {
+    describe(`reps + ${tracking}`, () => {
+      it("each member's round partner is the other, while the paired round UI stays reps-only", () => {
+        const [a1, a2] = mixedPair(tracking);
+        expect(roundPartners([a1, a2], a1.key)).toEqual([a2]);
+        expect(roundPartners([a1, a2], a2.key)).toEqual([a1]);
+        // the paired round UI's eligibility is unchanged (#100 constraint)
+        expect(twoMemberSuperset([a1, a2], a1.key)).toBeNull();
+      });
+
+      it("A1 first in a round carries the real rest and leaves the round open: no rest yet", () => {
+        const run = mixedPair(tracking);
+        expect(placementOf(run, run[0].key, {})).toEqual({
+          secondOfRound: false,
+          roundOpenAfter: true,
+        });
+      });
+
+      it("H3: A2 after A1 is the second of the round (its gap is not a rest) and closes it", () => {
+        const run = mixedPair(tracking);
+        expect(placementOf(run, run[1].key, { [run[0].key]: 1 })).toEqual({
+          secondOfRound: true,
+          roundOpenAfter: false,
+        });
+      });
+
+      it("the next round's A1 is a first member again, with a real rest before it", () => {
+        const run = mixedPair(tracking);
+        expect(
+          placementOf(run, run[0].key, { [run[0].key]: 1, [run[1].key]: 1 }),
+        ).toEqual({ secondOfRound: false, roundOpenAfter: true });
+      });
+
+      it(`the same answer when the ${tracking} member comes first`, () => {
+        const [a1, a2] = mixedPair(tracking);
+        const swapped = [a2, a1] as const;
+        expect(placementOf(swapped, a1.key, { [a2.key]: 1 })).toEqual({
+          secondOfRound: true,
+          roundOpenAfter: false,
+        });
+      });
+    });
+  }
+
+  it("has no partners for a straight set, a group of one, or a reused letter after a gap", () => {
+    const solo = entry("solo", 3);
+    const lone = entry("lone", 3, "time");
+    lone.brackets[0]!.superset_group = 2;
+    expect(roundPartners([solo, lone], solo.key)).toEqual([]);
+    expect(roundPartners([solo, lone], lone.key)).toEqual([]);
+    expect(roundPartners([solo], null)).toEqual([]);
+
+    const a = entry("a", 2);
+    const b = entry("b", 2, "time");
+    const gap = entry("gap", 2);
+    const c = entry("c", 2, "done");
+    for (const item of [a, b, c]) item.brackets[0]!.superset_group = 1;
+    expect(roundPartners([a, b, gap, c], a.key)).toEqual([]);
+  });
+
+  it("counts a circuit's timed and done stations too", () => {
+    const a = entry("a", 2);
+    const b = entry("b", 2, "time");
+    const c = entry("c", 2, "done");
+    for (const item of [a, b, c]) item.brackets[0]!.superset_group = 1;
+    expect(roundPartners([a, b, c], b.key)).toEqual([a, c]);
+  });
+
+  it("memberPlacement is roundPlacement for one partner, circuitPlacement for more, a straight set for none", () => {
+    const count = (progress: number, finished = false) => ({ progress, finished });
+    for (const mine of [0, 1, 2]) {
+      for (const partner of [count(0), count(1), count(2, true), count(3, true)]) {
+        expect(memberPlacement({ progress: mine }, [partner])).toEqual(
+          roundPlacement({ progress: mine }, partner),
+        );
+        const circuit = [partner, count(1)];
+        expect(memberPlacement({ progress: mine }, circuit)).toEqual(
+          circuitPlacement({ progress: mine }, circuit),
+        );
+      }
+      expect(memberPlacement({ progress: mine }, [])).toEqual(
+        roundPlacement({ progress: mine }, null),
+      );
+    }
   });
 });

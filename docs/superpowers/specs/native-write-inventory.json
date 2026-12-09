@@ -400,6 +400,18 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "rpc",
+      "target": "app_tz",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "charge_endurance_sync_budget",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
       "target": "decrypt_integration_secret",
       "count": 2
     },
@@ -503,6 +515,12 @@
       "file": "supabase/functions/mcp-server/lib/originPolicy.ts",
       "kind": "rpc",
       "target": "origin_model_eligible",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/lib/provenance.ts",
+      "kind": "rpc",
+      "target": "coach_state",
       "count": 1
     },
     {

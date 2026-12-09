@@ -269,7 +269,7 @@ Deno.test("TP-13 get_adaptation_evidence: nothing cites a rule, so nothing is as
 
 Deno.test("TP-13 propose_deload: the frozen evidence carries the cited rule's evidence as it was", async () => {
   const t = toolHarness(registerProposeDeload, "propose_deload", listening());
-  await t.run({ modality: "running", explanation: "Twelve days without a run; ease back in." });
+  await t.run({ modality: "running", explanation: "Twelve days without a run; ease back in.", evidence_ids: ["gap.running"] });
   const ins = t.calls.find((c) => c.table === "adaptation_proposals" && c.insert)!.insert as Record<string, unknown>;
   const ev = ins.evidence as Record<string, unknown>;
   assertEquals(ev.frozen, true);

@@ -19,12 +19,12 @@
 //   * cycle data and custom readiness items are never read here;
 //   * strength and running are equals: both sides are read the same way.
 //
-// THE SEAM (ST-97). The guardrails engine is built in parallel. It plugs in as
-// a GuardrailEngine; until then `pendingEngine` answers not_evaluated, the
-// proposal is stored with that status, and the coach is told plainly that no
-// rule has checked it. The detraining table below is the spec's text, served
-// as a labelled REFERENCE so the coach can cite it; it decides nothing and is
-// replaced by the engine's catalogue when that lands.
+// THE SEAM (ST-97). The guardrails engine plugs in as a GuardrailEngine. The
+// tools' default is lib/provenance.ts allowedActionsEngine (TP-9): every side
+// a draft changes is checked against guardrail_allowed_actions, and the
+// stored verdict says what that found; rows written before TP-9 say
+// not_evaluated. The detraining table below is the spec's text, served as a
+// labelled REFERENCE so the coach can cite it; it decides nothing.
 //
 // EVIDENCE POLICY (TP-13). An item that applies a catalogue rule names it
 // (`rule`, e.g. a gap's detraining band), and the evidence lists each cited
@@ -139,22 +139,10 @@ export interface GuardrailEngine {
   ): Promise<GuardrailVerdict>;
 }
 
-// TODO(ST-97 follow-up: adapt checkAdaptation onto the #65 verdict shape):
-// PR #65's guardrails engine has landed with its own verdict shape. Until a
-// follow-up maps `checkAdaptation` onto it, this stub stays the default and
-// stamps `not_evaluated`. Do not wire the new engine in without that mapping.
-export const pendingEngine: GuardrailEngine = {
-  checkAdaptation(): Promise<GuardrailVerdict> {
-    return Promise.resolve({
-      status: "not_evaluated",
-      engine: null,
-      rules: [],
-      note:
-        "The guardrails engine (ST-97) has not landed; no rule has checked this " +
-        "proposal. The athlete's confirmation is the only check.",
-    });
-  },
-};
+// The ST-97 follow-up that mapped checkAdaptation onto the #65 verdict shape
+// is lib/provenance.ts allowedActionsEngine (TP-9). The `not_evaluated` stub
+// that stood here until then is gone; `not_evaluated` stays a valid stored
+// status for the rows it wrote.
 
 /**
  * Where the draft sits against the spec's published ranges, said back to the

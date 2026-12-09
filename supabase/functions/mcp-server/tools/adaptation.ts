@@ -21,16 +21,27 @@
 // The evidence on a proposal is built HERE, from the database, and frozen:
 // the model writes the explanation, never the numbers it cites.
 //
-// A one-lift strength load change is matched against the engine's allowed
-// actions (TP-7, lib/guardrails.ts checkLiftLoadChoice) before anything is
-// written: the model chooses among the loads code computed, never outside them.
+// Every proposal is checked against the engine's allowed actions for each
+// side it changes (TP-7's list, lib/provenance.ts allowedActionsEngine)
+// before anything is written: a one-lift load change must fall inside one of
+// the lift's actions, and a safety hold refuses any increase. The model
+// chooses among the loads code computed, never outside them.
+//
+// PROVENANCE (TP-9, spec 5.4). The server stores how each proposal was made:
+// the training state's fingerprint (SHA-256 of coach_state's canonical JSON
+// and its version), the coach's prompt version and model from the turn's
+// token (null for any other caller: never guessed), the allowed actions it was
+// checked against and the one it chose, and the evidence ids it cites. Every
+// evidence item carries a stable id; a proposal must cite at least one that
+// is present in what it freezes. check_back_on is when its outcome is
+// measured (adaptation_outcomes, written by the daily job, never here).
 //
 // Everything is scoped to db.ownerId in code: the service role bypasses RLS.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
-import { must, requireExercise } from "../lib/db.ts";
+import { must, requireExercise, visibleExerciseIds } from "../lib/db.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { trimmedText } from "../lib/writeValidation.ts";
 import {
@@ -41,7 +52,7 @@ import {
   type RequestContext,
   ToolError,
 } from "../lib/errors.ts";
-import { type ActionCheck, type AllowedAction, checkLiftLoadChoice, refuseIfBlocked } from "../lib/guardrails.ts";
+import type { ActionCheck, AllowedAction } from "../lib/guardrails.ts";
 import {
   ADAPTATION_KINDS,
   ADAPTATION_MODALITIES,
@@ -50,14 +61,24 @@ import {
   type AdaptationModality,
   addDays,
   buildEvidence,
+  type Evidence,
   type EvidenceItem,
   freezeEvidence,
   type GuardrailEngine,
   isSummaryItem,
-  pendingEngine,
   specNotes,
   SWAPS,
 } from "../lib/adaptation.ts";
+import {
+  allowedActionsEngine,
+  type CheckedVerdict,
+  checkCitations,
+  exerciseIdsInJson,
+  stateProvenance,
+  storedVerdict,
+  withEvidenceIds,
+  withoutHiddenExerciseIds,
+} from "../lib/provenance.ts";
 
 // .guid(), as in every other tool: any 8-4-4-4-12 hex id Postgres accepts.
 // zod's .uuid() also checks the RFC version and variant bits, so it refused
@@ -69,9 +90,10 @@ const PROPOSAL_COLUMNS =
 const ACTIVE_COLUMNS =
   "adaptation_id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on, change, explanation, confirmed_at, in_effect";
 const DECIDED_COLUMNS =
-  "id, kind, modality, exercise_id, starts_on, ends_on, change, confirmed_at, dismissed_at";
+  "id, kind, modality, exercise_id, starts_on, ends_on, change, confirmed_at, dismissed_at, check_back_on";
 const DETAIL_COLUMNS =
-  "id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on, change, explanation, evidence, guardrail, proposed_by, created_at, confirmed_at, dismissed_at";
+  "id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on, change, explanation, evidence, guardrail, proposed_by, created_at, confirmed_at, dismissed_at, state_doc_sha256, state_version, prompt_version, model_id, allowed_actions, chosen_action_id, cited_evidence_ids, check_back_on";
+const OUTCOME_COLUMNS = "proposal_id, evaluated_on, outcome";
 const PENDING_SCOPE_COLUMNS =
   "id, kind, modality, exercise_id, phase_id, disruption_id, starts_on, ends_on, change";
 
@@ -101,6 +123,11 @@ function allowedActionSummary(a: AllowedAction | null) {
     load_pct: a.load_pct ?? null,
     default: a.default,
   };
+}
+
+/** The evidence with a stable id on every item (TP-9): what a proposal cites. */
+function identified(ev: Evidence): Evidence {
+  return { ...ev, items: withEvidenceIds(ev.items) };
 }
 
 /** Key-order independent JSON, to compare a draft's change with a stored one. */
@@ -134,21 +161,23 @@ export function registerGetAdaptationEvidence(server: McpServer, db: Db, ctx: Re
         "effect. not_evaluable lists what cannot be judged and why. Every " +
         "input is optional: a missing RPE or check-in is UNKNOWN, never easy " +
         "or fine. There is no readiness score; never make one up. Read this " +
-        "before propose_deload or propose_adjustment, and cite it.",
+        "before propose_deload or propose_adjustment, and cite it: every item " +
+        "has a stable id, and a proposal's evidence_ids names the ones it rests on.",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {},
     },
     () =>
       guard(ctx, "get_adaptation_evidence", async () => {
         const today = await todayIso(db);
-        const ev = await buildEvidence(db, today);
+        const ev = identified(await buildEvidence(db, today));
         return jsonResult({
           data: ev,
           metadata: {
             note:
               "Live data, read now. Flags and bands PROPOSE a conversation; the " +
               "athlete decides. A proposal freezes this evidence as it is when " +
-              "proposed.",
+              "proposed, and must cite at least one item id (or a rule id from " +
+              "rule_evidence or the training state's evidence) in evidence_ids.",
           },
         });
       }),
@@ -169,12 +198,23 @@ interface ProposalArgs {
   exercise_id?: string;
   phase_id?: string;
   disruption_id?: string;
+  /** The evidence ids the proposal rests on (TP-9): at least one, each present. */
+  evidence_ids: string[];
 }
+
+/** The evidence_ids input both proposal tools take. */
+const EVIDENCE_IDS = z.array(z.string().min(1).max(120)).min(1).max(10).describe(
+  "The evidence this proposal rests on, by id: item ids from get_adaptation_evidence (e.g. " +
+    "'flag.barbell_squat.e1rm_down', 'gap.running'), or rule ids from its rule_evidence, the training " +
+    "state's evidence or the chosen action's bounded_by (e.g. 'progression.add'). At least one; every id " +
+    "must be in the evidence the server freezes, or the proposal is refused with the ids it could cite.",
+);
 
 async function propose(
   db: Db,
   engine: GuardrailEngine,
   args: ProposalArgs,
+  ctx: RequestContext,
 ) {
   const today = await todayIso(db);
   const starts_on = args.starts_on === undefined ? today : assertIsoDate(args.starts_on, "starts_on");
@@ -259,23 +299,19 @@ async function propose(
     );
   }
 
-  // The allowed actions (TP-7, spec 5.1-5.3). A strength load change for one
-  // lift must fall inside that lift's allowed actions: the progression table
-  // on its last exposure at a prescription, capped by safety and the lift's
-  // gap. The model chose a number; the engine says whether it may.
+  // A strength load increase is per lift (TP-7, spec 5.3): the progression
+  // table is applied to one lift's last exposure, so a whole-side increase is
+  // no allowed action, and is refused before the engine is asked.
   const loadPct = typeof args.change.load_pct === "number" ? args.change.load_pct : null;
-  let allowed: ActionCheck | null = null;
-  if (args.kind === "load_adjustment" && args.modality !== "running" && loadPct !== null) {
-    if (args.exercise_id !== undefined) {
-      allowed = await checkLiftLoadChoice(db, { exercise_id: args.exercise_id, load_pct: loadPct });
-      refuseIfBlocked(allowed, "This load adjustment");
-    } else if (loadPct > 0) {
-      throw new ToolError(
-        "A strength load increase is per lift: the progression table is applied to one lift's last " +
-          "exposure at a prescription. Pass exercise_id and keep load_pct inside that lift's allowed " +
-          "actions (a refusal lists them); a whole-side increase is not an allowed action.",
-      );
-    }
+  if (
+    args.kind === "load_adjustment" && args.modality !== "running" && loadPct !== null && loadPct > 0 &&
+    args.exercise_id === undefined
+  ) {
+    throw new ToolError(
+      "A strength load increase is per lift: the progression table is applied to one lift's last " +
+        "exposure at a prescription. Pass exercise_id and keep load_pct inside that lift's allowed " +
+        "actions (a refusal lists them); a whole-side increase is not an allowed action.",
+    );
   }
 
   const evidence = await buildEvidence(db, today);
@@ -316,28 +352,49 @@ async function propose(
     phase_id: args.phase_id ?? null,
     disruption_id: args.disruption_id ?? null,
   };
-  const verdict = await engine.checkAdaptation(db, draft, "model");
+  // The allowed actions (TP-7, spec 5.1-5.3) for every side the draft
+  // changes: a one-lift load change must fall inside the lift's actions, and
+  // a safety hold refuses any increase. The model chose; the engine says
+  // whether it may, and what it checked is stored with the proposal (TP-9).
+  const verdict: CheckedVerdict = await engine.checkAdaptation(db, draft, "model");
   if (verdict.status === "refused") {
     const why = verdict.rules.filter((r) => r.outcome === "refused")
       .map((r) => `${r.rule_key} (${r.tag}): ${r.message}`).join("; ");
     throw new ToolError(`A guardrail refused this draft: ${why}. Fix the draft and propose again.`);
   }
+  const allowed: ActionCheck | null = verdict.lift_check ?? null;
+  const chosen: AllowedAction | null = verdict.chosen_action ?? null;
 
   // The disruption the proposal stands on is cited evidence in its own right
-  // (an illness reported by someone with no history yet), pinned first.
-  const pinned: EvidenceItem[] = disruption === null ? [] : [{
+  // (an illness reported by someone with no history yet), pinned first. Ids
+  // are given over the pinned items and the read together, so each is unique.
+  const pinnedRaw: EvidenceItem[] = disruption === null ? [] : [{
     source: "disruptions",
     disruption_id: disruption.id,
     kind: disruption.kind,
     status: "confirmed", // an unconfirmed disruption is refused above
   }];
-  const frozen = freezeEvidence(evidence, args.modality, pinned);
+  const ided = withEvidenceIds([...pinnedRaw, ...evidence.items]);
+  const pinned = ided.slice(0, pinnedRaw.length);
+  const firstFrozen = freezeEvidence({ ...evidence, items: ided.slice(pinnedRaw.length) }, args.modality, pinned);
   // The log's overall gap label is context, not a citation.
-  if ((frozen.items as EvidenceItem[]).filter((i) => !isSummaryItem(i)).length === 0) {
+  if ((firstFrozen.items as EvidenceItem[]).filter((i) => !isSummaryItem(i)).length === 0) {
     throw new ToolError(
       "There is no data on that side to cite. A proposal must rest on something the athlete logged or told you.",
     );
   }
+
+  // Provenance (TP-9): the training state's fingerprint, read now, and the
+  // ids the proposal cites, each present in what it freezes. A rule id from
+  // the state's evidence or the chosen action is frozen with its evidence.
+  const state = await stateProvenance(db);
+  const { frozen, cited } = await checkCitations(db, firstFrozen, args.evidence_ids, [
+    ...state.evidence_ids,
+    ...(chosen === null ? [] : [chosen.rule, ...chosen.bounded_by]),
+  ]);
+  const promptVersion = ctx.promptVersion ?? null;
+  const modelId = ctx.modelId ?? null;
+  const checkBackOn = addDays(ends_on, 7);
 
   // One pending proposal per scope (kind, side, lift, dates); the database
   // holds the same rule (uq_adaptation_proposals_pending) for concurrent calls.
@@ -390,11 +447,20 @@ async function propose(
           change: draft.change,
           explanation: args.explanation,
           evidence: frozen,
-          guardrail: verdict,
+          guardrail: storedVerdict(verdict),
           proposed_by: "coach",
           // Explicit: the column default confirms, and only the athlete's own
           // session may write a confirmed row.
           confirmed_at: null,
+          // TP-9 provenance, every key on every row (the bulk-insert rule).
+          state_doc_sha256: state.state_doc_sha256,
+          state_version: state.state_version,
+          prompt_version: promptVersion,
+          model_id: modelId,
+          allowed_actions: verdict.allowed_actions ?? null,
+          chosen_action_id: verdict.chosen_action_id ?? null,
+          cited_evidence_ids: cited,
+          check_back_on: checkBackOn,
         })
         .select("id");
     if (error && error.code === "23505") {
@@ -421,14 +487,25 @@ async function propose(
         ends_on,
         change: stored ? stored.change : draft.change,
         evidence_items: (frozen.items as unknown[]).length,
+        // What THIS call cited; an identical proposal already waiting keeps its own.
+        ...(stored ? {} : { cited_evidence_ids: cited }),
         guardrail: verdict.status,
         ...(allowed === null ? {} : { allowed_action: allowedActionSummary(allowed.allowed_action) }),
+        check_back_on: checkBackOn,
       },
     },
     metadata: {
       already_proposed: stored !== undefined,
       spec_notes: specNotes(draft),
       guardrail_note: verdict.note ?? null,
+      provenance_note:
+        `Stored with the training state's fingerprint (state_version ${state.state_version}), the allowed ` +
+        "actions it was checked against and the evidence ids it cites. " +
+        (promptVersion === null && modelId === null
+          ? "This connection is not the in-app coach, so the prompt version and the model are not known and are " +
+            "stored as null rather than guessed."
+          : `Prompt ${promptVersion ?? "unknown"}, model ${modelId ?? "unknown"}.`) +
+        ` Its outcome is measured on ${checkBackOn} if the athlete confirms it.`,
       ...(allowed === null ? {} : {
         allowed_action_note: allowed.note ??
           "Checked against this lift's allowed actions (the progression table on its last exposure, " +
@@ -451,7 +528,7 @@ export function registerProposeDeload(
   server: McpServer,
   db: Db,
   ctx: RequestContext,
-  engine: GuardrailEngine = pendingEngine,
+  engine: GuardrailEngine = allowedActionsEngine,
 ): void {
   server.registerTool(
     "propose_deload",
@@ -463,10 +540,11 @@ export function registerProposeDeload(
         "never automatic). Use it when get_adaptation_evidence shows a " +
         "reason (fatigue flags, a run of hard rated sessions, the athlete " +
         "saying they are worn down), and say which in explanation, citing " +
-        "their numbers. The server freezes the evidence it read with the " +
-        "proposal. It lands UNCONFIRMED and is NOT in effect: confirming or " +
-        "dismissing a proposal comes in a later app release, so until then it " +
-        "only waits.",
+        "their numbers, and name the evidence ids in evidence_ids. The server " +
+        "freezes the evidence it read with the proposal, checks it against the " +
+        "safety holds and stores how it was made. It lands UNCONFIRMED and is " +
+        "NOT in effect: confirming or dismissing a proposal comes in a later " +
+        "app release, so until then it only waits.",
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         modality: z.enum(ADAPTATION_MODALITIES),
@@ -483,6 +561,7 @@ export function registerProposeDeload(
           "Why, citing the athlete's own data (e.g. 'squat e1RM fell 142 -> 139 -> 136 " +
             "over three sessions; RPE at 120x5 rose 7 -> 8.5').",
         ),
+        evidence_ids: EVIDENCE_IDS,
       },
     },
     (args) =>
@@ -496,7 +575,8 @@ export function registerProposeDeload(
           explanation: args.explanation,
           exercise_id: args.exercise_id,
           phase_id: args.phase_id,
-        })),
+          evidence_ids: args.evidence_ids,
+        }, ctx)),
   );
 }
 
@@ -536,7 +616,7 @@ export function registerProposeAdjustment(
   server: McpServer,
   db: Db,
   ctx: RequestContext,
-  engine: GuardrailEngine = pendingEngine,
+  engine: GuardrailEngine = allowedActionsEngine,
 ): void {
   server.registerTool(
     "propose_adjustment",
@@ -548,8 +628,11 @@ export function registerProposeAdjustment(
         "volume_adjustment, detraining_replan (after a gap: the spec's table " +
         "by days and side is in the evidence's reference), illness_swap or " +
         "stress_swap (both need disruption_id; record_disruption proposes " +
-        "one). Write explanation citing the athlete's own numbers; the " +
-        "server freezes the evidence it read. A strength load_adjustment " +
+        "one). Write explanation citing the athlete's own numbers and name " +
+        "the evidence ids in evidence_ids; the server freezes the evidence it " +
+        "read, checks every side the change touches against the safety holds " +
+        "(an increase under one is refused) and stores how the proposal was " +
+        "made. A strength load_adjustment " +
         "for one lift (exercise_id) must fall inside that lift's allowed " +
         "actions: the progression table (get_guardrails, progression.*) on " +
         "its last exposure at a prescription, capped by pain in lifting, " +
@@ -570,6 +653,7 @@ export function registerProposeAdjustment(
         phase_id: UUID.optional(),
         disruption_id: UUID.optional(),
         explanation: trimmedText(1000, "explanation"),
+        evidence_ids: EVIDENCE_IDS,
       },
     },
     (args) =>
@@ -594,9 +678,39 @@ export function registerProposeAdjustment(
           exercise_id: args.exercise_id,
           phase_id: args.phase_id,
           disruption_id: args.disruption_id,
-        });
+          evidence_ids: args.evidence_ids,
+        }, ctx);
       }),
   );
+}
+
+/**
+ * The frozen outcomes of these proposals (TP-9), by proposal id, owner-scoped.
+ * An entry naming an exercise the caller may no longer see is dropped from
+ * what is returned (the stored row is never changed).
+ */
+async function outcomesFor(db: Db, ids: string[]): Promise<Map<string, Record<string, unknown>>> {
+  const out = new Map<string, Record<string, unknown>>();
+  if (ids.length === 0) return out;
+  const rows = must(
+    await db.client.from("adaptation_outcomes").select(OUTCOME_COLUMNS)
+      .eq("user_id", db.ownerId).in("proposal_id", ids),
+    "adaptation outcomes",
+  ) as unknown as Record<string, unknown>[];
+  for (const r of rows) out.set(r.proposal_id as string, { evaluated_on: r.evaluated_on, outcome: r.outcome });
+  return out;
+}
+
+/**
+ * Copies of `rows` without anything naming an exercise the caller may not
+ * see: a list entry that names one is dropped, and a row's own exercise_id is
+ * removed (the row stays). One visibility read for all of them.
+ */
+async function visibleOnly<T>(db: Db, rows: T[]): Promise<T[]> {
+  const ids = [...exerciseIdsInJson(rows)];
+  if (ids.length === 0) return rows;
+  const visible = await visibleExerciseIds(db, ids);
+  return rows.map((r) => withoutHiddenExerciseIds(r, (id) => !visible.has(id)) as T);
 }
 
 // ---------------------------------------------------------------------------
@@ -612,9 +726,14 @@ export function registerGetAdaptationProposals(server: McpServer, db: Db, ctx: R
         "yes or no, which the app cannot take yet: confirming and dismissing " +
         "come in a later app release; stale means its window ended), active " +
         "(confirmed and in effect today, or starting within two weeks) and " +
-        "decided in the last 60 days. Check pending before proposing again. " +
+        "decided in the last 60 days, each confirmed one with its outcome once " +
+        "measured (on check_back_on: counts, means with n and positions against " +
+        "a band, frozen; never a verdict). Check pending before proposing again. " +
         "Pass proposal_id for one proposal in full, with the evidence frozen " +
-        "when it was proposed (get_adaptation_evidence is today's data).",
+        "when it was proposed (get_adaptation_evidence is today's data) and its " +
+        "provenance: the training state's fingerprint, the prompt version and " +
+        "model (null when not made by the in-app coach), the allowed actions it " +
+        "was checked against and the evidence ids it cites.",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         proposal_id: UUID.optional().describe("One proposal, with its frozen evidence."),
@@ -632,19 +751,22 @@ export function registerGetAdaptationProposals(server: McpServer, db: Db, ctx: R
             throw new ToolError(`${proposal_id} is not one of the athlete's adaptation proposals.`);
           }
           const r = found[0];
+          const outcome = (await outcomesFor(db, [r.id as string])).get(r.id as string) ?? null;
+          const [proposal] = await visibleOnly(db, [{
+            ...r,
+            decision: r.confirmed_at !== null
+              ? "confirmed"
+              : r.dismissed_at !== null
+              ? "dismissed"
+              : "pending",
+            outcome,
+          }]);
           return jsonResult({
-            data: {
-              proposal: {
-                ...r,
-                decision: r.confirmed_at !== null
-                  ? "confirmed"
-                  : r.dismissed_at !== null
-                  ? "dismissed"
-                  : "pending",
-              },
-            },
+            data: { proposal },
             metadata: {
-              note: "evidence is the snapshot frozen when this was proposed, not a current metric.",
+              note:
+                "evidence, allowed_actions and outcome are snapshots frozen when they were written, not current " +
+                "metrics. outcome is null until the check-back job measures a confirmed proposal on check_back_on.",
             },
           });
         }
@@ -661,14 +783,22 @@ export function registerGetAdaptationProposals(server: McpServer, db: Db, ctx: R
             .order("starts_on", { ascending: false }).limit(30),
         ]);
         const decidedRows = must(decided, "decided adaptations") as unknown as Record<string, unknown>[];
+        const outcomes = await outcomesFor(
+          db,
+          decidedRows.filter((r) => r.confirmed_at !== null).map((r) => r.id as string),
+        );
         return jsonResult({
           data: {
             pending: must(pending, "pending adaptations"),
             active: must(active, "active adaptations"),
-            decided: decidedRows.map((r) => ({
-              ...r,
-              decision: r.confirmed_at !== null ? "confirmed" : "dismissed",
-            })),
+            decided: await visibleOnly(
+              db,
+              decidedRows.map((r): Record<string, unknown> => ({
+                ...r,
+                decision: r.confirmed_at !== null ? "confirmed" : "dismissed",
+                ...(r.confirmed_at !== null ? { outcome: outcomes.get(r.id as string) ?? null } : {}),
+              })),
+            ),
           },
           metadata: {
             note:

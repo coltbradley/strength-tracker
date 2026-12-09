@@ -1,17 +1,11 @@
 // Property / fuzz proof that the plate math "adds up" in the unit the lifter
 // sees. See the header of plates.ts for the invariants.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { split, type PlateSplit } from "./plates";
 import { formatPlate } from "./format";
 import { convertedLoadValue, formatLoad } from "./displayLoad";
 import { plateText, plateVisuals } from "./loadPicture";
 import { KG_PER_LB, lbToKg, toDisplay, type Unit } from "./units";
-
-// #148: every test here is a CPU-bound sweep (up to ~27,000 splits, ~160 ms
-// here) whose verdict is the list of violations, not the time it took; at
-// the 5 s default a throttled CPU failed them on speed. The bound only
-// catches a hang.
-vi.setConfig({ testTimeout: 60_000 });
 
 export const KG_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
 export const LB_PLATES = [45, 35, 25, 10, 5, 2.5];

@@ -116,6 +116,9 @@ export const APPEND_ONLY_POLICY_RULES = {
   // TP-12: a screening answer set is withdrawn (stamped), never deleted, until
   // the owner decides whether withdrawal should hard-delete (spec 10, Q7).
   screening_answers: ["delete"],
+  // TP-9: an adaptation's outcome is a frozen measurement, written once by the
+  // check-back job; nothing updates or deletes it.
+  adaptation_outcomes: ["update", "delete"],
 };
 // pw_delete_template: a template is dateless by constraint, so nothing can be
 // logged against it (AGENTS.md, soft delete; decisions.md 2026-09-05).

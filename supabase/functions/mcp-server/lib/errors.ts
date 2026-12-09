@@ -39,6 +39,14 @@ export function dbError(
 export interface RequestContext {
   requestId: string;
   ephemeral?: boolean;
+  /**
+   * TP-9: the in-app coach's PROMPT_VERSION and model for the turn this
+   * request serves, read from the turn's token (mcp_tokens). Absent or null
+   * for every other caller: the server never guesses which model is behind a
+   * long-lived token or an OAuth client.
+   */
+  promptVersion?: string | null;
+  modelId?: string | null;
   /** Set by guard() when a tool call fails; index.ts logs it as the outcome. */
   toolError?: string;
 }
