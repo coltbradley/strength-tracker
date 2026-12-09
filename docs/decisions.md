@@ -6708,7 +6708,9 @@ GitHub issue #155, a TP-5 / TP-13 follow-up: it closes the "Left open" item of
 - The MCP listening loop (`get_adaptation_evidence`, `propose_deload`) still
   lists fatigue-flag items with no `rule`. A proposal's frozen
   `rule_evidence` does not cite this rule yet; that is a follow-up. TP-8's
-  state document can cite it for its `flags` when it lands.
+  state document can cite it for its `flags` when it lands. Done 2026-12-09
+  (#184, PR #200): every fatigue-flag item names the rule, and a proposal
+  keeping one freezes its four evidence fields through TP-9's path.
 
 ## 2026-12-09: The coach state document (TP-8, ST-127)
 
