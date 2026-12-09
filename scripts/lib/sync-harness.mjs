@@ -359,6 +359,12 @@ export function mutationWaves() {
      update screening_answers set acknowledged_at = now() where id = '${a.screening}'`,
     `select set_config('app.user_id', '${A}', true);
      update athlete_training_prefs set screening_sensitive_opt_in = false where user_id = '${A}'`,
+    // Decision 7 (2026-12-09): the athlete then deletes that withdrawn set, as
+    // themselves (the owner delete policy admits withdrawn sets only); the
+    // hard delete is one more change for the same key, still a tombstone
+    `select set_config('app.user_id', '${A}', true);
+     set local role authenticated;
+     delete from screening_answers where id = '${a.screeningSensitive}'`,
     // TP-10: the athlete retires a preset (the guard stamps it) and adds another
     `select set_config('app.user_id', '${A}', true);
      update fuel_presets set retired_at = now() where id = '${a.fuelPreset2}';

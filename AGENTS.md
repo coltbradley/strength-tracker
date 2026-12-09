@@ -157,8 +157,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   progress is only `v_goal_progress`; the exercise must be visible to the caller. (§ Goals.)
 - `training_plans` / `plan_phases` are strategy above programs: one live plan per user, revisions
   supersede, nothing deleted; replacing a confirmed plan needs `confirm_change=true`. Phases that
-  share a day are one block, with at most one non-null `block_lead`. (§ Training plans; § One lead
-  per block; validate-db.)
+  share a day are one block, with one effective lead, `coalesce(block_lead, training_plans.lead)`.
+  (§ Training plans; § One lead per block; validate-db.)
 
 ### Database (→ `docs/rules/database.md`)
 
@@ -260,7 +260,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   data is opt-in, never inferred, never gates a rule. (§ Subjective capture.)
 - REDs screening answers are opt-in yes/no items, never scored, written only from the athlete's
   session, read only through `v_screening_answers` and, for the coach, `coach_safety`; withdrawal
-  stamps `withdrawn_at`, never deletes. (§ REDs screening; validate-db, check.)
+  stamps `withdrawn_at`, and only the owner may then delete a withdrawn set (its one delete
+  policy). (§ REDs screening; validate-db, check.)
 - Activity annotations, gear, race debriefs and running anchors (`zone_sets`) are the athlete's own
   tables, never columns on `activities`; a coach or engine row is a proposal hidden from fact views
   until the athlete confirms it (no tool can), and a revision supersedes. `v_weekly_continuity` is

@@ -59,6 +59,36 @@ Deno.test("every gate carries its evidence: one code tag, a source, a population
   }
 });
 
+// The owner's decision (decisions.md 2026-12-09, #109): no_red_flags carries
+// risk `health`, the worst of the refer rules it reads (reds.screen beside the
+// bone-stress flag); long_run_reached stays CONVENTION / tissue. get_season
+// returns this through describeGate, so the change reaches MCP output.
+Deno.test("#109 follow-up: no_red_flags is risk health; long_run_reached stays CONVENTION / tissue", () => {
+  assertEquals(describeGate({ gate: "no_red_flags" }).evidence, {
+    tag: "CONVENTION",
+    source: "Spec section 6 (a refer rule: Hoenig 2025, IOC 2023; CONVENTION as a gate)",
+    population: "Not studied as an exit gate; the referrals behind it are consensus statements",
+    risk: "health",
+  });
+  const long = describeGate({ gate: "long_run_reached", duration_min: 150 }).evidence;
+  assertEquals([long?.tag, long?.risk], ["CONVENTION", "tissue"]);
+  const risks = Object.fromEntries(Object.entries(GATE_CATALOGUE).map(([g, s]) => [g, s.evidence.risk]));
+  assertEquals(risks, {
+    sessions_done: "fitness",
+    stage_completed: "tissue",
+    long_run_reached: "tissue",
+    no_reported_pain: "tissue",
+    retest_not_regressed: "fitness",
+    e1rm_gain: "fitness",
+    rep_pr_at_load: "fitness",
+    rpe_drop_at_load: "fitness",
+    working_sets_done: "fitness",
+    key_session_done: "race",
+    no_red_flags: "health",
+    time_in_phase: "fitness",
+  }, "every other gate's risk as #109 set it");
+});
+
 Deno.test("no gate is a done/planned ratio", () => {
   for (const [name, spec] of Object.entries(GATE_CATALOGUE)) {
     for (const p of Object.keys(spec.params)) {
