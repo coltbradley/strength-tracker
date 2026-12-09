@@ -4,7 +4,7 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-216 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 15 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+218 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 13 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
@@ -274,9 +274,9 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-084 | Served PWA SHA comparison is implemented | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-084) |
 | [x] | BE-085 | OAuth README contradiction corrected | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-085) |
 | [x] | BE-086 | Malformed relay target still outside catch | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-086) |
-| [ ] | BE-087 | Workflow action/CLI and permissions hygiene | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-087) |
+| [x] | BE-087 | Workflow action/CLI and permissions hygiene | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-087) |
 | [x] | BE-088 | Build version/time metadata still misleading | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-088) |
-| [ ] | BE-089 | CI dependency freeze and eval-suite coverage gaps | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-089) |
+| [x] | BE-089 | CI dependency freeze and eval-suite coverage gaps | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-089) |
 | [x] | BE-090 | Chat quota/allowlist and missing backend config fail closed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-090) |
 | [ ] | BE-091 | Bodyweight and energy trend context exists; body-image acceptance partial | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-091) |
 | [x] | BE-092 | Planned versus performed diff and prescription rest exist | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-092) |
@@ -320,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 216.
+Accepted 0, partial 0, failed 0, pending 218.
 
 No results recorded yet.
 
