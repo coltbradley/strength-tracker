@@ -12152,5 +12152,317 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- TP-8 coach state document (20261209030000) -------------------------------
+// coach_state(uuid) over real data: the versioned shape (every spec 5.2 field),
+// the goal lens per A goal, what a model read withholds (a Garmin run this week,
+// in the long run's baseline, since a running phase began), safety composed
+// from coach_safety WITHOUT the screening answers, the numbers equal to the
+// views they come from, another account's private lift never named, no ratio
+// or score, the 4 KB cap and its order, and RLS parity. Spec:
+// docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md 5.2, 5.5.
+console.log("\nTP-8 coach state:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f08${String(n).padStart(2, "0")}`;
+  const C = { full: u(1), plain: u(2), five: u(3), half: u(4), ten: u(5), strength: u(6), owner: u(7), ultra: u(8),
+              lifter: u(9) };
+  const everyone = Object.values(C);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'tp8-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+    insert into exercises (id, name, primary_muscles, category, source) values
+      ('TP8_Squat', 'TP8 Back Squat', array['quadriceps'], 'strength', 'curated'),
+      ('TP8_Bench', 'TP8 Bench Press', array['chest'], 'strength', 'curated'),
+      ('TP8_Secret', 'TP8 Secret Lift', array['quadriceps'], 'strength', 'custom');
+    insert into exercise_owners (exercise_id, user_id) values ('TP8_Secret', '${C.owner}');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [C.full])).d;
+  const day = (n) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const session = async (uid, daysAgo) => (await one(
+    `insert into sessions (id, user_id, started_at, ended_at)
+     values (gen_random_uuid(), $1, now() - make_interval(days => $2::int, hours => 2),
+             now() - make_interval(days => $2::int, hours => 1)) returning id`, [uid, daysAgo])).id;
+  let ix = 0;
+  const sets = async (uid, sess, ex, rx, kg, reps, rpe = []) => {
+    for (let i = 0; i < reps.length; i++) {
+      await db.query(
+        `insert into sets (id, user_id, session_id, exercise_id, prescription_id, set_index, set_type, load_kg, reps, rpe, performed_at)
+         values (gen_random_uuid(), $1, $2, $3, $4, $5, 'working', $6, $7, $8,
+                 (select started_at from sessions where id = $2) + make_interval(secs => $5::int))`,
+        [uid, sess, ex, rx ?? null, ix++, kg, reps[i], rpe[i] ?? null]);
+    }
+  };
+  const program = async (uid, rows) => {
+    const prog = (await one(`insert into programs (user_id, name, confirmed_at) values ($1, 'TP8', now()) returning id`, [uid])).id;
+    const pw = (await one(`insert into planned_workouts (user_id, program_id, day_index, label, scheduled_date, is_template)
+                           values ($1, $2, 0, 'A', current_date - 3, false) returning id`, [uid, prog])).id;
+    const ids = {};
+    let pos = 0;
+    for (const r of rows) {
+      ids[r.ex] = (await one(
+        `insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg, role, set_type, tracking)
+         values ($1, $2, $3, $4, 3, 5, 5, $5, 'primary', 'working', 'reps') returning id`, [uid, pw, r.ex, pos++, r.kg])).id;
+    }
+    return ids;
+  };
+  let ext = 0;
+  const run = (uid, o) => one(
+    `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
+                             distance_m, ascent_m, descent_m, fidelity)
+     values ($1, $2, $3, 'running', 'running', $4::timestamptz, $5, $5, $6, 100, 120, 40) returning id`,
+    [uid, o.source ?? "manual", `tp8-${++ext}`, o.at, o.secs ?? 3600, (o.km ?? 10) * 1000]).then((r) => r.id);
+  const event = async (uid, km, inDays = 70) => (await one(
+    `insert into events (user_id, kind, name, event_on, priority, distance_km)
+     values ($1, 'race', 'TP8 race', $2, 'A', $3) returning id`, [uid, day(inDays), km])).id;
+  const state = async (uid, via = "rls") => (via === "rls"
+    ? await asUser(uid, `select coach_state($1::uuid) as s`, [uid])
+    : await asService(`select coach_state($1::uuid) as s`, [uid])).rows[0].s;
+
+  // A season for a 50 km A race with a running phase started 20 days ago.
+  const ultraSeason = async (uid) => {
+    const ev = await event(uid, 50);
+    const planId = (await one(
+      `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at, lead, goals)
+       values ($1, 'TP8 ultra season', $2, $3, now(), 'endurance', $4) returning id`,
+      [uid, day(-60), day(120), JSON.stringify([{ kind: "race", priority: "A", label: "TP8 Ultra", event_id: ev }])])).id;
+    const base = (await one(
+      `insert into plan_phases (user_id, plan_id, position, name, modality, kind, starts_on, ends_on, exit_gates)
+       values ($1, $2, 0, 'Base', 'running', 'base', $3, $4, $5) returning id`,
+      [uid, planId, day(-20), day(20), JSON.stringify({ all: [{ gate: "sessions_done", count: 1, window_weeks: 3 }], any: [] })])).id;
+    await asUser(uid, `insert into phase_transitions (user_id, plan_id, to_phase_id, kind, effective_on) values ($1, $2, $3, 'start', $4)`,
+      [uid, planId, base, day(-20)]);
+  };
+  // Garmin runs this week and in the long run's baseline window (withheld
+  // from a model read), and the athlete's own run.
+  const garminRuns = async (uid) => {
+    await run(uid, { source: "garmin", at: new Date(Date.now() - 60e3).toISOString() });
+    await run(uid, { source: "garmin", at: `${day(-10)}T07:00:00Z`, km: 14 });
+    await run(uid, { at: `${day(-12)}T07:00:00Z`, km: 12 });
+  };
+  // Primary lifts trained three times at their prescriptions.
+  const lifts = async (uid, rows) => {
+    const rx = await program(uid, rows);
+    for (const [n, kg] of [[9, 97.5], [5, 100], [2, 100]]) {
+      const s = await session(uid, n);
+      for (const r of rows) await sets(uid, s, r.ex, rx[r.ex], r.ex === "TP8_Squat" ? kg : r.kg, [5, 5, 5], [7, null, 7]);
+    }
+  };
+
+  // FULL: everything at once, so its document is over the cap and shows what
+  // the cap keeps: the season and running above, two primary lifts, an open
+  // knee, and a yes screening answer it has opted in to share.
+  await ultraSeason(C.full);
+  await garminRuns(C.full);
+  await lifts(C.full, [{ ex: "TP8_Squat", kg: 100 }, { ex: "TP8_Bench", kg: 80 }]);
+  const knee = (await one(`insert into symptom_episodes (id, user_id, body_region, side, opened_on)
+                           values (gen_random_uuid(), $1, 'knee', 'left', $2) returning id`, [C.full, day(-6)])).id;
+  await db.query(`insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10, captured_at)
+                  values (gen_random_uuid(), $1, $2, 'post', 2, now() - interval '1 day')`, [C.full, knee]);
+  await asUser(C.full, `insert into athlete_training_prefs (user_id, screening_opt_in) values ($1, true)`, [C.full]);
+  await asUser(C.full, `insert into screening_answers (user_id, item_group, unintended_weight_loss) values ($1, 'general', true)`, [C.full]);
+  // ULTRA: the season and the running alone.
+  await ultraSeason(C.ultra);
+  await garminRuns(C.ultra);
+  // LIFTER: one primary lift, and another account's private lift in its log
+  // (rows written before the visibility fix could exist: a pin and three
+  // sessions whose e1RM falls, so the fatigue flag view names it).
+  await lifts(C.lifter, [{ ex: "TP8_Squat", kg: 100 }]);
+  for (const [n, kg] of [[15, 95], [10, 92.5], [5, 90]]) {
+    await sets(C.lifter, await session(C.lifter, n), "TP8_Secret", null, kg, [5, 5, 5]);
+  }
+  await db.query(`insert into goals (user_id, exercise_id, target_e1rm_kg) values ($1, 'TP8_Secret', 150)`, [C.lifter]);
+  // PLAIN: lifts with no prescription, no season, no Garmin, no RPE.
+  for (const n of [6, 3]) await sets(C.plain, await session(C.plain, n), "TP8_Squat", null, 100, [5, 5, 5]);
+  // The lenses: an A race of 5 km, of 21.1 km (with the athlete's own run in
+  // its baseline), of 10 km, and a season whose A goal is a strength test.
+  await event(C.five, 5);
+  await event(C.half, 21.1);
+  await run(C.half, { at: `${day(-8)}T07:00:00Z`, km: 16 });
+  await event(C.ten, 10);
+  await db.query(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at, lead, goals)
+                  values ($1, 'TP8 squat', $2, $3, now(), 'strength', $4)`,
+    [C.strength, day(-30), day(90), JSON.stringify([{ kind: "strength_test", priority: "A", label: "TP8 test", exercise_id: "TP8_Squat" }])]);
+
+  const FIELDS = ["state_version", "as_of", "tz", "season", "goal_lens", "safety", "load_week", "load_trend", "run",
+    "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "feel_14d", "fuel", "gaps", "adaptations",
+    "outcomes", "allowed_today", "evidence", "unknown", "truncated"];
+  const ORDER = ["evidence.detail", "feel_14d", "run_domains_7d", "anchors", "legs", "load_trend", "adaptations",
+    "gates", "flags", "strength", "season", "goal_lens"];
+
+  await check("TP-8 shape: state_version 1, every spec 5.2 field, today's date and zone, what is not built named", async () => {
+    for (const uid of everyone) {
+      const s = await state(uid);
+      assertEq(Object.keys(s).sort(), [...FIELDS].sort(), `fields (${uid.slice(-2)})`);
+      assertEq([s.state_version, s.as_of, s.tz], [1, today, "UTC"], "version, date, zone");
+      assertEq([s.fuel, s.outcomes], ["unknown", "unknown"], "TP-10 and TP-9 are not built: unknown, never empty");
+      for (const k of ["fuel", "outcomes", "planned_runs"]) assert(s.unknown.includes(k), `${k} named under unknown`);
+      assert(!s.unknown.includes("screening"), "screening is not missing here: it is carried by coach_safety only");
+      const sizes = Object.entries(s).map(([k, v]) => `${k} ${JSON.stringify(v).length}`).join(", ");
+      // Only the rich athlete loses a section; anyone else at most the
+      // catalogue's citation text (a rule's source and population).
+      assertEq(s.truncated, ORDER.slice(0, s.truncated.length), `cut in order (${uid.slice(-2)}: ${sizes})`);
+      if (uid !== C.full) assert(s.truncated.length <= 1, `only evidence.detail (${uid.slice(-2)}: ${sizes})`);
+    }
+    const plain = await state(C.plain);
+    assertEq([plain.season, plain.goal_lens], ["none", "none"], "no season and no A goal, said");
+    assert(plain.unknown.includes("goal_lens") && plain.unknown.includes("anchors.critical_speed"), plain.unknown.join(","));
+    assertEq(plain.anchors.aet_hr, "unknown", "no anchors, said");
+  });
+
+  await check("TP-8 goal lens: the A goal picks 5k, half, ultra or strength; a 10 km race has none yet, said why", async () => {
+    const lens = async (uid) => (await state(uid)).goal_lens;
+    const ultra = await lens(C.ultra);
+    assertEq([ultra.lens, ultra.goal.kind, Number(ultra.goal.km), ultra.goal.from], ["ultra", "race", 50, "season"], "the season's A race");
+    assertEq(ultra.rules, ["spike_cap", "ultra.descent", "ultra.fuelling"], "the rules the lens protects");
+    const five = await lens(C.five);
+    assertEq([five.lens, five.goal.from], ["5k", "events"], "no season: the next A event");
+    assertEq((await lens(C.half)).lens, "half", "21.1 km");
+    const ten = await lens(C.ten);
+    assertEq([ten.lens, ten.reason], ["not_evaluable", "no lens for a 10.000 km race yet (5k, half, ultra and strength exist)"], "10 km");
+    assertEq((await lens(C.strength)).lens, "strength", "an A strength test");
+    const rows = (await one(`select jsonb_agg(coach_goal_lens(l) order by n) as r
+                               from unnest(array['5k','half','ultra','strength','10k']) with ordinality u(l, n)`)).r;
+    assertEq(rows.map((r) => r?.lens ?? null), ["5k", "half", "ultra", "strength", null], "four lenses, nothing else");
+  });
+
+  await check("TP-8 withheld: Garmin runs withhold the week's measurements, the next long run and the phase's gates; counts still reach the model", async () => {
+    const s = await state(C.ultra);
+    assertEq([s.run.runs, s.run.withheld_runs, s.run.measurements], [1, 1, "withheld"], "this week: counted, not measured");
+    assertEq([s.run.next_allowed_long_km, s.run.next_allowed_long_min], ["withheld", "withheld"], "a Garmin run is in the baseline");
+    assertEq(s.allowed_today.running.actions.map((a) => [a.id, a.max_km, a.max_min]), [["long_run", "withheld", "withheld"]],
+      "the long-run action keeps its id and rules, not its numbers");
+    assertEq(s.gates.map((g) => [g.track, g.results]), [["running", "withheld"]], "gates measured over a Garmin run");
+    const half = await state(C.half);
+    const base = (await asService(`select guardrail_run_baseline($1::uuid) as b`, [C.half])).rows[0].b;
+    assertEq([half.run.next_allowed_long_km, half.run.next_allowed_long_min], [base.next_allowed_km, base.next_allowed_min],
+      "the athlete's own run: the engine's numbers");
+    assertEq(half.allowed_today.running.actions[0].max_km, base.next_allowed_km, "and the action's");
+  });
+
+  await check("TP-8 safety: coach_safety's verdicts and open episodes, never the screening answers", async () => {
+    const s = await state(C.full);
+    const cs = (await asUser(C.full, `select coach_safety($1::uuid) as s`, [C.full])).rows[0].s;
+    assertEq(cs.screening.general.status, "answered", "the fixture shares a yes answer with the in-app coach");
+    assertEq(s.safety.open_episodes, cs.open_episodes, "the same episodes");
+    assert(s.safety.open_episodes.length === 1, "the open knee");
+    assertEq(s.safety.verdicts.map((v) => [v.rule, v.outcome]), cs.verdicts.map((v) => [v.rule, v.outcome]), "the same verdicts");
+    assertEq([s.safety.screening, s.safety.blocks_running, s.safety.blocks_training],
+      ["not_carried", cs.blocks_running, cs.blocks_training], "flags");
+    const text = JSON.stringify(s);
+    for (const leak of ["unintended_weight_loss", "weight loss", "answer_set_id", "screen_positive"]) {
+      assert(!text.includes(leak), `screening reached the state document: ${leak}`);
+    }
+  });
+
+  await check("TP-8 composes: every number equals the view or engine read it comes from", async () => {
+    const s = await state(C.lifter, "service");
+    const w = (await asService(`select * from v_weekly_load_vs_usual where user_id = $1 and in_progress`, [C.lifter])).rows[0];
+    assertEq([s.load_week.sessions, s.load_week.rated, s.load_week.estimated, s.load_week.withheld],
+      [w.sessions, w.rated_sessions, w.estimated_sessions, w.withheld_sessions], "load_week counts");
+    const t = (await asService(`select * from v_primary_lift_trend where user_id = $1 and exercise_id = 'TP8_Squat' and is_latest`, [C.lifter])).rows[0];
+    const squat = s.strength.lifts.find((l) => l.exercise_id === "TP8_Squat");
+    assertEq([squat.lift, Number(squat.median_e1rm_kg), squat.n, squat.status],
+      ["TP8 Back Squat", Number(t.median_e1rm_kg), t.median_points, t.status], "panel lift");
+    const aa = (await asService(`select guardrail_allowed_actions($1::uuid, 'strength', '{}') as a`, [C.lifter])).rows[0].a;
+    const mine = s.allowed_today.strength.lifts.flatMap((l) =>
+      l.actions.map((a) => [a.id, a.load_kg.map(Number), a.load_pct.map(Number), a.bounded_by, a.default === true]));
+    assertEq(mine, aa.actions.map((a) => [a.id, a.load_kg.map(Number), a.load_pct.map(Number), a.bounded_by, a.default]),
+      "allowed actions, unchanged");
+    const g = (await asService(`select last_lift_on::text d, days_since_lift n from v_training_gaps where user_id = $1`, [C.lifter])).rows[0];
+    assertEq([s.gaps.lifting.last_on, s.gaps.lifting.days], [g.d, g.n], "gaps");
+    const ids = s.evidence.map((e) => e.id);
+    for (const a of s.allowed_today.strength.lifts.flatMap((l) => l.actions)) {
+      for (const r of a.bounded_by) assert(ids.includes(r), `${r} has evidence`);
+    }
+    const keys = s.truncated.includes("evidence.detail") ? ["id", "risk", "tag"] : ["id", "population", "risk", "source", "tag"];
+    for (const e of s.evidence) assertEq(Object.keys(e).sort(), keys, `${e.id} evidence keys`);
+    const full = (await asService(`select guardrail_rules_evidence($1::text[]) as e`, [ids])).rows[0].e;
+    assertEq(full.map((e) => e.rule), ids, "every id is a catalogue rule, with its full evidence one call away");
+  });
+
+  await check("TP-8 visibility: another account's private lift is never named, not even by its id", async () => {
+    const flagged = (await asService(
+      `select count(*)::int n from v_strength_fatigue_flags where user_id = $1 and exercise_id = 'TP8_Secret'`, [C.lifter])).rows[0].n;
+    assert(flagged > 0, "the fixture flags the private lift, so the filter is what keeps it out");
+    for (const via of ["rls", "service"]) {
+      const doc = await state(C.lifter, via);
+      assert(Array.isArray(doc.strength.lifts) && Array.isArray(doc.flags), "the panel and the flags are in the document, not cut");
+      const text = JSON.stringify(doc);
+      assert(!text.includes("TP8_Secret") && !text.includes("TP8 Secret"), `${via}: ${text.slice(0, 200)}`);
+    }
+  });
+
+  await check("TP-8: no ratio, score or composite; every mean carries its count; nothing averages a rating", async () => {
+    const bad = [];
+    const walk = (x, path) => {
+      if (Array.isArray(x)) x.forEach((y, i) => walk(y, `${path}[${i}]`));
+      else if (x && typeof x === "object") {
+        const keys = Object.keys(x);
+        for (const k of keys) {
+          if (/ratio|score|readiness|composite|acwr|tsb|percent|adherence|fitness|fatigue|form$|rpe_mean|mean_rpe|avg_rpe/i.test(k)) {
+            bad.push(`${path}.${k}`);
+          }
+          if (/(^|_)mean/.test(k) && !keys.some((n) => n === "n" || /^n_/.test(n))) bad.push(`${path}.${k} without a count`);
+          walk(x[k], `${path}.${k}`);
+        }
+      }
+    };
+    for (const uid of everyone) walk(await state(uid), uid.slice(-2));
+    assertEq(bad, [], "no ratio-like key, no mean without n");
+  });
+
+  await check("TP-8 cap: every document under 4 KB; over it, the lowest-priority steps go first, never a proposal's footing", async () => {
+    for (const uid of everyone) {
+      const n = (await asUser(uid, `select octet_length(coach_state($1::uuid)::text)::int n`, [uid])).rows[0].n;
+      assert(n <= 4096, `${uid.slice(-2)}: ${n} bytes`);
+    }
+    const full = await state(C.full, "service");
+    assertEq(full.truncated[0], "evidence.detail", "the full athlete is over 4 KB, and the citation text goes first");
+    for (const k of ["safety", "load_week", "run", "gaps", "allowed_today"]) assert(typeof full[k] === "object", `${k} kept`);
+    assertEq(Object.keys(full.evidence[0]).sort(), ["id", "risk", "tag"], "ids, tags and risks stay");
+    const doc = await state(C.ultra, "service");
+    const capped = async (cap) => (await one(`select coach_state_capped($1::jsonb, $2) as d`, [JSON.stringify(doc), cap])).d;
+    const cut = await capped(1500);
+    assert(cut.truncated.length > 0, "1,500 bytes forces a cut");
+    assertEq(cut.truncated, ORDER.slice(0, cut.truncated.length), "in order, lowest priority first");
+    for (const k of ["safety", "load_week", "run", "gaps", "allowed_today"]) assertEq(cut[k], doc[k], `${k} is never cut`);
+    assertEq(cut.evidence.map((e) => e.id), doc.evidence.map((e) => e.id), "the evidence ids stay");
+    const all = await capped(0);
+    assertEq(all.truncated, ORDER, "with no room, every step is taken, once");
+    assertEq(Object.keys(all.evidence[0]).sort(), ["id", "risk", "tag"], "evidence.detail keeps id, tag and risk");
+    assertEq(await capped(4096), doc, "under the cap: unchanged");
+  });
+
+  await check("TP-8: RLS parity; another athlete and anon are refused; invoker, nothing stored", async () => {
+    for (const uid of everyone) {
+      assertEq(JSON.stringify(await state(uid, "service")), JSON.stringify(await state(uid)),
+        `service equals the athlete's (${uid.slice(-2)})`);
+    }
+    assertEq(await codeOf(() => asUser(C.plain, `select coach_state($1::uuid)`, [C.full])), "42501", "never another athlete's state");
+    await db.exec(`set role anon`);
+    const anon = await codeOf(() => db.query(`select coach_state($1::uuid)`, [C.plain]));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon may not call it");
+    const fns = (await db.query(`select p.proname, p.prosecdef, p.provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('coach_state', 'coach_state_capped', 'coach_goal_lens') order by 1`)).rows;
+    assertEq(fns.map((f) => [f.proname, f.prosecdef, f.provolatile]), [
+      ["coach_goal_lens", false, "i"], ["coach_state", false, "s"], ["coach_state_capped", false, "i"],
+    ], "invoker; the lens and the cap are pure, the read is stable");
+  });
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

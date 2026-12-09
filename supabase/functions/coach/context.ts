@@ -980,13 +980,22 @@ async function adaptations(db: Client, userId: string): Promise<string[]> {
  * inside it (a phase or lift name) is escaped by JSON, never able to end a
  * line. It sits beside the prose sections, never replacing them. A field the
  * document lacks is said to be unknown, never left out.
+ *
+ * `safety` is TP-12's coach_safety without its screening answers. When the
+ * SAFETY section above rendered (`safetyShown`), the line points there rather
+ * than carrying the same verdicts and episodes twice; otherwise it carries
+ * them, so a failed SAFETY read never leaves the block without them.
  */
-export function formatTrainingState(state: TrainingState): string[] {
+export function formatTrainingState(state: TrainingState, safetyShown = false): string[] {
   const lines = [
     `\nTRAINING STATE (coach_state v${state.state_version}, as of ${oneLine(state.as_of, 20)} ` +
       `${oneLine(state.tz, 64)}). ${TRAINING_STATE_READING}`,
   ];
   for (const field of TRAINING_STATE_FIELDS) {
+    if (field === "safety" && safetyShown && field in state) {
+      lines.push('safety: "the SAFETY section above (the same verdicts and open episodes)"');
+      continue;
+    }
     lines.push(`${field}: ${field in state ? JSON.stringify(state[field]) : '"unknown"'}`);
   }
   return lines;
@@ -999,12 +1008,12 @@ export function formatTrainingState(state: TrainingState): string[] {
  * entry naming a hidden one is dropped. A failed read or check throws, so the
  * section is "unknown", never "none".
  */
-async function trainingState(db: Client, userId: string): Promise<string[]> {
+async function trainingState(db: Client, userId: string): Promise<TrainingState> {
   const { data, error } = await db.rpc("coach_state", { p_user: userId });
   if (error) throw new Error(`coach_state: ${error.message}`);
   const state = parseTrainingState(data);
   const hidden = await hiddenExerciseIds(db, userId, exerciseIdsIn(state));
-  return formatTrainingState(withoutHiddenExercises(state, (id) => hidden.has(id)));
+  return withoutHiddenExercises(state, (id) => hidden.has(id));
 }
 
 // ---------------------------------------------------------------------------
@@ -1337,11 +1346,7 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
 
   const unknown = (what: string) => [`\n(Could not read ${what} just now; do not read its absence as "none".)`];
   // The training state (TP-8) reads beside the other sections, in its own slot.
-  const stateLines = attempt(
-    "training_state",
-    () => trainingState(db, userId),
-    unknown("the training state (coach_state: allowed actions and the engine's numbers)"),
-  );
+  const stateRead = attempt("training_state", () => trainingState(db, userId), null as TrainingState | null);
   const [memory, prof, hurt, safe, seasonLines, summaryLines, trendLine, obs, adapt, week] = await Promise.all([
     attempt("memory", () => standingFacts(db, userId), null as string | null),
     attempt("profile", () => profile(db, userId, today), ["Training constraints on record: could not be read."]),
@@ -1407,7 +1412,12 @@ export async function buildCoachContext(a: ContextArgs): Promise<BuiltContext> {
     ...adapt,
   );
   // After the prose it complements, ahead of the week lines a cut takes first.
-  lines.push(...(await stateLines));
+  const state = await stateRead;
+  lines.push(
+    ...(state === null
+      ? unknown("the training state (coach_state: allowed actions and the engine's numbers)")
+      : formatTrainingState(state, !failures.some((f) => f.startsWith("safety:")))),
+  );
   if (week !== null) {
     lines.push(
       ...formatWeek({

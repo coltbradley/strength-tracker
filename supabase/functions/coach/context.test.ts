@@ -175,7 +175,7 @@ function stateFor(tag: string, extra: Record<string, unknown> = {}): Record<stri
     tz: "America/Los_Angeles",
     season: { plan_id: `plan-${tag}`, lead: "strength", goals: [{ kind: "strength_test", priority: "A" }], phases: [] },
     goal_lens: { goal: { kind: "strength_test", from: "season" }, lens: "strength" },
-    safety: { blocks_running: false, blocks_training: false, refer: false, verdicts: [], episodes: [], screening: "unknown" },
+    safety: { blocks_running: false, blocks_training: false, refer: false, verdicts: [{ rule: "pain.other", outcome: "warn", reason: "STATE VERDICT" }], open_episodes: [], screening: "not_carried" },
     load_week: { week_start: "2026-12-07", by_modality: {}, sessions: 2, rated: 1, estimated: 1, withheld: 0, usual: "hidden_low_coverage" },
     load_trend: "unknown",
     run: { runs: 0, withheld_runs: 0, moving_min: 0, km: 0 },
@@ -331,11 +331,12 @@ Deno.test("TP-8 context: another account's private lift is dropped from the stat
 });
 
 Deno.test("TP-8 context: a failed or unknown-version state is said, never read as none", async () => {
-  for (const [opts, why] of [
+  const cases: [Parameters<typeof fakeDb>[1], string][] = [
     [{ failRpcs: ["coach_state"] }, "coach_state down"],
     [{ states: { [ME]: stateFor("MINE", { state_version: 2 }) } }, "state_version 2 is not 1"],
     [{ states: {} }, "no document returned"],
-  ] as const) {
+  ];
+  for (const [opts, why] of cases) {
     const { db } = fakeDb(world(), opts);
     const built = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
     assertEquals(built.failures.length, 1, built.failures.join("; "));
@@ -343,6 +344,22 @@ Deno.test("TP-8 context: a failed or unknown-version state is said, never read a
     assertStringIncludes(built.failures[0], why);
     assertStringIncludes(built.text, "Could not read the training state (coach_state");
     assert(!built.text.includes("allowed_today:"), "nothing from a document it could not read");
+  }
+});
+
+Deno.test("TP-8 context: the state's safety points at the SAFETY section, and carries it when that read failed", async () => {
+  {
+    const { db } = fakeDb(world());
+    const { text } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+    assertStringIncludes(text, 'safety: "the SAFETY section above (the same verdicts and open episodes)"');
+    assert(!text.includes("STATE VERDICT"), "the same verdicts are not carried twice");
+  }
+  {
+    const { db } = fakeDb(world(), { failRpcs: ["coach_safety"] });
+    const { text, failures } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+    assert(failures.some((f) => f.startsWith("safety:")), failures.join("; "));
+    assertStringIncludes(text, '"reason":"STATE VERDICT"');
+    assertStringIncludes(text, '"screening":"not_carried"');
   }
 });
 
@@ -368,7 +385,8 @@ Deno.test("context: carries profile, memory, confirmed injuries, season, counts 
   assertStringIncludes(text, "OBSERVATIONS");
   assertStringIncludes(text, "A SESSION IS IN PROGRESS (Lower A)");
   assertStringIncludes(text, "Barbell Squat: 120 kg x 5 (working)");
-  assert(!text.includes("barbell-squat"), "the session shows names, not raw ids");
+  // The prose shows names; only the TRAINING STATE's JSON carries ids (action ids embed them).
+  assert(!text.slice(0, text.indexOf("TRAINING STATE")).includes("barbell-squat"), "the session shows names, not raw ids");
   assertStringIncludes(text, "SCHEDULED TODAY: Lower A");
   assertStringIncludes(text, "Barbell Squat: 3x5 @ 120 kg");
 });

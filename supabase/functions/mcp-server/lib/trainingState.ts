@@ -127,4 +127,6 @@ export const TRAINING_STATE_READING =
   "name the lineage for CONVENTION). Never propose a number outside an action's range. Counts sit " +
   "beside every mean; never divide one count by another or combine signals into a score. 'unknown' " +
   "means not built or no data (ask), 'not_evaluable' means the engine cannot judge it, 'withheld' " +
-  "means the data source is not cleared to reach you (it still counts in the app). Loads are kg.";
+  "means the data source is not cleared to reach you (it still counts in the app). `truncated` names " +
+  "what was cut to keep the document under 4 KB: get_strength_status, get_zone_sets, get_guardrails " +
+  "(a rule's source and population), get_checkin_buckets and get_adaptation_proposals have it. Loads are kg.";

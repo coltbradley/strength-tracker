@@ -10,6 +10,7 @@
 --
 --   coach_goal_lens(lens)   PURE (immutable): spec 5.5's optimisation row for
 --                           5k, half, ultra or strength, as data.
+--   coach_state_capped(doc, bytes)  PURE: the 4 KB cap and its fixed order.
 --   coach_state(p_user)     INVOKER, guardrail_assert_caller, versioned JSON.
 --
 -- COMPOSED, NEVER RECOMPUTED. Every number is read from the view or engine
@@ -21,7 +22,8 @@
 -- evaluate_phase_gates (flags, gates), v_wellbeing_signals /
 -- v_checkin_tag_counts / v_wellness_signals (feel_14d), v_training_gaps
 -- (gaps), v_active_adaptations / v_adaptation_proposals (adaptations),
--- guardrail_safety and v_injury_state (safety), guardrail_allowed_actions
+-- TP-12's coach_safety WITHOUT its screening answers (safety),
+-- guardrail_allowed_actions
 -- (allowed_today) and guardrail_rules_evidence (evidence). This file only
 -- selects, rounds for display, and withholds.
 --
@@ -31,12 +33,21 @@
 --   * a week's running measurements when v_legs_weekly.withheld_runs > 0, its
 --     usual bands when basis_withheld_runs > 0 (counts always reach it);
 --   * the next long run allowed (run.next_allowed_*, allowed_today long_run)
---     when a run in guardrail_run_baseline's window is not model-eligible;
+--     when a week overlapping guardrail_run_baseline's window holds a withheld
+--     run;
 --   * domain minutes of a run that is not model-eligible (counted instead);
 --   * a wellness row whose model_eligible is false (counted instead);
---   * a running phase's gate results when a run since the phase started is
---     not model-eligible (TP-5's row 7 rule);
+--   * a running phase's gate results when a week since the phase started
+--     holds a withheld run (TP-5's row 7 rule, by whole weeks);
 --   * the running gap when v_training_gaps says running_withheld.
+-- Which runs are withheld comes from v_legs_weekly.withheld_runs per week
+-- (its per-activity eligibility probe, #140), never from a join of
+-- v_activity_model_eligibility here.
+--
+-- SCREENING IS NOT CARRIED. safety is coach_safety minus `screening`: the
+-- answers reach a model only through coach_safety in the in-app coach's own
+-- block (TP-12; check-invariants check 6), so get_training_state, which other
+-- MCP clients call, never carries them and the opt-in sheet stays true.
 -- Loads and the load lines are already on the model-eligible basis (TP-2).
 --
 -- Rules kept (AGENTS.md; spec 2 and 5.2):
@@ -52,13 +63,13 @@
 --     never named and never listed, not even by id (ids are name slugs).
 --   * Units are in field names; kg, km, m, min, bpm, m/s, W, AU.
 --   * Target 2 KB; hard cap 4 KB (octet_length of the JSON text). Lists are
---     capped; if the document is still over, the lowest-priority sections
---     are replaced, in a fixed order, by "truncated" and named under
---     `truncated`. The cap is asserted in validate-db.
+--     capped; if the document is still over, coach_state_capped takes the
+--     lowest-priority steps in a fixed order and names them under
+--     `truncated`. The cap and its order are asserted in validate-db.
 --   * Security invoker, nothing SECURITY DEFINER, nothing stored. Every read
 --     is filtered on p_user (the service role bypasses RLS).
 --   * VERSIONING. state_version is 1. A field that moves from `unknown` to
---     present (screening from TP-12, fuel from TP-10, outcomes from TP-9) is
+--     present (fuel from TP-10, outcomes from TP-9) is
 --     additive and keeps the version; a change to an existing field's shape
 --     or meaning bumps it. The coach's PROMPT_VERSION is separate.
 
@@ -78,37 +89,34 @@ as $$
     when '5k' then jsonb_build_object(
       'lens', '5k',
       'protect', jsonb_build_array('quality_sessions', 'cs_retests'),
-      'key_sessions', jsonb_build_array('vo2_intervals_cs_dprime', 'threshold'),
-      'intensity', jsonb_build_object('model', 'pyramidal, toward polarized near the race', 'tag', 'MODERATE',
-                                      'quality_cap_rule', 'quality_cap'),
-      'strength', 'heavy (>=80% 1RM) 1-2x/week; plyometrics in the last 6 weeks',
-      'measures', jsonb_build_array('cs', '5k_tt', 'severe_domain_min'))
+      'key_sessions', jsonb_build_array('vo2_at_cs_dprime', 'threshold'),
+      'intensity', 'pyramidal, toward polarized near the race (MODERATE)',
+      'strength', 'heavy >=80% 1RM 1-2x/wk; plyometrics last 6 wk',
+      'measures', jsonb_build_array('cs', '5k_tt', 'severe_min'),
+      'rules', jsonb_build_array('quality_cap'))
     when 'half' then jsonb_build_object(
       'lens', 'half',
-      'protect', jsonb_build_array('threshold_work', 'long_run_to_about_2h'),
-      'key_sessions', jsonb_build_array('tempo_at_cs_pace_flat'),
-      'intensity', jsonb_build_object('model', 'pyramidal', 'quality_cap_rule', 'quality_cap'),
+      'protect', jsonb_build_array('threshold', 'long_run_to_2h'),
+      'key_sessions', jsonb_build_array('tempo_at_cs_flat'),
+      'intensity', 'pyramidal',
       'strength', 'heavy maintenance',
-      'measures', jsonb_build_array('cs', 'long_run', 'heavy_domain_min'))
+      'measures', jsonb_build_array('cs', 'long_run', 'heavy_min'),
+      'rules', jsonb_build_array('quality_cap'))
     when 'ultra' then jsonb_build_object(
       'lens', 'ultra',
-      'protect', jsonb_build_array('long_run_and_back_to_backs_under_spike_cap',
-                                   'descent_every_10_14_days_ending_3_weeks_out',
-                                   'gut_training_from_6_weeks'),
-      'key_sessions', jsonb_build_array('long_trail_runs_at_rpe', 'descent_sessions', 'race_simulations'),
-      'intensity', jsonb_build_object('model', 'most easy', 'tag', 'STRONG',
-                                      'choice', 'VO2-first (Koop) or ME-first (Evoke), the athlete''s per season; both PRACTICE-ONLY'),
-      'strength', 'maintenance 1-2x: heavy, low volume; eccentric quad work',
-      'measures', jsonb_build_array('long_run_duration', 'descent_dose', 'fuel_g_per_h_and_gut',
-                                    'decoupling_trend_descriptive'),
+      'protect', jsonb_build_array('long_run_and_back_to_backs', 'descent_10_14d_until_3wk_out', 'gut_training_from_6wk'),
+      'key_sessions', jsonb_build_array('long_trail_at_rpe', 'descent', 'race_sim'),
+      'intensity', 'mostly easy (STRONG); VO2-first or ME-first is the athlete''s choice (PRACTICE-ONLY)',
+      'strength', 'maintenance 1-2x: heavy, low volume; eccentric quads',
+      'measures', jsonb_build_array('long_run_min', 'descent_m', 'fuel_g_per_h_gut', 'decoupling'),
       'rules', jsonb_build_array('spike_cap', 'ultra.descent', 'ultra.fuelling'))
     when 'strength' then jsonb_build_object(
       'lens', 'strength',
-      'protect', jsonb_build_array('heavy_lower_body_days', 'no_hard_run_within_24h_before_them'),
-      'key_sessions', jsonb_build_array('primary_lifts_at_prescription'),
-      'intensity', jsonb_build_object('model', 'running at maintenance: frequency or volume -1/3 to -2/3, intensity kept'),
+      'protect', jsonb_build_array('heavy_lower_days', 'no_hard_run_24h_before'),
+      'key_sessions', jsonb_build_array('primary_lifts'),
+      'intensity', 'running at maintenance: volume -1/3 to -2/3, intensity kept',
       'strength', 'accumulation, intensification, realization',
-      'measures', jsonb_build_array('e1rm_gate', 'rep_prs', 'rpe_drop_at_fixed_load'),
+      'measures', jsonb_build_array('e1rm', 'rep_prs', 'rpe_at_fixed_load'),
       'rules', jsonb_build_array('concurrent.interference'))
   end
 $$;
@@ -119,12 +127,16 @@ comment on function public.coach_goal_lens(text) is
 
 -- 2. THE HARD CAP (pure) ----------------------------------------------------------
 --
--- Spec 5.2's hard cap on the document's JSON text. While it is over, the
--- next section in this order (lowest priority first) becomes "truncated"
--- and is named under `truncated`. safety, load_week, run, gaps,
--- allowed_today and evidence are never cut: they are what a proposal stands
--- on. Pure, so validate-db proves the order with a small cap on a real
--- document.
+-- Spec 5.2's hard cap on the document's JSON text (jsonb's own text, which is
+-- longer than compact JSON: the conservative measure). While it is over, the
+-- next step in this order (lowest priority first) is taken and named under
+-- `truncated`. First, evidence.detail: every evidence item keeps {id, tag,
+-- risk} and loses its source and population, the catalogue's static citation
+-- text (get_guardrails has it; the prompt says how to speak a tag). Then a
+-- section at a time becomes "truncated", the athlete's least decisive facts
+-- first. safety, load_week, run, gaps, allowed_today and the evidence ids are
+-- never cut: they are what a proposal stands on. Pure, so validate-db proves
+-- the order with a small cap on a real document.
 create or replace function public.coach_state_capped(p_doc jsonb, p_cap_bytes int)
 returns jsonb
 language plpgsql
@@ -136,21 +148,30 @@ declare
   v_cut text[] := array[]::text[];
   v_key text;
 begin
-  foreach v_key in array array['feel_14d', 'run_domains_7d', 'anchors', 'legs', 'load_trend', 'adaptations',
-                               'strength', 'gates', 'flags', 'season', 'goal_lens'] loop
+  foreach v_key in array array['evidence.detail', 'feel_14d', 'run_domains_7d', 'anchors', 'legs', 'load_trend',
+                               'adaptations', 'gates', 'flags', 'strength', 'season', 'goal_lens'] loop
     exit when octet_length(v_doc::text) <= p_cap_bytes;
-    continue when not v_doc ? v_key or v_doc -> v_key = to_jsonb('truncated'::text);
+    if v_key = 'evidence.detail' then
+      continue when jsonb_typeof(v_doc -> 'evidence') is distinct from 'array';
+      v_doc := jsonb_set(v_doc, '{evidence}', coalesce((
+        select jsonb_agg(jsonb_build_object('id', e.value -> 'id', 'tag', e.value -> 'tag', 'risk', e.value -> 'risk')
+                         order by e.n)
+          from jsonb_array_elements(v_doc -> 'evidence') with ordinality e(value, n)), '[]'::jsonb));
+    else
+      continue when not v_doc ? v_key or v_doc -> v_key = to_jsonb('truncated'::text);
+      v_doc := jsonb_set(v_doc, array[v_key], to_jsonb('truncated'::text));
+    end if;
     v_cut := v_cut || v_key;
-    v_doc := jsonb_set(v_doc, array[v_key], to_jsonb('truncated'::text))
-             || jsonb_build_object('truncated', to_jsonb(v_cut));
+    v_doc := v_doc || jsonb_build_object('truncated', to_jsonb(v_cut));
   end loop;
   return v_doc;
 end
 $$;
 
 comment on function public.coach_state_capped(jsonb, int) is
-  'coach_state''s hard cap (spec 5.2: 4 KB): replaces the lowest-priority sections with "truncated", '
-  'in a fixed order, until the JSON text fits; never safety, load_week, run, gaps, allowed_today or evidence.';
+  'coach_state''s hard cap (spec 5.2: 4 KB): takes the lowest-priority steps, in a fixed order, until the '
+  'JSON text fits (a section becomes "truncated"; evidence.detail drops each rule''s source and '
+  'population); never safety, load_week, run, gaps, allowed_today or the evidence ids.';
 
 -- 3. THE STATE DOCUMENT ---------------------------------------------------------
 create or replace function public.coach_state(p_user uuid)
@@ -166,20 +187,21 @@ declare
   -- A race within 10% of a lens's distance takes that lens; an ultra is a
   -- race at or above ultra.descent's min_race_km (the catalogue's own line).
   c_lens_tolerance constant numeric := 0.10;
-  c_lifts_cap constant int := 6;
+  c_lifts_cap constant int := 4;
   c_allowed_lifts_cap constant int := 4;
   c_flags_cap constant int := 4;
-  c_adaptations_cap constant int := 6;
-  c_benchmarks_cap constant int := 4;
+  c_adaptations_cap constant int := 4;
+  c_benchmarks_cap constant int := 3;
   c_tags_cap constant int := 6;
   c_phases_cap constant int := 4;
   c_goals_cap constant int := 6;
   v_tz text;
   v_today date;
   v_week date;
-  v_unknown text[] := array['screening', 'fuel', 'outcomes', 'planned_runs'];
+  v_unknown text[] := array['fuel', 'outcomes', 'planned_runs'];
   v_rules text[] := array[]::text[];
-  v_ineligible date[];
+  -- Weeks holding a run the model may not see (v_legs_weekly.withheld_runs).
+  v_withheld_weeks date[] := array[]::date[];
   v_plan record;
   v_season jsonb;
   v_lens jsonb;
@@ -187,11 +209,11 @@ declare
   v_ultra_km numeric;
   v_km numeric;
   v_lens_name text;
-  v_safety_raw jsonb;
   v_safety jsonb;
   v_load_week jsonb;
   v_load_trend jsonb;
-  v_lw record;
+  v_lw v_legs_weekly%rowtype;
+  v_row v_legs_weekly%rowtype;
   v_base jsonb;
   v_base_withheld int;
   v_run jsonb;
@@ -207,6 +229,7 @@ declare
   v_allowed jsonb;
   v_aa jsonb;
   v_lift_rules text[];
+  v_more_lifts int;
   v_evidence jsonb;
 begin
   perform public.guardrail_assert_caller(p_user);
@@ -214,13 +237,16 @@ begin
   v_today := public.guardrail_today(p_user);
   v_week := date_trunc('week', v_today::timestamp)::date;
 
-  -- Runs the model may not see, by local day, over the bound TP-5 uses.
-  select coalesce(array_agg((a.started_at at time zone v_tz)::date), '{}')
-    into v_ineligible
-    from v_live_activities a
-    join v_activity_model_eligibility m on m.activity_id = a.id and m.user_id = p_user
-   where a.user_id = p_user and public.is_run_sport(a.sport) and not m.model_eligible
-     and a.started_at >= (v_today - 400)::timestamp at time zone v_tz;
+  -- RUNS THE MODEL MAY NOT SEE. Composed from v_legs_weekly, which reads each
+  -- run's eligibility through its per-activity probe (#140): one pass gives
+  -- this week's row and every week that holds a withheld run. A window is
+  -- withheld when any week overlapping it holds one (whole weeks: the
+  -- conservative side). Never a per-activity join of
+  -- v_activity_model_eligibility here.
+  for v_row in select * from v_legs_weekly l where l.user_id = p_user loop
+    if v_row.week_start = v_week then v_lw := v_row; end if;
+    if coalesce(v_row.withheld_runs, 0) > 0 then v_withheld_weeks := v_withheld_weeks || v_row.week_start; end if;
+  end loop;
 
   -- SEASON: the confirmed live plan, its goals, the current phases. ---------------
   select tp.id, tp.lead, tp.goals, tp.confirmed_at into v_plan
@@ -244,17 +270,21 @@ begin
           left join events e on e.user_id = p_user and e.discarded_at is null
                             and e.id::text = g.value ->> 'event_id'
          where g.ord <= c_goals_cap), '[]'::jsonb),
+      -- One entry per phase; a phase that trains both sides lists both tracks.
       'phases', coalesce((
-        select jsonb_agg(jsonb_build_object(
-                 'track', s.track, 'phase_id', s.phase_id, 'name', left(s.phase_name, 60), 'kind', s.phase_kind,
-                 'started_on', s.phase_started_on, 'week', s.days_in_phase / 7 + 1,
-                 'of_weeks', case when s.current_ends_on is not null
-                                  then ceil((s.current_ends_on - s.phase_started_on + 1) / 7.0)::int end,
-                 'block_lead', p.block_lead)
-                 order by s.track)
-          from v_phase_state s
-          join plan_phases p on p.id = s.phase_id and p.user_id = p_user
-         where s.user_id = p_user and s.plan_id = v_plan.id), '[]'::jsonb));
+        select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                 'phase_id', x.phase_id, 'tracks', x.tracks, 'name', x.name, 'kind', x.kind,
+                 'started_on', x.started_on, 'week', x.days / 7 + 1,
+                 'of_weeks', case when x.ends_on is not null then ceil((x.ends_on - x.started_on + 1) / 7.0)::int end,
+                 'block_lead', x.block_lead))
+                 order by x.tracks[1])
+          from (select s.phase_id, array_agg(s.track order by s.track) as tracks, min(left(s.phase_name, 60)) as name,
+                       min(s.phase_kind) as kind, min(s.phase_started_on) as started_on, min(s.current_ends_on) as ends_on,
+                       min(s.days_in_phase) as days, min(p.block_lead) as block_lead
+                  from v_phase_state s
+                  join plan_phases p on p.id = s.phase_id and p.user_id = p_user
+                 where s.user_id = p_user and s.plan_id = v_plan.id
+                 group by s.phase_id) x), '[]'::jsonb));
   end if;
 
   -- GOAL LENS: the season's A goal (the earliest upcoming A race first, then
@@ -303,49 +333,27 @@ begin
     else
       v_lens := jsonb_build_object('goal', v_goal) || public.coach_goal_lens(v_lens_name);
       v_rules := v_rules || coalesce(array(select jsonb_array_elements_text(v_lens -> 'rules')), '{}');
-      if v_lens -> 'intensity' ? 'quality_cap_rule' then v_rules := v_rules || 'quality_cap'::text; end if;
     end if;
   end if;
 
-  -- SAFETY: the engine's verdicts and the open, CONFIRMED episodes. --------------
-  v_safety_raw := public.guardrail_safety(p_user, v_today);
-  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-           'rule', x.value ->> 'rule', 'outcome', x.value ->> 'outcome', 'nrs', x.value -> 'nrs',
-           'reason', x.value ->> 'reason')) order by x.n), '[]'::jsonb)
-    into v_safety
-    from jsonb_array_elements(coalesce(v_safety_raw -> 'verdicts', '[]'::jsonb)) with ordinality x(value, n);
+  -- SAFETY: TP-12's coach_safety, embedded WITHOUT its screening answers.
+  -- Screening reaches the model only through coach_safety in the in-app
+  -- coach's own block (TP-12, check-invariants check 6), so get_training_state
+  -- never carries it and the privacy sheet's list of clients stays true. Each
+  -- verdict keeps its rule, outcome, reason and figures; its tag and sources
+  -- are in `evidence`, once.
+  v_safety := public.coach_safety(p_user);
   v_rules := v_rules || coalesce(array(select x.value ->> 'rule'
-                                         from jsonb_array_elements(coalesce(v_safety_raw -> 'verdicts', '[]'::jsonb)) x), '{}');
-  -- The same reading as training_picture_today's Feel line (validate-db holds
-  -- the two equal): worst NRS in 14 days and the next-morning trend.
+                                         from jsonb_array_elements(coalesce(v_safety -> 'verdicts', '[]'::jsonb)) x), '{}');
   v_safety := jsonb_build_object(
-    'blocks_running', coalesce((v_safety_raw ->> 'blocks_running')::boolean, false),
-    'blocks_training', coalesce((v_safety_raw ->> 'blocks_training')::boolean, false),
-    'refer', coalesce((v_safety_raw ->> 'refer')::boolean, false),
-    'verdicts', v_safety,
-    'episodes', coalesce((
-      select jsonb_agg(jsonb_build_object(
-               'episode_id', i.episode_id, 'site', btrim(coalesce(i.side || ' ', '') || i.body_region),
-               'opened_on', i.opened_on, 'state', i.state,
-               'worst_nrs_14d', pc.worst, 'pain_checks_14d', pc.n,
-               'next_morning', coalesce(nm.trend, 'not_reported'))
-               order by i.opened_on desc, i.episode_id)
-        from v_injury_state i
-        left join lateral (
-          select max(p.nrs_0_10) as worst, count(*)::int as n from pain_checks p
-           where p.user_id = p_user and p.episode_id = i.episode_id and p.captured_at >= now() - interval '14 days') pc on true
-        left join lateral (
-          select case when x.nrs > x.prior then 'worse' when x.nrs < x.prior then 'better' when x.nrs = x.prior then 'same' end as trend
-            from (select nm.nrs_0_10 as nrs,
-                         (select max(p.nrs_0_10) from pain_checks p
-                           where p.user_id = p_user and p.episode_id = i.episode_id and p.phase <> 'next_morning'
-                             and p.captured_at between nm.captured_at - interval '36 hours' and nm.captured_at) as prior
-                    from pain_checks nm
-                   where nm.user_id = p_user and nm.episode_id = i.episode_id and nm.phase = 'next_morning'
-                     and nm.captured_at >= now() - interval '14 days'
-                   order by nm.captured_at desc limit 1) x) nm on true
-       where i.user_id = p_user and i.closed_on is null), '[]'::jsonb),
-    'screening', 'unknown');
+    'blocks_running', coalesce((v_safety ->> 'blocks_running')::boolean, false),
+    'blocks_training', coalesce((v_safety ->> 'blocks_training')::boolean, false),
+    'refer', coalesce((v_safety ->> 'refer')::boolean, false),
+    'verdicts', coalesce((select jsonb_agg(x.value - 'evidence' - 'tag' - 'precedence' order by x.n)
+                            from jsonb_array_elements(coalesce(v_safety -> 'verdicts', '[]'::jsonb))
+                                 with ordinality x(value, n)), '[]'::jsonb),
+    'open_episodes', coalesce(v_safety -> 'open_episodes', '[]'::jsonb),
+    'screening', 'not_carried');
 
   -- LOAD: this week per modality beside the usual band; the two lines. ----------
   -- Rated AU and the estimate stay apart, never one summed figure (spec 3.4).
@@ -371,7 +379,6 @@ begin
         from v_weekly_load_vs_usual w
        where w.user_id = p_user and w.week_start = v_week),
       jsonb_build_object('sessions', 0, 'rated', 0, 'estimated', 0, 'withheld', 0, 'usual', 'unknown'));
-  v_rules := v_rules || array['load.coverage', 'load.estimate', 'load.usual'];
 
   -- The two lines today, and the 6-week line 28 days ago: its 4-week change
   -- as two ends, described, never a target (one read of the view).
@@ -392,11 +399,10 @@ begin
   v_load_trend := coalesce(v_load_trend, to_jsonb('unknown'::text));
 
   -- RUN and LEGS: this week (v_legs_weekly), the next long run allowed. ----------
-  select * into v_lw from v_legs_weekly l where l.user_id = p_user and l.week_start = v_week;
   v_base := public.guardrail_run_baseline(p_user, v_today);
   select count(*)::int into v_base_withheld
-    from unnest(v_ineligible) d
-   where d between (v_base ->> 'window_from')::date and (v_base ->> 'window_to')::date;
+    from unnest(v_withheld_weeks) w
+   where w between (v_base ->> 'window_from')::date - 6 and (v_base ->> 'window_to')::date;
   v_run := jsonb_build_object('runs', coalesce(v_lw.runs, 0), 'withheld_runs', coalesce(v_lw.withheld_runs, 0));
   if coalesce(v_lw.runs, 0) = 0 then
     v_run := v_run || jsonb_build_object('moving_min', 0, 'km', 0);
@@ -418,7 +424,6 @@ begin
     'next_allowed_long_km', case when v_base_withheld > 0 then to_jsonb('withheld'::text) else v_base -> 'next_allowed_km' end,
     'next_allowed_long_min', case when v_base_withheld > 0 then to_jsonb('withheld'::text) else v_base -> 'next_allowed_min' end,
     'baseline_runs', v_base -> 'runs');
-  v_rules := v_rules || array['spike_cap', 'spike_cap.duration'];
 
   v_legs := case when v_lw.user_id is null then to_jsonb('none_this_week'::text)
                  else jsonb_build_object(
@@ -461,31 +466,37 @@ begin
 
   -- STRENGTH: the panel (v_primary_lifts handles name visibility), its newest
   -- e1RM week, and recent benchmarks of visible lifts. ---------------------------
+  -- The first c_lifts_cap panel lifts in panel order (slots, then pins), the
+  -- same order allowed_today lists them in; the rest are counted. An e1RM lift
+  -- carries its newest week's median (n points), band and the median 4 weeks
+  -- earlier; a fixed-load lift its kind and load.
   select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-           'exercise_id', l.exercise_id, 'lift', l.exercise_name, 'pattern', l.pattern,
-           'slot', l.slot, 'pinned', case when l.pinned then true end, 'chart', l.chart,
+           'exercise_id', l.exercise_id, 'lift', l.exercise_name,
+           'pinned', case when l.pinned then true end,
            'fixed_kind', l.fixed_kind, 'fixed_load_kg', l.fixed_load_kg,
-           'week_start', t.week_start, 'median_e1rm_kg', round(t.median_e1rm_kg, 2), 'n', t.median_points,
-           'band_kg', case when t.band_low_kg is not null then jsonb_build_array(round(t.band_low_kg, 2), round(t.band_high_kg, 2)) end,
-           'median_4w_ago_kg', round(t.compare_median_kg, 2),
+           'week_start', t.week_start, 'median_e1rm_kg', round(t.median_e1rm_kg, 1), 'n', t.median_points,
+           'band_kg', case when t.band_low_kg is not null then jsonb_build_array(round(t.band_low_kg, 1), round(t.band_high_kg, 1)) end,
+           'median_4w_ago_kg', round(t.compare_median_kg, 1),
            'status', coalesce(t.status, case when l.chart = 'e1rm' then 'not_enough_data' end)))
-           order by l.slot nulls last, l.exercise_id), '[]'::jsonb)
-    into v_strength
-    from (select * from v_primary_lifts pl where pl.user_id = p_user
-           order by pl.slot nulls last, pl.exercise_id limit c_lifts_cap) l
-    left join v_primary_lift_trend t on t.user_id = p_user and t.exercise_id = l.exercise_id and t.is_latest;
+           order by l.k) filter (where l.k <= c_lifts_cap), '[]'::jsonb),
+         count(*) filter (where l.k > c_lifts_cap)
+    into v_strength, v_more_lifts
+    from (select pl.*, row_number() over (order by pl.slot nulls last, pl.exercise_id) as k
+            from v_primary_lifts pl where pl.user_id = p_user) l
+    left join v_primary_lift_trend t on t.user_id = p_user and t.exercise_id = l.exercise_id and t.is_latest
+                                    and l.k <= c_lifts_cap;
   v_strength := jsonb_build_object(
     'lifts', v_strength,
+    'more_lifts', coalesce(v_more_lifts, 0),
     'benchmarks', coalesce((
       select jsonb_agg(jsonb_build_object(
                'exercise_id', b.exercise_id, 'kind', b.kind, 'load_kg', b.load_kg, 'measure', b.measure,
-               'baseline', b.baseline_value, 'baseline_on', b.baseline_date,
-               'latest', b.latest_value, 'latest_on', b.latest_date,
-               'sessions_after_baseline', b.sessions_after_baseline)
+               'baseline', b.baseline_value, 'latest', b.latest_value, 'latest_on', b.latest_date,
+               'sessions', b.sessions_after_baseline + 1)
                order by b.latest_date desc, b.exercise_id)
         from (select b.* from v_strength_benchmarks b
                 join exercises e on e.id = b.exercise_id
-               where b.user_id = p_user and b.latest_date >= v_today - 84
+               where b.user_id = p_user and b.latest_date >= v_today - 84 and b.sessions_after_baseline >= 1
                  and (e.source <> 'custom'
                       or exists (select 1 from exercise_owners o where o.exercise_id = e.id and o.user_id = p_user))
                order by b.latest_date desc, b.exercise_id
@@ -511,7 +522,7 @@ begin
     from (
       select ph.modality as track,
              case when ph.modality in ('running', 'both')
-                       and exists (select 1 from unnest(v_ineligible) d where d >= ph.started_on)
+                       and exists (select 1 from unnest(v_withheld_weeks) w where w >= ph.started_on - 6)
                   then jsonb_build_object('phase_id', ph.phase_id, 'track', ph.modality, 'results', 'withheld')
                   else jsonb_build_object('phase_id', ph.phase_id, 'track', ph.modality,
                          'ready', coalesce((ev.e ->> 'ready')::boolean, false),
@@ -529,7 +540,6 @@ begin
                limit c_phases_cap) ph
         cross join lateral (select public.evaluate_phase_gates(p_user, ph.phase_id, v_today) as e) ev
     ) g;
-  if jsonb_array_length(v_gates) > 0 then v_rules := v_rules || 'phase_gates'::text; end if;
 
   -- FEEL: energy per bucket (n), tag counts, wellness vs its band (eligible
   -- origins only, the rest counted). Each signal its own line; never combined.
@@ -561,7 +571,6 @@ begin
     into v_gaps
     from v_training_gaps g where g.user_id = p_user;
   v_gaps := coalesce(v_gaps, jsonb_build_object('lifting', 'unknown', 'running', 'unknown'));
-  v_rules := v_rules || 'detraining'::text;
 
   -- ADAPTATIONS: in effect or upcoming (confirmed), and waiting (not stale). ----
   select coalesce(jsonb_agg(a.j order by a.ord, a.starts_on, a.id), '[]'::jsonb) into v_adapt
@@ -597,7 +606,6 @@ begin
   v_aa := public.guardrail_allowed_actions(p_user, 'strength', '{}'::jsonb);
   with lifts as (
     select a.value ->> 'exercise_id' as exercise_id,
-           min(a.value ->> 'body') as body, min(a.value ->> 'last_exposure_on') as last_on,
            min((a.value ->> 'from_load_kg')::numeric) as from_kg, min(a.n) as first,
            jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
              'id', a.value ->> 'id',
@@ -612,8 +620,7 @@ begin
   select jsonb_build_object(
            'step_kg', v_aa -> 'params' -> 'step_kg',
            'lifts', coalesce(jsonb_agg(jsonb_build_object(
-                      'exercise_id', r.exercise_id, 'body', r.body, 'last_on', r.last_on,
-                      'from_load_kg', r.from_kg, 'actions', r.actions) order by r.first)
+                      'exercise_id', r.exercise_id, 'from_load_kg', r.from_kg, 'actions', r.actions) order by r.first)
                       filter (where r.k <= c_allowed_lifts_cap), '[]'::jsonb),
            'not_shown', coalesce(jsonb_agg(r.exercise_id order by r.first) filter (where r.k > c_allowed_lifts_cap), '[]'::jsonb)),
          (select coalesce(array_agg(b.rule), '{}')
@@ -649,7 +656,8 @@ begin
   v_rules := v_rules || coalesce(array(select ev.value ->> 'rule'
                                          from jsonb_array_elements(coalesce(v_aa -> 'evidence', '[]'::jsonb)) ev), '{}');
 
-  -- EVIDENCE: every rule the document names, once, as {id, tag, source,
+  -- EVIDENCE: every rule a proposal can stand on (the shown actions' bounds,
+  -- the safety verdicts, the lens's rules), once, as {id, tag, source,
   -- population, risk} (TP-13). The model cites these ids.
   select coalesce(jsonb_agg(jsonb_build_object('id', e.value ->> 'rule') || (e.value - 'rule') order by e.n), '[]'::jsonb)
     into v_evidence

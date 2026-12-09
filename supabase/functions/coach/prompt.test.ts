@@ -186,7 +186,7 @@ Deno.test("TP-8: the context block's training state is chosen from, never writte
 // prompt changes the hash: bump PROMPT_VERSION and add its line here. Old
 // lines stay, so a version is never reused for different text.
 const PROMPT_HASHES: Record<string, string> = {
-  "2026-12-09.1": "PENDING",
+  "2026-12-09.1": "3b124b0cc8fe6aea86409bee60cbe1292370eb08ba8aa9a41fadc544f3ee94e8",
 };
 
 Deno.test("TP-8: PROMPT_VERSION is bumped with every change to the prompt's text", async () => {
