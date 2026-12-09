@@ -93,7 +93,7 @@ async function oldestActivityDay(key: string): Promise<string | null> {
 
 /** Work a backfill still has queued after a pass, read from the run's own result. */
 function stillPending(r: GarminRunResult): boolean {
-  return (r.activities?.deferred ?? 0) > 0 || r.status === "failed";
+  return (r.activities?.deferred ?? 0) > 0 || (r.activities?.list_capped ?? false) || r.status === "failed";
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -105,7 +105,7 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const target = remoteTarget({ functionUrl, ingestToken, fetchFn: (i, init) => fetch(i, init), secrets: keychainSecrets });
-  const deps = { fetchFn: (i: string, init?: RequestInit) => fetch(i, init), now: () => new Date() };
+  const deps = { fetchFn: (i: string, init?: RequestInit) => fetch(i, init), now: () => new Date(), log };
 
   const outcome = await withLock({ path: lockPath(), mode: args.mode, log }, async (lock) => {
     if (args.mode === "pull") {
@@ -130,6 +130,7 @@ export async function main(argv: string[]): Promise<number> {
     const floorDays = Math.ceil((Date.now() - Date.parse(`${since}T00:00:00Z`)) / DAY_MS) + 1;
     log({ event: "backfill_start", since, floor_days: floorDays });
     let code = 1;
+    let pendingBefore: string | null | undefined; // unknown until a pass has run
     for (let pass = 1; pass <= args.maxPasses; pass++) {
       // This run's heartbeat stopped long enough for another run to take the
       // lock (lock.ts). That run carries on from the saved progress; stop here
@@ -153,9 +154,14 @@ export async function main(argv: string[]): Promise<number> {
         code = 0;
         break;
       }
+      // A capped activity list resumes from activities_pending_from: queued
+      // work while that start moves. If it did not, the pass's first window
+      // alone holds more than its pages can list, and another pass stops there too.
+      const listingMoved = (r.activities?.list_capped ?? false) && progress.activities_pending_from !== pendingBefore;
+      pendingBefore = progress.activities_pending_from;
       // Garmin's outage or rate limit: back off before the next pass. A refusal
       // that waiting will not fix ends the backfill instead of hammering.
-      if (r.status === "failed" && r.retryable === false && (r.activities?.deferred ?? 0) === 0) return 1;
+      if (r.status === "failed" && r.retryable === false && (r.activities?.deferred ?? 0) === 0 && !listingMoved) return 1;
       if (r.status === "failed") await new Promise((res) => setTimeout(res, 60_000));
     }
     log({ event: "backfill_done", since, complete: code === 0 });

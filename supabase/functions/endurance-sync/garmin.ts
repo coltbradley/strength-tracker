@@ -162,11 +162,43 @@ export class GarminClient {
     }
   }
 
-  /** One page of the activity list, newest first. */
+  /**
+   * One page of the activity list, newest first. Only a JSON array of at most
+   * `limit` activities, each an object with an activityId, is a page; `[]` and
+   * a 204 are an honest "nothing". Anything else that comes back as a success
+   * (Garmin's error page, an error object, null, an empty body, a changed
+   * envelope) throws, retryable: read as "no new activities" it would let the
+   * run record success and clear a pending backfill over activities it never
+   * saw (A-76). The message gives the status and the body's shape, never its
+   * content, which can hold the owner's data.
+   */
   async listActivities(start: number, limit: number, startDate: string, endDate: string): Promise<GarminActivitySummary[]> {
     const q = new URLSearchParams({ start: String(start), limit: String(limit), startDate, endDate });
-    const body = await this.json(`/activitylist-service/activities/search/activities?${q}`, "activity list");
-    return Array.isArray(body) ? (body as GarminActivitySummary[]) : [];
+    const what = "activity list";
+    const res = await this.get(`/activitylist-service/activities/search/activities?${q}`, what);
+    if (res.status === 204) {
+      await res.body?.cancel();
+      return [];
+    }
+    const text = await readBody(() => res.text(), what);
+    const malformed = (shape: string) =>
+      new GarminError(
+        `Garmin ${what} (${startDate} to ${endDate}, from row ${start}) answered HTTP ${res.status} with ${shape}, not a list of activities.`,
+        res.status,
+        true,
+      );
+    if (text.trim() === "") throw malformed("an empty body");
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw malformed(`a body that is not JSON (${mediaType(res.headers.get("content-type"))})`);
+    }
+    if (!Array.isArray(body)) throw malformed(shapeOf(body));
+    if (body.length > limit) throw malformed(`an array of ${body.length}, more than the ${limit} asked for`);
+    const bad = body.filter((row) => !isActivity(row)).length;
+    if (bad > 0) throw malformed(`an array of ${body.length}, ${bad} of them not an activity (no activityId)`);
+    return body as GarminActivitySummary[];
   }
 
   /** The original file: a ZIP holding `<id>_ACTIVITY.fit` (byte-identical to the watch's, ST-104). */
@@ -219,6 +251,32 @@ export interface GarminActivitySummary {
 const obj = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** A listed activity: an object with an id the download can name. */
+function isActivity(v: unknown): boolean {
+  const id = obj(v)?.activityId;
+  return (typeof id === "number" && Number.isFinite(id)) || (typeof id === "string" && id.trim() !== "");
+}
+
+/**
+ * What a JSON body is, never what it says: an error object can quote the
+ * account, and this text is stored in integration_status and logged.
+ */
+export function shapeOf(body: unknown): string {
+  if (body === null) return "null";
+  if (Array.isArray(body)) return `an array of ${body.length}`;
+  if (typeof body === "object") {
+    const n = Object.keys(body as object).length;
+    return `an object with ${n} key${n === 1 ? "" : "s"}`;
+  }
+  return `a ${typeof body}`;
+}
+
+/** The response's media type when it looks like one ("text/html"), else a placeholder. */
+function mediaType(header: string | null): string {
+  const t = (header ?? "").split(";")[0].trim().toLowerCase();
+  return /^[a-z0-9.+-]{1,40}\/[a-z0-9.+-]{1,60}$/.test(t) ? t : "no readable content type";
+}
 
 /**
  * HRV: { hrvSummaries: [{ calendarDate, lastNightAvg }] } -> date -> ms.

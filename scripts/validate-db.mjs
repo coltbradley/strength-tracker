@@ -9278,7 +9278,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
            25200 + (g % 3) * 1800
       from generate_series(0, 60) g;
     insert into wellness_daily (user_id, day, source, origin, resting_hr)
-    select '${TB}', current_date - g, 'garmin', 'garmin_api', 60 from generate_series(0, 19) g;
+    select '${TB}', (now() at time zone app_tz('${TB}'::uuid))::date - g, 'garmin', 'garmin_api', 60 from generate_series(0, 19) g;
   `);
   await db.query(`insert into wellness_daily (user_id, day, source, origin, resting_hr)
                   select $1, $2::date - g, 'garmin', 'manual', 49 from generate_series(70, 72) g`, [TA, today]);
@@ -9835,6 +9835,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const chosen = (await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason)
                                       values ($1, 'quality_cap', '{"per_week": 3}', 'race build') returning basis`, [TA])).rows[0];
     assertEq(chosen.basis, "athlete_choice", "an insert that omits basis is the athlete's choice");
+    // "Latest" is created_at, and PGlite's clock can give two quick inserts the
+    // same instant (the tie then falls to a random id): make the next one later.
+    await new Promise((r) => setTimeout(r, 5));
     const own = (await asUser(TA, `insert into guardrail_overrides (user_id, rule_key, value, reason, basis)
                                    values ($1, 'quality_cap', '{"per_week": 1}', 'my last 4 blocks', 'personal_evidence') returning basis`, [TA])).rows[0];
     assertEq(own.basis, "personal_evidence", "personal evidence is a basis");
