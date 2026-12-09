@@ -8,7 +8,7 @@ Start here before reopening old audits or writing a new bug fix. [Implementation
 
 ## Open owner decision: this register's role (ST-186)
 
-As of 2026-12-08 this register holds the 268 consequences reconciled on 2026-10-03 and none of the December work. That work lives in Linear (team ST) and [the 2026-12-08 audit](../audits/2026-12-08-full-audit.md). `AGENTS.md` "Before you start" still sends bug and audit work here first and says the register is updated in the change that closes the Linear issue. On 2026-12-08 (ST-186, #96) the stale file references to `pwa/src/lib/coachContext.ts`, its trends test and `endurance-sync/providers.ts` were re-pointed at the current code, each with a `status_history` entry and no state change, so `node scripts/validate-issue-register.mjs` passes again. On 2026-12-09 a sweep recorded fixes merged since: BE-074 and BE-075 (Garmin A-75 and A-76, PR #163) moved from `deferred` to `completed_code`, and BE-091 (PR #171, #159) gained its restored TRENDS tests but stays `needs_reproduction`. Nothing else here was brought up to date.
+As of 2026-12-08 this register holds the 268 consequences reconciled on 2026-10-03 and none of the December work. That work lives in Linear (team ST) and [the 2026-12-08 audit](../audits/2026-12-08-full-audit.md). `AGENTS.md` "Before you start" still sends bug and audit work here first and says the register is updated in the change that closes the Linear issue. On 2026-12-08 (ST-186, #96) the stale file references to `pwa/src/lib/coachContext.ts`, its trends test and `endurance-sync/providers.ts` were re-pointed at the current code, each with a `status_history` entry and no state change, so `node scripts/validate-issue-register.mjs` passes again. On 2026-12-09 a sweep recorded fixes merged since: BE-074 and BE-075 (Garmin A-75 and A-76, PR #163) moved from `deferred` to `completed_code`, and BE-091 (PR #171, #159) gained its restored TRENDS tests but stays `needs_reproduction`. Also on 2026-12-09, BE-037 (ST-37: the MCP timezone cache is per request, so a changed zone is used by the next request) and BE-043 (ST-38: `submit_feedback` takes a per-owner `operation_id`) moved from `deferred` to `completed_code` in the change that closed them ([spec](../superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md)). Nothing else here was brought up to date.
 
 **Question for the owner:** should this register stay the evidence record for all bug and audit work and take in the December findings, or freeze at its 268 October consequences with Linear as the record for everything found since?
 
@@ -225,13 +225,13 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-034 | Local-date bodyweight bounds | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-034) |
 | [x] | BE-035 | Similar-day candidates still cap and rank untrained clones first | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-035) |
 | [x] | BE-036 | Ephemeral coach destructive/shared-row guards | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-036) |
-| [ ] | BE-037 | MCP timezone cache lifetime staleness | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-037) |
+| [x] | BE-037 | MCP timezone cache lifetime staleness | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-037) |
 | [x] | BE-038 | Volume history silently caps at 1000 rows | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-038) |
 | [x] | BE-039 | Standing-memory growth/read response unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-039) |
 | [x] | BE-040 | Feedback text size unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-040) |
 | [x] | BE-041 | MCP feedback provenance hardcoded Claude | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-041) |
 | [x] | BE-042 | Observation resolution links and terminal state unguarded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-042) |
-| [ ] | BE-043 | Feedback retry lacks client idempotency | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-043) |
+| [x] | BE-043 | Feedback retry lacks client idempotency | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-043) |
 | [ ] | BE-044 | Coach retention and privacy-mode history | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-044) |
 | [x] | BE-045 | Coach recovered answer patches matching turn | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-045) |
 | [x] | BE-046 | Stop makes partial answer no longer recoverable in UI | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-046) |
