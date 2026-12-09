@@ -11280,9 +11280,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const held = await db.transaction(async (tx) => {
       await tx.exec("set local role service_role");
       await tx.query(`select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, false)`, [PC, day]);
-      // A row lock is recorded in the tuple's xmax: this transaction's id.
+      // Since #111 the program lock is the revision bump: an UPDATE, so the
+      // row version this transaction sees is its own (xmin), held until it
+      // ends. (ST-191's FOR SHARE was recorded in xmax instead.)
       return (await tx.query(
-        `select (p.xmax::text::bigint = txid_current() % 4294967296) as mine from programs p where p.id = $1`, [program])).rows[0].mine;
+        `select (p.xmin::text::bigint = txid_current() % 4294967296) as mine from programs p where p.id = $1`, [program])).rows[0].mine;
     });
     assertEq(held, true, "program row locked by the edit");
   });
@@ -11306,6 +11308,147 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       [PC, await op(), confirmedProgram, workout, rows]);
     assertEq((await db.query(`select count(*)::int as n from planned_workouts where program_id = $1`, [confirmedProgram])).rows[0].n,
       2, "owner added a day to their confirmed program");
+  });
+}
+
+// --- #111: the card's confirm compares programs.revision in its own UPDATE (20261209070000)
+// Sequential cases on PGlite. The interleaved one (an edit committing between
+// the card's read and its UPDATE, and an edit the UPDATE has to wait for) runs
+// on a throwaway Postgres in scripts/plan-confirm-race.test.mjs.
+console.log("\n#111 draft confirm revision:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const PR = await freshId();
+  await db.query(`insert into auth.users (id, email) values ($1, 'draft-revision@example.test')`, [PR]);
+  const rx = (exercise_id, position) => ({
+    exercise_id, position, sets: 3, reps_min: 5, reps_max: 5,
+    set_type: "working", tracking: "reps", superset_group: null, section: null,
+    load_kg: null, load_pct_tm: null, load_entry: null, entered_load: null, entered_unit: null,
+    rest_seconds: null, notes: null, role: null,
+  });
+  const draft = async (name) => {
+    const program = (await db.query(
+      `insert into programs (user_id, name, confirmed_at) values ($1, $2, null) returning id`, [PR, name])).rows[0].id;
+    const day = (await db.query(
+      `insert into planned_workouts (user_id, program_id, day_index, label, scheduled_date)
+       values ($1, $2, 0, 'Lower', current_date + 3) returning id`, [PR, program])).rows[0].id;
+    await db.query(
+      `insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max)
+       values ($1, $2, 'Barbell_Squat', 0, 3, 5, 5)`, [PR, day]);
+    return { program, day };
+  };
+  const revision = async (program) =>
+    (await db.query(`select revision from programs where id = $1`, [program])).rows[0].revision;
+  // The card's confirm, exactly as the PWA sends it through PostgREST: one
+  // UPDATE, filtered to a pending draft at the revision the card loaded.
+  const cardConfirm = (program, reviewed) => asUser(PR,
+    `update programs set confirmed_at = now()
+      where id = $1 and confirmed_at is null and discarded_at is null and revision = $2 returning id`,
+    [program, reviewed]);
+  const confirmedAt = async (program) =>
+    (await db.query(`select confirmed_at from programs where id = $1`, [program])).rows[0].confirmed_at;
+  const refusal = async (run) => {
+    try { await run(); return "accepted"; } catch (e) { return `${e.code}: ${e.message}`; }
+  };
+
+  await check("#111: programs.revision is NOT NULL, defaults to 0, and the owner reads it", async () => {
+    const col = (await db.query(`select data_type, is_nullable, column_default from information_schema.columns
+      where table_schema = 'public' and table_name = 'programs' and column_name = 'revision'`)).rows[0];
+    assertEq([col.data_type, col.is_nullable, col.column_default], ["integer", "NO", "0"], "column shape");
+    const { program } = await draft("Fresh");
+    assertEq((await asUser(PR, `select revision from programs where id = $1`, [program])).rows[0].revision, 0,
+      "a program inserted without the key starts at 0");
+    // A PostgREST bulk insert writes a missing key as NULL, not the default
+    // (AGENTS.md, Bulk inserts): that fails loudly instead of storing a
+    // revision no confirm could ever match.
+    assertEq(await refusal(() => db.query(`insert into programs (user_id, name, revision) values ($1, 'Null revision', null)`, [PR])),
+      `23502: null value in column "revision" of relation "programs" violates not-null constraint`, "NULL refused");
+  });
+
+  await check("#111: a confirm sent with a stale revision changes nothing; the matching one confirms", async () => {
+    const { program, day } = await draft("Stale card");
+    const loaded = await revision(program);
+    // The coach edits the draft after the card loaded it (no decision needed
+    // on a draft).
+    await asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{"label":"Edited"}'::jsonb, false)`,
+      [PR, day, JSON.stringify([rx("Barbell_Deadlift", 0)])]);
+    assertEq(await revision(program), loaded + 1, "the edit bumped the revision");
+    assertEq((await cardConfirm(program, loaded)).rows.length, 0, "stale revision: zero rows");
+    assertEq(await confirmedAt(program), null, "still a draft, still off the calendar");
+    // The card reloads, shows the edit, and the lifter confirms what is there.
+    assertEq((await cardConfirm(program, loaded + 1)).rows.length, 1, "matching revision: confirmed");
+    assert((await confirmedAt(program)) !== null, "on the calendar");
+    assertEq((await cardConfirm(program, loaded + 1)).rows.length, 0, "a confirmed program is not confirmed twice");
+  });
+
+  await check("#111: every Claude edit to a draft bumps the revision by one", async () => {
+    const svc = (sql, params) => asService(sql, params);
+    const bumps = async (program, run) => {
+      const before = await revision(program);
+      await run();
+      return (await revision(program)) - before;
+    };
+    const { program, day } = await draft("Every door");
+    const rows = JSON.stringify([rx("Barbell_Deadlift", 0)]);
+    assertEq(await bumps(program, () => svc(
+      `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`, [PR, day, rows])),
+      1, "update_planned_workout: rows replaced");
+    assertEq(await bumps(program, () => svc(
+      `select replace_planned_workout_prescriptions($1, $2, null, '{"scheduled_date":"2026-12-31"}'::jsonb, false)`, [PR, day])),
+      1, "update_planned_workout: day moved, no rows touched");
+    const repeatOp = await freshId();
+    const request = { planned_workout_id: day, scheduled_date: "2027-01-07", confirm_change: false };
+    const repeat = () => svc(`select repeat_planned_workout_atomic($1, $2, $3, $4, false, $5::jsonb, $6::jsonb)`,
+      [PR, repeatOp, day, program, JSON.stringify({ label: "Again", scheduled_date: "2027-01-07", request, tool_details: {} }), rows]);
+    assertEq(await bumps(program, repeat), 1, "repeat_planned_workout: a day added");
+    assertEq(await bumps(program, repeat), 0, "a replayed repeat changes nothing, so bumps nothing");
+    const createOp = await freshId();
+    assertEq(await bumps(program, () => svc(
+      `select create_planned_workout_atomic($1, $2, $3, false, '{"label":"Added"}'::jsonb, $4::jsonb)`,
+      [PR, createOp, program, rows])),
+      1, "create_planned_workout_atomic on the user's behalf: a day added to the draft");
+    assertEq(await bumps(program, () => svc(`select record_program_guardrail_review($1, $2, $3::jsonb)`,
+      [PR, program, JSON.stringify({ authored_by: "human_coach", checked_at: "2026-12-09T08:00:00Z", warnings: [] })])),
+      1, "the guardrail review the card shows");
+    assertEq(await bumps(program, () => svc(`select record_program_guardrail_review($1, $2, null)`, [PR, program])),
+      0, "no review, no write, no bump");
+
+    // upsert_program with a phase_id appends to the phase's live program.
+    const plan = await freshId(), phase = await freshId();
+    await db.query(`insert into training_plans (id, user_id, objective, starts_on, ends_on)
+      values ($1, $2, 'Revision plan', '2027-01-01', '2027-03-01')`, [plan, PR]);
+    await db.query(`insert into plan_phases (id, user_id, plan_id, position, name, starts_on, ends_on)
+      values ($1, $2, $3, 0, 'Base', '2027-01-01', '2027-03-01')`, [phase, PR, plan]);
+    // upsert_program sends no guardrail_review key when nothing was flagged.
+    const write = async (review) => svc(`select write_program_atomic($1, $2, $3, false, $4::jsonb) as r`, [PR, await freshId(), phase,
+      JSON.stringify({ name: "Phase program", guardrail_review: review,
+        workouts: [{ day_index: 0, scheduled_date: "2027-01-12", prescriptions: [rx("Barbell_Squat", 0)] }] })]);
+    const created = (await write(undefined)).rows[0].r;
+    assertEq([created.created_program, await revision(created.program_id)], [true, 0], "a new program starts at 0");
+    assertEq(await bumps(created.program_id, () => write(undefined)), 1, "a phase append with no review");
+    assertEq(await bumps(created.program_id, () => write({ authored_by: "claude", checked_at: "2026-12-09T08:00:00Z",
+      warnings: [{ rule: "r", reason: "Heavy week." }] })), 1, "a phase append with a review: one bump, not two");
+    assertEq((await db.query(`select guardrail_review -> 'warnings' as w from programs where id = $1`, [created.program_id])).rows[0].w,
+      [{ rule: "r", reason: "Heavy week." }], "the append still merges the review");
+  });
+
+  await check("#111: a refused edit leaves the revision where it was", async () => {
+    const { program, day } = await draft("Refused edit");
+    assertEq((await cardConfirm(program, 0)).rows.length, 1, "confirmed at 0");
+    assertEq(await refusal(() => asService(
+      `select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, false)`, [PR, day])),
+      "22023: confirmed program requires confirm_change", "no decision on a confirmed program");
+    assertEq(await revision(program), 0, "the bump rolled back with the refusal");
+  });
+
+  await check("#111: MCP confirm_program's UPDATE carries no revision and is unchanged", async () => {
+    const { program, day } = await draft("Desktop confirm");
+    await asService(`select replace_planned_workout_prescriptions($1, $2, '[]'::jsonb, '{}'::jsonb, false)`, [PR, day]);
+    // confirm_program.ts: id, owner, pending, live. The lifter approved in
+    // chat what the model summarised; there is no client-read revision.
+    const r = await asService(`update programs set confirmed_at = now()
+      where id = $1 and user_id = $2 and confirmed_at is null and discarded_at is null returning id`, [program, PR]);
+    assertEq(r.rows.length, 1, "confirmed at revision 1 without naming it");
   });
 }
 
