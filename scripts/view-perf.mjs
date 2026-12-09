@@ -1240,6 +1240,39 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
               (select id from public.adaptation_proposals
                 where user_id = ${U} and kind = 'detraining_replan' order by starts_on desc, id limit 1))::text)` },
   );
+  probes.push(
+    // TP-11: the fuel rules. coach_fuel is the state document's fuel field: MCP
+    // get_fuelling reads it now, and every coach turn will once coach_state
+    // does. It reads the last long runs (v_fuel_history) and calls
+    // guardrail_allowed_actions for kind fuel. fuel_under_fuelling runs in the
+    // daily job and in the coach_observations trigger; protein_target on
+    // request. This dataset has no A race inside ultra.fuelling's window, so
+    // the "A race ahead" probe adds one for its own transaction (a DO block,
+    // rolled back like every probe) and times the whole active path: the race,
+    // its plan and both long-run reads.
+    { name: "guardrail_allowed_actions fuel (rls)", object: "guardrail_allowed_actions", role: "authenticated",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'fuel', '{}'::jsonb)::text)` },
+    { name: "guardrail_allowed_actions fuel (service)", object: "guardrail_allowed_actions", role: "service_role",
+      sql: `select length(public.guardrail_allowed_actions(${U}, 'fuel', '{}'::jsonb)::text)` },
+    { name: "guardrail_allowed_actions fuel, A race ahead (rls)", object: "guardrail_allowed_actions", role: "authenticated",
+      sql: `do $$ begin
+              insert into public.events (user_id, kind, name, event_on, priority, distance_km)
+              values (${U}, 'race', 'view-perf ultra', current_date + 30, 'A', 50);
+              perform length(public.guardrail_allowed_actions(${U}, 'fuel', '{}'::jsonb)::text);
+            end $$` },
+    { name: "coach_fuel (rls)", object: "coach_fuel", role: "authenticated",
+      sql: `select length(public.coach_fuel(${U})::text)` },
+    { name: "coach_fuel (service)", object: "coach_fuel", role: "service_role",
+      sql: `select length(public.coach_fuel(${U})::text)` },
+    { name: "fuel_under_fuelling (rls)", object: "fuel_under_fuelling", role: "authenticated",
+      sql: `select length(public.fuel_under_fuelling(${U})::text)` },
+    { name: "fuel_under_fuelling (service)", object: "fuel_under_fuelling", role: "service_role",
+      sql: `select length(public.fuel_under_fuelling(${U})::text)` },
+    { name: "protein_target (rls)", object: "protein_target", role: "authenticated",
+      sql: `select length(public.protein_target(${U})::text)` },
+    { name: "protein_target (service)", object: "protein_target", role: "service_role",
+      sql: `select length(public.protein_target(${U}, true)::text)` },
+  );
   return probes;
 }
 

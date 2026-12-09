@@ -89,6 +89,17 @@ export function dbRefusal(
 export const OPEN_PROPOSALS_FULL = "54000";
 
 /**
+ * SQLSTATE 23514 from the coach_observations trigger
+ * `guard_under_fuelling_observation()` (20261209150000, TP-11): an
+ * observation citing fuel.under_fuelling is accepted only when the engine's
+ * count holds and the rule's repeat window has passed. Its message and hint
+ * say which, for the model, so record_observation passes it through
+ * `dbRefusal` (a CHECK on the row's own fields is the same code, and its
+ * message is as useful).
+ */
+export const OBSERVATION_REFUSED = "23514";
+
+/**
  * The plan-writing functions refuse a CONFIRMED program when the caller's
  * confirm_change is false, re-checked under the program lock
  * (replace_planned_workout_prescriptions, repeat_planned_workout_atomic,

@@ -477,6 +477,8 @@ const EXPECTED_ANNOTATIONS: Record<
   propose_zone_set: { readOnly: false, destructive: false },
   // TP-8: the coach's state document, a read.
   get_training_state: { readOnly: true, destructive: false },
+  // TP-11: the fuel and protein rules as the coach reads them, a read.
+  get_fuelling: { readOnly: true, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },

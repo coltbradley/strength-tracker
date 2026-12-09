@@ -153,7 +153,8 @@ starts `Unconfirmed placeholder (ST-181):`, and
 `scripts/guardrail-vectors.test.mjs` lists the rows. Confirming or changing
 one takes a new migration, a `docs/decisions.md` entry and the matching case
 here. When the rule functions that read a row land (TP-2, TP-6, TP-7,
-TP-11), they add cases of their own.
+TP-11), they add cases of their own: TP-11's are `gr_gut_training` and
+`gr_under_fuelling`, the fuel rules with every number as an argument.
 
 ### Movement patterns (`server/exercise_pattern.json`)
 
