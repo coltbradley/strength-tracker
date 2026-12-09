@@ -358,7 +358,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - Model reads (`coach_fuel`, `fuel_under_fuelling`, `get_fuelling`) withhold
   g/h for a run the model may not read, and every figure built on one, while
   keeping the athlete's total and gut tap. An under-fuelling count with such a
-  run in it is `withheld` and records nothing.
+  run in it is `withheld` and records nothing. `coach_state`'s `fuel` is
+  `coach_fuel`, passed through whole: never recompute or unmask it there
+  (#205).
 - Protein is shown, never captured: `protein_target` is the band times the
   latest bodyweight (`v_bodyweight_model` for a model). `nutrition.no_tracking`
   refuses calorie counting, macro tracking, food diaries, meal photos and

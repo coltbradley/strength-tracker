@@ -193,6 +193,17 @@ Deno.test("#206: the coach does not re-propose an advance the athlete said Not y
   assertStringIncludes(section, "If they ask to move on,\nthat is their call.");
 });
 
+// #205: the training state's fuel is coach_fuel: the last long runs as
+// reported and the gut-training target, an allowed action. The coach gives
+// the target or the hold beside it, never its own g/h, and a blank is a blank.
+Deno.test("#205: the coach gives the gut-training target or its hold, never its own g/h", () => {
+  const section = PROMPT.slice(PROMPT.indexOf("<context_block>"), PROMPT.indexOf("</context_block>"));
+  assertStringIncludes(section, "Its fuel carries their last long runs as they reported them");
+  assertStringIncludes(section, "the next long run's g/h target");
+  assertStringIncludes(section, "Give\ngut_training.next or the hold beside it, never another g/h");
+  assertStringIncludes(section, 'never read\n"not_reported" as zero.');
+});
+
 // The hash of the prompt under fixed inputs, per version. An edit to the
 // prompt changes the hash: bump PROMPT_VERSION and add its line here. Old
 // lines stay, so a version is never reused for different text.
@@ -200,6 +211,8 @@ const PROMPT_HASHES: Record<string, string> = {
   "2026-12-09.1": "3b124b0cc8fe6aea86409bee60cbe1292370eb08ba8aa9a41fadc544f3ee94e8",
   // #206: the not_yet reading rule.
   "2026-12-09.2": "1b28c662722ab448074e952ed4295133c99b35d9310872a1172f44cceda6065d",
+  // #205: the fuel reading rule.
+  "2026-12-09.3": "3229dc8c023b91aad7a64fc035afc5dbeb72d594c11b8f6f5fb29810757de547",
 };
 
 Deno.test("TP-8: PROMPT_VERSION is bumped with every change to the prompt's text", async () => {

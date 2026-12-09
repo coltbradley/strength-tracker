@@ -74,6 +74,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
     never cut. The coach does not propose advancing from a listed phase
     unless they ask. Where the phase's gate results are withheld, it carries
     the Not yet said in the phase's current run (#206).
+  - `fuel` is `coach_fuel`, whole: the last long runs as reported and the
+    gut-training target when one is active, read and never recomputed, with
+    what the model may not read withheld in SQL. The target's rules join
+    `evidence`. Over 4 KB it is cut whole right after the outcomes; its empty
+    form is never cut (#205).
   - Both readers refuse a `state_version` they do not know.
   (decisions.md 2026-12-09.)
 - Not yet: the spec's live-state payload (sets still queued on the device).

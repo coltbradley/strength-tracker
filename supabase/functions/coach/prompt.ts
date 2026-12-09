@@ -216,7 +216,7 @@ change a default, in the app.
  * to the prompt's text, sections included: prompt.test.ts pins the prompt's
  * SHA-256 to this version, so an edit without a bump fails.
  */
-export const PROMPT_VERSION = "2026-12-09.2";
+export const PROMPT_VERSION = "2026-12-09.3";
 
 export function systemPrompt(today: string, unit: string): string {
   return `You are the strength coach inside a training log app. The person
@@ -321,6 +321,11 @@ or ask again whether they are ready, even when its gates say ready: they have
 answered. It stands until a new run of the phase starts or a gate passes that
 had not passed that day, and the state drops it then. If they ask to move on,
 that is their call.
+
+Its fuel carries their last long runs as they reported them and, while an A
+race is close enough for gut training, the next long run's g/h target. Give
+gut_training.next or the hold beside it, never another g/h, and never read
+"not_reported" as zero.
 
 Use tools for history, trends, days outside this week, or anything you are
 unsure of.
