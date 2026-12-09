@@ -31,6 +31,8 @@ export const TRAINING_STATE_FIELDS = [
   "strength",
   "flags",
   "gates",
+  // #206: beside the gates line, the athlete's standing "Not yet" to moving on.
+  "not_yet",
   "feel_14d",
   "fuel",
   "gaps",
@@ -188,6 +190,10 @@ export const TRAINING_STATE_READING =
   "means not built or no data (ask), 'not_evaluable' means the engine cannot judge it, 'withheld' " +
   "means the data source is not cleared to reach you (it still counts in the app). `outcomes` are the " +
   "newest measured adaptations, frozen on evaluated_on: what the log showed then, never today's numbers " +
-  "and never a verdict ('none': nothing measured yet). `truncated` names " +
+  "and never a verdict ('none': nothing measured yet). `not_yet` lists each current phase the athlete " +
+  "said Not yet to moving on from, and the day (on); it stands until a new run of the phase or a gate passes " +
+  "that had not passed that day, and is never cut. Do not propose advancing from a listed phase unless they " +
+  "ask to move on ('none': nothing standing; gates_since 'withheld': whether a gate passed since cannot reach " +
+  "you, so their word holds). `truncated` names " +
   "what was cut to keep the document under 4 KB: get_strength_status, get_zone_sets, get_guardrails " +
   "(a rule's source and population), get_checkin_buckets and get_adaptation_proposals have it. Loads are kg.";

@@ -106,6 +106,19 @@ Deno.test("#188 get_training_state: outcomes pass as stored; 'none' stays; a lis
   assertEquals(onlyHidden.data.outcomes, "none", "never an empty list read as nothing happened");
 });
 
+Deno.test("#206 get_training_state: not_yet passes as SQL said it, and the reading says what it asks", async () => {
+  const notYet = [
+    { on: "2026-12-06", track: "strength", phase_id: "ph-1" },
+    { on: "2026-12-05", track: "running", phase_id: "ph-2", gates_since: "withheld" },
+  ];
+  const t = harness(doc({ not_yet: notYet }));
+  const body = payload(await t.run({}));
+  assertEquals(body.data.not_yet, notYet, "names no exercise: untouched");
+  assertEquals(payload(await harness(doc({ not_yet: "none" })).run({})).data.not_yet, "none");
+  assertStringIncludes(body.metadata.note, "Do not propose advancing from a listed phase unless they ask to move on");
+  assertStringIncludes(t.meta.description, "standing 'Not yet' to moving on from a current phase (not_yet)");
+});
+
 Deno.test("TP-8 get_training_state: an unknown version or a failed read is an error, never a guessed document", async () => {
   for (const [state, fail] of [[doc({ state_version: 2 }), false], [null, false], [doc(), true]] as const) {
     const res = await harness(state, fail).run({});
