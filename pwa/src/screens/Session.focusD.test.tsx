@@ -9,7 +9,7 @@ import "fake-indexeddb/auto";
 
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { viWaitFor } from "../test-wait";
 import { MemoryRouter } from "react-router-dom";
 import { cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
@@ -405,7 +405,7 @@ describe("Session focus load picture", () => {
 
     expect(await screen.findByText("LOAD NEXT")).toBeTruthy();
     const card = screen.getByText("LOAD NEXT").closest("button")!;
-    expect(card.textContent).toContain("20 per side");
+    await waitFor(() => expect(card.textContent).toContain("20 per side"));
     // it is the way into the plate sheet
     fireEvent.click(card);
     expect(await screen.findByRole("dialog")).toBeTruthy();

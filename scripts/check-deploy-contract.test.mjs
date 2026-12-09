@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -276,4 +277,49 @@ test("Deno is pinned to one exact version, the same in ci.yml, deploy.yml and th
   const setup = await readFile(join(root, "scripts/cloud/environment-setup.sh"), "utf8");
   versions.push(setup.match(/npm install -g deno@(\d+\.\d+\.\d+)\b/)?.[1]);
   assert.equal(new Set(versions).size, 1, `Deno versions disagree: ${versions.join(", ")}`);
+});
+
+test("ST-68: every *.test.mjs under scripts/ and pwa/e2e/ runs in ci.yml, found by glob or named in its own step", async () => {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(join(root, dir))) {
+      if (entry === "node_modules") continue;
+      const rel = `${dir}/${entry}`;
+      if (statSync(join(root, rel)).isDirectory()) walk(rel);
+      else if (entry.endsWith(".test.mjs")) found.push(rel);
+    }
+  };
+  walk("scripts");
+  walk("pwa/e2e");
+  const ci = code(await workflow("ci.yml"));
+  const sweep = ci.match(/grep -Ev '([^']+)'/);
+  assert.ok(sweep, "ci.yml: the node:test sweep with its exclusion pattern");
+  assert.match(ci, /find scripts pwa\/e2e -name '\*\.test\.mjs'/, "the sweep covers scripts/ and pwa/e2e/");
+  const excluded = new RegExp(sweep[1]);
+  for (const file of found) {
+    if (!excluded.test(file)) continue; // the sweep runs it
+    // Excluded from the sweep: a step of its own must name it.
+    assert.ok(ci.includes(file), `${file} is excluded from the sweep but no ci.yml step names it`);
+  }
+  assert.ok(found.length > 20, "found the test files");
+});
+
+test("ST-68: every job in ci.yml, swift.yml and live-load-sync.yml has a timeout of at least 20 minutes", async () => {
+  // deploy.yml has none on purpose: a timeout there is a cancellation of a
+  // production deploy.
+  for (const name of ["ci.yml", "swift.yml", "live-load-sync.yml"]) {
+    const text = await workflow(name);
+    const jobsText = text.slice(text.indexOf("\njobs:\n"));
+    const jobCount = (jobsText.match(/^  [\w-]+:$/gm) ?? []).length;
+    const timeouts = [...jobsText.matchAll(/^    timeout-minutes: (\d+)$/gm)].map((m) => Number(m[1]));
+    assert.ok(jobCount > 0 && timeouts.length === jobCount, `${name}: ${timeouts.length} of ${jobCount} jobs have timeout-minutes`);
+    for (const t of timeouts) assert.ok(t >= 20, `${name}: timeout ${t} is too short`);
+  }
+});
+
+test("ST-68: ci.yml validates the issue register; deploy.yml's Node comes from .nvmrc", async () => {
+  assert.match(code(await workflow("ci.yml")), /run: node scripts\/validate-issue-register\.mjs$/m);
+  const deploy = code(await workflow("deploy.yml"));
+  assert.doesNotMatch(deploy, /node-version: \d/, "deploy.yml hardcodes a Node version");
+  assert.match(deploy, /node-version-file: \.nvmrc/);
 });

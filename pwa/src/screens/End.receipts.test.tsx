@@ -7,7 +7,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const h = vi.hoisted(() => ({
@@ -140,9 +140,11 @@ describe("End screen (Version D)", () => {
     h.proof.mockReturnValue(new Promise(() => undefined));
     renderEnd();
     await screen.findByText(/3 SETS LOGGED/);
-    const t = within(tiles());
-    expect(t.getByText("✓ ON SERVER").nextElementSibling?.textContent).toBe("—");
-    expect(t.getAllByText("checking…").length).toBeGreaterThan(0);
+    await waitFor(() => {
+      const t = within(tiles());
+      expect(t.getByText("✓ ON SERVER").nextElementSibling?.textContent).toBe("—");
+      expect(t.getAllByText("checking…").length).toBeGreaterThan(0);
+    });
   });
 
   it("never claims the server while offline and does not even ask", async () => {

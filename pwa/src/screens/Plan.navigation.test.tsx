@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { TrainHome } from "../components/TrainHome";
@@ -219,8 +219,8 @@ describe("Plan navigation between days", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit program day" }));
     expect(await screen.findByRole("button", { name: /PROGRAM/i })).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Done planning" }));
-    expect((await screen.findByLabelText("Current location")).textContent).toBe("/program?date=2099-09-23");
-    fireEvent.click(screen.getByRole("button", { name: "History back" }));
+    await waitFor(() => expect(screen.getByLabelText("Current location").textContent).toBe("/program?date=2099-09-23"));
+    fireEvent.click(await screen.findByRole("button", { name: "History back" }));
     expect(await screen.findByRole("button", { name: "Edit program day" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Done planning" })).toBeNull();
   });
@@ -230,28 +230,28 @@ describe("Plan navigation between days", () => {
     fireEvent.click(screen.getByRole("link", { name: "Fill in this day" }));
     expect(await screen.findByRole("button", { name: /TRAIN/i })).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Done planning" }));
-    expect((await screen.findByLabelText("Current location")).textContent).toBe("/?date=2099-09-23");
+    await waitFor(() => expect(screen.getByLabelText("Current location").textContent).toBe("/?date=2099-09-23"));
   });
 
   it("uses Train as the safe default for a direct editor link", async () => {
     render(<TestRouter entries={["/plan/workout-1"]} />);
     expect(await screen.findByRole("button", { name: /TRAIN/i })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Done planning" }));
-    expect((await screen.findByLabelText("Current location")).textContent).toBe("/");
+    fireEvent.click(await screen.findByRole("button", { name: "Done planning" }));
+    await waitFor(() => expect(screen.getByLabelText("Current location").textContent).toBe("/"));
   });
 
   it("drops impossible dates from the validated return destination", async () => {
     render(<TestRouter entries={["/bad-date"]} />);
     fireEvent.click(screen.getByRole("button", { name: "Open with return date" }));
     fireEvent.click(await screen.findByRole("button", { name: "Done planning" }));
-    expect((await screen.findByLabelText("Current location")).textContent).toBe("/program");
+    await waitFor(() => expect(screen.getByLabelText("Current location").textContent).toBe("/program"));
   });
 
   it("rejects an unknown return path instead of navigating externally", async () => {
     render(<TestRouter entries={["/unsafe"]} />);
     fireEvent.click(screen.getByRole("button", { name: "Open with unsafe return" }));
     fireEvent.click(await screen.findByRole("button", { name: "Done planning" }));
-    expect((await screen.findByLabelText("Current location")).textContent).toBe("/");
+    await waitFor(() => expect(screen.getByLabelText("Current location").textContent).toBe("/"));
   });
 
   it("does not let a late old-day read error replace the current day's success", async () => {

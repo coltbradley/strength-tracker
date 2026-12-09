@@ -190,12 +190,13 @@ describe("Plan with an active session", () => {
 
   it("shows why edits are locked and disables workout fields", async () => {
     render(<Plan />);
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(
-      "Finish the active session before changing this workout or its place in the plan.",
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Finish the active session before changing this workout or its place in the plan.",
+      ),
     );
     expect(
-      (screen.getByRole("textbox", { name: "workout name" }) as HTMLInputElement)
+      ((await screen.findByRole("textbox", { name: "workout name" })) as HTMLInputElement)
         .disabled,
     ).toBe(true);
     expect(cacheGet).toHaveBeenCalledWith("activeSession");
@@ -414,7 +415,7 @@ describe("Plan with an active session", () => {
       }),
     );
     expect(screen.queryByText("Alternates with Barbell Row, Cable Curl.")).toBeNull();
-    expect(screen.getByText(/Superset A must be fixed before paired rounds\./)).toBeTruthy();
+    expect(await screen.findByText(/Superset A must be fixed before paired rounds\./)).toBeTruthy();
   });
 
   it("labels a three-member group as an overview-only circuit", async () => {
@@ -437,7 +438,7 @@ describe("Plan with an active session", () => {
         name: "Edit planned sets for Bench Press",
       }),
     );
-    expect(screen.getByText(/This group has 3 exercises and stays in the workout overview until circuit Focus is available\./)).toBeTruthy();
+    expect(await screen.findByText(/This group has 3 exercises and stays in the workout overview until circuit Focus is available\./)).toBeTruthy();
   });
 
   it("counts distinct exercises instead of ramp prescription rows", async () => {

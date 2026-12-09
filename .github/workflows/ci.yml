@@ -92,7 +92,20 @@ jobs:
       # scan that the tiny validate-db fixtures could not see. It needs the
       # seed built above. advisor-lints runs the Supabase advisor's FK-index
       # and RLS-initplan lints against the replayed chain.
-      - run: node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/shared-copies.test.mjs scripts/check-invariants.test.mjs scripts/write-inventory.test.mjs scripts/acceptance/generate.test.mjs scripts/acceptance/receipts.test.mjs scripts/acceptance/record.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/advisor-lints.test.mjs scripts/view-perf.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
+      # ST-68: the rest of the node:test files are found, not listed, so a new
+      # *.test.mjs under scripts/ or pwa/e2e/ runs without anyone remembering to
+      # add it here. The exclusions are exactly the files that run in their own
+      # step below (or, for coach-eval, above), each for the reason given there;
+      # check-deploy-contract.test.mjs pins that every excluded file is run by a
+      # step of its own, and that the sweep is not empty.
+      - name: every other node:test file under scripts/ and pwa/e2e/
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t tests < <(find scripts pwa/e2e -name '*.test.mjs' -not -path '*/node_modules/*' | sort \
+            | grep -Ev '^scripts/(build-exercise-seed|sync-pull|plan-confirm-race|push-auth-config)\.test\.mjs$|^scripts/(coach-eval|export|backup)/')
+          echo "running ${#tests[@]} test files"
+          node --test "${tests[@]}"
       # sync-pull is the native sync read path (ST-136): RLS parity,
       # tombstones, paging, and the xid8 watermark under real concurrent
       # writers on the service above (under CI=true it fails rather than
@@ -122,6 +135,9 @@ jobs:
       # update/delete policy on append-only tables, AGENTS.md stays short and
       # names only real paths, plans carry status front matter.
       - run: node scripts/check-invariants.mjs --base origin/main
+      # ST-68: the issue register, its source index and acceptance channels
+      # agree (read-only without --refresh).
+      - run: node scripts/validate-issue-register.mjs
       # BE-089: no step above may rewrite a committed lockfile or leave a new
       # one behind. It runs after a failed step too, so drift is reported even
       # when a test fails. Same step at the end of every job here.
