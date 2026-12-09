@@ -160,8 +160,8 @@ function summaryTable(
   dayIndexOf: (w: Program["workouts"][number]) => number,
 ): string[] {
   const lines = [
-    "| Day | Date | Label | Section | # | Exercise | SS | Type | Role | Sets x Reps | Load | Rest |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Day | Date | Label | Section | # | Exercise | SS | Type | Role | Sets x Reps | Load | RPE | Rest |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const w of [...program.workouts].sort(
     (a, b) => a.day_index - b.day_index,
@@ -190,6 +190,9 @@ function summaryTable(
               : formatRepRange(p.sets, p.reps_min, p.reps_max)
           } ` +
           `| ${p.tracking === "done" ? "" : loadLabel(p, tms)} ` +
+          // #143: the target the progression table will compare with, shown
+          // back for review like every other number the athlete approves.
+          `| ${p.target_rpe != null ? `@${p.target_rpe}` : ""} ` +
           `| ${p.rest_seconds != null ? `${p.rest_seconds}s` : ""} |`,
       );
     }

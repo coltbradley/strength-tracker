@@ -8049,3 +8049,78 @@ MODERATE and fixed. Section 10's questions:
   closes.
 - **Worker readings accepted as built:** TP-2 and TP-5 judgment calls, the
   TP-12 screening question wording, #155 and #109 evidence wording.
+
+## 2026-12-09: Prescriptions carry an optional target RPE (#143)
+
+Builds the owner's Target RPE decision above. Migration
+`20261209240000_prescription_target_rpe.sql`. Branch
+`feat/prescription-target-rpe`. Closes the "Target RPE has no home" reading in
+the TP-7 entry (2026-12-08).
+
+**What landed.**
+- **`prescriptions.target_rpe numeric(3,1)`**, nullable, no default, with the
+  CHECK `sets.rpe` has (5 to 10 in half points, `pwa/src/lib/rpe.ts`): the
+  same type and scale as the ratings it is compared with. Every existing row
+  keeps NULL.
+- **Written only through the plan functions**, each re-created from
+  `pg_get_functiondef` of the replayed chain with `target_rpe` added where
+  the other columns are named: `write_program_atomic`,
+  `replace_planned_workout_prescriptions`, `repeat_planned_workout_atomic`,
+  `create_planned_workout_atomic` and `apply_plan_edit` (a patchable field,
+  for the native editor). No new PostgREST path. The plan-lock trigger covers
+  the column with no change, so a trained day's targets are fixed with the
+  rest of it.
+- **The progression table reads it per exposure.**
+  `guardrail_lift_exposures` gives each exposure
+  `coalesce(prescriptions.target_rpe, scope target_rpe)`. With a stored
+  target, `progression.add` (every rated set below target), the tie hold and
+  the RPE back-off are reachable from real data, each exposure judged against
+  its own prescription's target. With none, the exposure carries what it did
+  before. The pure functions already read `target_rpe` per exposure, so they,
+  their vectors and `guardrail_allowed_actions` are unchanged.
+- **MCP.** `upsert_program`, `update_planned_workout` and
+  `repeat_planned_workout` take and write an optional `target_rpe` (zod: 5 to
+  10, multiple of 0.5); every row names the key. `get_program` returns it
+  (`v_resolved_prescriptions` gains it after `role`), and `upsert_program`'s
+  review table shows it.
+- **PWA.** Frozen, so its editor neither shows nor sets it. The one change:
+  the copy paths (duplicate, save as template, apply template) read and write
+  `target_rpe` through `prescriptionCopy.ts`, because otherwise a copied day
+  would silently drop the coach's target. Its direct bulk inserts write no
+  target, and a missing key there lands as NULL, the column's default, so
+  they are correct as they are.
+- **Sync.** `my_plan`, `repull = false`: a nullable column with no default
+  reads as absent, so incremental pulls already carry it.
+
+**Readings chosen (each the conservative one):**
+- **A stored target outranks a scope target.** The scope key stays, so a
+  prescription with no target behaves exactly as before, but a caller can
+  neither widen nor narrow a target the plan stores. The MCP check still
+  passes no scope target.
+- **The model writes only a target the coach wrote as an RPE.** A
+  reps-in-reserve cue ("2 RIR") or a range ("@7-8") stays in `notes` as the
+  coach wrote it, never converted: one number is the contract, and a range
+  read as either end would either add or hold wrongly.
+- **Repeat copies the target forward** with the prescription, as it copies
+  reps; it is part of what the coach prescribed, not something history
+  refreshes.
+- **Not limited to working or reps prescriptions.** The table reads only
+  working, reps-tracked ones; a target on another row is harmless and costs a
+  CHECK nobody needs.
+
+**Not done here:**
+- No native work. Native must add `target_rpe` to its prescription model and
+  the `my_plan` decoder, carry it in its copy path (`copyPrescriptionRow`
+  parity), send it in plan edits through `apply_plan_edit` and
+  `create_planned_workout`, and show and edit it in the plan editor and the
+  session screen (as "@8"), never requiring it.
+- The coach's context block is unchanged: it carries this week as names only.
+
+**Rejected:**
+- *Dropping the scope input.* It would change the answer for a prescription
+  with no target that a caller had been comparing, which the decision said
+  must stay as it is.
+- *A plain `numeric` column, to refuse 7.04 rather than store 7.0.* The
+  column takes `sets.rpe`'s type so the two compare like for like; the MCP
+  schema refuses anything off the half-point scale before it reaches the
+  database.

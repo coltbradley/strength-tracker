@@ -102,3 +102,37 @@ Deno.test("#98: get_program names only exercises this caller can see, and keeps 
   assertStringIncludes(exCall.columns, "exercise_owners(user_id)");
   assertStringIncludes(exCall.columns, "source");
 });
+
+Deno.test("#143: get_program reads target_rpe and returns it as stored, null staying null", async () => {
+  const rx = (position: number, target_rpe: number | null) => ({
+    id: `rx-${position}`,
+    planned_workout_id: "d-1",
+    position,
+    exercise_id: "Barbell_Squat",
+    exercise_name: "Barbell Squat",
+    set_type: "working",
+    sets: 3,
+    reps_min: 5,
+    reps_max: 5,
+    target_rpe,
+  });
+  const t = toolHarness(registerGetProgram, "get_program", {
+    programs: [{
+      id: "prog-1",
+      name: "Split",
+      source_note: null,
+      created_at: "2026-01-01T00:00:00Z",
+      confirmed_at: "2026-01-01T00:00:00Z",
+      phase_id: null,
+      plan_phases: null,
+    }],
+    v_plan_workouts: [{ id: "d-1", day_index: 0, label: "Day 1", scheduled_date: "2026-09-16", notes: null, plan_note: null }],
+    v_resolved_prescriptions: [rx(0, 8), rx(1, null)],
+    exercises: [{ id: "Barbell_Squat", name: "Barbell Squat", source: "curated", exercise_owners: [] }],
+  });
+  const body = payload(await t.run({}));
+  assertEquals(body.data.workouts[0].prescriptions.map((p: { target_rpe: number | null }) => p.target_rpe), [8, null]);
+  const rxCall = t.calls.find((c) => c.table === "v_resolved_prescriptions")!;
+  assertStringIncludes(rxCall.columns, "target_rpe");
+  assertStringIncludes(t.meta.description, "target_rpe");
+});

@@ -108,6 +108,9 @@ export interface PrescriptionInsert {
   /** primary / accessory / prehab / optional; null = unspecified. Every
    *  builder emits it on every row (bulk-insert rule, AGENTS.md). */
   role?: PrescriptionRole | null;
+  /** The coach's target RPE (sets.rpe's scale); null = no target (#143).
+   *  The editor does not set it; a copied day carries it. */
+  target_rpe?: number | null;
 }
 
 export interface PrescriptionPatch {
