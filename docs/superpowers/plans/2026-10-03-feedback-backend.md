@@ -514,12 +514,15 @@ Decision boundary: Keep coach confirmed-write refusal marked fixed; decide wheth
 
 ### BE-022: Shared exercise edit policy still permits any permanent account
 
-Status: `decision`. Sources: `MCP-1`.
+Status: `completed_code` (2026-12-09, ST-20, option B). Sources: `MCP-1`.
 
 Files:
 
 - Modify: `supabase/functions/mcp-server/tools/manage_exercises.ts`.
-- Extend test: `supabase/functions/mcp-server/tools/manage_exercises.test.ts`.
+- Create: `supabase/functions/mcp-server/lib/libraryEditors.ts`.
+- Extend test: `supabase/functions/mcp-server/tools/manage_exercises.test.ts`; new
+  `tools/library_editors.test.ts`, `lib/libraryEditors.test.ts`, and the validate-db
+  check "ST-20".
 
 Evidence: supabase/functions/mcp-server/tools/manage_exercises.ts:46 non-custom row returns from visibility gate. supabase/functions/mcp-server/tools/manage_exercises.ts:295 permanent caller may patch shared fields; coach is refused.
 
@@ -530,8 +533,8 @@ Acceptance assertions:
 Decision boundary: Colt chooses open shared edits, operator allowlist, or private copy flow; preserve actor and ownership invariant.
 
 - [x] Produce a concrete comparison of current behavior and the proposed alternatives, with what each preserves/gives up and the assertions above as acceptance criteria. Done in [the ST-20 options memo](../specs/2026-12-08-st20-shared-exercise-edits-options.md) (2026-12-08).
-- [ ] Record Colt's choice in `docs/decisions.md`, including affected source aliases. Existing behavior remains the default until that choice is explicit.
-- [ ] If behavior changes, specify its failing regression in `supabase/functions/mcp-server/tools/manage_exercises.test.ts` and update this task to an approved implementation boundary. If retained, mark accepted behavior with that decision, not as a fixed bug.
+- [x] Record Colt's choice in `docs/decisions.md`, including affected source aliases. Option B, recorded 2026-12-09 ("Owner decisions, taken as recommended"; implementation entry "Shared exercise edits need a listed library editor", MCP-1, BE-022).
+- [x] If behavior changes, specify its failing regression in `supabase/functions/mcp-server/tools/manage_exercises.test.ts` and update this task to an approved implementation boundary. The regressions are in `tools/library_editors.test.ts` (RED witnessed without the gate); `update_exercise` refuses shared rows unless the caller is in `LIBRARY_EDITORS`, which names nobody by default.
 
 <a id="be-023"></a>
 

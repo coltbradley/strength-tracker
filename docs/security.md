@@ -171,6 +171,18 @@ row made before the migration is untouched. Decision: decisions.md 2026-12-09
   ephemeral token in code (ST-140). It can still ADD a fact with `remember`,
   which cannot remove the one beside it, and the coach says which fact it
   goes by when that relaxes an injury.
+- **One account rewriting the shared exercise library** (ST-20, MCP-1): a
+  shared row (any source but `custom`) is read by every account, so a rename
+  or equipment change would reach every other account's coach context and
+  their load-entry defaults. `update_exercise` changes one only for a caller
+  named in the `mcp-server` secret `LIBRARY_EDITORS`; unset, empty or junk
+  names nobody (`lib/libraryEditors.ts`). The check runs after the
+  visibility check and before any write, and the coach's ephemeral token is
+  refused before both. Clients cannot reach a shared row at all:
+  `exercises_update_own_custom` is the only UPDATE policy and wants
+  `source = 'custom'` (validate-db "ST-20"). A listed editor's stolen token
+  can still edit the library: revoke the token or take the account off the
+  list.
 - **Health screening answers (REDs, TP-12)**: the most sensitive rows the app
   holds. Owner RLS, opt-in per group, and the service role can neither opt
   an athlete in, write an answer nor acknowledge a referral (triggers check

@@ -8050,6 +8050,70 @@ MODERATE and fixed. Section 10's questions:
 - **Worker readings accepted as built:** TP-2 and TP-5 judgment calls, the
   TP-12 screening question wording, #155 and #109 evidence wording.
 
+## 2026-12-09: Shared exercise edits need a listed library editor (ST-20, BE-022)
+
+Implements the owner's choice of option B in "Owner decisions, taken as
+recommended" above, from the options memo
+`docs/superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md`.
+Register BE-022 (source MCP-1). Branch `feat/library-editors-gate`.
+
+**What changed.**
+- `update_exercise` changes a shared row (any `source` but 'custom') only for
+  a caller named in the `LIBRARY_EDITORS` secret on `mcp-server`: user UUIDs
+  separated by commas. Unset or empty means nobody, which is the default, so
+  at run time this is option D until the owner names someone.
+- The parse fails closed (`lib/libraryEditors.ts`). Each entry is trimmed and
+  compared in lower case, as `COACH_ALLOWED_USERS` is; an entry that is not a
+  well-formed UUID names no one, so `*`, `all` or a typo can never mean
+  everyone. It is read per call from the environment, never cached at module
+  scope.
+- The check runs after `canSeeExercise` and before anything is written.
+  Another account's custom row still reads as unknown, whether the caller is
+  listed or not: the list never widens reads. The refusal says only that a
+  shared row is shared, which every account can already read, and it names
+  the per-account remedies (`set_exercise_note`, `add_exercise`, the
+  exercise's settings in the app) and "ask the operator". It does not name the
+  secret.
+- Unchanged: the ephemeral refusal comes first (a listed account's in-app
+  coach is still refused, and `update_exercise` stays off at the connector);
+  owners edit their own custom rows, `instructions` included; `instructions`
+  stays refused on every shared row, editors included; an editor's change
+  re-tags a seeded row 'edited' (never 'custom') and stamps `updated_by`, and
+  nothing writes `exercise_owners`.
+- Coverage: `update_exercise` is the only MCP path that writes a shared row.
+  `delete_exercise` refuses every shared row for everyone, `add_exercise`
+  inserts only 'custom' through `add_custom_exercise`, every other
+  `exercises` access in the edge functions is a read, and no database
+  function updates `exercises` at run time.
+
+**RLS needed no change.** `exercises_update_own_custom` (20260827180000,
+latest text 20261207051000) is the only UPDATE policy on `exercises`. Its
+USING wants `source = 'custom'` and an owner row for `auth.uid()`; its WITH
+CHECK keeps the row 'custom'. So `authenticated` cannot update a shared row,
+by plain update or by upsert, and cannot re-tag its own row shared. A new
+validate-db check ("ST-20: ...") asserts the single policy and each path for
+all three shared sources. No migration.
+
+**Sign-up.** The decision's other half, `[auth] enable_signup = false` in
+`supabase/config.toml` beside the dashboard switch (ST-173), was already
+pinned by #93 (2026-12-08, above), with its comment citing ST-169 and ST-173.
+Nothing changes here. The Supabase GitHub integration does not push
+`config.toml` auth settings to production: on a merge to `main` it applies
+migrations and deploys the functions the file declares, and ignores API and
+Auth settings unless a `[remotes]` block names the project, which this file
+does not. The pin reaches production only through
+`scripts/push-auth-config.sh`, which refuses to push without it.
+
+**Why not share the coach's parser.** `parseAllowlist` returns `null` for
+unset, which the coach turns into 503, and keeps any string. Here unset must
+mean nobody while every other tool keeps working, and only UUIDs may count.
+The coach's helper is left as it is.
+
+**Rejected:** a `library_editors` table (storage choice 2 in the memo); it
+needs a migration for a list the owner may never fill, and the secret is the
+memo's recommendation. A column on `user_config`, which its subject could
+set. Deriving editors from `updated_by`, which nothing may branch on.
+
 ## 2026-12-09: The MCP timezone is cached per request; feedback takes a retry key (ST-37, ST-38)
 
 Register `BE-037` and `BE-043`, deferred since 2026-10-03, done after the

@@ -90,3 +90,34 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   block — which makes it untrusted cross-user input rather than a label. The
   constraint names what is dangerous instead of whitelisting what is allowed,
   so it cannot refuse a script nobody here happens to read.
+
+## Who may change a shared row (ST-20)
+
+- A shared row is any row whose `source` is not 'custom'. Every account reads
+  it, so an edit is a cross-user write: it changes the name every other
+  account's coach reads, their load-entry and plate defaults (derived from
+  `equipment` and the name), and where the lift sits on their Strength panel
+  (`exercise_pattern`). Only callers named in the `LIBRARY_EDITORS` secret on
+  `mcp-server` may make it. The secret is user UUIDs separated by commas;
+  unset or empty names nobody, which is the default, and an entry that is not
+  a UUID names no one (`lib/libraryEditors.ts`). Junk can never mean
+  everyone. Owners keep editing their own 'custom' rows as before.
+- The gate is in code because the MCP server is the service role.
+  `update_exercise` checks it after `canSeeExercise` (another account's custom
+  row still reads as unknown, and the list never widens reads) and before any
+  write. The refusal changes nothing and names the per-account remedies:
+  `set_exercise_note`, `add_exercise`, the exercise's settings in the app.
+  The ephemeral refusal still comes first, so a listed account's in-app coach
+  is refused too. `update_exercise` is the only MCP path that writes a shared
+  row: `delete_exercise` refuses every shared row and `add_exercise` only
+  inserts a 'custom' one.
+- RLS already closes the client side. `exercises_update_own_custom` is the
+  only UPDATE policy on `exercises`; its USING clause wants `source = 'custom'`
+  and an owner row for the caller, and its WITH CHECK keeps the row 'custom'.
+  `authenticated` therefore cannot update a shared row at all, and validate-db
+  asserts it for every shared source.
+- An editor's change still re-tags a seeded row 'edited' and stamps
+  `updated_by` with the editor; the audit trail is unchanged and nothing
+  branches on it. Library fixes the operator wants reviewed can still ship as
+  a migration or a seed change (`docs/deploy.md`). Decision: `docs/decisions.md`
+  2026-12-09 "Shared exercise edits need a listed library editor".
