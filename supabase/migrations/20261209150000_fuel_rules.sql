@@ -79,9 +79,9 @@
 -- change (the trigger touches only coach_observations.evidence, which never
 -- syncs: 20261208010000).
 --
--- NOT HERE: coach_state's `fuel` field stays 'unknown' (#188 owns coach_state;
--- coach_fuel(p_user) is that field, ready to be read there, filed as a
--- follow-up). training_picture_today and report_prompts are unchanged.
+-- NOT HERE: coach_state's `fuel` field stays 'unknown' (#188 owned coach_state
+-- while this was built; coach_fuel(p_user) is that field, ready to be read
+-- there: #205). training_picture_today and report_prompts are unchanged.
 
 -- 1. THE CATALOGUE ----------------------------------------------------------------
 --

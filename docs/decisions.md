@@ -7526,8 +7526,8 @@ the `coach_observations` frozen-evidence rule.
   captures intake.
 - **`coach_fuel(user)`** is the state document's `fuel` field (spec 5.2):
   the last long runs' g/h, total and gut tap (or `not_reported`), and the
-  gut-training actions when active. `coach_state` still says `unknown` (its
-  owner is #188); reading `coach_fuel` there is the filed follow-up.
+  gut-training actions when active. `coach_state` still says `unknown`: #188
+  owned it while this was built, and reading `coach_fuel` there is #205.
 - **MCP `get_fuelling`** (read, on for the in-app coach) returns
   `coach_fuel`, `fuel_under_fuelling` and the model's `protein_target`.
   `record_observation` passes the trigger's refusal (23514) through as the
@@ -7591,14 +7591,14 @@ the 0-3 scale's own words: the rule's definition, as TP-7's one-RPE margin.
   added for this.
 
 **Not done here:**
-- The state document's `fuel` field (#188's `coach_state`): a GitHub issue,
-  not `copilot-ready`.
+- The state document's `fuel` field in `coach_state`: #205, not
+  `copilot-ready`.
 - Showing protein "once when a strength development block starts" and the
   native fuel surfaces: the app's (TP-14, TP-15) and the coach's. The read is
   `protein_target`.
 - Spec 6.2's race-plan and debrief comparison and the "drink to thirst"
   language are coach-prompt work outside ST-130.
-- AGENTS.md is 41 words under its budget and gains nothing; the rules are in
+- AGENTS.md is 21 words under its budget and gains nothing; the rules are in
   `docs/rules/endurance-and-wellbeing.md` (Fuel rules).
 
 **Rejected:**
