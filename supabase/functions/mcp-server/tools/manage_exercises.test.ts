@@ -326,3 +326,218 @@ Deno.test("MCP-17: update_exercise and delete_exercise refuse ephemeral callers"
     assertEquals(t.calls.length, 0, `${tool} refused before any query`);
   }
 });
+
+// --- #168: one visibility rule (canSeeExercise) -------------------------------
+//
+// update_exercise and delete_exercise decide visibility with canSeeExercise
+// from lib/db.ts, not a copy of it. Another account's custom exercise must
+// read as unknown, never as forbidden, and nothing may be written. Shared
+// library rows and the caller's own custom rows behave exactly as before.
+
+const OTHER_USER = "00000000-0000-4000-8000-000000000099";
+
+/** Every shape PostgREST can hand back for the ownership join on a custom row
+ *  this caller does NOT own: object, array, and no owner at all (a claim that
+ *  failed midway, which must not become anybody's to edit). */
+const FOREIGN_OWNERS: [string, unknown][] = [
+  ["object join", { user_id: OTHER_USER }],
+  ["array join", [{ user_id: OTHER_USER }]],
+  ["no owner (null)", null],
+  ["no owner (empty array)", []],
+];
+
+/** The same join, owned by the caller, in both shapes. */
+const OWN_OWNERS: [string, unknown][] = [
+  ["object join", { user_id: TEST_USER }],
+  ["array join", [{ user_id: OTHER_USER }, { user_id: TEST_USER }]],
+];
+
+const SHARED_SOURCES = ["free-exercise-db", "curated", "edited"] as const;
+
+const UNKNOWN = (id: string) =>
+  `No exercise with id '${id}'. Use search_exercises to find the right slug.`;
+
+/** Nothing but the one lookup ran: no update, delete, insert or RPC. */
+function assertOnlyTheLookup(
+  t: ReturnType<typeof h>,
+  id: string,
+  label: string,
+): void {
+  assertEquals(t.calls.length, 1, `${label}: only the lookup ran`);
+  const [lookup] = t.calls;
+  assertEquals(lookup.table, "exercises", label);
+  // The read carries what canSeeExercise needs; without the join every
+  // custom row would read as ownerless.
+  assertStringIncludes(lookup.columns, "source", label);
+  assertStringIncludes(lookup.columns, "exercise_owners(user_id)", label);
+  assertEquals(lookup.filters, [`eq:id=${id}`], label);
+  assertEquals(lookup.update, undefined, `${label}: nothing updated`);
+  assertEquals(lookup.deleted, undefined, `${label}: nothing deleted`);
+  assertEquals(lookup.insert, undefined, `${label}: nothing inserted`);
+  assertEquals(t.rpcCalls.length, 0, `${label}: no RPC`);
+}
+
+Deno.test(
+  "#168: update_exercise reads another account's custom exercise as unknown and writes nothing",
+  async () => {
+    for (const [shape, owners] of FOREIGN_OWNERS) {
+      const t = h("update_exercise", {
+        exercises: [
+          {
+            id: "Their_Secret_Lift",
+            name: "Their Secret Lift",
+            source: "custom",
+            exercise_owners: owners,
+          },
+        ],
+      });
+      // A plain rename, no instructions: the visibility check is the only
+      // thing between this call and the write.
+      const result = await t.run({ id: "Their_Secret_Lift", name: "Renamed" });
+      assertEquals(result.isError, true, shape);
+      const text = result.content[0].text;
+      assertEquals(text, UNKNOWN("Their_Secret_Lift"), shape);
+      assertEquals(text.includes("Their Secret Lift"), false, shape);
+      assertOnlyTheLookup(t, "Their_Secret_Lift", shape);
+    }
+  },
+);
+
+Deno.test(
+  "#168: delete_exercise reads another account's custom exercise as unknown and deletes nothing",
+  async () => {
+    for (const [shape, owners] of FOREIGN_OWNERS) {
+      const t = h("delete_exercise", {
+        exercises: [
+          {
+            id: "Their_Secret_Lift",
+            name: "Their Secret Lift",
+            source: "custom",
+            exercise_owners: owners,
+          },
+        ],
+      });
+      const result = await t.run({ id: "Their_Secret_Lift" });
+      assertEquals(result.isError, true, shape);
+      const text = result.content[0].text;
+      assertEquals(text, UNKNOWN("Their_Secret_Lift"), shape);
+      assertEquals(text.includes("Their Secret Lift"), false, shape);
+      assertOnlyTheLookup(t, "Their_Secret_Lift", shape);
+    }
+  },
+);
+
+Deno.test(
+  "#168: update_exercise still edits the caller's own custom exercise, which stays custom",
+  async () => {
+    for (const [shape, owners] of OWN_OWNERS) {
+      const t = h("update_exercise", {
+        exercises: [
+          {
+            id: "Pallof_Press",
+            name: "Pallof Press",
+            source: "custom",
+            exercise_owners: owners,
+          },
+        ],
+      });
+      const result = await t.run({
+        id: "Pallof_Press",
+        name: "Half-Kneeling Pallof",
+      });
+      assertEquals(result.isError, undefined, shape);
+      assertEquals(t.calls.length, 2, shape);
+      assertEquals(t.calls[1].table, "exercises", shape);
+      assertEquals(t.calls[1].filters, ["eq:id=Pallof_Press"], shape);
+      assertEquals(
+        t.calls[1].update,
+        { name: "Half-Kneeling Pallof", updated_by: TEST_USER },
+        `${shape}: no source re-tag on a custom row`,
+      );
+      assertEquals(payload(result).previous_source, "custom", shape);
+    }
+  },
+);
+
+Deno.test(
+  "#168: delete_exercise still deletes the caller's own custom exercise",
+  async () => {
+    for (const [shape, owners] of OWN_OWNERS) {
+      const t = h("delete_exercise", {
+        exercises: [
+          {
+            id: "Pallof_Press",
+            name: "Pallof Press",
+            source: "custom",
+            exercise_owners: owners,
+          },
+        ],
+      });
+      const result = await t.run({ id: "Pallof_Press" });
+      assertEquals(result.isError, undefined, shape);
+      assertEquals(
+        payload(result),
+        { deleted: true, id: "Pallof_Press", name: "Pallof Press" },
+        shape,
+      );
+      assertEquals(t.calls.length, 2, shape);
+      assertEquals(t.calls[1].deleted, true, shape);
+      assertEquals(t.calls[1].filters, ["eq:id=Pallof_Press"], shape);
+    }
+  },
+);
+
+Deno.test(
+  "#168: update_exercise still edits every shared library row and re-tags it 'edited'",
+  async () => {
+    for (const source of SHARED_SOURCES) {
+      const t = h("update_exercise", {
+        exercises: [
+          {
+            id: "Barbell_Squat",
+            name: "Barbell Squat",
+            source,
+            exercise_owners: null,
+          },
+        ],
+      });
+      const result = await t.run({
+        id: "Barbell_Squat",
+        name: "Barbell Back Squat",
+      });
+      assertEquals(result.isError, undefined, source);
+      assertEquals(t.calls.length, 2, source);
+      assertEquals(
+        t.calls[1].update,
+        { name: "Barbell Back Squat", source: "edited", updated_by: TEST_USER },
+        source,
+      );
+      assertEquals(payload(result).previous_source, source, source);
+    }
+  },
+);
+
+Deno.test(
+  "#168: delete_exercise still refuses a shared library row as seeded, not as unknown",
+  async () => {
+    for (const source of SHARED_SOURCES) {
+      const t = h("delete_exercise", {
+        exercises: [
+          {
+            id: "Barbell_Squat",
+            name: "Barbell Squat",
+            source,
+            exercise_owners: null,
+          },
+        ],
+      });
+      const result = await t.run({ id: "Barbell_Squat" });
+      assertEquals(result.isError, true, source);
+      const text = result.content[0].text;
+      assertStringIncludes(text, "is a seeded exercise", source);
+      assertStringIncludes(text, `'${source}'`, source);
+      assertEquals(text.includes("No exercise"), false, source);
+      assertOnlyTheLookup(t, "Barbell_Squat", source);
+    }
+  },
+);

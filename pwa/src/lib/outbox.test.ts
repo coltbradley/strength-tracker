@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { openDB } from "idb";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createOutbox,
   deadKind,
@@ -107,6 +107,26 @@ const roundOps: readonly OutboxOp[] = [
   { kind: "insert", table: "sets", payload: setA },
   { kind: "insert", table: "sets", payload: setB },
 ];
+
+// #147: no test's outbox may act inside a later test. An outbox built with the
+// default retryDelaysMs leaves a 5 s retry timer behind any retryable failure,
+// and a flush in progress keeps a lease heartbeat interval. getDb() is
+// module-level, so a real retry timer that fires during a LATER test flushes
+// that test's fresh database: it replays the later test's queue through the
+// old test's transport (so the later outbox's onSynced never fires), or holds
+// the IndexedDB flush lease (no Web Locks in Node) so the later test's own
+// flush() returns having done nothing. On a loaded machine the file runs long
+// enough for that. So every test runs on fake setTimeout/setInterval
+// (IndexedDB is unaffected: fake-indexeddb schedules with setImmediate), and
+// whatever a test left pending is dropped before the next one starts. A test
+// that needs time to pass advances it.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+});
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
 
 describe("outbox", () => {
   let online: boolean;
