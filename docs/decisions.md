@@ -6584,3 +6584,136 @@ export until the account is deleted. A hard delete would be a delete policy
 (the second after `bodyweight_log`) or a withdraw function, plus a sync
 tombstone that already works, and `check-invariants` lists
 `screening_answers` as no-delete until then.
+
+## 2026-12-09: The coach state document (TP-8, ST-127)
+
+Spec: `docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md`
+sections 5.1, 5.2, 5.4 and 5.5. Migration `20261209030000_coach_state.sql`.
+Branch `feat/tp8-coach-state`. Deferred parts: #179.
+
+**What landed.** Nothing is stored and nothing is SECURITY DEFINER.
+- `coach_state(uuid)` is an invoker read behind `guardrail_assert_caller`,
+  granted to `authenticated` and `service_role`. It returns versioned JSON
+  (`state_version` 1) with every field in spec 5.2's table.
+- `coach_goal_lens(text)` is spec 5.5's row as data, for 5k, half, ultra and
+  strength. It is pure.
+- `coach_state_capped(jsonb, int)` is the 4 KB cap, also pure.
+- `coach/context.ts` renders the document as a fixed-order TRAINING STATE
+  section: one line per field, each value compact JSON. It sits after the
+  adaptations and before the week lines, and the prose sections stay.
+- MCP `get_training_state` returns the same JSON. It is a read, on for the
+  in-app coach.
+- `PROMPT_VERSION` is a constant in `coach/prompt.ts`. `prompt.test.ts` pins
+  the prompt's SHA-256 to it, so an edit without a bump fails. The turn's
+  structured log carries it until TP-9 adds the column.
+- The prompt's `<context_block>` tells the coach to choose among
+  `allowed_today` and never write a number outside an action's range.
+- view-perf probes cover `coach_state` (5 s budget, with its reason) and
+  `guardrail_allowed_actions` (default 500 ms), because the coach calls them
+  every turn.
+
+**Composed, never recomputed.** Every number is read from the view or engine
+function that already derives it. The function selects, rounds for display
+and withholds; it computes nothing new. The sources are:
+- load: `v_weekly_session_load`, `v_weekly_load_vs_usual`, `v_load_trend`;
+- running and legs: `v_legs_weekly`, `guardrail_run_baseline`,
+  `v_run_domain_time`;
+- anchors: `v_zone_sets`;
+- strength: `v_primary_lifts`, `v_primary_lift_trend`,
+  `v_strength_benchmarks`;
+- flags and gates: `v_strength_fatigue_flags`, `evaluate_phase_gates`;
+- feel: `v_wellbeing_signals`, `v_checkin_tag_counts`, `v_wellness_signals`;
+- the rest: `v_training_gaps` (gaps), `v_active_adaptations` and
+  `v_adaptation_proposals` (adaptations), `coach_safety` (safety),
+  `guardrail_allowed_actions` (allowed_today), `guardrail_rules_evidence`
+  (evidence).
+
+validate-db holds the counts, the panel lift, the allowed actions, the gaps,
+the episodes and the verdicts equal to those reads.
+
+**Choices, each the conservative reading:**
+- **Screening is not carried.** `safety` is TP-12's `coach_safety` without
+  `screening`, which the document marks `"not_carried"`. TP-12's entry
+  expected the state to embed `coach_safety` unchanged. That would put the
+  answers in `get_training_state`, which reaches Claude Desktop and every
+  other MCP client, and the opt-in sheet names only the in-app coach. So the
+  answers still reach a model only through `coach_safety` in the coach's own
+  block (check-invariants check 6), and `screening_catalogue()`'s privacy
+  sheet is unchanged.
+  - Each verdict drops its tag and evidence object; the rule's evidence is in
+    `evidence`, once.
+  - In the coach's block, the state's `safety` line points at the SAFETY
+    section above rather than repeating it. When that section's read failed,
+    the line carries the verdicts and episodes itself.
+- **What a model read withholds** comes from `v_legs_weekly.withheld_runs` per
+  week, never from a join of `v_activity_model_eligibility` here (#140, #177).
+  - This week's running measurements are withheld when the week holds a
+    withheld run.
+  - The usual descent band is withheld when `basis_withheld_runs > 0`.
+  - The next long run allowed (in `run` and in the `long_run` action, whose
+    id and bounding rules stay) is withheld when any week overlapping
+    `guardrail_run_baseline`'s window holds one.
+  - A running phase's gate results are withheld when any week since the
+    phase began holds one.
+  - Whole weeks are the conservative side.
+  - Domain minutes and wellness rows are counted, not shown, when not
+    eligible.
+  - The running gap follows `v_training_gaps.running_withheld`.
+  - Counts always reach the model.
+- **Goal lens.** The lens is chosen from the confirmed season's A goal: the
+  earliest upcoming A race, else an A strength test or hypertrophy goal. With
+  no confirmed season, it comes from the next A event.
+  - A race within 10% of 5 km or 21.1 km takes the 5k or half lens.
+  - A race at or above `ultra.descent`'s `min_race_km` (the catalogue's own
+    42.2) takes ultra.
+  - Anything else is `not_evaluable`, with the reason. A 10 km race and the
+    marathon have no lens yet (#179).
+  - A lens never relaxes a rule. Its `rules` (`quality_cap`, `spike_cap`,
+    `ultra.*`, `concurrent.interference`) join `evidence`.
+- **The 4 KB cap is enforced in SQL**, on jsonb's own text (longer than
+  compact JSON, the conservative measure). Lists are capped: four panel lifts
+  with the rest counted (`more_lifts`), four allowed-action lifts with the
+  rest named in `not_shown`, four flags, four adaptations, three benchmarks
+  with two or more sessions at their load.
+  - When the document is still over, `coach_state_capped` takes steps in a
+    fixed order and names them under `truncated`. The order is
+    `evidence.detail` (each rule keeps id, tag and risk and loses the
+    catalogue's citation text, which `get_guardrails` has), then feel, run
+    domains, anchors, legs, load trend, adaptations, gates, flags, strength,
+    season and goal lens.
+  - `safety`, `load_week`, `run`, `gaps`, `allowed_today` and the evidence ids
+    are never cut: a proposal stands on them.
+  - Measured: an athlete with a season and a lift or two loses only the
+    citation text. View-perf's two-year athlete (8.9 KB uncapped) keeps only
+    the core (#179).
+- **Evidence** lists the rules a proposal can stand on: the listed actions'
+  bounds, held and not-evaluable verdicts, safety verdicts and the lens's
+  rules. Display rules (`load.*`, `phase_gates`) are left to the tools that
+  show those numbers. Each id is a catalogue key, so TP-9 can check that an
+  explanation cites one that is present.
+- **The load line's 4-week change is two ends** (`au42_per_day` and
+  `au42_per_day_28d_ago`). The document gives no slope figure, no direction
+  word and no target. Rated AU and the estimate stay apart, per modality.
+- **Exercise names** follow the one visibility rule in SQL. Another
+  account's private lift is never listed, not even by id, because an id is a
+  slug of its name and an action id embeds it. The readers check again
+  (`visibleExerciseIds` in MCP, `hiddenExerciseIds` in the coach) and drop any
+  entry that names one.
+- **Missing is spelled out:** `unknown` (not built, or no data, listed by name
+  under `unknown`), `not_evaluable`, `withheld`, `none` (no season, no A goal)
+  and `truncated`. `fuel` (TP-10), `outcomes` (TP-9) and `planned_runs` are
+  `unknown`.
+- **Versioning.** A field moving from `unknown` to present is additive and
+  keeps version 1. A change to an existing field's shape or meaning bumps it.
+  Both readers refuse a version they do not know rather than guess.
+
+**Not done here (#179):**
+- Temperature 0 for proposal turns cannot ship as written. `claude-sonnet-5`
+  rejects `temperature` (the sampling parameters are removed on it, and on
+  every model from API version 2026-10-21). A "proposal turn" is also not
+  known before the model calls a proposal tool. Spec 5.4 itself says
+  temperature 0 does not make the model deterministic, which is why numbers
+  come from code (TP-7's check) and the coach chooses among actions.
+- Lenses for 10 km and the marathon.
+- The cap's measured cost for a rich athlete.
+- A bounded read of the fatigue flags and benchmarks to cut the per-turn time.
