@@ -690,6 +690,8 @@ export const OPERATOR = {
   "BE-043": "From Claude Desktop with the TEST account's MCP token, send submit_feedback twice with the same operation_id: one feedback row, the same id both times, the second marked replayed.",
   "BE-074": "Read the ST-144 Garmin backfill log: every pass reports list_pages and listed, none stalls at the page cap, and the imported activity count matches Garmin Connect for the range.",
   "BE-075": "Read integration_status after a Garmin pull that met a malformed reply (or the backfill log): it is a retryable error and activities_pending_from did not advance.",
+  "BE-055": "In the deployed in-app coach (TEST account), ask something that needs a read tool and ask it to draft a program; both work as before. Ask it to forget a memory or delete a program; it says it cannot, because the tool is not offered.",
+  "BE-100": "After the migration deploys, run the read-only has_function_privilege query in docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md against production: anon false, authenticated and service_role true.",
   "BE-036": "With an ephemeral coach token (the in-app coach), ask it to confirm or delete a confirmed plan or edit an exercise; it is refused.",
   "BE-038": MCP,
   "BE-039": MCP,
