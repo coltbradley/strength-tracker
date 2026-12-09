@@ -160,6 +160,19 @@ Deno.test("ST-140: coach is told it cannot delete or reword standing memory", ()
   assertEquals(/'forget' it/.test(PROMPT), false);
 });
 
+// TP-12 (spec 6.4, D4): the coach reads the screening answers in full and
+// never scores them, pushes for them, or acknowledges for the athlete.
+Deno.test("TP-12: the coach never scores screening answers, never asks for unshared ones, and refers kindly", () => {
+  const section = PROMPT.slice(PROMPT.indexOf("<safety>"), PROMPT.indexOf("</safety>"));
+  assert(section.length > 0 && section.length < 1200, `safety section is ${section.length} chars`);
+  assertStringIncludes(section, "Never\nadd them up, score, grade or rank them");
+  assertStringIncludes(section, "never infer an answer from their\ntraining");
+  assertStringIncludes(section, "A yes means a word with a sports physician is worth having");
+  assertStringIncludes(section, '"Not shared" means they have not opted in: do not ask\nfor the answers.');
+  assertStringIncludes(section, "Only they acknowledge a\nreferral, in the app.");
+  assertStringIncludes(section, "replies are stored with the conversation");
+});
+
 // TP-8 (ST-127): the coach reads the training state's allowed actions and
 // stays inside them, and PROMPT_VERSION names the prompt a turn ran under.
 Deno.test("TP-8: the context block's training state is chosen from, never written outside", () => {

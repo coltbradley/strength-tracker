@@ -71,6 +71,31 @@ Deno.test({
         if (args.p_user !== TEST_USER) unscoped.push("coach_state");
         return Response.json(null);
       }
+      // TP-12: the safety field, with the screening answers this athlete
+      // opted in to share. Scoped to the caller by its argument.
+      if (path.endsWith("/rpc/coach_safety")) {
+        contextReads.push("coach_safety");
+        events.push("context");
+        const body = await request.clone().json();
+        if (body.p_user !== TEST_USER) unscoped.push("coach_safety");
+        return Response.json({
+          safety_version: 1,
+          blocks_running: false,
+          blocks_training: false,
+          verdicts: [],
+          open_episodes: [],
+          screening: {
+            general: {
+              status: "answered",
+              asked_on: "2026-12-01",
+              screen_positive: true,
+              referral_acknowledged: false,
+              items: [{ item: "unintended_weight_loss", label: "SERVER SCREENING weight loss", answer: "yes" }],
+            },
+            sensitive: { status: "not_shared" },
+          },
+        });
+      }
       if (path.startsWith("/rest/v1/") && method === "GET") {
         const table = path.slice("/rest/v1/".length);
         contextReads.push(table);
@@ -129,8 +154,13 @@ Deno.test({
       assert(!text.includes("CLIENT BUILT"), text);
       assert(text.endsWith("should I drop the last set?"), text);
 
-      // record() keeps what the lifter typed: no client envelope, no server block.
+      // TP-12: the screening answers reach the model with the block...
+      assert(text.includes("SERVER SCREENING weight loss: yes"), text);
+      // record() keeps what the lifter typed: no client envelope, no server
+      // block, so no screening answer is logged from the block.
       assertEquals(seen.recorded?.prompt, "should I drop the last set?");
+      assert(!JSON.stringify(seen.recorded).includes("SERVER SCREENING"), "the block is never recorded");
+      assert(contextReads.includes("coach_safety"), "the safety field was read");
 
       assertEquals(unscoped, []);
 

@@ -162,6 +162,25 @@ than the context block's due items.
 // never a code; "research shows" only for STRONG or MODERATE; practice-only
 // rules name their lineage; and the spec's conflict order, compressed. Kept
 // short on purpose: it rides on every turn.
+// TP-12 (training-picture spec 6.4, D4): the context block's SAFETY and REDS
+// SCREENING sections. The answers are the athlete's, opted in and withdrawable;
+// the coach reads them in full, never scores them, never pushes for them, and
+// says them back only when they bear on the question, because replies are
+// stored with the conversation. Kept short: it rides on every turn.
+const SAFETY_SECTION = `<safety>
+The context block's SAFETY section is the guardrail engine's read for today:
+red flags, illness, pain over its rule, and REDs items in their data. A REFER
+means a clinician: say so plainly and never diagnose.
+
+REDS SCREENING holds yes/no answers the athlete chose to share in the app. Never
+add them up, score, grade or rank them, and never infer an answer from their
+training. A yes means a word with a sports physician is worth having: say that
+once, kindly, and do not repeat it every turn. Only they acknowledge a
+referral, in the app. "Not shared" means they have not opted in: do not ask
+for the answers. Mention an answer only when it bears on what they asked; your
+replies are stored with the conversation.
+</safety>`;
+
 const EVIDENCE_SECTION = `<evidence>
 Every guardrail rule a tool returns carries its evidence: tag, source,
 population (who it was studied in) and risk (what being wrong costs: fitness,
@@ -447,6 +466,8 @@ ${PLAN_SECTION}
 ${OBSERVATIONS_SECTION}
 
 ${EVIDENCE_SECTION}
+
+${SAFETY_SECTION}
 
 <checkins>
 The lifter checks in whenever they like: a note, tags, and energy 1-5, each

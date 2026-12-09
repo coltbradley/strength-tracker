@@ -291,6 +291,28 @@ function tp6Sql(U) {
   `;
 }
 
+/**
+ * TP-12 (v_screening_answers, coach_safety, training_picture_today's row 2):
+ * both opt-ins on and two years of screens, one per season start, each group
+ * answered, a yes in the newest general set (the referral), the oldest
+ * sensitive set withdrawn. Seeded as the athlete: answers and opt-ins are
+ * accepted only from their own session.
+ */
+function tp12Sql(U) {
+  return `
+  update athlete_training_prefs set screening_opt_in = true, screening_sensitive_opt_in = true where user_id = ${U};
+  insert into screening_answers (user_id, item_group, unintended_weight_loss, recurrent_illness, bone_stress_injury_ever,
+                                 persistent_fatigue, asked_at)
+  select ${U}, 'general', i = 0, false, null, i % 2 = 0, now() - (i * interval '91 days')
+  from generate_series(0, 7) i;
+  insert into screening_answers (user_id, item_group, menstrual_change, libido_change, asked_at)
+  select ${U}, 'sensitive', false, null, now() - (i * interval '91 days')
+  from generate_series(0, 7) i;
+  update screening_answers set withdrawn_at = now()
+   where user_id = ${U} and item_group = 'sensitive' and asked_at < now() - interval '600 days';
+  `;
+}
+
 /** One user's three years, all set-based SQL. `scale` thins the schedule. */
 function userSql({ id, tz, scale, roles = false }) {
   const U = `'${id}'::uuid`;
@@ -515,6 +537,7 @@ function userSql({ id, tz, scale, roles = false }) {
          case when perf_seed.r('${K}slp' || d) < 0.95 then 23400 + (d % 9) * 600 end
   from generate_series(0, ${Math.round(DAYS * scale)}) d;
 ${scale >= 1 ? tp6Sql(U) : ""}
+${scale >= 1 ? tp12Sql(U) : ""}
   -- The coach: several turns on most days, each followed by an extraction.
   insert into coach_usage (user_id, created_at, model, input_tokens, output_tokens, cache_read_tokens, latency_ms,
                            tools_used, stop_reason, prompt, response, turn_id, kind)
@@ -926,7 +949,8 @@ function decemberSql({ id, tz, scale }) {
  * after ANALYZE. The December tables come last (they build on the history).
  * `analyze: false` leaves the tables without statistics, as right after a
  * bulk load (the C-3 case: scripts/garmin-mac/README.md, step 4); everything
- * timed for a budget runs after ANALYZE.
+ * timed for a budget runs after ANALYZE, except view-perf.test.mjs's #140
+ * probes, which time the eligibility readers before it.
  */
 export async function seedDataset(db, { users = [...MAIN_USERS, ...NOISE_USERS], log = () => {}, analyze = true } = {}) {
   await db.exec(HELPERS);
@@ -1127,6 +1151,12 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
       sql: `select length(public.training_picture_today(${U})::text)` },
     { name: "training_picture_today (service)", object: "training_picture_today", role: "service_role",
       sql: `select length(public.training_picture_today(${U})::text)` },
+    // TP-12: the coach's safety field, read on every coach turn by the service
+    // role (coach/context.ts); the athlete may read their own.
+    { name: "coach_safety (rls)", object: "coach_safety", role: "authenticated",
+      sql: `select length(public.coach_safety(${U})::text)` },
+    { name: "coach_safety (service)", object: "coach_safety", role: "service_role",
+      sql: `select length(public.coach_safety(${U})::text)` },
   );
   probes.push(
     // TP-7 and TP-8: read on EVERY in-app coach turn (the per-turn block reads
@@ -1203,9 +1233,10 @@ export function judge(attempts) {
 
 /**
  * Time every probe; returns rows sorted slowest first. `scale` overrides the
- * runner calibration (tests); `retries` rounds re-time what came out over.
+ * runner calibration (tests); `retries` rounds re-time what came out over;
+ * `budgetOf` maps a probe name to its unscaled budget (default: BUDGETS).
  */
-export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retries = RETRIES, scale, filter, log = () => {} } = {}) {
+export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retries = RETRIES, scale, filter, budgetOf = budgetFor, log = () => {} } = {}) {
   const probes = (await listProbes(db, userId)).filter((p) => !filter || filter(p));
   const roundScale = async () => scale ?? runnerScale(await calibrate(db));
   const timed = async (p, budget) => {
@@ -1226,7 +1257,7 @@ export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retr
   const scales = [s];
   const state = [];
   for (const p of probes) {
-    const a = await timed(p, budgetFor(p.name) * s);
+    const a = await timed(p, budgetOf(p.name) * s);
     state.push({ p, attempts: [a], rows: a.rows });
     log(`  ${Math.min(...a.times).toFixed(1).padStart(9)} ms  ${p.name}`);
   }
@@ -1239,7 +1270,7 @@ export async function measure(db, { userId = MAIN_USERS[0].id, runs = RUNS, retr
     s = await roundScale();
     scales.push(s);
     log(`  retry ${round} (runner scale ${s.toFixed(2)}): ${suspects.map((x) => x.p.name).join(", ")}`);
-    for (const x of suspects) x.attempts.push(await timed(x.p, budgetFor(x.p.name) * s));
+    for (const x of suspects) x.attempts.push(await timed(x.p, budgetOf(x.p.name) * s));
   }
   const rows = state
     .map(({ p, attempts, rows }) => ({ name: p.name, object: p.object, role: p.role, rows, ...judge(attempts) }))

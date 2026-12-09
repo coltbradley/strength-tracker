@@ -129,7 +129,10 @@ begin
   insert into race_plans (user_id, event_id) values (u, ev);
   insert into race_debriefs (user_id, event_id, outcome, finish_s) values (u, ev, 'finished', 2700);
   -- TP-6: the power source and a confirmed anchor (the athlete's own session).
-  insert into athlete_training_prefs (user_id, power_source) values (u, 'native');
+  -- TP-12: the screening opt-in (the athlete's own act) and an answer set.
+  insert into athlete_training_prefs (user_id, power_source, screening_opt_in) values (u, 'native', true);
+  insert into screening_answers (user_id, item_group, unintended_weight_loss, recurrent_illness)
+    values (u, 'general', false, false);
   insert into zone_sets (user_id, anchor, method, value, measured_on, inputs)
     values (u, 'lthr', 'tt_30min', 170, d - 7, '{"tt_minutes": 30, "avg_hr_last_20": 170}');
 
