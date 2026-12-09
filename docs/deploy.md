@@ -98,6 +98,41 @@ Check a release with `gh run list` and two log lines:
   job otherwise (A-135), so `served_sha` equal to `sha` means Pages is serving
   that exact build.
 
+### Pinned actions and tools (BE-087, BE-089)
+
+Every action in `deploy.yml` and `ci.yml` is pinned to a full commit SHA, with
+its release in a trailing comment (`actions/checkout@3d3c42e… # v7.0.1`), and
+the Supabase CLI is pinned by `version: 3.5.0`. An upstream release changes
+nothing here until a commit does. The token is least-privilege: nothing at the
+workflow level, `contents: read` for every job, `contents: write` only for
+`publish PWA` (its gh-pages push). An upgrade is a change of its own:
+
+1. The SHA and the comment change together, in their own PR: Dependabot's
+   monthly `github-actions` update (`.github/dependabot.yml`, seven-day
+   cooldown) does this, or a hand edit.
+2. Check the SHA is that release's commit,
+   `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`, and read the
+   release notes between the old and new release.
+3. `checkout`, `setup-node` and `setup-deno` run in `ci.yml`, so the PR's own
+   CI exercises them. `supabase/setup-cli` and `peaceiris/actions-gh-pages`
+   run only here: after merging, watch that deploy (`gh run watch`), every
+   `backend check:` step, `db push`, the four function deploys and the
+   `receipt sha=… served_sha=…` line. Merging a change to `deploy.yml` runs
+   the whole deploy, Pages included.
+4. The CLI: read its changelog for `db push` and `functions deploy` first
+   (3.x changed the default target of `db push` and added a confirmation
+   prompt; the flags' comments in `deploy.yml` say why each is there), keep
+   `--remote`, `--yes` and `--include-all`, run
+   `node --test scripts/check-deploy-contract.test.mjs`, and watch the first
+   deploy the same way.
+
+A bad upgrade is undone by reverting its PR. Deno (`v2.x`), Node (`.nvmrc`),
+`postgres:16` and the runner image still float within a major. CI resolves
+every function's graph against its committed `deno.lock` with `--frozen`
+before running it, uses `npm ci` for every install, and fails any job that
+rewrote or created a lockfile, so a dependency change shows up as a red check
+and a reviewed lock diff, never silently.
+
 ## 2026-10-01 per-exercise prefs sync (`feat/exercise-prefs-sync`)
 
 Not yet released; it ships inside Version D (see "Version D release" below).
