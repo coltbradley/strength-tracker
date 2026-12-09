@@ -35,8 +35,25 @@ const POSITIVE_ONLY = new Set(["gct", "vertical_oscillation", "vertical_ratio", 
 export function validSample(channel: string, v: number | null): v is number {
   if (v === null || !Number.isFinite(v)) return false;
   if (channel === "gct_balance") return v > 0 && v < 100;
+  // Beat-to-beat intervals, ms: 300 to 20 bpm (the parser's own bounds).
+  if (channel === "rr") return v >= 200 && v <= 3000;
   if (POSITIVE_ONLY.has(channel)) return v > 0;
   return true;
+}
+
+/**
+ * The rr channel (TP-6) has one element per heartbeat, not per record, so it
+ * is NOT index-aligned with the time channel: its elapsed time is the running
+ * sum of its own intervals. An invalid beat adds nothing to that clock.
+ */
+function rrClock(samples: (number | null)[]): number[] {
+  const out: number[] = [];
+  let ms = 0;
+  for (const v of samples) {
+    out.push(ms / 1000);
+    if (validSample("rr", v)) ms += v;
+  }
+  return out;
 }
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -48,6 +65,7 @@ export function summarizeStream(
 ): StreamSummary {
   const n = s.samples.length;
   const valid = s.samples.filter((v) => validSample(s.channel, v)) as number[];
+  if (s.channel === "rr") time = rrClock(s.samples);
   const elapsedAt = (i: number) => {
     const t = time?.[i];
     if (typeof t === "number" && Number.isFinite(t)) return Math.round(t);

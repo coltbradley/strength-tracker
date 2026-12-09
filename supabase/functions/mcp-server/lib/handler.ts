@@ -91,6 +91,7 @@ import {
   registerProposeDeload,
 } from "../tools/adaptation.ts";
 import { registerCalculateZones, registerGetGuardrails } from "../tools/guardrails.ts";
+import { registerGetZoneSets, registerProposeZoneSet } from "../tools/zone_sets.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
 // C · the loop
@@ -195,6 +196,12 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   // update_planned_workout.
   registerGetGuardrails(server, db, ctx);
   registerCalculateZones(server, db, ctx);
+  // TP-6 running anchors. get_zone_sets is a read; propose_zone_set writes an
+  // unconfirmed zone_sets row whose trigger refuses a confirmation from
+  // anything but the athlete's own session, so it stays ON for the in-app
+  // coach. There is no confirm tool: no service-role caller can confirm.
+  registerGetZoneSets(server, db, ctx);
+  registerProposeZoneSet(server, db, ctx);
   return server;
 }
 

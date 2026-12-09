@@ -24,7 +24,6 @@ const baseFixtures = (): Record<string, unknown[]> => ({
       set_type: "working",
       reps_min: 5,
       reps_max: 5,
-      exercises: { name: "Barbell Squat" },
     },
     {
       id: RX_WARMUP,
@@ -32,8 +31,10 @@ const baseFixtures = (): Record<string, unknown[]> => ({
       set_type: "warmup",
       reps_min: 8,
       reps_max: 10,
-      exercises: { name: "Barbell Squat" },
     },
+  ],
+  exercises: [
+    { id: "Barbell_Squat", name: "Barbell Squat", source: "curated", exercise_owners: [] },
   ],
   v_live_sets: [],
   v_adherence: [],
@@ -211,6 +212,42 @@ Deno.test("skips are returned as recorded, with reasons", async () => {
   const t = h(f);
   const body = payload(await t.run({ session_id: SESSION_ID }));
   assertEquals(body.data.skips, f.session_skips);
+});
+
+Deno.test("#98: prescriptions name only exercises this caller can see, never another account's custom lift", async () => {
+  const f = baseFixtures();
+  // One of the caller's own prescriptions names another account's private
+  // exercise (a row written before ST-137). Each row also carries what the
+  // old `exercises(name)` embed returned, so a reader that trusts it fails.
+  const rx = (id: string, exercise_id: string, name: string) => ({
+    id,
+    exercise_id,
+    set_type: "working",
+    reps_min: 5,
+    reps_max: 5,
+    exercises: { name },
+  });
+  f.prescriptions = [
+    rx("33333333-0000-4000-8000-0000000000a1", "Barbell_Squat", "Barbell Squat"),
+    rx("33333333-0000-4000-8000-0000000000a2", "My_Lift", "My Lift"),
+    rx("33333333-0000-4000-8000-0000000000a3", "Their_Lift", "Their Secret Lift"),
+  ];
+  f.exercises = [
+    { id: "Barbell_Squat", name: "Barbell Squat", source: "curated", exercise_owners: [] },
+    { id: "My_Lift", name: "My Lift", source: "custom", exercise_owners: [{ user_id: TEST_USER }] },
+    { id: "Their_Lift", name: "Their Secret Lift", source: "custom", exercise_owners: [{ user_id: "someone-else" }] },
+  ];
+  const t = h(f);
+  const result = await t.run({ session_id: SESSION_ID });
+  const body = payload(result);
+  assertEquals(
+    body.data.prescriptions.map((p: { exercise_id: string; exercise_name: string | null }) => [p.exercise_id, p.exercise_name]),
+    [["Barbell_Squat", "Barbell Squat"], ["My_Lift", "My Lift"], ["Their_Lift", null]],
+  );
+  assertEquals(JSON.stringify(result).includes("Their Secret Lift"), false, "the private name is nowhere in the answer");
+  const exCall = t.calls.find((c) => c.table === "exercises")!;
+  assertStringIncludes(exCall.columns, "exercise_owners(user_id)");
+  assertStringIncludes(exCall.columns, "source");
 });
 
 Deno.test("every read is scoped to the owner", async () => {

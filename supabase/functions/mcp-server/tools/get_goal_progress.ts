@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
-import { must } from "../lib/db.ts";
+import { must, visibleExerciseIds } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
 
 export function registerGetGoalProgress(
@@ -38,8 +38,22 @@ export function registerGetGoalProgress(
           .eq("user_id", db.ownerId);
         if (args.exercise_id) query = query.eq("exercise_id", args.exercise_id);
 
-        const rows = must(await query.order("exercise_id"), "goal progress");
-        return jsonResult({ count: rows.length, goals: rows });
+        const rows = must(
+          await query.order("exercise_id"),
+          "goal progress",
+        ) as unknown as { exercise_id: string; exercise_name: string | null }[];
+        // v_goal_progress joins `exercises` by id with no visibility check,
+        // and this is the service role: a goal of the caller's naming another
+        // account's custom exercise (one written before 20261001010000) would
+        // print its private name. Such an exercise reads as unnamed, never as
+        // forbidden, through the one visibility rule (#98).
+        const visible = await visibleExerciseIds(db, [
+          ...new Set(rows.map((r) => r.exercise_id)),
+        ]);
+        const goals = rows.map((r) =>
+          visible.has(r.exercise_id) ? r : { ...r, exercise_name: null }
+        );
+        return jsonResult({ count: goals.length, goals });
       }),
   );
 }

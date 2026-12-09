@@ -9,8 +9,9 @@
 -- injected into the coach (a screenshot, a pasted file) could still write
 -- cards without end. Same trigger, same refusal (54000, a message and hint for
 -- the model), four more branches. The body is the live definition
--- (20261208080000, not replaced since) with those branches added; nothing in
--- the first three changes.
+-- (20261208161000, TP-6, which added zone_sets to 20261208080000's three;
+-- pg_get_functiondef on the replayed chain) with those branches added; nothing
+-- in the first four changes.
 --
 -- What counts is what the athlete sees waiting: the rows of each table's
 -- proposals view. The athlete's own write is confirmed by writing it (the
@@ -101,6 +102,11 @@ begin
     v_what := 'disruption proposals';
     select count(*) into v_open from disruptions
      where user_id = new.user_id and confirmed_at is null and dismissed_at is null;
+  elsif tg_table_name = 'zone_sets' then
+    v_cap := 8;
+    v_what := 'zone set proposals';
+    select count(*) into v_open from zone_sets
+     where user_id = new.user_id and confirmed_at is null and dismissed_at is null;
   elsif tg_table_name = 'adaptation_proposals' then
     if exists (
          select 1 from adaptation_proposals a
@@ -154,9 +160,9 @@ revoke all on function public.cap_open_proposals() from public, anon, authentica
 comment on function public.cap_open_proposals() is
   'BEFORE INSERT on the coach-proposal tables: refuses a new PENDING row (54000) once the '
   'athlete has this many waiting: 5 season drafts against the live plan, 10 injury, 10 '
-  'disruption, 8 adaptation, 6 phase change (live plan), 10 annotation, 5 race debrief '
-  '(event not discarded) proposals. Confirmed rows are never counted or refused. ST-183; '
-  'the last four #116.';
+  'disruption, 8 zone set, 8 adaptation, 6 phase change (live plan), 10 annotation, 5 race '
+  'debrief (event not discarded) proposals. Confirmed rows are never counted or refused. '
+  'ST-183; zone_sets TP-6; the last four #116.';
 
 create trigger adaptation_proposals_open_cap
   before insert on adaptation_proposals

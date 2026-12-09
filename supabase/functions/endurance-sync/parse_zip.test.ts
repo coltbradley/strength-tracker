@@ -133,10 +133,14 @@ Deno.test("zip: encrypted entries and non-zips are refused", async () => {
 // ------------------------------------------------ review fixes (PR #51)
 
 import { Encoder, Profile } from "@garmin/fitsdk";
-import { buildStreams, parseGpx } from "./parse.ts";
+import { buildStreams, parseGpx, rrStream } from "./parse.ts";
 
-/** A tiny FIT, encoded here: `sessions` legs, developer power at scale 10. */
-function encodeFit({ sessions = 1, devPower = false } = {}): Uint8Array {
+/**
+ * A tiny FIT, encoded here: `sessions` legs, developer power at scale 10, and
+ * `hrv` messages (each up to five beat-to-beat intervals in seconds; 65.535 is
+ * the invalid marker, 0xFFFF raw).
+ */
+function encodeFit({ sessions = 1, devPower = false, hrv = [] as number[][] } = {}): Uint8Array {
   const M = Profile.MesgNum;
   const start = new Date("2026-02-01T08:00:00Z");
   const at = (s: number) => new Date(start.getTime() + s * 1000);
@@ -158,6 +162,7 @@ function encodeFit({ sessions = 1, devPower = false } = {}): Uint8Array {
     if (devPower) rec.developerFields = { 0: 2800 };
     on(M.RECORD, rec);
   }
+  for (const time of hrv) on(M.HRV, { time });
   for (let s = 0; s < sessions; s++) {
     on(M.SESSION, {
       timestamp: at(59), startTime: at(s * 30), totalElapsedTime: 30, totalTimerTime: 30,
@@ -173,6 +178,39 @@ Deno.test("FIT: developer power has the descriptor's scale applied (2800 raw at 
   const power = p.streams.find((s) => s.channel === "power")!;
   assertEquals(power.samples[0], 280);
   assertEquals(p.activity.avg_power_w, 280);
+});
+
+// ------------------------------------------------ TP-6: the rr channel
+
+Deno.test("FIT: hrv messages become the rr stream in ms, padding dropped, an invalid beat kept as null", () => {
+  const p = parseFit(encodeFit({
+    hrv: [
+      [0.8, 0.812, 0.79, 0.805, 0.801],
+      [0.799, 65.535, 0.15, 0.81, 0.82], // an invalid slot and a 150 ms "beat" inside the sequence
+      [0.83, 65.535, 65.535],           // the last message's padding
+    ],
+  }));
+  const rr = p.streams.find((s) => s.channel === "rr")!;
+  assertEquals(rr.samples, [800, 812, 790, 805, 801, 799, null, null, 810, 820, 830]);
+  assertEquals([rr.unit, rr.sample_count, rr.stride_s, rr.power_source], ["ms", 11, null, null]);
+  // Every other channel is still index-aligned with time; rr has its own clock.
+  const time = p.streams.find((s) => s.channel === "time")!;
+  assertEquals(time.sample_count, 60);
+});
+
+Deno.test("FIT: no hrv messages, or none valid, is no rr row (not recorded, never zeros)", () => {
+  assertEquals(parseFit(encodeFit()).streams.some((s) => s.channel === "rr"), false);
+  assertEquals(parseFit(encodeFit({ hrv: [[65.535, 65.535]] })).streams.some((s) => s.channel === "rr"), false);
+  assertEquals(parseFit(FIXTURE).streams.some((s) => s.channel === "rr"), false, "the fixture has no strap");
+});
+
+Deno.test("rrStream: beats are never decimated; past the cap the FIRST 20,000 are kept", () => {
+  const msgs = Array.from({ length: 4_001 }, (_, m) => ({ time: [0.6, 0.61, 0.62, 0.63, 0.64].map((v) => v + (m % 2) * 0.1) }));
+  const rr = rrStream(msgs)!;
+  assertEquals(rr.sample_count, 20_000);
+  assertEquals(rr.samples.length, 20_000);
+  assertEquals(rr.samples.slice(0, 6), [600, 610, 620, 630, 640, 700]);
+  assertEquals(rr.samples[19_999], 740, "the 4,000th message's last beat; the 4,001st is dropped");
 });
 
 Deno.test("FIT: a multi-sport file is refused, not merged into one activity", () => {

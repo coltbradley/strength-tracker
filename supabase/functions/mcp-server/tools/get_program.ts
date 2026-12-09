@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { inChunksPaged } from "../lib/chunk.ts";
-import { must } from "../lib/db.ts";
+import { must, visibleExerciseIds } from "../lib/db.ts";
 import {
   guard,
   jsonResult,
@@ -28,7 +28,8 @@ interface PrescriptionRow {
   id: string;
   position: number;
   exercise_id: string;
-  exercise_name: string;
+  /** null when the exercise is not visible to this caller (#98) */
+  exercise_name: string | null;
   set_type: string;
   section: string | null;
   tracking: string;
@@ -227,9 +228,22 @@ export function registerGetProgram(
               .range(from, to),
         );
 
+        // v_resolved_prescriptions joins `exercises` by id with no visibility
+        // check, and this is the service role: a prescription of the caller's
+        // naming another account's custom exercise would print its private
+        // name. Such an exercise reads as unnamed, never as forbidden, through
+        // the one visibility rule (#98). exercise_id stays exactly as stored:
+        // update_planned_workout edits from this read.
+        const visible = await visibleExerciseIds(db, [
+          ...new Set(rx.map((r) => r.exercise_id)),
+        ]);
+
         const byWorkout = new Map<string, PrescriptionRow[]>();
         for (const r of rx) {
-          const { planned_workout_id, ...rest } = r;
+          const { planned_workout_id, ...named } = r;
+          const rest = visible.has(named.exercise_id)
+            ? named
+            : { ...named, exercise_name: null };
           const list = byWorkout.get(planned_workout_id);
           if (list === undefined) byWorkout.set(planned_workout_id, [rest]);
           else list.push(rest);
