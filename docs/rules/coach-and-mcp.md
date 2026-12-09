@@ -64,7 +64,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
     without them, and in the block it points at the SAFETY section rather
     than repeating it.
   - Exercise ids in it pass `hiddenExerciseIds`, and an entry naming a
-    hidden one is dropped: an id is a slug of its name.
+    hidden one is dropped: an id is a slug of its name. An outcome naming
+    one anywhere in its measures is dropped whole, never edited.
+  - `outcomes` is the last three measured adaptations, frozen as the
+    check-back job stored them, or `none`. Over 4 KB they go right after the
+    citation text, the older ones first (#188).
   - Both readers refuse a `state_version` they do not know.
   (decisions.md 2026-12-09.)
 - Not yet: the spec's live-state payload (sets still queued on the device).
@@ -166,7 +170,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - Every proposal is checked against the safety holds on each side it changes
   (`lib/provenance.ts` `allowedActionsEngine`), so the stored `guardrail` is
   the engine's answer, never `not_evaluated`.
-- Outcomes reach the model only as frozen rows, through
+- Outcomes reach the model only as frozen rows: the last three in the
+  training state (`coach_state`, #188) and every one through
   `get_adaptation_proposals`, with every entry that names a hidden exercise
   dropped. decisions.md 2026-12-09 has the measurement set.
 

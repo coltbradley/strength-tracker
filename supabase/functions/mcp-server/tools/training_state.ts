@@ -37,7 +37,8 @@ export function registerGetTrainingState(server: McpServer, db: Db, ctx: Request
         "and open confirmed injuries), this week's load per modality beside their usual band, the " +
         "6-week and 7-day load lines, this week's running and legs, domain minutes over 7 days, " +
         "running anchors, the Strength panel, fatigue flags, phase gates as counts, how they feel " +
-        "(each signal its own mean with n), training gaps, adaptations, allowed_today (per modality, " +
+        "(each signal its own mean with n), training gaps, adaptations, the last three measured outcomes " +
+        "of past adaptations (frozen as the check-back stored them), allowed_today (per modality, " +
         "the closed list of actions the rules allow, with ranges and the rule ids that bound them) and " +
         "evidence for every rule it names. Read it before proposing a change. " +
         TRAINING_STATE_READING,
