@@ -1,5 +1,5 @@
 {
-  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. gr_progression and gr_load_range (TP-7, ST-126: 20261208200000) are the progression table of the training-picture spec section 5.3 with the steps as arguments; the tie at exactly target RPE holds (docs/decisions.md 2026-12-08, Allowed actions and the progression table). The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here. The gr_cs_fit, gr_cp_fit, gr_hr_zones and zone_set_resolve cases (TP-6, ST-125: the same spec, sections 4.2-4.3; migration 20261208161000) pin the running anchors: least squares over the efforts, the AeT bands of zones.aet_bands (Z2 = AeT - z2_width_pct to AeT, Z3 to 0.95 x LTHR), and each method's inputs, value and confidence.",
+  "about": "Guardrail rules (ST-97). The SQL functions in supabase/migrations/20261207060100_guardrail_rules.sql are the authority; these vectors are hand-computed from the spec (docs/superpowers/specs/2026-12-06-adaptive-training-design.md section 7) and replayed against them by scripts/guardrail-vectors.test.mjs. A native port replays the same file. `expect` is a subset of the returned verdict (numbers compared as numbers); `throws` is the SQLSTATE. Changing an expected OUTPUT is a behaviour change and needs a docs/decisions.md entry. gr_progression and gr_load_range (TP-7, ST-126: 20261208200000) are the progression table of the training-picture spec section 5.3 with the steps as arguments; the tie at exactly target RPE holds (docs/decisions.md 2026-12-08, Allowed actions and the progression table). The guardrail_catalogue and guardrail_override_valid cases pin the training-picture rows (TP-1, ST-120: docs/superpowers/specs/2026-12-07-training-picture-and-coach-state.md section 10) until the rule functions that read them land: each row's tag, precedence, defaults and bounds, and that overrides stay inside those bounds. Every number in them is a placeholder awaiting the owner's confirmation (ST-181); confirming or changing one is a new migration, a decision entry and the matching case here. The gr_cs_fit, gr_cp_fit, gr_hr_zones and zone_set_resolve cases (TP-6, ST-125: the same spec, sections 4.2-4.3; migration 20261208161000) pin the running anchors: least squares over the efforts, the AeT bands of zones.aet_bands (Z2 = AeT - z2_width_pct to AeT, Z3 to 0.95 x LTHR), and each method's inputs, value and confidence. The strength.fatigue_flags cases (#155, migration 20261209060000) pin the fatigue flags' rule, which carries no number: CONVENTION, precedence 6, no parameter, so no override moves it; v_strength_fatigue_flags computes the flags (scripts/validate-db.mjs).",
   "functions": {
     "gr_spike_cap": {
       "args": [
@@ -2312,6 +2312,19 @@
               }
             }
           }
+        },
+        {
+          "name": "strength.fatigue_flags: like-with-like flags on one lift, a CONVENTION behaviour with no parameter (Bell 2023)",
+          "args": [],
+          "expect": {
+            "strength.fatigue_flags": {
+              "tag": "CONVENTION",
+              "precedence": 6,
+              "domain": "strength",
+              "source": "Bell 2023 (coach consensus)",
+              "params": {}
+            }
+          }
         }
       ]
     },
@@ -2541,6 +2554,16 @@
             "zones.aet_bands",
             {
               "z2_width_pct": 20
+            }
+          ],
+          "expect": false
+        },
+        {
+          "name": "strength.fatigue_flags: has no parameter, so no override can move it or switch it off",
+          "args": [
+            "strength.fatigue_flags",
+            {
+              "sessions": 3
             }
           ],
           "expect": false
