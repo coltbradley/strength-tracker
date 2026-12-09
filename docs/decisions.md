@@ -7579,4 +7579,4 @@ quiet phase.
   a strength test's sets on its day, whatever date it is evaluated for, so a
   key session done after the Not yet reads as passing on its day too, and
   does not bring row 7 back. The gate evaluator, not this rule, is the
-  place to fix that (GitHub issue filed with this entry).
+  place to fix that (#203).
