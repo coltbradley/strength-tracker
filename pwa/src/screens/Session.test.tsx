@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -66,6 +67,14 @@ vi.mock("../lib/currentUser", () => ({
 import { outbox } from "../lib/sync";
 import { getServerSessionSets } from "../lib/data";
 import { Session } from "./Session";
+
+// #148: every wait in this file is bounded at 5 s, not the 1 s default of
+// findBy*, waitFor and vi.waitFor, and a test at 30 s, not 5 s. On a
+// throttled CPU the first render alone took over a second and a whole test
+// over five, so the verdict depended on the machine's speed. A wait still
+// fails when what it waits for never happens.
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(cleanup);
 
@@ -276,8 +285,9 @@ describe("Session log lock", () => {
     fireEvent.click(sheet.getByRole("button", { name: "increase reps by 1" }));
     fireEvent.click(saveButton);
 
-    await vi.waitFor(() =>
-      expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1),
+    await vi.waitFor(
+      () => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1),
+      { timeout: 5_000 },
     );
     const [correctionSessionId, replacement, originalId] =
       vi.mocked(outbox.enqueueCorrection).mock.calls[0] ?? [];
@@ -368,7 +378,7 @@ describe("Session log lock", () => {
       expect(
         screen.getByRole("heading", { level: 2, name: /back squat/i }),
       ).toBeTruthy();
-    });
+    }, { timeout: 5_000 });
   });
 });
 
