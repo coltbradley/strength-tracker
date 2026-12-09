@@ -14,6 +14,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { viWaitFor } from "../test-wait";
 import { MemoryRouter } from "react-router-dom";
 import {
   cacheGet,
@@ -627,7 +628,7 @@ describe("Session focus presentation", () => {
     await new Promise((resolve) => window.setTimeout(resolve, 250));
     fireEvent.click(screen.getByRole("button", { name: /^log extra set$/i }));
 
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(2));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(2));
     expect(vi.mocked(outbox.enqueue).mock.calls[1]?.[0]).toMatchObject({
       table: "sets",
       payload: { exercise_id: "bench-press", set_index: 1 },
@@ -645,11 +646,11 @@ describe("Session focus presentation", () => {
     await seed("reps", [bench]);
     render(<MemoryRouter><Session /></MemoryRouter>);
 
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(dockValue("load")).toBe("225.25"),
     );
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(outbox.enqueue).mock.calls[0]?.[0]).toMatchObject({
       payload: { entered_load: 225.25, entered_unit: "lb" },
     });
@@ -663,11 +664,11 @@ describe("Session focus presentation", () => {
     await seed("reps", [bench]);
     render(<MemoryRouter><Session /></MemoryRouter>);
 
-    await vi.waitFor(() => expect(dockValue("load")).toBe("220"));
+    await viWaitFor(() => expect(dockValue("load")).toBe("220"));
     // the plan's own number rides quietly beside it
     expect(screen.getByText("plan 100 kg")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     const payload = firstQueuedSet();
     expect(payload).toMatchObject({ load_kg: 99.79, entered_load: 220, entered_unit: "lb", load_entry: "total" });
     expectAcceptedAuthoredLoad(payload);
@@ -682,9 +683,9 @@ describe("Session focus presentation", () => {
     await seed("reps", [pair]);
     render(<MemoryRouter><Session /></MemoryRouter>);
 
-    await vi.waitFor(() => expect(dockValue("load")).toBe("110"));
+    await viWaitFor(() => expect(dockValue("load")).toBe("110"));
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     const payload = firstQueuedSet();
     expect(payload).toMatchObject({ load_kg: 99.79, entered_load: 110, entered_unit: "lb", load_entry: "per_side" });
     expectAcceptedAuthoredLoad(payload);
@@ -704,7 +705,7 @@ describe("Session focus presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "5" }));
     fireEvent.click(screen.getByRole("button", { name: "SET LOAD" }));
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     const payload = firstQueuedSet();
     expect(payload).toMatchObject({ load_kg: 102.06, entered_load: 225, entered_unit: "lb", load_entry: "total" });
     expectAcceptedAuthoredLoad(payload);
@@ -733,7 +734,7 @@ describe("Session focus presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Focus" }));
 
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     const payload = firstQueuedSet();
     expect(payload).toMatchObject({ load_kg: 102.06, entered_load: 225, entered_unit: "lb" });
     expectAcceptedAuthoredLoad(payload);
@@ -746,7 +747,7 @@ describe("Session focus presentation", () => {
       entered_load: 60, entered_unit: "kg" as const, load_entry: "total" as const };
     await seed("reps", [bench]);
     render(<MemoryRouter><Session /></MemoryRouter>);
-    await vi.waitFor(() => expect(dockValue("load")).toBe("60"));
+    await viWaitFor(() => expect(dockValue("load")).toBe("60"));
 
     switchUnit("Show weights in pounds");
     // 60 kg is 132.3 lb: not a number anyone loads. The nearest 5 lb is 130.
@@ -759,7 +760,7 @@ describe("Session focus presentation", () => {
 
     switchUnit("Show weights in pounds");
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     const payload = firstQueuedSet();
     expect(payload).toMatchObject({ load_kg: 58.97, entered_load: 130, entered_unit: "lb" });
     expectAcceptedAuthoredLoad(payload);
@@ -771,7 +772,7 @@ describe("Session focus presentation", () => {
     await seed();
     const first = render(<MemoryRouter><Session /></MemoryRouter>);
     await unitToggle("Show weights in pounds");
-    await vi.waitFor(() => {
+    await viWaitFor(() => {
       const toggle = unitButton("Show weights in pounds");
       expect(toggle.isConnected).toBe(true);
       expect(toggle.hasAttribute("disabled")).toBe(false);
@@ -786,7 +787,7 @@ describe("Session focus presentation", () => {
     const [writeOwner, writeSession, writePatch, isCurrent] = sessionPrefsMock.write.mock.calls.at(-1)!;
     expect([writeOwner, writeSession, writePatch]).toEqual([receiptOwner, active.id, { unit: "lb" }]);
     expect(isCurrent?.()).toBe(true);
-    await vi.waitFor(async () => expect(await cacheGet(cacheKeys.sessionPrefs(receiptOwner, active.id))).toMatchObject({ unit: "lb" }));
+    await viWaitFor(async () => expect(await cacheGet(cacheKeys.sessionPrefs(receiptOwner, active.id))).toMatchObject({ unit: "lb" }));
     expect(getUnit()).toBe("kg");
     first.unmount();
 
@@ -805,15 +806,15 @@ describe("Session focus presentation", () => {
     expect((await unitToggle("Show weights in pounds")).getAttribute("aria-pressed")).toBe("true");
     receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
     act(() => { for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId); });
-    await vi.waitFor(() => expect(unitButton("Show weights in kilograms").getAttribute("aria-pressed")).toBe("true"));
+    await viWaitFor(() => expect(unitButton("Show weights in kilograms").getAttribute("aria-pressed")).toBe("true"));
     expect(await cacheGet(cacheKeys.sessionPrefs(receiptIdentity.userId, active.id))).toBeUndefined();
     receiptIdentity.userId = receiptOwner;
     const readsBeforeOwnerA = sessionPrefsMock.read.mock.calls.length;
     act(() => { for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId); });
-    await vi.waitFor(() => expect(sessionPrefsMock.read.mock.calls.length).toBeGreaterThan(readsBeforeOwnerA));
+    await viWaitFor(() => expect(sessionPrefsMock.read.mock.calls.length).toBeGreaterThan(readsBeforeOwnerA));
     const ownerARead = sessionPrefsMock.read.mock.results.at(-1)?.value as Promise<sessionPrefs.SessionPrefs> | undefined;
     await act(async () => { await ownerARead; });
-    await vi.waitFor(() => expect(unitButton("Show weights in pounds").getAttribute("aria-pressed")).toBe("true"));
+    await viWaitFor(() => expect(unitButton("Show weights in pounds").getAttribute("aria-pressed")).toBe("true"));
     cleanup();
 
     const nextSession = { ...active, id: "session-focus-next" };
@@ -848,7 +849,7 @@ describe("Session focus presentation", () => {
 
     // the screen opens on the device unit and canonical order, not a spinner
     fireEvent.click(await screen.findByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalled());
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalled());
     expect(screen.queryByText("Loading workout choices…")).toBeNull();
 
     // the owner arriving later does not put the screen back behind the read
@@ -874,7 +875,7 @@ describe("Session focus presentation", () => {
     await seed();
     render(<MemoryRouter><Session /></MemoryRouter>);
     const log = await screen.findByRole("button", { name: "LOG SET" });
-    await vi.waitFor(() => expect((log as HTMLButtonElement).disabled).toBe(false));
+    await viWaitFor(() => expect((log as HTMLButtonElement).disabled).toBe(false));
 
     const ownerB = "bbbbbbbb-2222-4222-8222-222222222222";
     receiptIdentity.userId = ownerB;
@@ -903,7 +904,7 @@ describe("Session focus presentation", () => {
     // flipping back to A releases the hold
     receiptIdentity.userId = receiptOwner;
     act(() => { for (const listener of receiptIdentity.listeners) listener(receiptOwner); });
-    await vi.waitFor(() => expect(screen.queryByText(/belongs to another account/i)).toBeNull());
+    await viWaitFor(() => expect(screen.queryByText(/belongs to another account/i)).toBeNull());
   });
 
   it("F-8: with no known owner the unit switch still applies locally, and the owner arriving keeps the choice and saves it", async () => {
@@ -917,7 +918,7 @@ describe("Session focus presentation", () => {
     const toPounds = await unitToggle("Show weights in pounds");
     expect((toPounds as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(toPounds);
-    await vi.waitFor(() => expect(unitButton("Show weights in kilograms").getAttribute("aria-pressed")).toBe("false"));
+    await viWaitFor(() => expect(unitButton("Show weights in kilograms").getAttribute("aria-pressed")).toBe("false"));
     expect(unitButton("Show weights in pounds").getAttribute("aria-pressed")).toBe("true");
     expect(getUnit()).toBe("kg"); // the device default is untouched
 
@@ -925,7 +926,7 @@ describe("Session focus presentation", () => {
     await cacheSet(cacheKeys.sessionPrefs(receiptOwner, active.id), { unit: "kg" });
     receiptIdentity.userId = receiptOwner;
     act(() => { for (const listener of receiptIdentity.listeners) listener(receiptOwner); });
-    await vi.waitFor(() => expect(sessionPrefsMock.write).toHaveBeenCalled());
+    await viWaitFor(() => expect(sessionPrefsMock.write).toHaveBeenCalled());
     expect(sessionPrefsMock.write.mock.calls.at(-1)?.[2]).toEqual({ unit: "lb" });
     expect(unitButton("Show weights in pounds").getAttribute("aria-pressed")).toBe("true");
     expect(getUnit()).toBe("kg");
@@ -950,7 +951,7 @@ describe("Session focus presentation", () => {
       return sessionPrefsMock.actualRead!(ownerId, sessionId);
     });
     render(<MemoryRouter><Session /></MemoryRouter>);
-    await vi.waitFor(() => expect(releaseOwnerA).toBeDefined());
+    await viWaitFor(() => expect(releaseOwnerA).toBeDefined());
 
     receiptIdentity.userId = ownerB;
     act(() => { for (const listener of receiptIdentity.listeners) listener(ownerB); });
@@ -975,12 +976,12 @@ describe("Session focus presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "5" }));
     fireEvent.click(screen.getByRole("button", { name: "SET LOAD" }));
     switchUnit("Show weights in pounds");
-    await vi.waitFor(() => expect(messages).toContain("Unit choice may reset after reload"));
+    await viWaitFor(() => expect(messages).toContain("Unit choice may reset after reload"));
     expect(dockValue("load")).toBe("55.1");
     expect(getUnit()).toBe("kg");
 
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     const payload = firstQueuedSet();
     expect(payload).toMatchObject({ load_kg: 25, entered_load: 25, entered_unit: "kg", load_entry: "total" });
     expectAcceptedAuthoredLoad(payload);
@@ -1003,7 +1004,7 @@ describe("Session focus presentation", () => {
     await openToday();
 
     fireEvent.click(screen.getByRole("button", { name: "Move Bench Press down" }));
-    await vi.waitFor(async () =>
+    await viWaitFor(async () =>
       expect(await cacheGet(cacheKeys.sessionPrefs(receiptOwner, active.id))).toMatchObject({
         unit: "lb", entryOrder: ["squat", "bench"],
       }),
@@ -1044,7 +1045,7 @@ describe("Session focus presentation", () => {
     const moveUp = await screen.findByRole("button", { name: "Move Bench Press up" });
     expect(moveUp.hasAttribute("disabled")).toBe(true);
     await act(async () => { rejectWrite(new Error("disk full")); });
-    await vi.waitFor(() => expect(messages).toContain("Workout order may reset after reload"));
+    await viWaitFor(() => expect(messages).toContain("Workout order may reset after reload"));
     expect(moveUp.hasAttribute("disabled")).toBe(false);
     const names = await todayOrder();
     expect(names).toEqual(["Back Squat", "Bench Press"]);
@@ -1068,13 +1069,13 @@ describe("Session focus presentation", () => {
     render(<MemoryRouter><Session /></MemoryRouter>);
 
     fireEvent.click(await screen.findByRole("button", { name: "Log A1" }));
-    await vi.waitFor(() => expect(resolveBatch).toBeTypeOf("function"));
+    await viWaitFor(() => expect(resolveBatch).toBeTypeOf("function"));
     await openToday();
     const moveDown = screen.getByRole("button", { name: /^Move .*Bench Press.* down$/ });
     expect(moveDown.hasAttribute("disabled")).toBe(true);
 
     await act(async () => { resolveBatch(); });
-    await vi.waitFor(() => expect(moveDown.hasAttribute("disabled")).toBe(false));
+    await viWaitFor(() => expect(moveDown.hasAttribute("disabled")).toBe(false));
   });
 
   it("UI-21: a fresh server note replaces a stale acknowledged cached note", async () => {
@@ -1093,7 +1094,7 @@ describe("Session focus presentation", () => {
     vi.mocked(getSetNotesByIds).mockResolvedValue({ [old.id]: "Newer server note" });
     render(<MemoryRouter><Session /></MemoryRouter>);
 
-    await vi.waitFor(async () =>
+    await viWaitFor(async () =>
       expect((await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))?.[old.id]).toBe("Newer server note"),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Note" }));
@@ -1157,11 +1158,11 @@ describe("Session focus presentation", () => {
     let resolveFresh!: (notes: Record<string, string>) => void;
     vi.mocked(getSetNotesByIds).mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve; }));
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-    await vi.waitFor(() => expect(resolveFresh).toBeTypeOf("function"));
+    await viWaitFor(() => expect(resolveFresh).toBeTypeOf("function"));
     fireEvent.click(screen.getByRole("button", { name: "Note" }));
     fireEvent.change(await screen.findByPlaceholderText(NOTE_PLACEHOLDER), { target: { value: "Edited during refresh" } });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    await vi.waitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
+    await viWaitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
     const setId = queuedSessionSetId();
     await act(async () => { resolveFresh({ [setId!]: "Older server text" }); });
     fireEvent.click(screen.getByRole("button", { name: "Note" }));
@@ -1335,14 +1336,14 @@ describe("Session focus presentation", () => {
     const sheet = await screen.findByRole("dialog", { name: /Fix set 1/ });
     fireEvent.click(within(sheet).getByRole("button", { name: "increase reps by 1" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Save correction" }));
-    await vi.waitFor(() => expect(resolveCorrection).toBeTypeOf("function"));
+    await viWaitFor(() => expect(resolveCorrection).toBeTypeOf("function"));
     // a modal sheet is over the screen, but the lock itself is what is tested
     fireEvent.click(screen.getByRole("button", { name: TODAY }));
     const moveDown = screen.getByRole("button", { name: "Move Bench Press down" });
     expect(moveDown.hasAttribute("disabled")).toBe(true);
 
     await act(async () => { resolveCorrection(); });
-    await vi.waitFor(() => expect(moveDown.hasAttribute("disabled")).toBe(false));
+    await viWaitFor(() => expect(moveDown.hasAttribute("disabled")).toBe(false));
     expect(vi.mocked(outbox.enqueueCorrection).mock.calls[0]?.[1]).toMatchObject({
       set_index: 0, session_id: active.id,
     });
@@ -1367,7 +1368,7 @@ describe("Session focus presentation", () => {
     switchUnit("Show weights in pounds");
     expect(dockValue("load")).toBe("225.25");
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     const payload = firstQueuedSet();
     expect(payload).toMatchObject({ load_kg: 102.17, entered_load: 225.25, entered_unit: "lb" });
     expectAcceptedAuthoredLoad(payload);
@@ -1396,7 +1397,7 @@ describe("Session focus presentation", () => {
 
     expect(dockValue("load")).toBe("110.2");
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1));
     const payload = firstQueuedSet();
     expect(payload).toMatchObject({ load_kg: 50, entered_load: 50, entered_unit: "kg", set_index: 1 });
     expectAcceptedAuthoredLoad(payload);
@@ -1423,7 +1424,7 @@ describe("Session focus presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "SET LOAD" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
 
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     const [sessionId, payload, originalId] = vi.mocked(outbox.enqueueCorrection).mock.calls[0]!;
     expect(sessionId).toBe(active.id);
     expect(originalId).toBe(old.id);
@@ -1452,7 +1453,7 @@ describe("Session focus presentation", () => {
       fireEvent.click(fixSheet().getByRole("button", { name: "increase load by 2.5 kg" }));
       fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
 
-      await vi.waitFor(() => expect(consoleError).toHaveBeenCalledWith("[correct set]", expect.any(Error)));
+      await viWaitFor(() => expect(consoleError).toHaveBeenCalledWith("[correct set]", expect.any(Error)));
       expect(await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id))).toEqual([old]);
       expect(await cacheGet<string[]>(cacheKeys.sessionVoids(active.id))).toBeUndefined();
       expect(await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id)))
@@ -1463,7 +1464,7 @@ describe("Session focus presentation", () => {
         old.id,
         "Grip felt uneven",
       );
-      await vi.waitFor(() => expect(fixSheet().getByRole("button", { name: "Save correction" })).toBeTruthy());
+      await viWaitFor(() => expect(fixSheet().getByRole("button", { name: "Save correction" })).toBeTruthy());
       fireEvent.click(fixSheet().getByRole("button", { name: "Cancel" }));
       fireEvent.click(screen.getByRole("button", { name: "List" }));
       expect(screen.getByRole("button", { name: /^Correct logged set 1/ })).toBeTruthy();
@@ -1483,15 +1484,15 @@ describe("Session focus presentation", () => {
       const note = await screen.findByPlaceholderText(NOTE_PLACEHOLDER);
       fireEvent.change(note, { target: { value: "Grip felt uneven" } });
       fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-      await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(2));
-      await vi.waitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
+      await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(2));
+      await viWaitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
       const before = await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id));
       const restBefore = await cacheGet(cacheKeys.sessionRest(active.id));
       expect(before).toHaveLength(1);
       const noteBefore = await cacheGet<Record<string, string>>(cacheKeys.sessionSetNotes(active.id));
 
       await pressRpe(6.5);
-      await vi.waitFor(() => expect(consoleError).toHaveBeenCalledWith("[rate set]", expect.any(Error)));
+      await viWaitFor(() => expect(consoleError).toHaveBeenCalledWith("[rate set]", expect.any(Error)));
 
       expect(await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id))).toEqual(before);
       expect(await cacheGet<string[]>(cacheKeys.sessionVoids(active.id))).toBeUndefined();
@@ -1518,10 +1519,10 @@ describe("Session focus presentation", () => {
     try {
       render(<MemoryRouter><Session /></MemoryRouter>);
       fireEvent.click(await screen.findByRole("button", { name: "List" }));
-      await vi.waitFor(() => expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true"));
+      await viWaitFor(() => expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true"));
       fireEvent.click(await screen.findByRole("button", { name: /^Void logged set 1/ }));
       fireEvent.click(screen.getByRole("button", { name: /^Confirm void logged set 1/ }));
-      await vi.waitFor(() => expect(consoleError).toHaveBeenCalledWith("[remove set]", expect.any(Error)));
+      await viWaitFor(() => expect(consoleError).toHaveBeenCalledWith("[remove set]", expect.any(Error)));
 
       expect(await cacheGet<SetInsert[]>(cacheKeys.sessionSets(active.id))).toEqual([old]);
       expect(await cacheGet<string[]>(cacheKeys.sessionVoids(active.id))).toBeUndefined();
@@ -1558,7 +1559,7 @@ describe("Session focus presentation", () => {
 
     render(<MemoryRouter><Session /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "List" }));
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true"));
+    await viWaitFor(() => expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true"));
     fireEvent.click(await screen.findByRole("button", { name: /^Void logged set 1/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Confirm void logged set 1/ }));
     await waitFor(() => expect(cacheWriteStarted).toHaveBeenCalled());
@@ -1590,7 +1591,7 @@ describe("Session focus presentation", () => {
     fireEvent.click(fixSheet().getByRole("button", { name: "increase load by 5 lb" }));
     fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
 
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     const payload = vi.mocked(outbox.enqueueCorrection).mock.calls[0]?.[1];
     expect(payload.entered_unit).toBe("lb");
     expect(payload.load_kg).not.toBe(old.load_kg);
@@ -1610,14 +1611,14 @@ describe("Session focus presentation", () => {
     fireEvent.change(note, { target: { value: "Grip felt uneven" } });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
 
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(2));
+    await viWaitFor(() => expect(screen.queryByPlaceholderText(NOTE_PLACEHOLDER)).toBeNull());
     expect(vi.mocked(outbox.enqueue).mock.calls[1]?.[0]).toMatchObject({
       table: "set_notes",
       payload: { note: "Grip felt uneven" },
     });
     await pressRpe(6.5);
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(outbox.enqueueCorrection).mock.calls[0]).toMatchObject([
       active.id,
       expect.objectContaining({ rpe: 6.5 }),
@@ -1645,7 +1646,7 @@ describe("Session focus presentation", () => {
       );
 
       fireEvent.click(await screen.findByRole("button", { name: "LOG SET" }));
-      await vi.waitFor(() =>
+      await viWaitFor(() =>
         expect(vi.mocked(outbox.enqueue)).toHaveBeenCalledTimes(1),
       );
       expect(screen.queryByRole("alert")).toBeNull();
@@ -1713,7 +1714,7 @@ describe("Session focus presentation", () => {
     });
     fireEvent.click(log);
 
-    await vi.waitFor(() =>
+    await viWaitFor(() =>
       expect(vi.mocked(outbox.enqueue).mock.calls[0]?.[0]).toMatchObject({
         payload: { exercise_id: "push-up", load_kg: 0 },
       }),
@@ -1984,7 +1985,7 @@ describe("Session focus presentation", () => {
     expect(sheet.textContent).toContain("Bench Press");
     fireEvent.click(within(sheet).getByRole("button", { name: "increase reps by 1" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Save correction" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(outbox.enqueueCorrection).mock.calls[0]?.[1]).toMatchObject({
       exercise_id: "bench-press", reps: 9, set_index: 0,
     });
@@ -2031,7 +2032,7 @@ describe("Session focus presentation", () => {
     ).toContain("9");
 
     fireEvent.click(within(screen.getByRole("dialog", { name: /^Fix / })).getByRole("button", { name: "Save correction" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(outbox.enqueueCorrection).mock.calls[0]?.[1]).toMatchObject({
       exercise_id: "bench-press", reps: 9, load_kg: 20,
     });
@@ -2060,7 +2061,7 @@ describe("Session focus presentation", () => {
     expect(fixSheet().getByRole("button", { name: "reps value — tap to type" }).textContent).toContain("9");
 
     fireEvent.click(fixSheet().getByRole("button", { name: "Save correction" }));
-    await vi.waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(outbox.enqueueCorrection).mock.calls[0]?.[1]).toMatchObject({
       exercise_id: "back-squat", reps: 9,
     });
@@ -2286,12 +2287,12 @@ describe("Session per-set receipts", () => {
     vi.mocked(getExactSetReceiptIds).mockRejectedValue(new Error("read unavailable"));
     render(<MemoryRouter><Session /></MemoryRouter>);
     await inList();
-    await vi.waitFor(() => expect(getExactSetReceiptIds).toHaveBeenCalled());
+    await viWaitFor(() => expect(getExactSetReceiptIds).toHaveBeenCalled());
     // both planned sets are logged, so Bench is a closed row until opened
     const row = screen.queryByRole("button", { name: /^Bench Press — / });
     if (row) fireEvent.click(row);
     await screen.findByRole("button", { name: /^Correct logged set 1/ });
-    await vi.waitFor(() => expect(receiptIdentity.syncedListeners.size).toBeGreaterThan(0));
+    await viWaitFor(() => expect(receiptIdentity.syncedListeners.size).toBeGreaterThan(0));
     const listener = [...receiptIdentity.syncedListeners][0]!;
     await act(async () => {
       listener({ kind: "insert", table: "sets", payload: first }, receiptOwner);
@@ -2319,7 +2320,7 @@ describe("Session per-set receipts", () => {
     render(<MemoryRouter><Session /></MemoryRouter>);
     await inList();
     await screen.findByRole("button", { name: /^Correct logged set 1/ });
-    await vi.waitFor(() => {
+    await viWaitFor(() => {
       expect(receiptIdentity.syncedListeners.size).toBeGreaterThan(0);
       expect(waitingReads.length).toBeGreaterThan(0);
     });
@@ -2332,7 +2333,7 @@ describe("Session per-set receipts", () => {
     expect(await screen.findByRole("note", { name: R.review })).toBeTruthy();
     expect(screen.queryByRole("note", { name: R.synced })).toBeNull();
 
-    await vi.waitFor(() => expect(waitingReads.length).toBeGreaterThan(0));
+    await viWaitFor(() => expect(waitingReads.length).toBeGreaterThan(0));
     await act(async () => {
       for (const resolve of olderReads) resolve({});
     });
@@ -2381,12 +2382,12 @@ describe("Session per-set receipts", () => {
     vi.mocked(getExactSetReceiptIds).mockRejectedValue(new Error("read unavailable"));
     render(<MemoryRouter><Session /></MemoryRouter>);
     await inList();
-    await vi.waitFor(() => expect(getExactSetReceiptIds).toHaveBeenCalled());
+    await viWaitFor(() => expect(getExactSetReceiptIds).toHaveBeenCalled());
     // both planned sets are logged, so Bench is a closed row until opened
     const row = screen.queryByRole("button", { name: /^Bench Press — / });
     if (row) fireEvent.click(row);
     await screen.findByRole("button", { name: /^Correct logged set 1/ });
-    await vi.waitFor(() => expect(receiptIdentity.syncedListeners.size).toBeGreaterThan(0));
+    await viWaitFor(() => expect(receiptIdentity.syncedListeners.size).toBeGreaterThan(0));
     const listener = [...receiptIdentity.syncedListeners][0]!;
 
     await act(async () => {
@@ -2410,7 +2411,7 @@ describe("Session per-set receipts", () => {
       .mockResolvedValue({ setIds: new Set(), voidIds: new Set() });
     render(<MemoryRouter><Session /></MemoryRouter>);
     await inList();
-    await vi.waitFor(() => expect(resolveOld).toBeTypeOf("function"));
+    await viWaitFor(() => expect(resolveOld).toBeTypeOf("function"));
     receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
     await act(async () => {
       for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId);
@@ -2429,7 +2430,7 @@ describe("Session per-set receipts", () => {
       .mockResolvedValue({ setIds: new Set(), voidIds: new Set() });
     render(<MemoryRouter><Session /></MemoryRouter>);
     await inList();
-    await vi.waitFor(() => expect(rejectOld).toBeTypeOf("function"));
+    await viWaitFor(() => expect(rejectOld).toBeTypeOf("function"));
     receiptIdentity.userId = "bbbbbbbb-2222-4222-8222-222222222222";
     await act(async () => {
       for (const listener of receiptIdentity.listeners) listener(receiptIdentity.userId);

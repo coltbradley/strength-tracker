@@ -9,7 +9,8 @@ import "fake-indexeddb/auto";
 
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { viWaitFor } from "../test-wait";
 import { MemoryRouter } from "react-router-dom";
 import { cacheKeys, cacheSet, resetDbForTests } from "../lib/db";
 import { resetAllSettings } from "../lib/settings";
@@ -57,18 +58,6 @@ vi.mock("../lib/sync", () => ({
 import { Session } from "./Session";
 import { outbox } from "../lib/sync";
 import { getExercises, getLastActuals, getServerSessionSets } from "../lib/data";
-
-// #148: every wait in this file is bounded at 5 s, not the 1 s default of
-// findBy* and vi.waitFor, and each test and hook at 30 s, not 5 and 10 s. On
-// a throttled CPU the first render alone (IndexedDB cache reads, the mocked
-// fetches, several effects) took over a second, so the verdict depended on
-// the machine's speed. A wait still fails when what it waits for never
-// happens.
-configure({ asyncUtilTimeout: 5_000 });
-vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
-function waitFor<T>(check: () => T | Promise<T>) {
-  return vi.waitFor(check, { timeout: 5_000 });
-}
 
 const active: ActiveSession = {
   id: "session-focus-d",
@@ -193,7 +182,7 @@ describe("Session focus rest panel", () => {
     await settle();
 
     fireEvent.click(screen.getByRole("button", { name: /^Log A2$/ }));
-    await waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
 
     expect(await screen.findByText("NEXT SET · A1 · Face Pull · set 2 of 2")).toBeTruthy();
     expect(screen.getByRole("button", { name: "End rest now ›" })).toBeTruthy();
@@ -284,7 +273,7 @@ describe("Session focus rest panel", () => {
     // the plan opens on its first warmup
     expect(screen.getByText("SET 1 OF 2 · WARMUP")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^LOG (SET|WARMUP)$/ }));
-    await waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     expect(await screen.findByText("SET 2 OF 2 · WARMUP")).toBeTruthy();
   });
 
@@ -337,7 +326,7 @@ describe("Session focus rest panel", () => {
     fireEvent.click(sheet.getByRole("button", { name: "increase reps by 1" }));
     fireEvent.click(sheet.getByRole("button", { name: "Save correction" }));
 
-    await waitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
+    await viWaitFor(() => expect(vi.mocked(outbox.enqueueCorrection)).toHaveBeenCalledTimes(1));
     const [sessionId, replacement, originalId] = vi.mocked(outbox.enqueueCorrection).mock.calls[0]!;
     expect(sessionId).toBe(active.id);
     const [original] = queuedSets();
@@ -357,7 +346,7 @@ describe("Session focus rest panel", () => {
 
     // the target becomes the elapsed whole seconds, so the rest is over within
     // a second (the clock ticks every 400 ms)
-    await waitFor(() =>
+    await viWaitFor(() =>
       expect(screen.queryByRole("button", { name: "End rest now ›" })).toBeNull(),
     );
     expect(screen.getByText("■ REST OVER")).toBeTruthy();
@@ -523,7 +512,7 @@ describe("Session focus bodyweight added load", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ Add load (belt or vest)" }));
     fireEvent.click(screen.getByRole("button", { name: /^increase added load by / }));
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
-    await waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     expect(queuedSets()[0]!.load_kg).toBeGreaterThan(0);
   });
 
@@ -535,7 +524,7 @@ describe("Session focus bodyweight added load", () => {
     fireEvent.click(screen.getByRole("button", { name: "remove added load" }));
     fireEvent.click(screen.getByRole("button", { name: "LOG SET" }));
 
-    await waitFor(() => expect(queuedSets()).toHaveLength(1));
+    await viWaitFor(() => expect(queuedSets()).toHaveLength(1));
     expect(queuedSets()[0]).toMatchObject({ exercise_id: "push-up", load_kg: 0 });
   });
 });
