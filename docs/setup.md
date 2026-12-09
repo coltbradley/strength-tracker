@@ -599,6 +599,29 @@ Both, not either. Closing sign-up stops the account existing. The allowlist
 stops an account that does exist — one you created for the PWA, or one made
 before you closed the door — from reaching the API key.
 
+### Who may edit the shared exercise library
+
+Every account reads the shared library (every exercise not sourced
+`custom`), so renaming or re-equipping a row there changes it for everyone: the
+name their coach reads, their load-entry and plate defaults, and their Strength
+panel. MCP `update_exercise` changes a shared row only for an account named in
+the `LIBRARY_EDITORS` secret on `mcp-server` (ST-20). Unset, which is the
+default, means nobody may; everyone still edits their own custom exercises.
+To name yourself, optionally:
+
+```bash
+supabase secrets set LIBRARY_EDITORS="<uuid>"        # or "<uuid>,<uuid>"
+supabase functions deploy mcp-server --no-verify-jwt
+```
+
+There is no append: set the whole list each time, and `supabase secrets unset
+LIBRARY_EDITORS` takes everyone off. Only well-formed UUIDs count; anything else
+in the list (`*`, `all`, a typo) names no one. An account that is not listed
+gets a refusal that changes nothing and points at `set_exercise_note`,
+`add_exercise` and the exercise's settings in the app. The in-app coach can
+never edit the library, listed or not. The PWA and the native apps have no
+path that edits a shared row; RLS refuses it (`exercises_update_own_custom`).
+
 ### Add a person
 
 1. **Invite them.** Dashboard → Authentication → Users → Add user → Send
@@ -676,6 +699,7 @@ dashboard's analytics are the thing that is down.
 | Edge function secret              | `ANTHROPIC_API_KEY`                           | the coach's key; the coach 503s without it                                                                                                                         |
 | Edge fn secret (required in prod) | `COACH_ALLOWED_USERS`                         | uuids that may use the coach; unset returns 503. Production MUST set this secret. Setting it has no append: it is the whole list every time. Do not log the value. |
 | Edge fn secret (optional)         | `COACH_LOG_CONTENT`                           | `off` stops storing prompts/answers in `coach_usage`                                                                                                               |
+| Edge fn secret (optional)         | `LIBRARY_EDITORS`                             | `mcp-server`: uuids that may edit shared exercise-library rows; unset or empty means nobody. The whole list every time; non-UUID entries name no one.               |
 | Edge fn secret (optional)         | `SENTRY_DSN`                                  | error tracking for both functions; no-op if unset                                                                                                                  |
 | Edge runtime (auto)               | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`   | injected by platform                                                                                                                                               |
 | PWA build                         | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | public client creds                                                                                                                                                |

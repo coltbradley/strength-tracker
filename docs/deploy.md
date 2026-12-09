@@ -401,6 +401,13 @@ supabase functions deploy mcp-server --no-verify-jwt
 `--no-verify-jwt` is required every deploy: the function does its own bearer
 auth and the gateway must not demand a Supabase JWT.
 
+Secrets it reads, all optional: `SENTRY_DSN`, and `LIBRARY_EDITORS`, the user
+UUIDs that may edit shared exercise-library rows through `update_exercise`
+(ST-20). Unset or empty means nobody, which is the default; set it with
+`supabase secrets set LIBRARY_EDITORS="<uuid>"`, the whole list every time
+([setup.md](setup.md#who-may-edit-the-shared-exercise-library)). Set it before
+the deploy: a running function keeps the old value until it is replaced.
+
 `push-alerts` is deployed the same way (`verify_jwt = false` in
 `supabase/config.toml`, `--no-verify-jwt` in `deploy.yml`). The pg_cron sweep
 sends no Authorization header, so a gateway JWT check rejected it before the

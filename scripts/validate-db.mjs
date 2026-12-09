@@ -1814,6 +1814,59 @@ await check("a custom exercise can only be edited or deleted by its owner", asyn
   assertEq(seededUpd.affectedRows ?? 0, 0, "the shared library is not editable");
 });
 
+await check("ST-20: no authenticated caller updates a shared row of any source, or makes their own row shared", async () => {
+  // The MCP server is the service role, so its gate is LIBRARY_EDITORS in code
+  // (supabase/functions/mcp-server/lib/libraryEditors.ts). This is the client
+  // half: exercises_update_own_custom is the ONLY update policy on exercises,
+  // and it wants source = 'custom' in USING and in WITH CHECK.
+  const updatePolicies = await db.query(
+    `select policyname, roles::text[] as roles from pg_policies
+      where schemaname = 'public' and tablename = 'exercises' and cmd in ('UPDATE', 'ALL')
+      order by policyname`,
+  );
+  assertEq(
+    updatePolicies.rows,
+    [{ policyname: "exercises_update_own_custom", roles: ["authenticated"] }],
+    "one update policy on exercises, for authenticated only",
+  );
+  const errCode = async (run) => {
+    try { await run(); return "accepted"; } catch (e) { return e.code ?? "error"; }
+  };
+  const rows = [
+    ["ST20_Seeded_Lift", "free-exercise-db"],
+    ["ST20_Curated_Lift", "curated"],
+    ["ST20_Edited_Lift", "edited"],
+  ];
+  await db.exec(rows.map(([id, source]) =>
+    `insert into exercises (id, name, primary_muscles, source)
+     values ('${id}', '${id}', array['quadriceps'], '${source}');`).join("\n"));
+  try {
+    for (const [id, source] of rows) {
+      for (const uid of [OWNER, OTHER]) {
+        const upd = await asUser(uid, `update exercises set name = 'Hijacked' where id = '${id}'`);
+        assertEq(upd.affectedRows ?? 0, 0, `${source}: a plain update reaches no row`);
+        assertEq(
+          await errCode(() => asUser(uid,
+            `insert into exercises (id, name, primary_muscles, source)
+             values ('${id}', 'Hijacked', array['quadriceps'], 'custom')
+             on conflict (id) do update set name = excluded.name`)),
+          "42501",
+          `${source}: an upsert (PostgREST merge-duplicates) is refused`,
+        );
+      }
+      const after = await db.query(`select name, source, updated_by from exercises where id = '${id}'`);
+      assertEq(after.rows[0], { name: id, source, updated_by: null }, `${source}: the row is untouched`);
+    }
+    assertEq(
+      await errCode(() => asUser(OWNER, `update exercises set source = 'edited' where id = 'Owner_Only_Lift'`)),
+      "42501",
+      "an owner cannot re-tag their custom row shared",
+    );
+  } finally {
+    await db.exec(`delete from exercises where id in (${rows.map(([id]) => `'${id}'`).join(", ")})`);
+  }
+});
+
 await check("BE-108: authenticated exercise edits cannot forge or metadata-only change the actor stamp", async () => {
   await db.exec(`insert into exercises (id, name, primary_muscles, source)
                  values ('Audit_Actor_Probe', 'Audit Actor Probe', array['quadriceps'], 'custom');
