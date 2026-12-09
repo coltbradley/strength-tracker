@@ -37,6 +37,8 @@ import {
   makeZip,
   mockGarmin,
   type MockGarminOptions,
+  testBudget,
+  untouchableBudget,
 } from "./test_helpers.ts";
 
 const U = "user-a";
@@ -370,7 +372,8 @@ Deno.test("the key never reaches a stored status, a data call or a log", async (
   const logs: string[] = [];
   const { g, d } = deps({ tokenStatus: 401 });
   const res = await handle(new Request("http://x/endurance-sync/sweep", { method: "POST", headers: { "x-sweep-secret": "s3cret" } }), {
-    store, garmin: d, resolveUser: () => Promise.resolve(null), sweepSecret: "s3cret", log: (f) => logs.push(JSON.stringify(f)),
+    store, garmin: d, resolveUser: () => Promise.resolve(null), sweepSecret: "s3cret", budget: untouchableBudget(),
+    log: (f) => logs.push(JSON.stringify(f)),
   });
   const body = await res.text();
   for (const text of [body, ...logs, JSON.stringify(store.statusWrites)]) {
@@ -424,7 +427,10 @@ Deno.test("upload: nothing recognisable is rejected with a reason", async () => 
 
 function handlerDeps(store: FakeStore, o: MockGarminOptions = {}, user: string | null = U): HandlerDeps {
   const g = mockGarmin(o);
-  return { store, garmin: { fetchFn: g.fetchFn, now: () => NOW }, resolveUser: () => Promise.resolve(user), sweepSecret: "s3cret", log: () => {} };
+  return {
+    store, garmin: { fetchFn: g.fetchFn, now: () => NOW }, resolveUser: () => Promise.resolve(user), sweepSecret: "s3cret",
+    budget: testBudget({ now: () => NOW }), log: () => {},
+  };
 }
 
 Deno.test("handler: sweep needs the secret, and an unset secret is closed", async () => {

@@ -85,7 +85,7 @@ export const NEVER_SYNC = [
   "coach_usage", "mcp_tokens", "integration_credentials", "integration_tokens", "ingest_devices",
   "push_config", "push_subscriptions", "push_subscription_revocations", "rest_alerts", "rest_alert_deliveries",
   "report_prompts", "coach_access", "feedback", "plan_creation_receipts", "exercise_owners",
-  "valid_time_zones", "activity_streams",
+  "valid_time_zones", "activity_streams", "endurance_sync_usage",
 ];
 
 /** Adapters so one harness drives PGlite and node-postgres alike. */

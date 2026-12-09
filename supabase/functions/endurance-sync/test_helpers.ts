@@ -2,6 +2,7 @@
 // mocked Garmin Personal API. No assertion library, as in normalize.test.ts.
 // No real credential appears anywhere here; FAKE_KEY is 133 characters of
 // nothing, the length of a real key so the truncation hint is exercised.
+import type { BudgetLimits, BudgetStore, BudgetUsage, SyncBudget } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
 import type { GarminConnection, StatusPatch, Store, WellnessRow } from "./ingest.ts";
 import { heldFlags } from "./store.ts";
@@ -295,6 +296,70 @@ export class FakeStore implements Store {
     const live = d && !d.revoked && (!d.expiresAt || Date.parse(d.expiresAt) > Date.now());
     return Promise.resolve(live ? { deviceId: d!.deviceId, userId: d!.userId } : null);
   }
+}
+
+// ---------------------------------------------------------------- budget
+
+/**
+ * The daily budget's counter in memory, with charge_endurance_sync_budget's
+ * rule (20261209110000; validate-db "ST-141" proves the SQL): add only if
+ * both totals stay within the limits, else add nothing and say what is used.
+ */
+export class FakeBudgetStore implements BudgetStore {
+  /** user -> app_tz; unset is UTC, as app_tz's last fallback. */
+  tz = new Map<string, string>();
+  /** `${user}|${day}` -> totals */
+  usage = new Map<string, { requests: number; bytes: number }>();
+  charges: { userId: string; day: string; requests: number; bytes: number; ok: boolean }[] = [];
+  /** Make every call reject (the database is down). */
+  fail = false;
+
+  userTz(userId: string): Promise<string> {
+    if (this.fail) return Promise.reject(new Error("app_tz: connection refused"));
+    return Promise.resolve(this.tz.get(userId) ?? "UTC");
+  }
+  charge(userId: string, day: string, add: { requests: number; bytes: number }, limits: BudgetLimits): Promise<BudgetUsage> {
+    if (this.fail) return Promise.reject(new Error("charge budget: connection refused"));
+    const key = `${userId}|${day}`;
+    const cur = this.usage.get(key) ?? { requests: 0, bytes: 0 };
+    const next = { requests: cur.requests + add.requests, bytes: cur.bytes + add.bytes };
+    const ok = next.requests <= limits.requests && next.bytes <= limits.bytes;
+    if (ok) this.usage.set(key, next);
+    this.charges.push({ userId, day, ...add, ok });
+    return Promise.resolve({ ok, ...(ok ? next : cur) });
+  }
+}
+
+/** A budget over a FakeBudgetStore; roomy unless the test narrows it. */
+export function testBudget(
+  o: { limits?: Partial<BudgetLimits>; now?: () => Date; store?: FakeBudgetStore } = {},
+): SyncBudget & { store: FakeBudgetStore } {
+  return {
+    store: o.store ?? new FakeBudgetStore(),
+    limits: { requests: 1_000, bytes: 1024 * 1024 * 1024, ...o.limits },
+    now: o.now ?? (() => new Date()),
+  };
+}
+
+/**
+ * A budget nothing may consult: every touch is recorded and refused. For the
+ * routes that are not an athlete's request (/sweep, /mac).
+ */
+export function untouchableBudget(): SyncBudget & { touched: string[] } {
+  const touched: string[] = [];
+  const refuse = (what: string) => {
+    touched.push(what);
+    return Promise.reject(new Error(`the budget was consulted (${what})`));
+  };
+  return {
+    touched,
+    store: { userTz: () => refuse("userTz"), charge: () => refuse("charge") },
+    limits: { requests: 0, bytes: 0 },
+    now: () => {
+      touched.push("now");
+      return new Date();
+    },
+  };
 }
 
 // ---------------------------------------------------------------- garmin

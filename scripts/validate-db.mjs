@@ -13135,6 +13135,97 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- ST-141 endurance-sync daily budget (20261209110000) -------------------
+// The function's side (charged before parsing, 429 and Retry-After, /sweep and
+// /mac exempt, the athlete's day) is endurance-sync/budget.test.ts; this is
+// the counter and its one writer.
+console.log("\nST-141 endurance-sync daily budget:");
+{
+  await db.exec("reset role; select set_config('app.user_id', '', false);");
+  const EA = await freshId();
+  const EB = await freshId();
+  await db.query(`insert into auth.users (id, email) values ($1, 'budget-a@example.test'), ($2, 'budget-b@example.test')`, [EA, EB]);
+  const charge = async (user, day, requests, bytes, maxRequests = 2, maxBytes = 100) => {
+    const c = (await asService(`select charge_endurance_sync_budget($1, $2::date, $3, $4, $5, $6) as c`,
+      [user, day, requests, bytes, maxRequests, maxBytes])).rows[0].c;
+    return { ok: c.ok, requests: c.requests, bytes: c.bytes }; // jsonb orders keys by length
+  };
+  const usage = async (user) =>
+    (await db.query(`select day::text, requests, bytes::int from endurance_sync_usage where user_id = $1 order by day`, [user])).rows
+      .map((r) => [r.day, r.requests, r.bytes]);
+
+  await check("ST-141: the counter is service-role only, never synced, and its charge is an invoker no client may call", async () => {
+    const rls = await db.query(`select relrowsecurity from pg_class where oid = 'public.endurance_sync_usage'::regclass`);
+    assertEq(rls.rows[0].relrowsecurity, true, "RLS on");
+    const pol = await db.query(`select count(*)::int as n from pg_policies where tablename = 'endurance_sync_usage'`);
+    assertEq(pol.rows[0].n, 0, "no policies: service role only");
+    const never = await db.query(`select reason from sync.never_sync where tbl = 'endurance_sync_usage'`);
+    assertEq(never.rows.length, 1, "classified never-sync");
+    const fn = (await db.query(`select p.prosecdef,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        has_function_privilege('service_role', p.oid, 'execute') as svc,
+        array_to_string(p.proconfig, ',') as config
+       from pg_proc p where p.oid = 'public.charge_endurance_sync_budget(uuid, date, integer, bigint, integer, bigint)'::regprocedure`)).rows[0];
+    assertEq([fn.prosecdef, fn.anon, fn.authed, fn.svc], [false, false, false, true], "invoker; service role only");
+    assert(/search_path=public, pg_temp/.test(fn.config), `search_path pinned (${fn.config})`);
+
+    await charge(EA, "2026-12-08", 1, 10);
+    assertEq((await asUser(EA, `select count(*)::int as n from endurance_sync_usage`)).rows[0].n, 0,
+      "not even the athlete reads their own counter");
+    assertEq(await attemptCode(() => asUser(EA, `insert into endurance_sync_usage (user_id, day) values ('${EA}', '2026-12-07')`)),
+      "42501", "a client cannot write a counter");
+    const reset = await asUser(EA, `update endurance_sync_usage set requests = 0 where user_id = '${EA}'`);
+    assertEq(reset.affectedRows ?? 0, 0, "an athlete's reset touches no row (none is visible)");
+    assertEq(await usage(EA), [["2026-12-08", 1, 10]], "and the counter is unchanged");
+    assertEq(await attemptCode(() => asUser(EA, `select charge_endurance_sync_budget('${EB}', '2026-12-08', 1, 0, 1000, 1000)`)),
+      "42501", "a client cannot spend another athlete's budget");
+    assertEq(await attemptCode(() => asUser(EA, `select charge_endurance_sync_budget('${EA}', '2026-12-08', 0, 0, 1000000, 1000000)`)),
+      "42501", "nor its own");
+    await db.exec(`set role anon`);
+    const anon = await attemptCode(() => db.query(`select charge_endurance_sync_budget('${EA}', '2026-12-08', 1, 0, 9, 9)`));
+    await db.exec(`reset role`);
+    assertEq(anon, "42501", "anon may not call it");
+    await asService(`delete from endurance_sync_usage where user_id = $1`, [EA]);
+  });
+
+  await check("ST-141: a charge adds only within both limits, refuses without adding, and each athlete-day is its own", async () => {
+    assertEq(await charge(EA, "2026-12-08", 1, 0), { ok: true, requests: 1, bytes: 0 }, "first request");
+    assertEq(await charge(EA, "2026-12-08", 0, 60), { ok: true, requests: 1, bytes: 60 }, "its bytes");
+    assertEq(await charge(EA, "2026-12-08", 0, 50), { ok: false, requests: 1, bytes: 60 }, "over the bytes: refused, nothing added");
+    assertEq(await charge(EA, "2026-12-08", 1, 0), { ok: true, requests: 2, bytes: 60 }, "second request");
+    assertEq(await charge(EA, "2026-12-08", 1, 0), { ok: false, requests: 2, bytes: 60 }, "third: over the requests");
+    assertEq(await charge(EA, "2026-12-08", 1, 0), { ok: false, requests: 2, bytes: 60 }, "calling past the limit grows nothing");
+    assertEq(await charge(EA, "2026-12-09", 1, 0), { ok: true, requests: 1, bytes: 0 }, "the next day starts at zero");
+    assertEq(await charge(EB, "2026-12-08", 1, 0), { ok: true, requests: 1, bytes: 0 }, "another athlete's day is their own");
+    assertEq(await usage(EA), [["2026-12-08", 2, 60], ["2026-12-09", 1, 0]], "EA's rows");
+    // A charge larger than the limit on a fresh day is refused and writes no row.
+    const EC = await freshId();
+    await db.query(`insert into auth.users (id, email) values ($1, 'budget-c@example.test')`, [EC]);
+    assertEq(await charge(EC, "2026-12-08", 1, 101), { ok: false, requests: 0, bytes: 0 }, "over on its own");
+    assertEq(await charge(EC, "2026-12-08", 3, 0), { ok: false, requests: 0, bytes: 0 }, "too many at once");
+    assertEq(await usage(EC), [], "no row for a refusal");
+    // Zero limits close everything.
+    assertEq(await charge(EC, "2026-12-08", 1, 0, 0, 0), { ok: false, requests: 0, bytes: 0 }, "zero is closed");
+    for (const bad of [[1, -1, 2, 100], [-1, 0, 2, 100], [1, 0, -1, 100], [1, 0, 2, -1], [null, 0, 2, 100]]) {
+      assertEq(await attemptCode(() => charge(EC, "2026-12-08", ...bad)), "22023", `refuses ${JSON.stringify(bad)}`);
+    }
+    assertEq(await attemptCode(() => charge(null, "2026-12-08", 1, 0)), "22023", "a user is required");
+    assertEq(await attemptCode(() => charge("00000000-0000-4000-8000-0000000b0d9e", "2026-12-08", 1, 0)), "23503",
+      "only a real user has a counter");
+  });
+
+  await check("ST-141: a charge keeps five weeks of the athlete's own days, nobody else's", async () => {
+    await asService(`insert into endurance_sync_usage (user_id, day, requests, bytes) values
+      ($1, '2026-10-01', 5, 5), ($1, '2026-11-05', 4, 4), ($2, '2026-10-01', 3, 3)`, [EA, EB]);
+    await charge(EA, "2026-12-10", 1, 0);
+    assertEq((await usage(EA)).map((r) => r[0]), ["2026-11-05", "2026-12-08", "2026-12-09", "2026-12-10"],
+      "older than 35 days before the charged day is gone; 2026-11-05 is exactly 35 and stays");
+    assertEq((await usage(EB)).map((r) => r[0]), ["2026-10-01", "2026-12-08"], "another athlete's rows are not touched");
+  });
+  await asService(`delete from endurance_sync_usage where user_id = any($1::uuid[])`, [[EA, EB]]);
+}
+
 // --- TP-9 (ST-128): proposal provenance and outcome check-back (20261209080000) --
 console.log("\nTP-9 provenance and outcomes:");
 await db.exec("reset role; select set_config('app.user_id', '', false);");

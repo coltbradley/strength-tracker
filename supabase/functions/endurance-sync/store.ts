@@ -6,6 +6,7 @@
 // encrypted in integration_tokens via the same encrypt/decrypt RPCs as every
 // other provider secret.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { BudgetStore } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
 import type { StatusPatch, Store, WellnessRow } from "./ingest.ts";
 import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
@@ -277,6 +278,36 @@ export function supabaseStore(db: SupabaseClient): Store {
         console.warn(JSON.stringify({ event: "ingest_device_stamp_failed", device_id: data.id, error: stampErr.message.slice(0, 200) }));
       }
       return { deviceId: data.id as string, userId: data.user_id as string };
+    },
+  };
+}
+
+/**
+ * The daily budget's counter (ST-141), as the service role. app_tz is the
+ * zone every SQL view buckets the athlete's calendar by; the charge is one
+ * atomic statement in charge_endurance_sync_budget (20261209110000).
+ */
+export function supabaseBudgetStore(db: SupabaseClient): BudgetStore {
+  return {
+    async userTz(userId) {
+      const { data, error } = await db.rpc("app_tz", { p_user_id: userId });
+      if (error) fail("app_tz", error);
+      return typeof data === "string" && data.length > 0 ? data : "UTC";
+    },
+
+    async charge(userId, day, add, limits) {
+      const { data, error } = await db.rpc("charge_endurance_sync_budget", {
+        p_user_id: userId,
+        p_day: day,
+        p_requests: add.requests,
+        p_bytes: add.bytes,
+        p_max_requests: limits.requests,
+        p_max_bytes: limits.bytes,
+      });
+      if (error) fail("charge budget", error);
+      const r = data as { ok?: unknown; requests?: unknown; bytes?: unknown } | null;
+      if (typeof r?.ok !== "boolean") throw new Error("charge budget: unexpected answer");
+      return { ok: r.ok, requests: Number(r.requests ?? 0), bytes: Number(r.bytes ?? 0) };
     },
   };
 }
