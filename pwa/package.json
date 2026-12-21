@@ -19,7 +19,7 @@
     "demo": "VITE_DEMO=1 vite --port 5199"
   },
   "dependencies": {
-    "@sentry/react": "^11.23.0",
+    "@sentry/react": "^11.27.0",
     "@supabase/supabase-js": "^2.120.0",
     "idb": "^8.0.4",
     "react": "^19.3.1",
@@ -27,16 +27,16 @@
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.0",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "fake-indexeddb": "^6.2.8",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^26.1.0",
     "typescript": "~7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.3",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "5.1.2",
     "workbox-core": "7.4.1",
