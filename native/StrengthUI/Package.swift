@@ -5,6 +5,9 @@
 //   StrengthReads         the read contract (`AnalysisReads`, `Cached`,
 //                         `StaleReason`), its row types, a PostgREST
 //                         implementation and fixtures. Foundation only.
+//   StrengthAuth          email-code sign-in, the kept session, its refresh and
+//                         sign-out, over raw HTTP. Foundation only; the
+//                         Keychain store compiles where Security exists.
 //   StrengthPresentation  pure view models: history, lift trends, the season
 //                         timeline, day state. Loads print through StrengthCore.
 //   GarminDelivery        the seam for sending a run workout to a Garmin over
@@ -20,6 +23,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "StrengthReads", targets: ["StrengthReads"]),
+        .library(name: "StrengthAuth", targets: ["StrengthAuth"]),
         .library(name: "StrengthPresentation", targets: ["StrengthPresentation"]),
         .library(name: "GarminDelivery", targets: ["GarminDelivery"]),
         .library(name: "StrengthUI", targets: ["StrengthUI"]),
@@ -33,6 +37,7 @@ let package = Package(
         // only: the apps bind it to Sentry (native/CrashReporting).
         .target(name: "ErrorReports"),
         .target(name: "StrengthReads", dependencies: ["ErrorReports"]),
+        .target(name: "StrengthAuth", dependencies: ["StrengthReads", "ErrorReports"]),
         .target(
             name: "StrengthPresentation",
             dependencies: ["StrengthReads", .product(name: "StrengthCore", package: "StrengthCore")]
@@ -46,6 +51,7 @@ let package = Package(
             ]
         ),
         .testTarget(name: "StrengthReadsTests", dependencies: ["StrengthReads"]),
+        .testTarget(name: "StrengthAuthTests", dependencies: ["StrengthAuth", "StrengthReads"]),
         .testTarget(
             name: "StrengthPresentationTests",
             dependencies: ["StrengthPresentation", "StrengthReads", .product(name: "StrengthCore", package: "StrengthCore")]

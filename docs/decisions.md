@@ -8593,3 +8593,25 @@ from `pg_get_viewdef` of the replayed chain (20261222100000).
     is wrong. When elapsed time is 0, moving time is kept and elapsed is named.
   - Held rows are moved the same way by the migration, losslessly.
   - `activity_laps` is not covered; its raw file can be parsed again.
+
+## 2026-12-22: The Mac signs in on its own small client, and reads one account at a time (ST-165, ST-166)
+
+- **Raw HTTP, not supabase-swift.** The iPhone's sign-in (draft PR #240) uses
+  supabase-swift inside a package that also links GRDB, and is not on main.
+  The Mac needs four calls (code, verify, refresh, logout). `StrengthAuth`
+  makes them over the same `HTTPSend` as the reads, so refresh, sign-out and
+  account changes are tested on Linux with a fake server and Keychain. The
+  design, the words and the configuration names are the iPhone's. One client
+  should own sign-in for both once #240 lands.
+- **Only a short list of codes ends a session.** An unknown refusal keeps it:
+  a wrong sign-out deletes the saved reads, a wrong stay shows a banner. A 5xx
+  shows as "couldn't refresh", where the iPhone counts it as no answer; the
+  session survives in both.
+- **The saved reads have one owner marker** (`AccountCache`), as the PWA's do,
+  not a file per account as the iPhone's do: on a shared Mac the previous
+  person's routes and heart rate should be gone, not set aside.
+- **The Mac asks `app_tz()` for its zone** and shows nothing dated until it has
+  an answer, fresh or saved. This ends the 2026-12-07 stand-in. The PWA and the
+  iPhone keep the device's clock, because a phone travels with the lifter.
+- **History is read whole.** One key, and all of it is there offline. A cursor
+  per page would have made a new cache key with every new session.

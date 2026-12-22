@@ -14,8 +14,8 @@ Branch of origin: `feat/strengthcore-swift`.
 | `StrengthCore/` | `StrengthCore` | Domain types and the pure rules: load maths, display formatting, correction rules, round and rest maths, RPE scale. Foundation only, no I/O, builds on Linux. | Started (this directory) |
 | `StrengthStore/` | `StrengthStore` | Local SQLite schema (GRDB), mutation log, overlay projection, local views, per-account database files, export and repair. | Not started |
 | `StrengthSync/` | `StrengthSync` | Download engine adapter and the upload worker. | Not started |
-| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
-| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Shell: history, trends, season, Garmin placeholder |
+| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
+| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: history, endurance, body, trends, season; Garmin placeholder |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 in draft PR #43 |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Stub |
 
@@ -145,6 +145,11 @@ StrengthUI/
                                     streams, routes, notes, wellness, bodyweight
     FixtureReads.swift FixtureEnduranceReads.swift
                                     made-up data for previews and the shell
+  Sources/StrengthAuth/             Foundation only, builds on Linux
+    AuthAPI.swift                   the four Supabase Auth calls, and what each answer means
+    AccountSession.swift            who is signed in, the one refresh, sign-out, the cache's owner
+    SecretStore.swift               the kept session: the Keychain, or a fake in tests
+    SignInRules.swift               the typed code, the resend wait, the build's configuration
   Sources/StrengthPresentation/     pure view models, builds on Linux
     History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
     Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
@@ -154,6 +159,8 @@ StrengthUI/
 Mac/
   project.yml                       XcodeGen: macOS 14 app, sandboxed, unsigned by default
   Sources/StrengthMacApp.swift      window, sidebar, settings (load unit)
+  Sources/MacAccount.swift          configuration, session and reads; what each state shows
+  Sources/SignInView.swift          email, then the six-digit code
   Sources/AccountWindow.swift       waits for the account's zone, turns the day over
   build.sh                          swift test both packages, then xcodebuild
 ```
@@ -211,6 +218,41 @@ are generated from `native/Mac/project.yml` (`xcodegen generate`) and
 gitignored. CI builds the same target unsigned on every change under
 `native/**` (`.github/workflows/swift.yml`, step "Mac app", with XcodeGen
 2.49.0 pinned by version and sha256).
+
+### Signing in on the Mac
+
+ST-165. The same invite-only email code as the iPhone and the PWA: an email
+without an account is told to ask for an invite, never given one.
+
+```bash
+cp native/Mac/Config/Secrets.example.xcconfig native/Mac/Config/Secrets.xcconfig
+# set SUPABASE_HOST (no https://) and SUPABASE_ANON_KEY (the publishable key)
+native/Mac/build.sh
+open native/Mac/.build/xcode/Build/Products/Debug/StrengthMac.app
+```
+
+- **No configuration, no guess.** Without the two values the app builds (CI
+  does) and says it has no server. It refuses a secret or service_role key.
+- **Signed out shows the sign-in screen, never sample data.** Sample data needs
+  a debug build: `open …/StrengthMac.app --args -sample-data`.
+- **Only the server ends a session.** A refresh with no answer is offline; a
+  5xx, a 429 or an unknown code is "couldn't refresh". Both keep the session
+  and serve the saved reads. A refused refresh token signs out.
+- **One refresh at a time.** A refresh token works once, so concurrent reads
+  wait for the same one, and it is saved before the next use.
+- **A token goes only to its own account's reads**, so a screen left over from
+  another account gets nothing.
+- **Sign-out** (Settings) deletes the Keychain item and the saved reads, works
+  offline, and says so if the Keychain refuses.
+- **The Keychain item is in the login keychain**, because the data protection
+  keychain refuses an app with no team signature. A locally built app gets a
+  new signature with each build, so macOS may ask to allow access again.
+- **Read-only.** The only POSTs are to the sign-in server.
+
+To unify when the iPhone's sign-in (#240) lands: `NoAccount` and the
+clock-skew rule exist in both, `Config/Secrets.xcconfig` is one file per app
+with the same names (`write-secrets.sh` writes only the iPhone's), and one of
+supabase-swift or `StrengthAuth` should own sign-in for both.
 
 ### Crash and error reporting
 
@@ -277,7 +319,6 @@ Owner steps for a notarized Developer ID build instead:
 2. `BUILD_NUMBER=1 NOTARY_PROFILE=strength-notary native/Mac/archive.sh notarize`,
    then send `.build/export/StrengthMac-1.zip`.
 
-What is not built yet: sign-in on the Mac (it shows fixtures, labelled), the
-plan editor (read-only for
+What is not built yet: the plan editor (read-only for
 now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
 which will also need the `com.apple.security.device.usb` entitlement).

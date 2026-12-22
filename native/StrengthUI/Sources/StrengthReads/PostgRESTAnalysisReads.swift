@@ -27,6 +27,17 @@ public struct PostgRESTConfig: Sendable {
 /// nothing came back.
 public typealias HTTPSend = @Sendable (URLRequest) async throws -> (Data, Int)
 
+/// Why there is no access token for a read. Only `signedOut` is an answer
+/// about the session; the others leave it alone (docs/rules/offline.md).
+public enum TokenUnavailable: Error, Equatable, Sendable {
+    /// The refresh got no response: the read is offline.
+    case noAnswer
+    /// The sign-in server answered something that does not end the session.
+    case refused(String)
+    /// Nobody is signed in, or somebody else is.
+    case signedOut
+}
+
 public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     let config: PostgRESTConfig
     let accessToken: @Sendable () async throws -> String
@@ -35,6 +46,8 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     let now: @Sendable () -> Date
     /// Where a refused or unreadable read is reported (ST-159); offline is not.
     let reporter: ErrorReporter
+    /// How long to wait before the one retry of a clock-skew 401.
+    let skewDelay: Duration
 
     public init(
         config: PostgRESTConfig,
@@ -42,8 +55,10 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
         cache: ReadCacheStore,
         send: @escaping HTTPSend = PostgRESTAnalysisReads.urlSessionSend,
         now: @escaping @Sendable () -> Date = { Date() },
-        reporter: ErrorReporter = NoErrorReporter()
+        reporter: ErrorReporter = NoErrorReporter(),
+        skewDelay: Duration = .milliseconds(1500)
     ) {
+        self.skewDelay = skewDelay
         self.reporter = reporter
         self.config = config
         self.accessToken = accessToken
@@ -244,19 +259,12 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     }
 
     func get<T: Decodable>(_ type: T.Type, _ path: String, _ query: [(String, String)]) async throws -> T {
-        var req = request(path, query)
-        do {
-            req.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
-        } catch is URLError {
-            throw ReadError.offline
-        } catch {
-            throw ReadError.refused("not signed in")
-        }
-        let data: Data, status: Int
-        do {
-            (data, status) = try await send(req)
-        } catch {
-            throw ReadError.offline
+        var (data, status) = try await answer(to: request(path, query))
+        if status == 401, Self.isClockSkew(data) {
+            // Auth and PostgREST disagree about the clock, usually just after a
+            // token was issued (ST-114). Waiting fixes it; a new token would not.
+            try? await Task.sleep(for: skewDelay)
+            (data, status) = try await answer(to: request(path, query))
         }
         guard (200..<300).contains(status) else {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -268,6 +276,33 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
         } catch {
             throw ReadError.refused("unreadable response from \(path)", status: status, undecodable: true)
         }
+    }
+
+    /// One request with the current token.
+    private func answer(to request: URLRequest) async throws -> (Data, Int) {
+        var req = request
+        do {
+            req.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+        } catch is URLError {
+            throw ReadError.offline
+        } catch TokenUnavailable.noAnswer {
+            throw ReadError.offline
+        } catch TokenUnavailable.refused(let message) {
+            throw ReadError.refused(message)
+        } catch {
+            throw ReadError.refused("not signed in")
+        }
+        do {
+            return try await send(req)
+        } catch {
+            throw ReadError.offline
+        }
+    }
+
+    /// PostgREST's "JWT issued at future", as pwa/src/lib/clockSkew.ts reads it.
+    static func isClockSkew(_ body: Data) -> Bool {
+        String(decoding: body, as: UTF8.self)
+            .range(of: "issued at future|used before issued|iat.*future", options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// Fetch fresh; on failure serve the cache, saying why.

@@ -1,11 +1,10 @@
 // The Mac app: analysis and planning, read-only for now. A native macOS
 // SwiftUI target (no Catalyst) over the shared StrengthUI package.
 //
-// It runs on `FixtureReads` (made-up data, labelled in the window) until
-// sign-in is shared between the apps: the iPhone v0 owns sign-in through
-// supabase-swift, and `PostgRESTAnalysisReads` only needs its access token
-// (native/README.md, "StrengthUI and the Mac app"). Garmin delivery is the
-// `WorkoutDelivery` seam with its not-built placeholder.
+// It shows the signed-in account's record (`MacAccount`), and the sign-in
+// screen when there is none. Sample data needs a debug build launched with
+// -sample-data. Garmin delivery is the `WorkoutDelivery` seam with its
+// not-built placeholder.
 
 import GarminDelivery
 import StrengthCore
@@ -16,16 +15,18 @@ import SwiftUI
 
 @main
 struct StrengthMacApp: App {
-    /// Crash and error reporting (ST-159): Sentry when the build carries a
-    /// DSN, nothing otherwise. Failed reads will report through it once the
-    /// Mac reads the server (ST-165: `PostgRESTAnalysisReads(reporter:)`).
-    let reporter = CrashReporting.start(dsn: Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String)
+    @State private var account: MacAccount
+
+    init() {
+        // Crash and error reporting (ST-159): Sentry when the build carries a
+        // DSN, nothing otherwise. Refused reads report through it.
+        let reporter = CrashReporting.start(dsn: Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String)
+        _account = State(initialValue: MacAccount(reporter: reporter))
+    }
 
     var body: some Scene {
         WindowGroup("Strength") {
-            AccountWindow(reads: FixtureReads()) { zone in
-                MacRootView(reads: FixtureReads(), usingFixtures: true, delivery: NotBuiltDelivery(), timeZone: zone)
-            }
+            MacWindow(account: account, delivery: NotBuiltDelivery())
         }
         .commands {
             CommandGroup(after: .toolbar) {
@@ -34,7 +35,10 @@ struct StrengthMacApp: App {
             }
         }
         Settings {
-            MacSettingsView()
+            VStack(alignment: .leading, spacing: 0) {
+                MacSettingsView()
+                MacAccountSettings(account: account)
+            }
         }
     }
 }
@@ -91,7 +95,7 @@ struct MacRootView: View {
         } detail: {
             VStack(spacing: 0) {
                 if usingFixtures {
-                    Text("Sample data: sign-in is not wired into the Mac app yet.")
+                    Text("Sample data. None of this is a real person’s training.")
                         .font(.callout)
                         .frame(maxWidth: .infinity)
                         .padding(6)
