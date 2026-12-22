@@ -8593,3 +8593,24 @@ from `pg_get_viewdef` of the replayed chain (20261222100000).
     is wrong. When elapsed time is 0, moving time is kept and elapsed is named.
   - Held rows are moved the same way by the migration, losslessly.
   - `activity_laps` is not covered; its raw file can be parsed again.
+
+## 2026-12-22: A corrected sport outlives the source's label (BE-107)
+
+Branch `fix/keep-corrected-sport`, 20261222400000. Attaching a file reset a
+sport the athlete had corrected, every time: Garmin's summary says `running`
+and its own FIT says `running:generic`.
+
+- **A correction stays `sport` differing from `canonical_sport(sport_raw)`.**
+  Promotion and regrouping already used that; the trigger that re-maps `sport`
+  did not. No "corrected" column, so there is no second rule to disagree.
+- **It cannot see agreement.** An athlete who picks what the source already
+  said, or whose correction a later label matches, looks uncorrected, and the
+  next label is followed. Corrections already overwritten left no trace, so no
+  held row is changed.
+- **A correction does not stop an attached file finding its other copy.** The
+  matcher compares sports, so regrouping asks again with the source's own.
+  Inserts still do not: a copy that arrives after a correction, with no shared
+  FIT file id, stays live beside it, as before.
+- **When a hidden copy takes over, the live row's annotations win** (sport,
+  RPE, name, planned day). The hidden one's are what was said before it was
+  hidden.

@@ -39,6 +39,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   to a held summary through `attach_activity_file` (20261222200200, ST-56). A
   bare UPDATE of those columns leaves one run live twice, and taking the lock
   from a trigger on that update would deadlock with an insert.
+  `sport` is the one mapped column the owner may correct. A correction is
+  `sport is distinct from canonical_sport(sport_raw)`, the only definition and
+  never a column: it survives any new label from the source and moves with the
+  canonical row (20261222400000). It cannot see an athlete agreeing with the
+  source, and changing `canonical_sport` would make mapped rows look corrected,
+  so such a migration has to re-map them.
   Measurements that contradict each other (moving time above elapsed, average
   heart rate above maximum, distance in zero moving time) are WITHHELD as NULL
   by a trigger, never refused: a bad optional field must not cost the import.
