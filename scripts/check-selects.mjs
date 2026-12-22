@@ -15,6 +15,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { swiftConstants, swiftPairs } from "./lib/swift-selects.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
@@ -116,21 +117,6 @@ function pairs(source, local = new Map(), global = new Map()) {
   return out;
 }
 
-/**
- * The native reads (StrengthReads, over PostgREST): `"table", [ ("select",
- * "a,b")` or `("select", Self.dayColumns)`, where the constant is a `static let`
- * in the same file. A read with neither is a failure below, not a silent skip.
- * "rpc/name" is a function's result table.
- */
-function swiftPairs(source) {
-  const constants = new Map(
-    [...source.matchAll(/static let (\w+) = "([^"]*)"/g)].map((m) => [m[1], m[2]]),
-  );
-  return [...source.matchAll(/"((?:rpc\/)?[a-z_0-9]+)",\s*\[\s*\("select",\s*(?:"([^"]*)"|Self\.(\w+))\)/g)].map(
-    ([, relation, literal, name]) => ({ relation, columns: literal ?? constants.get(name) ?? "" }),
-  );
-}
-
 const SWIFT_READS = join(ROOT, "native/StrengthUI/Sources/StrengthReads");
 const SWIFT_FILES = readdirSync(SWIFT_READS)
   .filter((f) => f.startsWith("PostgREST") && f.endsWith(".swift"))
@@ -177,10 +163,12 @@ const allConstants = new Map();
 for (const source of sources.values()) {
   for (const [k, v] of constantsOf(source)) allConstants.set(k, v);
 }
+const nativeConstants = swiftConstants(SWIFT_FILES.map((f) => sources.get(f)));
 for (const [file, source] of sources) {
   const swift = file.endsWith(".swift");
-  const found = swift ? swiftPairs(source) : pairs(source, constantsOf(source), allConstants);
-  const selects = swift ? source.match(/\("select",/g)?.length ?? 0 : 0;
+  const { found, selects } = swift
+    ? swiftPairs(source, nativeConstants)
+    : { found: pairs(source, constantsOf(source), allConstants), selects: 0 };
   if (swift && (found.length !== selects || found.some((p) => !p.columns))) {
     console.log(`  FAIL  ${file}: ${selects} selects, ${found.filter((p) => p.columns).length} readable by this check`);
     failures += 1;
