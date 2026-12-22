@@ -1,0 +1,138 @@
+// `TrainingTrendsReads` over PostgREST: the same client, token, cache and
+// error rules as the other reads. `scripts/check-selects.mjs` checks every
+// select list here against the migrated schema.
+
+import Foundation
+
+extension PostgRESTAnalysisReads: TrainingTrendsReads {
+    public func trendsLead() async -> Cached<LeadSnapshot>? {
+        await cached("trends_lead", "mac:training-trends:lead") {
+            struct Season: Decodable { var id: String; var lead: String? }
+            struct Current: Decodable { var phase_id: String }
+            let season = try await get([Season].self, "training_plans", [
+                ("select", "id,lead"), ("superseded_at", "is.null"), ("confirmed_at", "not.is.null"), ("limit", "1"),
+            ]).first
+            guard let season else { return LeadSnapshot(seasonLead: nil, hasSeason: false, current: []) }
+            let current = try await get([Current].self, "v_phase_state", [
+                ("select", "phase_id"), ("plan_id", "eq.\(season.id)"),
+            ])
+            let ids = Array(Set(current.map(\.phase_id))).sorted()
+            let phases = ids.isEmpty ? [] : try await get([PhaseLead].self, "plan_phases", [
+                ("select", "id,name,block_lead"), ("id", Self.inList(ids)), ("order", "position.asc"),
+            ])
+            return LeadSnapshot(seasonLead: season.lead, hasSeason: true, current: phases)
+        }
+    }
+
+    public func loadTrend(_ window: TrendWindow) async -> Cached<LoadTrendData>? {
+        await cached("load_trend", "mac:training-trends:load:\(window.weeks)") {
+            async let weeks = pages([LoadWeek].self, "v_weekly_load_vs_usual", [
+                ("select", "week_start,in_progress,sessions,rated_sessions,estimated_sessions,withheld_sessions,load_au,load_au_est,coverage_met,usual_weeks,usual_min_au,usual_median_au,usual_max_au"),
+                ("week_start", "gte.\(window.since)"), ("order", "week_start.asc"),
+            ])
+            async let sides = pages([LoadSide].self, "v_weekly_session_load", [
+                ("select", "week_start,modality,load_au"),
+                ("week_start", "gte.\(window.since)"), ("order", "week_start.asc,modality.asc"),
+            ])
+            async let days = pages([LoadDay].self, "v_load_trend", [
+                ("select", "local_date,au42_per_day,au7_per_day,sessions_7d,withheld_sessions_7d,coverage_42d_met,coverage_7d_met"),
+                ("local_date", "gte.\(window.since)"), ("order", "local_date.asc"),
+            ])
+            return try await LoadTrendData(window: window, weeks: weeks, sides: sides, days: days)
+        }
+    }
+
+    public func strengthPanel(_ window: TrendWindow) async -> Cached<StrengthPanelData>? {
+        await cached("strength_panel", "mac:training-trends:strength:\(window.weeks)") {
+            async let panel = get([PrimaryLift].self, "v_primary_lifts", [
+                ("select", "exercise_id,exercise_name,slot,pinned,chart,fixed_kind,fixed_load_kg"),
+                ("order", "slot.asc.nullslast,exercise_name.asc"),
+            ])
+            async let weeks = pages([PrimaryLiftWeek].self, "v_primary_lift_trend", [
+                ("select", "exercise_id,week_start,best_e1rm_kg,e1rm_sets,sessions,rep_prs,median_e1rm_kg,median_points,band_low_kg,band_high_kg,compare_week_start,status"),
+                ("week_start", "gte.\(window.since)"), ("order", "week_start.asc,exercise_id.asc"),
+            ])
+            // Twelve weeks for the benchmarks, whatever the window (spec 3.5).
+            async let benchmarks = pages([BenchmarkPoint].self, "v_strength_benchmark_points", [
+                ("select", "exercise_id,kind,load_kg,measure,session_id,local_date,best_value"),
+                ("kind", "in.(hold_time,unilateral,hop_test)"), ("local_date", "gte.\(Self.day(window.today, minus: 83))"),
+                ("order", "local_date.asc,session_id.asc,exercise_id.asc,kind.asc,load_kg.asc"),
+            ])
+            let lifts = try await panel
+            let fixedIds = lifts.filter { $0.chart == "fixed_load" }.map(\.exerciseId)
+            let fixed = fixedIds.isEmpty ? [] : try await pages([BenchmarkPoint].self, "v_strength_benchmark_points", [
+                ("select", "exercise_id,kind,load_kg,measure,session_id,local_date,best_value"),
+                ("exercise_id", Self.inList(fixedIds)), ("local_date", "gte.\(window.since)"),
+                ("order", "local_date.asc,session_id.asc,exercise_id.asc,kind.asc,load_kg.asc"),
+            ])
+            let ids = Array(Set(try await benchmarks.map(\.exerciseId))).sorted()
+            let names = ids.isEmpty ? [] : try await get([ExerciseName].self, "exercises", [
+                ("select", "id,name"), ("id", Self.inList(ids)),
+            ])
+            return try await StrengthPanelData(window: window, lifts: lifts, weeks: weeks, fixed: fixed,
+                                               benchmarks: benchmarks, names: names)
+        }
+    }
+
+    public func legsTrend(_ window: TrendWindow) async -> Cached<LegsTrendData>? {
+        await cached("legs_trend", "mac:training-trends:legs:\(window.weeks)") {
+            let weeks = try await pages([LegsWeek].self, "v_legs_weekly", [
+                ("select", "week_start,in_progress,runs,event_runs,run_moving_min,run_km,runs_without_distance,long_run_elapsed_min,long_run_elapsed_min_cap,ascent_m,runs_without_ascent,ascent_usual_min,ascent_usual_max,ascent_usual_weeks,descent_m,runs_without_descent,descent_usual_min,descent_usual_max,descent_usual_weeks,quadriceps_sets,glutes_sets,hamstrings_sets,calves_sets,adductors_sets,min_dose_sets"),
+                ("week_start", "gte.\(window.since)"), ("order", "week_start.asc"),
+            ])
+            return LegsTrendData(window: window, weeks: weeks)
+        }
+    }
+
+    public func runIntensity(_ window: TrendWindow) async -> Cached<RunIntensityData>? {
+        await cached("run_intensity", "mac:training-trends:run") {
+            async let runs = pages([RunDomains].self, "v_run_domain_time", [
+                ("select", "activity_id,started_at,sport,moderate_s,heavy_s,severe_s,not_evaluable_s,lower_basis,upper_basis"),
+                ("order", "started_at.asc,activity_id.asc"),
+            ])
+            async let efforts = pages([RunBestEffort].self, "v_run_best_efforts", [
+                ("select", "activity_id,started_at,sport,duration_s,best_speed_mps"),
+                ("best_speed_mps", "not.is.null"), ("order", "started_at.asc,activity_id.asc,duration_s.asc"),
+            ])
+            async let anchors = get([RunAnchor].self, "v_zone_sets", [
+                ("select", "anchor,method,confidence,value,power_source,in_use,measured_on,stale,stale_reason"),
+            ])
+            return try await RunIntensityData(window: window, runs: runs, efforts: efforts, anchors: anchors)
+        }
+    }
+
+    public func feelSignals(_ window: TrendWindow) async -> Cached<FeelData>? {
+        await cached("feel_signals", "mac:training-trends:feel") {
+            async let energy = get([EnergySignal].self, "v_wellbeing_signals", [
+                ("select", "item,recent_mean,recent_n,baseline_n,lower"),
+            ])
+            async let signals = get([WellnessSignal].self, "v_wellness_signals", [
+                ("select", "item,source,origin,attribution,today,recent_mean,recent_n,baseline_n,band_low,band_high,history_days,evaluable"),
+            ])
+            return try await FeelData(window: window, energy: energy, signals: signals)
+        }
+    }
+
+    /// Every page in the order given, or nothing: a page that fails throws, so
+    /// part of a window is never kept as the whole. Stops only on an empty
+    /// page, because a server's max-rows can be below `pageSize`.
+    func pages<T: Decodable>(_ type: [T].Type, _ path: String, _ query: [(String, String)]) async throws -> [T] {
+        var rows: [T] = []
+        while true {
+            let page = try await get(type, path, query + [("limit", String(Self.pageSize)), ("offset", String(rows.count))])
+            if page.isEmpty { return rows }
+            rows += page
+        }
+    }
+
+    /// The date `days` before a YYYY-MM-DD one.
+    static func day(_ day: String, minus days: Int) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let date = f.date(from: day) else { return day }
+        return f.string(from: date.addingTimeInterval(-Double(days) * 86_400))
+    }
+}

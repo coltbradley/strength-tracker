@@ -151,6 +151,9 @@ StrengthUI/
                                     sessions, activities, loads, counts and sums
     FixtureReads.swift FixtureEnduranceReads.swift FixtureTrainingWeekReads.swift
                                     made-up data for previews and the shell
+    TrainingTrendsReads.swift PostgRESTTrainingTrendsReads.swift
+    FixtureTrainingTrendsReads.swift
+                                    the Trends page, one read per card
   Sources/StrengthAuth/             Foundation only, builds on Linux
     AuthAPI.swift                   the four Supabase Auth calls, and what each answer means
     AccountSession.swift            who is signed in, the one refresh, sign-out, the cache's owner
@@ -162,6 +165,9 @@ StrengthUI/
     AccountDay.swift                today and the windows around it, in the account's zone
     TrainingDays.swift Today.swift Week.swift
                                     lifts and runs per day, in the lead's order
+    TrendsPage.swift LoadTrend.swift LegsTrend.swift StrengthPanel.swift
+    RunIntensityTrend.swift FeelTrend.swift
+                                    the Trends cards, and their order from the block's lead
   Sources/GarminDelivery/           the USB delivery seam (contract only)
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
@@ -194,6 +200,9 @@ Rules this code is held to:
   request tells the map's provider where the athlete runs.
 - **Wellness signals stay apart**, each with its count. No composite, and no
   colour or word says a night was good or bad.
+- **Each Trends card has its own read** (`TrainingTrendsReads`), so a refused
+  running view never empties a strength card. Rated and estimated load are two
+  figures, never one sum; a week with no known value is marked "?", never zero.
 - **Offline is not refused.** No response serves the cache as offline; an
   answered error or an unreadable body serves it as "couldn't refresh".
 - **Saved reads belong to one account** (`AccountCache`, ST-166). One owner
