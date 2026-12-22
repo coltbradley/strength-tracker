@@ -8858,6 +8858,41 @@ server log named that pair every time.
   athlete, phases, plan. This corrects the ST-54 entry's claim that locking the
   plan row was enough.
 
+## 2026-12-22: Local views: which are ported, and what holds them (ST-167)
+
+Branch `feat/native-local-views`, `native/StrengthStore` only; no app uses it yet.
+The lists come from the native spec section 6 and the pull contract section 4.
+
+| View | Local? |
+| --- | --- |
+| `v_live_sets`, `v_session_set_counts`, `v_bodyweight`, `v_plan_workouts`, `v_resolved_prescriptions` | yes |
+| `v_live_activities`, `v_cycle_screen` | yes |
+| `v_phase_state`, `v_disruptions`, `v_active_adaptations`, `v_active_guardrail_overrides` | yes |
+| `v_phase_transition_proposals`, `v_disruption_proposals`, `v_injury_proposals`, `v_adaptation_proposals`, `v_race_debrief_proposals` | yes |
+| `v_activity_annotations`, `v_activity_annotation_proposals`, `v_race_debriefs` | no: they follow a hidden duplicate to the activity that counts, and the pull never sends that row. A local answer would lose the note without saying so |
+| `v_zone_sets`, `v_zone_set_proposals`, `v_screening_answers`, `v_checkins_local` | no: neither document classifies them |
+| load, guardrails, capacity, weekly sums, e1RM, gear mileage | no: derived metrics stay in SQL |
+
+- **Parity is recorded on a set clock.** PGlite takes the time from `Date.now`,
+  so the recorder sets it and asks each view one second before and after an
+  account's midnight, in three zones and after a clock change. Two recordings
+  are equal byte for byte, so the staleness check blanks nothing.
+- **Every rule is broken in a test.** `LocalViewsTests` replaces one clause at a
+  time and fails if no recorded moment shows the difference.
+- **The views are queries, not SQLite views.** Most need the account's day, and a
+  view in the file would need a migration for every change.
+- **A week leaves out programs nobody confirmed.** `v_plan_workouts` holds them;
+  the read adds the filter the screens apply today, and drops it on request.
+- **An unknown time zone throws.** The server falls back when a zone is not
+  valid. A device that does not know a zone the server accepted would then show
+  another day, so it answers nothing that needs one.
+- **Rounding is done in integers.** 50% of 100.1 kg is 50.05, which SQL rounds to
+  50.1; a Double can fall on the other side.
+- **One index, `prescriptions_by_day`.** 1,000 planned days, 8,000 prescriptions,
+  30,000 sets, on Linux: a week's days 45 ms before and 2 ms after, a month's
+  190 ms and 3 ms, one day's prescriptions 10 ms and 4 ms. No other read was over
+  30 ms, so none has an index. A phone has not been measured.
+
 ## 2026-12-22: Gaps in the write contract (ST-152, ST-118 items 1, 2, 3, 5, 6)
 
 Branch `fix/mutation-contract`. ST-118 item 4 (M5 telemetry and the minimum
