@@ -125,6 +125,12 @@ begin
     values (act, u, 0, now() - interval '2 days', 600, 2000);
   insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count)
     values (act, u, 'heart_rate', 'bpm', array[120, 130, 140], 3);
+  -- ST-178: its route, as endurance-sync derives one (Google's published
+  -- example polyline: synthetic, nobody's route).
+  insert into activity_routes (activity_id, user_id, segments, point_count, min_lat, max_lat, min_lon, max_lon,
+                               km_markers, source_points, trim_radius_m, source_sha256, derivation_version)
+    values (act, u, array['_p~iF~ps|U_ulLnnqC_mqNvxq`@'], 3, 38.5, 43.252, -126.453, -120.2, '[[1, 40.7, -120.95]]', 3, 200,
+            encode(sha256(convert_to('fit-' || tag, 'UTF8')), 'hex'), 1);
   insert into gear (id, user_id, name) values (gr, u, 'Fixture shoe ' || tag);
   insert into activity_annotations (user_id, activity_id, gear_id, note) values (u, act, gr, 'hot day');
   insert into wellness_daily (user_id, day, source, origin, resting_hr) values (u, d, 'garmin', 'garmin_api', 50);

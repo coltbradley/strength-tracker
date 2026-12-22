@@ -144,6 +144,52 @@ Deno.test("BE-018: a valid upsert sends the entire program through one atomic RP
   assertEquals(t.calls.some((call) => call.insert !== undefined), false);
 });
 
+Deno.test("#143: target_rpe reaches write_program_atomic on every row, null where the coach wrote none, and is shown for review", async () => {
+  const t = toolHarness(
+    registerUpsertProgram,
+    "upsert_program",
+    { exercises: [
+      { id: "Barbell_Squat", source: "curated", exercise_owners: null },
+      { id: "Barbell_Bench_Press", source: "curated", exercise_owners: null },
+    ] },
+    undefined,
+    undefined,
+    { rpc: { write_program_atomic: () => ({ data: {
+      program_id: "00000000-0000-4000-8000-000000000098", name: "RPE plan", confirmed: false,
+      added_to_existing: false, phase_id: null, workouts: 1,
+      day_index_map: [{ given: 0, written: 0, planned_workout_id: "00000000-0000-4000-8000-000000000097" }],
+      replayed: false, replaced_unconfirmed: 0,
+    } }) } },
+  );
+  const res = await t.run({
+    program: {
+      name: "RPE plan",
+      workouts: [{ day_index: 0, scheduled_date: "2026-10-12", prescriptions: [
+        { exercise_id: "Barbell_Squat", sets: 3, reps_min: 5, reps_max: 5, target_rpe: 8 },
+        { exercise_id: "Barbell_Bench_Press", sets: 3, reps_min: 8, reps_max: 10 },
+      ] }],
+    },
+  });
+  assertEquals(res.isError, undefined, res.content[0].text);
+  const write = t.rpcCalls.find((c) => c.name === "write_program_atomic")!.args as {
+    p_program: { workouts: { prescriptions: Record<string, unknown>[] }[] };
+  };
+  const rows = write.p_program.workouts[0]!.prescriptions;
+  assertEquals(rows.map((r) => r.target_rpe), [8, null], "the target, and a null that stays null");
+  assertEquals(rows.every((r) => "target_rpe" in r), true, "every row names the key (bulk-insert rule)");
+  assertStringIncludes(res.content.map((c) => c.text).join("\n"), "| @8 |");
+
+  // Off the half-point scale is refused by the input schema, before the database.
+  await assertRejects(() =>
+    t.run({
+      program: { name: "RPE plan", workouts: [{ day_index: 0, prescriptions: [
+        { exercise_id: "Barbell_Squat", sets: 3, reps_min: 5, reps_max: 5, target_rpe: 7.3 },
+      ] }] },
+    })
+  );
+  assertEquals(t.rpcCalls.filter((c) => c.name === "write_program_atomic").length, 1, "nothing written for it");
+});
+
 Deno.test("ST-191: a phase program confirmed between the check and the append is a retry instruction", async () => {
   const PHASE = "00000000-0000-4000-8000-0000000000f1";
   const t = toolHarness(

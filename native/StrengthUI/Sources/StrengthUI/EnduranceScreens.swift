@@ -1,0 +1,384 @@
+// The activity list, one activity, and the wellness signals (ST-179, ST-180;
+// frames G1 to G4b, M4, M5 in docs/design-log/2026-12-08-native-frames).
+// Read-only. Every word and number shown is decided in StrengthPresentation.
+// One neutral tint throughout: no colour says a run or a night was good or bad.
+
+#if canImport(SwiftUI)
+import Charts
+import StrengthCore
+import StrengthPresentation
+import StrengthReads
+import SwiftUI
+
+// MARK: List and detail
+
+public struct EnduranceScreen: View {
+    let reads: any EnduranceReads
+    let timeZone: TimeZone
+    let reload: Int
+
+    @State private var selected: String?
+
+    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int) {
+        self.reads = reads
+        self.timeZone = timeZone
+        self.reload = reload
+    }
+
+    public var body: some View {
+        #if os(macOS)
+        HSplitView {
+            list.frame(minWidth: 320, idealWidth: 380, maxWidth: 520)
+            detail.frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .navigationTitle("Endurance")
+        #else
+        list
+            .navigationTitle("Endurance")
+            .navigationDestination(item: $selected) { ActivityScreen(reads: reads, id: $0, timeZone: timeZone, reload: reload) }
+        #endif
+    }
+
+    var list: some View {
+        let reads = reads
+        return ReadView(reload: reload, timeZone: timeZone, load: { await reads.activities(limit: 200) }) { page in
+            let weeks = ActivityListModel.weeks(page, timeZone: timeZone)
+            if weeks.isEmpty {
+                ContentUnavailableView("No activities yet", systemImage: "figure.run",
+                                       description: Text("Runs, walks and hikes from your watch appear here after a sync."))
+            } else {
+                List(selection: $selected) {
+                    ForEach(weeks) { week in
+                        Section {
+                            ForEach(week.rows) { ActivityRowView(row: $0).tag($0.id) }
+                        } header: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Week of \(Dates.shortDay(week.id))")
+                                if let summary = week.summary {
+                                    Text(summary).font(.caption).foregroundStyle(.secondary).textCase(nil)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder var detail: some View {
+        if let selected {
+            // A new identity per activity, so one never shows under another's name.
+            ActivityScreen(reads: reads, id: selected, timeZone: timeZone, reload: reload).id(selected)
+        } else {
+            ContentUnavailableView("Pick an activity", systemImage: "figure.run")
+        }
+    }
+}
+
+struct ActivityRowView: View {
+    let row: ActivityRow
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(row.title).font(.headline).lineLimit(1)
+                if let copies = row.copies {
+                    Text(copies).font(.caption)
+                        .padding(.horizontal, 5)
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary))
+                }
+                Spacer()
+                Text(Dates.shortDay(row.localDate)).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Text(row.facts).monospacedDigit()
+            Text("\(row.rating) · \(row.source)").foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+public struct ActivityScreen: View {
+    let reads: any EnduranceReads
+    let id: String
+    let timeZone: TimeZone
+    let reload: Int
+
+    public init(reads: any EnduranceReads, id: String, timeZone: TimeZone, reload: Int) {
+        self.reads = reads
+        self.id = id
+        self.timeZone = timeZone
+        self.reload = reload
+    }
+
+    public var body: some View {
+        let reads = reads
+        let id = id
+        ReadView(reload: reload, timeZone: timeZone, load: { await reads.activity(id: id) }) { detail in
+            if let model = ActivityDetailModel.build(detail, timeZone: timeZone) {
+                ActivityDetailView(model: model)
+            } else {
+                ContentUnavailableView("No longer counted", systemImage: "figure.run",
+                                       description: Text("This activity was removed, or another copy of it now counts."))
+            }
+        }
+    }
+}
+
+struct ActivityDetailView: View {
+    let model: ActivityDetailModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.title).font(.title2.weight(.semibold))
+                    Text(model.subtitle).foregroundStyle(.secondary)
+                    Text(model.origin).foregroundStyle(.secondary)
+                    Text(model.rating).font(.headline).padding(.top, 4)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    if let route = model.route {
+                        RouteView(route: route).frame(maxWidth: .infinity).frame(height: 260)
+                    }
+                    Text(model.routeCaption).font(.callout).foregroundStyle(.secondary)
+                }
+                FactGrid(facts: model.facts)
+                if !model.charts.isEmpty { ActivityChartsView(model: model) }
+                if !model.laps.isEmpty { LapTable(laps: model.laps) }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Time by intensity").font(.headline)
+                    if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
+                    Text(model.intensityBasis).font(.callout).foregroundStyle(.secondary)
+                }
+                if !model.notes.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Your notes").font(.headline)
+                        ForEach(model.notes) { FactView(fact: $0, prominent: false) }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: 900, alignment: .leading)
+            .textSelection(.enabled)
+        }
+    }
+}
+
+struct FactGrid: View {
+    let facts: [Fact]
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 16, alignment: .topLeading)], alignment: .leading, spacing: 14) {
+            ForEach(facts) { FactView(fact: $0, prominent: true) }
+        }
+    }
+}
+
+struct FactView: View {
+    let fact: Fact
+    let prominent: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(fact.label).font(.caption).foregroundStyle(.secondary)
+            Text(fact.value).font(prominent ? .title3.weight(.semibold) : .body).monospacedDigit()
+            if let detail = fact.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct RouteView: View {
+    let route: RouteDrawing
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height) - 32
+            let left = (geo.size.width - side) / 2
+            ZStack {
+                RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5))
+                Path { path in
+                    for line in route.lines {
+                        path.addLines(line.map { CGPoint(x: left + $0.x * side, y: 16 + $0.y * side) })
+                    }
+                }
+                .stroke(.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                ForEach(route.markers) { m in
+                    Text("\(m.km)")
+                        .font(.caption2.monospacedDigit())
+                        .padding(2)
+                        .background(.background, in: RoundedRectangle(cornerRadius: 3))
+                        .position(x: left + m.at.x * side, y: 16 + m.at.y * side)
+                }
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Route line, north at the top")
+    }
+}
+
+/// Heart rate, pace, elevation and power on one time axis with one scrubber.
+struct ActivityChartsView: View {
+    let model: ActivityDetailModel
+    @State private var at: Double?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("On one time axis").font(.headline)
+                Spacer()
+                Text(at.map(model.readout) ?? "Drag to read").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            ForEach(model.charts) { chart in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(chart.title): \(chart.caption)").font(.caption).foregroundStyle(.secondary)
+                    if !chart.points.isEmpty { plot(chart) }
+                }
+            }
+        }
+    }
+
+    func plot(_ chart: ChannelChart) -> some View {
+        Chart {
+            ForEach(chart.points) { p in
+                LineMark(x: .value("Time", p.t), y: .value(chart.title, p.value), series: .value("Run", p.run))
+                    .foregroundStyle(.primary)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+            }
+            if let at {
+                RuleMark(x: .value("Time", at)).foregroundStyle(.secondary)
+            }
+        }
+        .chartXScale(domain: 0...model.chartEnd)
+        .chartYScale(domain: .automatic(includesZero: false))
+        .chartYAxis(.hidden)
+        .chartXAxis {
+            AxisMarks { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let t = value.as(Double.self) { Text(EnduranceText.duration(t)) }
+                }
+            }
+        }
+        .chartXSelection(value: $at)
+        .frame(height: 90)
+        .accessibilityLabel("\(chart.title): \(chart.caption)")
+    }
+}
+
+struct LapTable: View {
+    let laps: [LapRow]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Laps").font(.headline)
+            Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 5) {
+                GridRow {
+                    ForEach(["Lap", "Time", "km", "/km", "bpm", "↑ m", "↓ m"], id: \.self) { Text($0).foregroundStyle(.secondary) }
+                }
+                ForEach(laps) { lap in
+                    GridRow {
+                        Text("\(lap.id + 1)")
+                        Text(lap.time)
+                        Text(lap.km)
+                        Text(lap.pace)
+                        Text(lap.hr)
+                        Text(lap.ascent)
+                        Text(lap.descent)
+                    }
+                }
+            }
+            .font(.callout.monospacedDigit())
+        }
+    }
+}
+
+// MARK: Wellness
+
+public struct WellnessScreen: View {
+    let reads: any EnduranceReads
+    let timeZone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let since: String
+    let weighedSince: String
+    let reload: Int
+
+    /// `today` and `since` are local dates (YYYY-MM-DD); `weighedSince` is an
+    /// ISO 8601 instant at or before the start of `since`.
+    public init(reads: any EnduranceReads, timeZone: TimeZone, unit: LoadUnit, today: String, since: String, weighedSince: String, reload: Int) {
+        self.reads = reads
+        self.timeZone = timeZone
+        self.unit = unit
+        self.today = today
+        self.since = since
+        self.weighedSince = weighedSince
+        self.reload = reload
+    }
+
+    public var body: some View {
+        let reads = reads
+        let since = since
+        let weighedSince = weighedSince
+        ReadView(reload: reload, timeZone: timeZone, load: { await reads.wellness(since: since, weighedSince: weighedSince) }) { snapshot in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
+                        ForEach(WellnessModel.tiles(snapshot, today: today, unit: unit, timeZone: timeZone)) { WellnessTileView(tile: $0) }
+                    }
+                    if snapshot.signals.isEmpty {
+                        Text("Sleep, resting heart rate and HRV appear here once your watch syncs.").foregroundStyle(.secondary)
+                    }
+                    Text(WellnessModel.footer).font(.callout).foregroundStyle(.secondary)
+                }
+                .padding(16)
+            }
+        }
+        .navigationTitle("Body")
+    }
+}
+
+struct WellnessTileView: View {
+    let tile: WellnessTile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(tile.title).font(.headline)
+                Spacer()
+                Text(tile.attribution).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(tile.value).font(.title2.weight(.semibold)).monospacedDigit()
+            Text(tile.valueNote).font(.caption).foregroundStyle(.secondary)
+            if !tile.points.isEmpty {
+                Chart {
+                    if let band = tile.band {
+                        RectangleMark(
+                            xStart: .value("Day", tile.days.lowerBound), xEnd: .value("Day", tile.days.upperBound),
+                            yStart: .value("Band", band.lowerBound), yEnd: .value("Band", band.upperBound)
+                        )
+                        .foregroundStyle(.secondary.opacity(0.18))
+                    }
+                    ForEach(tile.points) { p in
+                        // Nights are points, not a line: nothing is drawn for a missing one.
+                        PointMark(x: .value("Day", p.day), y: .value(tile.title, p.value))
+                            .symbol { Circle().strokeBorder(.primary, lineWidth: 1.5).background(Circle().fill(p.typed ? .clear : .primary)).frame(width: 7, height: 7) }
+                    }
+                }
+                .chartXScale(domain: tile.days.lowerBound...tile.days.upperBound)
+                .chartYScale(domain: .automatic(includesZero: false))
+                .chartXAxis(.hidden)
+                .frame(height: 90)
+                HStack {
+                    Text("28 days")
+                    Spacer()
+                    Text("today")
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Text(tile.bandText).font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+#endif

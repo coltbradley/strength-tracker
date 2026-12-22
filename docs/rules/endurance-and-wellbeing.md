@@ -56,6 +56,28 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   connected: both, either or neither is supported and the app works in all four
   cases.
 
+## GPS routes (ST-178)
+
+- `activity_routes` (20261209270000) holds one simplified route per canonical
+  activity, as the owner decided in ST-177: owner-only by RLS, start and end
+  trimmed for privacy, never sent to the coach or any model. It is DERIVED by
+  endurance-sync (`route.ts`) from the raw file, which stays the source of
+  truth; a row records the file's hash, the trim radius and the derivation
+  version, and a change in any of them re-derives on the next route backfill.
+  The service role writes it; no client policy or grant writes it.
+- The trim drops every point within the athlete's radius
+  (`user_config.route_privacy_radius_m`, default 200 m, never under 100 m) of
+  the track's first or last point, wherever in the activity it falls, and
+  breaks the line there. No row is stored when nothing is left: an empty route
+  never exists, and a re-derivation that empties a row deletes it, since the
+  old one shows more than the radius now allows.
+- Never exposed beyond its owner: no view and no SQL function but
+  `export_catalogue()` reads it (validate-db), no Edge Function but
+  endurance-sync names it (`scripts/check-invariants.mjs` check 7), and it is
+  in `sync.never_sync` (activity detail fetches it on demand under RLS). A new
+  reader (a view, a tool, a stream, the coach's context) is a privacy decision
+  that reopens ST-177; it is not a refactor.
+
 ## Annotations, gear, continuity and debriefs
 
 - `activity_annotations`, `gear` and `race_debriefs` (20261207100100,
@@ -134,6 +156,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `training_picture_today` (#175, 20261209040000). `scripts/view-perf.test.mjs`
   finds every reader, views from `pg_depend` and functions from their bodies,
   and times it without statistics.
+- A per-athlete value (a guardrail parameter, `app_tz`) is worked out once per
+  athlete, on their first row, and spread with a window over `user_id`; never
+  in a joined subquery or CTE grouped by `user_id`, which the planner, without
+  statistics, re-aggregates once per row (#227, 20261222100000). The window
+  keeps a `user_id` filter reaching the base table; a MATERIALIZED CTE does
+  not.
 
 ## Subjective capture
 

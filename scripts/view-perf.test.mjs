@@ -60,6 +60,16 @@ const TODAY_STATEMENTS = {
   origin: /select jsonb_build_object\(\s*'attribution'[^;]*?into v_origin[^;]*;/,
 };
 
+// #227: per-athlete values worked out once per row took the function over its
+// budget without statistics. The views 20261222100000 rewrote, and the
+// migration of the definition each replaced.
+const PARAMS_ONCE_REWRITES = {
+  v_strength_session_load: "20261208140000_tp2_load_views.sql",
+  v_endurance_session_load: "20261209020000_eligibility_probe_per_activity.sql",
+  v_legs_weekly: "20261209020000_eligibility_probe_per_activity.sql",
+  v_adherence: "20261002010000_audit_view_fixes.sql",
+};
+
 before(async () => {
   db = await bootDatabase();
   // Seeded without statistics, as straight after a bulk load such as the
@@ -235,18 +245,24 @@ test("ST-136: an initial sync of a main user (~30k sets) completes, and the chan
   assert.ok(mine <= rows, `${mine} entries for ${rows} rows`);
 });
 
-/** Recreate a view as it was before a rewrite, from the migration that wrote it. */
-async function oldView(name, migration, pattern) {
+/** A view's query as a migration wrote it. */
+async function viewQuery(name, migration, pattern) {
   const sql = await readFile(join(root, "supabase", "migrations", migration), "utf8");
   const m = sql.match(pattern);
   assert.ok(m, `old ${name} definition found in ${migration}`);
+  return m[1];
+}
+
+/** Recreate a view as it was before a rewrite, from the migration that wrote it. */
+async function oldView(name, migration, pattern, copy = `${name}_old`) {
+  const query = await viewQuery(name, migration, pattern);
   await db.exec(`
     set search_path = public;
-    create or replace view perf_seed.${name}_old with (security_invoker = true) as ${m[1]};
+    create or replace view perf_seed.${copy} with (security_invoker = true) as ${query};
     reset search_path;
     grant usage on schema perf_seed to authenticated;
-    grant select on perf_seed.${name}_old to authenticated;`);
-  return `perf_seed.${name}_old`;
+    grant select on perf_seed.${copy} to authenticated;`);
+  return `perf_seed.${copy}`;
 }
 
 /**
@@ -444,6 +460,7 @@ async function eligibilityWithoutStatistics() {
   await oldToday();
   const today = [];
   for (const u of [...MAIN_USERS, ...NOISE_USERS]) today.push({ user: u.id, ...(await todayAs(u.id)) });
+  const paramsOnce = await todayWithOldViews();
   const U = MAIN_USERS[0].id;
   const analyzed = [];
   let after, todayBefore, todayAfter;
@@ -480,7 +497,7 @@ async function eligibilityWithoutStatistics() {
   }
   return {
     stats, before, after, readers, timed, old, parity, analyzed, functions, clientCallable, fnTimed, today, todayBefore,
-    todayAfter,
+    todayAfter, paramsOnce,
   };
 }
 
@@ -561,6 +578,76 @@ async function todayAs(userId) {
     await db.exec(`rollback;`);
   }
 }
+
+const paramsOncePattern = (v) => new RegExp(`create or replace view (?:public\\.)?${v} with \\(security_invoker = true\\) as([\\s\\S]*?);\\n`);
+
+/**
+ * #227: every perf user's Today through RLS, now and with the definitions
+ * 20261222100000 replaced put back in public, so each reader below the
+ * function takes them too. One transaction (one now()), rolled back.
+ */
+async function todayWithOldViews() {
+  const users = [...MAIN_USERS, ...NOISE_USERS].map((u) => u.id);
+  const read = async () => {
+    const out = {};
+    await db.exec(`set local role authenticated;`);
+    for (const id of users) {
+      await db.query(`select set_config('app.user_id', $1, true)`, [id]);
+      out[id] = (await db.query(`select public.training_picture_today($1) today`, [id])).rows[0].today;
+    }
+    await db.exec(`reset role;`);
+    return out;
+  };
+  await db.exec(`begin;`);
+  try {
+    const now = await read();
+    await db.exec(`set local search_path = public;`);
+    for (const [v, migration] of Object.entries(PARAMS_ONCE_REWRITES)) {
+      const before = (await db.query(`select pg_get_viewdef('public.${v}'::regclass) d`)).rows[0].d;
+      await db.exec(`create or replace view public.${v} with (security_invoker = true) as ${await viewQuery(v, migration, paramsOncePattern(v))};`);
+      assert.notEqual((await db.query(`select pg_get_viewdef('public.${v}'::regclass) d`)).rows[0].d, before, `${v}: the old definition is back`);
+    }
+    return { now, old: await read() };
+  } finally {
+    await db.exec(`rollback;`);
+  }
+}
+
+test("20261222100000: training_picture_today and the rewritten views return the same as before, with and without statistics", async () => {
+  for (const [label, r] of [["without statistics", noStats.paramsOnce], ["with statistics", await todayWithOldViews()]]) {
+    assert.equal(Object.keys(r.now).length, MAIN_USERS.length + NOISE_USERS.length);
+    for (const id of Object.keys(r.now)) assert.deepEqual(r.now[id], r.old[id], `${id}, ${label}: the Today JSON`);
+  }
+  // The Today JSON shows one week of each view, so compare every row too, all
+  // users in one read as the service role: the windows must keep each
+  // athlete's values to that athlete.
+  for (const [v, migration] of Object.entries(PARAMS_ONCE_REWRITES)) {
+    const old = await oldView(v, migration, paramsOncePattern(v), `${v}_before_params_once`);
+    await db.exec(`begin;`);
+    try {
+      await db.exec(`grant select on ${old} to service_role; set local role service_role;
+                     create temp table params_new on commit drop as select * from public.${v};
+                     create temp table params_old on commit drop as select * from ${old};`);
+      const n = async (q) => (await db.query(`select count(*)::int n from (${q}) d`)).rows[0].n;
+      const onlyNew = await n(`table params_new except all table params_old`);
+      const onlyOld = await n(`table params_old except all table params_new`);
+      assert.deepEqual([onlyNew, onlyOld], [0, 0], `${v}: rows only in the new and only in the old definition`);
+      assert.equal(await n(`select distinct user_id from params_new`), MAIN_USERS.length + NOISE_USERS.length, `${v}: every user has rows`);
+    } finally {
+      await db.exec(`rollback;`);
+    }
+  }
+  // The comparison means something only if the rewritten parts produced
+  // something: estimated loads on both sides, and planned loads from a
+  // training max as well as fixed ones.
+  const cover = (await db.query(`select
+      (select count(load_au_est)::int from public.v_strength_session_load) strength_estimates,
+      (select count(load_au_est)::int from public.v_endurance_session_load) endurance_estimates,
+      (select count(a.prescribed_load_kg)::int from public.v_adherence a join public.prescriptions p on p.id = a.prescription_id
+        where p.load_kg is null and p.load_pct_tm is not null) tm_loads,
+      (select count(*)::int from public.v_adherence a join public.prescriptions p on p.id = a.prescription_id where p.load_kg is not null) fixed_loads`)).rows[0];
+  for (const [k, n] of Object.entries(cover)) assert.ok(n > 0, `case ${k} not in the data: ${JSON.stringify(cover)}`);
+});
 
 test("#140: without statistics, every view that reads v_activity_model_eligibility is within 1 s", (t) => {
   const { stats, before, after, readers, timed } = noStats;

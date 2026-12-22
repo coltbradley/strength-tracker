@@ -42,11 +42,13 @@ extension Notification.Name {
 }
 
 enum Pane: String, CaseIterable, Identifiable {
-    case history, trends, season, garmin
+    case history, endurance, body, trends, season, garmin
     var id: String { rawValue }
     var title: String {
         switch self {
         case .history: "History"
+        case .endurance: "Endurance"
+        case .body: "Body"
         case .trends: "Lift trends"
         case .season: "Season"
         case .garmin: "Garmin"
@@ -55,6 +57,8 @@ enum Pane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .history: "list.bullet.rectangle"
+        case .endurance: "figure.run"
+        case .body: "bed.double"
         case .trends: "chart.xyaxis.line"
         case .season: "calendar"
         case .garmin: "applewatch"
@@ -63,7 +67,7 @@ enum Pane: String, CaseIterable, Identifiable {
 }
 
 struct MacRootView: View {
-    let reads: any AnalysisReads
+    let reads: any AnalysisReads & EnduranceReads
     let usingFixtures: Bool
     let delivery: any WorkoutDelivery
 
@@ -105,6 +109,14 @@ struct MacRootView: View {
         switch pane ?? .history {
         case .history:
             HistoryScreen(reads: reads, timeZone: timeZone, reload: reload)
+        case .endurance:
+            EnduranceScreen(reads: reads, timeZone: timeZone, reload: reload)
+        case .body:
+            // Twenty-eight days ending today; a day early on the instant, so
+            // no zone's first day is cut.
+            WellnessScreen(reads: reads, timeZone: timeZone, unit: unit, today: today,
+                           since: Dates.localDate(now.addingTimeInterval(-27 * 86_400), timeZone),
+                           weighedSince: Self.iso(now.addingTimeInterval(-29 * 86_400)), reload: reload)
         case .trends:
             TrendsScreen(reads: reads, timeZone: timeZone, unit: unit,
                          since: Self.iso(now.addingTimeInterval(-26 * 7 * 86_400)), reload: reload)

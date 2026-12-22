@@ -6,7 +6,8 @@ import { handle, type HandlerDeps } from "./handler.ts";
 import { type GarminRunResult, runGarmin } from "./ingest.ts";
 // The Mac's backfill loop itself (scripts/garmin-mac/pull.ts), so the pass
 // logic is tested here, where CI runs it with endurance-sync's import map.
-import { backfill, BACKFILL_LIMITS } from "../../../scripts/garmin-mac/pull.ts";
+import { backfill, BACKFILL_LIMITS, parseArgs, routeBackfill } from "../../../scripts/garmin-mac/pull.ts";
+import { parseActivityFile } from "./parse.ts";
 import { INGEST_TOKEN_HEADER, validateStatusPatch, validateWeightSamples, validateWellnessRows } from "./mac.ts";
 import { MAC_KEY_SOURCE, type MacSecrets, remoteTarget } from "./remote_target.ts";
 import type { CachedToken } from "./garmin.ts";
@@ -17,6 +18,8 @@ import {
   FAKE_KEY,
   FakeStore,
   FIXTURE,
+  gpsFit,
+  loop,
   makeZip,
   mockGarmin,
   type MockGarminOptions,
@@ -354,4 +357,69 @@ Deno.test("server: the sweep skips a Mac-pulled connection and /poll answers wit
   assertEquals([poll.status, pb.result.status], [200, "mac_pull"]);
   assertEquals(s.store.status.get(U), undefined);
   assertEquals(budget.store.charges.map((c) => [c.userId, c.requests, c.ok]), [[U, 1, true]]);
+});
+
+// ------------------------------------------------------------ routes (ST-178)
+
+Deno.test("mac: a Garmin file sent through /mac/file gets its route; run.sh routes backfills from the stored files", async () => {
+  const s = await setup("mac");
+  const fits = [gpsFit(loop(1500, 900), { serial: 501 }), gpsFit(loop(900, 900), { serial: 502 }), FIXTURE];
+  const ids: string[] = [];
+  for (const [i, fit] of fits.entries()) {
+    const r = await s.target.ingestGarminFile(`${700 + i}`, `${700 + i}.fit`, fit, parseActivityFile("x.fit", fit), null);
+    ids.push(r.activity_id!);
+    assertEquals(r.route, i < 2 ? "stored" : "none", `file ${i}`);
+  }
+  assertEquals(s.logs.filter((l) => l.op === "file").map((l) => l.route), ["stored", "stored", "none"]);
+
+  // As before ST-178: no routes. The Mac pages /mac routes to the end; the server derives.
+  s.store.routes.clear();
+  const lines: Record<string, unknown>[] = [];
+  assertEquals(await routeBackfill(s.target, (f) => lines.push(f), { after: null, limit: 2 }), 0);
+  assertEquals(lines.map((l) => [l.event, l.next ?? null]), [
+    ["routes_start", null], ["routes_page", ids[1]], ["routes_page", null], ["routes_done", null],
+  ]);
+  assertEquals(lines[3], { event: "routes_done", checked: 3, stored: 2, none: 1, unchanged: 0, failed: 0 });
+  assertEquals([...s.store.routes.keys()].sort(), ids.slice(0, 2));
+  // Resumable from a logged cursor, and a re-run downloads nothing it has.
+  s.store.rawFileReads = [];
+  assertEquals(await routeBackfill(s.target, () => {}, { after: ids[0] }), 0);
+  assertEquals(s.store.rawFileReads.length, 1, "only the treadmill file, which has no route to be current");
+});
+
+Deno.test("mac: the routes op takes only an activity id as its cursor, and only for a Mac-pulled connection", async () => {
+  const s = await setup("mac");
+  const post = (deps: HandlerDeps, body: unknown) =>
+    handle(
+      new Request(`${URL_BASE}/mac`, { method: "POST", headers: { [INGEST_TOKEN_HEADER]: TOKEN }, body: JSON.stringify(body) }),
+      deps,
+    );
+  assertEquals((await post(s.deps, { op: "routes", after: "not-an-id" })).status, 400);
+  assertEquals((await post(s.deps, { op: "routes", after: "00000000-0000-4000-8000-00000000000A" })).status, 400, "lowercase, as Postgres prints it");
+  const ok = await post(s.deps, { op: "routes", after: null, limit: 500 });
+  assertEquals([ok.status, (await ok.json()).next], [200, null]);
+  const server = await setup("server");
+  assertEquals((await post(server.deps, { op: "routes" })).status, 409);
+});
+
+Deno.test("mac: run.sh routes stops with its cursor when the function cannot be reached, and on a page that does not move", async () => {
+  const lines: Record<string, unknown>[] = [];
+  const down = { backfillRoutes: () => Promise.reject(new Error("endurance-sync routes failed (HTTP 503)")) };
+  assertEquals(await routeBackfill(down, (f) => lines.push(f), { after: "00000000-0000-4000-8000-000000000001" }), 1);
+  assertEquals([lines[1].event, lines[1].resume], ["routes_stopped", "00000000-0000-4000-8000-000000000001"]);
+  const stuck = {
+    backfillRoutes: (after: string | null) =>
+      Promise.resolve({ checked: 1, stored: 0, none: 0, unchanged: 1, failed: [], next: after ?? "00000000-0000-4000-8000-000000000001" }),
+  };
+  const more: Record<string, unknown>[] = [];
+  assertEquals(await routeBackfill(stuck, (f) => more.push(f), { after: null }), 1);
+  assertEquals(more.at(-1)?.event, "routes_stopped");
+  assertEquals(parseArgs(["routes", "--after", "00000000-0000-4000-8000-000000000001"]).after, "00000000-0000-4000-8000-000000000001");
+  let refusedArg = false;
+  try {
+    parseArgs(["routes", "--after", "act-1"]);
+  } catch {
+    refusedArg = true;
+  }
+  assert(refusedArg, "a cursor that is not an activity id is refused");
 });

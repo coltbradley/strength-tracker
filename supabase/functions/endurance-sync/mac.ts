@@ -6,7 +6,8 @@
 // Garmin; this side parses, validates and writes, exactly as a server pull
 // would:
 //
-//   POST /mac        {"op": ...} JSON operations, one per GarminTarget method
+//   POST /mac        {"op": ...} JSON operations, one per GarminTarget method,
+//                    and `routes`, a page of the route backfill (ST-178)
 //   POST /mac/file   ?id=<garmin activity id>&name=<activity name>, the FIT
 //                    bytes as the body: parsed HERE and stored as source
 //                    garmin, origin garmin_api, fidelity garminApiFit
@@ -22,6 +23,7 @@
 import { type GarminActivitySummary, sha256Hex, type WeightSample } from "./garmin.ts";
 import { json, readBounded } from "./http.ts";
 import {
+  backfillRoutes,
   type GarminDeps,
   ingestParsed,
   repairPendingDetails,
@@ -42,7 +44,13 @@ const JSON_LIMIT = 2 * 1024 * 1024;
 const MAX_WELLNESS_ROWS = 400;
 const MAX_WEIGHT_SAMPLES = 20_000;
 const MAX_REPAIR = 100;
+/** Route backfill pages (ST-178): each activity is a Storage read and a decode. */
+const DEFAULT_ROUTE_PAGE = 10;
+const MAX_ROUTE_PAGE = 50;
+/** A page stops early past this, inside an edge worker's 150 s, and resumes from `next`. */
+export const ROUTE_PAGE_BUDGET_MS = 60_000;
 const GARMIN_ID_RE = /^[0-9]{1,20}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Nothing Garmin holds predates this; a day or instant before it is a bug, not history. */
 export const EARLIEST_DAY = "2000-01-01";
@@ -170,6 +178,12 @@ export function validateWeightSamples(raw: unknown, now: Date): WeightSample[] {
   });
 }
 
+/** A route backfill cursor: an activity id, lowercase as Postgres prints it. */
+function activityCursor(v: unknown): string {
+  if (typeof v !== "string" || !UUID_RE.test(v)) throw new Invalid("after must be an activity id (a lowercase uuid)");
+  return v;
+}
+
 function garminId(v: unknown): string {
   const id = typeof v === "number" && Number.isSafeInteger(v) ? String(v) : v;
   if (typeof id !== "string" || !GARMIN_ID_RE.test(id)) throw new Invalid("not a Garmin activity id");
@@ -245,9 +259,12 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
       if (parsed.format !== "fit") return json({ error: "A Garmin original must be a FIT file.", parse_error: true }, 422);
       const result = await ingestParsed(store, userId, `${id}.fit`, bytes, parsed, {
         source: "garmin", origin: "garmin_api", fidelity: FIDELITY.garminApiFit, externalId: id,
-        name: name === null ? null : name.slice(0, 200),
+        name: name === null ? null : name.slice(0, 200), capture: deps.capture,
       });
-      deps.log({ mode: "mac", op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started, status: result.status });
+      deps.log({
+        mode: "mac", op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started, status: result.status,
+        ...(result.route ? { route: result.route } : {}),
+      });
       return json({ result });
     }
 
@@ -277,6 +294,17 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
       case "repair": {
         const limit = typeof body.limit === "number" ? Math.max(1, Math.min(MAX_REPAIR, Math.floor(body.limit))) : 25;
         out = await repairPendingDetails(store, userId, limit, deps.capture);
+        break;
+      }
+      case "routes": {
+        // The route backfill (ST-178), a page at a time: derived here from
+        // the stored files, so the Mac never sees one. `after` is the last
+        // page's `next`.
+        const after = body.after === undefined || body.after === null ? null : activityCursor(body.after);
+        const limit = typeof body.limit === "number"
+          ? Math.max(1, Math.min(MAX_ROUTE_PAGE, Math.floor(body.limit)))
+          : DEFAULT_ROUTE_PAGE;
+        out = await backfillRoutes(store, userId, { after, limit, budgetMs: ROUTE_PAGE_BUDGET_MS, capture: deps.capture });
         break;
       }
       case "wellness": {

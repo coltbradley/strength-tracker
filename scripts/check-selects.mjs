@@ -116,6 +116,25 @@ function pairs(source, local = new Map(), global = new Map()) {
   return out;
 }
 
+/**
+ * The native reads (StrengthReads, over PostgREST): `"table", [ ("select",
+ * "a,b")` or `("select", Self.dayColumns)`, where the constant is a `static let`
+ * in the same file. A read with neither is a failure below, not a silent skip.
+ */
+function swiftPairs(source) {
+  const constants = new Map(
+    [...source.matchAll(/static let (\w+) = "([^"]*)"/g)].map((m) => [m[1], m[2]]),
+  );
+  return [...source.matchAll(/"([a-z_0-9]+)",\s*\[\s*\("select",\s*(?:"([^"]*)"|Self\.(\w+))\)/g)].map(
+    ([, relation, literal, name]) => ({ relation, columns: literal ?? constants.get(name) ?? "" }),
+  );
+}
+
+const SWIFT_READS = join(ROOT, "native/StrengthUI/Sources/StrengthReads");
+const SWIFT_FILES = readdirSync(SWIFT_READS)
+  .filter((f) => f.startsWith("PostgREST") && f.endsWith(".swift"))
+  .map((f) => join("native/StrengthUI/Sources/StrengthReads", f));
+
 function columnsOf(list) {
   return list
     .split(",")
@@ -142,19 +161,21 @@ for (const r of rows.rows) {
 let failures = 0;
 let checked = 0;
 const sources = new Map(
-  FILES.map((file) => [file, readFileSync(join(ROOT, file), "utf8")]),
+  [...FILES, ...SWIFT_FILES].map((file) => [file, readFileSync(join(ROOT, file), "utf8")]),
 );
 const allConstants = new Map();
 for (const source of sources.values()) {
   for (const [k, v] of constantsOf(source)) allConstants.set(k, v);
 }
-for (const file of FILES) {
-  const source = sources.get(file);
-  for (const { relation, columns } of pairs(
-    source,
-    constantsOf(source),
-    allConstants,
-  )) {
+for (const [file, source] of sources) {
+  const swift = file.endsWith(".swift");
+  const found = swift ? swiftPairs(source) : pairs(source, constantsOf(source), allConstants);
+  const selects = swift ? source.match(/\("select",/g)?.length ?? 0 : 0;
+  if (swift && (found.length !== selects || found.some((p) => !p.columns))) {
+    console.log(`  FAIL  ${file}: ${selects} selects, ${found.filter((p) => p.columns).length} readable by this check`);
+    failures += 1;
+  }
+  for (const { relation, columns } of found) {
     const cols = known.get(relation);
     if (!cols) {
       console.log(`  FAIL  ${file}: unknown relation "${relation}"`);

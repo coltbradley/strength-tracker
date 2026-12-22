@@ -139,6 +139,12 @@ null` is false: without it, saving an unrated set unrated writes a void and a
   `pwa/src/lib/rpe.ts`, derived from the column's bounds rather than retyped;
   the UI floor (6.5) sits deliberately above the column floor (5), because the
   column decides what is LEGAL and the chip row decides what is worth a tap.
+- `prescriptions.target_rpe` (#143) is the coach's target on the same scale
+  and type. It is optional the same way: NULL is "no target set", never easy,
+  never inferred from `notes`. Only the plan functions write it and the plan
+  lock fixes it once the day is trained. The progression table compares each
+  exposure's rated sets with its own prescription's target (the hardest rated
+  set, a max, never a mean over the nulls).
 
 ## Bodyweight
 
