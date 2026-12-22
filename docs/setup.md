@@ -645,8 +645,9 @@ path that edits a shared row; RLS refuses it (`exercises_update_own_custom`).
    ST-149 follow-up lands, the iPhone app still asks the server to create an
    account. With the switch above off, an unknown email gets a raw "Signups
    not allowed" error instead of an account, and an invited person signs in
-   normally once they have accepted. The Mac app runs on fixtures with no
-   sign-in yet (ST-165), so there is nothing to do for it.
+   normally once they have accepted. The Mac app (ST-165) never asks for an
+   account to be created; its build steps are in `native/README.md`, "Signing
+   in on the Mac".
 4. **Time zone, only if it differs from `app_config.tz`.** Insert their
    `user_config` row (the SQL is in step 4 of "Adding another user" above)
    before their first training max: `app_tz(user_id)` buckets their days, and
