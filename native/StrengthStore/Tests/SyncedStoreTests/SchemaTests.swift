@@ -29,6 +29,33 @@ import Testing
         ])
     }
 
+    /// v2 adds one index and nothing else.
+    @Test func versionTwoIsFrozen() throws {
+        let db = try DatabaseQueue()
+        func schema() throws -> [String] { try db.read { try String.fetchAll($0, sql: "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name") } }
+        try LocalStore.migrator.migrate(db, upTo: "v1")
+        let one = try schema()
+        try LocalStore.migrator.migrate(db, upTo: "v2")
+        #expect(try schema().filter { !one.contains($0) } == [
+            "CREATE INDEX prescriptions_by_day ON synced_rows (json_extract(r, '$.planned_workout_id')) WHERE tbl = 'prescriptions'",
+        ])
+    }
+
+    /// An index the planner passes over is only a cost. What reads by session or
+    /// by day must not read every set or prescription there is.
+    @Test func theIndexesAreUsed() throws {
+        let store = try folder.open()
+        func plan(_ sql: String) throws -> String {
+            try store.db.read { db in
+                try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql.replacingOccurrences(of: ":today", with: "'2026-12-08'")).map { $0["detail"] as String }.joined(separator: "\n")
+            }
+        }
+        #expect(try plan(LocalView.liveSets.sql(and: "json_extract(s.r, '$.session_id') = 'x'")).contains("sets_by_session"))
+        #expect(try plan(LocalView.sessionSetCounts.sql(and: "json_extract(s.r, '$.session_id') = 'x'")).contains("sets_by_session"))
+        #expect(try plan(LocalView.planWorkouts.sql).contains("prescriptions_by_day"))
+        #expect(try plan(LocalView.resolvedPrescriptions.sql(and: "json_extract(p.r, '$.planned_workout_id') = 'x'")).contains("prescriptions_by_day"))
+    }
+
     /// The migrations run on a store that holds data, in order, and every row
     /// and cursor is still there. Also what an older build sees of a newer file.
     @Test func aLaterVersionKeepsWhatIsThereAndAnOlderBuildStillOpensIt() async throws {
