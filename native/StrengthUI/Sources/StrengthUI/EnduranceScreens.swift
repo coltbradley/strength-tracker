@@ -146,6 +146,7 @@ struct ActivityDetailView: View {
                 FactGrid(facts: model.facts)
                 if !model.charts.isEmpty { ActivityChartsView(model: model) }
                 if !model.laps.isEmpty { LapTable(laps: model.laps) }
+                ZoneTimeView(model: model.zoneTime)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Time by intensity").font(.headline)
                     if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
@@ -161,6 +162,35 @@ struct ActivityDetailView: View {
             .padding(16)
             .frame(maxWidth: 900, alignment: .leading)
             .textSelection(.enabled)
+        }
+    }
+}
+
+/// Time in heart-rate zone: durations first, bars in one neutral fill.
+struct ZoneTimeView: View {
+    let model: ZoneTimeModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Time in zone").font(.headline)
+            ForEach(model.rows) { row in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(row.label)
+                        Text(row.range).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(row.time).fontWeight(.semibold)
+                    }
+                    .font(.callout.monospacedDigit())
+                    GeometryReader { geo in
+                        Capsule().fill(.secondary).frame(width: geo.size.width * row.fill)
+                    }
+                    .frame(height: 6)
+                    .accessibilityHidden(true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            ForEach(model.lines, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
         }
     }
 }

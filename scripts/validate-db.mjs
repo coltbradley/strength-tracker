@@ -10230,6 +10230,137 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     }
     assertEq((await asUser(ZB, `select count(*)::int as n from v_run_best_efforts`)).rows[0].n, 0, "ZB's runs have no streams");
   });
+
+  // ---- activity_hr_zone_time (20261222300000): HR zones for one activity.
+  const ZF = "00000000-0000-4000-8000-0000000f6006"; // LTHR 172, then an AeT too
+  const ZG = "00000000-0000-4000-8000-0000000f6007"; // AeT only
+  const ZH = "00000000-0000-4000-8000-0000000f6008"; // no anchor, then a pair the rule blocks
+  await db.exec(`insert into auth.users (id, email) values ('${ZF}', 'zf@example.test'), ('${ZG}', 'zg@example.test'),
+    ('${ZH}', 'zh@example.test');`);
+  // An activity with exactly these samples; channels absent from `o` are not recorded.
+  const sampled = async (user, elapsed, time, hr, o = {}) => {
+    const id = (await db.query(
+      `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, fidelity)
+       values ($1, 'fit_upload', $2, 'running', 'running', now() - ($3 || ' days')::interval, $4, 40) returning id`,
+      [user, `hrz-${++seq}`, String(seq), elapsed])).rows[0].id;
+    for (const [ch, unit, arr] of [["time", "s", time], ["heart_rate", "bpm", hr]]) {
+      if (arr) {
+        await db.query(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s)
+                        values ($1, $2, $3, $4, $5::float8[], $6, $7)`,
+          [id, user, ch, unit, arr, arr.length, o.stride === undefined ? 1 : o.stride]);
+      }
+    }
+    return id;
+  };
+  const zoneTime = async (user, id) => (await asUser(user, `select * from activity_hr_zone_time($1::uuid)`, [id])).rows;
+  const inZone = (r) => r.zones.map((z) => z.seconds);
+  const from0 = (n, step = 1) => Array.from({ length: n }, (_, i) => i * step);
+  await anchor(ZF, "lthr", "tt_30min", 172, { on: day(-30) });
+  await anchor(ZF, "aet_hr", "lab", 140, { on: day(-10) });
+  await anchor(ZG, "aet_hr", "hr_drift", 140, { on: day(-10) });
+
+  await check("ST-101: HR zone time: exact seconds, a bound belongs to the zone above it, and zones + uncovered = total", async () => {
+    // Bounds 126, 140, 163, 172: each bound and the beat below it, 1 s apiece.
+    const hr = [125, 126, 139, 140, 162, 163, 171, 172, 172, 172];
+    const [r] = await zoneTime(ZF, await sampled(ZF, 10, from0(10), hr));
+    assertEq(r.zones.map((z) => [z.zone, z.low, z.high, z.seconds]),
+      [[1, 0, 126, 1], [2, 126, 140, 2], [3, 140, 163, 2], [4, 163, 172, 2], [5, 172, null, 3]], "low inclusive, high exclusive");
+    assertEq([r.outcome, r.total_s, r.uncovered_s, r.boundary_estimated], ["ok", 10, 0, false], "the last sample holds to the end");
+    const on = (d) => (d instanceof Date ? d.toISOString() : d).slice(0, 10);
+    assertEq([r.aet_bpm, r.aet_method, on(r.aet_measured_on), r.lthr_bpm, r.lthr_method, on(r.lthr_measured_on)],
+      [140, "lab", day(-10), 172, "tt_30min", day(-30)], "the basis, each with its date");
+    assertEq(r.blocked_reason, null, "nothing blocked");
+  });
+
+  await check("ST-101: HR zone time: a missing, zero or impossible heart rate is uncovered, never zone 1", async () => {
+    const [r] = await zoneTime(ZF, await sampled(ZF, 8, from0(8), [130, null, null, 130, 0, 251, 150, 150]));
+    assertEq([inZone(r), r.uncovered_s, r.total_s], [[0, 2, 2, 0, 0], 4, 8], "2 s null, 1 s of 0, 1 s of 251");
+  });
+
+  await check("ST-101: HR zone time: a gap over 15 s is uncovered whole; so are the edges the samples do not reach", async () => {
+    // Paused from 3 s to 63 s; the recording stops at 65 s of an 85 s activity.
+    const [r] = await zoneTime(ZF, await sampled(ZF, 85, [0, 1, 2, 3, 63, 64, 65], [130, 130, 130, 150, 150, 150, 150]));
+    assertEq([inZone(r), r.uncovered_s, r.total_s], [[0, 3, 2, 0, 0], 80, 85], "60 s of pause and a 20 s tail, in no zone");
+    // The first sample comes 4 s in, and one time is missing.
+    const [e] = await zoneTime(ZF, await sampled(ZF, 9, [4, 5, null, 7, 8], [130, 130, 130, 130, 130]));
+    assertEq([inZone(e), e.uncovered_s], [[0, 3, 0, 0, 0], 6], "a missing time closes no interval");
+  });
+
+  await check("ST-101: HR zone time: exactly 15 s holds the sample's heart rate, 15.01 s does not; the tail follows the same limit", async () => {
+    // 0-15 at 130; 15-30.01 (15.01 s) at 150, uncovered; 30.01-31 at 175; the tail from 31 at 130.
+    const at = (elapsed) => sampled(ZF, elapsed, [0, 15, 30.01, 31], [130, 150, 175, 130]);
+    const [r] = await zoneTime(ZF, await at(46));
+    assertEq([inZone(r), r.uncovered_s, r.total_s], [[0, 30, 0, 0, 1], 15, 46], "15 s, and a tail of 15 s");
+    const [o] = await zoneTime(ZF, await at(47));
+    assertEq([inZone(o), o.uncovered_s, o.total_s], [[0, 15, 0, 0, 1], 31, 47], "a tail of 16 s is uncovered");
+  });
+
+  await check("ST-101: HR zone time: smart recording (uneven, 1 to 8 s apart) is fully covered, and agrees with v_run_domain_time", async () => {
+    // Intervals 1, 8, 3, 5, 2, 7, 4 s, then a 6 s tail; median spacing 4 s.
+    const id = await sampled(ZF, 36, [0, 1, 9, 12, 17, 19, 26, 30], [130, 130, 150, 150, 165, 165, 175, 120], { stride: 4 });
+    const [r] = await zoneTime(ZF, id);
+    assertEq([inZone(r), r.uncovered_s, r.total_s], [[6, 9, 8, 9, 4], 0, 36], "1+8, 3+5, 2+7, 4, and the tail");
+    const d = (await asUser(ZF, `select moderate_s, heavy_s, severe_s, not_evaluable_s, upper_basis from v_run_domain_time
+                                  where activity_id = $1`, [id])).rows[0];
+    assertEq(d, { moderate_s: 9, heavy_s: 17, severe_s: 4, not_evaluable_s: 0, upper_basis: "hr_proxy" },
+      "the same intervals: zone 2, zones 3 and 4, zone 5; it leaves the tail out");
+  });
+
+  await check("ST-101: HR zone time: a downsampled stream weighs each sample by its interval; a stride over 15 s is its own limit", async () => {
+    // Every 5th second kept: 25 s, 10 s, a 20 s hole, then 5 s.
+    const time = [0, 5, 10, 15, 20, 25, 30, 35, 55];
+    const hr = [130, 130, 130, 130, 130, 150, 150, 150, 175];
+    for (const stride of [5, null]) {
+      const [r] = await zoneTime(ZF, await sampled(ZF, 60, time, hr, { stride }));
+      assertEq([inZone(r), r.uncovered_s, r.total_s], [[0, 25, 10, 0, 5], 20, 60], `the hole is over 15 s (stride ${stride})`);
+    }
+    // Every 20 s: 20 s intervals hold, 21 s does not, a 19 s tail holds.
+    const [c] = await zoneTime(ZF, await sampled(ZF, 100, [0, 20, 40, 60, 81], [130, 130, 150, 150, 175], { stride: 20 }));
+    assertEq([inZone(c), c.uncovered_s, c.total_s], [[0, 40, 20, 0, 19], 21, 100], "greatest(15, stride)");
+  });
+
+  await check("ST-101: HR zone time: no heart rate, no anchor and a blocked pair are outcomes with no zones, never zeros", async () => {
+    const steady = (user) => sampled(user, 10, from0(10), Array(10).fill(150));
+    for (const [what, id] of [["no HR channel", await sampled(ZF, 10, from0(10), null)],
+                              ["only dropouts", await sampled(ZF, 10, from0(10), Array(10).fill(0))],
+                              ["no streams", await sampled(ZF, 10, null, null)]]) {
+      const [r] = await zoneTime(ZF, id);
+      assertEq([r.outcome, r.zones, r.uncovered_s, r.total_s], ["no_heart_rate", [], 10, 10], what);
+    }
+    const h = await steady(ZH);
+    const [none] = await zoneTime(ZH, h);
+    assertEq([none.outcome, none.zones, none.uncovered_s, none.aet_bpm, none.lthr_bpm, none.boundary_estimated],
+      ["no_anchor", [], 0, null, null, null], "heart rate, but nothing to place it against");
+    await propose(ZH, "lthr", "tt_30min", 172);
+    assertEq((await zoneTime(ZH, h))[0].outcome, "no_anchor", "a proposal is not an anchor");
+    await anchor(ZH, "lthr", "tt_30min", 172);
+    const [est] = await zoneTime(ZH, h);
+    assertEq([est.outcome, est.boundary_estimated, est.zones.map((z) => z.low), inZone(est)],
+      ["ok", true, [0, 146, 155, 163, 172], [0, 10, 0, 0, 0]], "LTHR alone: 0.90 x LTHR, said to be estimated");
+    await anchor(ZH, "aet_hr", "lab", 165);
+    const [b] = await zoneTime(ZH, h);
+    assertEq([b.outcome, b.zones, b.aet_bpm, b.lthr_bpm, b.boundary_estimated], ["blocked", [], 165, 172, null], "AeT at or above 0.95 x LTHR");
+    assert(b.blocked_reason.includes("165") && b.blocked_reason.includes("163"), `the rule's reason: ${b.blocked_reason}`);
+  });
+
+  await check("ST-101: HR zone time: an AeT alone gives zones 1 to 3, the third with no upper bound", async () => {
+    const [r] = await zoneTime(ZG, await sampled(ZG, 6, from0(6), [120, 130, 150, 170, 190, 190]));
+    assertEq(r.zones.map((z) => [z.zone, z.low, z.high, z.seconds]), [[1, 0, 126, 1], [2, 126, 140, 1], [3, 140, null, 4]],
+      "no zone 4 or 5 is invented");
+    assertEq([r.outcome, r.lthr_bpm, r.lthr_measured_on, r.boundary_estimated], ["ok", null, null, false], "the basis says there is no LTHR");
+  });
+
+  await check("ST-101: HR zone time: the caller's own counted activity only, through RLS, and not for the service role", async () => {
+    const id = await sampled(ZF, 10, from0(10), Array(10).fill(150));
+    assertEq((await zoneTime(ZF, id)).length, 1, "the owner reads it");
+    assertEq(await zoneTime(ZG, id), [], "another athlete gets no row, the same as for an id that does not exist");
+    await db.query(`update activities set discarded_at = now() where id = $1`, [id]);
+    assertEq(await zoneTime(ZF, id), [], "a discarded activity no longer counts");
+    const f = (await db.query(`select prosecdef, provolatile, has_function_privilege('authenticated', oid, 'execute') as authed,
+        has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('service_role', oid, 'execute') as svc
+      from pg_proc where oid = 'public.activity_hr_zone_time(uuid)'::regprocedure`)).rows[0];
+    assertEq(f, { prosecdef: false, provolatile: "s", authed: true, anon: false, svc: false }, "invoker, stable, athlete only");
+  });
 }
 
 

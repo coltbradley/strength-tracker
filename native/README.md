@@ -142,7 +142,8 @@ StrengthUI/
     PostgRESTAccountReads.swift     the account's time zone (app_tz)
     EnduranceReads.swift            the endurance and wellness protocol and rows
     PostgRESTEnduranceReads.swift   v_live_activities, v_weekly_endurance, laps,
-                                    streams, routes, notes, wellness, bodyweight
+                                    streams, routes, notes, HR zone time, wellness,
+                                    bodyweight
     FixtureReads.swift FixtureEnduranceReads.swift
                                     made-up data for previews and the shell
   Sources/StrengthAuth/             Foundation only, builds on Linux

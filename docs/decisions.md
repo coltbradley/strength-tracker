@@ -8615,3 +8615,40 @@ from `pg_get_viewdef` of the replayed chain (20261222100000).
   iPhone keep the device's clock, because a phone travels with the lifter.
 - **History is read whole.** One key, and all of it is there offline. A cursor
   per page would have made a new cache key with every new session.
+
+## 2026-12-22: Time in heart-rate zone for one activity (ST-101)
+
+Branch `feat/time-in-zone`. `activity_hr_zone_time(activity)` (20261222300000)
+and a "Time in zone" section on the native activity screen. Supersedes "not
+drawn yet: the five heart-rate zones" in the native screens entry above.
+
+- **A function, not a view, and nothing stored.** It reads one activity's
+  arrays; a list of these would unnest years of samples. It is SECURITY
+  INVOKER over `v_live_activities` and takes its zones from `zone_set_zones`,
+  so there is one definition of the zones.
+- **The athlete's session only.** `service_role` has no execute grant, so the
+  MCP server and the coach cannot call it. Exposing it needs a decision about
+  model eligibility first.
+- **The anchors in force now**, and the basis line says so. A run from before a
+  new test reads differently after it; past anchors are not reconstructed.
+- **A sample holds until the next one, over at most 15 s**, the rule
+  `v_run_domain_time` already uses; a longer interval is a pause or a dropout
+  and is uncovered whole. A stream whose own stride is over 15 s uses the
+  stride: `greatest(15, stride)`. The first version used the stride alone,
+  which left most of a watch's "smart" recording (uneven spacing of a few
+  seconds) uncovered.
+- **"Time by intensity" can still differ**, for other reasons: its upper
+  boundary may be power or speed; it leaves out the time after the last sample
+  and every gap over 15 s instead of counting them as uncovered; it keeps the
+  15 s limit for a coarser stream; and it reads runs of the last 56 days only.
+- **The zones and the uncovered time add up to the elapsed time**, pauses
+  included.
+- **No heart rate, no confirmed anchor and a blocked pair of anchors** are
+  outcomes with no zones, each its own sentence, never zeros.
+- **Every sport is read.** The anchors are running ones, and the basis line
+  says so for anything that is not a run.
+- **No percentage, target or judgement.** One neutral fill; a bar's length is
+  against the longest zone.
+- **Domain minutes stay where they were**, in "Time by intensity" from
+  `v_run_domain_time`. Its upper boundary can be power or speed, so those
+  minutes are not a regrouping of the heart-rate zones.
