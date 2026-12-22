@@ -406,6 +406,12 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "rpc",
+      "target": "attach_activity_file",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
       "target": "charge_endurance_sync_budget",
       "count": 1
     },
@@ -431,7 +437,7 @@
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "update",
       "target": "activities",
-      "count": 2
+      "count": 1
     },
     {
       "file": "supabase/functions/endurance-sync/store.ts",

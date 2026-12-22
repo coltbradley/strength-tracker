@@ -6599,6 +6599,146 @@ await db.exec("reset role;");
     assert(lock > 0 && lock < src.indexOf("find_activity_match"), "lock taken before matching");
   });
 
+  // ---- ST-56 (BE-107): a file attached to a held summary. The interleavings
+  // are in plan-confirm-race.test.mjs; these are the outcomes.
+  const attach = async (id, o) => (await asService(`select attach_activity_file($1, $2, $3::jsonb) as ok`, [o.user ?? GA, id, JSON.stringify({
+    sport_raw: o.raw ?? "running", started_at: o.at, elapsed_s: o.secs ?? 3600, moving_s: o.moving ?? o.secs ?? 3600, distance_m: 10000.04,
+    ascent_m: null, descent_m: 0, avg_hr: o.avg ?? 140, max_hr: o.max ?? 170, avg_power_w: null, avg_cadence: null, origin: "garmin_api",
+    fidelity: o.fidelity ?? 30, source_device: "Watch", power_source: null, fit_file_id: o.file ?? null, raw_sha256: "b".repeat(64),
+    raw_file_path: "g/x.fit", name: "never applied" })])).rows[0].ok;
+  const actRow = async (id) => (await db.query(`select * from activities where id = $1`, [id])).rows[0];
+
+  await check("ST-56: an attached file's identity joins the copy already held, keeping both rows and the owner's words", async () => {
+    // Ten minutes apart, so two live rows until the FIT says they are one.
+    const up = await svcAct({ source: "fit_upload", ext: "st56-up", at: "2026-10-20T07:10:00Z", fidelity: 40, file: "560:1" });
+    const g = await svcAct({ source: "garmin", ext: "st56-g", at: "2026-10-20T07:00:00Z", fidelity: 10 });
+    const copy = await svcAct({ source: "archive", ext: "st56-a", at: "2026-10-20T07:00:30Z", fidelity: 10 });
+    assertEq([g.duplicate_of, copy.duplicate_of], [null, g.id], "g is live and heads a group");
+    await asUser(GA, `update activities set perceived_rpe = 8, rpe_recorded_at = now(), name = 'Mine' where id = $1`, [g.id]);
+    assertEq(await attach(g.id, { at: "2026-10-20T07:10:00Z", file: "560:1" }), true, "attached");
+    assertEq(await liveFor(`started_at::date = '2026-10-20'`, []), [up.id], "one live row");
+    const [gr, cr, ur] = [await actRow(g.id), await actRow(copy.id), await actRow(up.id)];
+    assertEq([gr.duplicate_of, cr.duplicate_of], [up.id, up.id], "the whole group follows, one level deep");
+    assertEq([gr.fidelity, gr.distance_m, gr.descent_m, gr.ascent_m, gr.name], [30, "10000.0", "0.0", null, "Mine"], "the file's measurements; 0 stays 0, NULL stays NULL; the name is the owner's");
+    assertEq([ur.perceived_rpe, ur.name, ur.rpe_recorded_at !== null], [8, "Mine", true], "the owner's words moved to the live row");
+    assertEq(await attach(g.id, { at: "2026-10-20T09:00:00Z" }), false, "a second attach is refused");
+    assertEq((await actRow(g.id)).started_at.toISOString(), "2026-10-20T07:10:00.000Z", "and changes nothing");
+  });
+
+  await check("ST-56: a higher-fidelity attach takes over, also from the copy that hid it; no match leaves the row alone", async () => {
+    const gpx = await svcAct({ source: "fit_upload", ext: "st56-gpx", at: "2026-10-21T07:00:00Z", fidelity: 20 });
+    const g = await svcAct({ source: "garmin", ext: "st56-g2", at: "2026-10-21T07:00:00Z", fidelity: 10 });
+    assertEq(g.duplicate_of, gpx.id, "hidden behind the GPX");
+    await asUser(GA, `update activities set perceived_rpe = 5, rpe_recorded_at = now() where id = $1`, [gpx.id]);
+    assertEq(await attach(g.id, { at: "2026-10-21T07:00:00Z", file: "560:2" }), true, "attached");
+    assertEq(await liveFor(`started_at::date = '2026-10-21'`, []), [g.id], "the FIT is canonical");
+    assertEq([(await actRow(gpx.id)).duplicate_of, (await actRow(g.id)).perceived_rpe], [g.id, 5], "the GPX row is kept, its RPE moved");
+    const alone = await svcAct({ source: "garmin", ext: "st56-g3", at: "2026-10-22T07:00:00Z", fidelity: 10 });
+    const near = await svcAct({ source: "fit_upload", ext: "st56-near", at: "2026-10-22T07:05:00Z", fidelity: 40, file: "560:9" });
+    assertEq(await attach(alone.id, { at: "2026-10-22T07:00:00Z", file: "560:3" }), true, "attached");
+    assertEq((await liveFor(`started_at::date = '2026-10-22'`, [])).sort(), [alone.id, near.id].sort(), "a distinct nearby effort is never hidden");
+  });
+
+  await check("ST-56: two groups holding a split from one source are not merged on the time window alone", async () => {
+    const at = (m) => `2026-10-23T07:0${m}:00Z`;
+    const p1 = await svcAct({ source: "fit_upload", ext: "st56-p1", at: at(4), fidelity: 40, secs: 1800 });
+    const p2 = await svcAct({ source: "fit_upload", ext: "st56-p2", at: at(1), fidelity: 40, secs: 1800 });
+    const arch = await svcAct({ source: "archive", ext: "st56-arch", at: at(5), fidelity: 40, secs: 1800 });
+    // g (a summary) is far off, so live; a fit_upload copy joins it.
+    const g = await svcAct({ source: "garmin", ext: "st56-g4", at: "2026-10-23T09:00:00Z", fidelity: 10, secs: 1800 });
+    const gUp = await svcAct({ source: "fit_upload", ext: "st56-gup", at: "2026-10-23T09:00:00Z", fidelity: 5, secs: 1800 });
+    assertEq([arch.duplicate_of, gUp.duplicate_of], [p1.id, g.id], "groups");
+    await attach(g.id, { at: at(6), secs: 1800 }); // two minutes from p1, five from p2
+    assertEq((await liveFor(`started_at::date = '2026-10-23'`, [])).sort(), [p1.id, p2.id, g.id].sort(), "still separate");
+  });
+
+  await check("ST-56: attach_activity_file is the sync's alone, scoped to the athlete it names, and not SECURITY DEFINER", async () => {
+    const r = await db.query(`select p.proname, p.prosecdef, has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('service_role', p.oid, 'execute') as svc
+      from pg_proc p where p.proname in ('attach_activity_file', 'regroup_activity') order by 1`);
+    assertEq(r.rows.map((x) => [x.prosecdef, x.anon, x.auth, x.svc]), [[false, false, false, true], [false, false, false, true]], "grants");
+    const g = await svcAct({ source: "garmin", ext: "st56-foreign", at: "2026-10-24T07:00:00Z", fidelity: 10 });
+    assertEq(await attach(g.id, { user: GB, at: "2026-10-24T08:00:00Z" }), false, "another athlete's id attaches nothing");
+    assertEq((await actRow(g.id)).fidelity, 10, "untouched");
+    const src = (await db.query(`select prosrc from pg_proc where proname = 'attach_activity_file'`)).rows[0].prosrc;
+    const lock = src.indexOf("activities_dedup:");
+    assert(lock > 0 && lock < src.indexOf("update activities"), "the import lock comes before any row lock");
+  });
+
+  // ---- ST-57 (BE-113): measurements that contradict each other
+  const measured = async (o) => (await asService(`insert into activities
+      (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, avg_hr, max_hr, measurement_conflicts)
+    values ($1, 'garmin', gen_random_uuid()::text, 'running', $2, $3, $4, $5, $6, $7, '{"forged": 1}')
+    returning id, elapsed_s, moving_s, distance_m::float as distance_m, avg_hr, max_hr, measurement_conflicts as c`,
+    [GA, o.at ?? "2026-10-25T07:00:00Z", o.elapsed ?? 3600, o.moving ?? null, o.dist ?? null, o.avg ?? null, o.max ?? null])).rows[0];
+  const shape = (r) => [r.elapsed_s, r.moving_s, r.avg_hr, r.max_hr, r.c];
+
+  await check("ST-57: a contradictory measurement never fails the import; it is withheld as unknown and what was reported is kept", async () => {
+    assertEq(shape(await measured({ moving: 4000, avg: 150, max: 170 })), [3600, null, 150, 170, { moving_s: 4000 }], "moving > elapsed");
+    assertEq(shape(await measured({ moving: 3500, avg: 190, max: 170 })), [3600, 3500, null, null, { avg_hr: 190, max_hr: 170 }], "avg > max");
+    assertEq(shape(await measured({ moving: 0, dist: 5000 })), [3600, null, null, null, { moving_s: 0 }], "distance in no moving time");
+    assertEq(shape(await measured({ elapsed: 0, moving: 1800 })), [0, 1800, null, null, { elapsed_s: 0 }], "the only duration is kept, elapsed marked");
+    assertEq(shape(await measured({ moving: 9999, avg: 200, max: 60 })), [3600, null, null, null, { avg_hr: 200, max_hr: 60, moving_s: 9999 }], "both at once");
+    assertEq(shape(await measured({ elapsed: 2147483647, moving: 2147483647 })), [2147483647, 2147483647, null, null, null], "no overflow at the int bound");
+  });
+
+  await check("ST-57: consistent, rounded, partial and merely unlikely rows are stored as sent", async () => {
+    for (const o of [{ moving: 3600, avg: 150, max: 150 }, { moving: 3601 }, { avg: 150 }, { max: 150 }, { moving: 0 }, { moving: 0, dist: 0 },
+      { elapsed: 0, dist: 5000 }, { moving: 60, dist: 90000 }]) {
+      const r = await measured(o);
+      assertEq([r.elapsed_s, r.moving_s, r.distance_m, r.avg_hr, r.max_hr, r.c],
+        [o.elapsed ?? 3600, o.moving ?? null, o.dist ?? null, o.avg ?? null, o.max ?? null, null], JSON.stringify(o));
+    }
+  });
+
+  await check("ST-57: the matcher sees the withheld value, and an attached file replaces the record", async () => {
+    const g = await measured({ at: "2026-10-26T07:00:00Z", moving: 7200, avg: 190, max: 170 });
+    const up = await svcAct({ source: "fit_upload", ext: "st57-up", at: "2026-10-26T07:00:00Z", fidelity: 40 });
+    assertEq((await actRow(g.id)).duplicate_of, up.id, "matched on elapsed once the impossible moving time is out of the way");
+    const g2 = await measured({ at: "2026-10-27T07:00:00Z", moving: 7200, avg: 190, max: 170 });
+    assertEq(await attach(g2.id, { at: "2026-10-27T07:00:00Z", moving: 3500, avg: 180, max: 150 }), true, "attached");
+    const r = await actRow(g2.id);
+    assertEq([r.moving_s, r.avg_hr, r.max_hr, r.measurement_conflicts], [3500, null, null, { avg_hr: 180, max_hr: 150 }], "judged afresh from the file");
+  });
+
+  await check("ST-57: an athlete's typed row is judged the same; the record is not theirs to write; annotating still works", async () => {
+    const id = (await asUser(GA, `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s)
+      values ('${GA}', 'manual', 'st57-typed', 'running', '2026-10-28T07:00:00Z', 1800, 2000) returning id`)).rows[0].id;
+    assertEq([(await actRow(id)).moving_s, (await actRow(id)).measurement_conflicts], [null, { moving_s: 2000 }], "typed row");
+    assertEq(await attemptCode(() => asUser(GA, `update activities set measurement_conflicts = null where id = '${id}'`)), "42501", "not editable");
+    await asUser(GA, `update activities set perceived_rpe = 4, rpe_recorded_at = now() where id = '${id}'`);
+    assertEq([(await actRow(id)).perceived_rpe, (await actRow(id)).measurement_conflicts], [4, { moving_s: 2000 }], "annotated, record kept");
+    assertEq((await asUser(GA, `select measurement_conflicts as c from v_live_activities where id = '${id}'`)).rows[0].c, { moving_s: 2000 }, "the owner can read it");
+    const readers = await db.query(`select viewname from pg_views where schemaname = 'public' and viewname <> 'v_live_activities' and definition ~ 'measurement_conflicts'`);
+    assertEq(readers.rows, [], "evidence only: no view reads it as a metric");
+  });
+
+  await check("ST-57: the backfill cleans contradictory held rows losslessly, touches no other row, and re-runs as a no-op", async () => {
+    const sql = await readFile(join(root, "supabase/migrations/20261222200100_activity_measurement_conflicts.sql"), "utf8");
+    const block = sql.slice(sql.indexOf("-- measurement-backfill:begin"), sql.indexOf("-- measurement-backfill:end"));
+    const bad = await measured({ at: "2026-10-29T07:00:00Z", moving: 3000, avg: 150, max: 160 });
+    const good = await measured({ at: "2026-10-30T07:00:00Z", moving: 3000, avg: 150, max: 160 });
+    // A row from before the trigger.
+    await db.exec(`alter table activities disable trigger activities_b_withhold_conflicts;
+      update activities set moving_s = 5000, avg_hr = 180 where id = '${bad.id}';
+      alter table activities enable trigger activities_b_withhold_conflicts;`);
+    // Annotating it before any backfill is not refused as a measurement edit.
+    await asUser(GA, `update activities set name = 'old row' where id = '${bad.id}'`);
+    const sum = async () => (await db.query(`select md5(string_agg(a::text, '|' order by id)) as h from activities a where id <> '${bad.id}'`)).rows[0].h;
+    const before = await sum();
+    // As in the migration, where the block runs before the trigger exists.
+    const backfill = () => db.exec(`alter table activities disable trigger activities_b_withhold_conflicts;
+      ${block}
+      alter table activities enable trigger activities_b_withhold_conflicts;`);
+    await backfill();
+    const r = await actRow(bad.id);
+    assertEq([r.moving_s, r.avg_hr, r.max_hr, r.measurement_conflicts], [null, null, null, { avg_hr: 180, max_hr: 160, moving_s: 5000 }], "moved, not lost");
+    await backfill();
+    assertEq((await actRow(bad.id)).measurement_conflicts, r.measurement_conflicts, "a re-run keeps the record");
+    assertEq(await sum(), before, "no other row changed");
+    assert(good.id, "good held");
+  });
+
   // ---- PR #51 review, round 2
   await check("EB-26: trail hiking and trail walking stay on foot, not trail runs", async () => {
     const got = [];

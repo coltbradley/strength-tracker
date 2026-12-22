@@ -16,7 +16,10 @@
 // it nothing to confirm (the "#111" cases).
 //
 // The same harness carries ST-185 (audit C-5): two race debrief
-// confirmations for one race, interleaved the same way (the cases at the end).
+// confirmations for one race, interleaved the same way; ST-54 (BE-099), two
+// direct owner writes to one plan's phases; and ST-56 (BE-107), two copies of
+// one activity arriving at once, by insert or by a file attached to a held
+// summary (the cases at the end).
 //
 // Needs Postgres server binaries (initdb, pg_ctl) in PATH or
 // /usr/lib/postgresql/*/bin (GitHub's ubuntu runners ship them), or a server
@@ -24,7 +27,7 @@
 // database). Without either it skips locally and FAILS under CI=true, so CI
 // cannot go green without having run it. Same harness shape as the native
 // sync tests (ST-136).
-import { test, before, after, describe } from "node:test";
+import { test, before, after, afterEach, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir, mkdtemp, rm, chmod } from "node:fs/promises";
 import { existsSync, readdirSync } from "node:fs";
@@ -116,8 +119,12 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
         ('Race_Pull', 'Race Pull', array['lats']);`);
   });
 
+  // Each case's own connections: the cluster allows 50.
+  afterEach(async () => {
+    for (const c of open.splice(0)) await c.end().catch(() => {});
+  });
+
   after(async () => {
-    for (const c of open) await c.end().catch(() => {});
     await admin?.end();
     if (scratch && !cluster && baseUrl) {
       const c = new pg.Client({ connectionString: baseUrl });
@@ -137,7 +144,7 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
     return true;
   };
 
-  /** A connection with its backend pid, closed in after(). */
+  /** A connection with its backend pid, closed in afterEach(). */
   const connect = async () => {
     const c = new pg.Client({ connectionString: url });
     await c.connect();
@@ -612,5 +619,260 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
       `select count(*)::int as n from race_debriefs where event_id = $1 and confirmed_at is null and dismissed_at is null`,
       [race]);
     assert.ok(waiting.rows[0].n <= 5, `the cap holds under concurrent proposals: ${waiting.rows[0].n} waiting`);
+  });
+
+  // ---- ST-54 (BE-099): direct owner writes to plan_phases -------------------
+  // The owner's RLS writes, not replace_training_plan. A user of its own per
+  // case, because a user has one live plan.
+  const newUser = async () => {
+    const id = randomUUID();
+    await admin.query(`insert into auth.users (id, email) values ($1, $2)`, [id, `${id}@example.test`]);
+    return id;
+  };
+  const beginAs = async (c, user) => {
+    await beginAsOwner(c);
+    await c.query("select set_config('app.user_id', $1, true)", [user]);
+  };
+  const newPlan = async (user, lead = null) => (await admin.query(
+    `insert into training_plans (user_id, objective, starts_on, ends_on, lead)
+     values ($1, 'Race plan', '2027-01-01', '2027-12-31', $2) returning id`, [user, lead])).rows[0].id;
+  const phaseSql = `insert into plan_phases (user_id, plan_id, position, name, starts_on, ends_on, modality, block_lead)
+    values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`;
+  const phaseArgs = (user, plan, position, from, to, modality = "both", lead = null) =>
+    [user, plan, position, `P${position}`, from, to, modality, lead];
+  const overlaps = async (plan) => (await admin.query(
+    `select count(*)::int as n from plan_phases a join plan_phases b on a.plan_id = b.plan_id and a.id < b.id
+      where a.plan_id = $1 and (a.modality = 'both' or b.modality = 'both' or a.modality = b.modality)
+        and daterange(a.starts_on, a.ends_on, '[]') && daterange(b.starts_on, b.ends_on, '[]')`, [plan])).rows[0].n;
+
+  test("ST-54: two owner inserts of overlapping phases: the second waits for the first, then is refused", async (t) => {
+    if (unavailable(t)) return;
+    const user = await newUser(), plan = await newPlan(user);
+    const one = await connect(), two = await connect();
+    await beginAs(one, user);
+    await one.query(phaseSql, phaseArgs(user, plan, 0, "2027-01-01", "2027-02-01"));
+    await beginAs(two, user);
+    const second = settle(two.query(phaseSql, phaseArgs(user, plan, 1, "2027-01-15", "2027-03-01")));
+    const waited = await waitingOnLock(two.pid);
+    await one.query("commit");
+    const r = await second;
+    await two.query(r.ok ? "commit" : "rollback");
+    assert.equal(await overlaps(plan), 0, "no two phases of one side share a day");
+    assert.deepEqual([waited, r.ok, r.code], [true, false, "23P01"]);
+  });
+
+  test("ST-54: two owner updates that only together overlap: the second is refused; one that does not, lands", async (t) => {
+    if (unavailable(t)) return;
+    const user = await newUser(), plan = await newPlan(user);
+    const a = (await admin.query(phaseSql, phaseArgs(user, plan, 0, "2027-01-01", "2027-01-31"))).rows[0].id;
+    const b = (await admin.query(phaseSql, phaseArgs(user, plan, 1, "2027-03-01", "2027-03-31"))).rows[0].id;
+    for (const [bStart, lands] of [["2027-02-10", false], ["2027-02-21", true]]) {
+      await admin.query(`update plan_phases set ends_on = '2027-01-31' where id = $1`, [a]);
+      const one = await connect(), two = await connect();
+      await beginAs(one, user);
+      await one.query(`update plan_phases set ends_on = '2027-02-20' where id = $1`, [a]);
+      await beginAs(two, user);
+      const second = settle(two.query(`update plan_phases set starts_on = $2 where id = $1`, [b, bStart]));
+      const waited = await waitingOnLock(two.pid);
+      await one.query("commit");
+      const r = await second;
+      await two.query(r.ok ? "commit" : "rollback");
+      assert.equal(await overlaps(plan), 0, "no overlap");
+      assert.deepEqual([waited, r.ok, r.code], lands ? [true, true, undefined] : [true, false, "23P01"]);
+    }
+  });
+
+  test("ST-54: a season lead change and a phase write at once cannot leave two leads in one block", async (t) => {
+    if (unavailable(t)) return;
+    for (const first of ["lead", "phase"]) {
+      const user = await newUser(), plan = await newPlan(user, "strength");
+      await admin.query(phaseSql, phaseArgs(user, plan, 0, "2027-01-01", "2027-02-01", "strength"));
+      const ops = {
+        lead: (c) => c.query(`update training_plans set lead = 'endurance' where id = $1`, [plan]),
+        phase: (c) => c.query(phaseSql, phaseArgs(user, plan, 1, "2027-01-10", "2027-02-10", "running", "strength")),
+      };
+      const one = await connect(), two = await connect();
+      await beginAs(one, user);
+      await ops[first](one);
+      await beginAs(two, user);
+      const second = settle(ops[first === "lead" ? "phase" : "lead"](two));
+      const waited = await waitingOnLock(two.pid);
+      await one.query("commit");
+      const r = await second;
+      await two.query(r.ok ? "commit" : "rollback");
+      assert.deepEqual([waited, r.ok, r.code], [true, false, "23P01"], `${first} first: the other waits, then is refused`);
+    }
+  });
+
+  test("ST-54: no deadlock or overlap among concurrent phase writes, lead changes and plan replacements", async (t) => {
+    if (unavailable(t)) return;
+    const user = await newUser();
+    await newPlan(user, "balanced");
+    const live = `(select id from training_plans where user_id = '${user}' and superseded_at is null)`;
+    const workers = await Promise.all(Array.from({ length: 6 }, () => connect()));
+    const counts = {}, unexpected = [];
+    const day = (n) => new Date(Date.UTC(2027, 0, 1 + n)).toISOString().slice(0, 10);
+    const ops = {
+      async insert(c, i) {
+        await beginAs(c, user);
+        await c.query(`insert into plan_phases (user_id, plan_id, position, name, starts_on, ends_on)
+          values ($1, ${live}, $2, 'ins', $3, $4)`, [user, 100 + i, day(i % 300), day((i % 300) + 20)]);
+      },
+      // Every phase of the plan in one statement: several row locks.
+      async shift(c) {
+        await beginAs(c, user);
+        await c.query(`update plan_phases set starts_on = starts_on + 1, ends_on = ends_on + 1 where plan_id = ${live}`);
+      },
+      async move(c, i) {
+        await beginAs(c, user);
+        await c.query(`update plan_phases set ends_on = ends_on + 5
+          where id = (select id from plan_phases where plan_id = ${live} order by id offset $1 limit 1)`, [i % 3]);
+      },
+      async lead(c, i) {
+        await beginAs(c, user);
+        await c.query(`update training_plans set lead = $1 where id = ${live}`, [["strength", "endurance", "balanced"][i % 3]]);
+      },
+      async replace(c) {
+        await beginAsService(c);
+        await c.query(`select replace_training_plan($1, 'Again', '2027-01-01', '2027-12-31', null, $2::jsonb, true)`,
+          [user, JSON.stringify([{ name: "A", starts_on: day(0), ends_on: day(20) }, { name: "B", starts_on: day(40), ends_on: day(60) }])]);
+      },
+    };
+    const names = Object.keys(ops);
+    await Promise.all(workers.map(async (c, w) => {
+      for (let i = 0; i < 30; i++) {
+        const name = names[(w * 2 + i * 3) % names.length];
+        try {
+          await ops[name](c, w * 40 + i);
+          await c.query("commit");
+          counts[name] = (counts[name] ?? 0) + 1;
+        } catch (e) {
+          await c.query("rollback").catch(() => {});
+          // An overlap refused is the rule working.
+          if (e.code === "23P01") counts.refused = (counts.refused ?? 0) + 1;
+          else unexpected.push(`${name}: ${e.code} ${e.message}`);
+        }
+      }
+    }));
+    assert.deepEqual(unexpected, [], "no deadlock (40P01), lock timeout (55P03) or other failure");
+    for (const n of names) assert.ok((counts[n] ?? 0) > 0, `${n} happened: ${JSON.stringify(counts)}`);
+    for (const p of (await admin.query(`select id from training_plans where user_id = $1`, [user])).rows) {
+      assert.equal(await overlaps(p.id), 0, "no plan holds an overlap");
+    }
+  });
+
+  // ---- ST-56 (BE-107): copies of one activity arriving together ---------------
+  const actSql = `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s, fidelity, fit_file_id, raw_file_path)
+    values ($1, $2, $3, 'running', 'running', $4, $5, $5, $6, $7, $8)
+    on conflict (user_id, source, external_id) do nothing returning id, duplicate_of`;
+  const act = (user, source, at, { secs = 3600, fidelity = 10, file = null, path = null } = {}) =>
+    [user, source, randomUUID(), at, secs, fidelity, file, path];
+  const upload = (user, at, o = {}) => act(user, "fit_upload", at, { fidelity: 40, path: "u/f.fit", ...o });
+  // What store.ts attachFile sends: every measurement, not the name.
+  const attachSql = `select attach_activity_file($1, $2, $3::jsonb) as attached`;
+  const attachArgs = (user, id, at, { secs = 3600, file = null } = {}) => [user, id, JSON.stringify({
+    sport_raw: "running", started_at: at, elapsed_s: secs, moving_s: secs, distance_m: 10000, ascent_m: null, descent_m: null,
+    avg_hr: 140, max_hr: 160, avg_power_w: null, avg_cadence: null, origin: "garmin_api", fidelity: 30, source_device: null,
+    power_source: null, fit_file_id: file, raw_sha256: "a".repeat(64), raw_file_path: "g/f.fit" })];
+  const groups = async (user) => {
+    const rows = (await admin.query(`select id, source, duplicate_of from activities where user_id = $1`, [user])).rows;
+    const live = rows.filter((r) => r.duplicate_of === null);
+    for (const r of rows) if (r.duplicate_of) assert.ok(live.some((l) => l.id === r.duplicate_of), "groups are one level deep");
+    return { rows: rows.length, live: live.map((r) => r.source).sort() };
+  };
+
+  test("ST-56: two sources insert one effort at once: one live row, both records kept, whichever is first", async (t) => {
+    if (unavailable(t)) return;
+    const at = "2026-11-01T07:00:00Z";
+    for (const order of [["garmin", "upload"], ["upload", "garmin"]]) {
+      const user = await newUser();
+      const args = { garmin: act(user, "garmin", at), upload: upload(user, "2026-11-01T07:00:30Z") };
+      const one = await connect(), two = await connect();
+      await beginAsService(one);
+      await one.query(actSql, args[order[0]]);
+      await beginAsService(two);
+      const second = settle(two.query(actSql, args[order[1]]));
+      const waited = await waitingOnLock(two.pid);
+      await one.query("commit");
+      const r = await second;
+      assert.ok(r.ok, `${r.code} ${r.message}`);
+      await two.query("commit");
+      assert.deepEqual([waited, await groups(user)], [true, { rows: 2, live: ["fit_upload"] }], order.join(" then "));
+    }
+  });
+
+  test("ST-56: distinct efforts inserted at once both stay live, and another athlete's import does not wait", async (t) => {
+    if (unavailable(t)) return;
+    const user = await newUser(), other = await newUser();
+    const one = await connect(), two = await connect(), three = await connect();
+    await beginAsService(one);
+    await one.query(actSql, act(user, "garmin", "2026-11-02T07:00:00Z", { secs: 1200 }));
+    await beginAsService(two);
+    const second = settle(two.query(actSql, upload(user, "2026-11-02T07:05:00Z", { secs: 1200 })));
+    assert.ok(await waitingOnLock(two.pid), "same athlete: queued");
+    await beginAsService(three);
+    await three.query(actSql, upload(other, "2026-11-02T07:00:00Z", { secs: 1200 }));
+    await three.query("commit");
+    await one.query("commit");
+    assert.ok((await second).ok);
+    await two.query("commit");
+    assert.deepEqual(await groups(user), { rows: 2, live: ["fit_upload", "garmin"] }, "five minutes apart is two efforts");
+    assert.deepEqual(await groups(other), { rows: 1, live: ["fit_upload"] });
+  });
+
+  test("ST-56: a file attached to a held summary while its upload is inserted: one live row, either order", async (t) => {
+    if (unavailable(t)) return;
+    // The summary's start is 10 minutes off, so only what the FIT says (its
+    // file id and start) makes the two copies one effort.
+    const real = "2026-11-03T07:10:00Z";
+    for (const first of ["attach", "insert"]) {
+      const user = await newUser();
+      const held = (await admin.query(actSql, act(user, "garmin", "2026-11-03T07:00:00Z"))).rows[0].id;
+      const ops = {
+        attach: (c) => c.query(attachSql, attachArgs(user, held, real, { file: "55:1" })),
+        insert: (c) => c.query(actSql, upload(user, real, { file: "55:1" })),
+      };
+      const one = await connect(), two = await connect();
+      await beginAsService(one);
+      await ops[first](one);
+      await beginAsService(two);
+      const second = settle(ops[first === "attach" ? "insert" : "attach"](two));
+      const waited = await waitingOnLock(two.pid);
+      await one.query("commit");
+      const r = await second;
+      assert.ok(r.ok, `${r.code} ${r.message}`);
+      await two.query("commit");
+      assert.deepEqual(await groups(user), { rows: 2, live: ["fit_upload"] }, `${first} first`);
+      assert.ok(waited, `${first} first: the other waits`);
+    }
+  });
+
+  test("ST-56: no deadlock and one live row per effort among concurrent inserts, attaches and the owner's edits", async (t) => {
+    if (unavailable(t)) return;
+    const user = await newUser();
+    const efforts = 12;
+    const at = (n, off = 0) => new Date(Date.UTC(2026, 10, 5 + n, 7, off)).toISOString();
+    const held = [];
+    for (let n = 0; n < efforts; n++) held.push((await admin.query(actSql, act(user, "garmin", at(n)))).rows[0].id);
+    const jobs = [];
+    for (let n = 0; n < efforts; n++) {
+      jobs.push(async (c) => { await beginAsService(c); await c.query(attachSql, attachArgs(user, held[n], at(n, 10), { file: `56:${n}` })); });
+      jobs.push(async (c) => { await beginAsService(c); await c.query(actSql, upload(user, at(n, 10), { file: `56:${n}` })); });
+      jobs.push(async (c) => { await beginAsService(c); await c.query(actSql, act(user, "archive", at(n, 10), { file: `56:${n}`, fidelity: 40 })); });
+      jobs.push(async (c) => { await beginAs(c, user); await c.query(`update activities set perceived_rpe = 6, rpe_recorded_at = now() where user_id = $1`, [user]); });
+    }
+    // Every order of attach, insert and edit happens for some effort.
+    for (let i = jobs.length - 1; i > 0; i--) { const j = (i * 7 + 3) % (i + 1); [jobs[i], jobs[j]] = [jobs[j], jobs[i]]; }
+    const workers = await Promise.all(Array.from({ length: 8 }, () => connect()));
+    const unexpected = [];
+    await Promise.all(workers.map(async (c) => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        try { await job(c); await c.query("commit"); }
+        catch (e) { await c.query("rollback").catch(() => {}); unexpected.push(`${e.code} ${e.message}`); }
+      }
+    }));
+    assert.deepEqual(unexpected, [], "no deadlock (40P01) or other failure");
+    const g = await groups(user);
+    assert.deepEqual([g.rows, g.live.length], [efforts * 3, efforts], "every record kept, one live row per effort");
   });
 });

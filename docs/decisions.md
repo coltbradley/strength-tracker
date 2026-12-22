@@ -8293,3 +8293,27 @@ chain.
     answers ... until your account is deleted") stays true while no client
     offers the delete. The client that adds it changes that copy in the same
     change.
+
+## 2026-12-22: Activity and phase writes that raced (ST-54, ST-56, ST-57)
+
+- **Writers of one plan's phases queue on the plan row (ST-54,
+  20261222200000).** Reverses 20260905060000's "there is no second writer to
+  race": the owner's RLS policies are one. A lock trigger, not the exclusion
+  constraint, because PGlite has no `btree_gist` and one lock also covers the
+  one-lead rule and a change of the season's lead.
+- **A file attached to a held summary is matched like an insert (ST-56,
+  20261222200200).** Concurrent inserts were already serialized;
+  `attachFile` was not matched at all. It is now one SQL function, because the
+  import lock has to come before the row lock.
+  - When both copies were live, the winner keeps its own annotations and takes
+    the other's only where it has none.
+  - Pairs already live twice in production are counted in a warning, not
+    merged: wrongly hiding a training day is worse than a visible double count.
+- **Contradictory measurements are withheld, not refused (ST-57,
+  20261222200100).** A trigger sets them to NULL and records the reported
+  values in `activities.measurement_conflicts`. No CHECK, so an import cannot
+  fail on one.
+  - Average above maximum heart rate withholds both, because nothing says which
+    is wrong. When elapsed time is 0, moving time is kept and elapsed is named.
+  - Held rows are moved the same way by the migration, losslessly.
+  - `activity_laps` is not covered; its raw file can be parsed again.

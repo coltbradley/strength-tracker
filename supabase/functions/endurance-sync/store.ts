@@ -66,13 +66,17 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async attachFile(userId, activityId, row: NormalizedActivity) {
-      // Measurements only (the owner may have renamed it); guarded on "still no
-      // file", so two imports racing cannot both rewrite the row.
+      // Measurements only (the owner may have renamed it). One transaction in
+      // SQL: guarded on "still no file", and matched against the other copies
+      // under the lock an insert takes (attach_activity_file, ST-56).
       const { source: _s, external_id: _e, ...measurements } = measurementsOnly(row);
-      const { data, error } = await db.from("activities").update(measurements)
-        .eq("user_id", userId).eq("id", activityId).is("raw_file_path", null).select("id");
+      const { data, error } = await db.rpc("attach_activity_file", {
+        p_user_id: userId,
+        p_activity_id: activityId,
+        p_row: measurements,
+      });
       if (error) fail("attach file", error);
-      return (data ?? []).length > 0;
+      return data === true;
     },
 
     async insertActivity(userId, row: NormalizedActivity) {
