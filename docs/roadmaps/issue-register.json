@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 229,
+    "completed_code": 230,
     "decision": 21,
-    "needs_reproduction": 11,
+    "needs_reproduction": 10,
     "deferred": 7
   },
   "status_contract": {
@@ -2672,28 +2672,31 @@
       "source_ids": [
         "CORE-6"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "pwa/src/lib/outbox.ts:282 bare 400/403/404/409/422 still classify dead; no response-content/provenance distinction"
+        "pwa/src/lib/outbox.ts:282 bare 400/403/404/409/422 still classify dead; no response-content/provenance distinction",
+        "ST-30 (2026-12-22, fix/small-data-bugs): Checked at 5f8a3065. The reported case does not reproduce: in Chromium a portal's 403, 404 or 200 page, with the preflight intercepted or passed, carries no CORS headers, so supabase-js sees a network error (status 0, no code) and the outbox retries it. A bare 403/404 reaches the outbox only from something that answers with CORS headers; with a body it is parked as dead, visible, with Retry offered, and nothing is lost. One shape did lose data: postgrest-js rewrites a 404 with an EMPTY body to success (204, no error), so a direct write (check-ins, symptoms, prompts, feedback, and the fallback path) left the queue unsaved. pwa/src/lib/sync.ts now hands it back as the 404 it was. classify() and deadKind() are unchanged."
       ],
       "test_evidence": [
-        "No real portal/gateway reproduction; same CORE-6 suite tests deterministic request statuses only"
+        "No real portal/gateway reproduction; same CORE-6 suite tests deterministic request statuses only",
+        "ST-30 (2026-12-22): pwa/src/lib/outbox.gateway404.test.ts runs the real supabase-js and transport over a fake fetch. RED before: the empty 404 on insert and on update emptied the queue. PostgREST 14.1 probed locally: an upsert answers 200 or 201 (new, replayed and merged rows) and an update that asks for its row answers 200, never 204; its own 404 has a JSON body."
       ],
-      "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Reproduce actual response shape before deciding a transport classification change.",
+      "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb. 2026-12-22: production not read.",
+      "next_action": "None in code. No real portal or gateway response was captured; only Chromium was exercised, not Safari on a phone.",
       "files": [
         "pwa/src/lib/outbox.ts",
         "pwa/src/lib/sync.ts",
-        "pwa/src/lib/outbox.test.ts"
+        "pwa/src/lib/outbox.test.ts",
+        "pwa/src/lib/outbox.gateway404.test.ts"
       ],
       "acceptance": [
         "Capture portal/proxy response without secrets; transient intermediary response must preserve recoverable pending data."
       ],
       "area": "platform",
-      "implementation_boundary": "Reproduce actual response shape before deciding a transport classification change.",
+      "implementation_boundary": "Implemented on fix/small-data-bugs (ST-30).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -2701,6 +2704,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-30: portal pages are already retried as network errors; the empty 404 that postgrest-js reports as success is fixed in sync.ts."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-proxy-4xx",

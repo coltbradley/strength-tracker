@@ -8736,3 +8736,9 @@ later update of an old row and would block unrelated edits and stamps.
   - **Open, Colt's choice:** a confirmed plan that is still live can be edited
     in place by its owner. "A revision is a new row" says no; the policy kept
     for a later editor, and the season's lead (#199), say yes.
+- **An empty 404 is not a save (ST-30).** postgrest-js reports a 404 with an
+  empty body as success, which took a direct write out of the outbox unsaved.
+  The transport gives it back as a 404: parked, visible, Retry offered.
+  `classify()` and `deadKind()` are unchanged. A captive portal's own page
+  never gets that far: without CORS headers it is a network error, which the
+  outbox already retries.

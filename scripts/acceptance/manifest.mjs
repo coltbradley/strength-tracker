@@ -731,6 +731,7 @@ export const LAB = {
   "PLATFORM-CACHE-EPOCH": RACE,
   "PLATFORM-IDB-RECOVERY": "Needs the browser to terminate IndexedDB mid-session.",
   "PLATFORM-POISON-4XX": "Needs a request the server answers 413/415 queued ahead of a normal set.",
+  "PLATFORM-PROXY-4XX": "Needs a gateway that answers a direct write with an empty 404; outbox.gateway404.test.ts does it with the real client.",
   "PLATFORM-FLUSH-COALESCE": "Needs a failing transport while ten writes queue; covered by controlled transport tests.",
   "PLATFORM-SETTINGS-CROSS-TAB": "Needs two same-origin contexts sharing localStorage; an installed iOS PWA and Safari do not share it. Use a desktop browser with two tabs.",
   "PLATFORM-GETSESSION-REJECT": "Needs the auth library's initial getSession to reject (storage lock failure).",
