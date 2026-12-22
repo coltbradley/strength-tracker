@@ -10,7 +10,7 @@ import { bootChain } from "./pglite-chain.mjs";
 import { REALTIME_SHIM, A, B, ids, fixtureSql, mutationWaves, pgliteAdapter, rlsReference } from "./sync-harness.mjs";
 
 /** StreamGroup.all in native/StrengthStore. The replay fails if they differ. */
-const GROUPS = [
+export const GROUPS = [
   ["ledger", ["my_mutations"]],
   ["plan", ["my_config", "my_plan"]],
   ["training", ["my_training"]],

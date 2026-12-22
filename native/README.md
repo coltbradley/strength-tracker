@@ -16,7 +16,7 @@ Branch of origin: `feat/strengthcore-swift`.
 | `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Started: the pull, not used by an app yet |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
 | `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, body, trends, season; Garmin placeholder |
-| `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers (generated, never edited). | |
+| `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers, and `local-views.json`, the real views' (both generated, never edited). | |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 in draft PR #43 |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Stub |
 
@@ -134,7 +134,10 @@ StrengthStore/Sources/SyncedStore/
   LocalStore.swift      the account's file, its schema, applying a page
   StreamGroup.swift     the groups in pull order, a cursor's position, "synced as of"
   PullPage.swift        one answer, checked before any of it is used
-  Reads.swift           sessions, live sets, an exercise's name, one row
+  Reads.swift           sessions, sets, "synced as of", one row
+  LocalReads.swift      what a screen reads, from one moment; following an answer
+  LocalViews.swift      the server's views, asked of the synced rows
+  ViewRows.swift        their rows
 StrengthSync/Sources/SyncPull/
   PullEngine.swift      groups, rounds, resets, retries, one more pass per ping
   PullRequest.swift     the request, and what each kind of answer means
@@ -161,13 +164,24 @@ StrengthSync/Sources/SyncPull/
 - **`PullResult.isWhole`** is what the overlay must wait for (contract section
   3): the ledger group finished, then every group finished a round that began in
   this pass.
-- **Migrations are additive,** and `SchemaTests` pins v1.
+- **Migrations are additive,** and `SchemaTests` pins v1 and v2.
+- **A local view is the server's view or it is not here.** `LocalViewsTests`
+  compares every column of every row with what the real view answered the same
+  account, a second before and after its midnight in four cases, and breaks each
+  rule in turn to prove the comparison notices. Derived metrics stay RPCs. Which
+  views, and which are left out: `docs/decisions.md`, 2026-12-22.
+- **The day is the account's,** from the synced zone. One this device does not
+  know throws; no other zone stands in for it.
+- **`LocalStore.read` is one moment, `updates` follows it.** An answer is as
+  fresh and as whole as its groups (`state(of:)`).
 
 ```bash
 native/scripts/swift-test.sh native/StrengthStore
 native/scripts/swift-test.sh native/StrengthSync
 node scripts/build-sync-pull-fixtures.mjs            # record again, after a migration changed a synced table
 node --test scripts/sync-pull-fixtures.test.mjs      # is the recording current?
+node scripts/build-local-views-fixtures.mjs          # the views' answers: after a migration changed one of them
+node --test scripts/local-views-fixtures.test.mjs
 ```
 
 ## StrengthUI and the Mac app
