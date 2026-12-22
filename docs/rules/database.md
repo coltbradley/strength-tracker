@@ -84,3 +84,13 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   anything more than six hours stale. If the cron is removed nothing breaks:
   `pwa/src/lib/prompts.ts` decides WHEN to ask and is pure, so the app still
   asks in-app on foreground; only asking while the app is CLOSED is lost.
+
+## Native sync: the recorded pull
+
+- The Swift pull engine's tests replay `native/fixtures/sync-pull.json`, which is
+  `sync_pull`'s real answers over the whole migration chain (ST-167). A migration
+  that changes what a synced table or the pull returns makes it stale, and
+  `scripts/sync-pull-fixtures.test.mjs` fails until `node
+  scripts/build-sync-pull-fixtures.mjs` records it again. Commit the new file, and
+  run the `native/StrengthSync` tests (they build on Linux). A new STREAM also
+  needs a place in `StreamGroup.all`. Never edit the recording by hand.

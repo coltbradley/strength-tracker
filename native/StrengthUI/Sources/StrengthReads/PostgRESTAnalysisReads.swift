@@ -329,7 +329,7 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     }
 
     /// PostgREST's "JWT issued at future", as pwa/src/lib/clockSkew.ts reads it.
-    static func isClockSkew(_ body: Data) -> Bool {
+    public static func isClockSkew(_ body: Data) -> Bool {
         String(decoding: body, as: UTF8.self)
             .range(of: "issued at future|used before issued|iat.*future", options: [.regularExpression, .caseInsensitive]) != nil
     }
