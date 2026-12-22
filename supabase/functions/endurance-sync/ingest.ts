@@ -41,6 +41,7 @@ import {
   whenUtc,
 } from "./normalize.ts";
 import { detectFormat, ParseError, parseActivityFile } from "./parse.ts";
+import { DEFAULT_PRIVACY_RADIUS_M, deriveRoute, ROUTE_VERSION, type RouteGeometry, trackFromFile } from "./route.ts";
 import { isZip, unzip, type ZipBudget, ZipError } from "./zip.ts";
 
 export interface WellnessRow {
@@ -165,6 +166,32 @@ export interface Store {
   garminUsers(): Promise<string[]>;
   /** A live (unrevoked, unexpired) Garmin ingest device by its token's sha256, or null. */
   resolveIngestToken(tokenSha256: string): Promise<{ deviceId: string; userId: string } | null>;
+  /** user_config.route_privacy_radius_m, or null when the user has no user_config row (the default applies). */
+  routePrivacyRadius(userId: string): Promise<number | null>;
+  /** Insert or replace the activity's route (activity_routes, one row per activity). */
+  upsertRoute(userId: string, row: RouteRow): Promise<void>;
+  /** Remove the activity's route: a re-derivation that left nothing to draw. */
+  deleteRoute(userId: string, activityId: string): Promise<void>;
+  /**
+   * Up to `limit` of this user's canonical activities with a raw file, by id
+   * after `after` (null: from the first), each with its route's provenance.
+   */
+  routeCandidates(userId: string, after: string | null, limit: number): Promise<RouteCandidate[]>;
+}
+
+/** An activity_routes row as the sync writes it. */
+export interface RouteRow extends RouteGeometry {
+  activity_id: string;
+  source_sha256: string;
+  derived_at: string;
+}
+
+/** A canonical activity with a raw file, and what its route (if any) was derived from. */
+export interface RouteCandidate {
+  id: string;
+  raw_file_path: string;
+  raw_sha256: string | null;
+  route: { source_sha256: string; derivation_version: number; trim_radius_m: number } | null;
 }
 
 /**
@@ -229,6 +256,54 @@ export interface IngestResult {
   laps?: number;
   streams?: number;
   error?: string;
+  /**
+   * The activity's route (ST-178), for a canonical row whose details this
+   * import wrote: stored, none to store (no GPS, or all of it inside the
+   * privacy circles), or failed. A failure never fails the import (route_error
+   * says why, and the route backfill tries again); absent when no details
+   * were written.
+   */
+  route?: RouteStatus;
+  route_error?: string;
+}
+
+export type RouteStatus = "stored" | "none" | "failed";
+
+/**
+ * Derive the activity's route from the file its row came from and store it
+ * (ST-178). Never throws: a failure is reported (an unreadable file is the
+ * file's, not ours, so not captured) and returned. `replace`: a row this
+ * re-derivation leaves with nothing to draw loses its old route, which may
+ * show more than the athlete's radius now allows.
+ */
+export async function writeRoute(
+  store: Store,
+  userId: string,
+  activityId: string,
+  file: { name: string; bytes: Uint8Array; sha256: string },
+  opts: { replace: boolean; capture?: GarminDeps["capture"] },
+): Promise<{ route: RouteStatus; route_error?: string }> {
+  try {
+    const radius = (await store.routePrivacyRadius(userId)) ?? DEFAULT_PRIVACY_RADIUS_M;
+    const geometry = deriveRoute(trackFromFile(file.name, file.bytes), radius);
+    if (geometry === null) {
+      if (opts.replace) await store.deleteRoute(userId, activityId);
+      return { route: "none" };
+    }
+    await store.upsertRoute(userId, {
+      activity_id: activityId, ...geometry, source_sha256: file.sha256, derived_at: new Date().toISOString(),
+    });
+    return { route: "stored" };
+  } catch (e) {
+    if (!(e instanceof ParseError)) {
+      try {
+        await opts.capture?.(e, { stage: "route", user_id: userId });
+      } catch {
+        // best effort; the result still says it
+      }
+    }
+    return { route: "failed", route_error: (e instanceof Error ? e.message : String(e)).slice(0, 300) };
+  }
 }
 
 /** Laps, streams, then the stamp: the stamp is what says "complete". */
@@ -252,7 +327,15 @@ export async function ingestParsed(
   fileName: string,
   bytes: Uint8Array,
   parsed: ParsedActivity,
-  opts: { source: Source; origin: Origin; fidelity: number; externalId?: string; name?: string | null },
+  opts: {
+    source: Source;
+    origin: Origin;
+    fidelity: number;
+    externalId?: string;
+    name?: string | null;
+    /** Reports a route derivation that failed on our side (ST-178). */
+    capture?: GarminDeps["capture"];
+  },
 ): Promise<IngestResult> {
   const sha = await sha256Hex(bytes);
   const externalId = opts.externalId ?? sha;
@@ -271,6 +354,10 @@ export async function ingestParsed(
     name: fileName, status, activity_id: id, duplicate_of: null, format: parsed.format,
     laps: parsed.laps.length, streams: parsed.streams.length,
   });
+  /** The route, from the file the row's details came from, after them. */
+  const route = (id: string, file: { name: string; bytes: Uint8Array; sha256: string }, replace: boolean) =>
+    writeRoute(store, userId, id, file, { replace, capture: opts.capture });
+  const thisFile = { name: fileName, bytes, sha256: sha };
 
   const held = await store.findActivity(userId, opts.source, externalId);
   if (held) {
@@ -283,28 +370,31 @@ export async function ingestParsed(
       await store.putRawFile(path, bytes, MIME[parsed.format]);
       if (await store.attachFile(userId, held.id, row)) {
         await writeDetails(store, userId, held.id, parsed);
-        return done("upgraded", held.id);
+        return { ...done("upgraded", held.id), ...await route(held.id, thisFile, true) };
       }
       const again = await store.findActivity(userId, opts.source, externalId);
       if (!again?.details_pending || again.needs_file) {
         return { name: fileName, status: "already_held", activity_id: held.id, duplicate_of: again?.duplicate_of ?? null };
       }
       await writeDetails(store, userId, held.id, parsed);
-      return done("repaired", held.id);
+      return { ...done("repaired", held.id), ...await route(held.id, thisFile, true) };
     }
     // Rebuild from the SAME file the row came from. A retry can bring a newer
     // version (Garmin re-exports an edited activity under the same id); mixing
     // its streams with the first version's laps would be neither file.
     let details = parsed;
+    let routeFile = thisFile;
     if (held.raw_sha256 !== null && held.raw_sha256 !== sha && held.raw_file_path !== null) {
       const stored = await store.getRawFile(held.raw_file_path);
       if (!stored) throw new Error(`stored file ${held.raw_file_path} is missing for activity ${held.id}`);
       details = parseActivityFile(held.raw_file_path, stored);
+      routeFile = { name: held.raw_file_path, bytes: stored, sha256: held.raw_sha256 };
     }
     await writeDetails(store, userId, held.id, details);
     return {
       name: fileName, status: "repaired", activity_id: held.id, duplicate_of: null, format: details.format,
       laps: details.laps.length, streams: details.streams.length,
+      ...await route(held.id, routeFile, true),
     };
   }
 
@@ -316,7 +406,7 @@ export async function ingestParsed(
     return { name: fileName, status: "already_held", activity_id: again?.id, duplicate_of: again?.duplicate_of ?? null };
   }
   // A lower-fidelity copy keeps its raw file (re-parseable) but not a second
-  // set of laps and streams: readers take the canonical row's.
+  // set of laps and streams, nor a second route: readers take the canonical row's.
   if (inserted.duplicate_of === null) await writeDetails(store, userId, inserted.id, parsed);
   return {
     name: fileName,
@@ -326,6 +416,7 @@ export async function ingestParsed(
     format: parsed.format,
     laps: inserted.duplicate_of === null ? parsed.laps.length : 0,
     streams: inserted.duplicate_of === null ? parsed.streams.length : 0,
+    ...(inserted.duplicate_of === null ? await route(inserted.id, thisFile, false) : {}),
   };
 }
 
@@ -354,6 +445,7 @@ export async function ingestUpload(
   userId: string,
   fileName: string,
   bytes: Uint8Array,
+  capture?: GarminDeps["capture"],
 ): Promise<IngestResult[]> {
   const files: { name: string; bytes: Uint8Array }[] = [];
   if (isZip(bytes)) {
@@ -385,7 +477,7 @@ export async function ingestUpload(
     try {
       const parsed = parseActivityFile(f.name, f.bytes);
       const fidelity = parsed.format === "fit" ? FIDELITY.athleteFit : FIDELITY.gpxOrTcx;
-      results.push(await ingestParsed(store, userId, f.name, f.bytes, parsed, { source, origin: "athlete_file", fidelity }));
+      results.push(await ingestParsed(store, userId, f.name, f.bytes, parsed, { source, origin: "athlete_file", fidelity, capture }));
     } catch (e) {
       if (!(e instanceof ParseError) && !(e instanceof ZipError)) throw e;
       results.push({ name: f.name, status: "rejected", error: e.message });
@@ -803,6 +895,11 @@ export async function repairPendingDetails(
       }
       await writeDetails(store, userId, p.id, parseActivityFile(p.raw_file_path, bytes));
       out.repaired++;
+      // Its route too (ST-178), from the same file; a failure is reported by
+      // writeRoute and never costs the repair.
+      await writeRoute(store, userId, p.id, { name: p.raw_file_path, bytes, sha256: await sha256Hex(bytes) }, {
+        replace: true, capture,
+      });
     } catch (e) {
       if (e instanceof ParseError || e instanceof ZipError) {
         out.errors.push({ message: `activity ${p.id}: ${e.message}`, status: null, retryable: false });
@@ -816,6 +913,82 @@ export async function repairPendingDetails(
       out.errors.push({ message: `activity ${p.id}: ${e instanceof Error ? e.message : String(e)}`, status: null, retryable: true });
     }
   }
+  return out;
+}
+
+/** One page of a route backfill (ST-178). */
+export interface RouteBackfillPage {
+  /** Activities this page looked at. */
+  checked: number;
+  /** Routes derived and stored (new, or replacing a stale one). */
+  stored: number;
+  /** Activities left without a route: no GPS, or every point inside the privacy circles. */
+  none: number;
+  /** Routes already current (same file, derivation version and radius): no download. */
+  unchanged: number;
+  /** Activities whose route could not be derived, and why; the next backfill tries again. */
+  failed: { activity_id: string; error: string }[];
+  /** The id to pass as `after` for the next page, or null when this was the last. */
+  next: string | null;
+}
+
+/**
+ * Derive missing or stale routes for one user's canonical activities with a
+ * raw file, a page at a time by id (ST-178). Idempotent: a current route (the
+ * same file, ROUTE_VERSION and privacy radius) is skipped without reading the
+ * file, a stale one is replaced, and one a re-derivation leaves empty is
+ * removed. Resumable: `next` is where the following page starts, and a re-run
+ * from the start redoes only what is not current. Stops early, after at
+ * least one activity, once `budgetMs` has passed; `next` then resumes there.
+ * Server-side only: the files are in Storage.
+ */
+export async function backfillRoutes(
+  store: Store,
+  userId: string,
+  o: { after: string | null; limit: number; budgetMs?: number; elapsedMs?: () => number; capture?: GarminDeps["capture"] },
+): Promise<RouteBackfillPage> {
+  const page = await store.routeCandidates(userId, o.after, o.limit);
+  const radius = (await store.routePrivacyRadius(userId)) ?? DEFAULT_PRIVACY_RADIUS_M;
+  const out: RouteBackfillPage = { checked: 0, stored: 0, none: 0, unchanged: 0, failed: [], next: null };
+  const clock = o.elapsedMs ?? Date.now;
+  const started = clock();
+  for (const c of page) {
+    if (out.checked > 0 && o.budgetMs !== undefined && clock() - started >= o.budgetMs) {
+      // Out of time: the next page starts after the last activity done.
+      out.next = page[out.checked - 1].id;
+      return out;
+    }
+    out.checked++;
+    const r = c.route;
+    if (r && c.raw_sha256 !== null && r.source_sha256 === c.raw_sha256 && r.derivation_version === ROUTE_VERSION &&
+      r.trim_radius_m === radius) {
+      out.unchanged++;
+      continue;
+    }
+    try {
+      const bytes = await store.getRawFile(c.raw_file_path);
+      if (!bytes) {
+        out.failed.push({ activity_id: c.id, error: `stored file ${c.raw_file_path} is missing` });
+        continue;
+      }
+      const sha = c.raw_sha256 ?? await sha256Hex(bytes);
+      const w = await writeRoute(store, userId, c.id, { name: c.raw_file_path, bytes, sha256: sha }, {
+        replace: true, capture: o.capture,
+      });
+      if (w.route === "stored") out.stored++;
+      else if (w.route === "none") out.none++;
+      else out.failed.push({ activity_id: c.id, error: w.route_error ?? "route failed" });
+    } catch (e) {
+      // Reading the file failed (Storage, not the file): this activity's alone.
+      try {
+        await o.capture?.(e, { stage: "route", user_id: userId });
+      } catch {
+        // best effort
+      }
+      out.failed.push({ activity_id: c.id, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
+    }
+  }
+  out.next = page.length < o.limit || page.length === 0 ? null : page[page.length - 1].id;
   return out;
 }
 
@@ -833,7 +1006,7 @@ export function storeTarget(store: Store, userId: string, capture?: GarminDeps["
     findActivity: (id) => store.findActivity(userId, "garmin", id),
     ingestGarminFile: (id, fileName, fit, parsed, name) =>
       ingestParsed(store, userId, fileName, fit, parsed, {
-        source: "garmin", origin: "garmin_api", fidelity: FIDELITY.garminApiFit, externalId: id, name,
+        source: "garmin", origin: "garmin_api", fidelity: FIDELITY.garminApiFit, externalId: id, name, capture,
       }),
     holdSummary: async (s) => {
       const row = summaryRow(s);
@@ -1227,6 +1400,12 @@ export async function runGarmin(
         // details_pending and is finished by a later run.
         await record("activities", e, `activity ${id}: `);
         continue;
+      }
+      if (result.route === "failed") {
+        // The activity is in; only its route is missing (ST-178). Not a run
+        // error: logged (the server reported it), and the route backfill
+        // tries again.
+        deps.log?.({ event: "route_failed", user_id: opts.userId, activity_id: id, error: result.route_error ?? null });
       }
       if (result.status === "inserted") acts.inserted++;
       else if (result.status === "duplicate") acts.duplicates++;

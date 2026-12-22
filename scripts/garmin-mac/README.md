@@ -10,7 +10,7 @@ parse, validate and write.
 | File | What it does |
 | --- | --- |
 | `register.sh` | One time: makes a device token, stores it in the Keychain and its sha256 in Supabase, and sets the connection's `pull_mode` to `mac`. `--status` and `--revoke` too. |
-| `run.sh` | One pull (the default) or `backfill [--since YYYY-MM-DD]`. Deno is limited to Garmin's host, the project host, `/usr/bin/security`, `/bin/ps` and the hostname (both for the lock), and its own lock directory. It has no read access to the checkout, so it cannot read any `.env` file there. |
+| `run.sh` | One pull (the default), `backfill [--since YYYY-MM-DD]`, or `routes [--after <activity id>]` (ST-178). Deno is limited to Garmin's host, the project host, `/usr/bin/security`, `/bin/ps` and the hostname (both for the lock), and its own lock directory. It has no read access to the checkout, so it cannot read any `.env` file there. |
 | `install.sh` | Installs the LaunchAgent: hourly at :07, at load, and once on wake for a missed hour. `--uninstall`, `--print`. |
 | `pull.ts` | The entry point: the lock, the backfill loop and JSON-line logging. |
 | `lock.ts` | One run at a time (below). `lock.test.ts` tests it, with real processes for crashes and signals. |
@@ -50,6 +50,18 @@ parse, validate and write.
    statistics). Other plans are better with statistics too. It is safe to run
    at any time.
 5. `scripts/garmin-mac/install.sh` from the main checkout, not a worktree.
+6. Once, after the endurance-sync deploy with route geometry (ST-178):
+   `scripts/garmin-mac/run.sh routes`. It asks endurance-sync's `/mac`
+   `routes` op for a page of held activities at a time (ten by default); the
+   server derives each route from the stored file, so no file and no
+   service-role key reaches this Mac, and Garmin is not called. Each page logs
+   a `routes_page` line with its counts and `next`. Stopped part-way, it
+   resumes with `run.sh routes --after <next>`, or from the start: a route
+   that is current (same file, derivation version and privacy radius) is
+   skipped without a download. New imports get their route at ingest, so run
+   it again only after the privacy radius or the derivation version changes.
+   It takes no lock, since it never calls Garmin and every write is an
+   idempotent upsert.
 
 ## One run at a time
 

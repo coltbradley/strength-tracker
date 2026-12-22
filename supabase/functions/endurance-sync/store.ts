@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BudgetStore } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
 
 export const BUCKET = "activity-files";
@@ -307,6 +307,71 @@ export function supabaseStore(db: SupabaseClient): Store {
         console.warn(JSON.stringify({ event: "ingest_device_stamp_failed", device_id: data.id, error: stampErr.message.slice(0, 200) }));
       }
       return { deviceId: data.id as string, userId: data.user_id as string };
+    },
+
+    async routePrivacyRadius(userId) {
+      const { data, error } = await db.from("user_config").select("route_privacy_radius_m")
+        .eq("user_id", userId).maybeSingle();
+      if (error) fail("privacy radius", error);
+      const r = data?.route_privacy_radius_m;
+      return typeof r === "number" ? r : null;
+    },
+
+    async upsertRoute(userId, row: RouteRow) {
+      // Every column on every write (AGENTS.md, bulk inserts): a re-derivation
+      // replaces the whole row, never a subset of it.
+      const { error } = await db.from("activity_routes").upsert({
+        activity_id: row.activity_id,
+        user_id: userId,
+        segments: row.segments,
+        point_count: row.point_count,
+        min_lat: row.min_lat,
+        max_lat: row.max_lat,
+        min_lon: row.min_lon,
+        max_lon: row.max_lon,
+        km_markers: row.km_markers,
+        source_points: row.source_points,
+        trim_radius_m: row.trim_radius_m,
+        source_sha256: row.source_sha256,
+        derivation_version: row.derivation_version,
+        derived_at: row.derived_at,
+      }, { onConflict: "activity_id" });
+      if (error) fail("store route", error);
+    },
+
+    async deleteRoute(userId, activityId) {
+      const { error } = await db.from("activity_routes").delete().eq("user_id", userId).eq("activity_id", activityId);
+      if (error) fail("remove route", error);
+    },
+
+    async routeCandidates(userId, after, limit) {
+      let q = db.from("activities").select("id, raw_file_path, raw_sha256")
+        .eq("user_id", userId).is("duplicate_of", null).not("raw_file_path", "is", null);
+      if (after !== null) q = q.gt("id", after);
+      const { data, error } = await q.order("id", { ascending: true }).limit(limit);
+      if (error) fail("route candidates", error);
+      const rows = (data ?? []) as { id: string; raw_file_path: string; raw_sha256: string | null }[];
+      if (rows.length === 0) return [];
+      const { data: routes, error: routeErr } = await db.from("activity_routes")
+        .select("activity_id, source_sha256, derivation_version, trim_radius_m")
+        .eq("user_id", userId).in("activity_id", rows.map((r) => r.id));
+      if (routeErr) fail("route provenance", routeErr);
+      const byId = new Map((routes ?? []).map((r) => [r.activity_id as string, r]));
+      return rows.map((r) => {
+        const route = byId.get(r.id);
+        return {
+          id: r.id,
+          raw_file_path: r.raw_file_path,
+          raw_sha256: r.raw_sha256 ?? null,
+          route: route
+            ? {
+              source_sha256: route.source_sha256 as string,
+              derivation_version: route.derivation_version as number,
+              trim_radius_m: route.trim_radius_m as number,
+            }
+            : null,
+        };
+      });
     },
   };
 }
