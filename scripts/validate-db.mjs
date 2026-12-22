@@ -8215,8 +8215,26 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const d = await run(SU, "delete_bodyweight", { id: RW(10) });
     assertEq(d.status, "accepted", "deleted");
     assertEq((await db.query(`select count(*)::int as n from bodyweight_log where id = '${RW(10)}'`)).rows[0].n, 0, "gone");
-    const again = await run(SU, "delete_bodyweight", { id: RW(10) });
-    assertEq([again.status, again.code], ["retry", "parent_missing"], "nothing to delete (its log may be queued)");
+    assertEq(d.data, { id: RW(10), deleted: true }, "and says so");
+  });
+
+  await check("ST-152: deleting a weigh-in that is gone is accepted; another account's looks the same and is untouched", async () => {
+    await run(SU, "log_bodyweight", { id: RW(11), measured_at: iso(60_000), weight_kg: 81.4 });
+    const id = nextId();
+    await run(SU, "delete_bodyweight", { id: RW(11) }, id);
+    const replay = await run(SU, "delete_bodyweight", { id: RW(11) }, id);
+    assertEq([replay.status, replay.replayed, replay.data], ["accepted", true, { id: RW(11), deleted: true }], "the same id replays");
+    const againId = nextId();
+    const again = await run(SU, "delete_bodyweight", { id: RW(11) }, againId);
+    assertEq([again.status, again.code, again.data], ["accepted", undefined, { id: RW(11), deleted: false }], "a new id: already done");
+    assertEq((await ledger(SU, againId)).map((x) => x.status), ["accepted"], "final, so it leaves the queue");
+    await run(SO, "log_bodyweight", { id: RW(12), measured_at: iso(60_000), weight_kg: 60 });
+    const foreign = await run(SU, "delete_bodyweight", { id: RW(12) });
+    const never = await run(SU, "delete_bodyweight", { id: RW(13) });
+    const shape = ({ mutation_id, data, ...rest }) => ({ ...rest, data: { ...data, id: "x" } });
+    assertEq(shape(foreign), shape(never), "another account's weigh-in answers exactly like one that never existed");
+    assertEq(shape(never), shape(again), "and like one already deleted");
+    assertEq((await db.query(`select user_id from bodyweight_log where id = '${RW(12)}'`)).rows, [{ user_id: SO }], "theirs is still there");
   });
 
   await check("set_exercise_pref: LWW on the client stamp, owner must be the caller, an invisible exercise is 23503/42501", async () => {

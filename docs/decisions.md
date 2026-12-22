@@ -8808,3 +8808,13 @@ change: the arguments are the same, and no client reads the fields that did.
   `select relname from pg_class where relnamespace = 'public'::regnamespace and
   relkind in ('r', 'v') and not has_table_privilege('service_role', oid,
   'select')`.
+- **Deleting a weigh-in that is gone is `accepted` (ST-152, audit C-4).**
+  `delete_bodyweight` answered `retry/parent_missing`, which clients park as
+  blocked, and Retry got it again. It now answers `{id, deleted}`, where
+  `deleted` says whether this call removed a row. A weigh-in that never
+  existed, one already deleted and one belonging to another account all answer
+  `deleted: false`, so nothing says that an id exists. Edits and voids keep
+  `parent_missing`: they need a row, and accepting one that did nothing would
+  report a lost write as saved. The cost: a delete no longer waits for a
+  weigh-in still in a queue, so a client must send it behind its insert. The
+  native log does (`dependsOn`); the PWA deletes online.

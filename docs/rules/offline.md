@@ -20,6 +20,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   queued mutation inserts `on conflict do nothing` or updates last-write-wins
   on a client stamp, and a new queued update mutation must too
   (`docs/decisions.md` 2026-12-08, "Low database findings C-5 to C-7").
+- A queued DELETE of a row that is gone is `accepted` with `deleted: false`
+  (ST-152), never `parent_missing`, which no retry could clear. A row that is
+  absent, already deleted or another account's gets that one answer. An edit
+  or a void still answers `parent_missing`. So a client sends a delete behind
+  the insert it depends on; the server no longer holds it back.
 
 ## Calendar days
 
