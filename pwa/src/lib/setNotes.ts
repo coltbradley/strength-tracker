@@ -7,6 +7,14 @@
 
 import type { OutboxEntry } from "./outbox";
 
+/** The database refuses a longer one (20261222700100), as it does a check-in
+ *  note. Counted in characters, as Postgres counts them. */
+export const SET_NOTE_MAX_CHARS = 1000;
+
+export function setNoteTooLong(note: string): boolean {
+  return [...note].length > SET_NOTE_MAX_CHARS;
+}
+
 /** Current owner's set_notes writes still in the queue, dead ones included. */
 export function pendingSetNotes(
   entries: readonly OutboxEntry[],

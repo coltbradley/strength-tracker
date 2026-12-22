@@ -17554,7 +17554,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
-// ---- ST-58: rules the MCP tools or the app kept, now kept by the database ----
+// ---- ST-58, ST-59: rules the MCP tools or the app kept, now kept by the database ----
 {
   const SU = "00000000-0000-4000-8000-0000000a5801";
   await db.exec(`insert into auth.users (id, email) values ('${SU}', 'st58@example.test')`);
@@ -17598,6 +17598,47 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await asUser(SU, `update red_flags set night_or_rest_pain = true where id = $1`, [id]);
     assertEq((await one(`select night_or_rest_pain as n, referral_acknowledged_at < referred_at as bad from red_flags where id = $1`, [id])),
       { n: true, bad: true }, "edited, its times untouched");
+  });
+
+  const noteSession = (await one(`insert into sessions (id, user_id, started_at) values (gen_random_uuid(), $1, now() - interval '40 days') returning id`, [SU])).id;
+  let noteIndex = 0;
+  const newSet = async () => (await one(`insert into sets (id, user_id, session_id, exercise_id, set_index, reps, load_kg, performed_at)
+    values (gen_random_uuid(), $1, $2, 'Barbell_Squat', $3, 5, 100, now() - interval '40 days') returning id`, [SU, noteSession, noteIndex++])).id;
+  const upsertNote = (setId, note, at = "now()") => asUser(SU, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ($1, '${SU}', $2, ${at}) on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`, [setId, note]);
+  const noteOf = (setId) => one(`select char_length(note) as n, updated_at > now() - interval '1 hour' as recent from set_notes where set_id = $1`, [setId]);
+
+  await check("ST-59: a set note holds 1000 characters; a longer one is refused and the set stays", async () => {
+    const id = await newSet();
+    await upsertNote(id, "é".repeat(1000), "now() - interval '2 minutes'");
+    assertEq((await noteOf(id)).n, 1000, "characters, not bytes");
+    assertEq(await attemptCode(() => upsertNote(id, "x".repeat(1001))), "23514", "one more, as an edit");
+    const other = await newSet();
+    assertEq(await attemptCode(() => upsertNote(other, "x".repeat(1001))), "23514", "one more, as a new note");
+    assertEq((await one(`select count(*)::int as n from v_live_sets where id = any($1)`, [[id, other]])).n, 2, "both sets are still logged");
+    const env = JSON.stringify({ mutation_id: await freshId(), name: "set_set_note", version: 1, client: { platform: "pwa", build: "t" },
+      issued_at: new Date().toISOString(), args: { set_id: other, note: "x".repeat(1001), updated_at: new Date().toISOString() } });
+    const r = (await asUser(SU, `select apply_mutation($1::jsonb) as r`, [env])).rows[0].r;
+    assertEq([r.status, r.code], ["rejected", "23514"], "the mutation path answers a verdict, not a retry");
+  });
+
+  await check("ST-59: a longer note from before is counted and kept; its replay, its stamp and a shorter edit all work", async () => {
+    const id = await newSet();
+    await legacy("set_notes", "set_notes_length", () => upsertNote(id, "y".repeat(5000), "now() - interval '3 days'"));
+    assert((await countNotice("20261222700100_set_note_length.sql")).includes("ST-59: 1 existing"), "counted");
+    await upsertNote(id, "y".repeat(5000), "now() - interval '3 days'"); // a resend after a lost response
+    await asService(`update set_notes set memory_extracted_at = now() where set_id = $1`, [id]);
+    assertEq((await noteOf(id)).n, 5000, "kept");
+    await upsertNote(id, "short");
+    assertEq(await noteOf(id), { n: 5, recent: true }, "a shorter edit lands");
+  });
+
+  await check("ST-59: editing an old note moves updated_at, which is what 'recent' notes are ordered by", async () => {
+    const id = await newSet();
+    await upsertNote(id, "old", "now() - interval '40 days'");
+    assertEq((await noteOf(id)).recent, false, "old");
+    await upsertNote(id, "edited today");
+    assertEq((await noteOf(id)).recent, true, "recent");
   });
 }
 

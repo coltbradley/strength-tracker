@@ -2316,7 +2316,7 @@ Implementation receipt: Deno RED route requests without truthful length reached 
 
 ### BE-118: Set-note recency and input bounds need current path check
 
-Status: `needs_reproduction`. Sources: `A-117, A-118`.
+Status: `decision`. Sources: `A-117, A-118`.
 
 Files:
 
@@ -2324,6 +2324,8 @@ Files:
 - Reference: `supabase/migrations/20260826150000_supersets_set_notes.sql`.
 - Reference: `supabase/migrations/20260917020000_note_memory.sql`.
 - Extend test: `scripts/validate-db.mjs`.
+- Create: `supabase/migrations/20261222700100_set_note_length.sql`.
+- Create: `pwa/src/components/session/NoteSheet.test.tsx`.
 
 Evidence: supabase/migrations/20260826150000_supersets_set_notes.sql:33 note table updated_at default without automatic stamp. supabase/migrations/20260917020000_note_memory.sql:20 editing resets extraction eligibility. pwa/src/lib/data.ts:1875 note reads.
 
@@ -2331,12 +2333,14 @@ Acceptance assertions:
 
 - Recent edit appears as recent context and extraction input; oversized note refused visibly without breaking original set save..
 
-Investigation boundary: Trace every note upsert and coach recent-note selector; reproduce edited-old note and oversized note, then add bounded storage and trustworthy mutation timestamp if absent.
+Decision boundary: Owner choice: should the memory pass read a note again after it is edited? It spends coach tokens per edit and can leave the fact from the old text beside the new one. Until chosen, an edited note is read once only. Original investigation boundary: Trace every note upsert and coach recent-note selector; reproduce edited-old note and oversized note, then add bounded storage and trustworthy mutation timestamp if absent.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-59 (2026-12-22, fix/small-data-bugs): Checked at 5f8a3065. (1) Recency (A-117) does not reproduce: the outbox stamps updated_at when the note is saved, set_notes_lww keeps the newest, and search_exercises orders by it; an edit to a 40 day old note through apply_mutation became recent. (2) Size (A-118) reproduced: a 200,000 character note was stored through apply_mutation. supabase/migrations/20261222700100_set_note_length.sql refuses new text over 1000 characters (the check-in note's limit) and the note sheet says so before saving. (3) Not changed: a note edited AFTER the coach's memory pass read it keeps memory_extracted_at, so the pass never reads the edit. 20260917020000 left that policy open. ST-59 (2026-12-22): scripts/validate-db.mjs, three "ST-59" checks (limit on both write paths with the set kept, a longer existing note with its replay, stamp and edit, recency of an edited note). RED without the migration: the first two. pwa/src/components/session/NoteSheet.test.tsx covers the sheet.
 
 <a id="be-119"></a>
 

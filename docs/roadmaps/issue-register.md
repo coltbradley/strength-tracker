@@ -4,7 +4,7 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-229 consequences are completed in code, 0 are current open defects, 13 need reproduction/operating proof, 19 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+229 consequences are completed in code, 0 are current open defects, 12 need reproduction/operating proof, 20 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
@@ -304,7 +304,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-115 | Unused dated day conversion into a template | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-115) |
 | [x] | BE-116 | PWA last-actual scan caps and timestamp boundary | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-116) |
 | [x] | BE-117 | Coach JSON size guard trusts declared Content-Length | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-117) |
-| [ ] | BE-118 | Set-note recency and input bounds need current path check | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |
+| [ ] | BE-118 | Set-note recency and input bounds need current path check | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |
 | [x] | BE-119 | Sentry operation context is still dropped | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-119) |
 | [ ] | BE-120 | Bug-report diagnostics disclosure needs acceptance | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-120) |
 | [ ] | BE-121 | Simultaneous open sessions lack database exclusion | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-121) |

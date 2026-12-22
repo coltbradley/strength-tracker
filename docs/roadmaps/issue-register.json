@@ -7,8 +7,8 @@
   "source_records": 506,
   "counts": {
     "completed_code": 229,
-    "decision": 19,
-    "needs_reproduction": 13,
+    "decision": 20,
+    "needs_reproduction": 12,
     "deferred": 7
   },
   "status_contract": {
@@ -16771,21 +16771,29 @@
         "A-117",
         "A-118"
       ],
-      "status": "needs_reproduction",
+      "status": "decision",
       "source_evidence": [
         "supabase/migrations/20260826150000_supersets_set_notes.sql:33 note table updated_at default without automatic stamp.",
         "supabase/migrations/20260917020000_note_memory.sql:20 editing resets extraction eligibility.",
-        "pwa/src/lib/data.ts:1875 note reads."
+        "pwa/src/lib/data.ts:1875 note reads.",
+        "ST-59 (2026-12-22, fix/small-data-bugs): Checked at 5f8a3065. (1) Recency (A-117) does not reproduce: the outbox stamps updated_at when the note is saved, set_notes_lww keeps the newest, and search_exercises orders by it; an edit to a 40 day old note through apply_mutation became recent. (2) Size (A-118) reproduced: a 200,000 character note was stored through apply_mutation. supabase/migrations/20261222700100_set_note_length.sql refuses new text over 1000 characters (the check-in note's limit) and the note sheet says so before saving. (3) Not changed: a note edited AFTER the coach's memory pass read it keeps memory_extracted_at, so the pass never reads the edit. 20260917020000 left that policy open."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-59 (2026-12-22): scripts/validate-db.mjs, three \"ST-59\" checks (limit on both write paths with the set kept, a longer existing note with its replay, stamp and edit, recency of an edited note). RED without the migration: the first two. pwa/src/components/session/NoteSheet.test.tsx covers the sheet."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Trace every note upsert and coach recent-note selector; reproduce edited-old note and oversized note, then add bounded storage and trustworthy mutation timestamp if absent.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "Owner choice: should the memory pass read a note again after it is edited? It spends coach tokens per edit and can leave the fact from the old text beside the new one. Until chosen, an edited note is read once only.",
       "files": [
         "pwa/src/lib/data.ts",
         "supabase/migrations/20260826150000_supersets_set_notes.sql",
-        "supabase/migrations/20260917020000_note_memory.sql"
+        "supabase/migrations/20260917020000_note_memory.sql",
+        "supabase/migrations/20261222700100_set_note_length.sql",
+        "pwa/src/components/session/NoteSheet.tsx",
+        "pwa/src/components/session/NoteSheet.test.tsx",
+        "pwa/src/lib/setNotes.ts",
+        "supabase/functions/coach/index.ts",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Recent edit appears as recent context and extraction input; oversized note refused visibly without breaking original set save."
@@ -16811,7 +16819,7 @@
       "notes": "Current caller timestamps/limits not fully rechecked; original report is not closed from extraction reset alone.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Trace every note upsert and coach recent-note selector; reproduce edited-old note and oversized note, then add bounded storage and trustworthy mutation timestamp if absent.",
+      "implementation_boundary": "Owner choice: should the memory pass read a note again after it is edited? It spends coach tokens per edit and can leave the fact from the old text beside the new one. Until chosen, an edited note is read once only.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": false,
@@ -16822,6 +16830,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "decision",
+          "reason": "ST-59: recency already fixed, the size limit is fixed by 20261222700100; whether an edited note is read again for memory is a choice."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-118"

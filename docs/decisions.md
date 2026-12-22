@@ -8723,3 +8723,10 @@ later update of an old row and would block unrelated edits and stamps.
 - **A referral is not acknowledged before it was made (ST-58,
   20261222700000).** A referral dated before `reported_at` is a late entry and
   stays legal, as does an acknowledgement with no referral date.
+- **A set note is at most 1000 characters (ST-59, 20261222700100)**, the limit
+  the check-in note has. The note sheet says it is too long and keeps the text
+  rather than cutting it. An older build's longer queued note is refused
+  visibly; its set is a separate write and lands.
+  - **Open, Colt's choice:** a note edited after the coach's memory pass read it
+    is not read again. Reading it again spends tokens per edit and can leave
+    the old fact beside the new one.
