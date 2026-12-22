@@ -32,8 +32,11 @@ public struct FixtureReads: AnalysisReads, AccountReads {
     }
 
     public func season() async -> Cached<SeasonSnapshot>? {
-        wrap(SeasonSnapshot(plan: Self.plan, phases: Self.phases, state: Self.state))
+        wrap(SeasonSnapshot(plan: Self.plan, phases: Self.phases, state: Self.state,
+                            transitions: Self.transitions, exercises: Self.exercises))
     }
+
+    public func phaseGates() async -> Cached<[PhaseGates]>? { wrap(Self.gates) }
 
     public func calendar(from: String, to: String) async -> Cached<PlanCalendar>? {
         let days = Self.days.filter { d in d.scheduledDate.map { $0 >= from && $0 <= to } ?? false }
@@ -87,21 +90,65 @@ public struct FixtureReads: AnalysisReads, AccountReads {
         startsOn: "2026-10-05", endsOn: "2027-03-28", confirmedAt: "2026-10-04T12:00:00+00:00", lead: "strength"
     )
 
+    static let accumulationGates = ExitGates(all: [GateDefinition(gate: "sessions_done", count: 16, windowWeeks: 6)])
+
     public static let phases = [
         PlanPhase(id: "ph-1", position: 0, name: "Accumulation", kind: "accumulation", modality: "strength",
-                  startsOn: "2026-10-05", endsOn: "2026-11-15", focus: "Volume on the squat pattern", sessionsPerWeek: 4),
+                  startsOn: "2026-10-05", endsOn: "2026-11-15", focus: "Volume on the squat pattern", sessionsPerWeek: 4, exitGates: accumulationGates),
         PlanPhase(id: "ph-2", position: 1, name: "Intensification", kind: "intensification", modality: "strength",
-                  startsOn: "2026-11-16", endsOn: "2027-01-10", focus: "Heavier triples", sessionsPerWeek: 4),
+                  startsOn: "2026-11-16", endsOn: "2027-01-10", focus: "Heavier triples", sessionsPerWeek: 4,
+                  exitGates: ExitGates(
+                      all: [GateDefinition(gate: "working_sets_done"), GateDefinition(gate: "time_in_phase", minWeeks: 6, maxWeeks: 8)],
+                      any: [GateDefinition(gate: "e1rm_gain", exerciseId: "Barbell_Squat", minGainPct: 5),
+                            GateDefinition(gate: "rpe_drop_at_load", exerciseId: "Barbell_Squat", loadKg: 140, reps: 3)])),
         PlanPhase(id: "ph-3", position: 2, name: "Realization", kind: "realization", modality: "strength",
-                  startsOn: "2027-01-11", endsOn: "2027-02-07", focus: nil, sessionsPerWeek: 3),
+                  startsOn: "2027-01-11", endsOn: "2027-02-07", focus: nil, sessionsPerWeek: 3, exitGates: ExitGates()),
         PlanPhase(id: "ph-4", position: 3, name: "Base", kind: "base", modality: "running",
-                  startsOn: "2026-10-05", endsOn: "2027-01-03", focus: "Easy aerobic volume", sessionsPerWeek: 3),
+                  startsOn: "2026-10-05", endsOn: "2027-01-03", focus: "Easy aerobic volume", sessionsPerWeek: 3,
+                  exitGates: ExitGates(all: [
+                      GateDefinition(gate: "sessions_done", count: 12, windowWeeks: 4), GateDefinition(gate: "long_run_reached", distanceKm: 16),
+                      GateDefinition(gate: "retest_not_regressed", test: "critical_speed"), GateDefinition(gate: "no_red_flags"),
+                  ])),
         PlanPhase(id: "ph-5", position: 4, name: "Build", kind: "build", modality: "running",
-                  startsOn: "2027-01-04", endsOn: "2027-03-28", focus: nil, sessionsPerWeek: 3),
+                  startsOn: "2027-01-04", endsOn: "2027-03-28", focus: nil, sessionsPerWeek: 3,
+                  exitGates: ExitGates(all: [GateDefinition(gate: "sessions_done", count: 20)])),
     ]
 
     public static let state = [
         PhaseState(track: "strength", phaseId: "ph-2", phaseName: "Intensification", phaseStartedOn: "2026-11-16", currentEndsOn: "2027-01-10", daysInPhase: 22),
         PhaseState(track: "running", phaseId: "ph-4", phaseName: "Base", phaseStartedOn: "2026-10-05", currentEndsOn: "2027-01-03", daysInPhase: 64),
+    ]
+
+    public static let gates = [
+        PhaseGates(phaseId: "ph-2", evaluatedOn: "2026-12-08", all: [
+            GateResult(gate: "working_sets_done", status: "not_met", shown: "61 of 96 working sets"),
+            GateResult(gate: "time_in_phase", status: "not_met", shown: "22 of at least 42 days in phase"),
+        ], any: [
+            GateResult(gate: "e1rm_gain", status: "not_met", shown: "best-of-3 e1RM 151.25 to 155 kg (2.5%; needs 5%)"),
+            GateResult(gate: "rpe_drop_at_load", status: "not_evaluable", shown: "RPE missing at this load and reps: not evaluable, never failed"),
+        ], proposal: "continue"),
+        PhaseGates(phaseId: "ph-4", evaluatedOn: "2026-12-08", all: [
+            GateResult(gate: "sessions_done", status: "pass", shown: "12 of 12 sessions"),
+            GateResult(gate: "long_run_reached", status: "pass", shown: "longest 16.2 km of 16, within the spike cap"),
+            GateResult(gate: "retest_not_regressed", status: "not_evaluable", shown: "athlete confirms in app"),
+            GateResult(gate: "no_red_flags", status: "pass", shown: "no open red flag (not reported counts as not blocking)"),
+        ], any: [], proposal: "advance"),
+    ]
+
+    /// Newest first, as the server orders them.
+    public static let transitions = [
+        PhaseTransition(id: "tr-4", kind: "advance", fromPhaseId: "ph-4", toPhaseId: "ph-5", effectiveOn: "2026-12-14",
+                        reason: "Twelve runs in four weeks and a 16 km long run without pain.", proposedBy: "coach",
+                        createdAt: "2026-12-07T19:00:00+00:00", confirmedAt: nil, snapshot: TransitionSnapshot(gates: gates[1])),
+        PhaseTransition(id: "tr-3", kind: "advance", fromPhaseId: "ph-1", toPhaseId: "ph-2", effectiveOn: "2026-11-16",
+                        reason: "The volume block is done and the squat has stopped climbing at this load.", proposedBy: "coach",
+                        createdAt: "2026-11-15T19:00:00+00:00", confirmedAt: "2026-11-15T20:12:00+00:00",
+                        snapshot: TransitionSnapshot(gates: PhaseGates(phaseId: "ph-1", evaluatedOn: "2026-11-15", all: [
+                            GateResult(gate: "sessions_done", status: "pass", shown: "17 of 16 sessions"),
+                        ], any: [], proposal: "advance"))),
+        PhaseTransition(id: "tr-2", kind: "start", fromPhaseId: nil, toPhaseId: "ph-4", effectiveOn: "2026-10-05",
+                        reason: nil, proposedBy: "athlete", createdAt: "2026-10-05T07:01:00+00:00", confirmedAt: "2026-10-05T07:01:00+00:00"),
+        PhaseTransition(id: "tr-1", kind: "start", fromPhaseId: nil, toPhaseId: "ph-1", effectiveOn: "2026-10-05",
+                        reason: "First day of the season.", proposedBy: "athlete", createdAt: "2026-10-05T07:00:00+00:00", confirmedAt: "2026-10-05T07:00:00+00:00"),
     ]
 }

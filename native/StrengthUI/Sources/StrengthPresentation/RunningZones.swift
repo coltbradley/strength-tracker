@@ -1,0 +1,240 @@
+// The running zones screen (ST-101; training-picture spec 4.3): the confirmed
+// thresholds, the zones they give, how each was measured, when it goes stale,
+// and the proposed updates waiting. Every value, zone edge and stale flag is
+// the server's. A proposal is only ever in `proposals`, and no zone is drawn
+// from one. Read-only.
+
+import Foundation
+import StrengthReads
+
+public struct ThresholdCard: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    /// "168 bpm", "Not set".
+    public var value: String
+    public var isSet: Bool
+    public var isStale: Bool
+    /// How it was measured and who confirmed it.
+    public var lines: [String]
+    /// Why it is stale, or what would make it so.
+    public var staleness: String?
+}
+
+public struct ZoneTable: Identifiable, Equatable, Sendable {
+    public struct Row: Identifiable, Equatable, Sendable {
+        public var id: Int
+        public var label: String
+        public var range: String
+    }
+    public var id: String { title }
+    public var title: String
+    public var rows: [Row]
+    /// What the zones rest on. With no rows, why there are none.
+    public var lines: [String]
+}
+
+public struct ZoneProposalCard: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var proposed: String
+    /// The confirmed value it would replace.
+    public var current: String
+    public var lines: [String]
+}
+
+public struct RunningZonesModel: Equatable, Sendable {
+    public var proposals: [ZoneProposalCard]
+    public var thresholds: [ThresholdCard]
+    public var tables: [ZoneTable]
+
+    public static let proposalLabel = "Proposal, not in use"
+    public static let proposalNote = "Waiting for you. Your zones stay as they are until you confirm one."
+
+    static let order = ["critical_speed", "aet_hr", "lthr", "critical_power"]
+
+    public static func build(_ d: RunningZones, timeZone: TimeZone) -> RunningZonesModel {
+        func rank(_ anchor: String) -> Int { order.firstIndex(of: anchor) ?? order.count }
+        let live = d.anchors.sorted { (rank($0.anchor), $0.inUse ? 0 : 1, $0.id) < (rank($1.anchor), $1.inUse ? 0 : 1, $1.id) }
+        let missing = order.filter { kind in !live.contains { $0.anchor == kind } }
+        let cards = (live.map { (rank($0.anchor), card($0, timeZone)) } + missing.map { (rank($0), unset($0, d)) })
+            .enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }.map(\.element.1)
+        return RunningZonesModel(
+            proposals: d.proposals.map { proposal($0, timeZone) }, thresholds: cards,
+            tables: [heartRate(d), pace(d), power(d)]
+        )
+    }
+
+    // MARK: Thresholds
+
+    static func name(_ anchor: String) -> String { RunIntensityModel.anchorNames[anchor] ?? "A threshold this version does not know" }
+
+    static func value(_ anchor: String, _ v: Double?) -> String {
+        guard let v else { return "unknown" }
+        return switch anchor {
+        case "critical_speed": EnduranceText.pace(v) ?? "unknown"
+        case "critical_power": "\(EnduranceText.whole(v)) W"
+        case "aet_hr", "lthr": "\(EnduranceText.whole(v)) bpm"
+        default: "unknown"
+        }
+    }
+
+    /// "Measured from a race, Sun 1 Nov 2026. Low confidence." 180 minus age is
+    /// an estimate, never a measurement.
+    static func how(_ method: String, _ confidence: String, _ day: String) -> String {
+        let words = method == "maf" ? "Estimated from your age (180 minus age)"
+            : RunIntensityModel.methods[method].map { "Measured \($0)" } ?? "Measured in a way this version does not know"
+        return "\(words), \(Dates.longDay(day)). \(confidence.prefix(1).uppercased() + confidence.dropFirst()) confidence."
+    }
+
+    static func reserve(_ dPrimeM: Double?, _ wPrimeJ: Double?) -> String? {
+        dPrimeM.map { "Reserve above it (D′): \(EnduranceText.whole($0)) m." } ?? wPrimeJ.map { "Reserve above it (W′): \(EnduranceText.whole($0)) J." }
+    }
+
+    static func source(_ anchor: String, _ power: String?) -> String? {
+        guard anchor == "critical_power" else { return nil }
+        return "Power from \(ActivityDetailModel.powerSource(power) ?? "a source this version does not know")."
+    }
+
+    static func card(_ a: ZoneAnchor, _ tz: TimeZone) -> ThresholdCard {
+        let confirmed = Dates.instant(a.confirmedAt).map { " \(Dates.longDay(Dates.localDate($0, tz)))" } ?? ""
+        let origin = switch a.proposedBy {
+        case "coach": "Proposed by the coach, confirmed by you\(confirmed)."
+        case "engine": "Worked out from your runs, confirmed by you\(confirmed)."
+        default: "Entered by you\(confirmed)."
+        }
+        return ThresholdCard(
+            id: a.id, name: name(a.anchor), value: value(a.anchor, a.value), isSet: true, isStale: a.stale,
+            lines: [
+                a.inUse ? nil : "Kept but not used: it is not from the power source you chose.",
+                how(a.method, a.confidence, a.measuredOn), source(a.anchor, a.powerSource), reserve(a.dPrimeM, a.wPrimeJ), origin,
+                a.note.map { "Note: \($0)" },
+            ].compactMap { $0 },
+            staleness: staleness(a)
+        )
+    }
+
+    /// The server's rule in words (`v_zone_sets`): over 12 weeks old, or 14
+    /// days or more without a run. scripts/check-selects.mjs fails if the view
+    /// stops using those numbers.
+    static func staleness(_ a: ZoneAnchor) -> String {
+        let gap = a.longestGapDays
+        if a.stale {
+            return switch a.staleReason {
+            case "older_than_12_weeks": "Stale: it is \(TrendsText.count(a.ageDays, "day")) old, and goes stale after 12 weeks. Worth a retest."
+            case "running_gap_since": "Stale: \(gap.map { "\($0) days" } ?? "14 days or more") without a run since it was measured. Worth a retest."
+            default: "Stale. Worth a retest."
+            }
+        }
+        return "\(TrendsText.count(a.ageDays, "day")) old. It goes stale after 12 weeks, or after 14 days without a run."
+            + (gap.map { " Longest break since: \(TrendsText.count($0, "day"))." } ?? "")
+    }
+
+    static func unset(_ anchor: String, _ d: RunningZones) -> ThresholdCard {
+        let line = anchor == "critical_power" && d.zones.powerSource == nil
+            ? "You have not chosen a power source, so there is no critical power."
+            : "No value is confirmed."
+        let waiting = d.proposals.contains { $0.anchor == anchor } ? "A proposed value is waiting. It is not used." : nil
+        return ThresholdCard(id: anchor, name: name(anchor), value: "Not set", isSet: false, isStale: false,
+                             lines: [line, waiting].compactMap { $0 }, staleness: nil)
+    }
+
+    // MARK: Zones
+
+    static func table(_ title: String, _ v: ZoneSetVerdict?, none: String, range: (ZoneBand) -> String, lines: [String?]) -> ZoneTable {
+        guard let v else { return ZoneTable(title: title, rows: [], lines: [none]) }
+        guard v.outcome == "ok", let zones = v.zones, !zones.isEmpty else {
+            return ZoneTable(title: title, rows: [], lines: ["Zones could not be set from your thresholds."])
+        }
+        return ZoneTable(title: title, rows: zones.map { ZoneTable.Row(id: $0.zone, label: "Zone \($0.zone)", range: range($0)) },
+                         lines: lines.compactMap { $0 })
+    }
+
+    /// A stale threshold still sets the zones; the zones say so.
+    static func warning(_ used: [ZoneAnchor]) -> String? {
+        let stale = used.filter(\.stale).map { name($0.anchor).lowercased() }
+        if stale.isEmpty { return nil }
+        return "Your \(stale.joined(separator: " and ")) \(stale.count == 1 ? "is" : "are") stale, so these zones may be out of date."
+    }
+
+    static func waiting(_ d: RunningZones, _ anchors: [String]) -> String {
+        d.proposals.contains { anchors.contains($0.anchor) } ? " A proposed value is waiting, and sets no zones." : ""
+    }
+
+    static func heartRate(_ d: RunningZones) -> ZoneTable {
+        let title = "Heart rate zones"
+        let aet = d.anchors.first { $0.anchor == "aet_hr" }, lthr = d.anchors.first { $0.anchor == "lthr" }
+        if let v = d.zones.hr, v.outcome != "ok", let low = aet?.value, let high = lthr?.value {
+            return ZoneTable(title: title, rows: [], lines: [ZoneTimeModel.tooClose(Int(low.rounded()), Int(high.rounded()))])
+        }
+        let basis = [aet, lthr].compactMap { $0 }.map { "\(name($0.anchor).lowercased()), \(value($0.anchor, $0.value))" }
+        return table(
+            title, d.zones.hr,
+            none: "None until an aerobic or a lactate threshold is confirmed.\(waiting(d, ["aet_hr", "lthr"]))",
+            range: { ZoneTimeModel.range(HRZone(zone: $0.zone, low: $0.low, high: $0.high, seconds: 0)) },
+            lines: [
+                basis.isEmpty ? nil : "From your \(basis.joined(separator: ", and your ")).",
+                aet?.method == "maf" ? "Your aerobic threshold is estimated from your age, not measured." : nil,
+                d.zones.hr?.estimated == true ? ZoneTimeModel.estimatedLine : nil,
+                lthr == nil ? ZoneTimeModel.noUpperZones : nil,
+                warning([aet, lthr].compactMap { $0 }),
+                d.zones.noise?.hrBpm.map { "The edges are soft: \(TrainingDays.trimmed($0)) bpm either way is ordinary variation." },
+            ]
+        )
+    }
+
+    static func pace(_ d: RunningZones) -> ZoneTable {
+        let cs = d.anchors.first { $0.anchor == "critical_speed" }
+        return table(
+            "Pace zones", d.zones.speed, none: "None until a critical speed is confirmed.\(waiting(d, ["critical_speed"]))", range: paceRange,
+            lines: [cs.map { "From your critical speed, \(value($0.anchor, $0.value)). For flat ground: hills are not adjusted for." },
+                    warning([cs].compactMap { $0 }), soft(d)]
+        )
+    }
+
+    /// Slower to faster, as the zones go. `low` is the slower edge.
+    static func paceRange(_ z: ZoneBand) -> String {
+        let slow = EnduranceText.pace(z.low), fast = z.high.flatMap(EnduranceText.pace)
+        return switch (slow, fast) {
+        case (nil, let fast?): "slower than \(fast)"
+        case (let slow?, nil): "\(slow) and faster"
+        case (let slow?, let fast?): "\(slow.replacingOccurrences(of: " /km", with: "")) to \(fast)"
+        case (nil, nil): "unknown"
+        }
+    }
+
+    static func power(_ d: RunningZones) -> ZoneTable {
+        let all = d.anchors.filter { $0.anchor == "critical_power" }, cp = all.first(where: \.inUse)
+        let none = d.zones.powerSource == nil ? "None: you have not chosen a power source."
+            : "None until a critical power from \(ActivityDetailModel.powerSource(d.zones.powerSource) ?? "your power source") is confirmed."
+        return table(
+            "Power zones", d.zones.power, none: none + (all.isEmpty ? waiting(d, ["critical_power"]) : ""),
+            range: { z in
+                guard let high = z.high else { return "\(EnduranceText.whole(z.low)) W and up" }
+                return z.low <= 0 ? "under \(EnduranceText.whole(high)) W" : "\(EnduranceText.whole(z.low)) to \(EnduranceText.whole(high - 1)) W"
+            },
+            lines: [cp.map { "From your critical power, \(value($0.anchor, $0.value)). \(source($0.anchor, $0.powerSource) ?? "")" },
+                    warning([cp].compactMap { $0 }), soft(d)]
+        )
+    }
+
+    static func soft(_ d: RunningZones) -> String? {
+        d.zones.noise?.csPct.map { "The edges are soft: \(TrainingDays.trimmed($0))% either way is ordinary variation." }
+    }
+
+    // MARK: Proposals
+
+    static func proposal(_ p: ZoneProposal, _ tz: TimeZone) -> ZoneProposalCard {
+        let day = Dates.instant(p.proposedAt).map { " \(Dates.longDay(Dates.localDate($0, tz)))" } ?? ""
+        let current = p.currentValue.map { v in
+            "Now: \(value(p.anchor, v))" + (p.currentMeasuredOn.map { ", from \(Dates.longDay($0))" } ?? "")
+        } ?? "Now: not set"
+        return ZoneProposalCard(
+            id: p.id, name: name(p.anchor), proposed: "Proposed: \(value(p.anchor, p.value))", current: current,
+            lines: [
+                how(p.method, p.confidence, p.measuredOn), source(p.anchor, p.powerSource), reserve(p.dPrimeM, p.wPrimeJ),
+                p.proposedBy == "coach" ? "Proposed by the coach\(day)." : "Worked out from your runs\(day).",
+                p.note.map { "Note: \($0)" },
+            ].compactMap { $0 }
+        )
+    }
+}

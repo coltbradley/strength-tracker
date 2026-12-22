@@ -163,10 +163,15 @@ public struct PlanPhase: Codable, Hashable, Sendable, Identifiable {
     public var endsOn: String
     public var focus: String?
     public var sessionsPerWeek: Int?
+    /// strength, endurance or balanced; nil takes the season's lead.
+    public var blockLead: String?
+    /// nil only in an answer saved before this was read.
+    public var exitGates: ExitGates?
 
     public init(
         id: String, position: Int, name: String, kind: String?, modality: String,
-        startsOn: String, endsOn: String, focus: String?, sessionsPerWeek: Int?
+        startsOn: String, endsOn: String, focus: String?, sessionsPerWeek: Int?,
+        blockLead: String? = nil, exitGates: ExitGates? = nil
     ) {
         self.id = id
         self.position = position
@@ -177,11 +182,14 @@ public struct PlanPhase: Codable, Hashable, Sendable, Identifiable {
         self.endsOn = endsOn
         self.focus = focus
         self.sessionsPerWeek = sessionsPerWeek
+        self.blockLead = blockLead
+        self.exitGates = exitGates
     }
 
     enum CodingKeys: String, CodingKey {
         case id, position, name, kind, modality, focus
         case startsOn = "starts_on", endsOn = "ends_on", sessionsPerWeek = "sessions_per_week"
+        case blockLead = "block_lead", exitGates = "exit_gates"
     }
 }
 
@@ -218,10 +226,18 @@ public struct SeasonSnapshot: Codable, Sendable, Equatable {
     public var plan: TrainingPlan?
     public var phases: [PlanPhase]
     public var state: [PhaseState]
-    public init(plan: TrainingPlan?, phases: [PlanPhase], state: [PhaseState]) {
+    /// Confirmed moves and waiting proposals, newest first; dismissed ones are
+    /// left out. nil only in an answer saved before these were read.
+    public var transitions: [PhaseTransition]?
+    /// Names of the exercises the phases' conditions are about.
+    public var exercises: [ExerciseName]?
+    public init(plan: TrainingPlan?, phases: [PlanPhase], state: [PhaseState],
+                transitions: [PhaseTransition]? = [], exercises: [ExerciseName]? = []) {
         self.plan = plan
         self.phases = phases
         self.state = state
+        self.transitions = transitions
+        self.exercises = exercises
     }
 }
 

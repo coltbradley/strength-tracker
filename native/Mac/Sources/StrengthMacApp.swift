@@ -48,7 +48,7 @@ extension Notification.Name {
 }
 
 enum Pane: String, CaseIterable, Identifiable {
-    case today, week, training, history, endurance, body, trends, season, garmin
+    case today, week, training, history, endurance, zones, body, trends, season, garmin
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -57,6 +57,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .training: "Trends"
         case .history: "History"
         case .endurance: "Endurance"
+        case .zones: "Zones"
         case .body: "Body"
         case .trends: "Lift trends"
         case .season: "Season"
@@ -70,6 +71,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .training: "chart.bar.xaxis"
         case .history: "list.bullet.rectangle"
         case .endurance: "figure.run"
+        case .zones: "heart.text.square"
         case .body: "bed.double"
         case .trends: "chart.xyaxis.line"
         case .season: "calendar"
@@ -79,7 +81,7 @@ enum Pane: String, CaseIterable, Identifiable {
 }
 
 struct MacRootView: View {
-    let reads: any AnalysisReads & EnduranceReads & TrainingWeekReads & TrainingTrendsReads
+    let reads: any AnalysisReads & EnduranceReads & TrainingWeekReads & TrainingTrendsReads & RunningZonesReads
     let usingFixtures: Bool
     let delivery: any WorkoutDelivery
     /// The account's zone (`app_tz`), never the Mac's: `AccountWindow`.
@@ -130,6 +132,8 @@ struct MacRootView: View {
             HistoryScreen(reads: reads, timeZone: timeZone, reload: reload)
         case .endurance:
             EnduranceScreen(reads: reads, timeZone: timeZone, reload: reload)
+        case .zones:
+            RunningZonesScreen(reads: reads, timeZone: timeZone, reload: reload)
         case .body:
             // Twenty-eight days ending today; a day early on the instant, so
             // no zone's first day is cut.
@@ -140,7 +144,7 @@ struct MacRootView: View {
             TrendsScreen(reads: reads, timeZone: timeZone, unit: unit,
                          weeks: 26, reload: reload)
         case .season:
-            SeasonScreen(reads: reads, timeZone: timeZone, today: today,
+            SeasonScreen(reads: reads, timeZone: timeZone, unit: unit, today: today,
                          calendarFrom: day.adding(-14),
                          calendarTo: day.adding(28),
                          reload: reload)
