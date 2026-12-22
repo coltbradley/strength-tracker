@@ -8673,3 +8673,42 @@ and its own FIT says `running:generic`.
   iPhone keep the device's clock, because a phone travels with the lifter.
 - **History is read whole.** One key, and all of it is there offline. A cursor
   per page would have made a new cache key with every new session.
+
+## 2026-12-22: Native Today and Week, read-only (ST-133, TP-14)
+
+Today and Week show lifting and running together in `StrengthUI`, wired into the
+Mac app. No migration: every read existed. Frames T1 to T8, W1 to W3 and M1 to M3
+of `2026-12-08-native-focus-and-garmin-frames.md`, less the list below.
+
+- **One server answer decides the glance.** The verdict, the lines, the account's
+  day and its time zone come from `training_picture_today`. The device's clock is
+  used only to say that a saved answer is for a day that is over, and to read again
+  when the account's day changes.
+- **The `today` line of that answer is not used.** It lists days of programs the
+  athlete has not confirmed. The screens read confirmed programs' days, as the PWA
+  does. `v_weekly_summary.planned_days` counts the same days, so Week says how many
+  of its planned days belong to a program not confirmed.
+- **An unconfirmed season leads nothing.** The answer carries the season without
+  saying whether it is confirmed, so `training_plans.confirmed_at` is read beside
+  it. A draft season, no season and a season with no lead are each named, and all
+  three are laid out as balanced.
+- **Planned runs are unknown, and said to be.** No table holds them. A recorded run
+  is therefore never tagged "Added".
+- **Load is the server's.** Rated and estimated load are printed apart, with what is
+  unrated or withheld counted. Per-session load is the session-load views'.
+- **Refreshing is all or nothing.** If one part is refused, the whole saved day is
+  shown as not refreshed, never a mix of two moments.
+- `check-selects.mjs` now checks each key the app decodes from
+  `training_picture_today` against the function's body.
+
+Left out, because it writes: starting a lift or run, choosing the lead (T4a),
+confirming or declining a transition (X1 to X4, M6), adding a session, the one-tap
+effort rating, copying to the watch.
+
+Left out, because nothing can answer it yet or it needs its own change: planned runs
+with their steps and delivery receipts; planned loads and sets by reps (the staging
+rules in `docs/rules/loads.md` have no Swift port, so only exercise names show); the
+line on hours between two sessions; minutes per intensity domain per week; fuel and
+gut per run; ramp warnings and streaks; the season strip and trend cards on the Mac
+dashboard; links from a line to its history. A past week is laid out by the current
+lead, not the lead it had. The iPhone app is not wired up (PR #240 is its own).

@@ -15,7 +15,7 @@ Branch of origin: `feat/strengthcore-swift`.
 | `StrengthStore/` | `StrengthStore` | Local SQLite schema (GRDB), mutation log, overlay projection, local views, per-account database files, export and repair. | Not started |
 | `StrengthSync/` | `StrengthSync` | Download engine adapter and the upload worker. | Not started |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
-| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: history, endurance, body, trends, season; Garmin placeholder |
+| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, body, trends, season; Garmin placeholder |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 in draft PR #43 |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Stub |
 
@@ -144,7 +144,12 @@ StrengthUI/
     PostgRESTEnduranceReads.swift   v_live_activities, v_weekly_endurance, laps,
                                     streams, routes, notes, HR zone time, wellness,
                                     bodyweight
-    FixtureReads.swift FixtureEnduranceReads.swift
+    TrainingPicture.swift           `training_picture_today`'s answer
+    TrainingWeekReads.swift         the Today and Week protocol and rows
+    PostgRESTTrainingWeekReads.swift
+                                    that function, then the week's planned days,
+                                    sessions, activities, loads, counts and sums
+    FixtureReads.swift FixtureEnduranceReads.swift FixtureTrainingWeekReads.swift
                                     made-up data for previews and the shell
   Sources/StrengthAuth/             Foundation only, builds on Linux
     AuthAPI.swift                   the four Supabase Auth calls, and what each answer means
@@ -155,6 +160,8 @@ StrengthUI/
     History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
     Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
     AccountDay.swift                today and the windows around it, in the account's zone
+    TrainingDays.swift Today.swift Week.swift
+                                    lifts and runs per day, in the lead's order
   Sources/GarminDelivery/           the USB delivery seam (contract only)
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
@@ -180,6 +187,9 @@ Rules this code is held to:
 - **Endurance is its own protocol** (`EnduranceReads`), so no strength screen
   can come to need it. Unknown is worded, never printed as zero; an unrated run
   is "unrated"; week totals are `v_weekly_endurance`, with what they leave out.
+- **Today and Week follow the server's day and lead** (`TrainingWeekReads`).
+  The account's day is `as_of`, never the device's. The side that does not lead
+  still has its card. Planned runs have no table, so they are unknown, not none.
 - **A route is drawn as a plain line.** No map tiles are fetched: a tile
   request tells the map's provider where the athlete runs.
 - **Wellness signals stay apart**, each with its count. No composite, and no
@@ -320,6 +330,6 @@ Owner steps for a notarized Developer ID build instead:
 2. `BUILD_NUMBER=1 NOTARY_PROFILE=strength-notary native/Mac/archive.sh notarize`,
    then send `.build/export/StrengthMac-1.zip`.
 
-What is not built yet: the plan editor (read-only for
+What is not built yet: planned runs, planned loads, the plan editor (read-only for
 now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
 which will also need the `com.apple.security.device.usb` entitlement).

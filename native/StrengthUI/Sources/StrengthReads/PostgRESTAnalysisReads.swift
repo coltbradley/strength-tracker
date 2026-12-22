@@ -278,11 +278,10 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
         }
     }
 
-    /// One request with the current token.
-    private func answer(to request: URLRequest) async throws -> (Data, Int) {
-        var req = request
+    /// The current token, or why there is none in the reads' own words.
+    func currentToken() async throws -> String {
         do {
-            req.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+            return try await accessToken()
         } catch is URLError {
             throw ReadError.offline
         } catch TokenUnavailable.noAnswer {
@@ -292,6 +291,12 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
         } catch {
             throw ReadError.refused("not signed in")
         }
+    }
+
+    /// One request with the current token.
+    private func answer(to request: URLRequest) async throws -> (Data, Int) {
+        var req = request
+        req.setValue("Bearer \(try await currentToken())", forHTTPHeaderField: "Authorization")
         do {
             return try await send(req)
         } catch {

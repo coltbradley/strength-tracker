@@ -1,0 +1,94 @@
+// Week (ST-133; frames W1 to W3): a row per day, then the server's totals.
+
+import Foundation
+import StrengthReads
+
+public struct WeekDay: Identifiable, Equatable, Sendable {
+    public var id: String
+    /// "Mon 7 Dec".
+    public var title: String
+    public var isToday: Bool
+    public var items: [TrainingItem]
+    public var empty: String
+}
+
+public struct WeekModel: Equatable, Sendable {
+    /// "This week", "Last week" or "Week of Mon 30 Nov".
+    public var title: String
+    public var range: String
+    public var outOfDate: String?
+    public var focus: FocusLine
+    public var days: [WeekDay]
+    public var totals: [GlanceLine]
+    public var note: String
+
+    public static func build(_ w: TrainingWeek, now: Date) -> WeekModel {
+        let days = TrainingDays(w)
+        let current = w.picture.lines.load.weekStart
+        let gap = (Dates.dayNumber(w.weekStart) ?? 0) - (Dates.dayNumber(current) ?? 0)
+        let title = switch gap { case 0: "This week"; case -7: "Last week"; case 7: "Next week"; default: "Week of \(Dates.shortDay(w.weekStart))" }
+        return WeekModel(
+            title: title, range: [days.dates.first, days.dates.last].compactMap { $0.map(Dates.shortDay) }.joined(separator: " to "),
+            outOfDate: TodayModel.outOfDate(w, now: now), focus: days.focus,
+            days: days.dates.map { day in
+                WeekDay(id: day, title: Dates.shortDay(day), isToday: day == days.today, items: days.items(on: day),
+                        empty: day < days.today ? "Nothing planned or recorded" : "Nothing planned")
+            },
+            totals: gap > 0 ? [plan(w, days)] : totals(w, days), note: days.plannedRuns
+        )
+    }
+
+    /// Load, then the lead's row, the other side's, and the plan's two counts.
+    static func totals(_ w: TrainingWeek, _ days: TrainingDays) -> [GlanceLine] {
+        let load = w.totals?.load.map { LoadText.line($0.line) } ?? GlanceLine(label: "Load", value: "No sessions this week")
+        let run = running(w), legs = legs(w.totals?.legs)
+        return [load] + (days.lead == .strength ? [legs, run] : [run, legs]) + [plan(w, days)]
+    }
+
+    static func running(_ w: TrainingWeek) -> GlanceLine {
+        let walks = w.counts?.walksHikes ?? 0
+        let also = walks > 0 ? "\(walks) \(walks == 1 ? "walk or hike" : "walks or hikes") not in these sums" : nil
+        guard let l = w.totals?.legs, l.runs > 0 else { return GlanceLine(label: "Run", value: "No runs this week", detail: also) }
+        func sum(_ value: String?, _ missing: Int, _ name: String) -> String {
+            guard let value else { return "\(name) unknown" }
+            return missing > 0 ? "\(value) + \(missing) unknown" : value
+        }
+        let value = [
+            "\(l.runs) \(l.runs == 1 ? "run" : "runs")",
+            l.runMovingMin.map { "\(EnduranceText.whole($0)) min" } ?? "time unknown",
+            sum(l.runKm.map { String(format: "%.1f km", $0) }, l.runsWithoutDistance, "distance"),
+            sum(l.ascentM.map { "↑\(EnduranceText.whole($0)) m" }, l.runsWithoutAscent, "ascent"),
+            sum(l.descentM.map { "↓\(EnduranceText.whole($0)) m" }, l.runsWithoutDescent, "descent"),
+        ]
+        return GlanceLine(label: "Run", value: value.joined(separator: " · "), detail: also)
+    }
+
+    static func legs(_ l: WeekLegs?) -> GlanceLine {
+        let muscles = l.map { [("quads", $0.quadricepsSets), ("glutes", $0.glutesSets), ("hamstrings", $0.hamstringsSets),
+                               ("calves", $0.calvesSets), ("adductors", $0.adductorsSets)] } ?? []
+        guard muscles.contains(where: { $0.1 > 0 }) else { return GlanceLine(label: "Legs", value: "No lower-body hard sets logged this week") }
+        return GlanceLine(label: "Legs", value: muscles.map { "\($0.0) \(TrainingDays.trimmed($0.1))" }.joined(separator: " · "),
+                          detail: "lower-body hard sets")
+    }
+
+    /// Planned and done, side by side and never divided.
+    static func plan(_ w: TrainingWeek, _ days: TrainingDays) -> GlanceLine {
+        var value = "No lifting days planned"
+        var detail: [String] = []
+        if let p = w.totals?.plan, p.plannedDays > 0 {
+            value = "Lifting days planned \(p.plannedDays) · done \(p.plannedDaysDone)"
+            // The server counts days of programs awaiting a yes; the list does not show them.
+            let listed = w.days.filter { ($0.exerciseCount ?? 0) > 0 }.count
+            if p.plannedDays > listed { detail.append("\(p.plannedDays - listed) of the planned in a program you have not confirmed") }
+        }
+        if let c = w.counts {
+            detail.append("sessions done: \(c.lifts) \(c.lifts == 1 ? "lift" : "lifts"), \(c.runs) \(c.runs == 1 ? "run" : "runs")")
+            let least = [c.minLifts.map { "\($0) \($0 == 1 ? "lift" : "lifts")" }, c.minRuns.map { "\($0) \($0 == 1 ? "run" : "runs")" }].compactMap { $0 }
+            detail.append(least.isEmpty ? "no minimum set" : "your minimum: \(least.joined(separator: ", "))")
+            if let kinds = c.disruptionKinds, !kinds.isEmpty {
+                detail.append("this week: \(kinds.map { $0.replacingOccurrences(of: "_", with: " ") }.joined(separator: ", "))")
+            }
+        }
+        return GlanceLine(label: "Plan", value: value, detail: detail.isEmpty ? nil : detail.joined(separator: " · "))
+    }
+}
