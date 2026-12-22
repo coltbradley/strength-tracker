@@ -7,8 +7,8 @@
   "source_records": 506,
   "counts": {
     "completed_code": 229,
-    "decision": 20,
-    "needs_reproduction": 12,
+    "decision": 21,
+    "needs_reproduction": 11,
     "deferred": 7
   },
   "status_contract": {
@@ -17128,19 +17128,24 @@
         "A-201",
         "A-202"
       ],
-      "status": "needs_reproduction",
+      "status": "decision",
       "source_evidence": [
         "supabase/migrations/20260905060000_training_plans.sql:176 owner update policies; phase check at 80 only internal date ordering.",
-        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 MCP revision atomic but direct owner DML remains separate."
+        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 MCP revision atomic but direct owner DML remains separate.",
+        "ST-62 (2026-12-22, fix/small-data-bugs): Reproduced at 5f8a3065 as the owner, through RLS: a phase a year outside its plan, a plan pulled in past its phase, a superseded plan's objective and phase rewritten, a phase added to it, and the plan made live again were all accepted. supabase/migrations/20261222700200_plan_dates_and_history.sql refuses each of them on every writer, under the plan row lock. Not changed: a confirmed plan that is still live can be edited in place by its owner. docs/rules/plans.md says a revision is a new row, but 20260905060000 kept the owner's update policy for a later editor and training_plans.lead is changed that way by design (#199)."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-62 (2026-12-22): scripts/validate-db.mjs, three \"ST-62\" checks (dates on insert, update and plan change; a phase already outside; a superseded plan as owner and as service role), RED without the migration. scripts/plan-confirm-race.test.mjs \"ST-62\": five interleavings on a throwaway Postgres. Two older fixtures in validate-db.mjs had a phase after its plan's end; their plans were lengthened, their assertions are unchanged."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Probe owner direct confirmed-strategy mutation and phase outside parent interval; add database guards matching revision contract and parent lock.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "Owner choice: is a confirmed live plan locked, so every change is a new plan, or editable in place, and if so which fields? After deploy, read the migration's notice for phases already outside their plan; they are counted, not changed.",
       "files": [
         "supabase/migrations/20260905060000_training_plans.sql",
-        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql"
+        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql",
+        "supabase/migrations/20261222700200_plan_dates_and_history.sql",
+        "scripts/plan-confirm-race.test.mjs",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Confirmed strategy changes land as revision, phases fit parent dates on every writer, permitted confirmation/supersession flows work."
@@ -17166,7 +17171,7 @@
       "notes": "MCP validator/atomic RPC proof does not establish direct PostgREST protection.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Probe owner direct confirmed-strategy mutation and phase outside parent interval; add database guards matching revision contract and parent lock.",
+      "implementation_boundary": "Owner choice: is a confirmed live plan locked, so every change is a new plan, or editable in place, and if so which fields?",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": false,
@@ -17177,6 +17182,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "decision",
+          "reason": "ST-62: phase dates and superseded history are fixed by 20261222700200; whether a confirmed live plan may be edited in place is a choice."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-124"

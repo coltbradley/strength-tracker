@@ -2485,13 +2485,14 @@ Verification: Full-chain PGlite red/green probe and permanent validate-db assert
 
 ### BE-124: Confirmed strategy history and phase parent-date enforcement
 
-Status: `needs_reproduction`. Sources: `A-201, A-202`.
+Status: `decision`. Sources: `A-201, A-202`.
 
 Files:
 
 - Reference: `supabase/migrations/20260905060000_training_plans.sql`.
 - Reference: `supabase/migrations/20260924190000_atomic_training_plan_replace.sql`.
 - Extend test: `scripts/validate-db.mjs`.
+- Create: `supabase/migrations/20261222700200_plan_dates_and_history.sql`.
 
 Evidence: supabase/migrations/20260905060000_training_plans.sql:176 owner update policies; phase check at 80 only internal date ordering. supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 MCP revision atomic but direct owner DML remains separate.
 
@@ -2499,12 +2500,14 @@ Acceptance assertions:
 
 - Confirmed strategy changes land as revision, phases fit parent dates on every writer, permitted confirmation/supersession flows work..
 
-Investigation boundary: Probe owner direct confirmed-strategy mutation and phase outside parent interval; add database guards matching revision contract and parent lock.
+Decision boundary: Owner choice: is a confirmed live plan locked, so every change is a new plan, or editable in place, and if so which fields? Original investigation boundary: Probe owner direct confirmed-strategy mutation and phase outside parent interval; add database guards matching revision contract and parent lock.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-62 (2026-12-22, fix/small-data-bugs): Reproduced at 5f8a3065 as the owner, through RLS: a phase a year outside its plan, a plan pulled in past its phase, a superseded plan's objective and phase rewritten, a phase added to it, and the plan made live again were all accepted. supabase/migrations/20261222700200_plan_dates_and_history.sql refuses each of them on every writer, under the plan row lock. Not changed: a confirmed plan that is still live can be edited in place by its owner. docs/rules/plans.md says a revision is a new row, but 20260905060000 kept the owner's update policy for a later editor and training_plans.lead is changed that way by design (#199). ST-62 (2026-12-22): scripts/validate-db.mjs, three "ST-62" checks (dates on insert, update and plan change; a phase already outside; a superseded plan as owner and as service role), RED without the migration. scripts/plan-confirm-race.test.mjs "ST-62": five interleavings on a throwaway Postgres. Two older fixtures in validate-db.mjs had a phase after its plan's end; their plans were lengthened, their assertions are unchanged.
 
 <a id="be-125"></a>
 

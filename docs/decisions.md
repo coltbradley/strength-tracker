@@ -8730,3 +8730,9 @@ later update of an old row and would block unrelated edits and stamps.
   - **Open, Colt's choice:** a note edited after the coach's memory pass read it
     is not read again. Reading it again spends tokens per edit and can leave
     the old fact beside the new one.
+- **Phases stay inside their plan's dates, and a superseded plan is history
+  (ST-62, 20261222700200).** Only the MCP tool kept either rule; the owner's
+  RLS policies are a second writer. The rule holds for every role.
+  - **Open, Colt's choice:** a confirmed plan that is still live can be edited
+    in place by its owner. "A revision is a new row" says no; the policy kept
+    for a later editor, and the season's lead (#199), say yes.

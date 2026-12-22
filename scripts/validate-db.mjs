@@ -2697,7 +2697,7 @@ const PHASE = (n) => `77777777-0000-4000-8000-00000000000${n}`;
 await check("a plan with dated, adjacent phases writes in one statement", async () => {
   await db.exec(`
     insert into training_plans (id, user_id, objective, starts_on, ends_on)
-      values ('${PLAN_A}', '${OWNER}', 'Squat 200 kg by spring', '2026-09-01', '2026-12-20');
+      values ('${PLAN_A}', '${OWNER}', 'Squat 200 kg by spring', '2026-09-01', '2026-12-31');
     insert into plan_phases (id, user_id, plan_id, position, name, starts_on, ends_on, focus, progression)
       values
       ('${PHASE(1)}', '${OWNER}', '${PLAN_A}', 0, 'Accumulation',     '2026-09-01', '2026-10-12', 'hypertrophy on the squat pattern', 'add 2.5 kg when every set hits the top of the range'),
@@ -5365,7 +5365,7 @@ await check("BE-006: all eight remaining parent references are owner-scoped", as
   const phaseA = await freshId(), phaseB = await freshId();
   const programA = await freshId(), programB = await freshId();
   await db.exec(`insert into training_plans (id,user_id,objective,starts_on,ends_on) values
-    ('${planA}','${FB_A}','A plan','2026-10-01','2026-10-31'), ('${planB}','${FB_B}','B plan','2026-10-01','2026-10-31');
+    ('${planA}','${FB_A}','A plan','2026-10-01','2026-11-30'), ('${planB}','${FB_B}','B plan','2026-10-01','2026-10-31');
     insert into plan_phases (id,user_id,plan_id,position,name,starts_on,ends_on) values
     ('${phaseA}','${FB_A}','${planA}',0,'A phase','2026-10-01','2026-10-31'),
     ('${phaseB}','${FB_B}','${planB}',0,'B phase','2026-10-01','2026-10-31');
@@ -17554,7 +17554,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
-// ---- ST-58, ST-59: rules the MCP tools or the app kept, now kept by the database ----
+// ---- ST-58, ST-59, ST-62: rules the MCP tools or the app kept, now kept by the database ----
 {
   const SU = "00000000-0000-4000-8000-0000000a5801";
   await db.exec(`insert into auth.users (id, email) values ('${SU}', 'st58@example.test')`);
@@ -17639,6 +17639,62 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await noteOf(id)).recent, false, "old");
     await upsertNote(id, "edited today");
     assertEq((await noteOf(id)).recent, true, "recent");
+  });
+
+  const planIns = `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+    values ('${SU}', 'Race', '2027-01-01', '2027-03-31', now()) returning id`;
+  const phaseIns = `insert into plan_phases (user_id, plan_id, position, name, starts_on, ends_on) values ('${SU}', $1, $2, $3, $4, $5) returning id`;
+
+  await check("ST-62: a phase fits inside its plan on insert and update; its first and last days count", async () => {
+    const plan = (await asUser(SU, planIns)).rows[0].id;
+    const a = (await asUser(SU, phaseIns, [plan, 0, "A", "2027-01-01", "2027-01-31"])).rows[0].id;
+    const b = (await asUser(SU, phaseIns, [plan, 1, "B", "2027-03-01", "2027-03-31"])).rows[0].id;
+    assertEq(await codeAs(phaseIns, [plan, 2, "C", "2027-04-01", "2027-04-30"]), "23514", "after the plan");
+    assertEq(await codeAs(`update plan_phases set starts_on = '2026-12-31' where id = $1`, [a]), "23514", "a day early");
+    assertEq(await codeAs(`update plan_phases set ends_on = '2027-04-01' where id = $1`, [b]), "23514", "a day late");
+    assertEq(await codeAs(`update training_plans set starts_on = '2027-01-02' where id = $1`, [plan]), "23514", "the plan pulled in past A");
+    assertEq(await codeAs(`update training_plans set ends_on = '2027-03-30' where id = $1`, [plan]), "23514", "the plan pulled in past B");
+    await asUser(SU, `update training_plans set ends_on = '2027-04-30', lead = 'strength' where id = $1`, [plan]);
+    await asUser(SU, `update plan_phases set ends_on = '2027-04-30', focus = 'peak' where id = $1`, [b]);
+  });
+
+  await check("ST-62: a phase already outside its plan is counted, kept and editable, and the plan can be widened toward it", async () => {
+    const plan = (await one(`select id from training_plans where user_id = $1 and superseded_at is null`, [SU])).id;
+    const p = (await legacy("plan_phases", "plan_phases_within_plan",
+      () => db.query(phaseIns, [plan, 5, "Outside", "2028-01-01", "2028-01-31"]))).rows[0].id;
+    assert(/ST-62: [1-9]\d* phase\(s\) of live plans/.test(await countNotice("20261222700200_plan_dates_and_history.sql")), "counted");
+    await asUser(SU, `update plan_phases set focus = 'kept' where id = $1`, [p]);
+    await asUser(SU, `update training_plans set ends_on = '2027-06-30' where id = $1`, [plan]);
+    await asUser(SU, `update training_plans set ends_on = '2028-01-31' where id = $1`, [plan]);
+    await asUser(SU, `update plan_phases set ends_on = '2028-01-30' where id = $1`, [p]);
+  });
+
+  await check("ST-62: a superseded plan and its phases are history: no edit, addition, move or revival, by any role", async () => {
+    const plan = (await one(`select id from training_plans where user_id = $1 and superseded_at is null`, [SU])).id;
+    const phase = (await one(`select id from plan_phases where plan_id = $1 and position = 0`, [plan])).id;
+    await db.exec("set role service_role");
+    let next;
+    try {
+      next = (await db.query(`select replace_training_plan($1, 'Revised', '2027-01-01', '2027-12-31', null,
+        '[{"name":"New","starts_on":"2027-01-01","ends_on":"2027-01-31"}]'::jsonb, true) as r`, [SU])).rows[0].r.plan_id;
+    } finally { await db.exec("reset role"); }
+    for (const [what, sql, params] of [
+      ["objective", `update training_plans set objective = 'rewritten' where id = $1`, [plan]],
+      ["phase text", `update plan_phases set focus = 'rewritten' where id = $1`, [phase]],
+      ["phase moved out", `update plan_phases set plan_id = $2, position = 9, starts_on = '2027-05-01', ends_on = '2027-05-02' where id = $1`, [phase, next]],
+      ["phase added", phaseIns, [plan, 8, "Late", "2027-06-01", "2027-06-02"]],
+    ]) {
+      assertEq(await codeAs(sql, params), "23514", `${what}, as the owner`);
+      assertEq(await attemptCode(() => asService(sql, params)), "23514", `${what}, as the service role`);
+    }
+    assertEq((await one(`select objective from training_plans where id = $1`, [plan])).objective, "Race", "history reads as it was");
+    await asUser(SU, `update training_plans set objective = objective where id = $1`, [plan]); // a write that changes nothing
+    await asUser(SU, `update training_plans set confirmed_at = now() where id = $1`, [next]);
+    // With no live plan the one-live-plan index would let an old one back.
+    await asUser(SU, `update training_plans set superseded_at = now() where id = $1`, [next]);
+    for (const run of [codeAs, (sql, params) => attemptCode(() => asService(sql, params))]) {
+      assertEq(await run(`update training_plans set superseded_at = null where id = $1`, [plan]), "23514", "revival");
+    }
   });
 }
 
