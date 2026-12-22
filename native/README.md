@@ -12,7 +12,7 @@ Branch of origin: `feat/strengthcore-swift`.
 | Path | Package | Holds | State |
 | --- | --- | --- | --- |
 | `StrengthCore/` | `StrengthCore` | Domain types and the pure rules: load maths, display formatting, correction rules, round and rest maths, RPE scale. Foundation only, no I/O, builds on Linux. | Started (this directory) |
-| `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the first local reads. Later: mutation log, overlay projection, the screens' local views, export and repair. | Started: the store, not used by an app yet |
+| `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the local views screens read. Later: mutation log, overlay projection, export and repair. | Started: the store and its views, not used by an app yet |
 | `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Started: the pull, not used by an app yet |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
 | `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, zones, body, trends, season; Garmin placeholder |
