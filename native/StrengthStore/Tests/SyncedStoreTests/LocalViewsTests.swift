@@ -116,6 +116,9 @@ private func replay(_ body: (Moment) throws -> Void) async throws {
                 try same(r.adaptationProposals(), .adaptationProposals)
                 try same(r.activeAdaptations(), .activeAdaptations)
                 try same(r.activeGuardrailOverrides(), .activeGuardrailOverrides)
+                try same(ids(.liveActivities, "id").compactMap(r.annotation(activity:)), .annotations)
+                try same(r.annotationProposals(), .annotationProposals)
+                try same(r.raceDebriefs(), .raceDebriefs)
                 try same(r.raceDebriefProposals(), .raceDebriefProposals)
                 try same(r.cycleScreen().map { [$0] } ?? [], .cycleScreen)
             }
@@ -164,6 +167,31 @@ private func replay(_ body: (Moment) throws -> Void) async throws {
         Break(.resolvedPrescriptions, "no max is no load", "round(tm * 100)", "round(coalesce(tm, 0) * 100)"),
         Break(.liveActivities, "activities only", "a.tbl = 'activities'", "a.tbl IN ('activities', 'gear', 'events')"),
         Break(.liveActivities, "an unknown descent stays unknown", "a.r -> '$.descent_m'", "coalesce(json_extract(a.r, '$.descent_m'), 0)"),
+        Break(.liveActivities, "a hidden copy is not a second run", null("a.duplicate_of"), "true"),
+        Break(.annotations, "a note on a hidden copy is the run's that counts", "coalesce(json_extract(a.r, '$.duplicate_of'), a.k)", "a.k"),
+        Break(.annotations, "one hop, and never to a hidden copy", null("c.duplicate_of"), "true"),
+        Break(.annotations, "a proposal is not a fact", "json_extract(n.r, '$.confirmed_at') IS NOT NULL", "true"),
+        Break(.annotations, "a revised note is history", null("n.superseded_at"), "true"),
+        Break(.annotations, "of two, the last confirmed", "'$.confirmed_at') DESC", "'$.confirmed_at') ASC"),
+        Break(.annotations, "one note a run", "WHERE nth = 1", "WHERE true"),
+        Break(.annotations, "moving time before elapsed", "coalesce(json_extract(c.r, '$.moving_s'), json_extract(c.r, '$.elapsed_s'))", "json_extract(c.r, '$.elapsed_s')"),
+        Break(.annotations, "elapsed without it", "coalesce(json_extract(c.r, '$.moving_s'), json_extract(c.r, '$.elapsed_s'))", "json_extract(c.r, '$.moving_s')"),
+        Break(.annotations, "a half SQL rounds down", "7 * s % 9 > 4", "false"),
+        Break(.annotations, "a half SQL rounds up", "2880000 * q * (9 - 7 * s % 9) > s * s", "true"),
+        Break(.annotations, "an amount nobody gave stays unknown", "json_extract(n.r, '$.fluid_ml') q", "coalesce(json_extract(n.r, '$.fluid_ml'), 0) q"),
+        Break(.annotations, "a run without gear is still there", "LEFT JOIN synced_rows g", "JOIN synced_rows g"),
+        Break(.annotationProposals, "the run it would count for", "coalesce(json_extract(a.r, '$.duplicate_of'), json_extract(n.r, '$.activity_id'))", "json_extract(n.r, '$.activity_id')"),
+        Break(.annotationProposals, "one on a discarded run still waits", "LEFT JOIN", "JOIN"),
+        Break(.annotationProposals, "a confirmed one is not waiting", null("n.confirmed_at"), "true"),
+        Break(.annotationProposals, "nor a dismissed one", null("n.dismissed_at"), "true"),
+        Break(.raceDebriefs, "a race on a hidden copy is the run's that counts", "coalesce(json_extract(a.r, '$.duplicate_of'), a.k)", "a.k"),
+        Break(.raceDebriefs, "a hidden copy is no race's run", null("c.duplicate_of"), "true"),
+        Break(.raceDebriefs, "a race without a run is still there", "LEFT JOIN synced_rows c", "JOIN synced_rows c"),
+        Break(.raceDebriefs, "a proposal is not a fact", "json_extract(d.r, '$.confirmed_at') IS NOT NULL", "true"),
+        Break(.raceDebriefs, "a revised debrief is history", null("d.superseded_at"), "true"),
+        Break(.raceDebriefs, "only of a race", "json_extract(e.r, '$.kind') = 'race'", "true"),
+        Break(.raceDebriefs, "that was not struck off", null("e.discarded_at"), "true"),
+        Break(.raceDebriefs, "and has been run", "<= :today", "<= '9999' OR :today IS NULL"),
         Break(.raceDebriefProposals, "a confirmed one is not waiting", null("d.confirmed_at"), "true"),
         Break(.raceDebriefProposals, "nor a dismissed one", null("d.dismissed_at"), "true"),
         Break(.raceDebriefProposals, "nor one on a discarded race", null("e.discarded_at"), "true"),

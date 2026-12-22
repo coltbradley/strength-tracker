@@ -111,6 +111,20 @@ public struct LocalReads {
         return found.first
     }
 
+    /// What the athlete said about an activity, on it or on a copy it replaced.
+    /// nil when they said nothing.
+    public func annotation(activity: String) throws -> ActivityAnnotation? {
+        let found: [ActivityAnnotation] = try decode(LocalView.annotations.sql(and: "c.k = :id"), ["id": activity])
+        return found.first
+    }
+
+    /// Debriefs of races that have been run, the latest race first. Races come
+    /// in `plan`: before `endurance` has finished a round, `activity_id` is nil
+    /// because it is not known yet.
+    public func raceDebriefs() throws -> [RaceDebrief] {
+        try decode(LocalView.raceDebriefs.sql + " ORDER BY json_extract(e.r, '$.event_on') DESC, d.k", ["today": today()])
+    }
+
     // MARK: The season
 
     /// The phase in effect on each side; a side with none is not in the answer.
@@ -148,6 +162,10 @@ public struct LocalReads {
 
     public func adaptationProposals() throws -> [AdaptationProposal] {
         try decode(LocalView.adaptationProposals.sql + Self.oldest("a"), ["today": today()])
+    }
+
+    public func annotationProposals() throws -> [ActivityAnnotationProposal] {
+        try decode(LocalView.annotationProposals.sql + Self.oldest("n"))
     }
 
     public func raceDebriefProposals() throws -> [RaceDebriefProposal] {

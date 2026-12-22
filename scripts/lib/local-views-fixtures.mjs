@@ -22,12 +22,8 @@ export const PORTED = [
   "v_disruptions", "v_disruption_proposals", "v_injury_proposals",
   "v_adaptation_proposals", "v_active_adaptations", "v_active_guardrail_overrides",
   "v_race_debrief_proposals", "v_cycle_screen",
+  "v_activity_annotations", "v_activity_annotation_proposals", "v_race_debriefs",
 ];
-
-/** Marked for a port by the contract, but they follow `duplicate_of` through a
- *  row the pull never sends, so a device cannot answer them. Recorded as the
- *  evidence (local-views-fixtures.test.mjs), never read by the Swift tests. */
-export const LEFT_OUT = ["v_activity_annotations", "v_activity_annotation_proposals", "v_race_debriefs"];
 
 const id = (n) => (u) => `${String(n).padStart(8, "0")}-0000-4000-8000-${u === A ? "0000000000a1" : "0000000000b2"}`;
 
@@ -178,7 +174,7 @@ function history(u) {
         (${i(501)}, ${U}, 'manual', 'm1-${u}', 'run', '2026-12-02T14:00:00Z', 1800, null, null, null, null, null, null),
         (${i(502)}, ${U}, 'manual', 'm2-${u}', 'run', '2026-12-01T14:00:00Z', 1800, null, 5000, 0, 0, null, 'Binned');
       update activities set discarded_at = now() where id = ${i(502)};
-      -- the same run from a second source: the pull never sends this row
+      -- the same run from a second source, hidden: a note, a proposal and a race on it
       insert into activities (id, user_id, source, external_id, sport, started_at, elapsed_s) values (${i(503)}, ${U}, 'strava', 's1-${u}', 'trail_run', '2026-12-03T14:00:10Z', 3600);
       insert into activity_annotations (id, user_id, activity_id, carbs_g, proposed_by, confirmed_at) values (${i(510)}, ${U}, ${i(503)}, 60, 'athlete', now());
       insert into activity_annotations (id, user_id, activity_id, fluid_ml, proposed_by, confirmed_at) values (${i(511)}, ${U}, ${i(503)}, 500, 'coach', null);
@@ -191,6 +187,64 @@ function history(u) {
       insert into race_debriefs (id, user_id, event_id, finish_s, proposed_by, confirmed_at) values (${i(532)}, ${U}, ${i(521)}, 6000, 'coach', null), (${i(533)}, ${U}, ${i(522)}, 2800, 'coach', null);
       update race_debriefs set dismissed_at = now() where id = ${i(532)};
       update events set discarded_at = now() where id = ${i(522)}`],
+
+    // --- notes and races on runs that are, or become, hidden copies
+    ["2026-12-05T15:00:00Z", `
+      insert into gear (id, user_id, kind, name) values (${i(540)}, ${U}, 'shoe', 'Trail shoe');
+      insert into activities (id, user_id, source, external_id, sport, started_at, elapsed_s, moving_s) values
+        (${i(504)}, ${U}, 'manual', 'm4-${u}', 'run', '2026-11-25T14:00:00Z', 6400, null),
+        (${i(505)}, ${U}, 'manual', 'm5-${u}', 'trail_run', '2026-11-14T06:00:00Z', 96000, null),
+        (${i(506)}, ${U}, 'manual', 'm6-${u}', 'run', '2026-11-28T14:00:00Z', 5400, 5000),
+        (${i(507)}, ${U}, 'manual', 'm7-${u}', 'run', '2026-11-29T14:00:00Z', 5500, 5100),
+        (${i(508)}, ${U}, 'manual', 'm8-${u}', 'hike', '2026-11-27T14:00:00Z', 7200, 0),
+        (${i(509)}, ${U}, 'manual', 'm9-${u}', 'run', '2026-11-26T14:00:00Z', 1800, null);
+      insert into activity_annotations (id, user_id, activity_id, carbs_g, sodium_mg, fluid_ml, gear_id, hr_source, note, gi_symptoms, proposed_by, confirmed_at) values
+        -- 33.75 an hour exactly, and 15.75: SQL rounds the first down and the second up
+        (${i(512)}, ${U}, ${i(504)}, 60, 0, null, ${i(540)}, 'wrist', 'warm', 0, 'athlete', now()),
+        (${i(513)}, ${U}, ${i(505)}, 420, 9999, 7000, null, 'chest_strap', null, 2, 'athlete', now()),
+        -- no time moving: the amount is known, the rate is not
+        (${i(514)}, ${U}, ${i(508)}, 30, null, null, null, null, null, null, 'athlete', now()),
+        -- discarded since: no fact, and a proposal on it still waits
+        (${i(515)}, ${U}, ${i(502)}, 30, null, null, null, null, null, null, 'athlete', now());
+      insert into activity_annotations (id, user_id, activity_id, note, proposed_by, confirmed_at) values
+        (${i(516)}, ${U}, ${i(502)}, 'said it was hot', 'coach', null),
+        (${i(517)}, ${U}, ${i(504)}, 'not what I said', 'coach', null),
+        (${i(542)}, ${U}, ${i(501)}, 'the only word on this run', 'coach', null);
+      -- withdrawn, with nothing in its place
+      insert into activity_annotations (id, user_id, activity_id, note, proposed_by, confirmed_at) values (${i(543)}, ${U}, ${i(509)}, 'wrong run', 'athlete', now());
+      update activity_annotations set superseded_at = now() where id = ${i(543)};
+      update activity_annotations set dismissed_at = now() where id = ${i(517)};
+      -- two copies of one run, each with a note before anybody knew
+      insert into activity_annotations (id, user_id, activity_id, carbs_g, proposed_by, confirmed_at) values (${i(518)}, ${U}, ${i(507)}, 40, 'athlete', now())`],
+    ["2026-12-05T15:10:00Z", `insert into activity_annotations (id, user_id, activity_id, carbs_g, proposed_by, confirmed_at) values (${i(519)}, ${U}, ${i(506)}, 45, 'athlete', now())`],
+    ["2026-12-05T15:20:00Z", `
+      -- revised: the first is history
+      insert into activity_annotations (id, user_id, activity_id, carbs_g, sodium_mg, fluid_ml, gear_id, hr_source, note, gi_symptoms, proposed_by, confirmed_at) values (${i(541)}, ${U}, ${i(505)}, 420, 10000, 7100, null, 'chest_strap', 'second thoughts', 2, 'athlete', now());
+      insert into events (id, user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m, terrain, activity_id) values
+        (${i(523)}, ${U}, 'race', 'Hundred', '2026-11-14', 'A', 160.9, 6000, null, 'trail', ${i(505)}),
+        (${i(524)}, ${U}, 'race', 'On a binned run', '2026-12-01', 'C', 5, null, null, null, ${i(502)}),
+        (${i(528)}, ${U}, 'race', 'On a copy of a copy', '2026-11-27', 'C', 5, null, null, null, ${i(508)}),
+        (${i(525)}, ${U}, 'race', 'Moved to the 8th', '2026-12-02', 'C', 5, null, null, null, null),
+        (${i(526)}, ${U}, 'race', 'Not a race after all', '2026-12-02', 'C', 5, null, null, null, null),
+        (${i(527)}, ${U}, 'race', 'Struck off', '2026-12-02', 'C', 5, null, null, null, null);
+      insert into race_debriefs (id, user_id, event_id, finish_s, carbs_g, sodium_mg, fluid_ml, proposed_by, confirmed_at) values
+        (${i(534)}, ${U}, ${i(523)}, 90000, 400, null, null, 'athlete', now()),
+        (${i(536)}, ${U}, ${i(524)}, 6400, 60, 0, 60, 'athlete', now()),
+        (${i(544)}, ${U}, ${i(528)}, 7200, null, 750, 1001, 'athlete', now()),
+        (${i(537)}, ${U}, ${i(525)}, 1500, null, null, null, 'athlete', now()),
+        (${i(538)}, ${U}, ${i(526)}, 1500, null, null, null, 'athlete', now()),
+        (${i(539)}, ${U}, ${i(527)}, 1500, null, null, null, 'athlete', now());
+      insert into race_debriefs (id, user_id, event_id, finish_s, carbs_g, sodium_mg, fluid_ml, splits, proposed_by, confirmed_at) values
+        (${i(535)}, ${U}, ${i(523)}, 96000, 420, 10000, 7100, '[{"label": "Halfway", "elapsed_s": 40000}]', 'athlete', now());
+      update events set event_on = '2026-12-08' where id = ${i(525)};
+      update events set kind = 'strength_test', distance_km = null, exercise_id = 'Barbell_Squat' where id = ${i(526)};
+      update events set discarded_at = now() where id = ${i(527)}`],
+    // The sync's work, which has no auth.uid(): 506 is a copy of 507; 508 of
+    // 506, a chain the server never makes and never follows twice.
+    ["2026-12-05T15:30:00Z", `
+      select set_config('app.user_id', '', true);
+      update activities set duplicate_of = ${i(507)} where id = ${i(506)};
+      update activities set duplicate_of = ${i(506)} where id = ${i(508)}`],
 
     // --- one phase extended twice on one day, and changes of phase to come
     ["2026-12-07T18:00:00Z", `insert into phase_transitions (id, user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on, proposed_by, confirmed_at) values (${i(129)}, ${U}, ${i(101)}, ${i(112)}, ${i(112)}, 'extend', '2026-12-07', '2027-01-17', 'athlete', now())`],
@@ -232,6 +286,11 @@ function later(u) {
       update programs set confirmed_at = now() where id = ${i(201)};
       update activities set discarded_at = now() where id = ${i(501)};
       insert into training_maxes (id, user_id, exercise_id, value_kg, effective_date) values (${i(235)}, ${U}, 'Barbell_Bench', 105, '2026-12-09')`],
+    // another copy counts now, and one was no copy at all
+    ["2026-12-08T08:30:00Z", `
+      select set_config('app.user_id', '', true);
+      update activities set duplicate_of = null where id in (${i(506)}, ${i(508)});
+      update activities set duplicate_of = ${i(506)} where id = ${i(507)}`],
     ["2026-12-08T09:00:00Z", u === A
       ? `insert into user_config (user_id, tz) values (${U}, 'Europe/Oslo') on conflict (user_id) do update set tz = excluded.tz;
          update cycle_context set status = 'hormonal_contraception' where user_id = ${U}`
@@ -288,7 +347,7 @@ export async function recordLocalViews() {
       for (const at of moments) {
         clock.at = at;
         const views = {};
-        for (const view of [...PORTED, ...LEFT_OUT])
+        for (const view of PORTED)
           views[view] = (await a.withUser(owner, (q) => q(`select to_jsonb(v)::text r from public.${view} v`))).map((x) => x.r).sort().map((r) => JSON.parse(r));
         answers.push({ at, views });
       }

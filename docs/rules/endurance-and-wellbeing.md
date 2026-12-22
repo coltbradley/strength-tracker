@@ -122,7 +122,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `v_activity_annotations` and `v_activity_annotation_proposals`
   (`canonical_activity_id`) read `activities` (id and `duplicate_of` only); the
   race views follow `events.activity_id` the same way, so a race's laps come
-  from the counted copy.
+  from the counted copy. The sync sends hidden copies for this reason, so a
+  native reader of the synced `activities` leaves out rows with `duplicate_of`.
 - Gear mileage is `initial_km` plus counted activities whose live annotation
   names it. `activities_without_distance` makes the total a floor. `retire_due`
   compares with the athlete's own `retire_at_km` only: there is no default

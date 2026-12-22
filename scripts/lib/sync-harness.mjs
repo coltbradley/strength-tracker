@@ -60,7 +60,8 @@ export const SYNCED = {
 
   client_mutations: { stream: "my_mutations", pk: ["user_id", "mutation_id"] },
 
-  activities: { stream: "my_endurance", pk: ["id"], filter: "discarded_at is null and duplicate_of is null" },
+  // ST-167: a hidden duplicate ships, so a note or a race on it can be followed.
+  activities: { stream: "my_endurance", pk: ["id"], filter: "discarded_at is null or duplicate_of is not null" },
   activity_laps: { stream: "my_endurance", pk: ["activity_id", "lap_index"] },
   activity_annotations: { stream: "my_endurance", pk: ["id"] },
   gear: { stream: "my_endurance", pk: ["id"] },

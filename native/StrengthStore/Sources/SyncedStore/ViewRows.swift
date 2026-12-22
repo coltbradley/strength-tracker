@@ -129,6 +129,81 @@ public struct LiveActivity: Codable, Equatable, Sendable {
     public var measurement_conflicts: JSONValue?
 }
 
+/// `v_activity_annotations`: what the athlete confirmed about a run.
+/// `activity_id` is the run that counts, not always the copy it was said on. A
+/// nil amount or symptom was not reported, which is not zero.
+public struct ActivityAnnotation: Codable, Equatable, Sendable {
+    public var annotation_id: String
+    public var activity_id: String
+    public var started_at: String?
+    public var sport: String?
+    public var carbs_g: Int?
+    public var sodium_mg: Int?
+    public var fluid_ml: Int?
+    public var carbs_g_per_h: Double?
+    public var sodium_mg_per_h: Int?
+    public var fluid_ml_per_h: Int?
+    public var gear_id: String?
+    public var gear_name: String?
+    public var hr_source: String?
+    public var note: String?
+    public var proposed_by: String?
+    public var confirmed_at: String?
+    public var gi_symptoms: Int?
+}
+
+/// `v_activity_annotation_proposals`: the coach's, waiting for the athlete.
+/// `canonical_activity_id` is the run it would count for.
+public struct ActivityAnnotationProposal: Codable, Equatable, Sendable {
+    public var annotation_id: String
+    public var activity_id: String?
+    public var canonical_activity_id: String?
+    public var carbs_g: Int?
+    public var sodium_mg: Int?
+    public var fluid_ml: Int?
+    public var gear_id: String?
+    public var hr_source: String?
+    public var note: String?
+    public var proposed_by: String?
+    public var proposed_at: String?
+    public var gi_symptoms: Int?
+}
+
+/// `v_race_debriefs`: a race that was run, and what the athlete confirmed about
+/// it. `activity_id` is the run that counts; nil when none is linked.
+public struct RaceDebrief: Codable, Equatable, Sendable {
+    public var debrief_id: String
+    public var event_id: String?
+    public var event_name: String?
+    public var event_on: String?
+    public var priority: String?
+    public var distance_km: Double?
+    public var ascent_m: Double?
+    public var descent_m: Double?
+    public var terrain: String?
+    public var activity_id: String?
+    public var outcome: String?
+    public var finish_s: Int?
+    public var place_overall: Int?
+    public var place_category: Int?
+    public var category: String?
+    public var stopped_at_km: Double?
+    public var splits: JSONValue?
+    public var conditions: String?
+    public var temperature_c: Double?
+    public var carbs_g: Int?
+    public var sodium_mg: Int?
+    public var fluid_ml: Int?
+    public var carbs_g_per_h: Double?
+    public var sodium_mg_per_h: Int?
+    public var fluid_ml_per_h: Int?
+    public var fuelling_notes: String?
+    public var problems: String?
+    public var lessons: String?
+    public var proposed_by: String?
+    public var confirmed_at: String?
+}
+
 /// `v_race_debrief_proposals`: the coach's, waiting for the athlete.
 public struct RaceDebriefProposal: Codable, Equatable, Sendable {
     public var debrief_id: String
