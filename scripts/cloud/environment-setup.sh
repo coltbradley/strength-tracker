@@ -51,7 +51,7 @@ install_supabase() {
 # Chromium and its OS libraries for the Playwright suites in pwa/e2e. The
 # version matches pwa/package.json's @playwright/test pin.
 install_chromium() {
-  npx -y playwright@1.56.1 install --with-deps chromium >/tmp/env-playwright.log 2>&1 \
+  npx -y playwright@1.66.0 install --with-deps chromium >/tmp/env-playwright.log 2>&1 \
     && log "playwright chromium installed" \
     || log "playwright chromium failed (allowlist cdn.playwright.dev?) see /tmp/env-playwright.log"
 }
