@@ -150,13 +150,18 @@ public struct SeasonScreen: View {
     let today: String
     let calendarFrom: String
     let calendarTo: String
+    let unit: LoadUnit
     let reload: Int
+
+    @State private var gates = GateCheck.loading
+    @State private var gatesBanner: String?
 
     /// `today` and the calendar range are local dates (YYYY-MM-DD) in the
     /// user's zone.
-    public init(reads: any AnalysisReads, timeZone: TimeZone, today: String, calendarFrom: String, calendarTo: String, reload: Int) {
+    public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, today: String, calendarFrom: String, calendarTo: String, reload: Int) {
         self.reads = reads
         self.timeZone = timeZone
+        self.unit = unit
         self.today = today
         self.calendarFrom = calendarFrom
         self.calendarTo = calendarTo
@@ -183,13 +188,28 @@ public struct SeasonScreen: View {
         let reads = reads
         return ReadView(reload: reload, timeZone: timeZone, load: { await reads.season() }) { snapshot in
             if let timeline = SeasonTimeline.build(snapshot, today: today) {
-                SeasonTimelineView(timeline: timeline).padding(16)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SeasonTimelineView(timeline: timeline)
+                        if let detail = SeasonDetail.build(snapshot, gates: gates, today: today, unit: unit, timeZone: timeZone) {
+                            SeasonDetailView(detail: detail, gatesBanner: gatesBanner)
+                        }
+                    }
+                    .padding(16)
+                }
             } else {
                 ContentUnavailableView("No season plan", systemImage: "calendar",
                                        description: Text("A plan drafted with the coach shows here once it exists."))
             }
         }
-        .frame(minHeight: 220)
+        .frame(minHeight: 280)
+        // Its own read: refused, the season above still shows.
+        .task(id: reload) {
+            let answer = await reads.phaseGates()
+            guard !Task.isCancelled else { return }
+            gates = answer.map { .loaded($0.value) } ?? .unavailable
+            gatesBanner = answer.flatMap { Freshness.banner(stale: $0.stale, fetchedAt: $0.fetchedAt, timeZone: timeZone) }
+        }
     }
 
     var calendarPane: some View {
