@@ -92,7 +92,7 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-26
-    # A cold build and test of all three packages is a few minutes; this only
+    # A cold build and test of every package is a few minutes; this only
     # stops a hung toolchain from burning minutes at 10x.
     timeout-minutes: 30
     env:
@@ -117,6 +117,15 @@ jobs:
       - name: StrengthUI
         if: ${{ !cancelled() }}
         run: native/scripts/swift-test.sh native/StrengthUI
+      # The local store and the pull engine (ST-167). StrengthSync replays
+      # native/fixtures/sync-pull.json, the real sync_pull's recorded answers;
+      # ci.yml's node:test sweep checks that the recording is current.
+      - name: StrengthStore
+        if: ${{ !cancelled() }}
+        run: native/scripts/swift-test.sh native/StrengthStore
+      - name: StrengthSync
+        if: ${{ !cancelled() }}
+        run: native/scripts/swift-test.sh native/StrengthSync
       # The iPhone app's local packages (StrengthStore, StrengthSync,
       # CoreBridge). They arrive with PR #43 (ST-149); until then the step is
       # skipped, and it starts running the day they merge with no edit here.

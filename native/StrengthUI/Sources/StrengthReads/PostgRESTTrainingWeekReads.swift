@@ -112,7 +112,7 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         return id
     }
 
-    static func subject(ofToken token: String) -> String? {
+    public static func subject(ofToken token: String) -> String? {
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3 else { return nil }
         var body = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
