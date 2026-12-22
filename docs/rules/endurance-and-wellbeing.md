@@ -217,7 +217,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   change (18.5), so a week-to-week delta is mostly noise and three consecutive
   weeks in one region is the signal. Red flags are separate BOOLEANS and any
   single one refers, because a score invites a threshold the clinical literature
-  does not provide. The next-morning pain check is its own row with its own
+  does not provide. A referral cannot be acknowledged before it was made
+  (20261222700000, ST-58); one dated before `reported_at` is a late entry and
+  is allowed. The next-morning pain check is its own row with its own
   timestamp; it is a 24-hour delayed signal and cannot be a column on the run.
   An episode the COACH writes (`propose_injury_episode`, ST-108) is a
   PROPOSAL: `proposed_by = 'coach'`, `confirmed_at` null, invisible to

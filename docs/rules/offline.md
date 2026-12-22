@@ -161,6 +161,18 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   after about a week idle, so `navigator.storage.persist()` is requested at
   startup. Best-effort and never awaited on the boot path.
 
+## An answer that is not PostgREST's
+
+- A captive portal's or proxy's own page has no CORS headers, so the browser
+  hides it and supabase-js reports a network error: retryable (checked in
+  Chromium, ST-30). A bare 403/404 the app can read comes from something that
+  answers with CORS headers; it is dead with Retry offered, never dropped.
+- postgrest-js rewrites a 404 with an EMPTY body to success (204, no error).
+  PostgREST answers the transport's direct writes with 200 or 201 only, so
+  `directWriteError` in `pwa/src/lib/sync.ts` reads a 204 there as that 404.
+  Without it the write left the queue unsaved. A new direct write whose real
+  success IS a 204 (an update that does not ask for its row) must not use it.
+
 ## The visible queue
 
 - Because it is the only copy, the queue is VISIBLE (`OutboxSheet`): every
