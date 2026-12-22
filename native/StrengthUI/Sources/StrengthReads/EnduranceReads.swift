@@ -289,6 +289,62 @@ public struct RunDomainTime: Codable, Hashable, Sendable {
     }
 }
 
+/// One heart-rate zone and the seconds spent in it. `low` is inside the zone,
+/// `high` is not; nil is no upper bound.
+public struct HRZone: Codable, Hashable, Sendable {
+    public var zone: Int
+    public var low: Double
+    public var high: Double?
+    public var seconds: Int
+
+    public init(zone: Int, low: Double, high: Double?, seconds: Int) {
+        self.zone = zone
+        self.low = low
+        self.high = high
+        self.seconds = seconds
+    }
+}
+
+/// The `activity_hr_zone_time` row: time in zone from the thresholds in force
+/// now, and what they are. `zones` is empty unless `outcome` is ok.
+public struct HRZoneTime: Codable, Hashable, Sendable {
+    /// ok, no_heart_rate, no_anchor or blocked.
+    public var outcome: String
+    public var totalS: Int
+    /// No usable heart rate, or a gap longer than the recording stride.
+    public var uncoveredS: Int
+    public var zones: [HRZone]
+    /// The line between zones 2 and 3 is a share of the LTHR, not an AeT.
+    public var boundaryEstimated: Bool?
+    public var aetBpm: Int?
+    public var aetMethod: String?
+    public var aetMeasuredOn: String?
+    public var lthrBpm: Int?
+    public var lthrMeasuredOn: String?
+
+    public init(outcome: String, totalS: Int, uncoveredS: Int, zones: [HRZone] = [], boundaryEstimated: Bool? = nil,
+                aetBpm: Int? = nil, aetMethod: String? = nil, aetMeasuredOn: String? = nil,
+                lthrBpm: Int? = nil, lthrMeasuredOn: String? = nil) {
+        self.outcome = outcome
+        self.totalS = totalS
+        self.uncoveredS = uncoveredS
+        self.zones = zones
+        self.boundaryEstimated = boundaryEstimated
+        self.aetBpm = aetBpm
+        self.aetMethod = aetMethod
+        self.aetMeasuredOn = aetMeasuredOn
+        self.lthrBpm = lthrBpm
+        self.lthrMeasuredOn = lthrMeasuredOn
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case outcome, zones
+        case totalS = "total_s", uncoveredS = "uncovered_s", boundaryEstimated = "boundary_estimated"
+        case aetBpm = "aet_bpm", aetMethod = "aet_method", aetMeasuredOn = "aet_measured_on"
+        case lthrBpm = "lthr_bpm", lthrMeasuredOn = "lthr_measured_on"
+    }
+}
+
 /// The athlete's confirmed note on the activity (`v_activity_annotations`).
 public struct ActivityNote: Codable, Hashable, Sendable {
     public var carbsG: Double?
@@ -381,12 +437,14 @@ public struct ActivityDetail: Codable, Sendable, Equatable {
     public var streams: [ActivityStream]
     public var descent: ActivityDescent?
     public var domains: RunDomainTime?
+    /// nil in a copy saved before the app read zones.
+    public var hrZones: HRZoneTime?
     public var note: ActivityNote?
     public var gear: GearMileage?
     public var route: ActivityRoute?
 
     public init(activity: Activity?, copies: [ActivityCopy] = [], laps: [ActivityLap] = [], streams: [ActivityStream] = [],
-                descent: ActivityDescent? = nil, domains: RunDomainTime? = nil, note: ActivityNote? = nil,
+                descent: ActivityDescent? = nil, domains: RunDomainTime? = nil, hrZones: HRZoneTime? = nil, note: ActivityNote? = nil,
                 gear: GearMileage? = nil, route: ActivityRoute? = nil) {
         self.activity = activity
         self.copies = copies
@@ -394,6 +452,7 @@ public struct ActivityDetail: Codable, Sendable, Equatable {
         self.streams = streams
         self.descent = descent
         self.domains = domains
+        self.hrZones = hrZones
         self.note = note
         self.gear = gear
         self.route = route

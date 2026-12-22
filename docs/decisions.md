@@ -8567,3 +8567,36 @@ from `pg_get_viewdef` of the replayed chain (20261222100000).
 - `view-perf.test.mjs` compares every row of the four views, and every perf
   user's Today JSON with and without statistics, with the old definitions put
   back in place.
+
+## 2026-12-22: Time in heart-rate zone for one activity (ST-101)
+
+Branch `feat/time-in-zone`. `activity_hr_zone_time(activity)` (20261222300000)
+and a "Time in zone" section on the native activity screen. Supersedes "not
+drawn yet: the five heart-rate zones" in the native screens entry above.
+
+- **A function, not a view, and nothing stored.** It reads one activity's
+  arrays; a list of these would unnest years of samples. It is SECURITY
+  INVOKER over `v_live_activities` and takes its zones from `zone_set_zones`,
+  so there is one definition of the zones.
+- **The athlete's session only.** `service_role` has no execute grant, so the
+  MCP server and the coach cannot call it. Exposing it needs a decision about
+  model eligibility first.
+- **The anchors in force now**, and the basis line says so. A run from before a
+  new test reads differently after it; past anchors are not reconstructed.
+- **A sample holds until the next one, over at most the recording stride.** A
+  longer interval is uncovered whole, not credited to the previous zone up to
+  the stride. `v_run_domain_time` allows gaps up to 15 s, so the two sections
+  can differ by those gaps. A watch on "smart" recording spaces its samples
+  unevenly: intervals over its median spacing are uncovered, and such a file
+  can show a large uncovered time. The figure is then a floor and says so.
+- **The zones and the uncovered time add up to the elapsed time**, pauses
+  included. A stream with no recorded stride is judged by its median spacing.
+- **No heart rate, no confirmed anchor and a blocked pair of anchors** are
+  outcomes with no zones, each its own sentence, never zeros.
+- **Every sport is read.** The anchors are running ones, and the basis line
+  says so for anything that is not a run.
+- **No percentage, target or judgement.** One neutral fill; a bar's length is
+  against the longest zone.
+- **Domain minutes stay where they were**, in "Time by intensity" from
+  `v_run_domain_time`. Its upper boundary can be power or speed, so those
+  minutes are not a regrouping of the heart-rate zones.

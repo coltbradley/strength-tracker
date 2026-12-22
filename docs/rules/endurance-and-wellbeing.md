@@ -295,6 +295,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   live now and names its basis; a run, a boundary or a sample that cannot be
   placed is `not_evaluable_s`, never moderate. Without a confirmed AeT the
   lower boundary is 0.90 x LTHR, labelled `lthr_default`.
+- `activity_hr_zone_time(activity)` (20261222300000) is seconds per HR zone for
+  one counted activity, from `zone_set_zones`. An interval longer than the
+  stream's stride, or without a 30-250 bpm reading, is `uncovered_s`, never the
+  previous zone; the zones and it add up to the elapsed time. No service-role
+  grant: it is not a coach or MCP read.
 - The `rr` stream (20261208160000) is beat-to-beat intervals in ms, one per
   heartbeat: NOT index-aligned with `time`; its clock is its own running sum.
   An invalid beat is NULL and keeps its place; beats are never decimated.
