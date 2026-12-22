@@ -119,13 +119,14 @@ These checkboxes mark only the exact implementation consequence. Required live/h
 
 ### PLATFORM-PROXY-4XX: Bare proxy/captive-portal 403/404 may be falsely permanent
 
-Status: `needs_reproduction`. Sources: `CORE-6`.
+Status: `completed_code`. Sources: `CORE-6`.
 
 Files:
 
 - Modify: `pwa/src/lib/outbox.ts`.
 - Modify: `pwa/src/lib/sync.ts`.
 - Test: `pwa/src/lib/outbox.test.ts`.
+- Create: `pwa/src/lib/outbox.gateway404.test.ts`.
 
 Evidence: pwa/src/lib/outbox.ts:282 bare 400/403/404/409/422 still classify dead; no response-content/provenance distinction
 
@@ -133,12 +134,14 @@ Acceptance assertions:
 
 - Capture portal/proxy response without secrets; transient intermediary response must preserve recoverable pending data..
 
-Investigation boundary: Reproduce actual response shape before deciding a transport classification change.
+Implementation boundary: ST-30, branch `fix/small-data-bugs`. Original investigation boundary: Reproduce actual response shape before deciding a transport classification change.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `pwa/src/lib/outbox.test.ts` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/lib/outbox.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `pwa/src/lib/outbox.test.ts` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/lib/outbox.test.ts` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-30 (2026-12-22, fix/small-data-bugs): Checked at 5f8a3065. The reported case does not reproduce: in Chromium a portal's 403, 404 or 200 page, with the preflight intercepted or passed, carries no CORS headers, so supabase-js sees a network error (status 0, no code) and the outbox retries it. A bare 403/404 reaches the outbox only from something that answers with CORS headers; with a body it is parked as dead, visible, with Retry offered, and nothing is lost. One shape did lose data: postgrest-js rewrites a 404 with an EMPTY body to success (204, no error), so a direct write (check-ins, symptoms, prompts, feedback, and the fallback path) left the queue unsaved. pwa/src/lib/sync.ts now hands it back as the 404 it was. classify() and deadKind() are unchanged. ST-30 (2026-12-22): pwa/src/lib/outbox.gateway404.test.ts runs the real supabase-js and transport over a fake fetch. RED before: the empty 404 on insert and on update emptied the queue. PostgREST 14.1 probed locally: an upsert answers 200 or 201 (new, replayed and merged rows) and an update that asks for its row answers 200, never 204; its own 404 has a JSON body.
 
 <a id="platform-flush-coalesce"></a>
 

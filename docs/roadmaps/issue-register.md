@@ -4,7 +4,7 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-228 consequences are completed in code, 0 are current open defects, 14 need reproduction/operating proof, 19 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+230 consequences are completed in code, 0 are current open defects, 10 need reproduction/operating proof, 21 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
@@ -86,7 +86,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PLATFORM-CACHE-CLAIM | Cache ownership claims serialize before shell mount | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cache-claim) |
 | [x] | PLATFORM-IDB-RECOVERY | Recover rejected and terminated IndexedDB opens | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-idb-recovery) |
 | [x] | PLATFORM-POISON-4XX | Deterministic request refusal no longer blocks later writes | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-poison-4xx) |
-| [ ] | PLATFORM-PROXY-4XX | Bare proxy/captive-portal 403/404 may be falsely permanent | needs_reproduction | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-proxy-4xx) |
+| [x] | PLATFORM-PROXY-4XX | Bare proxy/captive-portal 403/404 may be falsely permanent | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-proxy-4xx) |
 | [x] | PLATFORM-FLUSH-COALESCE | Every flush call adds another full serial run | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-flush-coalesce) |
 | [x] | PLATFORM-MULTI-FLUSH-RESURRECT | A failing concurrent flusher resurrects an acknowledged row | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-multi-flush-resurrect) |
 | [ ] | PLATFORM-OWNERLESS-RECOVERY | Unknown-owner rows are intentionally held, without automatic reassignment | decision | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-ownerless-recovery) |
@@ -300,17 +300,17 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-111 | Extraction fact insert and processed stamp remain separate commits | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-111) |
 | [ ] | BE-112 | Set ordinal uniqueness conflicts with append-only corrections | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-112) |
 | [x] | BE-113 | Activity measurement cross-field consistency | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-113) |
-| [ ] | BE-114 | Referral timestamp chronology | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-114) |
+| [x] | BE-114 | Referral timestamp chronology | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-114) |
 | [x] | BE-115 | Unused dated day conversion into a template | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-115) |
 | [x] | BE-116 | PWA last-actual scan caps and timestamp boundary | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-116) |
 | [x] | BE-117 | Coach JSON size guard trusts declared Content-Length | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-117) |
-| [ ] | BE-118 | Set-note recency and input bounds need current path check | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |
+| [ ] | BE-118 | Set-note recency and input bounds need current path check | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |
 | [x] | BE-119 | Sentry operation context is still dropped | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-119) |
 | [ ] | BE-120 | Bug-report diagnostics disclosure needs acceptance | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-120) |
 | [ ] | BE-121 | Simultaneous open sessions lack database exclusion | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-121) |
 | [x] | BE-122 | Notification destination and badge count remain incomplete | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-122) |
 | [ ] | BE-123 | Session terminal lifecycle residual direct writes | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-123) |
-| [ ] | BE-124 | Confirmed strategy history and phase parent-date enforcement | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-124) |
+| [ ] | BE-124 | Confirmed strategy history and phase parent-date enforcement | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-124) |
 | [x] | BE-125 | Push OFF can conceal server revocation failure | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-125) |
 | [x] | COACH-STREAM-OWNER | Buffered stopped stream can patch a following turn | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#coach-stream-owner) |
 
@@ -320,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 228.
+Accepted 0, partial 0, failed 0, pending 230.
 
 No results recorded yet.
 

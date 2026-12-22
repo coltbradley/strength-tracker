@@ -8713,6 +8713,36 @@ gut per run; ramp warnings and streaks; the season strip and trend cards on the 
 dashboard; links from a line to its history. A past week is laid out by the current
 lead, not the lead it had. The iPhone app is not wired up (PR #240 is its own).
 
+## 2026-12-22: Small data rules moved into the database (ST-58, ST-59, ST-62, ST-30)
+
+Each judges new writes only. Rows that already break a rule are counted in the
+migration's output (counts only; deploy logs are public) and never changed.
+Triggers, not `CHECK ... NOT VALID`, because a check is judged again on every
+later update of an old row and would block unrelated edits and stamps.
+
+- **A referral is not acknowledged before it was made (ST-58,
+  20261222700000).** A referral dated before `reported_at` is a late entry and
+  stays legal, as does an acknowledgement with no referral date.
+- **A set note is at most 1000 characters (ST-59, 20261222700100)**, the limit
+  the check-in note has. The note sheet says it is too long and keeps the text
+  rather than cutting it. An older build's longer queued note is refused
+  visibly; its set is a separate write and lands.
+  - **Open, Colt's choice:** a note edited after the coach's memory pass read it
+    is not read again. Reading it again spends tokens per edit and can leave
+    the old fact beside the new one.
+- **Phases stay inside their plan's dates, and a superseded plan is history
+  (ST-62, 20261222700200).** Only the MCP tool kept either rule; the owner's
+  RLS policies are a second writer. The rule holds for every role.
+  - **Open, Colt's choice:** a confirmed plan that is still live can be edited
+    in place by its owner. "A revision is a new row" says no; the policy kept
+    for a later editor, and the season's lead (#199), say yes.
+- **An empty 404 is not a save (ST-30).** postgrest-js reports a 404 with an
+  empty body as success, which took a direct write out of the outbox unsaved.
+  The transport gives it back as a 404: parked, visible, Retry offered.
+  `classify()` and `deadKind()` are unchanged. A captive portal's own page
+  never gets that far: without CORS headers it is a network error, which the
+  outbox already retries.
+
 ## 2026-12-22: Native Trends: which view each card reads, and what is left out (ST-134)
 
 Branch `feat/native-trends`. The Trends frames (R1 to R3, and the cards of M1

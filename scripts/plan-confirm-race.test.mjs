@@ -704,6 +704,34 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
     }
   });
 
+  test("ST-62: a phase write and a change of its plan at once: the second waits, then is judged on what the first left", async (t) => {
+    if (unavailable(t)) return;
+    const ops = {
+      narrow: (c, { plan }) => c.query(`update training_plans set ends_on = '2027-06-30' where id = $1`, [plan]),
+      supersede: (c, { plan }) => c.query(`update training_plans set superseded_at = now() where id = $1`, [plan]),
+      late: (c, { user, plan }) => c.query(phaseSql, phaseArgs(user, plan, 1, "2027-07-01", "2027-07-31")),
+      text: (c, { phase }) => c.query(`update plan_phases set focus = 'edited' where id = $1`, [phase]),
+    };
+    for (const [first, second, code] of [
+      ["narrow", "late", "23514"], ["late", "narrow", "23514"],
+      ["supersede", "late", "23514"], ["supersede", "text", "23514"],
+      ["text", "supersede", undefined], // edited while live, then superseded
+    ]) {
+      const user = await newUser(), plan = await newPlan(user);
+      const phase = (await admin.query(phaseSql, phaseArgs(user, plan, 0, "2027-01-01", "2027-01-31"))).rows[0].id;
+      const one = await connect(), two = await connect();
+      await beginAs(one, user);
+      await ops[first](one, { user, plan, phase });
+      await beginAs(two, user);
+      const pending = settle(ops[second](two, { user, plan, phase }));
+      const waited = await waitingOnLock(two.pid);
+      await one.query("commit");
+      const r = await pending;
+      await two.query(r.ok ? "commit" : "rollback");
+      assert.deepEqual([waited, r.code], [true, code], `${first} first, then ${second}`);
+    }
+  });
+
   test("ST-54: no deadlock or overlap among concurrent phase writes, lead changes and plan replacements", async (t) => {
     if (unavailable(t)) return;
     const user = await newUser();
@@ -750,6 +778,8 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
           await c.query("rollback").catch(() => {});
           // An overlap refused is the rule working.
           if (e.code === "23P01") counts.refused = (counts.refused ?? 0) + 1;
+          // So is a write that waited while its plan was replaced (ST-62).
+          else if (e.code === "23514" && /was superseded/.test(e.message)) counts.superseded = (counts.superseded ?? 0) + 1;
           else unexpected.push(`${name}: ${e.code} ${e.message}`);
         }
       }
