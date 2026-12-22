@@ -12,13 +12,13 @@ Branch of origin: `feat/strengthcore-swift`.
 | Path | Package | Holds | State |
 | --- | --- | --- | --- |
 | `StrengthCore/` | `StrengthCore` | Domain types and the pure rules: load maths, display formatting, correction rules, round and rest maths, RPE scale, entries, sections, session order, load style, set receipts. Foundation only, no I/O, builds on Linux. | Built: 15 modules held to `/vectors` (`parity-ledger.md`) |
-| `Packages/Sources/StrengthStore/` | `StrengthStore` | Local SQLite (GRDB): the per-account mutation log (pending, sending, acked, dead, held; never deleted), session writes and receipts, the per-exercise prefs (`ExercisePrefs`, synced as `set_exercise_pref`), the read cache, export. | Built, used by the iPhone app. Not yet: overlay projection and local views (spec §4) |
-| `Packages/Sources/StrengthSync/` | `StrengthSync` | The upload worker on the mutation contract, `classify`/`deadKind`, reads, plan edits, open sessions, coach drafts. | Built, used by the iPhone app. Not yet: the download engine (sync pull) |
+| `Packages/Sources/StrengthStore/` | `StrengthStore` | Local SQLite (GRDB): the per-account mutation log (pending, sending, acked, dead, held; never deleted), session writes and receipts, the per-exercise prefs (`ExercisePrefs`, synced as `set_exercise_pref`), the read cache, export. | Built, used by the iPhone app; builds and tests on Linux. Not yet: overlay projection and local views (spec §4) |
+| `Packages/Sources/StrengthSync/` | `StrengthSync` | The upload worker on the mutation contract, `classify`/`deadKind`, reads, plan edits, open sessions, coach drafts. | Built, used by the iPhone app; builds and tests on Linux. Not yet: the download engine (sync pull, ST-167) |
 | `Packages/Sources/CoreBridge/` | `CoreBridge` | Re-exports StrengthCore to the app, plus the superset-round feed (`SupersetRounds`) and the session screen's load presentation (`LoadPresentation`: the PWA's `viewFor` and `loadPicture.ts` words). | Built |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
 | `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Shell: history, trends, season, Garmin placeholder |
-| app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 (draft PR #43), TestFlight build 11 |
-| `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Stub |
+| app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 built (`project.yml`, `App/`, `Widgets/`); TestFlight build 11, which predates the latest code here |
+| `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Per file; per-test rows not generated |
 
 ## StrengthCore
 
@@ -132,7 +132,7 @@ Why it looks the way it does: `docs/decisions.md` 2026-12-07 and
 | Path | What |
 | --- | --- |
 | `project.yml` | XcodeGen spec. `StrengthApp.xcodeproj` is generated and gitignored. |
-| `Packages/` | SwiftPM: `StrengthStore` (mutation log, read cache, session writes, receipts), `StrengthSync` (upload worker, `MutationTransport`, PostgREST writes, `StrengthSync` reads), `StrengthCoreShim` (TEMPORARY load rules until `native/StrengthCore` lands). |
+| `Packages/` | SwiftPM: `StrengthStore` (mutation log, read cache, session writes, receipts), `StrengthSync` (upload worker, `MutationTransport`, PostgREST writes, `StrengthSync` reads), `CoreBridge` (StrengthCore under the app's call-site names; the temporary shim it replaced is gone). |
 | `App/` | SwiftUI app: sign-in, Today, Session, Fix last, Finish, History, queue, settings. |
 | `Widgets/`, `Shared/` | Rest timer Live Activity. |
 | `UITests/` | XCUITest smoke: log a set offline, fix it, finish. |
@@ -143,9 +143,22 @@ Why it looks the way it does: `docs/decisions.md` 2026-12-07 and
 ```bash
 brew install xcodegen
 native/scripts/write-secrets.sh        # public Supabase URL + anon key from the deployed PWA
-cd native/Packages && swift test       # store, worker, ~4,000 shared vectors
+cd native/Packages && swift test       # store, worker, wire (the vectors run in StrengthCore)
 native/scripts/build.sh test           # also the XCUITest smoke on a simulator
 ```
+
+**CI does not build this app.** `.github/workflows/swift.yml` tests the three
+packages and builds the Mac app; nothing there compiles `App/`, `Widgets/` or
+`UITests/`. A change to those is checked only by `native/scripts/build.sh` on
+a Mac, so run it before merging one.
+
+`native/Packages` also builds and tests on Linux (Swift 6.2; needs
+`libsqlite3-dev`). Four tests fail there and pass on macOS: the two
+`BackupExclusionTests` (iCloud backup is an Apple file attribute) and
+`writePayloadFixtureIsCurrent` / `writeMutationFixtureIsCurrent`
+(`NSDictionary` equality differs; regenerate with
+`UPDATE_NATIVE_FIXTURES=1` and compare the JSON instead). SwiftPM on Linux also
+rewrites `Package.resolved` without the Apple-only pins: do not commit that.
 
 ### TestFlight
 
@@ -183,6 +196,12 @@ Uses Xcode automatic signing with the Apple ID signed in to Xcode (team
   mutation yet, as in the PWA). It edits ENTRIES in BLOCKS (`StrengthCore.Sections`,
   held to `vectors/sections.json`), never rows. Its calls are replayed against
   the real schema from `native/fixtures/plan-edits.json`.
+- Confirming a coach draft (`CoachDrafts.swift`) is one UPDATE filtered on the
+  `programs.revision` the card loaded (#111). Never a read and compare first:
+  that is the race. The attestation tick belongs to that revision too.
+- The overnight sweep (`SupabaseOpenSessions`) is online only and writes with a
+  precondition. `unsupported` or no `apply_mutation` throws and the session
+  stays open for the next run; it is never patched directly instead.
 
 ### Writes go through `apply_mutation`
 

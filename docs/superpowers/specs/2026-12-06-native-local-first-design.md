@@ -7,10 +7,11 @@ status: active
 - **Branch:** `feat/native-local-first`
 - **Date:** 2026-12-06 (revision 2: research and adversarial review folded in)
 - **Status:** Approved 2026-12-06 (`docs/decisions.md`). Being built: StrengthCore
-  (15 vectored modules), the mutation log and upload worker
-  (`native/Packages`), the iPhone app (PR #43, TestFlight build 11) and the
-  Mac app shell. Not built yet: the download engine, the overlay projection
-  and local views. Current state: `native/README.md`.
+  (15 vectored modules), StrengthStore (the mutation log) and StrengthSync
+  (the upload worker and online reads) in `native/Packages`, the iPhone app
+  (`native/App`, on TestFlight) and the Mac app shell. Not built yet: the
+  download engine, the overlay projection and local views. Current state:
+  `native/README.md`.
 - **Tracking:** Linear project "Native apps on a local-first core" (team ST).
 - **Spike plan:** `docs/superpowers/plans/2026-12-06-sync-spike.md`
 - **Evidence:** four research and review passes on 2026-12-06 (competitor apps,

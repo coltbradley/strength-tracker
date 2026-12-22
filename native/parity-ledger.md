@@ -1,4 +1,4 @@
-# Test parity ledger (stub)
+# Test parity ledger
 
 Spec: `docs/superpowers/specs/2026-12-06-native-local-first-design.md`
 section 12, "Tests". Branch of origin: `feat/strengthcore-swift`.
@@ -13,7 +13,7 @@ names, each closed as one of:
 - `scenario` (becomes a named native scenario)
 - `obsolete (<reason>)`
 
-A module is done only when all of its rows are closed. This stub is
+A module is done only when all of its rows are closed. The ledger is
 **per file**: the per-test rows are not generated yet (open item 1 below).
 
 ## Status values
@@ -59,15 +59,19 @@ native/Packages`); none of it is vectored yet.
 | `pwa/src/lib/outbox.ts` (`classify`, `deadKind`) | `StrengthSync/Classify.swift` | ported, tested; adds `hold` for `unsupported` |
 | `pwa/src/lib/mutationOps.ts` | `StrengthStore/MutationEnvelopes.swift` | ported, tested against `native/fixtures/write-mutations.json` |
 | `pwa/src/lib/mutationTransport.ts` | `StrengthSync/MutationContractTransport.swift` | ported, tested; deliberately differs: `unsupported` is held, never a direct write (`docs/rules/offline.md`) |
+| `pwa/src/lib/coachDrafts.ts` | `StrengthSync/CoachDrafts.swift` | ported, tested: the confirm compares `programs.revision` in its own UPDATE (#111). |
+| `pwa/src/lib/data.ts` (`syncOpenSessions`, plan edits) | `StrengthSync/OpenSessions.swift`, `SupabaseOpenSessions.swift`, `PlanEdits.swift` | ported, tested; `unsupported` never goes direct |
+| `pwa/src/screens/Login.tsx` (`noAccount`) | `StrengthSync/NoAccount.swift` | ported, tested |
 | the outbox flusher | `StrengthSync/UploadWorker.swift`, `StrengthStore/MutationLog.swift` | ported, tested |
 
 ## Modules not started
 
-From the spec's section 12 table, in its dependency order. None is ported yet.
+From the spec's section 12 table, in its dependency order. None is in
+StrengthCore yet; where the iPhone app carries its own version, the note says so.
 
 | TS module(s) | Notes |
 | --- | --- |
-| `loadPicture` | Next after plates in the spec's order. Not vectored yet. |
+| `loadPicture` | Next after plates in the spec's order. Not vectored yet. The iPhone's words are in `CoreBridge/LoadPresentation.swift`. |
 | `restCue` | With `sessionFocus`. |
 | `finishedProof` | LAST SET receipts: the spec asks for these as session-state vectors. |
 | `prefill`, `templateLoads` | |

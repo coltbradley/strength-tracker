@@ -69,12 +69,13 @@ local rename would need one.
      rather than dead while its replacement is pending in this log (check
      the dependency first).
    - `retry(server fault)`: dead, 'unknown'. `retry(other)`: retryable.
-   - `unsupported` or PGRST202: the direct write, only while the live
-     identity is still the row's owner (the worker's existing check).
+   - `unsupported` or PGRST202: HELD under the same wire id, never dead and
+     never the direct write (`docs/rules/offline.md`; this step first said
+     direct, as the PWA does).
    - A 200 whose body says `rejected` is NOT an ack (the README's warning).
    - The answer's `mutation_id` must be the one sent.
 3. **Kill switch.** Server side it already works (delete the
-   `mutation_versions` row: `unsupported`, direct fallback). Add the
+   `mutation_versions` row: `unsupported`, held). Add the
    per-device switch: a Settings toggle, off by default, that sends direct.
    The demo and `-uitest` transports are unaffected.
 4. **Replay.** Point `scripts/native-payload-replay.test.mjs` at
@@ -86,8 +87,8 @@ local rename would need one.
    `mutation_id_reused`.
 5. **Device check.** Log a session on TestFlight with the flag on, then
    confirm the `client_mutations` ledger holds every write
-   (`platform = 'ios'`), and that killing `log_set` server-side makes the next
-   set fall back and land.
+   (`platform = 'ios'`), and that killing `log_set` server-side holds the next
+   set ("Waiting" in the queue sheet) until the row is back.
 
 ## What must not change
 

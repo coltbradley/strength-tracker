@@ -641,11 +641,12 @@ path that edits a shared row; RLS refuses it (`exercises_update_own_custom`).
    (that grants a team role) and gets builds without review. An external
    tester is invited by email, gets no team access, and the first build of
    each version waits for Beta App Review. Which one each person gets is the
-   owner's call under ST-190. Builds expire 90 days after upload. Until the
-   ST-149 follow-up lands, the iPhone app still asks the server to create an
-   account. With the switch above off, an unknown email gets a raw "Signups
-   not allowed" error instead of an account, and an invited person signs in
-   normally once they have accepted. The Mac app runs on fixtures with no
+   owner's call under ST-190. Builds expire 90 days after upload. The iPhone app
+   never creates an account and shows the same two invite answers as the PWA
+   (ST-149). A build uploaded before that change still asks the server to
+   create one: with the switch above off, an unknown email there gets a raw
+   "Signups not allowed" error, and an invited person signs in normally once
+   they have accepted. The Mac app runs on fixtures with no
    sign-in yet (ST-165), so there is nothing to do for it.
 4. **Time zone, only if it differs from `app_config.tz`.** Insert their
    `user_config` row (the SQL is in step 4 of "Adding another user" above)
