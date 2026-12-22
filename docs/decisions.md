@@ -8834,3 +8834,14 @@ change: the arguments are the same, and no client reads the fields that did.
   exercise pref; the session patches (patch, finish, discard) had the same
   fault and are fixed with them. Who wins is unchanged. The winning text is
   not returned, because results are ledgered; the sync brings it.
+- **The mutation ledger keeps no new bodyweight (ST-118 item 3).**
+  `edit_bodyweight` returned the weight, and results are kept 400 days, past
+  the deletion of the weigh-in itself. It now returns `{id, updated: true}`.
+  **Open, for the owner:** rows written before this still hold a weight. The
+  migration prints how many and changes none. The options:
+  1. Leave them. `client-mutations-purge` removes each at 400 days. No risk.
+  2. Remove `weight_kg` and `measured_at` from those results in a migration.
+     The rows stay, so a resend still replays as `accepted`. No client reads
+     those fields. This is the one to pick if the weights should go now.
+  3. Delete the rows. Not advised: a resend would no longer be recognised and
+     would run the old edit again, over a newer weight.
