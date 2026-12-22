@@ -129,9 +129,9 @@ struct PostgRESTAnalysisReadsTests {
         let cache = InMemoryReadCache()
         let reads = makeReads(server, cache: cache)
         server.route("v_session_best_e1rm", 200, "[]")
-        _ = await reads.liftTrends(since: "2026-09-01")
+        _ = await reads.liftTrends(weeks: 26)
         server.route("v_session_best_e1rm", 200, #"{"not":"a list"}"#)
-        let got = try #require(await reads.liftTrends(since: "2026-09-01"))
+        let got = try #require(await reads.liftTrends(weeks: 26))
         #expect(got.stale == .refused("unreadable response from v_session_best_e1rm"))
     }
 
@@ -157,10 +157,10 @@ struct PostgRESTAnalysisReadsTests {
          {"exercise_id":"Bench","session_id":"s1","performed_at":"2026-11-01T10:00:00+00:00","best_e1rm_kg":100}]
         """#)
         server.route("exercises", 200, #"[{"id":"Squat","name":"Squat"},{"id":"Bench","name":"Bench"}]"#)
-        let got = try #require(await makeReads(server).liftTrends(since: "2026-09-01T00:00:00+00:00"))
+        let got = try #require(await makeReads(server).liftTrends(weeks: 26))
         #expect(got.value.points.map(\.bestE1rmKg) == [142.5, 100])
         #expect(server.query("exercises")["id"] == [#"in.("Bench","Squat")"#])
-        #expect(server.query("v_session_best_e1rm")["performed_at"] == ["gte.2026-09-01T00:00:00+00:00"])
+        #expect(server.query("v_session_best_e1rm")["performed_at"] == ["gte.1969-07-03T00:16:40Z"])
     }
 
     @Test("season: the live plan, its phases by position and the server's phase state")
@@ -232,7 +232,7 @@ struct LiftTrendPagingTests {
             config: PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "anon-placeholder"),
             accessToken: { "t" }, cache: InMemoryReadCache(), send: { try server.answer($0) }
         )
-        let got = try #require(await reads.liftTrends(since: "2026-01-01"))
+        let got = try #require(await reads.liftTrends(weeks: 26))
         #expect(got.stale == nil)
         #expect(got.value.points.count == 2_500)
         #expect(server.offsets == [0, 1_000, 2_000, 2_500])
@@ -246,7 +246,7 @@ struct LiftTrendPagingTests {
             config: PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "anon-placeholder"),
             accessToken: { "t" }, cache: InMemoryReadCache(), send: { try server.answer($0) }
         )
-        let got = try #require(await reads.liftTrends(since: "2026-01-01"))
+        let got = try #require(await reads.liftTrends(weeks: 26))
         #expect(got.value.points.count == 700)
         #expect(server.offsets == [0, 300, 600, 700])
     }
@@ -257,10 +257,10 @@ struct LiftTrendPagingTests {
         let good = PagedServer(total: 10)
         let config = PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "anon-placeholder")
         _ = await PostgRESTAnalysisReads(config: config, accessToken: { "t" }, cache: cache, send: { try good.answer($0) })
-            .liftTrends(since: "2026-01-01")
+            .liftTrends(weeks: 26)
         let bad = PagedServer(total: 1_500, failAtOffset: 1_000)
         let got = try #require(await PostgRESTAnalysisReads(config: config, accessToken: { "t" }, cache: cache, send: { try bad.answer($0) })
-            .liftTrends(since: "2026-01-01"))
+            .liftTrends(weeks: 26))
         #expect(got.stale == .offline)
         #expect(got.value.points.count == 10)
     }

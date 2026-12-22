@@ -52,8 +52,18 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
         self.now = now
     }
 
+    /// No URL cache, cookies or stored credentials: `URLSession.shared` may
+    /// keep responses (routes, heart rate) on disk, outside `AccountCache` and
+    /// belonging to no account.
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
     public static let urlSessionSend: HTTPSend = { request in
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
@@ -66,26 +76,43 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     // MARK: Reads
 
-    public func history(limit: Int) async -> Cached<HistoryPage>? {
-        await cached("history", "mac:history:\(limit)") {
-            let sessions = try await get([HistorySession].self, "sessions", [
-                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"),
-                ("discarded_at", "is.null"), ("order", "started_at.desc,id.desc"), ("limit", String(limit)),
-            ])
+    public func history(limit: Int?) async -> Cached<HistoryPage>? {
+        await cached("history", "mac:history:\(limit.map(String.init) ?? "all")") {
+            // All of it, or nothing: a page that fails throws, so part of a
+            // history is never saved or shown as the whole.
+            var sessions: [HistorySession] = []
+            var seen = Set<String>()
+            var offset = 0
+            while true {
+                let page = try await get([HistorySession].self, "sessions", [
+                    ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"),
+                    ("discarded_at", "is.null"), ("order", "started_at.desc,id.desc"),
+                    ("limit", String(min(limit ?? Self.pageSize, Self.pageSize))), ("offset", String(offset)),
+                ])
+                offset += page.count
+                // A session started while paging moves every row down one, so
+                // the next page repeats a row.
+                sessions += page.filter { seen.insert($0.id).inserted }
+                // A limit is one page. Everything ends only on an empty page,
+                // as in liftTrends: the server may cap a page below pageSize.
+                if page.isEmpty || limit != nil { break }
+            }
             guard !sessions.isEmpty else { return HistoryPage(sessions: [], setCounts: [], days: []) }
-            let counts = try await get([SessionSetCount].self, "v_session_set_counts", [
-                ("select", "session_id,total_sets,working_sets"), ("session_id", Self.inList(sessions.map(\.id))),
-            ])
-            let dayIds = Array(Set(sessions.compactMap(\.plannedWorkoutId))).sorted()
-            let days = dayIds.isEmpty ? [] : try await get([PlannedDay].self, "v_plan_workouts", [
-                ("select", Self.dayColumns), ("id", Self.inList(dayIds)),
-            ])
+            let counts = try await getByIds(sessions.map(\.id)) { ids in
+                try await self.get([SessionSetCount].self, "v_session_set_counts", [
+                    ("select", "session_id,total_sets,working_sets"), ("session_id", ids),
+                ])
+            }
+            let days = try await getByIds(Array(Set(sessions.compactMap(\.plannedWorkoutId))).sorted()) { ids in
+                try await self.get([PlannedDay].self, "v_plan_workouts", [("select", Self.dayColumns), ("id", ids)])
+            }
             return HistoryPage(sessions: sessions, setCounts: counts, days: days)
         }
     }
 
-    public func liftTrends(since: String) async -> Cached<LiftTrendData>? {
-        await cached("lift_trends", "mac:trends:\(since)") {
+    public func liftTrends(weeks: Int) async -> Cached<LiftTrendData>? {
+        await cached("lift_trends", "mac:trends:\(weeks)w") {
+            let since = Self.iso(now().addingTimeInterval(-Double(weeks) * 7 * 86_400))
             // Every page of the window, in a stable order, or nothing: a page
             // that fails throws, so a partial window is never cached as fresh.
             var points: [BestE1rmPoint] = []
@@ -102,9 +129,9 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
                 points += page
             }
             let ids = Array(Set(points.map(\.exerciseId))).sorted()
-            let names = ids.isEmpty ? [] : try await get([ExerciseName].self, "exercises", [
-                ("select", "id,name"), ("id", Self.inList(ids)),
-            ])
+            let names = try await getByIds(ids) { ids in
+                try await self.get([ExerciseName].self, "exercises", [("select", "id,name"), ("id", ids)])
+            }
             return LiftTrendData(points: points, exercises: names)
         }
     }
@@ -141,11 +168,13 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
                 ("order", "scheduled_date.asc,day_index.asc"),
             ])
             guard !days.isEmpty else { return PlanCalendar(days: [], doneDayIds: []) }
-            struct Ended: Decodable { var planned_workout_id: String? }
-            let ended = try await get([Ended].self, "sessions", [
-                ("select", "planned_workout_id"), ("planned_workout_id", Self.inList(days.map(\.id))),
-                ("ended_at", "not.is.null"), ("discarded_at", "is.null"),
-            ])
+            struct Ended: Decodable, Sendable { var planned_workout_id: String? }
+            let ended = try await getByIds(days.map(\.id)) { ids in
+                try await self.get([Ended].self, "sessions", [
+                    ("select", "planned_workout_id"), ("planned_workout_id", ids),
+                    ("ended_at", "not.is.null"), ("discarded_at", "is.null"),
+                ])
+            }
             return PlanCalendar(days: days, doneDayIds: Array(Set(ended.compactMap(\.planned_workout_id))).sorted())
         }
     }
@@ -157,6 +186,44 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     static let dayColumns = "id,program_id,day_index,label,scheduled_date,skipped_at,exercise_count"
 
+    /// Ids named in one request. A uuid takes about 43 characters of URL once
+    /// quoted and encoded, so 50 is about 2 KB; 200 made 8.6 KB (audit B-5).
+    static let idsPerRequest = 50
+    static let requestsAtOnce = 4
+
+    /// Reads the rows for `ids` a chunk at a time, `idsPerRequest` in each
+    /// URL, and answers them in the order of `ids`' chunks. `fetch` gets the
+    /// `in.(...)` filter. One chunk failing fails the read.
+    func getByIds<T: Sendable>(_ ids: [String], _ fetch: @escaping @Sendable (String) async throws -> [T]) async throws -> [T] {
+        let lists = stride(from: 0, to: ids.count, by: Self.idsPerRequest).map {
+            Self.inList(Array(ids[$0..<min($0 + Self.idsPerRequest, ids.count)]))
+        }
+        return try await withThrowingTaskGroup(of: (Int, [T]).self) { group in
+            var parts = [[T]](repeating: [], count: lists.count)
+            var next = 0
+            while next < min(Self.requestsAtOnce, lists.count) {
+                let i = next
+                group.addTask { (i, try await fetch(lists[i])) }
+                next += 1
+            }
+            while let (done, rows) = try await group.next() {
+                parts[done] = rows
+                if next < lists.count {
+                    let i = next
+                    group.addTask { (i, try await fetch(lists[i])) }
+                    next += 1
+                }
+            }
+            return parts.flatMap { $0 }
+        }
+    }
+
+    static func iso(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f.string(from: date)
+    }
+
     /// PostgREST `in.(...)` with every value double-quoted, so ids holding
     /// commas, parentheses or quotes stay one value.
     static func inList(_ values: [String]) -> String {
@@ -166,9 +233,9 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     func request(_ path: String, _ query: [(String, String)]) -> URLRequest {
         var comps = URLComponents(url: config.url.appendingPathComponent("rest/v1/\(path)"), resolvingAgainstBaseURL: false)!
-        comps.percentEncodedQueryItems = query.map {
+        if !query.isEmpty { comps.percentEncodedQueryItems = query.map {
             URLQueryItem(name: $0.0, value: $0.1.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowed))
-        }
+        } }
         var req = URLRequest(url: comps.url!)
         req.timeoutInterval = 15
         req.setValue(config.anonKey, forHTTPHeaderField: "apikey")

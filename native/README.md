@@ -133,11 +133,13 @@ StrengthUI/
   Package.swift                     depends on ../StrengthCore
   Sources/StrengthReads/            Foundation only, builds on Linux
     Cached.swift                    Cached, StaleReason, ReadCacheStore
+    AccountCache.swift              the Mac's saved reads on disk, one account at a time
     AnalysisReads.swift             the Mac's read protocol
     Rows.swift                      server rows (sessions, v_session_set_counts,
                                     v_session_best_e1rm, training_plans,
                                     plan_phases, v_phase_state, v_plan_workouts)
     PostgRESTAnalysisReads.swift    PostgREST with the user's token (RLS scopes it)
+    PostgRESTAccountReads.swift     the account's time zone (app_tz)
     EnduranceReads.swift            the endurance and wellness protocol and rows
     PostgRESTEnduranceReads.swift   v_live_activities, v_weekly_endurance, laps,
                                     streams, routes, notes, wellness, bodyweight
@@ -146,11 +148,13 @@ StrengthUI/
   Sources/StrengthPresentation/     pure view models, builds on Linux
     History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
     Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
+    AccountDay.swift                today and the windows around it, in the account's zone
   Sources/GarminDelivery/           the USB delivery seam (contract only)
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
   project.yml                       XcodeGen: macOS 14 app, sandboxed, unsigned by default
   Sources/StrengthMacApp.swift      window, sidebar, settings (load unit)
+  Sources/AccountWindow.swift       waits for the account's zone, turns the day over
   build.sh                          swift test both packages, then xcodebuild
 ```
 
@@ -174,6 +178,16 @@ Rules this code is held to:
   colour or word says a night was good or bad.
 - **Offline is not refused.** No response serves the cache as offline; an
   answered error or an unreadable body serves it as "couldn't refresh".
+- **Saved reads belong to one account** (`AccountCache`, ST-166). One owner
+  marker, and everything is deleted when it changes, routes and wellness
+  included; a read still in flight for the previous account cannot save into
+  the new one's. Cache keys therefore name the read and its window, never an
+  instant and never an owner. Requests bypass `URLSession.shared`, whose URL
+  cache would be a second copy that no account owns.
+- **"Today" is the account's** (`app_tz`), never the Mac's. With no answer and
+  nothing saved, the window says so instead of guessing.
+- **A read is whole or it is the saved one.** History and trends page to the
+  end, ids go 50 to a request, and one failed page fails the read.
 - **Garmin receipts claim only what was proven**, word for word the receipts
   of `scripts/garmin-workouts/deliver.mjs`. `NotBuiltDelivery` never claims a
   copy. `RunWorkout` is checked against that script's examples.
@@ -264,6 +278,6 @@ Owner steps for a notarized Developer ID build instead:
    then send `.build/export/StrengthMac-1.zip`.
 
 What is not built yet: sign-in on the Mac (it shows fixtures, labelled), the
-user's `app_tz` (the Mac's zone stands in), the plan editor (read-only for
+plan editor (read-only for
 now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
 which will also need the `com.apple.security.device.usb` entitlement).
