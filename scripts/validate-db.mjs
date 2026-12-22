@@ -37,6 +37,17 @@ const assertEq = (actual, expected, what) => {
   if (JSON.stringify(actual) !== JSON.stringify(expected))
     throw new Error(`${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 };
+/** What the current role gets from a read: the SQLSTATE it is refused with, or
+ *  the number of rows it sees. Supabase grants anon every table by default, so
+ *  on a table no migration revoked it is RLS (no policy for anon) that stops
+ *  anon: the read runs and sees 0 rows. */
+const readAs = async (sql) => {
+  try {
+    return (await db.query(sql)).rows.length;
+  } catch (e) {
+    return e.code ?? "error";
+  }
+};
 /** For the checks whose point is "there is at least one", where the exact
  *  count depends on the seed and asserting it would be brittle. */
 const assert = (ok, what) => {
@@ -58,7 +69,21 @@ await db.exec(`
   -- same way, and BEFORE the migrations run, so that a migration which revokes
   -- execute on one function (20260905030000) is not silently re-granted by the
   -- harness afterwards. A blanket grant after the migrations was exactly that.
+  -- Tables and sequences the same way (ST-118 item 6): the harness used to
+  -- grant every table to authenticated and service_role AFTER the migrations,
+  -- which undid each revoke they make (client_mutations, mutation_versions,
+  -- endurance_sync_usage, ...). Nothing is granted after the chain now.
+  -- The same model as bootChain({ platformTableGrants: true }) and the race
+  -- harness. It is Supabase's default up to 2026-10-30; a project on the later
+  -- default grants a new table to nobody (docs/decisions.md 2026-12-22).
   alter default privileges in schema public grant execute on functions to anon, authenticated;
+  grant usage on schema public to anon, authenticated, service_role;
+  grant usage on schema auth to authenticated, service_role;
+  grant execute on all functions in schema auth to anon, authenticated, service_role;
+  grant select on auth.users to service_role;
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+  alter default privileges in schema public grant execute on functions to service_role;
 `);
 
 // --- migrations (unmodified) ----------------------------------------------
@@ -82,7 +107,7 @@ for (const m of migrations) {
   await db.exec(await readFile(join(migDir, m), "utf8"));
 }
 
-// Capture migration privileges before the harness's broad platform fixture grant.
+// The privileges the migrations leave (nothing is granted after them).
 const pushRepairMigrationPrivileges = (await db.query(`select
   has_table_privilege('anon','push_subscription_revocations','select') as anon,
   has_table_privilege('authenticated','push_subscription_revocations','select') as authed,
@@ -126,15 +151,6 @@ const routeMigrationPrivileges = (await db.query(`select
   has_table_privilege('service_role','activity_routes','update') as svc_upd,
   has_table_privilege('service_role','activity_routes','delete') as svc_del`)).rows[0];
 
-// platform-equivalent grants (Supabase grants these to `authenticated`)
-await db.exec(`
-  grant usage on schema public, auth to authenticated;
-  grant select, insert, update, delete on all tables in schema public to authenticated;
-  grant execute on all functions in schema auth to authenticated;
-  grant usage on schema public, auth to service_role;
-  grant select, insert, update, delete on all tables in schema public to service_role;
-  grant execute on all functions in schema auth to service_role;
-`);
 
 // #99: the custom row made before 20261209250000, now that the whole chain has
 // run over it. Its owner reads, edits and deletes it here, before the seed:
@@ -3309,8 +3325,7 @@ await check("coach_enabled leaks nothing when asked about someone else", async (
 
 // ST-55 / BE-100 (20261209210000). 20260907020000 revoked EXECUTE from anon
 // only, and anon kept it through PUBLIC. Before the fix anon's call got as far
-// as the table (refused there in this harness, where anon has no table grant;
-// on Supabase it read zero rows through RLS and answered the default `true`).
+// as the table, read zero rows through RLS and answered the default `true`.
 await check("BE-100: anon cannot execute coach_enabled; authenticated and service_role can", async () => {
   const r = await db.query(`
     select p.proacl::text as acl,
@@ -5975,7 +5990,7 @@ await check("BE-008: custom exercise and owner are one invoker transaction (call
 }
 
 await check("PL-CREATE-ATOMIC: receipt permissions, owner scoping and exact replay survive template deletion", async () => {
-  assertEq(planReceiptMigrationPrivileges,{anon:false,own_read:true,own_update:false,own_delete:false,svc_update:false,svc_delete:false},"receipt ACL before platform fixture grants");
+  assertEq(planReceiptMigrationPrivileges,{anon:false,own_read:true,own_update:false,own_delete:false,svc_update:false,svc_delete:false},"receipt ACL as the migration leaves it");
   const acl=(await db.query(`select proname,prosecdef,has_function_privilege('anon',oid,'execute') as anon,has_function_privilege('authenticated',oid,'execute') as authed,has_function_privilege('service_role',oid,'execute') as svc from pg_proc where proname in ('create_planned_workout_atomic','lookup_plan_creation_receipt','write_program_atomic','repeat_planned_workout_atomic') order by proname`)).rows;
   assertEq(acl,[{proname:'create_planned_workout_atomic',prosecdef:false,anon:false,authed:true,svc:true},{proname:'lookup_plan_creation_receipt',prosecdef:false,anon:false,authed:false,svc:true},{proname:'repeat_planned_workout_atomic',prosecdef:false,anon:false,authed:false,svc:true},{proname:'write_program_atomic',prosecdef:false,anon:false,authed:false,svc:true}],"ordinary invoker role boundaries");
   const program=await freshId(),op=await freshId();
@@ -7617,9 +7632,20 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(await attemptCode(() => asUser(MA, `insert into mutation_versions values ('evil', 1, 1, 'queued')`)), "42501", "clients cannot publish versions");
   });
 
+  await check("ST-118: no grant after the chain: what a migration revoked from a client role stays revoked", async () => {
+    const held = async (role, t) => (await db.query(`select array_agg(p order by p) filter (where has_table_privilege($1, $2, p)) as held
+      from unnest(array['select', 'insert', 'update', 'delete']) p`, [role, t])).rows[0].held ?? [];
+    assertEq(await held("authenticated", "client_mutations"), ["select"], "the ledger: read only");
+    assertEq(await held("anon", "client_mutations"), [], "the ledger: not anon");
+    assertEq(await held("authenticated", "mutation_versions"), ["select"], "the registry: read only");
+    assertEq(await held("authenticated", "endurance_sync_usage"), [], "the sync budget: nothing");
+    assertEq(await held("authenticated", "sets"), ["delete", "insert", "select", "update"],
+      "a table no migration revoked keeps the platform default (RLS decides)");
+  });
+
   await check("ledger: owner reads own rows only; no client can write a result directly", async () => {
     assertEq(await attemptCode(() => asUser(MA, `insert into client_mutations (user_id, mutation_id, name, version, status)
-      values ('${MA}', '${MID(900)}', 'probe', 1, 'accepted')`)), "42501", "direct insert refused by RLS");
+      values ('${MA}', '${MID(900)}', 'probe', 1, 'accepted')`)), "42501", "direct insert refused");
     const pol = await db.query(`select polname, polcmd from pg_policy where polrelid = 'client_mutations'::regclass order by 1`);
     assertEq(pol.rows.map((x) => `${x.polname}:${x.polcmd}`), ["client_mutations_insert:a", "client_mutations_select:r"], "no update/delete policy");
   });
@@ -12989,11 +13015,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await codeOf(() => db.query(`select coach_safety($1::uuid)`, [S.a])),
       await codeOf(() => db.query(`select screening_referral($1::uuid)`, [S.a])),
       await codeOf(() => db.query(`select screening_catalogue()`)),
-      await codeOf(() => db.query(`select * from screening_answers`)),
-      await codeOf(() => db.query(`select * from v_screening_answers`)),
+      await readAs(`select * from screening_answers`),
+      await readAs(`select * from v_screening_answers`),
     ];
     await db.exec(`reset role`);
-    assertEq(anon, ["42501", "42501", "42501", "42501", "42501"], "anon reaches nothing");
+    assertEq(anon, ["42501", "42501", "42501", 0, 0], "anon may call none of it and sees no row");
+    assert((await one(`select count(*)::int as n from screening_answers`)).n > 0, "there were rows to see");
     const fns = (await db.query(`select p.proname, p.prosecdef, p.provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname in ('coach_safety', 'screening_catalogue', 'screening_referral') order by 1`)).rows;
     assertEq(fns.map((f) => [f.proname, f.prosecdef, f.provolatile]),
@@ -13962,12 +13989,12 @@ console.log("\nST-141 endurance-sync daily budget:");
     assert(/search_path=public, pg_temp/.test(fn.config), `search_path pinned (${fn.config})`);
 
     await charge(EA, "2026-12-08", 1, 10);
-    assertEq((await asUser(EA, `select count(*)::int as n from endurance_sync_usage`)).rows[0].n, 0,
+    assertEq(await attemptCode(() => asUser(EA, `select count(*)::int as n from endurance_sync_usage`)), "42501",
       "not even the athlete reads their own counter");
     assertEq(await attemptCode(() => asUser(EA, `insert into endurance_sync_usage (user_id, day) values ('${EA}', '2026-12-07')`)),
       "42501", "a client cannot write a counter");
-    const reset = await asUser(EA, `update endurance_sync_usage set requests = 0 where user_id = '${EA}'`);
-    assertEq(reset.affectedRows ?? 0, 0, "an athlete's reset touches no row (none is visible)");
+    assertEq(await attemptCode(() => asUser(EA, `update endurance_sync_usage set requests = 0 where user_id = '${EA}'`)), "42501",
+      "an athlete cannot reset it");
     assertEq(await usage(EA), [["2026-12-08", 1, 10]], "and the counter is unchanged");
     assertEq(await attemptCode(() => asUser(EA, `select charge_endurance_sync_budget('${EB}', '2026-12-08', 1, 0, 1000, 1000)`)),
       "42501", "a client cannot spend another athlete's budget");
@@ -14293,7 +14320,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       values ('${P.lifter}', '${deload}', '${today}', '{"version":1,"kind":"deload","windows":{},"measures":{},"not_evaluable":[]}')`)),
       "42501", "an athlete writes no outcome");
     assertEq(tp9OutcomePrivileges, { anon_sel: false, auth_sel: true, auth_ins: false, auth_upd: false, auth_del: false,
-      svc_sel: true, svc_ins: true, svc_upd: false, svc_del: false }, "grants before the platform fixture: select for the owner, insert for the job's roles");
+      svc_sel: true, svc_ins: true, svc_upd: false, svc_del: false }, "grants as the migration leaves them: select for the owner, insert for the job's roles");
     // An account deletion still cascades through the outcome.
     await db.exec(`insert into auth.users (id, email) values ('${P.gone}', 'tp9-gone@example.test') on conflict do nothing`);
     const gone = await pastConfirmed(P.gone, { kind: "illness_swap", modality: "strength", starts_on: day(-12), ends_on: day(-8),
@@ -14705,11 +14732,13 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     }
     await db.exec(`set role anon`);
     const anon = [
-      await codeOf(() => db.query(`select * from fuel_presets`)),
-      await codeOf(() => db.query(`select * from v_fuel_history`)),
+      await readAs(`select * from fuel_presets`),
+      await readAs(`select * from v_fuel_history`),
     ];
     await db.exec(`reset role`);
-    assertEq(anon, ["42501", "42501"], "anon reaches nothing");
+    assertEq(anon, [0, 0], "anon sees no row");
+    assert((await one(`select count(*)::int as n from fuel_presets`)).n > 0
+      && (await one(`select count(*)::int as n from v_fuel_history`)).n > 0, "there were rows to see");
     const views = (await db.query(`select relname, reloptions from pg_class
        where relname in ('v_fuel_history', 'v_activity_annotations', 'v_activity_annotation_proposals') order by relname`)).rows;
     assertEq(views.map((x) => [x.relname, (x.reloptions ?? []).includes("security_invoker=true")]), [
@@ -15730,9 +15759,10 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const upd = await asUser(VB, `update season_proposals set model_id = null where user_id = '${VA}'`);
     assertEq(upd.affectedRows ?? 0, 0, "and changes none");
     await db.exec(`set role anon`);
-    const anon = await codeOf(() => db.query(`select model_id from season_proposals`));
+    const anon = await readAs(`select model_id from season_proposals`);
     await db.exec(`reset role`);
-    assertEq(anon, "42501", "anon reads none");
+    assertEq(anon, 0, "anon reads none");
+    assert((await one(`select count(*)::int as n from season_proposals`)).n > 0, "there were rows to see");
   });
 
   // A coach phase change as propose_phase_change writes it: its gate
@@ -15795,9 +15825,10 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await asUser(VB, `select count(*)::int as n from phase_transitions where user_id = '${VA}'`)).rows[0].n, 0,
       "another athlete sees none");
     await db.exec(`set role anon`);
-    const anon = await codeOf(() => db.query(`select cited_evidence_ids from phase_transitions`));
+    const anon = await readAs(`select cited_evidence_ids from phase_transitions`);
     await db.exec(`reset role`);
-    assertEq(anon, "42501", "anon reads none");
+    assertEq(anon, 0, "anon reads none");
+    assert((await one(`select count(*)::int as n from phase_transitions`)).n > 0, "there were rows to see");
   });
 
   await check("#189 zone_sets: a coach proposal stores its provenance, pinned; an athlete's anchor carries none; an engine row no model", async () => {
@@ -15837,9 +15868,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await asUser(VB, `select count(*)::int as n from zone_sets where user_id = '${VA}'`)).rows[0].n, 0,
       "another athlete sees none");
     await db.exec(`set role anon`);
-    const anon = await codeOf(() => db.query(`select model_id from zone_sets`));
+    const anon = await readAs(`select model_id from zone_sets`);
     await db.exec(`reset role`);
-    assertEq(anon, "42501", "anon reads none");
+    assertEq(anon, 0, "anon reads none");
   });
 
   await check("#189 nightly job: every engine row carries the state's fingerprint, as stateDocSha256 computes it, and no prompt or model", async () => {
@@ -15884,12 +15915,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(fns, [
       { proname: "canonical_json", definer: false, anon: false, authed: false, svc: true },
       { proname: "canonical_json_number", definer: false, anon: false, authed: false, svc: true },
-      { proname: "guard_phase_transition", definer: false, anon: false, authed: false, svc: false },
-      { proname: "guard_season_proposal", definer: false, anon: false, authed: false, svc: false },
-      { proname: "guard_zone_set", definer: false, anon: false, authed: false, svc: false },
+      { proname: "guard_phase_transition", definer: false, anon: false, authed: false, svc: true },
+      { proname: "guard_season_proposal", definer: false, anon: false, authed: false, svc: true },
+      { proname: "guard_zone_set", definer: false, anon: false, authed: false, svc: true },
       { proname: "propose_zone_set_candidates", definer: false, anon: false, authed: false, svc: true },
       { proname: "state_doc_sha256", definer: false, anon: false, authed: false, svc: true },
-    ], "invoker only; the fingerprint is the job's, not a client's");
+    ], "invoker only; the fingerprint is the job's, not a client's (service_role keeps the platform's default EXECUTE on the triggers, which nothing can call)");
     const cap = (await one(`select pg_get_functiondef('public.cap_open_proposals()'::regprocedure) as d`)).d;
     assert(!cap.includes("#189") && cap.includes("'phase_transitions'") && cap.includes("'zone_sets'"), "the cap is untouched");
     const shape = (await db.query(`select tbl, array_agg(col order by col) filter (where col in
@@ -16315,10 +16346,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       `select guardrail_lift_exposures('${T}', 'RPE143_Squat', 2)`,
       `select replace_planned_workout_prescriptions('${T}', '${lowerDay}', '[]'::jsonb, '{}'::jsonb, false)`,
       `select apply_plan_edit('${lowerDay}', null, '{}'::jsonb, '{}'::uuid[], null, false, '{}'::uuid[])`,
-      `select count(*) from prescriptions`,
     ]) anon.push(await codeOf(() => db.query(sql)));
+    const anonRx = await readAs(`select id from prescriptions`);
     await db.exec(`reset role`);
-    assertEq(anon, ["42501", "42501", "42501", "42501"], "anon may run none of it");
+    assertEq(anon, ["42501", "42501", "42501"], "anon may run none of it");
+    assertEq(anonRx, 0, "anon sees no prescription");
     assertEq(await targets(lowerDay), [["RPE143_Squat", 8], ["RPE143_Front", 8], ["RPE143_Bench", null], ["RPE143_Row", null]], "unchanged");
   });
 
@@ -16668,8 +16700,8 @@ console.log("\n#199 one lead per block:");
     assertEq(fns, [
       { proname: "block_lead_conflict", definer: false, anon: false, authed: true, svc: true },
       { proname: "confirm_season_proposal", definer: false, anon: false, authed: true, svc: false },
-      { proname: "guard_season_proposal", definer: false, anon: false, authed: false, svc: false },
-      { proname: "refuse_conflicting_block_leads", definer: false, anon: false, authed: false, svc: false },
+      { proname: "guard_season_proposal", definer: false, anon: false, authed: false, svc: true },
+      { proname: "refuse_conflicting_block_leads", definer: false, anon: false, authed: false, svc: true },
     ], "invoker only; the confirm stays the athlete's");
     const trg = await one(`select pg_get_triggerdef(oid) as d from pg_trigger
                             where tgrelid = 'plan_phases'::regclass and tgname = 'plan_phases_one_lead_per_block'`);
@@ -17122,8 +17154,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
        order by 1`)).rows;
     assertEq(fns, [
       { sig: "block_lead_conflict(jsonb,text)", definer: false, anon: false, authed: true, svc: true },
-      { sig: "refuse_season_lead_conflicts()", definer: false, anon: false, authed: false, svc: false },
-    ], "invoker; the trigger function is nobody's to call");
+      { sig: "refuse_season_lead_conflicts()", definer: false, anon: false, authed: false, svc: true },
+    ], "invoker; the trigger function is no client's to call");
     const trg = await one(`select pg_get_triggerdef(oid) as d from pg_trigger
                             where tgrelid = 'training_plans'::regclass and tgname = 'training_plans_one_lead_per_block'`);
     assert(trg?.d.includes("AFTER UPDATE OF lead ON public.training_plans") && trg.d.includes("FOR EACH ROW")

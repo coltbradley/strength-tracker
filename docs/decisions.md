@@ -8777,3 +8777,34 @@ already had a view.
   cap), power bests, feel tags, open injury episodes, gut symptoms, and the
   sessions behind a week (counts only). The season strip and session cards of
   M1 to M3 belong to ST-133 and the Season pane.
+
+## 2026-12-22: Gaps in the write contract (ST-152, ST-118 items 1, 2, 3, 5, 6)
+
+Branch `fix/mutation-contract`. ST-118 item 4 (M5 telemetry and the minimum
+client build) is not part of it. No mutation version moved and no client has to
+change: the arguments are the same, and no client reads the fields that did.
+
+- **validate-db grants nothing after the migrations (ST-118 item 6).** It gave
+  every table to `authenticated` and `service_role` at the end, which undid
+  each revoke a migration makes. It now sets Supabase's default privileges
+  before the chain, as `bootChain` and the race harness do. Twelve checks had
+  described the old harness, and none was a fault in a migration:
+  - `anon` holds the default table grant on every table no migration revoked,
+    so it reads zero rows through RLS where the checks expected 42501. They
+    now assert zero rows, with rows there to see.
+  - `authenticated` cannot touch `endurance_sync_usage` at all (42501); the
+    checks expected an empty read.
+  - `service_role` keeps the default EXECUTE on five trigger functions whose
+    migrations revoked only `public`, `anon` and `authenticated`. Nothing can
+    call a trigger function directly, so nothing is changed.
+- **Open, to check in production: Supabase's defaults changed.** Its changelog
+  (discussion 45329) says that from 2026-10-30 a new table in `public` is
+  granted to nobody on existing projects too. Every migration from
+  `20261206000000` on is later than that, and most of the tables and views they
+  make carry no GRANT of their own. If the change reached this project, those
+  are refused with 42501 for the apps, the MCP server and the sync. The
+  repository cannot tell; every harness here models the older default. This
+  read-only query answers it (no rows is the good answer):
+  `select relname from pg_class where relnamespace = 'public'::regnamespace and
+  relkind in ('r', 'v') and not has_table_privilege('service_role', oid,
+  'select')`.
