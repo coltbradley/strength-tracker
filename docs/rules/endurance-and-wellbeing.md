@@ -122,6 +122,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `training_picture_today` (#175, 20261209040000). `scripts/view-perf.test.mjs`
   finds every reader, views from `pg_depend` and functions from their bodies,
   and times it without statistics.
+- A per-athlete value (a guardrail parameter, `app_tz`) is worked out once per
+  athlete, on their first row, and spread with a window over `user_id`; never
+  in a joined subquery or CTE grouped by `user_id`, which the planner, without
+  statistics, re-aggregates once per row (#227, 20261222100000). The window
+  keeps a `user_id` filter reaching the base table; a MATERIALIZED CTE does
+  not.
 
 ## Subjective capture
 

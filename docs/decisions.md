@@ -8293,3 +8293,27 @@ chain.
     answers ... until your account is deleted") stays true while no client
     offers the delete. The client that adds it changes that copy in the same
     change.
+
+## 2026-12-22: Today inside its budget without statistics (#227)
+
+Branch `fix/today-params-once`. `training_picture_today` ran 1.02 to 1.10 times
+over its 3000 ms budget through RLS without planner statistics, and failed main
+CI. The function and its budget are unchanged; four views under it are rewritten
+from `pg_get_viewdef` of the replayed chain (20261222100000).
+
+- **The cost was a per-athlete value worked out once per row**, not the size of
+  the fatigue flags. `v_strength_session_load` and `v_endurance_session_load`
+  (the `load.estimate` parameters) and `v_legs_weekly` (the time zone) joined a
+  subquery grouped by `user_id`, which the planner nests and re-aggregates once
+  per activity when it expects one row. They now work it out on the athlete's
+  first row and spread it with a window over `user_id`.
+- **`v_adherence` looks a training max up only for a prescription that needs
+  one** (`load_kg` null, `load_pct_tm` set), and works the set's local day out
+  once per set rather than once per training-max row. This saves time with
+  statistics too.
+- **Not a MATERIALIZED CTE**, which also ends the nested re-aggregation: it
+  stops the caller's `user_id` filter, so the service role would group every
+  athlete's rows on each read.
+- `view-perf.test.mjs` compares every row of the four views, and every perf
+  user's Today JSON with and without statistics, with the old definitions put
+  back in place.
