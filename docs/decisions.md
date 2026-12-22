@@ -8804,6 +8804,60 @@ as packages only: no app uses them yet. Plan:
   recorded from the migrations in PGlite, and a node test fails when it is
   stale. A migration that changes a synced table now also re-records it.
 
+## 2026-12-22: Native season detail and running zones: what is read, and what is left out (ST-101)
+
+Branch `feat/native-season-zones`. The Season pane gains each phase's
+conditions and the recorded moves; a new Zones pane shows the running
+thresholds. Read-only, and no migration: every answer already had a read. The
+approved frames cover only the season strip and time in zone, so both screens
+are the plain version in the style of the current panes.
+
+| Part | Reads |
+| --- | --- |
+| Phases, leads, conditions | `plan_phases` (`block_lead`, `exit_gates`), `v_phase_state` |
+| State of each condition | `evaluate_phase_gates`, once per current phase |
+| Moves and waiting proposals | `phase_transitions`, dismissed ones left out |
+| Thresholds, zones, proposals | `v_zone_sets`, `zone_set_zones`, `v_zone_set_proposals` |
+
+- **Conditions are checked only for the phase the athlete is in.** The function
+  would answer for any phase, but for one not started the answer says nothing
+  useful. A past phase shows only the check frozen in the move's snapshot,
+  with its date.
+- **Conditions are a separate read from the season,** so a refused check never
+  hides the season.
+- **When a threshold goes stale is said as the rule** (12 weeks, or 14 days
+  without a run), not as a date worked out in Swift. `check-selects` fails if
+  the view's two numbers change.
+- **`check-selects` also holds the JSON answers:** every key Swift decodes from
+  the two functions must be one the SQL writes.
+- **Not shown:** controls to confirm or decline; season goals; a waiting
+  `season_proposals` draft; superseded seasons' moves; `v_anchor_candidates`
+  (values not yet proposed); a retest schedule.
+
+## 2026-12-22: An owner's edit queues behind an import before it locks a row (#254)
+
+Branch `fix/activity-lock-order`, 20261222800000. An owner's `UPDATE` of
+several activities and `attach_activity_file` could deadlock (40P01). The
+server log named that pair every time.
+
+- **The statement takes the athlete's `activities_dedup` lock first,** from a
+  `BEFORE UPDATE ... FOR EACH STATEMENT` trigger, as `activity_annotations` and
+  `race_debriefs` already do. The cost is that an edit waits for an import of
+  that athlete's in flight.
+- **Not id order in the import.** A plain `UPDATE` locks rows in the order it
+  scans them, so ordering our side alone cannot make the two agree.
+- **No retry.** The order is enough.
+- **No app writes this way today.** Nothing in the PWA, the MCP server, the
+  sync or the native apps edits several activities in one statement. The
+  owner's RLS policy allows it, so the database settles it before a client does.
+- **Service-role SQL is not covered.** It has no `auth.uid()` to name an
+  athlete, so a backfill or a new function has to take the lock itself.
+- **Phases take the same fix (#257, 20261222800100).** Two owner edits of
+  several phases deadlocked with each other. The key is the `training_plan:`
+  lock that replacing or confirming a plan already takes first, so the order is
+  athlete, phases, plan. This corrects the ST-54 entry's claim that locking the
+  plan row was enough.
+
 ## 2026-12-22: Local views: which are ported, and what holds them (ST-167)
 
 Branch `feat/native-local-views`, `native/StrengthStore` only; no app uses it yet.

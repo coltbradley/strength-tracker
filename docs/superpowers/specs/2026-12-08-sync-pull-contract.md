@@ -159,7 +159,9 @@ the ledger row, on the same condition: it arrived before the data rounds began.
 `docs/decisions.md` 2026-12-08, "Low database findings C-5 to C-7 (ST-185)".
 
 **Interrupted rounds.** Persist each page's cursor with that page. After a crash, resume from the
-last persisted cursor (mid-round or not). The paging test kills the device after each page,
+last persisted cursor (mid-round or not). A resumed data round began before this pass read the
+ledger, so its `done` proves nothing for the overlay rule above: run one more full round of that
+group before dropping an overlay (`PullEngine` does). The paging test kills the device after each page,
 writes, resumes, and reaches parity.
 
 ## 4. Streams
@@ -171,13 +173,13 @@ the cursor's schema version covers exactly the streams it was issued for.
 
 | Stream | Tables | Notes |
 | --- | --- | --- |
-| `my_config` | `user_config`, `app_config`*, `mutation_versions`*, `data_origin_policy`*, `data_origin_overrides`, `integration_status` | * global rows |
-| `my_plan` | `training_plans`, `plan_phases`, `phase_transitions`, `season_proposals`, `adaptation_proposals`, `guardrail_overrides`, `weekly_minimums`, `events`, `athlete_constraints`, `disruptions`, `programs`, `planned_workouts`, `prescriptions`, `training_maxes`, `goals` | discarded rows included; coach proposals included (the app shows and confirms them) |
+| `my_config` | `user_config`, `app_config`*, `mutation_versions`*, `data_origin_policy`*, `data_origin_overrides`, `integration_status`, `athlete_training_prefs` | * global rows |
+| `my_plan` | `training_plans`, `plan_phases`, `phase_transitions`, `season_proposals`, `adaptation_proposals`, `adaptation_outcomes`, `guardrail_overrides`, `weekly_minimums`, `events`, `athlete_constraints`, `disruptions`, `programs`, `planned_workouts`, `prescriptions`, `training_maxes`, `goals` | discarded rows included; coach proposals included (the app shows and confirms them) |
 | `my_training` | `sessions`, `sets`, `set_voids`, `set_notes`, `session_skips` | full history |
 | `my_body` | `bodyweight_log`, `checkins`, `symptom_episodes`, `symptom_reports`, `pain_checks`, `red_flags`, `cycle_context`, `cycle_events`, `wellness_daily`, `screening_answers` (only `withdrawn_at is null`) | a withdrawn screening answer set arrives as a tombstone (TP-12), and so does one its owner then deletes (decision 7, 2026-12-09) |
 | `my_prefs` | `exercise_prefs`, `exercise_notes`, `coach_memory`, `coach_observations` (no `evidence`) | |
 | `my_mutations` | `client_mutations` | the server keeps 400 days of ledger and purges older rows, which arrive as tombstones (section 3, "Ledger retention"); the device may drop rows older than 30 days locally |
-| `my_endurance` | `activities` (only `discarded_at is null and duplicate_of is null`, as `v_live_activities`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs`, `fuel_presets` (TP-10, retired ones included) | a discard or duplicate mark arrives as a tombstone |
+| `my_endurance` | `activities` (only `discarded_at is null and duplicate_of is null`, as `v_live_activities`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs`, `fuel_presets` (TP-10, retired ones included), `zone_sets` (proposals included) | a discard or duplicate mark arrives as a tombstone |
 | `library` | `exercises` | seeded/curated/edited rows for everyone; a custom row only for its owner |
 
 `events`, `athlete_constraints`, `disruptions` and `phase_transitions` are in `my_plan`, not
@@ -189,7 +191,7 @@ without ever pulling `my_endurance`.
 `push_subscriptions`, `push_subscription_revocations`, `rest_alerts`, `rest_alert_deliveries`,
 `report_prompts`, `coach_access`, `feedback`, `plan_creation_receipts`, `exercise_owners`
 (routing only), `valid_time_zones`, `activity_streams` (samples: fetch on demand),
-`activity_routes` (GPS geometry, ST-178: fetch on demand).
+`activity_routes` (GPS geometry, ST-178: fetch on demand), `endurance_sync_usage`.
 
 A new public table fails validate-db until it is registered or listed as never-sync, so this list
 cannot silently go stale.
