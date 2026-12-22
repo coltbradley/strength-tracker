@@ -169,6 +169,19 @@ export async function visibleExerciseNames(
 }
 
 /**
+ * The one reply for an exercise id this caller cannot use. A missing id and
+ * another account's custom id get the same words, because telling them apart
+ * confirms that the other account's id exists (#99). requireExercise and the
+ * library tools (update_exercise, delete_exercise) all throw this; never write
+ * a second wording for either case.
+ */
+export function unknownExercise(exerciseId: string): ToolError {
+  return new ToolError(
+    `Unknown exercise_id '${exerciseId}'. Call search_exercises to find the correct id slug.`,
+  );
+}
+
+/**
  * Assert an exercise id exists AND that this caller can see it, returning its
  * row. Throws a user-facing ToolError pointing at search_exercises otherwise.
  *
@@ -193,9 +206,7 @@ export async function requireExercise(
   const row = data as (OwnedExerciseRow & { name: string }) | null;
 
   if (row === null || !canSeeExercise(row, db.ownerId)) {
-    throw new ToolError(
-      `Unknown exercise_id '${exerciseId}'. Call search_exercises to find the correct id slug.`,
-    );
+    throw unknownExercise(exerciseId);
   }
   return { id: row.id, name: row.name };
 }

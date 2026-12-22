@@ -771,9 +771,15 @@ export async function deletePrescription(
  * Lateral Raise") was simply untrackable from the gym floor.
  *
  * source = 'custom' keeps it out of the way of the generated seed, which only
- * ever updates its own rows. Ownership is claimed by an `after insert` trigger
- * from auth.uid() — this is the RLS path, so unlike the service-role MCP path
- * there is no owner row to write by hand.
+ * ever updates its own rows.
+ *
+ * The SERVER makes the id (#99): `add_custom_exercise` folds the name to a
+ * slug, adds a random suffix, inserts the row and claims it for auth.uid() in
+ * one transaction, and returns the id. The app used to insert its own slug
+ * ('Secret_Lift'), which anyone could guess, and the insert's answer (taken or
+ * not) told another account's private exercise from a missing one. A direct
+ * insert with a slug is now refused by RLS, so the id that comes back is the
+ * only one this row will ever have; nothing here may assume ids are slugs.
  */
 export async function addCustomExercise(input: {
   name: string;
@@ -784,34 +790,25 @@ export async function addCustomExercise(input: {
 }): Promise<ExerciseRow> {
   const name = input.name.trim();
   if (name.length === 0) throw new Error("An exercise needs a name");
-  const id = name.replace(/[^0-9a-zA-Z]+/g, "_").replace(/^_+|_+$/g, "");
-  if (id.length === 0) throw new Error("That name has no letters or numbers");
 
-  const row = {
-    id,
-    name,
-    primary_muscles: input.primary_muscles,
-    secondary_muscles: [],
-    equipment: input.equipment,
-    mechanic: input.mechanic,
-    force: null,
-    category: input.category,
-    level: "intermediate",
-    source: "custom",
-  };
-  const { error } = await supabase.from("exercises").insert(row);
-  if (error) {
-    // 23505: the slug is taken. Saying which is more useful than the code,
-    // because the taker is usually the thing they were looking for.
-    if (error.code === "23505") {
-      throw new Error(
-        `"${name}" already exists in the library — search for it instead.`,
-      );
-    }
-    throw new Error(error.message);
-  }
+  const { data, error } = await supabase.rpc("add_custom_exercise", {
+    // null: the owner is the signed-in caller (auth.uid()), never a choice.
+    p_owner_id: null,
+    p_name: name,
+    p_primary_muscles: input.primary_muscles,
+    p_secondary_muscles: [],
+    p_equipment: input.equipment,
+    p_mechanic: input.mechanic,
+    p_force: null,
+    p_category: input.category,
+    p_level: "intermediate",
+    p_instructions: [],
+  });
+  throwIf(error);
+  if (typeof data !== "string" || data.length === 0)
+    throw new Error("The new exercise came back without an id");
   await cacheDelete(cacheKeys.exercises);
-  return row as ExerciseRow;
+  return { id: data, name, equipment: input.equipment };
 }
 
 // ---- workout templates -----------------------------------------------------

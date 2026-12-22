@@ -6,7 +6,7 @@ import {
   assertThrows,
 } from "jsr:@std/assert@^1";
 import { ToolError } from "../lib/errors.ts";
-import { TEST_USER, toolHarness } from "../lib/testing.ts";
+import { type HarnessOptions, TEST_USER, toolHarness } from "../lib/testing.ts";
 import {
   assertInstructionsAllowed,
   registerManageExercises,
@@ -44,15 +44,24 @@ Deno.test(
 
 // --- add_exercise ------------------------------------------------------------
 
-Deno.test("BE-008: custom exercise creation uses one owner-bound atomic RPC", async () => {
-  const t = toolHarness(
+/** The id add_custom_exercise makes: the name's slug plus a random suffix. */
+const SERVER_ID = "Pallof_Press-3f9a1c2b4d5e6f70";
+
+/** add_exercise against a database that answers with a server-made id. */
+const addHarness = (
+  rpc: NonNullable<HarnessOptions["rpc"]>[string] = () => ({ data: SERVER_ID }),
+) =>
+  toolHarness(
     registerManageExercises,
     "add_exercise",
     {},
     TEST_USER,
     undefined,
-    { rpc: { add_custom_exercise: () => ({ data: "Pallof_Press" }) } },
+    { rpc: { add_custom_exercise: rpc } },
   );
+
+Deno.test("BE-008 / #99: custom exercise creation is one owner-bound RPC, and the id is the server's", async () => {
+  const t = addHarness();
   const result = await t.run({
     name: "Pallof Press",
     primary_muscles: ["abdominals"],
@@ -60,7 +69,7 @@ Deno.test("BE-008: custom exercise creation uses one owner-bound atomic RPC", as
   });
   assertEquals(result.isError, undefined);
   assertEquals(payload(result), {
-    id: "Pallof_Press",
+    id: SERVER_ID,
     name: "Pallof Press",
     source: "custom",
   });
@@ -69,7 +78,6 @@ Deno.test("BE-008: custom exercise creation uses one owner-bound atomic RPC", as
     name: "add_custom_exercise",
     args: {
       p_owner_id: TEST_USER,
-      p_id: "Pallof_Press",
       p_name: "Pallof Press",
       p_primary_muscles: ["abdominals"],
       p_secondary_muscles: [],
@@ -86,7 +94,7 @@ Deno.test("BE-008: custom exercise creation uses one owner-bound atomic RPC", as
 Deno.test(
   "add_exercise writes instructions when given, [] when not",
   async () => {
-    const withInstructions = h("add_exercise");
+    const withInstructions = addHarness();
     await withInstructions.run({
       name: "Pallof Press",
       primary_muscles: ["abdominals"],
@@ -102,7 +110,7 @@ Deno.test(
       "Press straight out.",
     ]);
 
-    const withoutInstructions = h("add_exercise");
+    const withoutInstructions = addHarness();
     await withoutInstructions.run({
       name: "Pallof Press",
       primary_muscles: ["abdominals"],
@@ -117,9 +125,8 @@ Deno.test(
 );
 
 Deno.test("BE-023: exercise names trim, accept multilingual text, and reject SQL-invalid names before a query", async () => {
-  const valid = h("add_exercise");
+  const valid = addHarness();
   await valid.run({
-    id: "mixed_name",
     name: "  Écarté 中文 スクワット  ",
     primary_muscles: ["chest"],
     equipment: "machine",
@@ -132,7 +139,7 @@ Deno.test("BE-023: exercise names trim, accept multilingual text, and reject SQL
   for (
     const name of ["   ", "x".repeat(81), "Bench\nPress", "Bench\u200bPress"]
   ) {
-    const invalid = h("add_exercise");
+    const invalid = addHarness();
     await assertRejects(() =>
       invalid.run({
         name,
@@ -233,7 +240,7 @@ Deno.test(
     });
     const result = await t.run({ id: "Owner_Only_Lift", instructions: ["x"] });
     assertEquals(result.isError, true);
-    assertStringIncludes(result.content[0].text, "No exercise");
+    assertStringIncludes(result.content[0].text, "Unknown exercise_id");
   },
 );
 
@@ -264,21 +271,31 @@ Deno.test("MCP-1: update_exercise stamps updated_by with the token's user", asyn
   assertEquals(update.source, "edited");
 });
 
-Deno.test("MCP-11: a duplicate id never confirms that the id exists", async () => {
-  const t = toolHarness(
-    registerManageExercises,
-    "add_exercise",
-    {},
-    TEST_USER,
-    undefined,
-    {
-      rpc: {
-        add_custom_exercise: () => ({
-          error: { code: "23505", message: "duplicate key value" },
-        }),
-      },
-    },
+Deno.test("#99: add_exercise takes no id from the caller; one passed anyway never reaches the database", async () => {
+  const t = addHarness();
+  const result = await t.run({
+    id: "Secret_Lift",
+    name: "Pallof Press",
+    primary_muscles: ["abdominals"],
+    equipment: "cable",
+  });
+  assertEquals(result.isError, undefined);
+  const args = t.rpcCalls[0].args as Record<string, unknown>;
+  assertEquals("p_id" in args, false, "no client id is sent");
+  assertEquals(
+    JSON.stringify(args).includes("Secret_Lift"),
+    false,
+    "the caller's id appears nowhere in the call",
   );
+  assertEquals(payload(result).id, SERVER_ID, "the reply carries the server's id");
+});
+
+Deno.test("#99 / MCP-11: a database error on create is never a 'that id is taken' reply", async () => {
+  // A unique violation can now only be a random-suffix collision; it is an
+  // unexpected error like any other, and says nothing about any id.
+  const t = addHarness(() => ({
+    error: { code: "23505", message: "duplicate key value" },
+  }));
   const result = await t.run({
     name: "Pallof Press",
     primary_muscles: ["abdominals"],
@@ -286,32 +303,35 @@ Deno.test("MCP-11: a duplicate id never confirms that the id exists", async () =
   });
   assertEquals(result.isError, true);
   const text = result.content[0].text;
-  assertEquals(text.includes("already exists"), false, text);
-  assertEquals(text.includes("update_exercise"), false, text);
-  assertStringIncludes(text, "different id");
+  for (const leak of ["already exists", "not available", "different id", "Pallof"]) {
+    assertEquals(text.includes(leak), false, `${leak}: ${text}`);
+  }
+  assertStringIncludes(text, "Unexpected server error");
 });
 
-Deno.test("MCP-11: a name with no Latin letters asks for an explicit id instead of colliding on '_'", async () => {
-  const t = h("add_exercise");
+Deno.test("#99 / MCP-11: a name with no Latin letters is accepted; the server makes its id", async () => {
+  const t = addHarness(() => ({ data: "Exercise-0123456789abcdef" }));
   const result = await t.run({
     name: "スクワット",
     primary_muscles: ["quadriceps"],
     equipment: "barbell",
   });
-  assertEquals(result.isError, true);
-  assertStringIncludes(result.content[0].text, "pass id explicitly");
-  assertEquals(t.calls.length, 0, "refused before any write");
+  assertEquals(result.isError, undefined);
+  assertEquals(
+    (t.rpcCalls[0].args as Record<string, unknown>).p_name,
+    "スクワット",
+  );
+  assertEquals(payload(result).id, "Exercise-0123456789abcdef");
 });
 
-Deno.test("MCP-11: accents fold to ASCII in the derived id", async () => {
-  const t = h("add_exercise");
-  await t.run({
-    name: "Écarté Machine",
-    primary_muscles: ["chest"],
-    equipment: "machine",
+Deno.test("#99: add_exercise refuses to report success without an id", async () => {
+  const t = addHarness(() => ({ data: null }));
+  const result = await t.run({
+    name: "Pallof Press",
+    primary_muscles: ["abdominals"],
+    equipment: "cable",
   });
-  const args = t.rpcCalls[0].args as Record<string, unknown>;
-  assertEquals(args.p_id, "Ecarte_Machine");
+  assertEquals(result.isError, true);
 });
 
 Deno.test("MCP-17: update_exercise and delete_exercise refuse ephemeral callers", async () => {
@@ -362,8 +382,10 @@ const OWN_OWNERS: [string, unknown][] = [
 
 const SHARED_SOURCES = ["free-exercise-db", "curated", "edited"] as const;
 
+/** The one reply for not-yours and not-there, the same words requireExercise
+ *  gives every other tool (#99). */
 const UNKNOWN = (id: string) =>
-  `No exercise with id '${id}'. Use search_exercises to find the right slug.`;
+  `Unknown exercise_id '${id}'. Call search_exercises to find the correct id slug.`;
 
 /** Nothing but the one lookup ran: no update, delete, insert or RPC. */
 function assertOnlyTheLookup(
@@ -543,8 +565,73 @@ Deno.test(
       const text = result.content[0].text;
       assertStringIncludes(text, "is a seeded exercise", source);
       assertStringIncludes(text, `'${source}'`, source);
-      assertEquals(text.includes("No exercise"), false, source);
+      assertEquals(text.includes("Unknown exercise_id"), false, source);
       assertOnlyTheLookup(t, "Barbell_Squat", source);
     }
+  },
+);
+
+// --- #99: one answer for not-yours and not-there ------------------------------
+//
+// update_exercise and delete_exercise used to answer a missing id with
+// different words ("...or add_exercise to create it." / "No exercise with id
+// '…'.") than another account's custom id, which told the two apart. Both now
+// throw unknownExercise, the reply requireExercise gives every other tool.
+
+Deno.test(
+  "#99: update_exercise and delete_exercise give a missing id and another account's custom id the same reply",
+  async () => {
+    const id = "Secret_Lift";
+    const theirs = {
+      exercises: [
+        {
+          id,
+          name: "Secret Lift",
+          source: "custom",
+          exercise_owners: { user_id: OTHER_USER },
+        },
+      ],
+    };
+    for (
+      const [tool, args] of [
+        ["update_exercise", { id, name: "Renamed" }],
+        ["update_exercise", { id, instructions: ["x"] }],
+        ["delete_exercise", { id }],
+      ] as const
+    ) {
+      const foreign = await h(tool, theirs).run(args);
+      const missing = await h(tool, { exercises: [] }).run(args);
+      assertEquals(foreign.isError, true, `${tool}: foreign is an error`);
+      assertEquals(missing.isError, true, `${tool}: missing is an error`);
+      assertEquals(
+        foreign.content[0].text,
+        missing.content[0].text,
+        `${tool} ${JSON.stringify(args)}: one reply for both`,
+      );
+      assertEquals(foreign.content[0].text, UNKNOWN(id), tool);
+    }
+  },
+);
+
+Deno.test(
+  "#99: the library tools' unknown reply is requireExercise's, word for word",
+  async () => {
+    const { requireExercise } = await import("../lib/db.ts");
+    const t = h("update_exercise", { exercises: [] });
+    const fromTool = (await t.run({ id: "Nope", name: "x" })).content[0].text;
+    const db = {
+      client: {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: () => Promise.resolve({ data: null, error: null }),
+            }),
+          }),
+        }),
+      },
+      ownerId: TEST_USER,
+    } as unknown as Parameters<typeof requireExercise>[0];
+    const err = await assertRejects(() => requireExercise(db, "Nope"), ToolError);
+    assertEquals(fromTool, err.message);
   },
 );

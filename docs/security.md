@@ -117,6 +117,35 @@ all eight, so a missing or invisible exercise is 42501 before the FK.
   any `authenticated` insert or update policy on a table with a foreign key to
   `exercises` lacks the clause, so a new table cannot reopen it.
 
+## Custom exercise ids: server-made, one answer for not-yours and not-there
+
+ST-137 left one oracle (#99): custom ids were name slugs, and three direct
+writes still answered differently for another account's slug than for a
+missing one. These were an `exercise_owners` insert, a custom `exercises`
+insert, and an unfiltered re-key of the caller's own row.
+`20261209250000_custom_exercise_server_ids.sql` closes them:
+
+- `add_custom_exercise` (SECURITY INVOKER, `authenticated` and
+  `service_role`) makes the id, a name slug plus 16 random hex characters. It
+  creates and claims the row in one transaction and returns the id. The PWA
+  and MCP `add_exercise` both use it. No client chooses an id.
+- `exercise_owners` has no insert policy. The claim is the
+  `claim_custom_exercise` AFTER INSERT trigger, SECURITY DEFINER with EXECUTE
+  revoked from every role, and it claims only NEW, the row the caller just
+  inserted.
+- `exercises_insert_custom` admits only the server id shape.
+  `exercises_update_own_custom` checks the new row with its USING clause.
+- Every probe is 42501 before the primary or foreign key is consulted. The
+  MCP library tools reply to a missing id and another account's id in the
+  same words (`unknownExercise`).
+- Existing slug ids are unchanged. They cannot be reached by name, because
+  no client write accepts that shape any more.
+
+validate-db asserts each path for a guessed existing slug and a missing slug.
+It also checks that the PWA and MCP paths still create and claim, and that a
+row made before the migration is untouched. Decision: decisions.md 2026-12-09
+(#99).
+
 ## Threats considered
 
 - **Stolen bearer token**: worst realistic case. Attacker reads ONE user's
