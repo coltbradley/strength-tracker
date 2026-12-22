@@ -11,12 +11,18 @@ extension FixtureReads: EnduranceReads {
     public func activity(id: String) async -> Cached<ActivityDetail>? {
         guard let a = Self.efforts.first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
         guard id == "a-trail" else {
-            return wrap(ActivityDetail(activity: a, streams: a.sport == "treadmill_run" ? Self.streams(2_400, hilly: false) : []))
+            let indoor = a.sport == "treadmill_run"
+            return wrap(ActivityDetail(
+                activity: a, streams: indoor ? Self.streams(2_400, hilly: false) : [],
+                hrZones: indoor ? Self.zoneTime(2_400, 0, [0, 0, 1_800, 600, 0])
+                    : HRZoneTime(outcome: "no_heart_rate", totalS: Int(a.elapsedS ?? 0), uncoveredS: Int(a.elapsedS ?? 0))
+            ))
         }
         return wrap(ActivityDetail(
             activity: a, copies: Self.effortCopies, laps: Self.effortLaps, streams: Self.streams(9_612, hilly: true),
             descent: ActivityDescent(computedAscentM: 1_342, computedDescentM: 1_365),
             domains: RunDomainTime(moderateS: 7_320, heavyS: 2_040, severeS: 240, notEvaluableS: 0, lowerBasis: "aet_hr", upperBasis: "power"),
+            hrZones: Self.zoneTime(9_612, 492, [1_428, 2_292, 4_260, 1_140, 0]),
             note: ActivityNote(carbsG: 180, carbsGPerH: 71.2, sodiumMg: 900, fluidMl: 1_500, giSymptoms: 1,
                                gearId: "g-1", gearName: "Trail shoes", hrSource: "chest_strap", note: "Felt strong on the last climb."),
             gear: GearMileage(distanceKm: 412, withoutDistance: 0),
@@ -41,6 +47,17 @@ extension FixtureReads: EnduranceReads {
         Activity(id: "a-hike", sport: "hike", startedAt: "2026-11-29T09:00:00+00:00", elapsedS: 5_405, movingS: 5_100,
                  distanceM: 5_200, ascentM: 410, descentM: 405, avgHr: 112, maxHr: 139, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar"),
     ]
+
+    /// An aerobic threshold of 140 bpm and a lactate threshold of 165.
+    static func zoneTime(_ total: Int, _ uncovered: Int, _ seconds: [Int]) -> HRZoneTime {
+        let low: [Double] = [0, 126, 140, 157, 165]
+        return HRZoneTime(
+            outcome: "ok", totalS: total, uncoveredS: uncovered,
+            zones: seconds.indices.map { HRZone(zone: $0 + 1, low: low[$0], high: $0 < 4 ? low[$0 + 1] : nil, seconds: seconds[$0]) },
+            boundaryEstimated: false, aetBpm: 140, aetMethod: "hr_drift", aetMeasuredOn: "2026-11-21",
+            lthrBpm: 165, lthrMeasuredOn: "2026-10-24"
+        )
+    }
 
     static let effortCopies = [ActivityCopy(id: "a-trail-2", duplicateOf: "a-trail", source: "garmin", origin: "garmin_api")]
 

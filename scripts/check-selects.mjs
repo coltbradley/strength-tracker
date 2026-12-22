@@ -120,12 +120,13 @@ function pairs(source, local = new Map(), global = new Map()) {
  * The native reads (StrengthReads, over PostgREST): `"table", [ ("select",
  * "a,b")` or `("select", Self.dayColumns)`, where the constant is a `static let`
  * in the same file. A read with neither is a failure below, not a silent skip.
+ * "rpc/name" is a function's result table.
  */
 function swiftPairs(source) {
   const constants = new Map(
     [...source.matchAll(/static let (\w+) = "([^"]*)"/g)].map((m) => [m[1], m[2]]),
   );
-  return [...source.matchAll(/"([a-z_0-9]+)",\s*\[\s*\("select",\s*(?:"([^"]*)"|Self\.(\w+))\)/g)].map(
+  return [...source.matchAll(/"((?:rpc\/)?[a-z_0-9]+)",\s*\[\s*\("select",\s*(?:"([^"]*)"|Self\.(\w+))\)/g)].map(
     ([, relation, literal, name]) => ({ relation, columns: literal ?? constants.get(name) ?? "" }),
   );
 }
@@ -156,6 +157,15 @@ const rows = await db.query(`
 for (const r of rows.rows) {
   if (!known.has(r.table_name)) known.set(r.table_name, new Set());
   known.get(r.table_name).add(r.column_name);
+}
+const results = await db.query(`
+  select 'rpc/' || p.proname as name, a.name as column_name
+  from pg_proc p cross join lateral unnest(p.proargnames, p.proargmodes) as a(name, mode)
+  where p.pronamespace = 'public'::regnamespace and a.mode = 't'
+`);
+for (const r of results.rows) {
+  if (!known.has(r.name)) known.set(r.name, new Set());
+  known.get(r.name).add(r.column_name);
 }
 
 let failures = 0;

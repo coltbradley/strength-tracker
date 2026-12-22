@@ -216,6 +216,72 @@ public struct ChannelChart: Identifiable, Equatable, Sendable {
     public var id: String { kind.rawValue }
 }
 
+/// One zone's row: "Zone 2", "126 to 139 bpm", "38:12".
+public struct ZoneRow: Identifiable, Equatable, Sendable {
+    public var id: Int
+    public var label: String
+    public var range: String
+    public var time: String
+    /// The bar's length against the longest zone, 0 to 1. A length, not a score.
+    public var fill: Double
+}
+
+/// Time in heart-rate zone. No rows is always explained by `lines`, never
+/// shown as zeros.
+public struct ZoneTimeModel: Equatable, Sendable {
+    public var rows: [ZoneRow]
+    public var lines: [String]
+
+    static func build(_ z: HRZoneTime?, isRun: Bool) -> ZoneTimeModel {
+        func only(_ line: String) -> ZoneTimeModel { ZoneTimeModel(rows: [], lines: [line]) }
+        guard let z else { return only("Not in this saved copy. It appears when the activity is next read.") }
+        switch z.outcome {
+        case "ok": break
+        case "no_heart_rate": return only("Not evaluable: no heart rate was recorded through this activity.")
+        case "no_anchor": return only("Not evaluable: you have no confirmed aerobic or lactate threshold to set zones from.")
+        case "blocked":
+            guard let aet = z.aetBpm, let lthr = z.lthrBpm else { fallthrough }
+            return only("Not evaluable: your aerobic threshold (\(aet) bpm) is too close to your lactate threshold (\(lthr) bpm) to set zones between them. Check both.")
+        default: return only("Not evaluable: zones could not be set from your thresholds.")
+        }
+        let longest = Double(max(1, z.zones.map(\.seconds).max() ?? 1))
+        let rows = z.zones.map { zone in
+            ZoneRow(id: zone.zone, label: "Zone \(zone.zone)", range: range(zone),
+                    time: EnduranceText.duration(Double(zone.seconds)), fill: Double(zone.seconds) / longest)
+        }
+        var lines: [String] = []
+        if z.uncoveredS > 0 {
+            lines.append("\(EnduranceText.duration(Double(z.uncoveredS))) of \(EnduranceText.duration(Double(z.totalS))) had no usable heart rate and is in no zone.")
+        }
+        lines.append(basis(z, isRun: isRun))
+        return ZoneTimeModel(rows: rows, lines: lines)
+    }
+
+    /// The upper bound belongs to the next zone, so the last beat shown is one below it.
+    static func range(_ z: HRZone) -> String {
+        guard let high = z.high else { return "\(EnduranceText.whole(z.low)) bpm and up" }
+        return z.low <= 0 ? "under \(EnduranceText.whole(high)) bpm" : "\(EnduranceText.whole(z.low)) to \(EnduranceText.whole(high - 1)) bpm"
+    }
+
+    static func basis(_ z: HRZoneTime, isRun: Bool) -> String {
+        func dated(_ how: String, _ day: String?) -> String {
+            day.map { "\(how) \(Dates.shortDay($0)) \($0.prefix(4))" } ?? how
+        }
+        let anchors = [
+            // 180 minus age is an estimate, not a test.
+            z.aetBpm.map { "aerobic \($0) bpm (\(dated(z.aetMethod == "maf" ? "estimated from your age" : "measured", z.aetMeasuredOn)))" },
+            z.lthrBpm.map { "lactate \($0) bpm (\(dated("measured", z.lthrMeasuredOn)))" },
+        ].compactMap { $0 }
+        var out = ["Zones use the thresholds you have now, not those of the day: \(anchors.joined(separator: ", "))."]
+        if z.boundaryEstimated == true {
+            out.append("The line between zones 2 and 3 is estimated at 90% of your lactate threshold until an aerobic threshold is set.")
+        }
+        if z.lthrBpm == nil { out.append("There is no zone 4 or 5 until a lactate threshold is set.") }
+        if !isRun { out.append("The thresholds are your running ones.") }
+        return out.joined(separator: " ")
+    }
+}
+
 public struct ActivityDetailModel: Equatable, Sendable {
     public var title: String
     /// "Sat 5 Dec · 07:12 to 09:52 · fenix 7 Pro Solar".
@@ -227,6 +293,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
     /// Seconds the shared time axis runs to.
     public var chartEnd: Double
     public var laps: [LapRow]
+    public var zoneTime: ZoneTimeModel
     public var intensity: [Fact]
     public var intensityBasis: String
     public var notes: [Fact]
@@ -243,6 +310,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
             title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
             facts: facts(a, d), charts: charts.charts, chartEnd: charts.end, laps: d.laps.map(lap),
+            zoneTime: .build(d.hrZones, isRun: Sport.isRun(a.sport)),
             intensity: intensity(d.domains), intensityBasis: basis(a, d.domains), notes: notes(d),
             route: route, routeCaption: routeCaption(a, route, d.route)
         )

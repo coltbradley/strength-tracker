@@ -36,6 +36,7 @@ struct PostgRESTEnduranceReadsTests {
         server.route("v_live_activities", 200, "[\(Self.run)]")
         server.route("activity_streams", 200, #"[{"channel":"time","samples":[0,1,2],"power_source":null},{"channel":"heart_rate","samples":[120,null,122],"power_source":null}]"#)
         server.route("v_activity_annotations", 200, #"[{"carbs_g":60,"carbs_g_per_h":59.2,"sodium_mg":null,"fluid_ml":null,"gi_symptoms":0,"gear_id":"g1","gear_name":"Shoes","hr_source":"wrist","note":null}]"#)
+        server.route("activity_hr_zone_time", 200, #"[{"outcome":"ok","total_s":3735,"uncovered_s":12,"zones":[{"zone":1,"low":0,"high":126,"seconds":3000},{"zone":2,"low":126,"high":140,"seconds":723},{"zone":3,"low":140,"high":null,"seconds":0}],"boundary_estimated":false,"aet_bpm":140,"aet_method":"lab","aet_measured_on":"2026-11-21","lthr_bpm":null,"lthr_measured_on":null}]"#)
         server.route("v_gear_mileage", 200, #"[{"distance_km":412.3,"activities_without_distance":0}]"#)
         server.route("activity_routes", 200, #"[{"segments":["_p~iF~ps|U_ulLnnqC"],"km_markers":[[1,38.5,-120.2]],"trim_radius_m":200}]"#)
         let got = try #require(await makeReads(server).activity(id: "a1"))
@@ -43,6 +44,10 @@ struct PostgRESTEnduranceReadsTests {
         #expect(got.value.gear?.distanceKm == 412.3)
         #expect(got.value.route?.trimRadiusM == 200)
         #expect(got.value.domains == nil)
+        #expect(got.value.hrZones?.zones.last == HRZone(zone: 3, low: 140, high: nil, seconds: 0))
+        #expect(got.value.hrZones?.uncoveredS == 12 && got.value.hrZones?.lthrBpm == nil)
+        #expect(server.query("activity_hr_zone_time")["p_activity"] == ["a1"])
+        #expect(server.requests.contains { $0.url!.path == "/rest/v1/rpc/activity_hr_zone_time" })
         for table in ["activity_laps", "activity_streams", "v_activity_descent", "v_run_domain_time", "v_activity_annotations", "activity_routes"] {
             #expect(server.query(table)["activity_id"] == ["eq.a1"], "\(table)")
         }
@@ -55,6 +60,12 @@ struct PostgRESTEnduranceReadsTests {
         let got = try #require(await makeReads(server).activity(id: "a1"))
         #expect(got.stale == nil && got.value.activity == nil)
         #expect(server.tables == ["v_live_activities"])
+    }
+
+    @Test("a copy saved before zones existed still opens")
+    func savedBeforeZones() throws {
+        let old = #"{"copies":[],"laps":[],"streams":[]}"#
+        #expect(try JSONDecoder().decode(ActivityDetail.self, from: Data(old.utf8)).hrZones == nil)
     }
 
     @Test("one refused part serves the whole saved activity, never half of a new one")
