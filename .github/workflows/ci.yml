@@ -23,7 +23,7 @@ permissions: {}
 # pins both) and to scripts/cloud/environment-setup.sh. docs/deploy.md has the
 # upgrade steps.
 env:
-  DENO_VERSION: "2.9.8"
+  DENO_VERSION: "2.9.9"
 
 # Bounded work in progress (BE-089). A pull request has one live run: a newer
 # push to the same PR cancels the older run, whose result no longer matters.

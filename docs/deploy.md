@@ -126,8 +126,8 @@ workflow level, `contents: read` for every job, `contents: write` only for
    `node --test scripts/check-deploy-contract.test.mjs`, and watch the first
    deploy the same way.
 
-Deno is pinned to one exact version, `DENO_VERSION` (2.9.8) in `ci.yml` and
-`deploy.yml` and `npm install -g deno@2.9.8` in `scripts/cloud/environment-setup.sh`;
+Deno is pinned to one exact version, `DENO_VERSION` (2.9.9) in `ci.yml` and
+`deploy.yml` and `npm install -g deno@2.9.9` in `scripts/cloud/environment-setup.sh`;
 a floating `v2.x` once changed lockfile and check behaviour with no commit of
 ours. Move all three together in their own PR
 (`check-deploy-contract.test.mjs` fails if they disagree) and run the Deno
