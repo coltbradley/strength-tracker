@@ -8892,3 +8892,75 @@ The lists come from the native spec section 6 and the pull contract section 4.
   30,000 sets, on Linux: a week's days 45 ms before and 2 ms after, a month's
   190 ms and 3 ms, one day's prescriptions 10 ms and 4 ms. No other read was over
   30 ms, so none has an index. A phone has not been measured.
+
+## 2026-12-22: Gaps in the write contract (ST-152, ST-118 items 1, 2, 3, 5, 6)
+
+Branch `fix/mutation-contract`. ST-118 item 4 (M5 telemetry and the minimum
+client build) is not part of it. No mutation version moved and no client has to
+change: the arguments are the same, and no client reads the fields that did.
+
+- **validate-db grants nothing after the migrations (ST-118 item 6).** It gave
+  every table to `authenticated` and `service_role` at the end, which undid
+  each revoke a migration makes. It now sets Supabase's default privileges
+  before the chain, as `bootChain` and the race harness do. Twelve checks had
+  described the old harness, and none was a fault in a migration:
+  - `anon` holds the default table grant on every table no migration revoked,
+    so it reads zero rows through RLS where the checks expected 42501. They
+    now assert zero rows, with rows there to see.
+  - `authenticated` cannot touch `endurance_sync_usage` at all (42501); the
+    checks expected an empty read.
+  - `service_role` keeps the default EXECUTE on five trigger functions whose
+    migrations revoked only `public`, `anon` and `authenticated`. Nothing can
+    call a trigger function directly, so nothing is changed.
+- **Open, to check in production: Supabase's defaults changed.** Its changelog
+  (discussion 45329) says that from 2026-10-30 a new table in `public` is
+  granted to nobody on existing projects too. Every migration from
+  `20261206000000` on is later than that, and most of the tables and views they
+  make carry no GRANT of their own. If the change reached this project, those
+  are refused with 42501 for the apps, the MCP server and the sync. The
+  repository cannot tell; every harness here models the older default. This
+  read-only query answers it (no rows is the good answer):
+  `select relname from pg_class where relnamespace = 'public'::regnamespace and
+  relkind in ('r', 'v') and not has_table_privilege('service_role', oid,
+  'select')`.
+- **Deleting a weigh-in that is gone is `accepted` (ST-152, audit C-4).**
+  `delete_bodyweight` answered `retry/parent_missing`, which clients park as
+  blocked, and Retry got it again. It now answers `{id, deleted}`, where
+  `deleted` says whether this call removed a row. A weigh-in that never
+  existed, one already deleted and one belonging to another account all answer
+  `deleted: false`, so nothing says that an id exists. Edits and voids keep
+  `parent_missing`: they need a row, and accepting one that did nothing would
+  report a lost write as saved. The cost: a delete no longer waits for a
+  weigh-in still in a queue, so a client must send it behind its insert. The
+  native log does (`dependsOn`); the PWA deletes online.
+- **A plan delete cannot cost a logged set (ST-118 item 1).** `log_set` and
+  `skip_entries` looked for the prescription with a plain read. A delete in
+  flight was invisible to it, the foreign key then failed, and 23503 is final:
+  the set was dead on the phone. Both now look FOR KEY SHARE. If the delete is
+  first, the set lands without its link (`prescription_dropped`); if the set
+  is first, the delete is refused (23001). `skip_entries` can name many
+  prescriptions, so it takes their days first, in id order. The race test
+  reproduced both the 23503 and a deadlock (40P01, which is `retry`) on the
+  old functions, and the deadlock again with only the day lock removed.
+- **A last-write-wins tie names its loser (ST-118 item 2).** `state` compared
+  stamps only, so when two devices wrote with the same stamp the losing one
+  was told `current`. The functions now compare the value too, and the loser
+  is told `superseded`. The issue names the set note, exercise note and
+  exercise pref; the session patches (patch, finish, discard) had the same
+  fault and are fixed with them. Who wins is unchanged. The winning text is
+  not returned, because results are ledgered; the sync brings it.
+- **The mutation ledger keeps no new bodyweight (ST-118 item 3).**
+  `edit_bodyweight` returned the weight, and results are kept 400 days, past
+  the deletion of the weigh-in itself. It now returns `{id, updated: true}`.
+  **Open, for the owner:** rows written before this still hold a weight. The
+  migration prints how many and changes none. The options:
+  1. Leave them. `client-mutations-purge` removes each at 400 days. No risk.
+  2. Remove `weight_kg` and `measured_at` from those results in a migration.
+     The rows stay, so a resend still replays as `accepted`. No client reads
+     those fields. This is the one to pick if the weights should go now.
+  3. Delete the rows. Not advised: a resend would no longer be recognised and
+     would run the old edit again, over a newer weight.
+- **`scripts/` asks for Node 22.18 (ST-118 item 5).** `replay-payloads.mjs`
+  imports a TypeScript file from the PWA. Node strips types without a flag
+  only from 22.18, and the package said `>=22`. npm warns on an older Node; it
+  does not refuse. `.nvmrc` stays `22`, which resolves to a newer one.
