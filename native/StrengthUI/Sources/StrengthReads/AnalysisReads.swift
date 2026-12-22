@@ -16,8 +16,13 @@ public protocol AnalysisReads: Sendable {
     /// exercises they belong to. A window, not an instant: an instant in the
     /// cache key made every read a new entry (audit B-2).
     func liftTrends(weeks: Int) async -> Cached<LiftTrendData>?
-    /// The live training plan, its phases and the confirmed phase per track.
+    /// The live training plan, its phases, the confirmed phase per track and
+    /// the recorded moves between them.
     func season() async -> Cached<SeasonSnapshot>?
+    /// How the server finds the conditions for leaving each current phase.
+    /// Apart from `season()`, because it reads runs as well as lifts: refused,
+    /// it must not take the season with it.
+    func phaseGates() async -> Cached<[PhaseGates]>?
     /// Dated days of live confirmed programs between two local dates
     /// (YYYY-MM-DD, inclusive), and which of them are done.
     func calendar(from: String, to: String) async -> Cached<PlanCalendar>?

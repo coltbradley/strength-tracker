@@ -241,7 +241,7 @@ public struct ZoneTimeModel: Equatable, Sendable {
         case "no_anchor": return only("Not evaluable: you have no confirmed aerobic or lactate threshold to set zones from.")
         case "blocked":
             guard let aet = z.aetBpm, let lthr = z.lthrBpm else { fallthrough }
-            return only("Not evaluable: your aerobic threshold (\(aet) bpm) is too close to your lactate threshold (\(lthr) bpm) to set zones between them. Check both.")
+            return only("Not evaluable: \(tooClose(aet, lthr, start: "your"))")
         default: return only("Not evaluable: zones could not be set from your thresholds.")
         }
         let longest = Double(max(1, z.zones.map(\.seconds).max() ?? 1))
@@ -255,6 +255,12 @@ public struct ZoneTimeModel: Equatable, Sendable {
         }
         lines.append(basis(z, isRun: isRun))
         return ZoneTimeModel(rows: rows, lines: lines)
+    }
+
+    static let estimatedLine = "The line between zones 2 and 3 is estimated at 90% of your lactate threshold until an aerobic threshold is set."
+    static let noUpperZones = "There is no zone 4 or 5 until a lactate threshold is set."
+    static func tooClose(_ aet: Int, _ lthr: Int, start: String = "Your") -> String {
+        "\(start) aerobic threshold (\(aet) bpm) is too close to your lactate threshold (\(lthr) bpm) to set zones between them. Check both."
     }
 
     /// The upper bound belongs to the next zone, so the last beat shown is one below it.
@@ -274,9 +280,9 @@ public struct ZoneTimeModel: Equatable, Sendable {
         ].compactMap { $0 }
         var out = ["Zones use the thresholds you have now, not those of the day: \(anchors.joined(separator: ", "))."]
         if z.boundaryEstimated == true {
-            out.append("The line between zones 2 and 3 is estimated at 90% of your lactate threshold until an aerobic threshold is set.")
+            out.append(estimatedLine)
         }
-        if z.lthrBpm == nil { out.append("There is no zone 4 or 5 until a lactate threshold is set.") }
+        if z.lthrBpm == nil { out.append(noUpperZones) }
         if !isRun { out.append("The thresholds are your running ones.") }
         return out.joined(separator: " ")
     }

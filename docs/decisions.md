@@ -8803,3 +8803,33 @@ as packages only: no app uses them yet. Plan:
 - **The Swift tests replay the real server.** `native/fixtures/sync-pull.json` is
   recorded from the migrations in PGlite, and a node test fails when it is
   stale. A migration that changes a synced table now also re-records it.
+
+## 2026-12-22: Native season detail and running zones: what is read, and what is left out (ST-101)
+
+Branch `feat/native-season-zones`. The Season pane gains each phase's
+conditions and the recorded moves; a new Zones pane shows the running
+thresholds. Read-only, and no migration: every answer already had a read. The
+approved frames cover only the season strip and time in zone, so both screens
+are the plain version in the style of the current panes.
+
+| Part | Reads |
+| --- | --- |
+| Phases, leads, conditions | `plan_phases` (`block_lead`, `exit_gates`), `v_phase_state` |
+| State of each condition | `evaluate_phase_gates`, once per current phase |
+| Moves and waiting proposals | `phase_transitions`, dismissed ones left out |
+| Thresholds, zones, proposals | `v_zone_sets`, `zone_set_zones`, `v_zone_set_proposals` |
+
+- **Conditions are checked only for the phase the athlete is in.** The function
+  would answer for any phase, but for one not started the answer says nothing
+  useful. A past phase shows only the check frozen in the move's snapshot,
+  with its date.
+- **Conditions are a separate read from the season,** so a refused check never
+  hides the season.
+- **When a threshold goes stale is said as the rule** (12 weeks, or 14 days
+  without a run), not as a date worked out in Swift. `check-selects` fails if
+  the view's two numbers change.
+- **`check-selects` also holds the JSON answers:** every key Swift decodes from
+  the two functions must be one the SQL writes.
+- **Not shown:** controls to confirm or decline; season goals; a waiting
+  `season_proposals` draft; superseded seasons' moves; `v_anchor_candidates`
+  (values not yet proposed); a retest schedule.

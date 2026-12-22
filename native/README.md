@@ -15,7 +15,7 @@ Branch of origin: `feat/strengthcore-swift`.
 | `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the first local reads. Later: mutation log, overlay projection, the screens' local views, export and repair. | Started: the store, not used by an app yet |
 | `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Started: the pull, not used by an app yet |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
-| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, body, trends, season; Garmin placeholder |
+| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, zones, body, trends, season; Garmin placeholder |
 | `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers (generated, never edited). | |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 in draft PR #43 |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Stub |
@@ -202,6 +202,12 @@ StrengthUI/
     TrainingTrendsReads.swift PostgRESTTrainingTrendsReads.swift
     FixtureTrainingTrendsReads.swift
                                     the Trends page, one read per card
+    PhaseGates.swift PhaseTransitions.swift
+                                    a phase's exit conditions, what the server says of
+                                    them, and the recorded moves (phase_transitions)
+    AthleteZones.swift RunningZonesReads.swift PostgRESTRunningZonesReads.swift
+    FixtureRunningZonesReads.swift
+                                    zone_set_zones, v_zone_sets, v_zone_set_proposals
   Sources/StrengthAuth/             Foundation only, builds on Linux
     AuthAPI.swift                   the four Supabase Auth calls, and what each answer means
     AccountSession.swift            who is signed in, the one refresh, sign-out, the cache's owner
@@ -216,6 +222,9 @@ StrengthUI/
     TrendsPage.swift LoadTrend.swift LegsTrend.swift StrengthPanel.swift
     RunIntensityTrend.swift FeelTrend.swift
                                     the Trends cards, and their order from the block's lead
+    SeasonDetail.swift PhaseConditions.swift
+                                    each phase, its conditions in words, moves, proposals
+    RunningZones.swift              thresholds, the zones they give, waiting proposals
   Sources/GarminDelivery/           the USB delivery seam (contract only)
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
@@ -251,6 +260,13 @@ Rules this code is held to:
 - **Each Trends card has its own read** (`TrainingTrendsReads`), so a refused
   running view never empties a strength card. Rated and estimated load are two
   figures, never one sum; a week with no known value is marked "?", never zero.
+- **A phase's conditions are the server's answer** (`evaluate_phase_gates`), one
+  state each, never a percentage or a count of how many are met. One that
+  can't be checked says so and is never shown as failed. Only current phases
+  are checked; a past move shows what was recorded with it.
+- **A proposal is labelled and changes nothing.** A waiting phase move is not
+  listed as a move, and a waiting threshold sets no zones. Neither screen can
+  confirm or decline one.
 - **Offline is not refused.** No response serves the cache as offline; an
   answered error or an unreadable body serves it as "couldn't refresh".
 - **Saved reads belong to one account** (`AccountCache`, ST-166). One owner
@@ -387,6 +403,6 @@ Owner steps for a notarized Developer ID build instead:
 2. `BUILD_NUMBER=1 NOTARY_PROFILE=strength-notary native/Mac/archive.sh notarize`,
    then send `.build/export/StrengthMac-1.zip`.
 
-What is not built yet: planned runs, planned loads, the plan editor (read-only for
+What is not built yet: confirming or declining a proposal, planned runs, planned loads, the plan editor (read-only for
 now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
 which will also need the `com.apple.security.device.usb` entitlement).

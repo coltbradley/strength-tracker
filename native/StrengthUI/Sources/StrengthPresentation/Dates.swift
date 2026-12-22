@@ -58,6 +58,11 @@ public enum Dates {
         return Self.day(fromNumber: n - offset)
     }
 
+    /// "Wed 3 Dec 2026": `shortDay` for a day that may be in another year.
+    public static func longDay(_ day: String) -> String {
+        dayNumber(day) == nil ? day : "\(shortDay(day)) \(day.prefix(4))"
+    }
+
     /// "Wed 3 Dec" for a "YYYY-MM-DD" day, in English, independent of locale.
     public static func shortDay(_ day: String) -> String {
         guard let n = dayNumber(day) else { return day }
