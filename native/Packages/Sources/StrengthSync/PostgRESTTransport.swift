@@ -8,6 +8,9 @@
 // Raw HTTP so the PostgREST code AND the HTTP status both reach `classify`.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import StrengthStore
 import Supabase
 

@@ -6,6 +6,9 @@
 // against `turn_id`, so an answer interrupted here can be recovered.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Supabase
 
 /// One uploaded file, as coach.ts sends it: {kind, media_type, name, data}.

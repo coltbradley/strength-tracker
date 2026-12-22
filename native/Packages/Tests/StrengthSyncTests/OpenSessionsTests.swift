@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 import StrengthStore
 @testable import StrengthSync
@@ -228,8 +231,9 @@ extension FakeOpenSessions {
     }
 }
 
-// The real port's wire: conditional writes on the mutation contract, and the
-// direct fallback with the same precondition.
+// The real port's wire: conditional writes on the mutation contract, never a
+// direct write in answer to `unsupported`; the Settings toggle's direct patch
+// keeps the same precondition.
 @Suite struct SupabaseOpenSessionsWireTests {
     private func port(_ s: Script, contract: Bool = true) throws -> SupabaseOpenSessions {
         SupabaseOpenSessions(config: SupabaseConfig(url: URL(string: "https://example.supabase.co")!, anonKey: "anon"),
@@ -261,15 +265,21 @@ extension FakeOpenSessions {
         #expect((env?["args"] as? [String: Any])?["precondition"] as? String == "ended_at_null")
     }
 
-    @Test func noContractFallsBackToTheDirectPatchWithTheSamePrecondition() async throws {
-        let s = Script([(404, #"{"code":"PGRST202","message":"Could not find the function"}"#), (200, "true")])
-        #expect(try await port(s).discard("s1", discardedAt: "2026-12-08T10:00:00.000Z"))
-        #expect(s.requests.map { $0.url?.path } == ["/rest/v1/rpc/apply_mutation", "/rest/v1/rpc/apply_session_patch"])
-        #expect(body(s.requests[1])["p_precondition"] as? String == "open")
+    @Test func unsupportedOrNoContractThrowsAndIsNeverWrittenDirect() async throws {
+        for answer in [(404, #"{"code":"PGRST202","message":"Could not find the function"}"#), (404, ""),
+                       (200, #"{"status":"unsupported","mutation_id":"mid-1","code":"unknown_mutation"}"#)] {
+            // A second answer is on offer: a direct write would have taken it.
+            let s = Script([answer, (200, "true")])
+            await #expect(throws: OpenSessionError.self) { try await port(s).discard("s1", discardedAt: "2026-12-08T10:00:00.000Z") }
+            #expect(s.requests.map { $0.url?.path } == ["/rest/v1/rpc/apply_mutation"])
+        }
+    }
 
+    @Test func theSettingsToggleSendsTheDirectPatchWithTheSamePrecondition() async throws {
         let off = Script([(200, "false")])
         #expect(try await port(off, contract: false).discard("s1", discardedAt: "2026-12-08T10:00:00.000Z") == false)
         #expect(off.requests.map { $0.url?.path } == ["/rest/v1/rpc/apply_session_patch"])
+        #expect(body(off.requests[0])["p_precondition"] as? String == "open")
     }
 
     @Test func aRefusedDiscardThrowsWithItsCode() async throws {

@@ -5,6 +5,9 @@
 
 import ErrorReports
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import StrengthStore
 import Supabase
 

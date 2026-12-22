@@ -15,6 +15,9 @@
 
 import CoreBridge
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import StrengthStore
 import Supabase
 

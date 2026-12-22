@@ -226,8 +226,11 @@ struct DraftCard: View {
     @State private var busy = false
     @State private var error: String?
     @State private var askDiscard = false
-    @State private var attested = false
+    /// The revision the lifter attested to, not a bare yes: when the card
+    /// reloads changed content, the tick is gone with what it was given for.
+    @State private var attestedFor: Int?
 
+    var attested: Bool { attestedFor == draft.revision }
     var claimsCoach: Bool { draft.review?.authoredBy == .humanCoach }
     var notes: [GuardrailNote] { draft.review?.warnings ?? [] }
 
@@ -301,7 +304,7 @@ struct DraftCard: View {
                 }
             }
             if claimsCoach {
-                Toggle(isOn: $attested) {
+                Toggle(isOn: Binding(get: { attested }, set: { attestedFor = $0 ? draft.revision : nil })) {
                     Text("This is the program my coach wrote").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
                 }
                 .toggleStyle(CheckboxStyle())

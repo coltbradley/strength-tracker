@@ -6,11 +6,19 @@
 //               Finish another device already made)
 //   discard  -> discard_session, precondition 'open' (false when it closed
 //               elsewhere; Postgres still refuses a session with sets, 23514)
-// Both go through `apply_mutation`, falling back to `apply_session_patch` with
-// the same precondition when the contract is switched off or absent, exactly
-// as MutationContractTransport does. `queuedSetCount` is this device's log.
+// Both go through `apply_mutation`. `unsupported`, or no `apply_mutation` at
+// all, throws and is never sent to `apply_session_patch` instead
+// (docs/rules/offline.md, "unsupported: the PWA falls back, native holds").
+// Nothing goes in the log: the lifter made no write, and one decided from
+// today's listing must not land days later. The session stays open and the
+// next run decides again from what the server says then. Only this phone's
+// Settings toggle sends the direct patch, with the same precondition, as it
+// does for the queued writes. `queuedSetCount` is this device's log.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import StrengthStore
 import Supabase
 
@@ -123,10 +131,7 @@ public final class SupabaseOpenSessions: OpenSessionPort, @unchecked Sendable {
                 }
             }
             let err = postgrestError(data, status: status)
-            // No contract on this server: the direct write, as the transport does.
-            guard err.code == "PGRST202" || (status == 404 && err.code == nil) else {
-                throw OpenSessionError(err.message, code: err.code)
-            }
+            throw OpenSessionError(err.message, code: err.code)
         }
         let (data, status) = try await post("rpc/apply_session_patch", [
             "p_session_id": sessionId, "p_patch": patch, "p_field_timestamps": stamps, "p_precondition": precondition,

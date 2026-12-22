@@ -36,6 +36,9 @@
 // edit never goes direct.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import StrengthStore
 
 public final class MutationContractTransport: MutationTransport, @unchecked Sendable {

@@ -7,10 +7,15 @@
 // would double up on (same date, or Jaccard >= 0.6 with an upcoming day).
 // Writes: the PWA's own direct PostgREST update on `programs`, online only
 // (never the outbox: a queued "yes" replayed later could confirm content
-// nobody looked at), guarded to still-pending rows, and refused when the days
-// changed since the card was shown (draftRevision).
+// nobody looked at), guarded to still-pending rows. A confirm also compares
+// `programs.revision` in that same UPDATE (#111): every change the coach makes
+// to the draft bumps it under the program lock, so an edit that lands before
+// the confirm leaves it nothing to update. There is no separate check first.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import StrengthStore
 import Supabase
 
@@ -29,17 +34,14 @@ public struct DraftDay: Codable, Equatable, Sendable, Identifiable {
     public var label: String?
     public var scheduledDate: String?
     public var exerciseCount: Int
-    /// "rxId:exerciseId" per prescription row, in position order (the revision's input).
-    public var rows: [String]
     public var exercises: [DraftExercise]
-    public init(id: String, dayIndex: Int, label: String?, scheduledDate: String?, exerciseCount: Int, rows: [String],
+    public init(id: String, dayIndex: Int, label: String?, scheduledDate: String?, exerciseCount: Int,
                 exercises: [DraftExercise]) {
         self.id = id
         self.dayIndex = dayIndex
         self.label = label
         self.scheduledDate = scheduledDate
         self.exerciseCount = exerciseCount
-        self.rows = rows
         self.exercises = exercises
     }
 }
@@ -97,12 +99,16 @@ public struct CoachDraft: Codable, Equatable, Sendable, Identifiable {
     public var days: [DraftDay]
     public var sameNameAs: String?
     public var overlaps: [DraftOverlap]
-    /// Null when nothing was recorded (or before #65's column exists).
+    /// Null when nothing was recorded.
     public var review: GuardrailReview?
+    /// `programs.revision` when the card loaded: what a confirm compares
+    /// (#111), and what the lifter's attestation belongs to.
+    public var revision: Int
 
     public init(id: String, name: String, createdAt: String, days: [DraftDay], sameNameAs: String?, overlaps: [DraftOverlap],
-                review: GuardrailReview? = nil) {
+                review: GuardrailReview? = nil, revision: Int) {
         self.review = review
+        self.revision = revision
         self.id = id
         self.name = name
         self.createdAt = createdAt
@@ -110,9 +116,6 @@ public struct CoachDraft: Codable, Equatable, Sendable, Identifiable {
         self.sameNameAs = sameNameAs
         self.overlaps = overlaps
     }
-
-    /// What was reviewed: confirming is refused if this no longer matches.
-    public var revision: String { CoachDrafts.revision(days) }
 }
 
 public enum CoachDraftError: Error, LocalizedError, Equatable {
@@ -136,11 +139,6 @@ public enum CoachDrafts {
         if sa.isEmpty && sb.isEmpty { return 0 }
         let inter = sa.intersection(sb).count
         return Double(inter) / Double(sa.count + sb.count - inter)
-    }
-
-    public static func revision(_ days: [DraftDay]) -> String {
-        days.map { "\($0.id)|\($0.scheduledDate ?? "")|\($0.label ?? "")|\($0.rows.joined(separator: ";"))" }
-            .sorted().joined(separator: "\n")
     }
 
     /// A draft day overlaps a live day on the same date, or when their
@@ -207,32 +205,44 @@ public final class CoachDraftService: @unchecked Sendable {
         }
     }
 
-    struct ProgramRow: Codable { var id: String; var name: String; var created_at: String; var confirmed_at: String? }
+    struct ProgramRow: Codable { var id: String; var name: String; var created_at: String; var confirmed_at: String?; var revision: Int }
     struct DayRow: Codable {
         var id: String; var program_id: String; var day_index: Int; var label: String?
         var scheduled_date: String?; var exercise_count: Int?
     }
     struct RxRow: Codable { var id: String; var planned_workout_id: String; var exercise_id: String; var exercise_name: String?; var position: Int }
 
+    /// Rows per request, under PostgREST's default 1000-row cap.
+    static let page = 500
+
+    /// Every row of a filtered, uniquely ordered query, page by page. A failed
+    /// page throws: a partial draft is never shown, since Confirm trusts the card.
+    func readAll<T: Decodable>(_ path: String, _ query: [(String, String)]) async throws -> [T] {
+        var out: [T] = []
+        while true {
+            let data = try await request(path, query + [("limit", "\(Self.page)"), ("offset", "\(out.count)")])
+            let part = try JSONDecoder().decode([T].self, from: data)
+            out += part
+            if part.count < Self.page { return out }
+        }
+    }
+
     func rows(_ dayIds: [String]) async throws -> [RxRow] {
         var out: [RxRow] = []
         for start in stride(from: 0, to: dayIds.count, by: 100) {
             let part = Array(dayIds[start..<min(start + 100, dayIds.count)])
-            let data = try await request("v_resolved_prescriptions", [
+            out += try await readAll("v_resolved_prescriptions", [
                 ("select", "id,planned_workout_id,exercise_id,exercise_name,position"),
                 ("planned_workout_id", "in.(\(part.joined(separator: ",")))"),
-                ("order", "planned_workout_id,position,id"), ("limit", "2000"),
+                ("order", "planned_workout_id,position,id"),
             ])
-            out += try JSONDecoder().decode([RxRow].self, from: data)
         }
         return out
     }
 
     static func toDays(_ days: [DayRow], _ rx: [RxRow]) -> [String: DraftDay] {
-        var rowsBy: [String: [String]] = [:]
         var exBy: [String: [DraftExercise]] = [:]
         for r in rx {
-            rowsBy[r.planned_workout_id, default: []].append("\(r.id):\(r.exercise_id)")
             if !(exBy[r.planned_workout_id] ?? []).contains(where: { $0.exerciseId == r.exercise_id }) {
                 exBy[r.planned_workout_id, default: []].append(DraftExercise(exerciseId: r.exercise_id, name: r.exercise_name ?? "Exercise"))
             }
@@ -240,7 +250,7 @@ public final class CoachDraftService: @unchecked Sendable {
         var out: [String: DraftDay] = [:]
         for d in days {
             out[d.id] = DraftDay(id: d.id, dayIndex: d.day_index, label: d.label, scheduledDate: d.scheduled_date,
-                                 exerciseCount: d.exercise_count ?? 0, rows: rowsBy[d.id] ?? [], exercises: exBy[d.id] ?? [])
+                                 exerciseCount: d.exercise_count ?? 0, exercises: exBy[d.id] ?? [])
         }
         return out
     }
@@ -248,10 +258,12 @@ public final class CoachDraftService: @unchecked Sendable {
     /// Live unconfirmed programs, newest first, each with what it contains and
     /// what it would double up on. RLS scopes every read; user_id is filtered too.
     public func drafts(ownerId: String, today: String) async throws -> [CoachDraft] {
-        // `select=*` so guardrail_review is read once #65 adds it, and its
-        // absence before then is not an error.
+        // The revision is read FIRST, with the review, before any day or row.
+        // An edit landing in between shows new days under an old revision,
+        // whose confirm is refused; never old days under a new one (#111).
         let programData = try await request("programs", [
-            ("select", "*"), ("user_id", "eq.\(ownerId)"), ("discarded_at", "is.null"), ("order", "created_at.desc"),
+            ("select", "id,name,created_at,confirmed_at,guardrail_review,revision"),
+            ("user_id", "eq.\(ownerId)"), ("discarded_at", "is.null"), ("order", "created_at.desc"),
         ])
         let programs = try JSONDecoder().decode([ProgramRow].self, from: programData)
         let rawPrograms = (try? JSONSerialization.jsonObject(with: programData)) as? [[String: Any]] ?? []
@@ -265,10 +277,10 @@ public final class CoachDraftService: @unchecked Sendable {
         var days: [DayRow] = []
         for start in stride(from: 0, to: programs.count, by: 100) {
             let part = programs[start..<min(start + 100, programs.count)].map(\.id)
-            days += try JSONDecoder().decode([DayRow].self, from: try await request("v_plan_workouts", [
+            days += try await readAll("v_plan_workouts", [
                 ("select", "id,program_id,day_index,label,scheduled_date,exercise_count"), ("user_id", "eq.\(ownerId)"),
-                ("program_id", "in.(\(part.joined(separator: ",")))"), ("order", "day_index,id"), ("limit", "2000"),
-            ]))
+                ("program_id", "in.(\(part.joined(separator: ",")))"), ("order", "day_index,id"),
+            ])
         }
         let draftIds = Set(drafts.map(\.id))
         let draftDates = Set(days.filter { draftIds.contains($0.program_id) }.compactMap(\.scheduled_date))
@@ -284,36 +296,43 @@ public final class CoachDraftService: @unchecked Sendable {
             let same = confirmed.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased()
                 == p.name.trimmingCharacters(in: .whitespaces).lowercased() }?.name
             return CoachDraft(id: p.id, name: p.name, createdAt: p.created_at, days: mine, sameNameAs: same,
-                              overlaps: CoachDrafts.overlaps(mine, live: live, today: today), review: reviews[p.id])
+                              overlaps: CoachDrafts.overlaps(mine, live: live, today: today), review: reviews[p.id],
+                              revision: p.revision)
         }
     }
 
-    /// Yes: onto the calendar, but only the content that was reviewed.
+    /// Yes: onto the calendar, but only at the revision that was reviewed.
     public func confirm(_ draft: CoachDraft, now: Date = Date()) async throws {
-        let days = try JSONDecoder().decode([DayRow].self, from: try await request("v_plan_workouts", [
-            ("select", "id,program_id,day_index,label,scheduled_date,exercise_count"), ("program_id", "eq.\(draft.id)"),
-            ("order", "id"), ("limit", "2000"),
-        ]))
-        let current = Self.toDays(days, try await rows(days.map(\.id)))
-        if CoachDrafts.revision(Array(current.values)) != draft.revision {
-            throw CoachDraftError.notAsReviewed("The coach changed this draft since you opened it")
-        }
-        try await decide(draft.id, column: "confirmed_at", now: now)
+        if try await decide(draft.id, column: "confirmed_at", revision: draft.revision, now: now) { return }
+        // Refused. Reading the row back only chooses the words; the decision
+        // was the UPDATE's. Still pending means its revision moved on.
+        struct Row: Decodable { var confirmed_at: String?; var discarded_at: String? }
+        let row = try JSONDecoder().decode([Row].self, from: try await request("programs", [
+            ("select", "confirmed_at,discarded_at"), ("id", "eq.\(draft.id)"),
+        ])).first
+        let pending = row.map { $0.confirmed_at == nil && $0.discarded_at == nil } ?? false
+        throw CoachDraftError.notAsReviewed(pending ? "The coach changed this draft since you opened it" : Self.notWaiting)
     }
 
     /// No: a soft delete, recoverable from SQL, never a DELETE.
     public func discard(_ draft: CoachDraft, now: Date = Date()) async throws {
-        try await decide(draft.id, column: "discarded_at", now: now)
+        guard try await decide(draft.id, column: "discarded_at", revision: nil, now: now) else {
+            throw CoachDraftError.notAsReviewed(Self.notWaiting)
+        }
     }
 
-    /// Only a still-pending draft: never re-confirm, never revive a discarded one.
-    /// RLS and the filters answer "not yours / already decided" with zero rows.
-    func decide(_ programId: String, column: String, now: Date) async throws {
+    static let notWaiting = "That draft is no longer waiting for an answer"
+
+    /// ONE update of a still-pending draft: never re-confirm, never revive a
+    /// discarded one, and given a revision, only at that revision. True when it
+    /// changed the row; RLS and the filters answer "not yours / already decided
+    /// / changed since" with zero rows.
+    func decide(_ programId: String, column: String, revision: Int?, now: Date) async throws -> Bool {
         let body = try JSONSerialization.data(withJSONObject: [column: ISOTime.string(now)])
-        let data = try await request("programs", [
-            ("id", "eq.\(programId)"), ("confirmed_at", "is.null"), ("discarded_at", "is.null"), ("select", "id"),
-        ], method: "PATCH", body: body, prefer: "return=representation")
-        let rows = (try? JSONSerialization.jsonObject(with: data)) as? [Any] ?? []
-        if rows.isEmpty { throw CoachDraftError.notAsReviewed("That draft is no longer waiting for an answer") }
+        var query = [("id", "eq.\(programId)"), ("confirmed_at", "is.null"), ("discarded_at", "is.null")]
+        if let revision { query.append(("revision", "eq.\(revision)")) }
+        let data = try await request("programs", query + [("select", "id")],
+                                     method: "PATCH", body: body, prefer: "return=representation")
+        return ((try? JSONSerialization.jsonObject(with: data)) as? [Any])?.isEmpty == false
     }
 }

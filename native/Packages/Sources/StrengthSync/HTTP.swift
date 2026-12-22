@@ -3,6 +3,9 @@
 // auth-library errors to "no answer" vs "signed out".
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Supabase
 
 /// A 401 "JWT issued at future": Auth and PostgREST disagree about the clock.

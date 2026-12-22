@@ -21,6 +21,9 @@
 // without a network.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import CoreBridge
 import StrengthStore
 import Supabase

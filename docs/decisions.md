@@ -7066,7 +7066,8 @@ program's revision until its next change. The migration ends with
 stream once. No native build that syncs has shipped (#43 is unmerged), so in
 practice nobody pays it.
 
-**Native must do the same (the #43 branch, not edited here).**
+**Native must do the same (the #43 branch, not edited here).** (Steps 1 to 3
+done 2026-12-22 on `feat/native-iphone-update`, ST-149.)
 `StrengthSync/CoachDrafts.swift` today re-reads the draft, compares its own
 `CoachDrafts.revision(...)`, and then PATCHes; that has the same window. It
 must:

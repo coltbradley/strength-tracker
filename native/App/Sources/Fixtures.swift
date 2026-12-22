@@ -149,7 +149,7 @@ final class FixtureDrafts: DraftSource, @unchecked Sendable {
     func drafts(ownerId: String, today: String) async throws -> [CoachDraft] {
         guard pending else { return [] }
         let day = DraftDay(id: "draft-day-1", dayIndex: 0, label: "Deload · Lower", scheduledDate: DemoReads.iso(8),
-                           exerciseCount: 3, rows: ["r1:ex-squat", "r2:ex-rdl", "r3:ex-row"],
+                           exerciseCount: 3,
                            exercises: [DraftExercise(exerciseId: "ex-squat", name: "Barbell Squat"),
                                        DraftExercise(exerciseId: "ex-rdl", name: "Romanian Deadlift"),
                                        DraftExercise(exerciseId: "ex-row", name: "Dumbbell Row")])
@@ -159,7 +159,7 @@ final class FixtureDrafts: DraftSource, @unchecked Sendable {
                           "scheduled_date": DemoReads.iso(8)]],
         ])
         return [CoachDraft(id: "draft-1", name: "Deload week", createdAt: ISOTime.string(Date()), days: [day],
-                           sameNameAs: nil, overlaps: [], review: review)]
+                           sameNameAs: nil, overlaps: [], review: review, revision: 0)]
     }
 
     func confirm(_ draft: CoachDraft, now: Date) async throws { pending = false }
