@@ -48,12 +48,13 @@ extension Notification.Name {
 }
 
 enum Pane: String, CaseIterable, Identifiable {
-    case today, week, history, endurance, body, trends, season, garmin
+    case today, week, training, history, endurance, body, trends, season, garmin
     var id: String { rawValue }
     var title: String {
         switch self {
         case .today: "Today"
         case .week: "Week"
+        case .training: "Trends"
         case .history: "History"
         case .endurance: "Endurance"
         case .body: "Body"
@@ -66,6 +67,7 @@ enum Pane: String, CaseIterable, Identifiable {
         switch self {
         case .today: "sun.max"
         case .week: "calendar.day.timeline.left"
+        case .training: "chart.bar.xaxis"
         case .history: "list.bullet.rectangle"
         case .endurance: "figure.run"
         case .body: "bed.double"
@@ -77,7 +79,7 @@ enum Pane: String, CaseIterable, Identifiable {
 }
 
 struct MacRootView: View {
-    let reads: any AnalysisReads & EnduranceReads & TrainingWeekReads
+    let reads: any AnalysisReads & EnduranceReads & TrainingWeekReads & TrainingTrendsReads
     let usingFixtures: Bool
     let delivery: any WorkoutDelivery
     /// The account's zone (`app_tz`), never the Mac's: `AccountWindow`.
@@ -121,6 +123,9 @@ struct MacRootView: View {
             TodayScreen(reads: reads, unit: unit, timeZone: timeZone, reload: reload)
         case .week:
             WeekScreen(reads: reads, timeZone: timeZone, reload: reload)
+        case .training:
+            TrainingTrendsScreen(reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload,
+                                 openLifts: { pane = .trends }, openBody: { pane = .body })
         case .history:
             HistoryScreen(reads: reads, timeZone: timeZone, reload: reload)
         case .endurance:
