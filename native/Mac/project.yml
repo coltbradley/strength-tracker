@@ -52,6 +52,8 @@ targets:
       - package: StrengthUI
         product: StrengthReads
       - package: StrengthUI
+        product: StrengthAuth
+      - package: StrengthUI
         product: StrengthPresentation
       - package: StrengthUI
         product: GarminDelivery
@@ -77,6 +79,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.healthcare-fitness
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        # The server to sign in to, from Config/Secrets.xcconfig, under the
+        # iPhone app's names. Empty in CI: the app builds and says so.
+        SupabaseHost: $(SUPABASE_HOST)
+        SupabaseAnonKey: $(SUPABASE_ANON_KEY)
         # Empty unless Config/Secrets.xcconfig sets it: reporting is then a no-op.
         SentryDSN: $(SENTRY_DSN)
     settings:

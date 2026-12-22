@@ -1,11 +1,10 @@
 // The Mac app: analysis and planning, read-only for now. A native macOS
 // SwiftUI target (no Catalyst) over the shared StrengthUI package.
 //
-// It runs on `FixtureReads` (made-up data, labelled in the window) until
-// sign-in is shared between the apps: the iPhone v0 owns sign-in through
-// supabase-swift, and `PostgRESTAnalysisReads` only needs its access token
-// (native/README.md, "StrengthUI and the Mac app"). Garmin delivery is the
-// `WorkoutDelivery` seam with its not-built placeholder.
+// It shows the signed-in account's record (`MacAccount`), and the sign-in
+// screen when there is none. Sample data needs a debug build launched with
+// -sample-data. Garmin delivery is the `WorkoutDelivery` seam with its
+// not-built placeholder.
 
 import GarminDelivery
 import StrengthCore
@@ -16,14 +15,18 @@ import SwiftUI
 
 @main
 struct StrengthMacApp: App {
-    /// Crash and error reporting (ST-159): Sentry when the build carries a
-    /// DSN, nothing otherwise. Failed reads will report through it once the
-    /// Mac reads the server (ST-165: `PostgRESTAnalysisReads(reporter:)`).
-    let reporter = CrashReporting.start(dsn: Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String)
+    @State private var account: MacAccount
+
+    init() {
+        // Crash and error reporting (ST-159): Sentry when the build carries a
+        // DSN, nothing otherwise. Refused reads report through it.
+        let reporter = CrashReporting.start(dsn: Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String)
+        _account = State(initialValue: MacAccount(reporter: reporter))
+    }
 
     var body: some Scene {
         WindowGroup("Strength") {
-            MacRootView(reads: FixtureReads(), usingFixtures: true, delivery: NotBuiltDelivery())
+            MacWindow(account: account, delivery: NotBuiltDelivery())
         }
         .commands {
             CommandGroup(after: .toolbar) {
@@ -32,7 +35,10 @@ struct StrengthMacApp: App {
             }
         }
         Settings {
-            MacSettingsView()
+            VStack(alignment: .leading, spacing: 0) {
+                MacSettingsView()
+                MacAccountSettings(account: account)
+            }
         }
     }
 }
@@ -70,15 +76,14 @@ struct MacRootView: View {
     let reads: any AnalysisReads & EnduranceReads
     let usingFixtures: Bool
     let delivery: any WorkoutDelivery
+    /// The account's zone (`app_tz`), never the Mac's: `AccountWindow`.
+    let timeZone: TimeZone
 
     @State private var pane: Pane? = .history
     @State private var reload = 0
     /// Device-local display preference (AGENTS.md, Settings): never synced.
     @AppStorage("loadUnit") private var unitRaw = LoadUnit.kg.rawValue
 
-    /// The user's zone should come from their profile (`app_tz`); until the
-    /// Mac reads it, the Mac's own zone stands in.
-    private var timeZone: TimeZone { .current }
     private var unit: LoadUnit { LoadUnit(rawValue: unitRaw) ?? .kg }
 
     var body: some View {
@@ -90,7 +95,7 @@ struct MacRootView: View {
         } detail: {
             VStack(spacing: 0) {
                 if usingFixtures {
-                    Text("Sample data: sign-in is not wired into the Mac app yet.")
+                    Text("Sample data. None of this is a real person’s training.")
                         .font(.callout)
                         .frame(maxWidth: .infinity)
                         .padding(6)
@@ -105,7 +110,8 @@ struct MacRootView: View {
 
     @ViewBuilder var detail: some View {
         let now = Date()
-        let today = Dates.localDate(now, timeZone)
+        let day = AccountDay(now, timeZone)
+        let today = day.today
         switch pane ?? .history {
         case .history:
             HistoryScreen(reads: reads, timeZone: timeZone, reload: reload)
@@ -115,15 +121,15 @@ struct MacRootView: View {
             // Twenty-eight days ending today; a day early on the instant, so
             // no zone's first day is cut.
             WellnessScreen(reads: reads, timeZone: timeZone, unit: unit, today: today,
-                           since: Dates.localDate(now.addingTimeInterval(-27 * 86_400), timeZone),
+                           since: day.adding(-27),
                            weighedSince: Self.iso(now.addingTimeInterval(-29 * 86_400)), reload: reload)
         case .trends:
             TrendsScreen(reads: reads, timeZone: timeZone, unit: unit,
-                         since: Self.iso(now.addingTimeInterval(-26 * 7 * 86_400)), reload: reload)
+                         weeks: 26, reload: reload)
         case .season:
             SeasonScreen(reads: reads, timeZone: timeZone, today: today,
-                         calendarFrom: Dates.localDate(now.addingTimeInterval(-14 * 86_400), timeZone),
-                         calendarTo: Dates.localDate(now.addingTimeInterval(28 * 86_400), timeZone),
+                         calendarFrom: day.adding(-14),
+                         calendarTo: day.adding(28),
                          reload: reload)
         case .garmin:
             GarminScreen(delivery: delivery)

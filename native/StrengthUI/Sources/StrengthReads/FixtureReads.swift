@@ -5,7 +5,7 @@
 
 import Foundation
 
-public struct FixtureReads: AnalysisReads {
+public struct FixtureReads: AnalysisReads, AccountReads {
     public var stale: StaleReason?
     public var fetchedAt: Date
 
@@ -16,16 +16,19 @@ public struct FixtureReads: AnalysisReads {
 
     func wrap<T: Sendable>(_ value: T) -> Cached<T> { Cached(value: value, fetchedAt: fetchedAt, stale: stale) }
 
-    public func history(limit: Int) async -> Cached<HistoryPage>? {
+    public func accountTimeZone() async -> Cached<String>? { wrap("UTC") }
+
+    public func history(limit: Int?) async -> Cached<HistoryPage>? {
         wrap(HistoryPage(
-            sessions: Array(Self.sessions.prefix(limit)),
+            sessions: limit.map { Array(Self.sessions.prefix($0)) } ?? Self.sessions,
             setCounts: Self.sessions.map { SessionSetCount(sessionId: $0.id, totalSets: 18, workingSets: 12) },
             days: Self.days
         ))
     }
 
-    public func liftTrends(since: String) async -> Cached<LiftTrendData>? {
-        wrap(LiftTrendData(points: Self.points.filter { $0.performedAt >= since }, exercises: Self.exercises))
+    /// The sample points have fixed dates, so every window shows them all.
+    public func liftTrends(weeks: Int) async -> Cached<LiftTrendData>? {
+        wrap(LiftTrendData(points: Self.points, exercises: Self.exercises))
     }
 
     public func season() async -> Cached<SeasonSnapshot>? {

@@ -24,7 +24,7 @@ public struct HistoryScreen: View {
 
     public var body: some View {
         let reads = reads
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.history(limit: 200) }) { page in
+        ReadView(reload: reload, timeZone: timeZone, load: { await reads.history(limit: nil) }) { page in
             let weeks = HistoryModel.weeks(page, timeZone: timeZone)
             if weeks.isEmpty {
                 ContentUnavailableView("No sessions yet", systemImage: "dumbbell",
@@ -75,22 +75,22 @@ public struct TrendsScreen: View {
     let reads: any AnalysisReads
     let timeZone: TimeZone
     let unit: LoadUnit
-    let since: String
+    let weeks: Int
     let reload: Int
 
-    /// `since`: ISO 8601 instant; the window starts there.
-    public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, since: String, reload: Int) {
+    /// `weeks`: how far back the window reaches.
+    public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, weeks: Int, reload: Int) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
-        self.since = since
+        self.weeks = weeks
         self.reload = reload
     }
 
     public var body: some View {
         let reads = reads
-        let since = since
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.liftTrends(since: since) }) { data in
+        let weeks = weeks
+        ReadView(reload: reload, timeZone: timeZone, load: { await reads.liftTrends(weeks: weeks) }) { data in
             let trends = LiftTrends.build(data, timeZone: timeZone)
             if trends.isEmpty {
                 ContentUnavailableView("No working sets in this window", systemImage: "chart.xyaxis.line",
