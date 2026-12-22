@@ -76,6 +76,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   editor, `swap_planned_workout_order`, creating a day, their `mutations.*`
   wrappers; all require `auth.uid()` to be the owner) is its own approval.
   Lock order is program, then day, everywhere (`scripts/plan-confirm-race.test.mjs`).
+  The phone's writes fit under it (ST-118): `log_set` takes its one
+  prescription FOR KEY SHARE and no day; `skip_entries` takes the days in id
+  order FOR KEY SHARE, then the prescriptions. A mutation that links a row to
+  a prescription must lock it like this, not just look: a plain read misses a
+  delete in flight, and the 23503 that follows is a final refusal.
   The confirm activates only what was reviewed (#111). `programs.revision`
   counts the changes made on the user's behalf: every function above that
   changes a program's days, rows or guardrail review (and

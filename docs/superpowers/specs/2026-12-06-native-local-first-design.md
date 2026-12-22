@@ -300,6 +300,11 @@ A divergence fails CI on both sides.
   - Primary key `(user_id, mutation_id)`, with an owner INSERT policy.
   - Stores **final** results only (`accepted`, `rejected`); `retry` is never
     cached.
+  - A result holds ids and status, never a health value (ST-118): it outlives
+    the row it describes.
+  - A delete of a row that is gone is `accepted` with `deleted: false`, the
+    same answer for an absent row and another account's (ST-152). The client
+    orders a delete behind its own insert with `dependsOn`.
   - A rejection caused by a server bug that is later fixed can be cleared by an
     operator migration so a replay succeeds.
 - **Versioning.**
