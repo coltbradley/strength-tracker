@@ -8777,3 +8777,22 @@ already had a view.
   cap), power bests, feel tags, open injury episodes, gut symptoms, and the
   sessions behind a week (counts only). The season strip and session cards of
   M1 to M3 belong to ST-133 and the Season pane.
+
+## 2026-12-22: An owner's edit queues behind an import before it locks a row (#254)
+
+Branch `fix/activity-lock-order`, 20261222800000. An owner's `UPDATE` of
+several activities and `attach_activity_file` could deadlock (40P01). The
+server log named that pair every time.
+
+- **The statement takes the athlete's `activities_dedup` lock first,** from a
+  `BEFORE UPDATE ... FOR EACH STATEMENT` trigger, as `activity_annotations` and
+  `race_debriefs` already do. The cost is that an edit waits for an import of
+  that athlete's in flight.
+- **Not id order in the import.** A plain `UPDATE` locks rows in the order it
+  scans them, so ordering our side alone cannot make the two agree.
+- **No retry.** The order is enough.
+- **No app writes this way today.** Nothing in the PWA, the MCP server, the
+  sync or the native apps edits several activities in one statement. The
+  owner's RLS policy allows it, so the database settles it before a client does.
+- **Service-role SQL is not covered.** It has no `auth.uid()` to name an
+  athlete, so a backfill or a new function has to take the lock itself.
