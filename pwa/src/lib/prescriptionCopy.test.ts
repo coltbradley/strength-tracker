@@ -24,9 +24,16 @@ describe("copyPrescriptionRow", () => {
     expect(copyPrescriptionRow(src, ids).role).toBeNull();
   });
 
+  it("carries the coach's target_rpe across a copy, and a null stays null (#143)", () => {
+    expect(PRESCRIPTION_COPY_COLUMNS.split(",")).toContain("target_rpe");
+    expect(copyPrescriptionRow({ ...src, target_rpe: 8 }, ids).target_rpe).toBe(8);
+    expect(copyPrescriptionRow({ ...src, target_rpe: null }, ids).target_rpe).toBeNull();
+    expect(copyPrescriptionRow(src, ids).target_rpe).toBeNull();
+  });
+
   it("emits the same keys on every row, so a bulk insert never NULLs a column", () => {
     const rows = [
-      copyPrescriptionRow({ ...src, role: "primary", set_type: "warmup" }, ids),
+      copyPrescriptionRow({ ...src, role: "primary", set_type: "warmup", target_rpe: 7.5 }, ids),
       copyPrescriptionRow(src, ids),
     ];
     expect(Object.keys(rows[0]!).sort()).toEqual(Object.keys(rows[1]!).sort());

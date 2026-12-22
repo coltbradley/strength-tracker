@@ -176,6 +176,24 @@ export const prescriptionSchema = z
           "superset the same role. Restate roles when you rewrite a day, or " +
           "they come back unset.",
       ),
+    target_rpe: z
+      .number()
+      .min(5)
+      .max(10)
+      .multipleOf(0.5)
+      .optional()
+      .describe(
+        "The coach's target RPE for this exercise's sets, when the coach " +
+          "wrote one as an RPE ('@8', 'RPE 7.5', '3x5 @ 8'): one number, 5 " +
+          "to 10 in half points (the scale sets are rated on). Omit it " +
+          "otherwise: unset means no target, never 'easy'. Never infer one " +
+          "from reps, a percentage or a cue; a reps-in-reserve cue ('2 " +
+          "RIR', 'stop 2 shy') or a range ('@7-8') stays in `notes` as the " +
+          "coach wrote it. Once the day is trained, the progression table " +
+          "compares the lifter's rated sets with it: every rated set below " +
+          "target allows the next step, a set at target holds. Restate it " +
+          "when you rewrite the day, or it comes back unset.",
+      ),
     superset_group: z
       .number()
       .int()
@@ -468,6 +486,9 @@ export function prescriptionRows(
     // missing key would land as NULL anyway, but only by the accident that
     // its default happens to be null too. Every row names every column.
     role: p.role ?? null,
+    // #143: the coach's target RPE, null when none was written. Emitted on
+    // every row for the same reason as role.
+    target_rpe: p.target_rpe ?? null,
     };
   });
 }
