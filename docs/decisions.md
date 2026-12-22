@@ -8294,6 +8294,256 @@ chain.
     offers the delete. The client that adds it changes that copy in the same
     change.
 
+## 2026-12-09: GPS route geometry (ST-178)
+
+Linear ST-178 builds the owner's ST-177 decision ("GPS routes (ST-177)" in
+"Owner decisions, taken as recommended" above). Plan:
+`docs/superpowers/plans/2026-12-09-route-geometry.md`. Branch
+`feat/route-geometry`. Migration `20261209270000`.
+
+- **One table, owner-only.** `activity_routes`, one row per canonical activity
+  whose raw file has GPS that survives the trim, keyed by `activity_id`, with
+  the composite `(activity_id, user_id)` FK the other activity child tables
+  use. RLS: the owner's SELECT only. No client insert, update or delete
+  policy or grant: endurance-sync derives the row from the file, as the
+  service role. anon has no grant at all.
+- **What a row holds.** Encoded polylines (precision 5), one per drawn stretch;
+  the point count (at most 500); the bounding box; kilometre markers from the
+  true start, only on drawn stretches; the trim radius used, the source file's
+  hash and the derivation version, so a better algorithm, a new radius or a
+  replaced file re-derives. No row means not derived yet, no GPS, or nothing
+  left after the trim: an empty route is never stored.
+- **The trim hides circles, not only the ends.** Every point within the radius
+  of the track's first or last point is dropped wherever it falls, and the
+  line breaks there. A loop past the front door mid-run hides that pass too,
+  which a cut of the first and last stretch would not. Fragments under 50 m
+  between hidden stretches are dropped. Simplification runs after the trim,
+  so no stored point is inside a circle (a chord may cross one).
+- **The radius.** No setting existed. `user_config.route_privacy_radius_m`:
+  default 200 m, 100 to 2,000 m, owner-editable through the existing update
+  policy. The 100 m floor is also `activity_routes.trim_radius_m`'s check, so
+  an untrimmed track cannot be stored.
+- **Never synced.** `sync.never_sync`, not a stream. The native spec keeps
+  samples "on demand, not synced", and a route is a location trace: activity
+  detail (ST-179) fetches it by `activity_id` under RLS and caches what it
+  showed, rather than every device holding every route. A map needs the
+  network for its tiles anyway. `user_config` gains a column with a default,
+  so `my_config` re-pulls (`sync.stream_changed('my_config', true, ...)`).
+- **In the personal export** (row 53 of `export_catalogue()`): it is the
+  athlete's own data, read with their own token.
+- **Never exposed.** No view and no SQL function but `export_catalogue()` reads
+  the table (validate-db). No Edge Function but endurance-sync names it
+  (`check-invariants` check 7), so no MCP tool or coach context block can.
+  `AGENTS.md` is at its word budget, so the rule lives in
+  `docs/rules/endurance-and-wellbeing.md` and those two checks.
+- **Ingest.** A route is derived after a canonical row's laps and streams land
+  (inserted, repaired, upgraded), from the same file. A failure is reported
+  and returned as `route: "failed"`; the import never fails for it. A
+  lower-fidelity duplicate gets no second route.
+- **Backfill.** A `/mac` op `routes` pages the owner's activities by id and
+  derives on the server from the stored files, skipping current routes without
+  a download. `scripts/garmin-mac/run.sh routes [--after <id>]` loops it.
+  Idempotent and resumable, no migration reads a file, and no service-role
+  key leaves Supabase. Other athletes' older uploads have no driver yet: their
+  new imports get routes at ingest.
+- **Formats.** FIT (records' positions), GPX (`trkpt`, with or without
+  `<time>`) and TCX (`Trackpoint/Position`). A GPX without times is still
+  refused as an activity; only its route is readable.
+- **Not done here.** Any screen (ST-179 draws it). Per-activity jitter of the
+  radius against triangulating the circle's centre from many runs' entry
+  points: the rows are owner-only, so it waits for a decision to share routes.
+
+## 2026-12-09: Custom exercise ids are server-made; one answer for not-yours and not-there (#99)
+
+Follows ST-137 (2026-12-08) and the owner's decision above ("Existence oracle
+(#99)"). Branch `fix/exercise-existence-oracle`, migration `20261209250000`.
+
+**The hole.** Custom ids were name slugs (`Secret_Lift`), so anyone could
+guess one. ST-137 closed the tables that reference an exercise. Three direct
+writes by another account still told a private slug from a missing one:
+`insert into exercise_owners` (23505 against 23503), `insert into exercises`
+(23505 against success), and an unfiltered `update exercises set id = ...` on
+the caller's own row (23505 against 23503; a filtered update was already
+refused by `exercises_read` checked on the new row). The MCP `update_exercise`
+and `delete_exercise` tools also worded "not there" differently from "not
+yours" (the #99 comment).
+
+**What changed.**
+- `add_custom_exercise` makes the id: the name folded to ASCII, collapsed to
+  `[0-9A-Za-z_]`, cut to 48 characters (`Exercise` when nothing is left), then
+  `-` and 16 hex characters of `md5(gen_random_uuid())` (64 bits). It creates
+  and claims the row in one transaction and returns the id. The old signature,
+  which took a client `p_id`, is dropped rather than overloaded. The function
+  stays SECURITY INVOKER and is now callable by `authenticated` as well as
+  `service_role`. For an authenticated caller the owner is `auth.uid()`
+  (`p_owner_id` must be null or the caller), and the function checks that the
+  claim landed. The service role names `p_owner_id` and writes the ownership
+  row itself, as BE-008 had it.
+- The PWA (`addCustomExercise`) and MCP `add_exercise` call it and use the id
+  it returns. `add_exercise` no longer takes an `id`.
+- `exercises_insert_custom` admits only that id shape. RLS checks a policy
+  before the primary key, so a guessed slug is 42501 whether or not it exists.
+- `claim_custom_exercise` is SECURITY DEFINER, and EXECUTE is revoked from
+  every role. `exercise_owners_insert` is dropped, so `exercise_owners` keeps
+  only its select policy.
+- `exercises_update_own_custom` checks the new row with its USING clause, so
+  re-keying a row onto any other id is 42501.
+- MCP: `update_exercise` and `delete_exercise` throw `unknownExercise(id)`,
+  which `requireExercise` now shares, for both "missing" and "another
+  account's". Every single-id "not yours or not there" reply in the server is
+  one string.
+- Existing rows: untouched (no DML). Old slug ids keep working everywhere.
+
+**Why a definer trigger, and no insert policy.** "A direct `exercise_owners`
+insert may claim only a row the caller just created" cannot be written as an
+invoker policy. The policy runs as the caller, and `exercises_read` hides an
+unclaimed custom row from the caller. Any check on `exercises` is false for
+exactly the row it has to allow. Inside an AFTER INSERT trigger, NEW is by
+construction the row the caller just created. Running the claim as the table
+owner lets every client insert into `exercise_owners` be refused. A refusal
+is the same 42501 for a stranger's id, a missing id and a fresh one. This is
+the strictest reading of the decision. The definer function is not callable
+by any client. EXECUTE is revoked, and a trigger function cannot be called
+directly anyway. A trigger needs no EXECUTE to fire.
+`sync.cap_exercise_owners` already follows this pattern. The DB-13 allowlist
+stays empty.
+
+**Why the shape is checked rather than the id being forced.** A policy
+cannot tell `add_custom_exercise`'s insert from a direct one: both run as the
+caller. A BEFORE trigger that silently replaced a client's id would hand an
+old app build a row under an id it does not know. The sets it then logged
+against its own slug would die in the outbox. Refusing the old shape fails
+loudly, and nothing half-creates. A client that hand-crafts a correctly shaped
+id gains nothing. It cannot hit another account's id without already holding
+it, and the row it makes is still claimed for it. Holding an exact server id
+is like holding any random key: whoever has it can learn the row exists, and
+nobody can guess it.
+
+**Accepted residual.** Before this change MCP `add_exercise` took an explicit
+id, so a private row whose hand-picked id happens to end in `-` and 16 hex
+digits can exist. Someone who guesses all of such an id still learns it is
+taken. No client ever produced that shape, and closing it would need a marker
+only `add_custom_exercise` can set, so it is documented rather than closed.
+
+**Rejected:**
+- *Accept and document the residual oracle* (an option in #99). The owner
+  chose the fix.
+- *A format check on the `exercise_owners` policy, with an invoker trigger.*
+  A shaped id that exists would still say 23505 against a missing one's
+  23503, and the policy would still not mean "just created".
+- *Widening `exercises_read` to show unclaimed rows written by the current
+  transaction (`xmin`).* That puts a cost on the hottest policy in the schema
+  and is fragile inside subtransactions.
+- *A SECURITY DEFINER `add_custom_exercise`.* It would be callable by
+  clients and widen DB-13.
+
+**Rollout.** On the deploy that ships this, an old PWA build's direct insert
+is refused with 42501 until its service-worker update, and the old MCP build
+gets "function not found" until `deploy.yml` ships the new one. Neither
+leaves a row behind. The native app has no create path yet. When it gets
+one, it must call `rpc/add_custom_exercise` with `p_owner_id: null` and use
+the returned id (PR body, #99).
+
+## 2026-12-09: Prescriptions carry an optional target RPE (#143)
+
+Builds the owner's Target RPE decision above. Migration
+`20261209240000_prescription_target_rpe.sql`. Branch
+`feat/prescription-target-rpe`. Closes the "Target RPE has no home" reading in
+the TP-7 entry (2026-12-08).
+
+**What landed.**
+- **`prescriptions.target_rpe numeric(3,1)`**, nullable, no default, with the
+  CHECK `sets.rpe` has (5 to 10 in half points, `pwa/src/lib/rpe.ts`): the
+  same type and scale as the ratings it is compared with. Every existing row
+  keeps NULL.
+- **Written only through the plan functions**, each re-created from
+  `pg_get_functiondef` of the replayed chain with `target_rpe` added where
+  the other columns are named: `write_program_atomic`,
+  `replace_planned_workout_prescriptions`, `repeat_planned_workout_atomic`,
+  `create_planned_workout_atomic` and `apply_plan_edit` (a patchable field,
+  for the native editor). No new PostgREST path. The plan-lock trigger covers
+  the column with no change, so a trained day's targets are fixed with the
+  rest of it.
+- **The progression table reads it per exposure.**
+  `guardrail_lift_exposures` gives each exposure
+  `coalesce(prescriptions.target_rpe, scope target_rpe)`. With a stored
+  target, `progression.add` (every rated set below target), the tie hold and
+  the RPE back-off are reachable from real data, each exposure judged against
+  its own prescription's target. With none, the exposure carries what it did
+  before. The pure functions already read `target_rpe` per exposure, so they,
+  their vectors and `guardrail_allowed_actions` are unchanged.
+- **MCP.** `upsert_program`, `update_planned_workout` and
+  `repeat_planned_workout` take and write an optional `target_rpe` (zod: 5 to
+  10, multiple of 0.5); every row names the key. `get_program` returns it
+  (`v_resolved_prescriptions` gains it after `role`), and `upsert_program`'s
+  review table shows it.
+- **PWA.** Frozen, so its editor neither shows nor sets it. The one change:
+  the copy paths (duplicate, save as template, apply template) read and write
+  `target_rpe` through `prescriptionCopy.ts`, because otherwise a copied day
+  would silently drop the coach's target. Its direct bulk inserts write no
+  target, and a missing key there lands as NULL, the column's default, so
+  they are correct as they are.
+- **Sync.** `my_plan`, `repull = false`: a nullable column with no default
+  reads as absent, so incremental pulls already carry it.
+
+**Readings chosen (each the conservative one):**
+- **A stored target outranks a scope target.** The scope key stays, so a
+  prescription with no target behaves exactly as before, but a caller can
+  neither widen nor narrow a target the plan stores. The MCP check still
+  passes no scope target.
+- **The model writes only a target the coach wrote as an RPE.** A
+  reps-in-reserve cue ("2 RIR") or a range ("@7-8") stays in `notes` as the
+  coach wrote it, never converted: one number is the contract, and a range
+  read as either end would either add or hold wrongly.
+- **Repeat copies the target forward** with the prescription, as it copies
+  reps; it is part of what the coach prescribed, not something history
+  refreshes.
+- **Not limited to working or reps prescriptions.** The table reads only
+  working, reps-tracked ones; a target on another row is harmless and costs a
+  CHECK nobody needs.
+
+**Not done here:**
+- No native work. Native must add `target_rpe` to its prescription model and
+  the `my_plan` decoder, carry it in its copy path (`copyPrescriptionRow`
+  parity), send it in plan edits through `apply_plan_edit` and
+  `create_planned_workout`, and show and edit it in the plan editor and the
+  session screen (as "@8"), never requiring it.
+- The coach's context block is unchanged: it carries this week as names only.
+
+**Rejected:**
+- *Dropping the scope input.* It would change the answer for a prescription
+  with no target that a caller had been comparing, which the decision said
+  must stay as it is.
+- *A plain `numeric` column, to refuse 7.04 rather than store 7.0.* The
+  column takes `sets.rpe`'s type so the two compare like for like; the MCP
+  schema refuses anything off the half-point scale before it reaches the
+  database.
+
+## 2026-12-22 The native activity and wellness screens: what is drawn, and what is left out
+
+ST-179 and ST-180, from frames G1 to G4b, M4 and M5, in `native/StrengthUI` and
+the Mac shell. The PWA stays frozen, so nothing is added there.
+
+- **Routes are drawn as a plain line, with no map underneath.** Map tiles are
+  fetched per place, so any provider, Apple included, would learn where the
+  athlete runs. ST-177 made the route owner-only. The forward plan had said
+  MapKit; the choice is now the owner's
+  (`docs/superpowers/specs/2026-12-22-topo-map-options.md`).
+- **`v_weekly_endurance` gains three counts** (`activities_without_distance`,
+  `_ascent`, `_descent`; migration `20261222150000`). Its sums skip unknown
+  values, so the week header has to say how many it skipped, and only the
+  server sees the whole week. A treadmill run is not an unknown climb.
+- **The screens are read-only.** Rating a run, editing its notes and importing
+  a file are writes, and native writes go through the iPhone app's mutation
+  outbox (PR #240), not a second path.
+- **Not drawn yet from the frames:** the five heart-rate zones (the screen
+  shows the moderate, heavy and severe minutes the server computes), the
+  planned effort a run fulfilled with its delivery receipts, power from two
+  sources side by side (the store keeps one), and the backfill progress line.
+- **Descent is shown twice, never merged:** the source's figure, and the one
+  smoothed from the altitude stream beside it.
+- `scripts/check-selects.mjs` now checks the native reads' columns too.
+
 ## 2026-12-22: Today inside its budget without statistics (#227)
 
 Branch `fix/today-params-once`. `training_picture_today` ran 1.02 to 1.10 times

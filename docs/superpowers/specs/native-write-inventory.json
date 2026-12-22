@@ -70,12 +70,6 @@
     {
       "file": "pwa/src/lib/data.ts",
       "kind": "insert",
-      "target": "exercises",
-      "count": 1
-    },
-    {
-      "file": "pwa/src/lib/data.ts",
-      "kind": "insert",
       "target": "prescriptions",
       "count": 2
     },
@@ -89,6 +83,12 @@
       "file": "pwa/src/lib/data.ts",
       "kind": "outbox_update",
       "target": "sessions",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/data.ts",
+      "kind": "rpc",
+      "target": "add_custom_exercise",
       "count": 1
     },
     {
@@ -394,6 +394,12 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "delete",
+      "target": "activity_routes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "delete",
       "target": "integration_tokens",
       "count": 1
     },
@@ -455,6 +461,12 @@
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
       "target": "activity_laps",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "activity_routes",
       "count": 1
     },
     {

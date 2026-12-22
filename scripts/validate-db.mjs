@@ -66,7 +66,21 @@ const migDir = join(root, "supabase", "migrations");
 const migrations = (await readdir(migDir)).filter((f) => f.endsWith(".sql")).sort();
 if (migrations.length === 0) throw new Error("no migrations found");
 console.log(`migrations: ${migrations.join(", ")}`);
-for (const m of migrations) await db.exec(await readFile(join(migDir, m), "utf8"));
+// #99: a custom exercise that exists BEFORE 20261209250000 (old slug id, owner
+// row) is snapshotted here and compared after the chain, to prove the change
+// leaves existing rows and their behaviour alone.
+const PRE99 = "00000000-0000-4000-8000-000000009900";
+let preExisting99 = null;
+for (const m of migrations) {
+  if (m.startsWith("20261209250000")) {
+    await db.exec(`insert into auth.users (id, email) values ('${PRE99}', 'pre99@example.test');
+      insert into exercises (id, name, primary_muscles, source) values ('Pre99_Old_Slug', 'Pre99 old slug', array['chest'], 'custom');
+      insert into exercise_owners (exercise_id, user_id) values ('Pre99_Old_Slug', '${PRE99}');`);
+    preExisting99 = (await db.query(`select to_jsonb(e) as row, (select user_id from exercise_owners where exercise_id = e.id) as owner
+      from exercises e where id = 'Pre99_Old_Slug'`)).rows[0];
+  }
+  await db.exec(await readFile(join(migDir, m), "utf8"));
+}
 
 // Capture migration privileges before the harness's broad platform fixture grant.
 const pushRepairMigrationPrivileges = (await db.query(`select
@@ -100,6 +114,18 @@ const tp9OutcomePrivileges = (await db.query(`select
   has_table_privilege('service_role','adaptation_outcomes','update') as svc_upd,
   has_table_privilege('service_role','adaptation_outcomes','delete') as svc_del`)).rows[0];
 
+// ST-178: activity_routes' grants as the migration leaves them (owner select,
+// the service role derives and replaces, no client write and no anon at all).
+const routeMigrationPrivileges = (await db.query(`select
+  has_table_privilege('anon','activity_routes','select') as anon_sel,
+  has_table_privilege('authenticated','activity_routes','select') as auth_sel,
+  has_table_privilege('authenticated','activity_routes','insert') as auth_ins,
+  has_table_privilege('authenticated','activity_routes','update') as auth_upd,
+  has_table_privilege('authenticated','activity_routes','delete') as auth_del,
+  has_table_privilege('service_role','activity_routes','insert') as svc_ins,
+  has_table_privilege('service_role','activity_routes','update') as svc_upd,
+  has_table_privilege('service_role','activity_routes','delete') as svc_del`)).rows[0];
+
 // platform-equivalent grants (Supabase grants these to `authenticated`)
 await db.exec(`
   grant usage on schema public, auth to authenticated;
@@ -109,6 +135,32 @@ await db.exec(`
   grant select, insert, update, delete on all tables in schema public to service_role;
   grant execute on all functions in schema auth to service_role;
 `);
+
+// #99: the custom row made before 20261209250000, now that the whole chain has
+// run over it. Its owner reads, edits and deletes it here, before the seed:
+// the delete is also the cleanup, so no later "(select id from exercises
+// limit 1)" can land on this private row (it was the first heap row). The
+// #99 block below asserts what was recorded.
+const post99 = {};
+{
+  const asPre99 = async (uid, sql) => {
+    await db.exec(`set role authenticated; select set_config('app.user_id', '${uid}', false);`);
+    try {
+      return (await db.query(sql)).rows;
+    } catch (e) {
+      return `error ${e.code}`;
+    } finally {
+      await db.exec(`reset role; select set_config('app.user_id', '', false);`);
+    }
+  };
+  post99.snapshot = (await db.query(`select to_jsonb(e) as row, (select user_id from exercise_owners where exercise_id = e.id) as owner
+    from exercises e where id = 'Pre99_Old_Slug'`)).rows[0] ?? null;
+  post99.ownerReads = await asPre99(PRE99, `select id from exercises where id = 'Pre99_Old_Slug'`);
+  post99.strangerReads = await asPre99("00000000-0000-4000-8000-000000009903", `select id from exercises where id = 'Pre99_Old_Slug'`);
+  post99.ownerEdits = await asPre99(PRE99, `update exercises set name = 'Pre99 renamed' where id = 'Pre99_Old_Slug' returning id, name`);
+  post99.ownerDeletes = await asPre99(PRE99, `delete from exercises where id = 'Pre99_Old_Slug' returning id`);
+  await db.exec(`delete from exercises where id = 'Pre99_Old_Slug'; delete from auth.users where id = '${PRE99}';`);
+}
 
 // --- seed ------------------------------------------------------------------
 let seeded = false;
@@ -1657,16 +1709,19 @@ await check("seeded exercises stay shared; custom ones do not", async () => {
 });
 
 await check("inserting a custom exercise claims it automatically", async () => {
+  // A direct insert must carry the server id shape since #99
+  // (20261209250000); the claim trigger still claims it for the inserter.
+  const id = "Other_Only_Lift-0123456789abcdef";
   await asUser(
     OTHER,
     `insert into exercises (id, name, primary_muscles, source)
-     values ('Other_Only_Lift', 'Other Only Lift', array['chest'], 'custom')`,
+     values ('${id}', 'Other Only Lift', array['chest'], 'custom')`,
   );
   const owner = await db.query(
-    `select user_id from exercise_owners where exercise_id = 'Other_Only_Lift'`,
+    `select user_id from exercise_owners where exercise_id = '${id}'`,
   );
   assertEq(owner.rows[0].user_id, OTHER, "trigger stamped the inserting user");
-  const seen = await asUser(OWNER, `select count(*)::int as n from exercises where id = 'Other_Only_Lift'`);
+  const seen = await asUser(OWNER, `select count(*)::int as n from exercises where id = '${id}'`);
   assertEq(seen.rows[0].n, 0, "not visible to anyone else");
 });
 
@@ -5752,25 +5807,172 @@ await check("BE-050: authenticated clients cannot forge extraction markers or pi
   assertEq((await asUser(FB_A,`update checkins set note='Legitimate owner edit' where id='${note}' returning note`)).rows[0].note,'Legitimate owner edit',"owner source edit preserved");
 });
 
-await check("BE-008: custom exercise and owner are one service-only invoker transaction", async () => {
+await check("BE-008: custom exercise and owner are one invoker transaction (callable by authenticated since #99)", async () => {
   const r=(await db.query(`select prosecdef,
     has_function_privilege('anon',oid,'execute') as anon,
     has_function_privilege('authenticated',oid,'execute') as authed,
     has_function_privilege('service_role',oid,'execute') as svc
-    from pg_proc where proname='add_custom_exercise'`)).rows[0];
-  assertEq(r,{prosecdef:false,anon:false,authed:false,svc:true},"ordinary invoker service-only");
-  const id=`be008-${await freshId()}`,bad=`be008-${await freshId()}`,missing=await freshId();
-  const call=(exercise,owner)=>db.query(`select add_custom_exercise($1,$2,'Private test',array['chest'],array[]::text[],'barbell',null,null,'strength','beginner',array['Test step']) as id`,[owner,exercise]);
+    from pg_proc where proname='add_custom_exercise'`)).rows;
+  assertEq(r,[{prosecdef:false,anon:false,authed:true,svc:true}],"one ordinary invoker function; anon cannot call it");
+  const missing=await freshId();
+  const call=(owner,name)=>db.query(`select add_custom_exercise($1,$2,array['chest'],array[]::text[],'barbell',null,null,'strength','beginner',array['Test step']) as id`,[owner,name]);
+  const named=async(name)=>(await db.query(`select count(*)::int as n from exercises where name=$1`,[name])).rows[0].n;
+  let id;
   await db.exec("set role service_role");
   try {
-    assertEq((await call(id,FB_A)).rows[0].id,id,"exercise created and owned together");
-    assertEq(await attemptCode(()=>call(bad,missing)),'23503',"invalid owner rolls complete transaction back");
+    id=(await call(FB_A,'BE008 private test')).rows[0].id;
+    assertEq(await attemptCode(()=>call(missing,'BE008 failed owner')),'23503',"invalid owner rolls complete transaction back");
   } finally { await db.exec("reset role"); }
-  assertEq(await attemptCode(()=>asUser(FB_B,`insert into exercise_owners(exercise_id,user_id) values ('${id}','${FB_B}')`)),'23505',"competing account cannot steal post-commit row");
+  assert(/^BE008_private_test-[0-9a-f]{16}$/.test(id),`server-made id, got ${id}`);
+  assertEq(await attemptCode(()=>asUser(FB_B,`insert into exercise_owners(exercise_id,user_id) values ('${id}','${FB_B}')`)),'42501',"competing account cannot claim the row, even knowing its id");
   assertEq((await asUser(FB_B,`select id from exercises where id='${id}'`)).rows.length,0,"foreign exercise remains invisible");
   assertEq((await db.query(`select user_id from exercise_owners where exercise_id='${id}'`)).rows[0].user_id,FB_A,"intended owner persists");
-  assertEq((await db.query(`select count(*)::int as n from exercises where id='${bad}'`)).rows[0].n,0,"no unowned fragment after failure");
+  assertEq(await named('BE008 failed owner'),0,"no unowned fragment after failure");
 });
+
+// --- #99: one answer for a guessed custom exercise id (20261209250000) --------
+// Custom ids were name slugs, so another account's private exercise could be
+// probed for by name: three direct writes answered "taken" (23505) for it and
+// something else (23503, or success) for a missing slug. The server now makes
+// the id, no client inserts an ownership row, and every probe is 42501 before
+// any constraint is consulted. Decision: docs/decisions.md 2026-12-09 (#99).
+{
+  const A99 = "00000000-0000-4000-8000-000000009901"; // owns the private lift
+  const B99 = "00000000-0000-4000-8000-000000009902"; // guesses its id
+  await db.exec(`insert into auth.users (id, email) values
+    ('${A99}', 'a99@example.test'), ('${B99}', 'b99@example.test')`);
+  // An OLD-style slug, the shape of every custom id made before this change.
+  await db.exec(`insert into exercises (id, name, primary_muscles, source)
+      values ('Oracle99_Secret_Lift', 'Oracle99 secret', array['chest'], 'custom');
+    insert into exercise_owners (exercise_id, user_id) values ('Oracle99_Secret_Lift', '${A99}')`);
+  const code = (uid, sql, params) => attemptCode(() => asUser(uid, sql, params));
+  const create = async (uid, name, owner = null) =>
+    (await asUser(uid, `select add_custom_exercise($1, $2, array['chest'], array[]::text[], 'barbell',
+      null, null, 'strength', 'intermediate', array[]::text[]) as id`, [owner, name])).rows[0].id;
+  const SHAPE = /^[0-9A-Za-z_]{1,48}-[0-9a-f]{16}$/;
+  // B owns exactly one custom row, so an unfiltered re-key has one target.
+  const bOwn = await create(B99, "Oracle99 B own");
+  const probes = (slug) => ({
+    "exercise_owners insert": `insert into exercise_owners (exercise_id, user_id) values ('${slug}', '${B99}')`,
+    "exercise_owners insert (default user)": `insert into exercise_owners (exercise_id) values ('${slug}')`,
+    "exercise_owners insert on conflict": `insert into exercise_owners (exercise_id, user_id) values ('${slug}', '${B99}') on conflict do nothing`,
+    "exercises insert": `insert into exercises (id, name, primary_muscles, source) values ('${slug}', 'Probe', array['chest'], 'custom')`,
+    "exercises insert on conflict": `insert into exercises (id, name, primary_muscles, source) values ('${slug}', 'Probe', array['chest'], 'custom') on conflict (id) do nothing`,
+    "re-key own row": `update exercises set id = '${slug}' where id = '${bOwn}'`,
+    "re-key own row (unfiltered)": `update exercises set id = '${slug}'`,
+  });
+
+  await check("#99: a guessed existing slug and a missing slug get the same answer on every direct write path", async () => {
+    const theirs = probes("Oracle99_Secret_Lift"), nobody = probes("Oracle99_Missing_Lift");
+    const got = {};
+    for (const path of Object.keys(theirs)) {
+      got[path] = [await code(B99, theirs[path]), await code(B99, nobody[path])];
+    }
+    const want = Object.fromEntries(Object.keys(theirs).map((p) => [p, ["42501", "42501"]]));
+    assertEq(got, want, "[A's private slug, missing slug] per path");
+  });
+
+  await check("#99: a server-made id is no claim ticket: knowing A's id still claims and re-keys nothing", async () => {
+    const aId = await create(A99, "Oracle99 A server id");
+    const missing = "Oracle99_A_server_id-0000000000000000";
+    for (const path of ["exercise_owners insert", "exercise_owners insert (default user)", "re-key own row", "re-key own row (unfiltered)"]) {
+      assertEq([await code(B99, probes(aId)[path]), await code(B99, probes(missing)[path])], ["42501", "42501"], path);
+    }
+    assertEq((await db.query(`select user_id from exercise_owners where exercise_id = $1`, [aId])).rows,
+      [{ user_id: A99 }], "A still owns it, alone");
+    assertEq((await asUser(B99, `select count(*)::int as n from exercises where id = $1`, [aId])).rows[0].n, 0, "invisible to B");
+  });
+
+  await check("#99: nothing a probe tried was left behind", async () => {
+    const r = await db.query(`select
+      (select count(*)::int from exercises where name = 'Probe') as probes,
+      (select count(*)::int from exercise_owners where user_id = '${B99}') as b_owns,
+      (select id from exercises e join exercise_owners o on o.exercise_id = e.id where o.user_id = '${B99}') as b_row`);
+    assertEq(r.rows[0], { probes: 0, b_owns: 1, b_row: bOwn }, "B still has just its own row, under its own id");
+  });
+
+  await check("#99: the PWA path: an authenticated caller creates, owns and sees a custom exercise through add_custom_exercise", async () => {
+    const id = await create(B99, "Oracle99 Lateral Raise");
+    assert(/^Oracle99_Lateral_Raise-[0-9a-f]{16}$/.test(id), `server-made id, got ${id}`);
+    assertEq((await db.query(`select user_id from exercise_owners where exercise_id = $1`, [id])).rows, [{ user_id: B99 }], "claimed for the caller");
+    assertEq((await asUser(B99, `select name, source from exercises where id = $1`, [id])).rows,
+      [{ name: "Oracle99 Lateral Raise", source: "custom" }], "the creator sees it");
+    assertEq((await asUser(A99, `select count(*)::int as n from exercises where id = $1`, [id])).rows[0].n, 0, "nobody else does");
+    assertEq(await code(A99, `insert into exercise_owners (exercise_id, user_id) values ('${id}', '${A99}')`), "42501", "nobody else can claim it");
+    assertEq(await code(B99, `insert into training_maxes (user_id, exercise_id, value_kg) values ('${B99}', '${id}', 60)`), "accepted",
+      "the creator's own rows may name it");
+    assertEq(await code(A99, `insert into training_maxes (user_id, exercise_id, value_kg) values ('${A99}', '${id}', 60)`), "42501",
+      "another account's may not (ST-137, unchanged)");
+    // Owner may pass their own id, never another account's.
+    const self = await create(B99, "Oracle99 Self Named", B99);
+    assert(SHAPE.test(self), `own p_owner_id accepted, got ${self}`);
+    assertEq(await code(B99, `select add_custom_exercise($1, 'Oracle99 Planted', array['chest'], array[]::text[], 'barbell',
+      null, null, 'strength', 'intermediate', array[]::text[])`, [A99]), "42501", "cannot create into another account");
+    assertEq((await db.query(`select count(*)::int as n from exercises where name = 'Oracle99 Planted'`)).rows[0].n, 0, "nothing planted");
+  });
+
+  await check("#99: the MCP path: the service role creates for the token's user and the row is theirs alone", async () => {
+    let id;
+    await db.exec("set role service_role");
+    try {
+      id = (await db.query(`select add_custom_exercise($1, 'Oracle99 Pallof Press', array['abdominals'], array[]::text[], 'cable',
+        null, null, 'strength', 'intermediate', array['Brace.']) as id`, [A99])).rows[0].id;
+      assertEq(await attemptCode(() => db.query(`select add_custom_exercise(null, 'Oracle99 Nobody', array['chest'], array[]::text[],
+        'barbell', null, null, 'strength', 'intermediate', array[]::text[])`)), "22004", "the service role must name an owner");
+    } finally { await db.exec("reset role"); }
+    assert(/^Oracle99_Pallof_Press-[0-9a-f]{16}$/.test(id), `server-made id, got ${id}`);
+    assertEq((await db.query(`select user_id from exercise_owners where exercise_id = $1`, [id])).rows, [{ user_id: A99 }], "owned by the named user");
+    assertEq((await asUser(A99, `select instructions from exercises where id = $1`, [id])).rows, [{ instructions: ["Brace."] }], "the owner sees it");
+    assertEq((await asUser(B99, `select count(*)::int as n from exercises where id = $1`, [id])).rows[0].n, 0, "nobody else does");
+    assertEq((await db.query(`select count(*)::int as n from exercises where name = 'Oracle99 Nobody'`)).rows[0].n, 0, "no ownerless row");
+  });
+
+  await check("#99: the id is the name folded to a slug plus a random suffix, never the bare slug", async () => {
+    const cases = [
+      ["Écarté Machine", /^Ecarte_Machine-[0-9a-f]{16}$/],
+      ["スクワット", /^Exercise-[0-9a-f]{16}$/],
+      ["  --Single-arm  row!! ", /^Single_arm_row-[0-9a-f]{16}$/],
+      // 78 characters in; the slug is cut to 48.
+      [`Oracle99 ${"Long".repeat(17)}x`, new RegExp(`^Oracle99_${"Long".repeat(9)}Lon-[0-9a-f]{16}$`)],
+    ];
+    for (const [name, re] of cases) {
+      const id = await create(B99, name);
+      assert(re.test(id) && SHAPE.test(id), `${JSON.stringify(name)} -> ${id}`);
+    }
+    const [x, y] = [await create(B99, "Oracle99 Twice"), await create(B99, "Oracle99 Twice")];
+    assert(x !== y, "the same name twice gets two ids, not a collision");
+  });
+
+  await check("#99: the policies: exercise_owners keeps only select; the claim is a definer trigger no client can call", async () => {
+    const pol = await db.query(`select tablename, policyname, cmd, with_check from pg_policies
+      where tablename in ('exercises', 'exercise_owners') order by 1, 2`);
+    assertEq(pol.rows.filter((p) => p.tablename === "exercise_owners").map((p) => `${p.policyname}:${p.cmd}`),
+      ["exercise_owners_select:SELECT"], "exercise_owners policies");
+    const ins = pol.rows.find((p) => p.policyname === "exercises_insert_custom");
+    assert(ins.with_check.includes("[0-9a-f]{16}"), `insert policy pins the id shape: ${ins.with_check}`);
+    const upd = pol.rows.find((p) => p.policyname === "exercises_update_own_custom");
+    assert(upd.with_check.includes("exercise_owners"), `update policy checks the NEW id's owner: ${upd.with_check}`);
+    const fn = await db.query(`select p.prosecdef, has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as authed,
+        exists (select 1 from pg_trigger t where t.tgfoid = p.oid and t.tgname = 'exercises_claim_custom' and t.tgenabled <> 'D') as attached
+      from pg_proc p where p.oid = 'public.claim_custom_exercise()'::regprocedure`);
+    assertEq(fn.rows[0], { prosecdef: true, anon: false, authed: false, attached: true }, "claim trigger");
+    assertEq(await code(B99, `select claim_custom_exercise()`), "42501", "not callable by a client");
+  });
+
+  await check("#99: existing rows are untouched: a custom row made before the migration keeps its id, owner and behaviour", async () => {
+    // Recorded right after the chain, before the seed (post99, near the top).
+    assert(preExisting99 !== null && post99.snapshot !== null, "the pre-migration fixture ran");
+    assertEq(post99.snapshot, preExisting99, "row and owner exactly as before the migration");
+    assertEq(post99.ownerReads, [{ id: "Pre99_Old_Slug" }], "its owner still sees it");
+    assertEq(post99.strangerReads, [], "nobody else does");
+    assertEq(post99.ownerEdits, [{ id: "Pre99_Old_Slug", name: "Pre99 renamed" }], "its owner can still edit it, id unchanged");
+    assertEq(post99.ownerDeletes, [{ id: "Pre99_Old_Slug" }], "and delete it");
+    // An old-style slug row's own references still work after the change.
+    assertEq(await code(A99, `insert into training_maxes (user_id, exercise_id, value_kg) values ('${A99}', 'Oracle99_Secret_Lift', 80)`),
+      "accepted", "its owner's rows may still name an old slug id");
+  });
+}
 
 await check("PL-CREATE-ATOMIC: receipt permissions, owner scoping and exact replay survive template deletion", async () => {
   assertEq(planReceiptMigrationPrivileges,{anon:false,own_read:true,own_update:false,own_delete:false,svc_update:false,svc_delete:false},"receipt ACL before platform fixture grants");
@@ -6358,6 +6560,22 @@ await db.exec("reset role;");
     assertEq([w.activities, w.d, w.runs], [1, 3000, 0], "walk counted, ride excluded");
     const live = (await db.query(`select count(*)::int as n from v_live_activities where user_id = $1 and sport = 'other'`, [GA])).rows[0];
     assertEq(live.n, 1, "the ride still exists as a counted row");
+  });
+
+  await check("ST-179: weekly endurance counts what each sum leaves out; a treadmill run has no elevation to know", async () => {
+    const week = async () => (await db.query(`select activities, distance_m::float as d, ascent_m::float as up, descent_m::float as down,
+        activities_without_distance as nd, activities_without_ascent as nu, activities_without_descent as nn
+      from v_weekly_endurance where user_id = $1 and week_start = '2026-11-16'`, [GA])).rows[0];
+    assertEq(await week(), { activities: 1, d: 3000, up: null, down: null, nd: 0, nu: 1, nn: 1 }, "one walk, elevation unknown");
+    await db.exec("begin");
+    try {
+      await svcAct({ source: "garmin", ext: "g-tread", raw: "treadmill_running", at: "2026-11-21T07:00:00Z", fidelity: 30, dist: 5000 });
+      await svcAct({ source: "garmin", ext: "g-gain-only", raw: "running", at: "2026-11-21T12:00:00Z", fidelity: 30, dist: 6000 });
+      await db.query(`update activities set ascent_m = 80 where user_id = $1 and external_id = 'g-gain-only'`, [GA]);
+      assertEq(await week(), { activities: 3, d: 14000, up: 80, down: null, nd: 0, nu: 1, nn: 2 }, "gain-only run adds one unknown descent, the treadmill none");
+    } finally {
+      await db.exec("rollback");
+    }
   });
 
   await check("EB-14: wellness_daily is per user, nullable per measure, sync-written, never a composite", async () => {
@@ -15574,6 +15792,258 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   await db.exec(`drop schema st206 cascade`);
 }
 
+// --- #143: prescriptions carry an optional target RPE (20261209240000) ---------
+// The column (sets.rpe's scale, null staying null), written only through the
+// plan functions and locked with the day, and the progression table reading
+// each exposure's own target, so every RPE row of spec 5.3 is reachable from
+// stored data. With no target stored, the answer is exactly TP-7's.
+console.log("\n#143 prescription target RPE:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const T = await freshId(); // the lifter
+  const O = await freshId(); // another athlete
+  await db.query(`insert into auth.users (id, email) values ($1, 'rpe143@example.test'), ($2, 'rpe143-other@example.test')`, [T, O]);
+  await db.exec(`
+    insert into exercises (id, name, primary_muscles, category, source) values
+      ('RPE143_Squat', 'RPE143 Back Squat', array['quadriceps'], 'strength', 'curated'),
+      ('RPE143_Front', 'RPE143 Front Squat', array['quadriceps'], 'strength', 'curated'),
+      ('RPE143_Bench', 'RPE143 Bench Press', array['chest'], 'strength', 'curated'),
+      ('RPE143_Row', 'RPE143 Barbell Row', array['lats'], 'strength', 'curated'),
+      ('RPE143_Press', 'RPE143 Overhead Press', array['shoulders'], 'strength', 'curated');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const rxRow = (exercise_id, position, o = {}) => ({
+    exercise_id, position, sets: o.sets ?? 3, reps_min: o.min ?? 5, reps_max: o.max ?? 5,
+    load_kg: o.kg ?? 100, load_pct_tm: null, load_entry: null, entered_load: null, entered_unit: null,
+    rest_seconds: null, notes: null, superset_group: null, section: null,
+    set_type: "working", tracking: "reps", role: null,
+    ...(o.omit ? {} : { target_rpe: o.target ?? null }),
+  });
+  const targets = async (dayId) => (await db.query(
+    `select exercise_id, target_rpe from prescriptions where planned_workout_id = $1 order by position`, [dayId]))
+    .rows.map((r) => [r.exercise_id, r.target_rpe === null ? null : Number(r.target_rpe)]);
+  const rxIdsOf = async (dayId) => (await db.query(
+    `select id from prescriptions where planned_workout_id = $1 order by position`, [dayId])).rows.map((r) => r.id);
+
+  // upsert_program's door: one draft program, two days, written as the MCP
+  // server writes it (service role, write_program_atomic).
+  const written = (await asService(`select write_program_atomic($1, $2, null, false, $3::jsonb) as r`, [T, await freshId(), JSON.stringify({
+    name: "RPE143 block",
+    workouts: [
+      { day_index: 0, label: "Lower", scheduled_date: day(7), prescriptions: [
+        rxRow("RPE143_Squat", 0, { target: 8 }), rxRow("RPE143_Front", 1, { target: 8 }),
+        rxRow("RPE143_Bench", 2), rxRow("RPE143_Row", 3, { omit: true, max: 8 }) ] },
+      { day_index: 1, label: "Upper", scheduled_date: day(9), prescriptions: [rxRow("RPE143_Press", 0, { target: 7.5 })] },
+    ],
+  })])).rows[0].r;
+  const program = written.program_id;
+  const [lowerDay, upperDay] = written.day_index_map.map((d) => d.planned_workout_id);
+
+  await check("#143 the column: sets.rpe's type and scale, nullable with no default, described", async () => {
+    const col = await one(`
+      select format_type(a.atttypid, a.atttypmod) as type, a.attnotnull as not_null, pg_get_expr(d.adbin, d.adrelid) as dflt,
+             col_description(a.attrelid, a.attnum) as comment,
+             (select format_type(b.atttypid, b.atttypmod) from pg_attribute b
+               where b.attrelid = 'public.sets'::regclass and b.attname = 'rpe') as sets_rpe_type
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = 'public.prescriptions'::regclass and a.attname = 'target_rpe'`);
+    assertEq([col.type, col.not_null, col.dflt, col.sets_rpe_type], ["numeric(3,1)", false, null, "numeric(3,1)"], "same type as sets.rpe, nullable, no default");
+    assert(/never read as easy/.test(col.comment), `comment: ${col.comment}`);
+    const stored = (await db.query(`select count(*) filter (where target_rpe is not null)::int as set_n from prescriptions where planned_workout_id <> all($1)`,
+      [[lowerDay, upperDay]])).rows[0];
+    assertEq(stored.set_n, 0, "every row written before this file, and every other row, stays NULL");
+  });
+
+  await check("#143 write_program_atomic (upsert_program): the target lands, an absent or null key stays NULL", async () => {
+    assertEq(await targets(lowerDay), [["RPE143_Squat", 8], ["RPE143_Front", 8], ["RPE143_Bench", null], ["RPE143_Row", null]],
+      "8, 8, an explicit null and an omitted key");
+    assertEq(await targets(upperDay), [["RPE143_Press", 7.5]], "a half point");
+    const v = (await db.query(`select exercise_id, target_rpe from v_resolved_prescriptions where planned_workout_id = $1 order by position`, [lowerDay])).rows;
+    assertEq(v.map((r) => r.target_rpe === null ? null : Number(r.target_rpe)), [8, 8, null, null], "v_resolved_prescriptions (get_program's read) says it");
+    const cols = (await db.query(`select attname from pg_attribute where attrelid = 'v_resolved_prescriptions'::regclass and attnum > 0 order by attnum`)).rows.map((r) => r.attname);
+    assertEq(cols.slice(-2), ["role", "target_rpe"], "appended after role: existing projections keep their order");
+    const opts = (await one(`select reloptions from pg_class where oid = 'v_resolved_prescriptions'::regclass`)).reloptions;
+    assert((opts ?? []).includes("security_invoker=true"), `still security_invoker: ${opts}`);
+  });
+
+  await check("#143 the scale: every half point from 5 to 10 lands; off the scale is refused (23514) and the day is untouched", async () => {
+    const scale = Array.from({ length: 11 }, (_, i) => 5 + i * 0.5);
+    const rows = scale.map((v, i) => rxRow("RPE143_Bench", i, { target: v }));
+    // update_planned_workout's door: the whole-day replacement, on the draft.
+    const scratch = (await asService(`select write_program_atomic($1, $2, null, false, $3::jsonb) as r`, [T, await freshId(), JSON.stringify({
+      name: "RPE143 scale", workouts: [{ day_index: 0, label: "Scale", scheduled_date: day(20), prescriptions: [rxRow("RPE143_Bench", 0)] }],
+    })])).rows[0].r.day_index_map[0].planned_workout_id;
+    await asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`, [T, scratch, JSON.stringify(rows)]);
+    assertEq((await targets(scratch)).map((r) => r[1]), scale, "5, 5.5 ... 10");
+    for (const bad of [4.5, 10.5, 7.3, 7.25, 0, 11, -8]) {
+      const code = await codeOf(() => asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`,
+        [T, scratch, JSON.stringify([rxRow("RPE143_Bench", 0, { target: bad })])]));
+      assertEq(code, "23514", `${bad} refused by the CHECK`);
+    }
+    assertEq((await targets(scratch)).map((r) => r[1]), scale, "a refused replacement rolled back whole");
+    assertEq(await codeOf(() => db.query(`update prescriptions set target_rpe = 4 where planned_workout_id = $1`, [scratch])), "23514",
+      "the CHECK binds every path, not only the functions");
+    await asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`,
+      [T, scratch, JSON.stringify([rxRow("RPE143_Bench", 0, { target: 9 }), rxRow("RPE143_Row", 1)])]);
+    assertEq(await targets(scratch), [["RPE143_Bench", 9], ["RPE143_Row", null]], "a null in a replacement stays null");
+  });
+
+  await check("#143 the owner's doors: create_planned_workout_atomic and apply_plan_edit write it; a patch without it keeps it", async () => {
+    const created = (await asUser(T, `select create_planned_workout_atomic($1, $2, $3, false, $4::jsonb, $5::jsonb) as r`, [T, await freshId(), program,
+      JSON.stringify({ label: "Copy", scheduled_date: day(11) }),
+      JSON.stringify([rxRow("RPE143_Squat", 0, { target: 8.5 }), rxRow("RPE143_Bench", 1, { omit: true })])])).rows[0].r;
+    const dayId = created.planned_workout_id;
+    assertEq(await targets(dayId), [["RPE143_Squat", 8.5], ["RPE143_Bench", null]], "a duplicated or created day keeps its target");
+    const ids = await rxIdsOf(dayId);
+    const edit = (target, patch) => asUser(T, `select apply_plan_edit($1, $2, $3::jsonb, '{}'::uuid[], null, false, $4::uuid[])`,
+      [dayId, target, JSON.stringify(patch), ids]);
+    await edit(ids[1], { target_rpe: 7 });
+    await edit(ids[0], { sets: 4 });
+    assertEq(await targets(dayId), [["RPE143_Squat", 8.5], ["RPE143_Bench", 7]], "patched in; a patch that does not name it keeps it");
+    await edit(ids[1], { target_rpe: null });
+    assertEq((await targets(dayId))[1], ["RPE143_Bench", null], "cleared back to no target");
+    assertEq(await codeOf(() => edit(ids[1], { target_rpe: 12 })), "23514", "the owner meets the same CHECK");
+    // repeat_planned_workout's door.
+    const rep = (await asService(`select repeat_planned_workout_atomic($1, $2, $3, $4, false, $5::jsonb, $6::jsonb) as r`, [T, await freshId(), lowerDay, program,
+      JSON.stringify({ label: "Lower again", scheduled_date: day(14), request: { planned_workout_id: lowerDay, scheduled_date: day(14), confirm_change: false } }),
+      JSON.stringify([rxRow("RPE143_Squat", 0, { target: 8 }), rxRow("RPE143_Bench", 1)])])).rows[0].r;
+    assertEq(await targets(rep.planned_workout_id), [["RPE143_Squat", 8], ["RPE143_Bench", null]], "a repeated day carries it");
+  });
+
+  await check("#143 the lock: once a session points at the day, its targets are fixed through every door", async () => {
+    const ids = await rxIdsOf(upperDay);
+    await db.query(`insert into sessions (id, user_id, planned_workout_id, started_at) values (gen_random_uuid(), $1, $2, now())`, [T, upperDay]);
+    assertEq(await codeOf(() => asUser(T, `select apply_plan_edit($1, $2, $3::jsonb, '{}'::uuid[], null, false, $4::uuid[])`,
+      [upperDay, ids[0], JSON.stringify({ target_rpe: 10 }), ids])), "55000", "the owner's patch");
+    assertEq(await codeOf(() => asService(`select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`,
+      [T, upperDay, JSON.stringify([rxRow("RPE143_Press", 0, { target: 10 })])])), "55000", "the MCP replacement");
+    assertEq(await codeOf(() => asUser(T, `update prescriptions set target_rpe = 10 where id = $1`, [ids[0]])), "55000",
+      "the owner's bare update meets the trigger too");
+    assertEq(await targets(upperDay), [["RPE143_Press", 7.5]], "unchanged");
+  });
+
+  await check("#143 another athlete and anon: cannot write a target, cannot read one, cannot ask the table about it", async () => {
+    const ids = await rxIdsOf(lowerDay);
+    assertEq(await codeOf(() => asUser(O, `select replace_planned_workout_prescriptions($1, $2, $3::jsonb, '{}'::jsonb, false)`,
+      [T, lowerDay, JSON.stringify([rxRow("RPE143_Squat", 0, { target: 10 })])])), "42501", "another athlete's replacement");
+    assertEq(await codeOf(() => asUser(O, `select apply_plan_edit($1, $2, $3::jsonb, '{}'::uuid[], null, false, $4::uuid[])`,
+      [lowerDay, ids[0], JSON.stringify({ target_rpe: 10 }), ids])), "42501", "another athlete's patch");
+    const touched = await asUser(O, `update prescriptions set target_rpe = 10 where id = $1 returning id`, [ids[0]]);
+    assertEq(touched.rows.length, 0, "RLS hides the row from another athlete's bare update");
+    assertEq((await asUser(O, `select count(*)::int as n from v_resolved_prescriptions where planned_workout_id = $1`, [lowerDay])).rows[0].n, 0,
+      "nor can they read it");
+    assertEq(await codeOf(() => asUser(O, `select guardrail_lift_exposures($1, 'RPE143_Squat', 2)`, [T])), "42501", "nor its exposures");
+    await db.exec(`set role anon`);
+    const anon = [];
+    for (const sql of [
+      `select guardrail_lift_exposures('${T}', 'RPE143_Squat', 2)`,
+      `select replace_planned_workout_prescriptions('${T}', '${lowerDay}', '[]'::jsonb, '{}'::jsonb, false)`,
+      `select apply_plan_edit('${lowerDay}', null, '{}'::jsonb, '{}'::uuid[], null, false, '{}'::uuid[])`,
+      `select count(*) from prescriptions`,
+    ]) anon.push(await codeOf(() => db.query(sql)));
+    await db.exec(`reset role`);
+    assertEq(anon, ["42501", "42501", "42501", "42501"], "anon may run none of it");
+    assertEq(await targets(lowerDay), [["RPE143_Squat", 8], ["RPE143_Front", 8], ["RPE143_Bench", null], ["RPE143_Row", null]], "unchanged");
+  });
+
+  // Exposures: finished sessions with working sets at the stored prescriptions
+  // (no session points at the day, as in TP-7, so nothing here is locked).
+  const [rxSquat, rxFront, rxBench, rxRowId] = await rxIdsOf(lowerDay);
+  let ix = 0;
+  const session = async (daysAgo) => (await one(
+    `insert into sessions (id, user_id, started_at, ended_at)
+     values (gen_random_uuid(), $1, now() - make_interval(days => $2::int, hours => 2), now() - make_interval(days => $2::int, hours => 1)) returning id`,
+    [T, daysAgo])).id;
+  const logged = async (sess, ex, rx, load, reps, rpe) => {
+    for (let i = 0; i < reps.length; i++) {
+      await db.query(
+        `insert into sets (id, user_id, session_id, exercise_id, prescription_id, set_index, set_type, load_kg, reps, rpe, performed_at)
+         values (gen_random_uuid(), $1, $2, $3, $4, $5, 'working', $6, $7, $8, (select started_at from sessions where id = $2) + make_interval(secs => $5::int))`,
+        [T, sess, ex, rx, ix++, load, reps[i], rpe?.[i] ?? null]);
+    }
+  };
+  {
+    const s = await session(2);
+    await logged(s, "RPE143_Squat", rxSquat, 100, [5, 5, 5], [7, null, 7.5]); // target 8: every rated set below
+    await logged(s, "RPE143_Front", rxFront, 100, [5, 5, 5], [7, 8, 7.5]); // target 8: the hardest AT target
+    await logged(s, "RPE143_Bench", rxBench, 100, [5, 5, 5], [9, 9.5, 9.5]); // no target: the rep rows decide
+    await logged(s, "RPE143_Row", rxRowId, 100, [5, 6, 5], [8, 8, 8]); // no target, 3x5-8: reps_max not reached
+  }
+  const lift = async (ex, scope = {}, uid = T) =>
+    (await asService(`select guardrail_allowed_actions($1, 'strength', $2::jsonb) as a`, [uid, JSON.stringify({ exercise_id: ex, ...scope })])).rows[0].a;
+  const brief = (a) => a.actions.map((x) => [x.id.split(".")[1], x.rule, x.move, x.load_kg.map(Number)]);
+
+  await check("#143 progression.add from stored data: every rated set below the prescription's target adds; nulls never averaged", async () => {
+    const a = await lift("RPE143_Squat");
+    assertEq(brief(a), [["next", "progression.add", "add", [102.5, 102.5]], ["hold", "progression.hold", "hold", [100, 100]]],
+      "hardest 7.5 under the stored 8: +2.5% (lower body), hold beside it");
+    const e = a.actions[0].exposure;
+    assertEq([Number(e.target_rpe), e.rated_sets, Number(e.hardest_rpe), e.below_target], [8, 2, 7.5, true], "two of three rated, compared with its own target");
+    assertEq(a.params.target_rpe, null, "no scope target was passed: the stored one decided");
+    assertEq(brief(await lift("RPE143_Squat", { target_rpe: 7 }))[0][1], "progression.add",
+      "a stored target outranks a scope target: a caller cannot narrow or widen it");
+  });
+
+  await check("#143 the tie holds: the hardest rated set AT the stored target holds, never adds", async () => {
+    const a = await lift("RPE143_Front");
+    assertEq(brief(a), [["next", "progression.hold", "hold", [100, 100]]], "hardest 8 at target 8: hold, and nothing raises the load");
+    assertEq([a.actions[0].exposure.at_target, a.actions[0].exposure.below_target], [true, false], "at, not below");
+  });
+
+  await check("#143 with no stored target the answer is TP-7's: rep rows decide, a scope target still applies", async () => {
+    const bench = await lift("RPE143_Bench");
+    assertEq(brief(bench)[0], ["next", "progression.double", "add", [100, 102.5]],
+      "ratings of 9.5 without a target never block double progression (upper body, +1.25% either side on the step)");
+    assertEq(bench.actions[0].exposure.target_rpe, null, "null stays null");
+    const row = await lift("RPE143_Row");
+    assertEq(brief(row), [["next", "progression.unrated", "hold", [100, 100]]], "rated 8s with no target and reps_max not reached: hold");
+    assert(row.actions[0].reason.includes("no target RPE"), `says why: ${row.actions[0].reason}`);
+    assertEq(brief(await lift("RPE143_Bench", { target_rpe: 10 }))[0][1], "progression.add",
+      "a scope target fills a prescription with none, exactly as before");
+  });
+
+  await check("#143 each exposure is compared with its OWN prescription's target: two bad in a row back off", async () => {
+    // Two days of the overhead press: an older one at target 7 (a set at 8 is
+    // 1 over: bad) and a newer one at 8.5 (a set at 9.5: bad). Read against
+    // the newer target, the older set at 8 would be under it, and only one
+    // exposure would be bad.
+    const two = (await asService(`select write_program_atomic($1, $2, null, false, $3::jsonb) as r`, [T, await freshId(), JSON.stringify({
+      name: "RPE143 press", workouts: [
+        { day_index: 0, label: "Press 1", scheduled_date: day(-6), prescriptions: [rxRow("RPE143_Press", 0, { kg: 60, target: 7 })] },
+        { day_index: 1, label: "Press 2", scheduled_date: day(-3), prescriptions: [rxRow("RPE143_Press", 0, { kg: 60, target: 8.5 })] },
+      ],
+    })])).rows[0].r.day_index_map.map((d) => d.planned_workout_id);
+    const [older] = await rxIdsOf(two[0]);
+    const [newer] = await rxIdsOf(two[1]);
+    await logged(await session(6), "RPE143_Press", older, 60, [5, 5, 5], [7, 8, null]);
+    await logged(await session(3), "RPE143_Press", newer, 60, [5, 5, 5], [9, 9.5, 9]);
+    const a = await lift("RPE143_Press");
+    assertEq(brief(a)[0], ["next", "progression.back_off", "reduce", [55, 55]], "-5% from 60 kg is 57: 55 on the step");
+    assertEq([a.actions[0].bad_in_a_row, a.actions[0].fatigue_flag, Number(a.actions[0].exposure.target_rpe)], [2, true, 8.5],
+      "two bad in a row, flagged; the newest judged at 8.5");
+    const ex = (await asService(`select guardrail_lift_exposures($1, 'RPE143_Press', 2) as e`, [T])).rows[0].e;
+    assertEq(ex.map((x) => Number(x.target_rpe)), [8.5, 7], "each exposure carries its own prescription's target, newest first");
+  });
+
+  await check("#143 the athlete through RLS and the MCP server get the same answer; the function stays invoker and not anon's", async () => {
+    const viaRls = (await asUser(T, `select guardrail_allowed_actions($1, 'strength', '{"exercise_id":"RPE143_Squat"}') as a`, [T])).rows[0].a;
+    assertEq(viaRls, await lift("RPE143_Squat"), "same answer");
+    const fn = await one(`select prosecdef, provolatile, has_function_privilege('anon', oid, 'execute') as anon,
+                                 has_function_privilege('authenticated', oid, 'execute') as authed
+                            from pg_proc where oid = 'public.guardrail_lift_exposures(uuid, text, integer, numeric)'::regprocedure`);
+    assertEq([fn.prosecdef, fn.provolatile, fn.anon, fn.authed], [false, "s", false, true], "invoker, stable, the athlete only");
+  });
+}
+
 // --- #199 one lead per block (20261209130000) -------------------------------
 // Phases of one plan that share a day are one block, and a block has one lead:
 // two different non-null block_lead values in it are refused on every write
@@ -16492,6 +16962,202 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const ref = await rlsReference(pgliteAdapter(db), E.owner);
     const mine = (m) => new Map([...m].filter(([key]) => key.startsWith("screening_answers\u0000")));
     assertEq(diff(mine(ref), mine(device2.state)), [], "device 2 equals what RLS lets the owner see");
+  });
+}
+
+// --- ST-178: GPS routes (20261209270000) -----------------------------------------
+// docs/decisions.md 2026-12-09 "Owner decisions, taken as recommended", GPS
+// routes (ST-177): one simplified route per activity, owner-only by RLS, start
+// and end trimmed for privacy, never sent to the coach or any model. The
+// trimming itself is endurance-sync's (route.test.ts); here, the boundary.
+console.log("\nGPS routes (ST-178):");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const { createHash } = await import("node:crypto");
+  const u = (n) => `00000000-0000-4000-8000-0000000e78${String(n).padStart(2, "0")}`;
+  const E = { owner: u(1), other: u(2), bare: u(3) };
+  await db.exec(`
+    insert into auth.users (id, email) values
+      ('${E.owner}', 'st178-1@example.test'), ('${E.other}', 'st178-2@example.test'), ('${E.bare}', 'st178-3@example.test');
+    insert into user_config (user_id, tz) values ('${E.owner}', 'UTC'), ('${E.other}', 'UTC');
+  `);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const codeOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? "error";
+    }
+  };
+  const sha = (tag) => createHash("sha256").update(`st178-${tag}`).digest("hex");
+  // Activities as the sync writes them: a raw file, its hash.
+  const activity = async (uid, tag) => (await asService(
+    `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, origin, raw_file_path, raw_sha256)
+     values ($1, 'fit_upload', $2, 'run', now() - interval '1 day', 3600, 'athlete_file', $4, $3)
+     returning id`, [uid, `st178-${tag}`, sha(tag), `${uid}/${sha(tag)}.fit`])).rows[0].id;
+  // Google's published example polyline: a synthetic route, nobody's.
+  const POLY = "_p~iF~ps|U_ulLnnqC_mqNvxq`@";
+  const routeSql = `insert into activity_routes (activity_id, user_id, segments, point_count, min_lat, max_lat, min_lon, max_lon,
+                      km_markers, source_points, trim_radius_m, source_sha256, derivation_version)
+                    values ($1, $2, $3, 3, 38.5, 43.252, -126.453, -120.2, '[[1, 40.7, -120.95]]', 1200, $4, $5, 1)`;
+  const route = (activityId, uid, o = {}) => asService(routeSql,
+    [activityId, uid, o.segments ?? [POLY], o.trim ?? 200, o.sha ?? sha("a")]);
+  const A = await activity(E.owner, "a");
+  const B = await activity(E.other, "b");
+  await route(A, E.owner);
+  await route(B, E.other, { sha: sha("b") });
+
+  await check("ST-178: user_config.route_privacy_radius_m defaults to 200 m, is the owner's to change, and stays within 100 to 2,000 m", async () => {
+    assertEq((await one(`select column_default from information_schema.columns
+                          where table_schema = 'public' and table_name = 'user_config' and column_name = 'route_privacy_radius_m'`)).column_default,
+      "200", "the default, mirrored by route.ts DEFAULT_PRIVACY_RADIUS_M");
+    assertEq((await asUser(E.owner, `select route_privacy_radius_m as r from user_config`)).rows, [{ r: 200 }], "the owner reads it");
+    assertEq((await asUser(E.owner, `update user_config set route_privacy_radius_m = 500`)).affectedRows, 1, "and changes it");
+    assertEq((await asUser(E.other, `update user_config set route_privacy_radius_m = 1000 where user_id = '${E.owner}'`)).affectedRows ?? 0, 0,
+      "never another athlete's");
+    for (const bad of [0, 99, 2001]) {
+      assertEq(await codeOf(() => asUser(E.owner, `update user_config set route_privacy_radius_m = ${bad}`)), "23514", `${bad} m refused`);
+    }
+    assertEq((await one(`select route_privacy_radius_m as r from user_config where user_id = $1`, [E.owner])).r, 500, "kept");
+  });
+
+  await check("ST-178: activity_routes is owner-only: the owner reads their route; another athlete and anon read nothing", async () => {
+    assertEq((await asUser(E.owner, `select activity_id, segments from activity_routes`)).rows, [{ activity_id: A, segments: [POLY] }],
+      "the owner, their own only");
+    assertEq((await asUser(E.other, `select activity_id from activity_routes where activity_id = '${A}'`)).rows, [], "another athlete: none of it");
+    assertEq((await asUser(E.bare, `select count(*)::int as n from activity_routes`)).rows[0].n, 0, "an athlete with no routes: nothing");
+    await db.exec(`set role anon`);
+    let anon;
+    try {
+      anon = (await db.query(`select count(*)::int as n from activity_routes`)).rows[0].n;
+    } catch (e) {
+      anon = e.code;
+    } finally {
+      await db.exec(`reset role`);
+    }
+    assert(anon === "42501" || anon === 0, `anon: ${anon}`);
+    assertEq(routeMigrationPrivileges, {
+      anon_sel: false, auth_sel: true, auth_ins: false, auth_upd: false, auth_del: false,
+      svc_ins: true, svc_upd: true, svc_del: true,
+    }, "the migration's grants");
+    const pol = (await db.query(`select policyname, cmd, roles::text[] as roles from pg_policies
+                                  where schemaname = 'public' and tablename = 'activity_routes'`)).rows;
+    assertEq(pol, [{ policyname: "activity_routes_select", cmd: "SELECT", roles: ["authenticated"] }], "one policy: the owner's select");
+    assertEq((await one(`select relrowsecurity as rls from pg_class where oid = 'public.activity_routes'::regclass`)).rls, true, "RLS on");
+  });
+
+  await check("ST-178: a client cannot insert, update or delete a route, not even its own", async () => {
+    const C = await activity(E.owner, "c");
+    const own = routeSql.replaceAll("$1", `'${C}'`).replaceAll("$2", `'${E.owner}'`)
+      .replaceAll("$3", `array['${POLY}']`).replaceAll("$4", "200").replaceAll("$5", `'${sha("c")}'`);
+    assert(await codeOf(() => asUser(E.owner, own)), "a client insert is refused, even of its own activity's route");
+    const upd = await codeOf(async () => {
+      const r = await asUser(E.owner, `update activity_routes set trim_radius_m = 2000, segments = array['??'] where activity_id = '${A}'`);
+      if ((r.affectedRows ?? 0) !== 0) throw Object.assign(new Error("updated"), { code: "UPDATED" });
+    });
+    assert(upd !== "UPDATED", "a client update changes nothing");
+    const del = await codeOf(async () => {
+      const r = await asUser(E.owner, `delete from activity_routes where activity_id = '${A}'`);
+      if ((r.affectedRows ?? 0) !== 0) throw Object.assign(new Error("deleted"), { code: "DELETED" });
+    });
+    assert(del !== "DELETED", "a client delete removes nothing");
+    assertEq(await one(`select trim_radius_m, segments from activity_routes where activity_id = $1`, [A]),
+      { trim_radius_m: 200, segments: [POLY] }, "the row is as the sync wrote it");
+    assertEq((await one(`select count(*)::int as n from activity_routes where activity_id = $1`, [C])).n, 0, "no client-made route");
+  });
+
+  await check("ST-178: one route per activity, owned by its activity's owner (composite FK), gone with the activity", async () => {
+    assertEq(await codeOf(() => route(A, E.owner)), "23505", "a second row for the activity");
+    const F = await activity(E.other, "f");
+    assertEq(await codeOf(() => route(F, E.owner, { sha: sha("f") })), "23503", "a route naming someone else's activity as yours");
+    const D = await activity(E.owner, "d");
+    await route(D, E.owner, { sha: sha("d") });
+    await db.exec(`delete from activities where id = '${D}'`);
+    assertEq((await one(`select count(*)::int as n from activity_routes where activity_id = $1`, [D])).n, 0, "cascades");
+    const idx = (await db.query(`select indexdef from pg_indexes where schemaname = 'public' and tablename = 'activity_routes' order by indexname`))
+      .rows.map((r) => r.indexdef.replace(/^.* USING btree /, ""));
+    assertEq(idx, ["(activity_id, user_id)", "(activity_id)", "(user_id)"], "both foreign keys indexed (advisor lint 0001), and the key");
+  });
+
+  await check("ST-178: the table refuses an untrimmed or malformed route", async () => {
+    const E2 = await activity(E.owner, "e");
+    const cases = [
+      [{ trim: 99 }, "a radius under the 100 m floor (untrimmed)"],
+      [{ trim: 2001 }, "a radius over 2,000 m"],
+      [{ segments: [] }, "no segment"],
+      [{ segments: [""] }, "an empty segment"],
+      [{ segments: ["has space"] }, "a character outside the polyline alphabet"],
+      [{ segments: [POLY, null] }, "a null segment"],
+      [{ sha: "abc" }, "a file hash that is not a sha256"],
+      [{ segments: Array(51).fill(POLY) }, "more than 50 segments"],
+    ];
+    for (const [o, what] of cases) assertEq(await codeOf(() => route(E2, E.owner, o)), "23514", what);
+    for (const [col, val, what] of [
+      ["point_count", "1", "one point is not a line"],
+      ["point_count", "501", "over 500 points"],
+      ["min_lat", "44", "a box whose south edge is north of its north edge"],
+      ["km_markers", "'{}'::jsonb", "markers that are not an array"],
+      ["source_points", "2", "fewer points read than stored"],
+      ["derivation_version", "0", "version 0"],
+    ]) {
+      // The valid row of routeSql with one column made bad.
+      const v = { point_count: "3", min_lat: "38.5", km_markers: "'[[1, 40.7, -120.95]]'", source_points: "1200", derivation_version: "1", [col]: val };
+      const q = `insert into activity_routes (activity_id, user_id, segments, point_count, min_lat, max_lat, min_lon, max_lon,
+                   km_markers, source_points, trim_radius_m, source_sha256, derivation_version)
+                 values ($1, $2, $3, ${v.point_count}, ${v.min_lat}, 43.252, -126.453, -120.2, ${v.km_markers},
+                         ${v.source_points}, 200, $4, ${v.derivation_version})`;
+      assertEq(await codeOf(() => asService(q, [E2, E.owner, [POLY], sha("e")])), "23514", what);
+    }
+    await route(E2, E.owner, { sha: sha("e"), trim: 100 });
+    assertEq((await one(`select trim_radius_m from activity_routes where activity_id = $1`, [E2])).trim_radius_m, 100, "the floor itself is legal");
+  });
+
+  await check("ST-178: a demoted activity loses its route, and a derivation still running for it stores none", async () => {
+    // The same effort twice: Garmin's copy first, then the athlete's own FIT.
+    const copy = async (source, origin, fidelity) => (await asService(
+      `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, origin, fidelity, fit_file_id, raw_file_path, raw_sha256)
+       values ($1, $2, $3, 'run', '2026-11-01 07:00+00', 3600, $4, $5, 'st178-same-effort', $6, $7) returning id`,
+      [E.bare, source, `st178-${source}`, origin, fidelity, `${E.bare}/${sha(source)}.fit`, sha(source)])).rows[0].id;
+    const garmin = await copy("garmin", "garmin_api", 30);
+    await route(garmin, E.bare, { sha: sha("garmin") });
+    const n = async (id) => (await one(`select count(*)::int as n from activity_routes where activity_id = $1`, [id])).n;
+    assertEq(await n(garmin), 1, "canonical: its route is stored");
+    const own = await copy("fit_upload", "athlete_file", 40);
+    assertEq((await one(`select duplicate_of from activities where id = $1`, [garmin])).duplicate_of, own, "demoted");
+    assertEq(await n(garmin), 0, "its route went with it");
+    await route(garmin, E.bare, { sha: sha("garmin") });
+    assertEq(await n(garmin), 0, "a late derivation writes nothing");
+    await route(own, E.bare, { sha: sha("fit_upload") });
+    assertEq(await n(own), 1, "the canonical copy keeps its own");
+    await asService(`delete from activity_routes where activity_id = $1`, [own]);
+  });
+
+  await check("ST-178: no view, and no SQL function but export_catalogue, reads activity_routes; never synced", async () => {
+    const views = (await db.query(`select distinct v.relname::text as name
+                                     from pg_depend d
+                                     join pg_rewrite r on r.oid = d.objid
+                                     join pg_class v on v.oid = r.ev_class
+                                    where d.refobjid = 'public.activity_routes'::regclass
+                                      and v.oid <> 'public.activity_routes'::regclass`)).rows.map((r) => r.name);
+    assertEq(views, [], "no view exposes a route (a view reaches the coach, MCP and every client)");
+    const fns = (await db.query(`select n.nspname || '.' || p.proname as name
+                                   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                  where n.nspname not in ('pg_catalog', 'information_schema')
+                                    and p.prosrc ~ '\\mactivity_routes\\M'
+                                  order by 1`)).rows.map((r) => r.name);
+    assertEq(fns, ["public.activities_drop_demoted_route", "public.export_catalogue"],
+      "the personal export counts it under the caller's RLS; the demotion trigger only deletes from it");
+    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'activity_routes'`)).n, 1, "listed as never synced");
+    assertEq((await one(`select count(*)::int as n from sync.tables where tbl = 'activity_routes'`)).n, 0, "in no stream");
+  });
+
+  await check("ST-178: the personal export lists the owner's routes, counted under their RLS", async () => {
+    const row = async (uid) => (await asUser(uid, `select ordinal, key_columns, row_count::int as n from export_catalogue()
+                                                   where table_name = 'activity_routes'`)).rows[0];
+    assertEq(await row(E.owner), { ordinal: 53, key_columns: ["activity_id"], n: 2 }, "the owner's two (A and E2)");
+    assertEq((await row(E.other)).n, 1, "the other athlete's one");
+    assertEq((await row(E.bare)).n, 0, "none");
   });
 }
 

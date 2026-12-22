@@ -5,7 +5,8 @@
 // running-dynamics means and every other summary are SQL views. A parser's job
 // is to say what the file said, with NULL where it said nothing. GPS position
 // is read only to compute distance for GPX (which carries none) and is never
-// returned: the raw file keeps it, and no feature here needs it.
+// returned: the raw file keeps it. The one reader of position is route.ts,
+// which trims and simplifies it into activity_routes (ST-178).
 import { Decoder, Stream } from "@garmin/fitsdk";
 import {
   bpm,
@@ -410,22 +411,22 @@ function* scan(xml: string, name: string): Generator<{ attrs: string; body: stri
   }
 }
 
-function tag(block: string, name: string): string | null {
+export function tag(block: string, name: string): string | null {
   for (const x of scan(block, name)) return x.body.trim();
   return null;
 }
 
-function blocks(xml: string, name: string): { attrs: string; body: string }[] {
+export function blocks(xml: string, name: string): { attrs: string; body: string }[] {
   return [...scan(xml, name)];
 }
 
-function attr(attrs: string, name: string): string | null {
+export function attr(attrs: string, name: string): string | null {
   // XML allows either quote.
   const x = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(attrs);
   return x ? (x[1] ?? x[2]) : null;
 }
 
-function haversine(a: [number, number], b: [number, number]): number {
+export function haversine(a: [number, number], b: [number, number]): number {
   const R = 6371008.8;
   const rad = Math.PI / 180;
   const dLat = (b[0] - a[0]) * rad;
