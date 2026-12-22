@@ -88,9 +88,10 @@ extension PostgRESTAnalysisReads: EnduranceReads {
 
     /// The copies that do not count, of the activities that do.
     func copies(of ids: [String]) async throws -> [ActivityCopy] {
-        try await get([ActivityCopy].self, "activities", [
-            ("select", "id,duplicate_of,source,origin"),
-            ("duplicate_of", Self.inList(ids)), ("discarded_at", "is.null"),
-        ])
+        try await getByIds(ids) { ids in
+            try await self.get([ActivityCopy].self, "activities", [
+                ("select", "id,duplicate_of,source,origin"), ("duplicate_of", ids), ("discarded_at", "is.null"),
+            ])
+        }
     }
 }

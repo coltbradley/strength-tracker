@@ -8631,6 +8631,88 @@ drawn yet: the five heart-rate zones" in the native screens entry above.
   `v_run_domain_time`. Its upper boundary can be power or speed, so those
   minutes are not a regrouping of the heart-rate zones.
 
+## 2026-12-22: A corrected sport outlives the source's label (BE-107)
+
+Branch `fix/keep-corrected-sport`, 20261222400000. Attaching a file reset a
+sport the athlete had corrected, every time: Garmin's summary says `running`
+and its own FIT says `running:generic`.
+
+- **A correction stays `sport` differing from `canonical_sport(sport_raw)`.**
+  Promotion and regrouping already used that; the trigger that re-maps `sport`
+  did not. No "corrected" column, so there is no second rule to disagree.
+- **It cannot see agreement.** An athlete who picks what the source already
+  said, or whose correction a later label matches, looks uncorrected, and the
+  next label is followed. Corrections already overwritten left no trace, so no
+  held row is changed.
+- **A correction does not stop an attached file finding its other copy.** The
+  matcher compares sports, so regrouping asks again with the source's own.
+  Inserts still do not: a copy that arrives after a correction, with no shared
+  FIT file id, stays live beside it, as before.
+- **When a hidden copy takes over, the live row's annotations win** (sport,
+  RPE, name, planned day). The hidden one's are what was said before it was
+  hidden.
+
+## 2026-12-22: The Mac signs in on its own small client, and reads one account at a time (ST-165, ST-166)
+
+- **Raw HTTP, not supabase-swift.** The iPhone's sign-in (draft PR #240) uses
+  supabase-swift inside a package that also links GRDB, and is not on main.
+  The Mac needs four calls (code, verify, refresh, logout). `StrengthAuth`
+  makes them over the same `HTTPSend` as the reads, so refresh, sign-out and
+  account changes are tested on Linux with a fake server and Keychain. The
+  design, the words and the configuration names are the iPhone's. One client
+  should own sign-in for both once #240 lands.
+- **Only a short list of codes ends a session.** An unknown refusal keeps it:
+  a wrong sign-out deletes the saved reads, a wrong stay shows a banner. A 5xx
+  shows as "couldn't refresh", where the iPhone counts it as no answer; the
+  session survives in both.
+- **The saved reads have one owner marker** (`AccountCache`), as the PWA's do,
+  not a file per account as the iPhone's do: on a shared Mac the previous
+  person's routes and heart rate should be gone, not set aside.
+- **The Mac asks `app_tz()` for its zone** and shows nothing dated until it has
+  an answer, fresh or saved. This ends the 2026-12-07 stand-in. The PWA and the
+  iPhone keep the device's clock, because a phone travels with the lifter.
+- **History is read whole.** One key, and all of it is there offline. A cursor
+  per page would have made a new cache key with every new session.
+
+## 2026-12-22: Native Today and Week, read-only (ST-133, TP-14)
+
+Today and Week show lifting and running together in `StrengthUI`, wired into the
+Mac app. No migration: every read existed. Frames T1 to T8, W1 to W3 and M1 to M3
+of `2026-12-08-native-focus-and-garmin-frames.md`, less the list below.
+
+- **One server answer decides the glance.** The verdict, the lines, the account's
+  day and its time zone come from `training_picture_today`. The device's clock is
+  used only to say that a saved answer is for a day that is over, and to read again
+  when the account's day changes.
+- **The `today` line of that answer is not used.** It lists days of programs the
+  athlete has not confirmed. The screens read confirmed programs' days, as the PWA
+  does. `v_weekly_summary.planned_days` counts the same days, so Week says how many
+  of its planned days belong to a program not confirmed.
+- **An unconfirmed season leads nothing.** The answer carries the season without
+  saying whether it is confirmed, so `training_plans.confirmed_at` is read beside
+  it. A draft season, no season and a season with no lead are each named, and all
+  three are laid out as balanced.
+- **Planned runs are unknown, and said to be.** No table holds them. A recorded run
+  is therefore never tagged "Added".
+- **Load is the server's.** Rated and estimated load are printed apart, with what is
+  unrated or withheld counted. Per-session load is the session-load views'.
+- **Refreshing is all or nothing.** If one part is refused, the whole saved day is
+  shown as not refreshed, never a mix of two moments.
+- `check-selects.mjs` now checks each key the app decodes from
+  `training_picture_today` against the function's body.
+
+Left out, because it writes: starting a lift or run, choosing the lead (T4a),
+confirming or declining a transition (X1 to X4, M6), adding a session, the one-tap
+effort rating, copying to the watch.
+
+Left out, because nothing can answer it yet or it needs its own change: planned runs
+with their steps and delivery receipts; planned loads and sets by reps (the staging
+rules in `docs/rules/loads.md` have no Swift port, so only exercise names show); the
+line on hours between two sessions; minutes per intensity domain per week; fuel and
+gut per run; ramp warnings and streaks; the season strip and trend cards on the Mac
+dashboard; links from a line to its history. A past week is laid out by the current
+lead, not the lead it had. The iPhone app is not wired up (PR #240 is its own).
+
 ## 2026-12-22: Native Trends: which view each card reads, and what is left out (ST-134)
 
 Branch `feat/native-trends`. The Trends frames (R1 to R3, and the cards of M1

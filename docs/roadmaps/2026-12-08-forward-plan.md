@@ -76,7 +76,7 @@ anyone thinking about it.
 | Coach               | Deployed, context built on the server, drafts confirmed in the app.                                                                                                              | ST-65                        |
 | Garmin              | Personal API ingest from the Mac mini; workouts, courses and maps to the watch over USB. History backfill not run. Routes are stored (ST-178) once the backfill runs. Activity list, detail and wellness screens exist in StrengthUI and the Mac shell, on sample data (2026-12-22), and so do the Trends cards (ST-134). | ST-144, ST-179, ST-180       |
 | iPhone              | PR #240 is #43 brought up to `main` (2026-12-22); it waits on ST-145. Swift CI tests its packages but does not compile the app itself.                                                                         | ST-89                        |
-| Mac                 | Shell merged, runs on fixtures only.                                                                                                                                             | ST-91 (reopened)             |
+| Mac                 | Read-only on the signed-in account (ST-165, ST-166, 2026-12-22): history, endurance, body, trends, season. Plan editor and Garmin delivery not built.                            | ST-91 (reopened)             |
 | Sync                | Option (B) decided (#84). Server half in PR #86 needs fixes; Swift client not started.                                                                                           | ST-136, ST-164, ST-167       |
 | Access              | Sign-up is open and the iPhone app creates an account for any email. TestFlight is the only distribution; builds expire after 90 days.                                           | ST-173, ST-190               |
 | Backups             | No backup or restore procedure is documented, and no restore has been tested.                                                                                                    | ST-189                       |
@@ -140,8 +140,9 @@ Starts now; it does not wait for lane A to exit.
    list is what "seamless" means. The iPhone's screens move from
    fetch-and-cache to the local store as it lands.
 3. **Mac on real data (M7a):** ST-168 (first signed Mac build, Mac CI) can
-   start now. ST-165 (sign-in and real reads, reusing the iPhone's sign-in
-   from ST-149), then ST-166 (read fixes). The Mac adopts the ST-167 store
+   start now. ST-166 (read fixes) and ST-165 (sign-in and real reads) are
+   built ahead of ST-149, with their own sign-in over the iPhone's design
+   (`docs/decisions.md` 2026-12-22). The Mac adopts the ST-167 store
    when it exists. Full Mac parity stays under ST-91.
 
 ### Lane C: endurance and Garmin on native

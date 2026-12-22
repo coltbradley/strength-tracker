@@ -6883,6 +6883,102 @@ await db.exec("reset role;");
     assert(lock > 0 && lock < src.indexOf("update activities"), "the import lock comes before any row lock");
   });
 
+  // ---- BE-107 follow-up: a sport the athlete corrected. "Corrected" has one
+  // definition: sport differs from canonical_sport(sport_raw).
+  const correct = (id, set) => asUser(GA, `update activities set ${set} where id = $1`, [id]);
+  const sportOf = async (id) => { const r = await actRow(id); return [r.sport, r.sport_raw]; };
+
+  await check("BE-107: a corrected sport survives the file attached to it; one nobody corrected follows the file", async () => {
+    const at = "2025-03-01T07:00:00Z";
+    const g = await svcAct({ source: "garmin", ext: "sport-a", at, fidelity: 10 });
+    await correct(g.id, "sport = 'hike'");
+    assertEq(await attach(g.id, { at, raw: "running:trail" }), true, "attached");
+    assertEq(await sportOf(g.id), ["hike", "running:trail"], "the correction is kept, the file's label recorded");
+    // The everyday case: Garmin's summary and its own FIT never spell it alike.
+    const day = "2025-03-02T07:00:00Z";
+    const same = await svcAct({ source: "garmin", ext: "sport-b", at: day, fidelity: 10 });
+    await correct(same.id, "sport = 'treadmill_run'");
+    await attach(same.id, { at: day, raw: "running:generic" });
+    assertEq(await sportOf(same.id), ["treadmill_run", "running:generic"], "a new spelling of the same sport");
+    const free = await svcAct({ source: "garmin", ext: "sport-c", at: "2025-03-03T07:00:00Z", fidelity: 10 });
+    await attach(free.id, { at: "2025-03-03T07:00:00Z", raw: "running:trail" });
+    assertEq(await sportOf(free.id), ["trail_run", "running:trail"], "uncorrected follows the file");
+  });
+
+  await check("BE-107: a corrected sport survives re-syncs that rename the source's label; an uncorrected one follows each", async () => {
+    const [mine, free] = [await svcAct({ source: "garmin", ext: "sport-d", at: "2025-03-04T07:00:00Z", fidelity: 30 }),
+      await svcAct({ source: "garmin", ext: "sport-e", at: "2025-03-05T07:00:00Z", fidelity: 30 })];
+    await correct(mine.id, "sport = 'walk'");
+    for (const [raw, mapped] of [["trail_running", "trail_run"], ["hiking", "hike"]]) {
+      await asService(`update activities set sport_raw = $1 where id = any($2)`, [raw, [mine.id, free.id]]);
+      assertEq([await sportOf(mine.id), await sportOf(free.id)], [["walk", raw], [mapped, raw]], raw);
+    }
+    await asService(`insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s)
+      values ($1, 'garmin', 'sport-d', 'running', 'running', '2025-03-04T07:00:00Z', 3600)
+      on conflict (user_id, source, external_id) do update set sport_raw = excluded.sport_raw, sport = excluded.sport`, [GA]);
+    assertEq(await sportOf(mine.id), ["walk", "running"], "an upsert that carries a sport too");
+  });
+
+  await check("BE-107: regrouping carries a correction to the winner, whichever copy it was made on", async () => {
+    // Made on the summary; the held upload wins.
+    const up = await svcAct({ source: "fit_upload", ext: "sport-up", at: "2025-03-06T07:10:00Z", fidelity: 40, file: "570:1" });
+    const g = await svcAct({ source: "garmin", ext: "sport-f", at: "2025-03-06T07:00:00Z", fidelity: 10 });
+    assertEq(g.duplicate_of, null, "live beside the upload");
+    await correct(g.id, "sport = 'hike'");
+    await attach(g.id, { at: "2025-03-06T07:10:00Z", raw: "running:generic", file: "570:1" });
+    assertEq([(await actRow(g.id)).duplicate_of, (await sportOf(up.id))[0]], [up.id, "hike"], "carried to the upload");
+    // Made on the held copy; the attached summary wins.
+    const gpx = await svcAct({ source: "archive", ext: "sport-gpx", at: "2025-03-07T07:10:00Z", fidelity: 20, file: "570:2" });
+    const g2 = await svcAct({ source: "garmin", ext: "sport-g", at: "2025-03-07T07:00:00Z", fidelity: 10 });
+    await correct(gpx.id, "sport = 'walk'");
+    await attach(g2.id, { at: "2025-03-07T07:10:00Z", raw: "running:trail", file: "570:2" });
+    assertEq([(await actRow(gpx.id)).duplicate_of, await sportOf(g2.id)], [g2.id, ["walk", "running:trail"]], "carried to the summary's row");
+  });
+
+  await check("BE-107: keeping a correction does not leave the effort live twice when only the time window can match it", async () => {
+    // Different sport while the summary was corrected, so the GPX stayed live.
+    const at = "2025-03-08T07:00:00Z";
+    const g = await svcAct({ source: "garmin", ext: "sport-h", at, fidelity: 10 });
+    await correct(g.id, "sport = 'treadmill_run'");
+    const gpx = await svcAct({ source: "fit_upload", ext: "sport-h-gpx", at, fidelity: 20 });
+    assertEq(gpx.duplicate_of, null, "held apart by the correction");
+    await attach(g.id, { at, raw: "running:generic", file: "570:3" });
+    assertEq(await liveFor(`started_at::date = '2025-03-08'`, []), [g.id], "one live row after the attach");
+    assertEq((await sportOf(g.id))[0], "treadmill_run", "with the correction");
+  });
+
+  await check("BE-107: a hidden copy that takes over shows the athlete's latest words, not the ones it was hidden with", async () => {
+    const takeover = async (n, later) => {
+      const at = `2025-03-${n}T07:00:00Z`;
+      const g = await svcAct({ source: "garmin", ext: `sport-${n}`, at, fidelity: 10, file: `571:${n}` });
+      await correct(g.id, "sport = 'hike', perceived_rpe = 3, rpe_recorded_at = now(), name = 'Old'");
+      const gpx = await svcAct({ source: "archive", ext: `sport-${n}-gpx`, at, fidelity: 20, file: `571:${n}` });
+      assertEq((await actRow(g.id)).duplicate_of, gpx.id, "hidden behind the higher copy");
+      await correct(gpx.id, later);
+      await attach(g.id, { at, raw: "running:trail", file: `571:${n}` });
+      const r = await actRow(g.id);
+      assertEq([r.duplicate_of, (await actRow(gpx.id)).duplicate_of], [null, g.id], "took over");
+      return [r.sport, r.perceived_rpe, r.name];
+    };
+    assertEq(await takeover("09", "sport = 'walk', perceived_rpe = 6, name = 'New'"), ["walk", 6, "New"], "the later edits win");
+    assertEq(await takeover("10", "sport = 'run'"), ["trail_run", 3, "Old"], "a correction taken back is not revived");
+  });
+
+  // The limit of the definition: a sport equal to the source's own mapping
+  // leaves no trace of having been chosen.
+  await check("BE-107: known limit: agreeing with the source is not recorded as a correction", async () => {
+    const g = await svcAct({ source: "garmin", ext: "sport-limit", at: "2025-03-11T07:00:00Z", fidelity: 10 });
+    await correct(g.id, "sport = 'run'");
+    await attach(g.id, { at: "2025-03-11T07:00:00Z", raw: "running:trail" });
+    assertEq((await sportOf(g.id))[0], "trail_run", "confirmed as run, then follows the file");
+    const h = await svcAct({ source: "garmin", ext: "sport-limit2", at: "2025-03-12T07:00:00Z", fidelity: 10 });
+    await correct(h.id, "sport = 'trail_run'");
+    await attach(h.id, { at: "2025-03-12T07:00:00Z", raw: "running:trail" });
+    assertEq((await sportOf(h.id))[0], "trail_run", "the file agrees");
+    await asService(`update activities set sport_raw = 'running' where id = $1`, [h.id]);
+    assertEq((await sportOf(h.id))[0], "run", "so a later rename is followed");
+  });
+
   // ---- ST-57 (BE-113): measurements that contradict each other
   const measured = async (o) => (await asService(`insert into activities
       (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, avg_hr, max_hr, measurement_conflicts)

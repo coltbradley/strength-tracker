@@ -190,7 +190,7 @@ struct FixtureTests {
         let reads = FixtureReads()
         let history = try #require(await reads.history(limit: 50))
         #expect(HistoryModel.weeks(history.value, timeZone: utc).flatMap(\.rows).count == FixtureReads.sessions.count)
-        let trends = try #require(await reads.liftTrends(since: "2026-01-01"))
+        let trends = try #require(await reads.liftTrends(weeks: 26))
         #expect(LiftTrends.build(trends.value, timeZone: utc).count == 3)
         let season = try #require(await reads.season())
         #expect(SeasonTimeline.build(season.value, today: "2026-12-07")?.lanes.count == 2)
