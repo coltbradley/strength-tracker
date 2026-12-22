@@ -203,7 +203,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   because PGlite (the validation path) has no `btree_gist`. That trigger and
   the one-lead rule read other rows, so `plan_phases_lock_plan` locks the plan
   row first (20261222200000, ST-54): without it two owner writes at once each
-  miss the other and both pass. A phase lies inside its plan's dates, a plan is
+  miss the other and both pass.
+  An owner's UPDATE of phases takes the `training_plan:` athlete lock before any
+  row (`plan_phases_writer_lock`, 20261222800100, #257), as replacing or
+  confirming a plan does: athlete, phases, plan.
+  A phase lies inside its plan's dates, a plan is
   not pulled in past its phases, and a superseded plan and its phases never
   change, for any role (20261222700200, ST-62); a phase already outside keeps
   every edit that does not touch its dates. `programs.phase_id`
@@ -225,9 +229,6 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   against the live plan (`cap_open_proposals()`, #116). It freezes the gate
   evaluation of the phase it leaves, cites the ids it rests on and stores how
   it was made (#189; `coach-and-mcp.md` § Coach: proposal provenance).
-  An owner's UPDATE of phases takes the `training_plan:` athlete lock before any
-  row (`plan_phases_writer_lock`, 20261222800100, #257), as replacing or
-  confirming a plan does: athlete, phases, plan.
 
 ## One lead per block
 

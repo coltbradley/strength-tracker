@@ -12,10 +12,11 @@ Branch of origin: `feat/strengthcore-swift`.
 | Path | Package | Holds | State |
 | --- | --- | --- | --- |
 | `StrengthCore/` | `StrengthCore` | Domain types and the pure rules: load maths, display formatting, correction rules, round and rest maths, RPE scale. Foundation only, no I/O, builds on Linux. | Started (this directory) |
-| `StrengthStore/` | `StrengthStore` | Local SQLite schema (GRDB), mutation log, overlay projection, local views, per-account database files, export and repair. | Not started |
-| `StrengthSync/` | `StrengthSync` | Download engine adapter and the upload worker. | Not started |
+| `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the first local reads. Later: mutation log, overlay projection, the screens' local views, export and repair. | Started: the store, not used by an app yet |
+| `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Started: the pull, not used by an app yet |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
 | `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, body, trends, season; Garmin placeholder |
+| `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers (generated, never edited). | |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 in draft PR #43 |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Stub |
 
@@ -121,6 +122,53 @@ itself is what should change, that is a behaviour change: regenerate the
 vectors (`npm --prefix pwa run vectors`) with a `docs/decisions.md` entry, as
 `vectors/README.md` requires, and change both implementations in the same
 change.
+
+## StrengthStore and StrengthSync
+
+Branch of origin: `feat/native-sync-store` (ST-167, first stage). Plan, and what
+is left: `docs/superpowers/plans/2026-12-22-native-sync-store.md`. The contract
+they implement: `docs/superpowers/specs/2026-12-08-sync-pull-contract.md`.
+
+```
+StrengthStore/Sources/SyncedStore/
+  LocalStore.swift      the account's file, its schema, applying a page
+  StreamGroup.swift     the groups in pull order, a cursor's position, "synced as of"
+  PullPage.swift        one answer, checked before any of it is used
+  Reads.swift           sessions, live sets, an exercise's name, one row
+StrengthSync/Sources/SyncPull/
+  PullEngine.swift      groups, rounds, resets, retries, one more pass per ping
+  PullRequest.swift     the request, and what each kind of answer means
+```
+
+- **The modules are `SyncedStore` and `SyncPull`,** not the package names. The
+  iPhone branch (#240) already has modules called StrengthStore (its mutation
+  log) and StrengthSync (its upload worker), and an app cannot link two modules
+  with one name.
+- **A page and its cursor are one transaction.** Killed anywhere, the device
+  goes on from the last page it really has.
+- **Rows are kept as the server's text,** whole, under the server's table name
+  and key. Unknown columns and tables are kept too. A number keeps its digits.
+- **A missing `r` is not a null `r`.** Null deletes the row; missing makes the
+  page unreadable, and nothing of it is used.
+- **A reset never blanks a screen.** The old rows stay readable, as of their own
+  time, until the re-read is done; then what it did not deliver goes.
+- **One file per account, with the owner written inside.** Only a uuid names a
+  file; a token of another account is not sent; a page holding another account's
+  row is refused whole.
+- **No answer, 401 and a refusal are three failures** (`PullFailure`). None of
+  them ends a session or deletes a row. One group refused does not stop the
+  others.
+- **`PullResult.isWhole`** is what the overlay must wait for (contract section
+  3): the ledger group finished, then every group finished a round that began in
+  this pass.
+- **Migrations are additive,** and `SchemaTests` pins v1.
+
+```bash
+native/scripts/swift-test.sh native/StrengthStore
+native/scripts/swift-test.sh native/StrengthSync
+node scripts/build-sync-pull-fixtures.mjs            # record again, after a migration changed a synced table
+node --test scripts/sync-pull-fixtures.test.mjs      # is the recording current?
+```
 
 ## StrengthUI and the Mac app
 
