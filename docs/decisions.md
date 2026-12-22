@@ -8712,3 +8712,14 @@ line on hours between two sessions; minutes per intensity domain per week; fuel 
 gut per run; ramp warnings and streaks; the season strip and trend cards on the Mac
 dashboard; links from a line to its history. A past week is laid out by the current
 lead, not the lead it had. The iPhone app is not wired up (PR #240 is its own).
+
+## 2026-12-22: Small data rules moved into the database (ST-58, ST-59, ST-62, ST-30)
+
+Each judges new writes only. Rows that already break a rule are counted in the
+migration's output (counts only; deploy logs are public) and never changed.
+Triggers, not `CHECK ... NOT VALID`, because a check is judged again on every
+later update of an old row and would block unrelated edits and stamps.
+
+- **A referral is not acknowledged before it was made (ST-58,
+  20261222700000).** A referral dated before `reported_at` is a late entry and
+  stays legal, as does an acknowledgement with no referral date.

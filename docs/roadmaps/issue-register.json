@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 228,
+    "completed_code": 229,
     "decision": 19,
-    "needs_reproduction": 14,
+    "needs_reproduction": 13,
     "deferred": 7
   },
   "status_contract": {
@@ -16531,17 +16531,21 @@
       "source_ids": [
         "A-102"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/migrations/20260907040000_subjective_capture.sql:357 referred_at/referral_acknowledged_at columns."
+        "supabase/migrations/20260907040000_subjective_capture.sql:357 referred_at/referral_acknowledged_at columns.",
+        "ST-58 (2026-12-22, fix/small-data-bugs): supabase/migrations/20261222700000_referral_chronology.sql adds red_flags_referral_order, which refuses referral_acknowledged_at earlier than referred_at on a write that sets either time. A referral dated before the report (a late entry) and an acknowledgement with no referral date stay legal. Reproduced at 5f8a3065: the owner's own insert of an acknowledgement a day before its referral was accepted. No client writes these columns yet."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-58 (2026-12-22): scripts/validate-db.mjs, three \"ST-58\" checks (insert, update of either time, late entries, a row already out of order). RED without the migration: the refusal and the existing-row check. GREEN with it."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Probe ack-before-referral and referral-before-report under owner role; add chronology guards only after valid delayed-entry cases specified.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "After deploy, read the migration's notice for how many existing rows are out of order. They are counted, not changed.",
       "files": [
-        "supabase/migrations/20260907040000_subjective_capture.sql"
+        "supabase/migrations/20260907040000_subjective_capture.sql",
+        "supabase/migrations/20261222700000_referral_chronology.sql",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Impossible acknowledgement chronology refused; legitimate backfilled referral dates allowed."
@@ -16559,10 +16563,10 @@
       "notes": "No focused current chronology reproduction completed.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Probe ack-before-referral and referral-before-report under owner role; add chronology guards only after valid delayed-entry cases specified.",
+      "implementation_boundary": "Implemented on fix/small-data-bugs (ST-58).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16570,6 +16574,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-58: reproduced and fixed; 20261222700000 refuses an acknowledgement earlier than its referral, on new writes only."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-114"

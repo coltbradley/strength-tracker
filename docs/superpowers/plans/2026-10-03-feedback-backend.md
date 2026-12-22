@@ -2206,12 +2206,13 @@ Implementation receipt: ST-57 (2026-12-22, fix/activity-and-phase-races): main s
 
 ### BE-114: Referral timestamp chronology
 
-Status: `needs_reproduction`. Sources: `A-102`.
+Status: `completed_code`. Sources: `A-102`.
 
 Files:
 
 - Reference: `supabase/migrations/20260907040000_subjective_capture.sql`.
 - Extend test: `scripts/validate-db.mjs`.
+- Create: `supabase/migrations/20261222700000_referral_chronology.sql`.
 
 Evidence: supabase/migrations/20260907040000_subjective_capture.sql:357 referred_at/referral_acknowledged_at columns.
 
@@ -2219,12 +2220,14 @@ Acceptance assertions:
 
 - Impossible acknowledgement chronology refused; legitimate backfilled referral dates allowed..
 
-Investigation boundary: Probe ack-before-referral and referral-before-report under owner role; add chronology guards only after valid delayed-entry cases specified.
+Implementation boundary: ST-58, branch `fix/small-data-bugs`. Original investigation boundary: Probe ack-before-referral and referral-before-report under owner role; add chronology guards only after valid delayed-entry cases specified.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-58 (2026-12-22, fix/small-data-bugs): supabase/migrations/20261222700000_referral_chronology.sql adds red_flags_referral_order, which refuses referral_acknowledged_at earlier than referred_at on a write that sets either time. A referral dated before the report (a late entry) and an acknowledgement with no referral date stay legal. Reproduced at 5f8a3065: the owner's own insert of an acknowledgement a day before its referral was accepted. No client writes these columns yet. ST-58 (2026-12-22): scripts/validate-db.mjs, three "ST-58" checks (insert, update of either time, late entries, a row already out of order). RED without the migration: the refusal and the existing-row check. GREEN with it.
 
 <a id="be-115"></a>
 

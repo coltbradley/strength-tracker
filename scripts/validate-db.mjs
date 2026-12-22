@@ -17554,5 +17554,52 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// ---- ST-58: rules the MCP tools or the app kept, now kept by the database ----
+{
+  const SU = "00000000-0000-4000-8000-0000000a5801";
+  await db.exec(`insert into auth.users (id, email) values ('${SU}', 'st58@example.test')`);
+  const codeAs = (sql, params) => attemptCode(() => asUser(SU, sql, params));
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  // A row from before the rule: written with the table's own triggers off.
+  const legacy = async (table, trigger, fn) => {
+    await db.exec(`alter table ${table} disable trigger ${trigger}`);
+    try { return await fn(); } finally { await db.exec(`alter table ${table} enable trigger ${trigger}`); }
+  };
+  // The migration's own count of what is already there, run again now.
+  const countNotice = async (file) => {
+    const sql = await readFile(join(root, "supabase/migrations", file), "utf8");
+    const notices = [];
+    await db.exec(sql.slice(sql.lastIndexOf("do $$")), { onNotice: (n) => notices.push(n.message) });
+    return notices.join("\n");
+  };
+
+  const flag = (referred, acknowledged, reported = "now()") =>
+    `insert into red_flags (id, user_id, focal_bone_tenderness, reported_at, referred_at, referral_acknowledged_at)
+     values (gen_random_uuid(), '${SU}', true, ${reported}, ${referred}, ${acknowledged}) returning id`;
+
+  await check("ST-58: a referral acknowledged before it was made is refused, on insert and on update", async () => {
+    assertEq(await codeAs(flag("now() - interval '1 day'", "now() - interval '2 days'")), "23514", "insert");
+    const id = (await asUser(SU, flag("now() - interval '2 days'", "null"))).rows[0].id;
+    assertEq(await codeAs(`update red_flags set referral_acknowledged_at = now() - interval '3 days' where id = $1`, [id]), "23514", "acknowledged too early");
+    await asUser(SU, `update red_flags set referral_acknowledged_at = now() - interval '1 day' where id = $1`, [id]);
+    assertEq(await codeAs(`update red_flags set referred_at = now() where id = $1`, [id]), "23514", "referral moved past its acknowledgement");
+  });
+
+  await check("ST-58: late entries stay legal: referred before reported, acknowledged at once, and no referral date", async () => {
+    for (const sql of [flag("now() - interval '7 days'", "now()"), flag("now()", "now()"), flag("null", "now()"), flag("null", "null")]) {
+      assertEq((await asUser(SU, sql)).rows.length, 1, sql);
+    }
+  });
+
+  await check("ST-58: a row already out of order is counted, kept, and editable elsewhere", async () => {
+    const id = (await legacy("red_flags", "red_flags_referral_order",
+      () => db.query(flag("now()", "now() - interval '1 day'")))).rows[0].id;
+    assert((await countNotice("20261222700000_referral_chronology.sql")).includes("ST-58: 1 existing"), "counted");
+    await asUser(SU, `update red_flags set night_or_rest_pain = true where id = $1`, [id]);
+    assertEq((await one(`select night_or_rest_pain as n, referral_acknowledged_at < referred_at as bad from red_flags where id = $1`, [id])),
+      { n: true, bad: true }, "edited, its times untouched");
+  });
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

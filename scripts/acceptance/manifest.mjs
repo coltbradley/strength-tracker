@@ -765,6 +765,7 @@ export const LAB = {
   "BE-107": "Needs two imports of one activity interleaved; plan-confirm-race.test.mjs does it on a throwaway Postgres.",
   "BE-111": "Needs a crash between fact insert and processed stamp.",
   "BE-113": "Needs a provider activity with contradictory measurements, which cannot be produced on demand; validate-db covers it.",
+  "BE-114": "No client writes the referral times yet; validate-db covers both write paths of the table.",
 };
 
 // --- diagnostics --------------------------------------------------------------
