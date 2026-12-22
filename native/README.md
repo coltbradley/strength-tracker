@@ -143,9 +143,15 @@ StrengthUI/
                                     streams, routes, notes, wellness, bodyweight
     FixtureReads.swift FixtureEnduranceReads.swift
                                     made-up data for previews and the shell
+    TrainingTrendsReads.swift PostgRESTTrainingTrendsReads.swift
+    FixtureTrainingTrendsReads.swift
+                                    the Trends page, one read per card
   Sources/StrengthPresentation/     pure view models, builds on Linux
     History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
     Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
+    TrendsPage.swift LoadTrend.swift LegsTrend.swift StrengthPanel.swift
+    RunIntensityTrend.swift FeelTrend.swift
+                                    the Trends cards, and their order from the block's lead
   Sources/GarminDelivery/           the USB delivery seam (contract only)
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
@@ -172,6 +178,9 @@ Rules this code is held to:
   request tells the map's provider where the athlete runs.
 - **Wellness signals stay apart**, each with its count. No composite, and no
   colour or word says a night was good or bad.
+- **Each Trends card has its own read** (`TrainingTrendsReads`), so a refused
+  running view never empties a strength card. Rated and estimated load are two
+  figures, never one sum; a week with no known value is marked "?", never zero.
 - **Offline is not refused.** No response serves the cache as offline; an
   answered error or an unreadable body serves it as "couldn't refresh".
 - **Garmin receipts claim only what was proven**, word for word the receipts

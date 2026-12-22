@@ -8593,3 +8593,38 @@ from `pg_get_viewdef` of the replayed chain (20261222100000).
     is wrong. When elapsed time is 0, moving time is kept and elapsed is named.
   - Held rows are moved the same way by the migration, losslessly.
   - `activity_laps` is not covered; its raw file can be parsed again.
+
+## 2026-12-22: Native Trends: which view each card reads, and what is left out (ST-134)
+
+Branch `feat/native-trends`. The Trends frames (R1 to R3, and the cards of M1
+to M3) in `StrengthUI` and one Mac pane. No migration: every figure drawn
+already had a view.
+
+| Card | Reads |
+| --- | --- |
+| Load | `v_weekly_load_vs_usual`, `v_weekly_session_load`, `v_load_trend` |
+| Strength | `v_primary_lifts`, `v_primary_lift_trend`, `v_strength_benchmark_points` |
+| Legs | `v_legs_weekly` |
+| Running intensity | `v_run_domain_time`, `v_run_best_efforts`, `v_zone_sets` |
+| How you feel | `v_wellbeing_signals`, `v_wellness_signals` |
+| Order | `training_plans.lead`, `v_phase_state`, `plan_phases.block_lead` |
+
+- **The lead orders the cards and hides none.** Strength lead: Load, Strength,
+  Legs, Intensity, Feel. Any other lead, or none: Load, Legs, Intensity,
+  Strength, Feel. Current phases with different leads read as balanced, and
+  the page says so.
+- **Each card is its own read and cache entry,** so strength never waits on a
+  running view. The saved answer keeps the window it covers.
+- **The load bar's running part is not split by intensity,** as spec 3.4
+  suggests. No view splits a session's load by domain, and domain minutes go
+  back 56 days, not 26 weeks. The minutes are drawn per run instead, and are
+  not added up.
+- **The load lines are drawn but never printed as numbers:** they mix rated and
+  estimated sessions, and the page keeps those apart in every figure. A 14-day
+  gap is read from the server's own 7-day session counts.
+- **The existing lift trends screen stays,** and the Strength card links to it.
+  Weight and the wellness charts are linked on Body, not repeated.
+- **Not drawn:** the next allowed longest run (the view has only each week's
+  cap), power bests, feel tags, open injury episodes, gut symptoms, and the
+  sessions behind a week (counts only). The season strip and session cards of
+  M1 to M3 belong to ST-133 and the Season pane.
