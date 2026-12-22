@@ -207,6 +207,13 @@ with its `at` time. The spec §6 table stands. The views added since then:
 | `v_phase_state`, `v_phase_transition_proposals`, `v_disruptions`, `v_disruption_proposals`, `v_activity_annotation_proposals`, `v_race_debrief_proposals`, `v_injury_proposals`, `v_adaptation_proposals`, `v_active_adaptations`, `v_active_guardrail_overrides` | local port: proposal and "current" filters over synced rows, held to parity vectors |
 | guardrail evaluation (`v_strength_gate_inputs`, `v_strength_fatigue_flags`, `v_training_gaps`, `v_wellbeing_signals`, `v_weekly_continuity`, `v_weekly_session_load`, `v_endurance_session_load`, `v_strength_session_load`, `v_gear_mileage`, `v_race_lap_splits`, `v_strength_benchmarks`, capacity views) | RPC and cache with "as of": derived metrics stay in SQL |
 
+Found when porting them (2026-12-22): `v_activity_annotations`,
+`v_activity_annotation_proposals` and `v_race_debriefs` are not row filters over
+synced tables. Each follows `duplicate_of` through an activity the pull filters
+out, so a device cannot answer them when the note or the race names the hidden
+copy. Until the pull carries that link, call them and cache the result
+(`scripts/local-views-fixtures.test.mjs` holds the case).
+
 ## 5. The ping
 
 After a write commits, the server sends one Realtime Broadcast per affected user per

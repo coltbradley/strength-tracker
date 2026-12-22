@@ -24,6 +24,9 @@ public enum LocalStoreError: Error, Equatable, Sendable {
     case superseded
     /// The page holds a row of another account. Nothing of it was kept.
     case foreignRow(table: String)
+    /// The account's time zone is one this device does not know, so neither is
+    /// its day.
+    case unknownTimeZone(String)
 }
 
 public final class LocalStore: Sendable {
@@ -133,6 +136,13 @@ public final class LocalStore: Sendable {
                 CREATE INDEX synced_rows_by_group ON synced_rows (grp, pass);
                 CREATE INDEX sets_by_session ON synced_rows (json_extract(r, '$.session_id')) WHERE tbl = 'sets';
                 CREATE INDEX sessions_by_start ON synced_rows (json_extract(r, '$.started_at')) WHERE tbl = 'sessions';
+                """)
+        }
+        // A day's exercises, counted and listed: without it each day of a week
+        // reads every prescription there is (measured, docs/decisions.md).
+        m.registerMigration("v2") { db in
+            try db.execute(sql: """
+                CREATE INDEX prescriptions_by_day ON synced_rows (json_extract(r, '$.planned_workout_id')) WHERE tbl = 'prescriptions';
                 """)
         }
         return m

@@ -39,6 +39,18 @@ status: active
 | Epoch, schema, retention resets (6) | the recording has all three; `RereadTests` |
 | Errors (7) | `AnswerTests` |
 
+## Stage 2: the local views (branch `feat/native-local-views`)
+
+Item 4 below, packages only. Inventory (2026-12-22): no other branch has one.
+
+| Part | Where |
+| --- | --- |
+| 16 views over the synced rows, and following an answer | `native/StrengthStore`: `LocalViews.swift`, `LocalReads.swift`, `ViewRows.swift` |
+| The real views' answers on a set clock, with a check that they are current | `scripts/build-local-views-fixtures.mjs`, `scripts/local-views-fixtures.test.mjs` |
+| Parity, and each rule broken in turn | `LocalViewsTests` |
+
+Not ported, with the reason: `docs/decisions.md`, 2026-12-22, "Local views".
+
 ## Left for later stages of ST-167
 
 1. **Measure on a phone.** Decision (B) is to be revisited with numbers if the
@@ -48,8 +60,9 @@ status: active
    `PullEngine.stop()`, then `LocalStore.erase()`.
 3. **Overlay:** the mutation log's pending writes over these rows, dropped only
    after a pass that `isWhole`, for ledger rows held before its data rounds began.
-4. **Local views** the screens use, held to parity with SQL, and change
-   observation for SwiftUI.
+4. **Local views:** done (stage 2), but for `v_activity_annotations`,
+   `v_activity_annotation_proposals` and `v_race_debriefs`. They need the pull to
+   say which activity a hidden duplicate counts as.
 5. **The Realtime ping,** and pulls on launch, foreground, reconnect, upload and a
    slow timer. `pull()` already coalesces.
 6. **"Empty" as server-confirmed:** freshness from `GroupState.syncedAt` plus no
