@@ -1,0 +1,94 @@
+// Made-up activities and nights for the Mac shell, previews and tests. The
+// route is an invented loop in open ocean. No real person's data.
+
+import Foundation
+
+extension FixtureReads: EnduranceReads {
+    public func activities(limit: Int) async -> Cached<ActivityPage>? {
+        wrap(ActivityPage(activities: Array(Self.efforts.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks))
+    }
+
+    public func activity(id: String) async -> Cached<ActivityDetail>? {
+        guard let a = Self.efforts.first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        guard id == "a-trail" else {
+            return wrap(ActivityDetail(activity: a, streams: a.sport == "treadmill_run" ? Self.streams(2_400, hilly: false) : []))
+        }
+        return wrap(ActivityDetail(
+            activity: a, copies: Self.effortCopies, laps: Self.effortLaps, streams: Self.streams(9_612, hilly: true),
+            descent: ActivityDescent(computedAscentM: 1_342, computedDescentM: 1_365),
+            domains: RunDomainTime(moderateS: 7_320, heavyS: 2_040, severeS: 240, notEvaluableS: 0, lowerBasis: "aet_hr", upperBasis: "power"),
+            note: ActivityNote(carbsG: 180, carbsGPerH: 71.2, sodiumMg: 900, fluidMl: 1_500, giSymptoms: 1,
+                               gearId: "g-1", gearName: "Trail shoes", hrSource: "chest_strap", note: "Felt strong on the last climb."),
+            gear: GearMileage(distanceKm: 412, withoutDistance: 0),
+            route: ActivityRoute(segments: ["_ibE~reK_pR_pR_pR~oR~oR~oR~oR_pR"],
+                                 kmMarkers: [[5, 1.0312, -65.9688], [10, 1.0312, -66.0]], trimRadiusM: 200)
+        ))
+    }
+
+    public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {
+        wrap(WellnessSnapshot(signals: Self.signals, nights: Self.nights.filter { $0.day >= since }, weighIns: Self.weighIns))
+    }
+
+    static let efforts = [
+        Activity(id: "a-tread", sport: "treadmill_run", startedAt: "2026-12-07T06:40:00+00:00", elapsedS: 2_400, movingS: 2_400,
+                 distanceM: 7_100, avgHr: 136, maxHr: 151, perceivedRpe: 3, rpeRecordedAt: "2026-12-07T07:48:00+00:00",
+                 origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar"),
+        Activity(id: "a-trail", sport: "trail_run", name: "Long trail run", startedAt: "2026-12-05T07:12:00+00:00", elapsedS: 9_612, movingS: 9_100,
+                 distanceM: 24_600, ascentM: 1_330, descentM: 1_350, avgHr: 141, maxHr: 168, avgPowerW: 248, powerSource: "developer",
+                 perceivedRpe: 5, rpeRecordedAt: "2026-12-05T10:21:12+00:00", source: "fit_upload", origin: "athlete_file", sourceDevice: "fenix 7 Pro Solar"),
+        Activity(id: "a-file", sport: "run", startedAt: "2026-12-01T18:05:00+00:00", elapsedS: 3_735, movingS: 3_648,
+                 distanceM: 10_300, ascentM: 35, source: "fit_upload", origin: "athlete_file"),
+        Activity(id: "a-hike", sport: "hike", startedAt: "2026-11-29T09:00:00+00:00", elapsedS: 5_405, movingS: 5_100,
+                 distanceM: 5_200, ascentM: 410, descentM: 405, avgHr: 112, maxHr: 139, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar"),
+    ]
+
+    static let effortCopies = [ActivityCopy(id: "a-trail-2", duplicateOf: "a-trail", source: "garmin", origin: "garmin_api")]
+
+    static let effortWeeks = [
+        EnduranceWeek(weekStart: "2026-12-07", activities: 1, runs: 1, movingS: 2_400, distanceM: 7_100, ascentM: nil, descentM: nil),
+        EnduranceWeek(weekStart: "2026-11-30", activities: 2, runs: 2, movingS: 12_748, distanceM: 34_900, ascentM: 1_365, descentM: 1_350, withoutDescent: 1),
+        EnduranceWeek(weekStart: "2026-11-23", activities: 1, runs: 0, movingS: 5_100, distanceM: 5_200, ascentM: 410, descentM: 405),
+    ]
+
+    static let effortLaps = [
+        ActivityLap(lapIndex: 0, elapsedS: 1_812, movingS: 1_800, distanceM: 5_000, ascentM: 210, descentM: 140, avgHr: 132, avgSpeedMps: 2.76),
+        ActivityLap(lapIndex: 1, elapsedS: 2_080, movingS: 2_050, distanceM: 5_000, ascentM: 380, descentM: 250, avgHr: 146, avgSpeedMps: 2.40),
+        ActivityLap(lapIndex: 2, elapsedS: 1_865, movingS: 1_850, distanceM: 5_000, ascentM: 180, descentM: 330, avgHr: 139, avgSpeedMps: 2.68),
+    ]
+
+    static func streams(_ seconds: Int, hilly: Bool) -> [ActivityStream] {
+        let time = stride(from: 0, through: seconds, by: 12).map(Double.init)
+        func wave(_ base: Double, _ size: Double, _ period: Double) -> [Double?] { time.map { base + size * sin($0 / period) } }
+        var out = [
+            ActivityStream(channel: "time", samples: time.map { $0 }),
+            ActivityStream(channel: "heart_rate", samples: wave(140, 18, 900)),
+            ActivityStream(channel: "speed", samples: wave(2.6, 0.5, 700)),
+        ]
+        if hilly {
+            out.append(ActivityStream(channel: "altitude", samples: wave(600, 280, 1_500)))
+            out.append(ActivityStream(channel: "power", samples: wave(248, 60, 500), powerSource: "developer"))
+        }
+        return out
+    }
+
+    static let nights: [WellnessNight] = (0..<28).map { i in
+        let day = i < 20 ? String(format: "2026-11-%02d", i + 11) : String(format: "2026-12-%02d", i - 19)
+        let swing = Double((i * 7) % 5) - 2
+        return WellnessNight(day: day, origin: "garmin_api", restingHr: 52 + swing, hrvOvernightMs: i == 24 ? nil : 61 - 2 * swing, sleepS: 25_900 + 900 * swing)
+    }
+
+    static let signals = [
+        WellnessSignal(item: "sleep_h", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 7.2, recentN: 7,
+                       baselineN: 27, bandLow: 6.68, bandHigh: 7.48, historyDays: 210, evaluable: true),
+        WellnessSignal(item: "resting_hr_bpm", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 52, recentN: 7,
+                       baselineN: 28, bandLow: 50, bandHigh: 54, historyDays: 210, evaluable: true),
+        WellnessSignal(item: "hrv_overnight_ms", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 61, recentN: 6,
+                       baselineN: 25, bandLow: 55, bandHigh: 66, historyDays: 210, evaluable: true),
+    ]
+
+    static let weighIns = [
+        WeighIn(measuredAt: "2026-11-20T07:00:00+00:00", weightKg: 78.9, origin: "garmin_api"),
+        WeighIn(measuredAt: "2026-11-28T07:00:00+00:00", weightKg: 78.6, origin: "manual"),
+        WeighIn(measuredAt: "2026-12-07T07:00:00+00:00", weightKg: 78.4, origin: "garmin_api"),
+    ]
+}

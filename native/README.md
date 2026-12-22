@@ -138,9 +138,14 @@ StrengthUI/
                                     v_session_best_e1rm, training_plans,
                                     plan_phases, v_phase_state, v_plan_workouts)
     PostgRESTAnalysisReads.swift    PostgREST with the user's token (RLS scopes it)
-    FixtureReads.swift              made-up data for previews and the shell
+    EnduranceReads.swift            the endurance and wellness protocol and rows
+    PostgRESTEnduranceReads.swift   v_live_activities, v_weekly_endurance, laps,
+                                    streams, routes, notes, wellness, bodyweight
+    FixtureReads.swift FixtureEnduranceReads.swift
+                                    made-up data for previews and the shell
   Sources/StrengthPresentation/     pure view models, builds on Linux
     History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
+    Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
   Sources/GarminDelivery/           the USB delivery seam (contract only)
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
@@ -160,6 +165,13 @@ Rules this code is held to:
   every label; charts plot `DisplayLoad.convertedLoadValue`, the same number.
 - **Day state:** done only with an ended session; zero exercises is a draft,
   never "not done"; days are listed, never turned into a ratio.
+- **Endurance is its own protocol** (`EnduranceReads`), so no strength screen
+  can come to need it. Unknown is worded, never printed as zero; an unrated run
+  is "unrated"; week totals are `v_weekly_endurance`, with what they leave out.
+- **A route is drawn as a plain line.** No map tiles are fetched: a tile
+  request tells the map's provider where the athlete runs.
+- **Wellness signals stay apart**, each with its count. No composite, and no
+  colour or word says a night was good or bad.
 - **Offline is not refused.** No response serves the cache as offline; an
   answered error or an unreadable body serves it as "couldn't refresh".
 - **Garmin receipts claim only what was proven**, word for word the receipts

@@ -1,0 +1,564 @@
+// The activity list and one activity (ST-179; frames G1 to G3d and M4). Pure:
+// the screens print what is decided here. Totals come from the server's views;
+// this file only words them. Unknown is said, never printed as zero.
+
+import Foundation
+import StrengthReads
+
+public enum EnduranceText {
+    /// "40:00", "2:40:12".
+    public static func duration(_ seconds: Double) -> String {
+        let s = Int(seconds.rounded())
+        return s >= 3600
+            ? String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
+            : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// "24.6 km".
+    public static func km(_ metres: Double) -> String { String(format: "%.1f km", metres / 1000) }
+
+    /// "6:31 /km" for a speed; nil when standing still.
+    public static func pace(_ metresPerSecond: Double) -> String? {
+        guard metresPerSecond >= 0.2 else { return nil }
+        let s = Int((1000 / metresPerSecond).rounded())
+        return String(format: "%d:%02d /km", s / 60, s % 60)
+    }
+
+    /// "1,330".
+    public static func whole(_ value: Double) -> String {
+        let n = Int(value.rounded())
+        var out = "", digits = String(abs(n))
+        while digits.count > 3 {
+            out = "," + digits.suffix(3) + out
+            digits = String(digits.dropLast(3))
+        }
+        return (n < 0 ? "-" : "") + digits + out
+    }
+
+    static func minutes(_ seconds: Int) -> String { "\(Int((Double(seconds) / 60).rounded())) min" }
+
+    static func clock(_ date: Date, _ tz: TimeZone) -> String {
+        let p = Dates.gregorian(tz).dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", p.hour ?? 0, p.minute ?? 0)
+    }
+}
+
+public enum Sport {
+    public static func label(_ sport: String) -> String {
+        switch sport {
+        case "run": "Run"
+        case "trail_run": "Trail run"
+        case "treadmill_run": "Treadmill run"
+        case "track": "Track run"
+        case "walk": "Walk"
+        case "hike": "Hike"
+        case "strength": "Strength (watch)"
+        default: "Other"
+        }
+    }
+
+    static func isIndoor(_ sport: String) -> Bool { sport == "treadmill_run" }
+    static func isRun(_ sport: String) -> Bool { ["run", "trail_run", "treadmill_run", "track"].contains(sport) }
+    static func isOnFoot(_ sport: String) -> Bool { isRun(sport) || sport == "walk" || sport == "hike" }
+}
+
+/// Where a row came from, in words.
+public enum Origin {
+    public static func label(origin: String?, source: String) -> String {
+        switch origin {
+        case "garmin_api": "Garmin"
+        case "athlete_file": "your file"
+        case "manual": "entered by you"
+        case "intervals_icu": "intervals.icu"
+        case "strava": "Strava"
+        default:
+            switch source {
+            case "garmin": "Garmin"
+            case "fit_upload", "archive": "your file"
+            case "manual": "entered by you"
+            case "intervals_icu": "intervals.icu"
+            case "strava": "Strava"
+            default: source
+            }
+        }
+    }
+
+    /// "Garmin", or "your file (counts) + Garmin" when more than one source
+    /// holds the effort: the copy that counts is named first.
+    static func line(_ a: Activity, _ copies: [ActivityCopy]) -> String {
+        let own = label(origin: a.origin, source: a.source)
+        guard !copies.isEmpty else { return own }
+        return ([own + " (counts)"] + copies.map { label(origin: $0.origin, source: $0.source) }).joined(separator: " + ")
+    }
+}
+
+// MARK: List
+
+public struct ActivityRow: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var localDate: String
+    public var title: String
+    /// "40:00 · 7.1 km · ↑35 ↓ unknown".
+    public var facts: String
+    /// "RPE 5" or "unrated": an unrated effort is never read as an easy one.
+    public var rating: String
+    public var source: String
+    /// "2 copies" when more than one source holds the effort.
+    public var copies: String?
+}
+
+public struct ActivityWeek: Identifiable, Equatable, Sendable {
+    public var id: String
+    /// The server's totals for the whole week, or nil when it has none (a week
+    /// with nothing on foot).
+    public var summary: String?
+    public var rows: [ActivityRow]
+}
+
+public enum ActivityListModel {
+    public static func weeks(_ page: ActivityPage, timeZone: TimeZone) -> [ActivityWeek] {
+        let copies = Dictionary(grouping: page.copies, by: \.duplicateOf)
+        let totals = Dictionary(page.weeks.map { ($0.weekStart, $0) }, uniquingKeysWith: { a, _ in a })
+        var order: [String] = []
+        var rows: [String: [ActivityRow]] = [:]
+        for a in page.activities {
+            guard let started = Dates.instant(a.startedAt) else { continue }
+            let day = Dates.localDate(started, timeZone)
+            guard let week = Dates.weekStart(day) else { continue }
+            if rows[week] == nil { order.append(week) }
+            rows[week, default: []].append(row(a, day, copies[a.id] ?? []))
+        }
+        return order.map { ActivityWeek(id: $0, summary: totals[$0].map(summary), rows: rows[$0]!) }
+    }
+
+    static func row(_ a: Activity, _ day: String, _ copies: [ActivityCopy]) -> ActivityRow {
+        let facts = [
+            (a.elapsedS ?? a.movingS).map(EnduranceText.duration) ?? "time unknown",
+            a.distanceM.map(EnduranceText.km) ?? "distance unknown",
+            elevation(a),
+        ]
+        return ActivityRow(
+            id: a.id, localDate: day, title: title(a), facts: facts.joined(separator: " · "),
+            rating: a.perceivedRpe.map { "RPE \($0)" } ?? "unrated", source: Origin.line(a, copies),
+            copies: copies.isEmpty ? nil : "\(copies.count + 1) copies"
+        )
+    }
+
+    static func title(_ a: Activity) -> String {
+        let name = a.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? Sport.label(a.sport) : name
+    }
+
+    static func elevation(_ a: Activity) -> String {
+        if a.ascentM == nil, a.descentM == nil {
+            return Sport.isIndoor(a.sport) ? "no elevation (indoor)" : "elevation unknown"
+        }
+        let up = a.ascentM.map { "↑\(EnduranceText.whole($0))" } ?? "↑ unknown"
+        let down = a.descentM.map { "↓\(EnduranceText.whole($0)) m" } ?? "↓ unknown"
+        return "\(up) \(down)"
+    }
+
+    /// "4 runs · 1 walk or hike · 5:47:00 · 55.9 km · ↑1,960 m · ↓1,981 m + 1 unknown".
+    static func summary(_ w: EnduranceWeek) -> String {
+        func count(_ n: Int, _ one: String, _ many: String) -> String? { n == 0 ? nil : "\(n) \(n == 1 ? one : many)" }
+        func total(_ value: String?, _ missing: Int) -> String? {
+            guard let value else { return nil }
+            return missing == 0 ? value : "\(value) + \(missing) unknown"
+        }
+        return [
+            count(w.runs, "run", "runs"),
+            count(w.activities - w.runs, "walk or hike", "walks or hikes"),
+            w.movingS.map(EnduranceText.duration),
+            total(w.distanceM.map(EnduranceText.km), w.withoutDistance),
+            total(w.ascentM.map { "↑\(EnduranceText.whole($0)) m" }, w.withoutAscent),
+            total(w.descentM.map { "↓\(EnduranceText.whole($0)) m" }, w.withoutDescent),
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+// MARK: Detail
+
+/// One figure and the line under it that says where it comes from.
+public struct Fact: Identifiable, Equatable, Sendable {
+    public var id: String { label }
+    public var label: String
+    public var value: String
+    public var detail: String?
+}
+
+public struct LapRow: Identifiable, Equatable, Sendable {
+    public var id: Int
+    public var time: String
+    public var km: String
+    public var pace: String
+    public var hr: String
+    public var ascent: String
+    public var descent: String
+}
+
+public struct ChartPoint: Equatable, Sendable, Identifiable {
+    /// Seconds since the start.
+    public var t: Double
+    public var value: Double
+    /// Points either side of a gap have different runs, so no line is drawn
+    /// across samples the watch never recorded.
+    public var run: Int
+    public var id: Double { t }
+}
+
+public struct ChannelChart: Identifiable, Equatable, Sendable {
+    public enum Kind: String, CaseIterable, Sendable { case heartRate, pace, elevation, power }
+    public var kind: Kind
+    public var title: String
+    public var points: [ChartPoint]
+    /// "112 to 168 bpm", or why there is nothing to draw.
+    public var caption: String
+    public var id: String { kind.rawValue }
+}
+
+public struct ActivityDetailModel: Equatable, Sendable {
+    public var title: String
+    /// "Sat 5 Dec · 07:12 to 09:52 · fenix 7 Pro Solar".
+    public var subtitle: String
+    public var origin: String
+    public var rating: String
+    public var facts: [Fact]
+    public var charts: [ChannelChart]
+    /// Seconds the shared time axis runs to.
+    public var chartEnd: Double
+    public var laps: [LapRow]
+    public var intensity: [Fact]
+    public var intensityBasis: String
+    public var notes: [Fact]
+    public var route: RouteDrawing?
+    /// Under the line when there is one, in its place when there is not.
+    public var routeCaption: String
+
+    /// nil when the activity no longer counts.
+    public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
+        guard let a = d.activity else { return nil }
+        let charts = ActivityCharts.build(d.streams, indoor: Sport.isIndoor(a.sport))
+        let route = d.route.flatMap(RouteDrawing.init)
+        return ActivityDetailModel(
+            title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
+            origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
+            facts: facts(a, d), charts: charts.charts, chartEnd: charts.end, laps: d.laps.map(lap),
+            intensity: intensity(d.domains), intensityBasis: basis(a, d.domains), notes: notes(d),
+            route: route, routeCaption: routeCaption(a, route, d.route)
+        )
+    }
+
+    static func subtitle(_ a: Activity, _ tz: TimeZone) -> String {
+        var parts = [Sport.label(a.sport)]
+        if let started = Dates.instant(a.startedAt) {
+            parts.append(Dates.shortDay(Dates.localDate(started, tz)))
+            let from = EnduranceText.clock(started, tz)
+            parts.append(a.elapsedS.map { "\(from) to \(EnduranceText.clock(started.addingTimeInterval($0), tz))" } ?? from)
+        }
+        if let device = a.sourceDevice, !device.isEmpty { parts.append(device) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The rating with the time it was recorded, so a late one reads as late.
+    static func rating(_ a: Activity, _ tz: TimeZone) -> String {
+        guard let rpe = a.perceivedRpe else { return "Not rated" }
+        guard let at = a.rpeRecordedAt.flatMap(Dates.instant) else { return "RPE \(rpe)" }
+        let when = "\(Dates.shortDay(Dates.localDate(at, tz))) \(EnduranceText.clock(at, tz))"
+        guard let started = Dates.instant(a.startedAt), let elapsed = a.elapsedS else { return "RPE \(rpe) · recorded \(when)" }
+        let after = Int((at.timeIntervalSince(started) - elapsed) / 60)
+        guard after >= 0 else { return "RPE \(rpe) · recorded \(when)" }
+        let gap = after < 60 ? "\(after) min" : after < 48 * 60 ? "\(after / 60) h" : "\(after / 1440) days"
+        return "RPE \(rpe) · recorded \(when), \(gap) after"
+    }
+
+    static func facts(_ a: Activity, _ d: ActivityDetail) -> [Fact] {
+        let indoor = Sport.isIndoor(a.sport)
+        var out: [Fact] = []
+        let time = a.elapsedS ?? a.movingS
+        out.append(Fact(label: "Time", value: time.map(EnduranceText.duration) ?? "unknown",
+                        detail: a.elapsedS == nil ? nil : a.movingS.map { "moving \(EnduranceText.duration($0))" }))
+        out.append(Fact(label: "Distance", value: a.distanceM.map(EnduranceText.km) ?? "unknown",
+                        detail: indoor && a.distanceM != nil ? "indoor, estimated by the watch" : nil))
+        if Sport.isOnFoot(a.sport), let m = a.distanceM, let s = a.movingS ?? a.elapsedS, s > 0, let pace = EnduranceText.pace(m / s) {
+            let moving = a.movingS != nil ? "average, moving" : "average, stops included"
+            out.append(Fact(label: "Pace", value: pace,
+                            detail: indoor ? "\(moving); indoor estimate" : a.sport == "trail_run" ? "\(moving); hills not adjusted for" : moving))
+        }
+        let hrSource = d.note?.hrSource.flatMap { hrSources[$0] }
+        out.append(a.avgHr.map { hr in
+            let under = [a.maxHr.map { "max \(EnduranceText.whole($0))" }, hrSource].compactMap { $0 }
+            return Fact(label: "Heart rate", value: "\(EnduranceText.whole(hr)) bpm avg", detail: under.isEmpty ? nil : under.joined(separator: " · "))
+        } ?? Fact(label: "Heart rate", value: "none", detail: "no heart rate in this activity"))
+        if let w = a.avgPowerW {
+            out.append(Fact(label: "Power", value: "\(EnduranceText.whole(w)) W avg", detail: powerSource(a.powerSource)))
+        }
+        // Garmin's own figure and the one from the altitude stream, side by
+        // side; neither replaces the other.
+        out.append(climb("Ascent", "↑", a.ascentM, d.descent?.computedAscentM, indoor))
+        out.append(climb("Descent", "↓", a.descentM, d.descent?.computedDescentM, indoor))
+        return out
+    }
+
+    static func climb(_ label: String, _ arrow: String, _ source: Double?, _ computed: Double?, _ indoor: Bool) -> Fact {
+        let smoothed = computed.map { "from altitude, smoothed: \(EnduranceText.whole($0)) m" }
+        if let source { return Fact(label: label, value: "\(arrow)\(EnduranceText.whole(source)) m", detail: smoothed ?? "as the source measured it") }
+        if indoor { return Fact(label: label, value: "not recorded", detail: "indoors; this is not zero") }
+        return Fact(label: label, value: "unknown", detail: smoothed ?? "the source has none; this is not zero")
+    }
+
+    static func powerSource(_ s: String?) -> String? {
+        switch s {
+        case "developer": "Stryd or another footpod"
+        case "native": "the watch's own estimate"
+        default: nil
+        }
+    }
+
+    static func lap(_ l: ActivityLap) -> LapRow {
+        func or(_ v: Double?) -> String { v.map(EnduranceText.whole) ?? "–" }
+        return LapRow(
+            id: l.lapIndex, time: (l.elapsedS ?? l.movingS).map(EnduranceText.duration) ?? "–",
+            km: l.distanceM.map { String(format: "%.1f", $0 / 1000) } ?? "–",
+            pace: l.avgSpeedMps.flatMap(EnduranceText.pace)?.replacingOccurrences(of: " /km", with: "") ?? "–",
+            hr: or(l.avgHr), ascent: or(l.ascentM), descent: or(l.descentM)
+        )
+    }
+
+    static func intensity(_ d: RunDomainTime?) -> [Fact] {
+        guard let d else { return [] }
+        // A domain with no boundary has no seconds to show; it is not zero.
+        let below = d.lowerBasis != nil, above = d.upperBasis != nil
+        var out: [Fact] = []
+        out.append(Fact(label: "Moderate", value: below ? EnduranceText.minutes(d.moderateS ?? 0) : "not evaluable", detail: nil))
+        out.append(Fact(label: "Heavy", value: below && above ? EnduranceText.minutes(d.heavyS ?? 0) : "not evaluable", detail: nil))
+        out.append(Fact(label: "Severe", value: above ? EnduranceText.minutes(d.severeS ?? 0) : "not evaluable", detail: nil))
+        if let n = d.notEvaluableS, n >= 30 {
+            out.append(Fact(label: "Could not be placed", value: EnduranceText.minutes(n), detail: "never counted as easy"))
+        }
+        return out
+    }
+
+    static func basis(_ a: Activity, _ d: RunDomainTime?) -> String {
+        guard Sport.isRun(a.sport) else { return "Read for runs only." }
+        guard let d else { return "Read for runs of the last 56 days with recorded samples." }
+        let lower = switch d.lowerBasis {
+        case "aet_hr": "Lower edge: your aerobic threshold heart rate."
+        case "lthr_default": "Lower edge: 90% of your lactate threshold heart rate, until an aerobic threshold is set."
+        default: "Lower edge: no heart rate or no threshold set."
+        }
+        let upper = switch d.upperBasis {
+        case "power": "Upper edge: power against your critical power."
+        case "speed": "Upper edge: speed against your critical speed."
+        case "hr_proxy": "Upper edge: heart rate, a stand-in for critical power or speed."
+        default: "Upper edge: no threshold set."
+        }
+        return "\(lower) \(upper)"
+    }
+
+    static let hrSources = ["chest_strap": "chest strap", "wrist": "wrist", "arm_band": "arm band", "none": "no sensor"]
+    static let gut = ["no gut trouble", "mild gut trouble", "moderate gut trouble", "severe gut trouble"]
+
+    static func notes(_ d: ActivityDetail) -> [Fact] {
+        guard let n = d.note else { return [] }
+        var out: [Fact] = []
+        let fuel = [
+            n.carbsG.map { "\(EnduranceText.whole($0)) g carbs" }, n.carbsGPerH.map { "\(EnduranceText.whole($0)) g/h" },
+            n.sodiumMg.map { "sodium \(EnduranceText.whole($0)) mg" }, n.fluidMl.map { "fluid \(EnduranceText.whole($0)) ml" },
+            n.giSymptoms.flatMap { gut.indices.contains($0) ? gut[$0] : nil },
+        ].compactMap { $0 }
+        if !fuel.isEmpty { out.append(Fact(label: "Fuel", value: fuel.joined(separator: " · "), detail: n.carbsGPerH == nil ? nil : "per hour over moving time")) }
+        if let gear = n.gearName {
+            let missing = d.gear?.withoutDistance ?? 0
+            let km = d.gear?.distanceKm.map { "\(EnduranceText.whole($0)) km in total\(missing > 0 ? " + \(missing) of unknown distance" : "")" }
+            out.append(Fact(label: "Shoes", value: gear, detail: km))
+        }
+        if let hr = n.hrSource.flatMap({ hrSources[$0] }) { out.append(Fact(label: "Heart rate from", value: hr, detail: nil)) }
+        if let note = n.note { out.append(Fact(label: "Note", value: note, detail: nil)) }
+        return out
+    }
+
+    static func routeCaption(_ a: Activity, _ drawing: RouteDrawing?, _ route: ActivityRoute?) -> String {
+        if drawing != nil, let r = route { return "The first and last \(r.trimRadiusM) m are left off. Only you can see this." }
+        if Sport.isIndoor(a.sport) { return "No route: indoors, no GPS." }
+        return "No route for this activity."
+    }
+}
+
+// MARK: Charts
+
+enum ActivityCharts {
+    /// Enough for a wide window; the full samples stay in the read.
+    static let maxPoints = 400
+
+    static func build(_ streams: [ActivityStream], indoor: Bool) -> (charts: [ChannelChart], end: Double) {
+        let by = Dictionary(streams.map { ($0.channel, $0) }, uniquingKeysWith: { a, _ in a })
+        guard let time = by["time"]?.samples, let end = time.compactMap({ $0 }).max(), end > 0 else { return ([], 0) }
+        let charts = ChannelChart.Kind.allCases.map { kind -> ChannelChart in
+            let stream = by[channel(kind)]
+            // Standing still has no pace; drawn as a gap, not as infinitely slow.
+            let floor = kind == .pace ? 0.5 : -.infinity
+            let points = stream.map { thin(time, $0.samples, end, floor) } ?? []
+            return ChannelChart(kind: kind, title: title(kind), points: points,
+                                caption: caption(kind, points, stream?.powerSource, indoor))
+        }
+        return (charts, end)
+    }
+
+    static func channel(_ k: ChannelChart.Kind) -> String {
+        switch k {
+        case .heartRate: "heart_rate"
+        case .pace: "speed"
+        case .elevation: "altitude"
+        case .power: "power"
+        }
+    }
+
+    static func title(_ k: ChannelChart.Kind) -> String {
+        switch k {
+        case .heartRate: "Heart rate"
+        case .pace: "Pace"
+        case .elevation: "Elevation"
+        case .power: "Power"
+        }
+    }
+
+    /// Means of equal time buckets. An empty bucket ends the line.
+    static func thin(_ time: [Double?], _ samples: [Double?], _ end: Double, _ floor: Double) -> [ChartPoint] {
+        let recorded = zip(time, samples).reduce(0) { $0 + ($1.0 != nil && $1.1 != nil ? 1 : 0) }
+        guard recorded > 0 else { return [] }
+        let buckets = max(1, min(maxPoints, time.count))
+        var sum = [Double](repeating: 0, count: buckets), n = [Int](repeating: 0, count: buckets)
+        // Buckets no sample of any kind falls in (a coarse or uneven stride)
+        // are not gaps in this channel.
+        var seen = [Bool](repeating: false, count: buckets)
+        for (t, v) in zip(time, samples) {
+            guard let t, t >= 0 else { continue }
+            let b = min(buckets - 1, Int(t / end * Double(buckets)))
+            seen[b] = true
+            guard let v, v.isFinite, v >= floor else { continue }
+            sum[b] += v
+            n[b] += 1
+        }
+        var out: [ChartPoint] = [], run = 0, open = false
+        for b in 0..<buckets {
+            if n[b] > 0 {
+                out.append(ChartPoint(t: (Double(b) + 0.5) * end / Double(buckets), value: sum[b] / Double(n[b]), run: run))
+                open = true
+            } else if seen[b], open {
+                run += 1
+                open = false
+            }
+        }
+        return out
+    }
+
+    static func caption(_ k: ChannelChart.Kind, _ points: [ChartPoint], _ source: String?, _ indoor: Bool) -> String {
+        guard let low = points.map(\.value).min(), let high = points.map(\.value).max() else {
+            switch k {
+            case .heartRate: return "No heart rate in this activity"
+            case .pace: return "No pace in this activity"
+            case .elevation: return indoor ? "No elevation indoors" : "No elevation in this activity"
+            case .power: return "No power in this activity"
+            }
+        }
+        switch k {
+        case .heartRate: return "\(EnduranceText.whole(low)) to \(EnduranceText.whole(high)) bpm"
+        case .pace: return "\(EnduranceText.pace(low) ?? "") to \(EnduranceText.pace(high) ?? ""), faster is higher"
+        case .elevation: return "\(EnduranceText.whole(low)) to \(EnduranceText.whole(high)) m"
+        case .power:
+            let range = "\(EnduranceText.whole(low)) to \(EnduranceText.whole(high)) W"
+            return ActivityDetailModel.powerSource(source).map { "\(range), \($0)" } ?? range
+        }
+    }
+}
+
+extension ActivityDetailModel {
+    /// What every charted channel read at `t`: "1:12:00 · 152 bpm · 7:48 /km · 812 m".
+    public func readout(at t: Double) -> String {
+        guard chartEnd > 0 else { return "" }
+        let near = chartEnd / Double(ActivityCharts.maxPoints) * 2
+        let values = charts.compactMap { chart -> String? in
+            guard let p = chart.points.min(by: { abs($0.t - t) < abs($1.t - t) }), abs(p.t - t) <= near else { return nil }
+            switch chart.kind {
+            case .heartRate: return "\(EnduranceText.whole(p.value)) bpm"
+            case .pace: return EnduranceText.pace(p.value)
+            case .elevation: return "\(EnduranceText.whole(p.value)) m"
+            case .power: return "\(EnduranceText.whole(p.value)) W"
+            }
+        }
+        return ([EnduranceText.duration(min(max(t, 0), chartEnd))] + values).joined(separator: " · ")
+    }
+}
+
+// MARK: Route
+
+/// The route as lines in a unit square, north up, in true proportion. Drawn
+/// without a map underneath: fetching map tiles would tell a third party where
+/// the athlete runs (ST-177).
+public struct RouteDrawing: Equatable, Sendable {
+    public struct Point: Equatable, Sendable {
+        public var x: Double
+        public var y: Double
+    }
+    public struct Marker: Equatable, Sendable, Identifiable {
+        public var km: Int
+        public var at: Point
+        public var id: Int { km }
+    }
+
+    public var lines: [[Point]]
+    public var markers: [Marker]
+
+    init?(_ route: ActivityRoute) {
+        let decoded = route.segments.map(Self.decode).filter { $0.count > 1 }
+        let all = decoded.flatMap { $0 }
+        guard let south = all.map(\.lat).min(), let north = all.map(\.lat).max() else { return nil }
+        // Longitudes relative to the first point, so a line over the
+        // antimeridian stays short.
+        let ref = all[0].lon
+        func rel(_ lon: Double) -> Double {
+            let d = lon - ref
+            return d > 180 ? d - 360 : d < -180 ? d + 360 : d
+        }
+        let shrink = cos((south + north) / 2 * .pi / 180)
+        let xs = all.map { rel($0.lon) * shrink }
+        let west = xs.min()!, width = xs.max()! - west, height = north - south
+        let size = max(width, height)
+        guard size > 0 else { return nil }
+        func place(_ lat: Double, _ lon: Double) -> Point {
+            Point(x: (rel(lon) * shrink - west + (size - width) / 2) / size, y: (north - lat + (size - height) / 2) / size)
+        }
+        lines = decoded.map { $0.map { place($0.lat, $0.lon) } }
+        let every = route.kmMarkers.count > 12 ? (route.kmMarkers.count > 60 ? 20 : 5) : 1
+        markers = route.kmMarkers.compactMap { m in
+            guard m.count == 3, let km = Int(exactly: m[0].rounded()), km % every == 0 else { return nil }
+            return Marker(km: km, at: place(m[1], m[2]))
+        }
+    }
+
+    /// Google's encoded polyline, precision 5 (`encodePolyline` in
+    /// supabase/functions/endurance-sync/route.ts writes it). A malformed tail
+    /// is dropped.
+    static func decode(_ s: String) -> [(lat: Double, lon: Double)] {
+        var out: [(lat: Double, lon: Double)] = []
+        var bytes = s.utf8.makeIterator()
+        func one() -> Int? {
+            var shift = 0, result = 0
+            while let b = bytes.next() {
+                let c = Int(b) - 63
+                guard c >= 0, c < 64, shift <= 30 else { return nil }
+                result |= (c & 0x1f) << shift
+                shift += 5
+                if c < 0x20 { return result & 1 == 1 ? ~(result >> 1) : result >> 1 }
+            }
+            return nil
+        }
+        var lat = 0, lon = 0
+        while let dLat = one(), let dLon = one() {
+            lat += dLat
+            lon += dLon
+            out.append((Double(lat) / 1e5, Double(lon) / 1e5))
+        }
+        return out
+    }
+}

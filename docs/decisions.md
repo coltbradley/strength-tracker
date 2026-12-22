@@ -8518,3 +8518,27 @@ the TP-7 entry (2026-12-08).
   column takes `sets.rpe`'s type so the two compare like for like; the MCP
   schema refuses anything off the half-point scale before it reaches the
   database.
+
+## 2026-12-22 The native activity and wellness screens: what is drawn, and what is left out
+
+ST-179 and ST-180, from frames G1 to G4b, M4 and M5, in `native/StrengthUI` and
+the Mac shell. The PWA stays frozen, so nothing is added there.
+
+- **Routes are drawn as a plain line, with no map underneath.** Map tiles are
+  fetched per place, so any provider, Apple included, would learn where the
+  athlete runs. ST-177 made the route owner-only. A real map is a later,
+  opt-in choice for the owner.
+- **`v_weekly_endurance` gains three counts** (`activities_without_distance`,
+  `_ascent`, `_descent`; migration `20261222150000`). Its sums skip unknown
+  values, so the week header has to say how many it skipped, and only the
+  server sees the whole week. A treadmill run is not an unknown climb.
+- **The screens are read-only.** Rating a run, editing its notes and importing
+  a file are writes, and native writes go through the iPhone app's mutation
+  outbox (PR #240), not a second path.
+- **Not drawn yet from the frames:** the five heart-rate zones (the screen
+  shows the moderate, heavy and severe minutes the server computes), the
+  planned effort a run fulfilled with its delivery receipts, power from two
+  sources side by side (the store keeps one), and the backfill progress line.
+- **Descent is shown twice, never merged:** the source's figure, and the one
+  smoothed from the altitude stream beside it.
+- `scripts/check-selects.mjs` now checks the native reads' columns too.

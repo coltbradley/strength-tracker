@@ -6562,6 +6562,22 @@ await db.exec("reset role;");
     assertEq(live.n, 1, "the ride still exists as a counted row");
   });
 
+  await check("ST-179: weekly endurance counts what each sum leaves out; a treadmill run has no elevation to know", async () => {
+    const week = async () => (await db.query(`select activities, distance_m::float as d, ascent_m::float as up, descent_m::float as down,
+        activities_without_distance as nd, activities_without_ascent as nu, activities_without_descent as nn
+      from v_weekly_endurance where user_id = $1 and week_start = '2026-11-16'`, [GA])).rows[0];
+    assertEq(await week(), { activities: 1, d: 3000, up: null, down: null, nd: 0, nu: 1, nn: 1 }, "one walk, elevation unknown");
+    await db.exec("begin");
+    try {
+      await svcAct({ source: "garmin", ext: "g-tread", raw: "treadmill_running", at: "2026-11-21T07:00:00Z", fidelity: 30, dist: 5000 });
+      await svcAct({ source: "garmin", ext: "g-gain-only", raw: "running", at: "2026-11-21T12:00:00Z", fidelity: 30, dist: 6000 });
+      await db.query(`update activities set ascent_m = 80 where user_id = $1 and external_id = 'g-gain-only'`, [GA]);
+      assertEq(await week(), { activities: 3, d: 14000, up: 80, down: null, nd: 0, nu: 1, nn: 2 }, "gain-only run adds one unknown descent, the treadmill none");
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
   await check("EB-14: wellness_daily is per user, nullable per measure, sync-written, never a composite", async () => {
     await asService(`insert into wellness_daily (user_id, day, source, origin, resting_hr, hrv_overnight_ms, sleep_s)
       values ($1, '2026-11-01', 'garmin', 'garmin_api', 48, 62.5, 27000),
