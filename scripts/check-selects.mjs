@@ -192,6 +192,43 @@ for (const [file, source] of sources) {
   }
 }
 
+/**
+ * The native Today and Week screens decode the JSON `training_picture_today`
+ * builds, and no select string names its keys. So: the function must take the
+ * argument the client sends, and every key TrainingPicture.swift decodes must be
+ * one the function (or the verdict function it calls) writes as a literal.
+ */
+{
+  const file = "native/StrengthUI/Sources/StrengthReads/TrainingPicture.swift";
+  const { rows: [fn] } = await db.query(`
+    select (select proargnames from pg_proc
+             where proname = 'training_picture_today' and pronamespace = 'public'::regnamespace) as args,
+           string_agg(prosrc, E'\\n') as body
+      from pg_proc
+     where pronamespace = 'public'::regnamespace
+       and proname in ('training_picture_today', 'training_picture_verdict')`);
+  const callers = [...sources].filter(([f, s]) => f.endsWith(".swift") && s.includes("rpc/training_picture_today"));
+  if (!callers.length || !callers.every(([, s]) => s.includes('"p_user"')) || !fn.args?.includes("p_user")) {
+    console.log(`  FAIL  training_picture_today(p_user) and its native caller do not agree`);
+    failures += 1;
+  }
+  const cases = [...readFileSync(join(ROOT, file), "utf8").matchAll(/enum CodingKeys: String, CodingKey \{([^}]*)\}/g)]
+    .flatMap((m) => [...m[1].matchAll(/case ([^\n]*)/g)])
+    .flatMap((m) => m[1].split(","));
+  const keys = new Set(cases.map((c) => c.match(/"([^"]+)"/)?.[1] ?? c.trim()));
+  if (keys.size < 40) {
+    console.log(`  FAIL  ${file}: only ${keys.size} coding keys readable by this check`);
+    failures += 1;
+  }
+  for (const key of keys) {
+    checked += 1;
+    if (!fn.body?.includes(`'${key}'`)) {
+      console.log(`  FAIL  ${file}: training_picture_today writes no key "${key}"`);
+      failures += 1;
+    }
+  }
+}
+
 console.log(
   failures === 0
     ? `  ok    ${checked} selected columns all exist`

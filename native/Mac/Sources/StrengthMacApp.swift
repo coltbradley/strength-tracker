@@ -42,10 +42,12 @@ extension Notification.Name {
 }
 
 enum Pane: String, CaseIterable, Identifiable {
-    case history, endurance, body, trends, season, garmin
+    case today, week, history, endurance, body, trends, season, garmin
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .today: "Today"
+        case .week: "Week"
         case .history: "History"
         case .endurance: "Endurance"
         case .body: "Body"
@@ -56,6 +58,8 @@ enum Pane: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
+        case .today: "sun.max"
+        case .week: "calendar.day.timeline.left"
         case .history: "list.bullet.rectangle"
         case .endurance: "figure.run"
         case .body: "bed.double"
@@ -67,11 +71,11 @@ enum Pane: String, CaseIterable, Identifiable {
 }
 
 struct MacRootView: View {
-    let reads: any AnalysisReads & EnduranceReads
+    let reads: any AnalysisReads & EnduranceReads & TrainingWeekReads
     let usingFixtures: Bool
     let delivery: any WorkoutDelivery
 
-    @State private var pane: Pane? = .history
+    @State private var pane: Pane? = .today
     @State private var reload = 0
     /// Device-local display preference (AGENTS.md, Settings): never synced.
     @AppStorage("loadUnit") private var unitRaw = LoadUnit.kg.rawValue
@@ -106,7 +110,11 @@ struct MacRootView: View {
     @ViewBuilder var detail: some View {
         let now = Date()
         let today = Dates.localDate(now, timeZone)
-        switch pane ?? .history {
+        switch pane ?? .today {
+        case .today:
+            TodayScreen(reads: reads, unit: unit, timeZone: timeZone, reload: reload)
+        case .week:
+            WeekScreen(reads: reads, timeZone: timeZone, reload: reload)
         case .history:
             HistoryScreen(reads: reads, timeZone: timeZone, reload: reload)
         case .endurance:
