@@ -1083,6 +1083,10 @@ async function decemberProbes(db, userId) {
         sql: read("v_activity_running_dynamics", `t.activity_id = '${run.id}'`) },
       { name: "activity detail: descent (service)", object: "v_activity_descent", role: "service_role",
         sql: read("v_activity_descent", `t.activity_id = '${run.id}'`) },
+      // The native activity screen's zones (ST-101); no service-role grant.
+      { name: "activity detail: HR zone time (rls)", object: "activity_hr_zone_time", role: "authenticated",
+        sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes
+                from public.activity_hr_zone_time('${run.id}') t` },
       // The post-run log: the guard stamps a confirmation time from the
       // athlete's history and supersedes the live note on every copy.
       { name: "insert annotation (rls)", object: "activity_annotations", role: "authenticated", writes: true,

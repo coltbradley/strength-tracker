@@ -140,7 +140,8 @@ StrengthUI/
     PostgRESTAnalysisReads.swift    PostgREST with the user's token (RLS scopes it)
     EnduranceReads.swift            the endurance and wellness protocol and rows
     PostgRESTEnduranceReads.swift   v_live_activities, v_weekly_endurance, laps,
-                                    streams, routes, notes, wellness, bodyweight
+                                    streams, routes, notes, HR zone time, wellness,
+                                    bodyweight
     FixtureReads.swift FixtureEnduranceReads.swift
                                     made-up data for previews and the shell
   Sources/StrengthPresentation/     pure view models, builds on Linux

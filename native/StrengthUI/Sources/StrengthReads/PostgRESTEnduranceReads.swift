@@ -45,6 +45,10 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             async let domains = get([RunDomainTime].self, "v_run_domain_time", [
                 ("select", "moderate_s,heavy_s,severe_s,not_evaluable_s,lower_basis,upper_basis"), of,
             ])
+            async let hrZones = get([HRZoneTime].self, "rpc/activity_hr_zone_time", [
+                ("select", "outcome,total_s,uncovered_s,zones,boundary_estimated,aet_bpm,aet_method,aet_measured_on,lthr_bpm,lthr_measured_on"),
+                ("p_activity", id),
+            ])
             async let notes = get([ActivityNote].self, "v_activity_annotations", [
                 ("select", "carbs_g,carbs_g_per_h,sodium_mg,fluid_ml,gi_symptoms,gear_id,gear_name,hr_source,note"), of,
             ])
@@ -60,7 +64,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             }
             return try await ActivityDetail(
                 activity: activity, copies: copies, laps: laps, streams: streams, descent: descent.first,
-                domains: domains.first, note: note, gear: gear, route: routes.first
+                domains: domains.first, hrZones: hrZones.first, note: note, gear: gear, route: routes.first
             )
         }
     }
