@@ -8568,6 +8568,32 @@ from `pg_get_viewdef` of the replayed chain (20261222100000).
   user's Today JSON with and without statistics, with the old definitions put
   back in place.
 
+## 2026-12-22: Activity and phase writes that raced (ST-54, ST-56, ST-57)
+
+- **Writers of one plan's phases queue on the plan row (ST-54,
+  20261222200000).** Reverses 20260905060000's "there is no second writer to
+  race": the owner's RLS policies are one. A lock trigger, not the exclusion
+  constraint, because PGlite has no `btree_gist` and one lock also covers the
+  one-lead rule and a change of the season's lead.
+- **A file attached to a held summary is matched like an insert (ST-56,
+  20261222200200).** Concurrent inserts were already serialized;
+  `attachFile` was not matched at all. It is now one SQL function, because the
+  import lock has to come before the row lock.
+  - When both copies were live, the winner keeps its own annotations and takes
+    the other's only where it has none.
+  - Pairs already live twice in production are counted in a warning, not
+    merged: wrongly hiding a training day is worse than a visible double count.
+  - A summary the file shows to be a duplicate gets no laps, streams or route,
+    and the import says `duplicate`, as for an inserted one.
+- **Contradictory measurements are withheld, not refused (ST-57,
+  20261222200100).** A trigger sets them to NULL and records the reported
+  values in `activities.measurement_conflicts`. No CHECK, so an import cannot
+  fail on one.
+  - Average above maximum heart rate withholds both, because nothing says which
+    is wrong. When elapsed time is 0, moving time is kept and elapsed is named.
+  - Held rows are moved the same way by the migration, losslessly.
+  - `activity_laps` is not covered; its raw file can be parsed again.
+
 ## 2026-12-22: Time in heart-rate zone for one activity (ST-101)
 
 Branch `feat/time-in-zone`. `activity_hr_zone_time(activity)` (20261222300000)
@@ -8583,14 +8609,18 @@ drawn yet: the five heart-rate zones" in the native screens entry above.
   model eligibility first.
 - **The anchors in force now**, and the basis line says so. A run from before a
   new test reads differently after it; past anchors are not reconstructed.
-- **A sample holds until the next one, over at most the recording stride.** A
-  longer interval is uncovered whole, not credited to the previous zone up to
-  the stride. `v_run_domain_time` allows gaps up to 15 s, so the two sections
-  can differ by those gaps. A watch on "smart" recording spaces its samples
-  unevenly: intervals over its median spacing are uncovered, and such a file
-  can show a large uncovered time. The figure is then a floor and says so.
+- **A sample holds until the next one, over at most 15 s**, the rule
+  `v_run_domain_time` already uses; a longer interval is a pause or a dropout
+  and is uncovered whole. A stream whose own stride is over 15 s uses the
+  stride: `greatest(15, stride)`. The first version used the stride alone,
+  which left most of a watch's "smart" recording (uneven spacing of a few
+  seconds) uncovered.
+- **"Time by intensity" can still differ**, for other reasons: its upper
+  boundary may be power or speed; it leaves out the time after the last sample
+  and every gap over 15 s instead of counting them as uncovered; it keeps the
+  15 s limit for a coarser stream; and it reads runs of the last 56 days only.
 - **The zones and the uncovered time add up to the elapsed time**, pauses
-  included. A stream with no recorded stride is judged by its median spacing.
+  included.
 - **No heart rate, no confirmed anchor and a blocked pair of anchors** are
   outcomes with no zones, each its own sentence, never zeros.
 - **Every sport is read.** The anchors are running ones, and the basis line

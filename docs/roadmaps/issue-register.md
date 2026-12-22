@@ -4,7 +4,7 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-225 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 19 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+228 consequences are completed in code, 0 are current open defects, 14 need reproduction/operating proof, 19 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
@@ -285,7 +285,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-096 | Block review, role/fatigue/progression/objective proposals | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-096) |
 | [ ] | BE-097 | Protected coach plan and cross-modality/endurance dashboard | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-097) |
 | [x] | BE-098 | Invalid user timezone still reaches SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-098) |
-| [ ] | BE-099 | Phase overlap trigger races on direct owner writes | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-099) |
+| [x] | BE-099 | Phase overlap trigger races on direct owner writes | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-099) |
 | [x] | BE-100 | coach_enabled anonymous execution grant residue | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-100) |
 | [x] | BE-101 | PWA-only release retries pending schema migration | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-101) |
 | [x] | BE-102 | Browser build rejects privileged Supabase key | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-102) |
@@ -293,13 +293,13 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-104 | Late offline sets restore discarded empty sessions | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-104) |
 | [x] | BE-105 | Seed input remains mutable and required by CI | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-105) |
 | [x] | BE-106 | Test dependency vulnerability claim requires fresh advisory check | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-106) |
-| [ ] | BE-107 | Cross-source activity duplicate detection is not serialized | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-107) |
+| [x] | BE-107 | Cross-source activity duplicate detection is not serialized | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-107) |
 | [x] | BE-108 | Direct client can forge exercise editor audit stamp | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-108) |
 | [ ] | BE-109 | Push and prompt retention needs product policy | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-109) |
 | [x] | BE-110 | Deployment and login documentation still inconsistent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-110) |
 | [x] | BE-111 | Extraction fact insert and processed stamp remain separate commits | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-111) |
 | [ ] | BE-112 | Set ordinal uniqueness conflicts with append-only corrections | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-112) |
-| [ ] | BE-113 | Activity measurement cross-field consistency | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-113) |
+| [x] | BE-113 | Activity measurement cross-field consistency | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-113) |
 | [ ] | BE-114 | Referral timestamp chronology | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-114) |
 | [x] | BE-115 | Unused dated day conversion into a template | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-115) |
 | [x] | BE-116 | PWA last-actual scan caps and timestamp boundary | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-116) |
@@ -320,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 225.
+Accepted 0, partial 0, failed 0, pending 228.
 
 No results recorded yet.
 

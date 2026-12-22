@@ -761,7 +761,10 @@ export const LAB = {
   "BE-050": "Needs a worker killed after claiming a source.",
   "BE-065": "The synchronized-sweep half needs concurrent workers.",
   "BE-066": "The synchronized arm/schedule half needs concurrent callers.",
+  "BE-099": "Needs two owner writes to one plan interleaved; plan-confirm-race.test.mjs does it on a throwaway Postgres.",
+  "BE-107": "Needs two imports of one activity interleaved; plan-confirm-race.test.mjs does it on a throwaway Postgres.",
   "BE-111": "Needs a crash between fact insert and processed stamp.",
+  "BE-113": "Needs a provider activity with contradictory measurements, which cannot be produced on demand; validate-db covers it.",
 };
 
 // --- diagnostics --------------------------------------------------------------

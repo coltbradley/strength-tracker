@@ -33,6 +33,18 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   symmetrical: a missed duplicate double-counts a week and is visible, a wrong
   match hides a real training day and is not. The rule lives in SQL, not in the
   sync, so a third provider cannot forget it.
+  Every write that sets a row's identity (start, duration, FIT file id,
+  fidelity) holds the per-athlete `activities_dedup` advisory lock BEFORE it
+  locks any row, then matches: an insert through its triggers, a file attached
+  to a held summary through `attach_activity_file` (20261222200200, ST-56). A
+  bare UPDATE of those columns leaves one run live twice, and taking the lock
+  from a trigger on that update would deadlock with an insert.
+  Measurements that contradict each other (moving time above elapsed, average
+  heart rate above maximum, distance in zero moving time) are WITHHELD as NULL
+  by a trigger, never refused: a bad optional field must not cost the import.
+  What the source said stays in `measurement_conflicts` (20261222200100,
+  ST-57), which is evidence and never read as a metric. Impossible
+  combinations only; an unlikely pace is stored as sent.
   Measurements belong to the sync and annotations to the owner. Postgres has no
   per-column update policy, so a trigger pins it: a user may set
   `perceived_rpe`, `rpe_recorded_at`, `name`, `planned_workout_id` and
@@ -296,9 +308,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   placed is `not_evaluable_s`, never moderate. Without a confirmed AeT the
   lower boundary is 0.90 x LTHR, labelled `lthr_default`.
 - `activity_hr_zone_time(activity)` (20261222300000) is seconds per HR zone for
-  one counted activity, from `zone_set_zones`. An interval longer than the
-  stream's stride, or without a 30-250 bpm reading, is `uncovered_s`, never the
-  previous zone; the zones and it add up to the elapsed time. No service-role
+  one counted activity, from `zone_set_zones`. An interval over 15 s
+  (`v_run_domain_time`'s limit; the stride when that is longer), or without a
+  30-250 bpm reading, is `uncovered_s`, never the previous zone; the zones and it add up to the elapsed time. No service-role
   grant: it is not a coach or MCP read.
 - The `rr` stream (20261208160000) is beat-to-beat intervals in ms, one per
   heartbeat: NOT index-aligned with `time`; its clock is its own running sum.

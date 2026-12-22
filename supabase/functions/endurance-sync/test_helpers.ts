@@ -189,6 +189,12 @@ export class FakeStore implements Store {
     if (!a) return Promise.resolve(false);
     const { name: _n, source: _s, external_id: _e, ...measurements } = row;
     Object.assign(a, measurements);
+    // attach_activity_file matches again (ST-56), here by FIT file id only.
+    const match = row.fit_file_id
+      ? this.activities.find((x) => x !== a && x.user_id === userId && x.duplicate_of === null && x.fit_file_id === row.fit_file_id)
+      : undefined;
+    if (match && match.fidelity >= row.fidelity) a.duplicate_of = match.id;
+    else if (match) match.duplicate_of = a.id;
     return Promise.resolve(true);
   }
   /** Make the next insertLaps call fail the way Postgres refuses a bad row. */

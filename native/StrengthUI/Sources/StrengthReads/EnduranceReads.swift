@@ -311,7 +311,7 @@ public struct HRZoneTime: Codable, Hashable, Sendable {
     /// ok, no_heart_rate, no_anchor or blocked.
     public var outcome: String
     public var totalS: Int
-    /// No usable heart rate, or a gap longer than the recording stride.
+    /// No usable heart rate, or a gap over 15 s (over the stride, for a coarser recording).
     public var uncoveredS: Int
     public var zones: [HRZone]
     /// The line between zones 2 and 3 is a share of the LTHR, not an AeT.

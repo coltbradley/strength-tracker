@@ -10,10 +10,11 @@
 -- How a second is placed:
 --   * A sample's heart rate holds until the next sample; the last one's until
 --     the activity's end (elapsed_s).
---   * Only over an interval no longer than the recording stride (stride_s).
---     A longer one is a pause or a dropout: the whole of it is uncovered,
---     never time in the previous zone. A stream with no recorded stride is
---     judged by its median spacing.
+--   * Only over an interval of at most 15 s, v_run_domain_time's limit, which
+--     covers a watch's uneven "smart" recording; or of at most the stride,
+--     when a stream's own stride_s is longer than that. A longer interval is a
+--     pause or a dropout: the whole of it is uncovered, never time in the
+--     previous zone.
 --   * A heart rate is 30-250 bpm, as in v_run_domain_time. NULL, and the 0 a
 --     strap writes when it loses contact, are uncovered.
 --   * A zone includes its lower bound and not its upper.
@@ -55,22 +56,19 @@ as $$
     select public.zone_set_zones(act.user_id) as j from act
   ), stream as materialized (
     select st.samples as t, st.samples[2:] || act.elapsed_s::float8 as t_next, sh.samples as h,
-           coalesce(st.stride_s, (
-             select percentile_disc(0.5) within group (order by round((g.b - g.a)::numeric, 2))
-               from unnest(st.samples, st.samples[2:]) as g(a, b)
-              where g.b > g.a)) as stride
+           greatest(15, st.stride_s) as max_gap  -- greatest() skips a NULL stride
       from act
       join activity_streams st
         on st.activity_id = act.id and st.user_id = act.user_id and st.channel = 'time'
       left join activity_streams sh
         on sh.activity_id = act.id and sh.user_id = act.user_id and sh.channel = 'heart_rate'
   ), covered as materialized (
-    -- Rounded as stride_s is, so a 0.1 s spacing is not a hair over itself.
+    -- Rounded as stride_s and the sync's times are, so float noise is no gap.
     select x.h, round((x.t_next - x.t)::numeric, 2) as dt
       from stream s
      cross join lateral unnest(s.t, s.t_next, s.h) as x(t, t_next, h)
      where x.t_next > x.t
-       and round((x.t_next - x.t)::numeric, 2) <= s.stride
+       and round((x.t_next - x.t)::numeric, 2) <= s.max_gap
        and x.h between 30 and 250
   ), totals as (
     select greatest(act.elapsed_s, (select max(v) from stream s, unnest(s.t) as v)) as total,
@@ -113,7 +111,7 @@ $$;
 comment on function public.activity_hr_zone_time(uuid) is
   'Seconds per HR zone for one counted activity, from zone_set_zones (the anchors in force now), '
   'with the zone bounds, the AeT and LTHR they rest on, and uncovered_s: no usable heart rate, or '
-  'a gap longer than the recording stride. outcome ok | no_heart_rate | no_anchor | blocked; zones '
+  'a gap over 15 s (over the stride, when that is longer). outcome ok | no_heart_rate | no_anchor | blocked; zones '
   'is empty unless ok. SECURITY INVOKER; the signed-in athlete only (no service-role grant).';
 
 revoke all on function public.activity_hr_zone_time(uuid) from public, anon, authenticated, service_role;
