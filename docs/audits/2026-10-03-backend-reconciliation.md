@@ -117,7 +117,7 @@ Split partial IDs: MCP-1 actor fix complete/policy decision remains; EDGE-12 row
 | BE-096 | deferred | 90a45b60-574b-461a-bb2b-fe9eb322d666, 677542cd-65f1-4ea2-8fe6-4698fa8914a3, 0e31f73d-34fa-4136-b088-b8a1e9f20f11, 11da8253-ba31-4fc9-bd59-e80680b6541b, f74c9734-546b-4cd6-ba6d-2f09fca59e6a, 99cd0ce5-c3d5-44da-af6a-b25fff7cd1e3 | Block review, role/fatigue/progression/objective proposals |
 | BE-097 | deferred | 983889a0-5991-40fe-aacd-a53e5cecba30, 369bef22-d33d-40c4-8678-313efc69e158, 87c85831-6dfa-4af5-8674-05ace6fff4a4 | Protected coach plan and cross-modality/endurance dashboard |
 | BE-098 | open | A-43 | Invalid user timezone still reaches SQL |
-| BE-099 | needs_reproduction | A-44 | Phase overlap trigger races on direct owner writes |
+| BE-099 | completed_code | A-44 | Phase overlap trigger races on direct owner writes |
 | BE-100 | deferred | A-48 | coach_enabled anonymous execution grant residue |
 | BE-101 | completed_code | INFRA-2 | PWA-only release retries pending schema migration |
 | BE-102 | completed_code | INFRA-3 | Browser build rejects privileged Supabase key |
@@ -125,13 +125,13 @@ Split partial IDs: MCP-1 actor fix complete/policy decision remains; EDGE-12 row
 | BE-104 | completed_code | A-205 | Late offline sets restore discarded empty sessions |
 | BE-105 | open | A-27, A-145 | Seed input remains mutable and required by CI |
 | BE-106 | needs_reproduction | A-34 | Test dependency vulnerability claim requires fresh advisory check |
-| BE-107 | needs_reproduction | A-45 | Cross-source activity duplicate detection is not serialized |
+| BE-107 | completed_code | A-45 | Cross-source activity duplicate detection is not serialized |
 | BE-108 | open | A-47 | Direct client can forge exercise editor audit stamp |
 | BE-109 | decision | A-50 | Push and prompt retention needs product policy |
 | BE-110 | open | A-53, A-54, A-56, A-57 | Deployment and login documentation still inconsistent |
 | BE-111 | needs_reproduction | A-79 | Extraction fact insert and processed stamp remain separate commits |
 | BE-112 | decision | A-93 | Set ordinal uniqueness conflicts with append-only corrections |
-| BE-113 | needs_reproduction | A-100 | Activity measurement cross-field consistency |
+| BE-113 | completed_code | A-100 | Activity measurement cross-field consistency |
 | BE-114 | needs_reproduction | A-102 | Referral timestamp chronology |
 | BE-115 | needs_reproduction | A-103 | Unused dated day conversion into a template |
 | BE-116 | open | A-108, A-109 | PWA last-actual scan caps and timestamp boundary |

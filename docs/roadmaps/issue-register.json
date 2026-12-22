@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 225,
+    "completed_code": 228,
     "decision": 19,
-    "needs_reproduction": 17,
+    "needs_reproduction": 14,
     "deferred": 7
   },
   "status_contract": {
@@ -15644,19 +15644,23 @@
       "source_ids": [
         "A-44"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/migrations/20260905060000_training_plans.sql:149 invoker overlap trigger reads phases without locking parent.",
-        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 whole-plan RPC has lock, direct RLS writes still separate."
+        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 whole-plan RPC has lock, direct RLS writes still separate.",
+        "ST-54 (2026-12-22, fix/activity-and-phase-races): nothing had landed (no commit names ST-54 or BE-099 but the import of this register). Reproduced on real Postgres at af5024b6: two owner inserts, two owner updates, and a training_plans.lead change beside a phase write each both committed, leaving an overlap or two leads in one block. supabase/migrations/20261222200000_phase_writes_serialized.sql adds plan_phases_lock_plan, which locks the plan row FOR NO KEY UPDATE before both rules read the other phases."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-54 (2026-12-22): scripts/plan-confirm-race.test.mjs, four \"ST-54\" cases on a throwaway Postgres (inserts, updates, lead change against a phase write in both orders, and a mixed stress run with replace_training_plan). RED before the migration: the first three. GREEN after: the second writer waits, then gets 23P01; no deadlock."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Run synchronized owner phase insert/update reproduction; guard direct DML with parent lock/exclusion invariant if race persists.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "None in code. Overlaps an earlier race may have left in production are not detected or changed.",
       "files": [
         "supabase/migrations/20260905060000_training_plans.sql",
-        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql"
+        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql",
+        "supabase/migrations/20261222200000_phase_writes_serialized.sql",
+        "scripts/plan-confirm-race.test.mjs"
       ],
       "acceptance": [
         "Concurrent direct owner phase writes cannot overlap dates; whole replacement semantics unaffected."
@@ -15674,10 +15678,10 @@
       "notes": "MCP full-plan atomic replacement does not prove all direct-RLS phase mutations serialize.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Run synchronized owner phase insert/update reproduction; guard direct DML with parent lock/exclusion invariant if race persists.",
+      "implementation_boundary": "Implemented on fix/activity-and-phase-races (ST-54).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -15685,6 +15689,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-54: reproduced on real Postgres and fixed; 20261222200000 serializes writers of one plan's phases on the plan row."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-099"
@@ -16086,17 +16095,25 @@
       "source_ids": [
         "A-45"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/migrations/20260907030000_activities.sql:147 trigger selects existing cross-source activity without shared per-owner/time lock."
+        "supabase/migrations/20260907030000_activities.sql:147 trigger selects existing cross-source activity without shared per-owner/time lock.",
+        "ST-56 (2026-12-22, fix/activity-and-phase-races): the insert/insert race is already fixed on main by the per-athlete advisory lock in mark_duplicate_activity (supabase/migrations/20261207020100_activities_canonical_fidelity.sql). A second path was not: endurance-sync's attachFile rewrote a held summary's start, duration, FIT file id and fidelity in place, with no lock and no match, so one run could stay live twice. supabase/migrations/20261222200200_attach_activity_file.sql makes that update one transaction: the same lock, the measurements, then the match."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-56 (2026-12-22): scripts/plan-confirm-race.test.mjs, four \"ST-56\" cases on a throwaway Postgres (two sources at once in both orders, distinct efforts and another athlete, attach against insert in both orders, a stress run). On main the insert case passes and the attach case fails (two live rows); with the lock removed from mark_duplicate_activity all four fail. scripts/validate-db.mjs \"ST-56\" checks cover grouping, fidelity, the owner's annotations, splits, ownership and grants; supabase/functions/endurance-sync/store.test.ts covers the call."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Reproduce synchronized same-activity provider inserts in disposable Postgres; design deterministic canonical/duplicate allocation before Phase 5.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "After deploy, read the migration's output: a warning counts recordings (one FIT file id) already held live more than once. They are counted, not merged.",
       "files": [
-        "supabase/migrations/20260907030000_activities.sql"
+        "supabase/migrations/20260907030000_activities.sql",
+        "supabase/migrations/20261207020100_activities_canonical_fidelity.sql",
+        "supabase/migrations/20261222200200_attach_activity_file.sql",
+        "supabase/functions/endurance-sync/store.ts",
+        "supabase/functions/endurance-sync/store.test.ts",
+        "scripts/plan-confirm-race.test.mjs",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Concurrent equivalent activities leave one live canonical entry, preserve source records and never suppress distinct nearby activities."
@@ -16114,10 +16131,10 @@
       "notes": "Sequential validator passing does not prove concurrent dedup.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Reproduce synchronized same-activity provider inserts in disposable Postgres; design deterministic canonical/duplicate allocation before Phase 5.",
+      "implementation_boundary": "Implemented on fix/activity-and-phase-races (ST-56).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16125,6 +16142,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-56: concurrent inserts were already serialized (20261207020100), now proven; the unserialized attachFile path is fixed by 20261222200200."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-107"
@@ -16441,18 +16463,23 @@
       "source_ids": [
         "A-100"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/migrations/20260907030000_activities.sql:27 independent numeric bounds; normalization tests only current helper cases."
+        "supabase/migrations/20260907030000_activities.sql:27 independent numeric bounds; normalization tests only current helper cases.",
+        "ST-57 (2026-12-22, fix/activity-and-phase-races): main stores moving_s above elapsed_s, avg_hr above max_hr, and distance in zero moving time as given. supabase/migrations/20261222200100_activity_measurement_conflicts.sql withholds the contradictory value (NULL) in a BEFORE trigger and keeps what was reported in activities.measurement_conflicts. No CHECK, so no import can fail on it; held rows are moved the same way, losslessly."
       ],
       "test_evidence": [
         "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
-        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
+        "ST-57 (2026-12-22): scripts/validate-db.mjs, five \"ST-57\" checks (each contradiction, rows stored as sent, order before the matcher and on attach, an athlete's typed row and the edit guard, the backfill). supabase/functions/endurance-sync/store.test.ts: the values reach Postgres as reported."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Probe contradictory distance/time/pace and moving/elapsed pairs in disposable DB; define provider versus derived measurement contract before Phase 5.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "After deploy, read the migration's notice for how many held activities were contradictory. activity_laps has no such rule yet.",
       "files": [
-        "supabase/migrations/20260907030000_activities.sql"
+        "supabase/migrations/20260907030000_activities.sql",
+        "supabase/migrations/20261222200100_activity_measurement_conflicts.sql",
+        "supabase/functions/endurance-sync/store.test.ts",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Impossible declared combinations rejected or clearly marked uncertain without manufacturing a current metric."
@@ -16470,10 +16497,10 @@
       "notes": "No current contradiction reproduction completed.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Probe contradictory distance/time/pace and moving/elapsed pairs in disposable DB; define provider versus derived measurement contract before Phase 5.",
+      "implementation_boundary": "Implemented on fix/activity-and-phase-races (ST-57).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16481,6 +16508,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-57: impossible combinations are withheld as unknown and recorded in measurement_conflicts by a trigger (20261222200100); no import fails."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-113"

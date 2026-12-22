@@ -369,6 +369,13 @@ export async function ingestParsed(
       // row's measurements from it, then laps and streams.
       await store.putRawFile(path, bytes, MIME[parsed.format]);
       if (await store.attachFile(userId, held.id, row)) {
+        // The file's identity can show the effort is already held from another
+        // source (ST-56): hidden, it gets no laps, streams or route, as an
+        // inserted duplicate gets none.
+        const now = await store.findActivity(userId, opts.source, externalId);
+        if (now && now.duplicate_of !== null) {
+          return { ...done("duplicate", held.id), duplicate_of: now.duplicate_of, laps: 0, streams: 0 };
+        }
         await writeDetails(store, userId, held.id, parsed);
         return { ...done("upgraded", held.id), ...await route(held.id, thisFile, true) };
       }
