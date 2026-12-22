@@ -203,7 +203,10 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   because PGlite (the validation path) has no `btree_gist`. That trigger and
   the one-lead rule read other rows, so `plan_phases_lock_plan` locks the plan
   row first (20261222200000, ST-54): without it two owner writes at once each
-  miss the other and both pass. `programs.phase_id`
+  miss the other and both pass. A phase lies inside its plan's dates, a plan is
+  not pulled in past its phases, and a superseded plan and its phases never
+  change, for any role (20261222700200, ST-62); a phase already outside keeps
+  every edit that does not touch its dates. `programs.phase_id`
   files a program under a phase, and `upsert_program` with a `phase_id` ADDS
   days to that phase's live program instead of minting one per screenshot (a
   confirmed one takes `confirm_change=true`, like editing a day). Replacing a

@@ -2697,7 +2697,7 @@ const PHASE = (n) => `77777777-0000-4000-8000-00000000000${n}`;
 await check("a plan with dated, adjacent phases writes in one statement", async () => {
   await db.exec(`
     insert into training_plans (id, user_id, objective, starts_on, ends_on)
-      values ('${PLAN_A}', '${OWNER}', 'Squat 200 kg by spring', '2026-09-01', '2026-12-20');
+      values ('${PLAN_A}', '${OWNER}', 'Squat 200 kg by spring', '2026-09-01', '2026-12-31');
     insert into plan_phases (id, user_id, plan_id, position, name, starts_on, ends_on, focus, progression)
       values
       ('${PHASE(1)}', '${OWNER}', '${PLAN_A}', 0, 'Accumulation',     '2026-09-01', '2026-10-12', 'hypertrophy on the squat pattern', 'add 2.5 kg when every set hits the top of the range'),
@@ -5365,7 +5365,7 @@ await check("BE-006: all eight remaining parent references are owner-scoped", as
   const phaseA = await freshId(), phaseB = await freshId();
   const programA = await freshId(), programB = await freshId();
   await db.exec(`insert into training_plans (id,user_id,objective,starts_on,ends_on) values
-    ('${planA}','${FB_A}','A plan','2026-10-01','2026-10-31'), ('${planB}','${FB_B}','B plan','2026-10-01','2026-10-31');
+    ('${planA}','${FB_A}','A plan','2026-10-01','2026-11-30'), ('${planB}','${FB_B}','B plan','2026-10-01','2026-10-31');
     insert into plan_phases (id,user_id,plan_id,position,name,starts_on,ends_on) values
     ('${phaseA}','${FB_A}','${planA}',0,'A phase','2026-10-01','2026-10-31'),
     ('${phaseB}','${FB_B}','${planB}',0,'B phase','2026-10-01','2026-10-31');
@@ -17551,6 +17551,150 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(await row(E.owner), { ordinal: 53, key_columns: ["activity_id"], n: 2 }, "the owner's two (A and E2)");
     assertEq((await row(E.other)).n, 1, "the other athlete's one");
     assertEq((await row(E.bare)).n, 0, "none");
+  });
+}
+
+// ---- ST-58, ST-59, ST-62: rules the MCP tools or the app kept, now kept by the database ----
+{
+  const SU = "00000000-0000-4000-8000-0000000a5801";
+  await db.exec(`insert into auth.users (id, email) values ('${SU}', 'st58@example.test')`);
+  const codeAs = (sql, params) => attemptCode(() => asUser(SU, sql, params));
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  // A row from before the rule: written with the table's own triggers off.
+  const legacy = async (table, trigger, fn) => {
+    await db.exec(`alter table ${table} disable trigger ${trigger}`);
+    try { return await fn(); } finally { await db.exec(`alter table ${table} enable trigger ${trigger}`); }
+  };
+  // The migration's own count of what is already there, run again now.
+  const countNotice = async (file) => {
+    const sql = await readFile(join(root, "supabase/migrations", file), "utf8");
+    const notices = [];
+    await db.exec(sql.slice(sql.lastIndexOf("do $$")), { onNotice: (n) => notices.push(n.message) });
+    return notices.join("\n");
+  };
+
+  const flag = (referred, acknowledged, reported = "now()") =>
+    `insert into red_flags (id, user_id, focal_bone_tenderness, reported_at, referred_at, referral_acknowledged_at)
+     values (gen_random_uuid(), '${SU}', true, ${reported}, ${referred}, ${acknowledged}) returning id`;
+
+  await check("ST-58: a referral acknowledged before it was made is refused, on insert and on update", async () => {
+    assertEq(await codeAs(flag("now() - interval '1 day'", "now() - interval '2 days'")), "23514", "insert");
+    const id = (await asUser(SU, flag("now() - interval '2 days'", "null"))).rows[0].id;
+    assertEq(await codeAs(`update red_flags set referral_acknowledged_at = now() - interval '3 days' where id = $1`, [id]), "23514", "acknowledged too early");
+    await asUser(SU, `update red_flags set referral_acknowledged_at = now() - interval '1 day' where id = $1`, [id]);
+    assertEq(await codeAs(`update red_flags set referred_at = now() where id = $1`, [id]), "23514", "referral moved past its acknowledgement");
+  });
+
+  await check("ST-58: late entries stay legal: referred before reported, acknowledged at once, and no referral date", async () => {
+    for (const sql of [flag("now() - interval '7 days'", "now()"), flag("now()", "now()"), flag("null", "now()"), flag("null", "null")]) {
+      assertEq((await asUser(SU, sql)).rows.length, 1, sql);
+    }
+  });
+
+  await check("ST-58: a row already out of order is counted, kept, and editable elsewhere", async () => {
+    const id = (await legacy("red_flags", "red_flags_referral_order",
+      () => db.query(flag("now()", "now() - interval '1 day'")))).rows[0].id;
+    assert((await countNotice("20261222700000_referral_chronology.sql")).includes("ST-58: 1 existing"), "counted");
+    await asUser(SU, `update red_flags set night_or_rest_pain = true where id = $1`, [id]);
+    assertEq((await one(`select night_or_rest_pain as n, referral_acknowledged_at < referred_at as bad from red_flags where id = $1`, [id])),
+      { n: true, bad: true }, "edited, its times untouched");
+  });
+
+  const noteSession = (await one(`insert into sessions (id, user_id, started_at) values (gen_random_uuid(), $1, now() - interval '40 days') returning id`, [SU])).id;
+  let noteIndex = 0;
+  const newSet = async () => (await one(`insert into sets (id, user_id, session_id, exercise_id, set_index, reps, load_kg, performed_at)
+    values (gen_random_uuid(), $1, $2, 'Barbell_Squat', $3, 5, 100, now() - interval '40 days') returning id`, [SU, noteSession, noteIndex++])).id;
+  const upsertNote = (setId, note, at = "now()") => asUser(SU, `insert into set_notes (set_id, user_id, note, updated_at)
+    values ($1, '${SU}', $2, ${at}) on conflict (set_id) do update set note = excluded.note, updated_at = excluded.updated_at`, [setId, note]);
+  const noteOf = (setId) => one(`select char_length(note) as n, updated_at > now() - interval '1 hour' as recent from set_notes where set_id = $1`, [setId]);
+
+  await check("ST-59: a set note holds 1000 characters; a longer one is refused and the set stays", async () => {
+    const id = await newSet();
+    await upsertNote(id, "é".repeat(1000), "now() - interval '2 minutes'");
+    assertEq((await noteOf(id)).n, 1000, "characters, not bytes");
+    assertEq(await attemptCode(() => upsertNote(id, "x".repeat(1001))), "23514", "one more, as an edit");
+    const other = await newSet();
+    assertEq(await attemptCode(() => upsertNote(other, "x".repeat(1001))), "23514", "one more, as a new note");
+    assertEq((await one(`select count(*)::int as n from v_live_sets where id = any($1)`, [[id, other]])).n, 2, "both sets are still logged");
+    const env = JSON.stringify({ mutation_id: await freshId(), name: "set_set_note", version: 1, client: { platform: "pwa", build: "t" },
+      issued_at: new Date().toISOString(), args: { set_id: other, note: "x".repeat(1001), updated_at: new Date().toISOString() } });
+    const r = (await asUser(SU, `select apply_mutation($1::jsonb) as r`, [env])).rows[0].r;
+    assertEq([r.status, r.code], ["rejected", "23514"], "the mutation path answers a verdict, not a retry");
+  });
+
+  await check("ST-59: a longer note from before is counted and kept; its replay, its stamp and a shorter edit all work", async () => {
+    const id = await newSet();
+    await legacy("set_notes", "set_notes_length", () => upsertNote(id, "y".repeat(5000), "now() - interval '3 days'"));
+    assert((await countNotice("20261222700100_set_note_length.sql")).includes("ST-59: 1 existing"), "counted");
+    await upsertNote(id, "y".repeat(5000), "now() - interval '3 days'"); // a resend after a lost response
+    await asService(`update set_notes set memory_extracted_at = now() where set_id = $1`, [id]);
+    assertEq((await noteOf(id)).n, 5000, "kept");
+    await upsertNote(id, "short");
+    assertEq(await noteOf(id), { n: 5, recent: true }, "a shorter edit lands");
+  });
+
+  await check("ST-59: editing an old note moves updated_at, which is what 'recent' notes are ordered by", async () => {
+    const id = await newSet();
+    await upsertNote(id, "old", "now() - interval '40 days'");
+    assertEq((await noteOf(id)).recent, false, "old");
+    await upsertNote(id, "edited today");
+    assertEq((await noteOf(id)).recent, true, "recent");
+  });
+
+  const planIns = `insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+    values ('${SU}', 'Race', '2027-01-01', '2027-03-31', now()) returning id`;
+  const phaseIns = `insert into plan_phases (user_id, plan_id, position, name, starts_on, ends_on) values ('${SU}', $1, $2, $3, $4, $5) returning id`;
+
+  await check("ST-62: a phase fits inside its plan on insert and update; its first and last days count", async () => {
+    const plan = (await asUser(SU, planIns)).rows[0].id;
+    const a = (await asUser(SU, phaseIns, [plan, 0, "A", "2027-01-01", "2027-01-31"])).rows[0].id;
+    const b = (await asUser(SU, phaseIns, [plan, 1, "B", "2027-03-01", "2027-03-31"])).rows[0].id;
+    assertEq(await codeAs(phaseIns, [plan, 2, "C", "2027-04-01", "2027-04-30"]), "23514", "after the plan");
+    assertEq(await codeAs(`update plan_phases set starts_on = '2026-12-31' where id = $1`, [a]), "23514", "a day early");
+    assertEq(await codeAs(`update plan_phases set ends_on = '2027-04-01' where id = $1`, [b]), "23514", "a day late");
+    assertEq(await codeAs(`update training_plans set starts_on = '2027-01-02' where id = $1`, [plan]), "23514", "the plan pulled in past A");
+    assertEq(await codeAs(`update training_plans set ends_on = '2027-03-30' where id = $1`, [plan]), "23514", "the plan pulled in past B");
+    await asUser(SU, `update training_plans set ends_on = '2027-04-30', lead = 'strength' where id = $1`, [plan]);
+    await asUser(SU, `update plan_phases set ends_on = '2027-04-30', focus = 'peak' where id = $1`, [b]);
+  });
+
+  await check("ST-62: a phase already outside its plan is counted, kept and editable, and the plan can be widened toward it", async () => {
+    const plan = (await one(`select id from training_plans where user_id = $1 and superseded_at is null`, [SU])).id;
+    const p = (await legacy("plan_phases", "plan_phases_within_plan",
+      () => db.query(phaseIns, [plan, 5, "Outside", "2028-01-01", "2028-01-31"]))).rows[0].id;
+    assert(/ST-62: [1-9]\d* phase\(s\) of live plans/.test(await countNotice("20261222700200_plan_dates_and_history.sql")), "counted");
+    await asUser(SU, `update plan_phases set focus = 'kept' where id = $1`, [p]);
+    await asUser(SU, `update training_plans set ends_on = '2027-06-30' where id = $1`, [plan]);
+    await asUser(SU, `update training_plans set ends_on = '2028-01-31' where id = $1`, [plan]);
+    await asUser(SU, `update plan_phases set ends_on = '2028-01-30' where id = $1`, [p]);
+  });
+
+  await check("ST-62: a superseded plan and its phases are history: no edit, addition, move or revival, by any role", async () => {
+    const plan = (await one(`select id from training_plans where user_id = $1 and superseded_at is null`, [SU])).id;
+    const phase = (await one(`select id from plan_phases where plan_id = $1 and position = 0`, [plan])).id;
+    await db.exec("set role service_role");
+    let next;
+    try {
+      next = (await db.query(`select replace_training_plan($1, 'Revised', '2027-01-01', '2027-12-31', null,
+        '[{"name":"New","starts_on":"2027-01-01","ends_on":"2027-01-31"}]'::jsonb, true) as r`, [SU])).rows[0].r.plan_id;
+    } finally { await db.exec("reset role"); }
+    for (const [what, sql, params] of [
+      ["objective", `update training_plans set objective = 'rewritten' where id = $1`, [plan]],
+      ["phase text", `update plan_phases set focus = 'rewritten' where id = $1`, [phase]],
+      ["phase moved out", `update plan_phases set plan_id = $2, position = 9, starts_on = '2027-05-01', ends_on = '2027-05-02' where id = $1`, [phase, next]],
+      ["phase added", phaseIns, [plan, 8, "Late", "2027-06-01", "2027-06-02"]],
+    ]) {
+      assertEq(await codeAs(sql, params), "23514", `${what}, as the owner`);
+      assertEq(await attemptCode(() => asService(sql, params)), "23514", `${what}, as the service role`);
+    }
+    assertEq((await one(`select objective from training_plans where id = $1`, [plan])).objective, "Race", "history reads as it was");
+    await asUser(SU, `update training_plans set objective = objective where id = $1`, [plan]); // a write that changes nothing
+    await asUser(SU, `update training_plans set confirmed_at = now() where id = $1`, [next]);
+    // With no live plan the one-live-plan index would let an old one back.
+    await asUser(SU, `update training_plans set superseded_at = now() where id = $1`, [next]);
+    for (const run of [codeAs, (sql, params) => attemptCode(() => asService(sql, params))]) {
+      assertEq(await run(`update training_plans set superseded_at = null where id = $1`, [plan]), "23514", "revival");
+    }
   });
 }
 

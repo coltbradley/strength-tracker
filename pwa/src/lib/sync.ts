@@ -34,6 +34,24 @@ function toTransportError(
 }
 
 /**
+ * A direct write's answer. postgrest-js reports a 404 with an EMPTY body as
+ * success (it rewrites it to 204 with no error), so a gateway's bare 404 would
+ * take a queued write out of the queue although nothing was saved (ST-30).
+ * PostgREST itself answers these two writes with 200 or 201, never 204, and
+ * its own 404 has a body, so a 204 here is that rewritten 404: hand it back as
+ * the 404 it was. The outbox then keeps the item, as for any other 404.
+ */
+function directWriteError(
+  error: { message: string; code?: string } | null,
+  status: number | null | undefined,
+): TransportError | null {
+  if (!error && status === 204) {
+    return { message: "The server's answer was an empty 404, so this was not saved", code: null, status: 404 };
+  }
+  return toTransportError(error, status ?? null);
+}
+
+/**
  * The token for this write's owner, read NOW, and checked against them
  * (ownerToken.ts, audit A-7): the request is then sent with exactly this
  * token, so a session that flips after the outbox's identity check can never
@@ -85,7 +103,7 @@ export const transport: OutboxTransport = {
       }),
       bearer.authorization,
     );
-    return toTransportError(error, status ?? null);
+    return directWriteError(error, status);
   },
   async update(table, id, patch, context) {
     const bearer = await ownerBearer(context?.ownerId);
@@ -123,7 +141,7 @@ export const transport: OutboxTransport = {
         .single(),
       bearer.authorization,
     );
-    return toTransportError(error, status ?? null);
+    return directWriteError(error, status);
   },
   async refreshAuth() {
     // getSession() refreshes an expired token when a refresh token exists.

@@ -5,6 +5,7 @@
 // to a set (set_notes is last-write-wins), so Save replaces what was there.
 
 import { useState } from "react";
+import { SET_NOTE_MAX_CHARS, setNoteTooLong } from "../../lib/setNotes";
 import { Sheet } from "../Sheet";
 
 const NOTE_CHIPS = ["Felt fast", "Grindy last rep", "Belt on", "Left knee"];
@@ -22,6 +23,8 @@ export function NoteSheet({
   onClose(): void;
 }) {
   const [draft, setDraft] = useState(initial);
+  // Said, not cut: a maxLength would silently drop the end of a pasted note.
+  const tooLong = setNoteTooLong(draft.trim());
   const add = (chip: string) =>
     setDraft((d) => (d.trim() === "" ? chip : `${d.trim()}. ${chip}`));
   return (
@@ -43,9 +46,15 @@ export function NoteSheet({
           </button>
         ))}
       </div>
+      {tooLong && (
+        <p role="alert" className="microcopy microcopy-warn">
+          A note can be {SET_NOTE_MAX_CHARS} characters. Shorten it to save.
+        </p>
+      )}
       <button
         type="button"
         className="btn btn-primary btn-block"
+        disabled={tooLong}
         onClick={() => onSave(draft.trim())}
       >
         Save note
