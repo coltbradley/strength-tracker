@@ -287,7 +287,7 @@ describe("SettingsSheet closed-app rest alerts", () => {
     await waitFor(() => expect(h.readPushStatus).toHaveBeenCalledTimes(2));
     expect(h.permission).toBe("granted");
     await waitFor(() => expect(toggle.textContent).toContain("ON"));
-    expect(screen.getByRole("button", { name: /Rest alerts ON/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Rest alerts\s*ON/ })).toBeTruthy();
   });
 
   it("shows local-off/server-pending and retries only through the explicit action", async () => {
