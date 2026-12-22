@@ -51,6 +51,20 @@ Item 4 below, packages only. Inventory (2026-12-22): no other branch has one.
 
 Not ported, with the reason: `docs/decisions.md`, 2026-12-22, "Local views".
 
+## Stage 3: hidden duplicates (branch `feat/sync-duplicate-links`)
+
+The three views stage 2 left out, and what they needed from the server.
+Inventory (2026-12-22): no other branch touches the pull or the local views.
+
+| Part | Where |
+| --- | --- |
+| The pull sends hidden copies, and every device re-pulls the stream once | `20261223000000_sync_hidden_duplicates.sql` |
+| Each move of a link reaches a device that had it; one that synced before gets them | `scripts/sync-pull.test.mjs`, "hidden duplicate" |
+| The three views, recorded and broken like the rest | `LocalViews.swift`, `LocalViewsTests` |
+
+The options and the choice: `docs/decisions.md`, 2026-12-22, "The sync sends
+hidden duplicates".
+
 ## Left for later stages of ST-167
 
 1. **Measure on a phone.** Decision (B) is to be revisited with numbers if the
@@ -60,9 +74,7 @@ Not ported, with the reason: `docs/decisions.md`, 2026-12-22, "Local views".
    `PullEngine.stop()`, then `LocalStore.erase()`.
 3. **Overlay:** the mutation log's pending writes over these rows, dropped only
    after a pass that `isWhole`, for ledger rows held before its data rounds began.
-4. **Local views:** done (stage 2), but for `v_activity_annotations`,
-   `v_activity_annotation_proposals` and `v_race_debriefs`. They need the pull to
-   say which activity a hidden duplicate counts as.
+4. **Local views:** done (stages 2 and 3).
 5. **The Realtime ping,** and pulls on launch, foreground, reconnect, upload and a
    slow timer. `pull()` already coalesces.
 6. **"Empty" as server-confirmed:** freshness from `GroupState.syncedAt` plus no

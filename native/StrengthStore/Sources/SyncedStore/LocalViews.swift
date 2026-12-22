@@ -33,7 +33,8 @@ struct LocalView: Sendable {
     static let all: [LocalView] = [
         liveSets, sessionSetCounts, bodyweight, planWorkouts, resolvedPrescriptions, liveActivities,
         phaseState, phaseTransitionProposals, disruptions, disruptionProposals, injuryProposals,
-        adaptationProposals, activeAdaptations, activeGuardrailOverrides, raceDebriefProposals, cycleScreen,
+        adaptationProposals, activeAdaptations, activeGuardrailOverrides, cycleScreen,
+        annotations, annotationProposals, raceDebriefs, raceDebriefProposals,
     ]
 
     // MARK: The training record
@@ -108,11 +109,54 @@ struct LocalView: Sendable {
 
     // MARK: Endurance
 
-    /// The pull sends only live, canonical activities and deletes one that
-    /// stops being either, so every row here is one of the view's.
+    /// The activities that count. The pull also sends the hidden copies of one
+    /// (each says which in `duplicate_of`), and a discarded one only if it is a
+    /// hidden copy, so nothing else needs leaving out.
     static let liveActivities = LocalView(name: "v_live_activities", sql: """
         SELECT json_object(\(keep("a", "id user_id source external_id sport started_at elapsed_s moving_s distance_m ascent_m descent_m avg_hr max_hr avg_power_w avg_cadence perceived_rpe rpe_recorded_at name planned_workout_id discarded_at duplicate_of created_at sport_raw origin source_device power_source fit_file_id fidelity raw_file_path raw_sha256 details_written_at measurement_conflicts")))
-          FROM synced_rows a WHERE a.tbl = 'activities' /*and*/
+          FROM synced_rows a WHERE a.tbl = 'activities' AND \(col("a.duplicate_of")) IS NULL /*and*/
+        """)
+
+    /// What the athlete said about each run, wherever they said it: a note on a
+    /// copy that was hidden later counts for the run that took its place. Two
+    /// can be live when both copies had one; the last confirmed is the answer.
+    static let annotations = LocalView(name: "v_activity_annotations", sql: """
+        SELECT json_object(\(keep("n", "annotation_id=id")), 'activity_id', c.k, \(keep("n", "user_id")), \(keep("c", "started_at sport")),
+                 \(keep("n", "carbs_g sodium_mg fluid_ml")), \(perHour("n", seconds: "coalesce(\(col("c.moving_s")), \(col("c.elapsed_s")))")),
+                 \(keep("n", "gear_id")), 'gear_name', \(col("g.name")), \(keep("n", "hr_source note proposed_by confirmed_at gi_symptoms")))
+          FROM (SELECT n.k note, c.k run, row_number() OVER (PARTITION BY c.k ORDER BY \(col("n.confirmed_at")) DESC) nth
+                  FROM synced_rows n
+                  JOIN synced_rows a ON a.tbl = 'activities' AND a.k = \(col("n.activity_id"))
+                  JOIN synced_rows c ON c.tbl = 'activities' AND c.k = coalesce(\(col("a.duplicate_of")), a.k)
+                 WHERE n.tbl = 'activity_annotations' AND \(col("n.confirmed_at")) IS NOT NULL AND \(col("n.superseded_at")) IS NULL
+                   AND \(col("c.duplicate_of")) IS NULL /*and*/) x
+          JOIN synced_rows n ON n.tbl = 'activity_annotations' AND n.k = x.note
+          JOIN synced_rows c ON c.tbl = 'activities' AND c.k = x.run
+          LEFT JOIN synced_rows g ON g.tbl = 'gear' AND g.k = \(col("n.gear_id"))
+         WHERE nth = 1
+        """)
+
+    /// The activity itself is not here when it was discarded; it is then no
+    /// copy of another, so it stands for itself, as on the server.
+    static let annotationProposals = LocalView(name: "v_activity_annotation_proposals", sql: """
+        SELECT json_object(\(keep("n", "annotation_id=id user_id activity_id")),
+                 'canonical_activity_id', coalesce(\(col("a.duplicate_of")), \(col("n.activity_id"))),
+                 \(keep("n", "carbs_g sodium_mg fluid_ml gear_id hr_source note proposed_by proposed_at=created_at gi_symptoms")))
+          FROM synced_rows n LEFT JOIN synced_rows a ON a.tbl = 'activities' AND a.k = \(col("n.activity_id"))
+         WHERE n.tbl = 'activity_annotations' AND \(pending("n"))
+        """)
+
+    /// The race's activity is the run that counts, or null: none was linked,
+    /// or it was discarded.
+    static let raceDebriefs = LocalView(name: "v_race_debriefs", sql: """
+        SELECT json_object(\(keep("d", "debrief_id=id user_id event_id")), \(keep("e", "event_name=name event_on priority distance_km ascent_m descent_m terrain")),
+                 'activity_id', c.k, \(keep("d", "outcome finish_s place_overall place_category category stopped_at_km splits conditions temperature_c carbs_g sodium_mg fluid_ml")),
+                 \(perHour("d", seconds: col("d.finish_s"))), \(keep("d", "fuelling_notes problems lessons proposed_by confirmed_at")))
+          FROM synced_rows d JOIN synced_rows e ON e.tbl = 'events' AND e.k = \(col("d.event_id"))
+          LEFT JOIN synced_rows a ON a.tbl = 'activities' AND a.k = \(col("e.activity_id"))
+          LEFT JOIN synced_rows c ON c.tbl = 'activities' AND c.k = coalesce(\(col("a.duplicate_of")), a.k) AND \(col("c.duplicate_of")) IS NULL
+         WHERE d.tbl = 'race_debriefs' AND \(col("d.confirmed_at")) IS NOT NULL AND \(col("d.superseded_at")) IS NULL
+           AND \(col("e.kind")) = 'race' AND \(col("e.discarded_at")) IS NULL AND \(col("e.event_on")) <= :today
         """)
 
     static let raceDebriefProposals = LocalView(name: "v_race_debrief_proposals", sql: """
@@ -243,6 +287,23 @@ struct LocalView: Sendable {
     /// Whole days from one date to another.
     private static func days(_ from: String, _ to: String) -> String {
         "CAST(julianday(\(to)) - julianday(\(from)) AS INTEGER)"
+    }
+
+    /// Fuelling per hour: carbohydrate to a tenth, sodium and fluid whole. An
+    /// amount nobody gave, or no duration, is null.
+    ///
+    /// SQL divides by `seconds / 3600.0`, a decimal it has already rounded, and
+    /// then rounds half up. So an exact half comes out lower when that decimal
+    /// was rounded up (seven times the seconds leaves more than 4 over 9) by
+    /// enough to show in the second quotient. The last term is that test, in
+    /// integers; docs/decisions.md (2026-12-22, hidden duplicates) has the proof.
+    private static func perHour(_ alias: String, seconds: String) -> String {
+        [("carbs_g", 10), ("sodium_mg", 1), ("fluid_ml", 1)].map { column, parts in
+            """
+            '\(column)_per_h', (SELECT (7200 * \(parts) * q + s - (7 * s % 9 > 4 AND (q <= s / 3600 OR 2880000 * q * (9 - 7 * s % 9) > s * s)))
+                                  / (2 * s)\(parts == 1 ? "" : " / \(parts).0") FROM (SELECT \(col("\(alias).\(column)")) q, \(seconds) s))
+            """
+        }.joined(separator: ", ")
     }
 
     private static func bool(_ condition: String) -> String {

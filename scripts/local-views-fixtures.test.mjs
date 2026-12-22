@@ -43,17 +43,16 @@ test("the account's midnight changes an answer, at each zone recorded", () => {
   }
 });
 
-// Why three views the contract marks for a local port have none: each follows
-// `duplicate_of` through a row the pull filters out. If this fails because the
-// device can now follow it, they can be ported.
-test("a device cannot follow an annotation or a race to the activity that counts", () => {
+// The case that kept three views off the device until the pull sent hidden
+// copies: what the athlete said, or raced, on a copy that no longer counts. If
+// the recording loses it, the local views could drop the note unnoticed.
+test("a note, a proposal and a race are followed from a hidden copy to the run that counts", () => {
   const { pages, answers: [first] } = kept.scenarios[0];
   const rows = pages.flatMap((p) => JSON.parse(p.page).changes).filter((c) => c.r);
-  const activities = new Set(rows.filter((c) => c.t === "activities").map((c) => c.k));
   const row = (t, id) => rows.find((c) => c.t === t && c.k === id).r;
-  const [note] = first.views.v_activity_annotations, [proposal] = first.views.v_activity_annotation_proposals, [debrief] = first.views.v_race_debriefs;
-  assert.ok(activities.has(note.activity_id) && activities.has(proposal.canonical_activity_id) && activities.has(debrief.activity_id));
-  assert.ok(!activities.has(row("activity_annotations", note.annotation_id).activity_id));
-  assert.ok(!activities.has(proposal.activity_id));
-  assert.ok(!activities.has(row("events", debrief.event_id).activity_id));
+  const linked = (from, to) => from !== to && row("activities", from).duplicate_of === to && row("activities", to).duplicate_of === null;
+  const { v_activity_annotations: notes, v_activity_annotation_proposals: proposals, v_race_debriefs: debriefs } = first.views;
+  assert.ok(notes.some((n) => linked(row("activity_annotations", n.annotation_id).activity_id, n.activity_id)));
+  assert.ok(proposals.some((p) => linked(p.activity_id, p.canonical_activity_id)));
+  assert.ok(debriefs.some((d) => d.activity_id && linked(row("events", d.event_id).activity_id, d.activity_id)));
 });

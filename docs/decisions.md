@@ -8995,3 +8995,41 @@ production is still to be checked; this is right either way.
   the MCP server, native Today); the coach's proposals and injury cards; the
   trend digest and training load; season, races, gear, zones, annotations and
   wellness; the personal export; Garmin's tokens, laps and wellness writes.
+
+## 2026-12-22: The sync sends hidden duplicates (ST-167)
+
+Branch `feat/sync-duplicate-links`, 20261223000000. A note, a proposed note or a
+race can name a copy of a run that a better copy later hid. The server's views
+follow `duplicate_of` from there; the pull left hidden copies out, so a device
+could not, and three local views waited ("Local views", above).
+
+| Option | For | Against |
+| --- | --- | --- |
+| **Send the hidden copy as the row it is (chosen)** | One filter in the registry. Marking, regrouping, un-hiding and a new canonical row already write a change entry, because each is an UPDATE of that row. The local view is then the server's, join for join | A few hundred bytes more per copy. A reader of `activities` must leave copies out |
+| Send only an id and what it counts as | Smallest payload; a build that does not know it ignores it | The registry can only drop named columns or whole rows. It needs a second table with its own trigger, RLS, grants, export entry and backfill, or a new idea in `sync.register`: a second place that can disagree with `duplicate_of` |
+| Put the canonical id on the note and the race | The device needs no link | A stored copy of a derived fact on two tables, rewritten on every regroup, against guards that fix a note once written. `events` is in `my_plan`, so an endurance import would write the strength half's stream |
+
+- **What still arrives as a tombstone:** an activity that is discarded and links
+  to nothing. A copy discarded while hidden is sent, since the server follows
+  its link too.
+- **Every device re-pulls `my_endurance` once.** The entries of copies hidden
+  before this are behind each device's watermark. The test runs the filter
+  without the re-pull and shows the copy never arrives. No released app pulls
+  yet, so the cost today is nothing.
+- **No boundary moves.** They are the athlete's own rows under the same RLS, and
+  `activity_laps` already sent their laps. Nothing new is granted.
+- **`v_live_activities` is local with the server's own test,** `duplicate_of is
+  null`. A build from before this would list a run twice; none was released.
+- **Ported:** `v_activity_annotations`, `v_activity_annotation_proposals`,
+  `v_race_debriefs`. An amount nobody gave stays null, and so does a rate
+  without a duration.
+- **Fuel per hour rounds as SQL does, in integers.** SQL divides by `s / 3600.0`,
+  a decimal it has already rounded, so an exact half can come out lower: 60 g in
+  6,400 s is 33.75, and the view says 33.7. With `m = 7s mod 9`, that decimal was
+  rounded up when `m > 4`, by `(9 - m) / 9` of its last digit. The quotient
+  shows it when it carries more digits than the divisor (`amount <= s / 3600`)
+  or when the shift is over half a digit (`2880000 * amount * (9 - m) > s^2`);
+  otherwise the half is restored and rounds up (420 g in 96,000 s is 15.8).
+  Compared with Postgres over 1.8 million pairs that divide evenly (the exact
+  halves among them) and 8 million random ones, up to the largest amount and
+  time the tables accept: no difference.

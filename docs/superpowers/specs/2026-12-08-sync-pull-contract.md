@@ -9,7 +9,8 @@ status: active
 - **Tracking:** Linear ST-136; audit fixes B-10 to B-14 in ST-164. Decision: `docs/decisions.md`,
   2026-12-08 (native sync engine is (B)).
 - **Server:** `supabase/migrations/20261208010000_sync_changelog.sql`,
-  `supabase/migrations/20261208010100_sync_pull.sql`.
+  `supabase/migrations/20261208010100_sync_pull.sql`; the `activities` filter:
+  `supabase/migrations/20261223000000_sync_hidden_duplicates.sql`.
 - **Proofs:** `scripts/sync-pull.test.mjs` (parity, tombstones, paging, pings, retention, real
   concurrency, and the B-10/B-11/B-12/B-14 cases), validate-db "ST-136", `scripts/view-perf.test.mjs`
   (budgets).
@@ -179,8 +180,18 @@ the cursor's schema version covers exactly the streams it was issued for.
 | `my_body` | `bodyweight_log`, `checkins`, `symptom_episodes`, `symptom_reports`, `pain_checks`, `red_flags`, `cycle_context`, `cycle_events`, `wellness_daily`, `screening_answers` (only `withdrawn_at is null`) | a withdrawn screening answer set arrives as a tombstone (TP-12), and so does one its owner then deletes (decision 7, 2026-12-09) |
 | `my_prefs` | `exercise_prefs`, `exercise_notes`, `coach_memory`, `coach_observations` (no `evidence`) | |
 | `my_mutations` | `client_mutations` | the server keeps 400 days of ledger and purges older rows, which arrive as tombstones (section 3, "Ledger retention"); the device may drop rows older than 30 days locally |
-| `my_endurance` | `activities` (only `discarded_at is null and duplicate_of is null`, as `v_live_activities`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs`, `fuel_presets` (TP-10, retired ones included), `zone_sets` (proposals included) | a discard or duplicate mark arrives as a tombstone |
+| `my_endurance` | `activities` (hidden duplicates included; only `discarded_at is null or duplicate_of is not null`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs`, `fuel_presets` (TP-10, retired ones included), `zone_sets` (proposals included) | a discard arrives as a tombstone; a duplicate mark, a new canonical row and an un-hide arrive as the row with its new `duplicate_of` ("Hidden duplicates", below) |
 | `library` | `exercises` | seeded/curated/edited rows for everyone; a custom row only for its owner |
+
+**Hidden duplicates (20261223000000).** The pull sends an activity that is a
+copy of another, with the id of the one that counts in `duplicate_of`. A client
+that lists, counts or sums activities must leave out every row whose
+`duplicate_of` is not null, as `v_live_activities` does. It keeps those rows
+because a note (`activity_annotations.activity_id`) or a race
+(`events.activity_id`) may name the copy: follow `duplicate_of` once, never
+twice. A name with no activity row here was discarded, once `my_endurance` has
+finished a round; before that it is not known. Reasoning: `docs/decisions.md`,
+2026-12-22, "The sync sends hidden duplicates".
 
 `events`, `athlete_constraints`, `disruptions` and `phase_transitions` are in `my_plan`, not
 `my_endurance` as spec §6 listed them. Both halves read them, and the strength app must work
@@ -207,12 +218,9 @@ with its `at` time. The spec §6 table stands. The views added since then:
 | `v_phase_state`, `v_phase_transition_proposals`, `v_disruptions`, `v_disruption_proposals`, `v_activity_annotation_proposals`, `v_race_debrief_proposals`, `v_injury_proposals`, `v_adaptation_proposals`, `v_active_adaptations`, `v_active_guardrail_overrides` | local port: proposal and "current" filters over synced rows, held to parity vectors |
 | guardrail evaluation (`v_strength_gate_inputs`, `v_strength_fatigue_flags`, `v_training_gaps`, `v_wellbeing_signals`, `v_weekly_continuity`, `v_weekly_session_load`, `v_endurance_session_load`, `v_strength_session_load`, `v_gear_mileage`, `v_race_lap_splits`, `v_strength_benchmarks`, capacity views) | RPC and cache with "as of": derived metrics stay in SQL |
 
-Found when porting them (2026-12-22): `v_activity_annotations`,
-`v_activity_annotation_proposals` and `v_race_debriefs` are not row filters over
-synced tables. Each follows `duplicate_of` through an activity the pull filters
-out, so a device cannot answer them when the note or the race names the hidden
-copy. Until the pull carries that link, call them and cache the result
-(`scripts/local-views-fixtures.test.mjs` holds the case).
+`v_activity_annotations`, `v_activity_annotation_proposals` and
+`v_race_debriefs` are not plain row filters: each follows `duplicate_of` from a
+hidden copy to the activity that counts ("Hidden duplicates", above).
 
 ## 5. The ping
 
