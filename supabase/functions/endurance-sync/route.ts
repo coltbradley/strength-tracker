@@ -54,6 +54,12 @@ export const MIN_SEGMENT_M = 50;
  * the file: 5,000 points is a 25 m spacing on a 100 km ultra, for a 500-point line.
  */
 export const MAX_DP_INPUT = 5_000;
+/**
+ * A file's own distance past this (10,000 km) is damage, not an activity: the
+ * track is measured instead. Kilometre markers are never looked for past it,
+ * so the work is bounded by distance as well as by how many are drawn.
+ */
+export const MAX_DISTANCE_M = 10_000_000;
 /** activity_routes.km_markers' length bound. */
 export const MAX_KM_MARKERS = 1000;
 /** The most rounding to 1e-5 degrees moves a point (0.79 m at worst), rounded up. */
@@ -64,6 +70,11 @@ export interface TrackPoint {
   lon: number;
   /** Metres from the activity's start as the file measured it, or null. */
   dist: number | null;
+  /**
+   * GPX track segment. A new one follows a loss of signal, so the line breaks
+   * there and the gap is never measured. FIT and TCX have none.
+   */
+  seg?: number;
 }
 
 /** What activity_routes stores, less the activity, its owner and the file's hash. */
@@ -134,10 +145,13 @@ function fitTrack(bytes: Uint8Array): TrackPoint[] {
 /** Every <trkpt> in file order. A point needs no <time>: a drawn GPX has none. */
 export function gpxTrack(text: string): TrackPoint[] {
   const out: TrackPoint[] = [];
-  for (const p of blocks(text, "trkpt")) {
-    const pos = position(xmlNumber(attr(p.attrs, "lat")), xmlNumber(attr(p.attrs, "lon")));
-    if (pos) out.push({ ...pos, dist: null });
-  }
+  const segs = blocks(text, "trkseg");
+  (segs.length > 0 ? segs.map((s) => s.body) : [text]).forEach((body, seg) => {
+    for (const p of blocks(body, "trkpt")) {
+      const pos = position(xmlNumber(attr(p.attrs, "lat")), xmlNumber(attr(p.attrs, "lon")));
+      if (pos) out.push({ ...pos, dist: null, seg });
+    }
+  });
   return out;
 }
 
@@ -259,12 +273,20 @@ export function decodePolyline(s: string): { lat: number; lon: number }[] {
   return out;
 }
 
-/** Metres from the start along the track: the file's own when every point has one and it never falls. */
+/** The signal was lost between these two consecutive points. */
+const gap = (a: TrackPoint, b: TrackPoint) => a.seg !== b.seg;
+
+/**
+ * Metres from the start along the track: the file's own when every point has
+ * one, it never falls and it is a distance an activity can cover. Otherwise
+ * measured, a gap between GPX segments counting nothing (as parse.ts does).
+ */
 function cumulative(track: TrackPoint[]): number[] {
-  const own = track.every((p, i) => p.dist !== null && (i === 0 || p.dist >= track[i - 1].dist!));
+  const own = track.every((p, i) => p.dist !== null && (i === 0 || p.dist >= track[i - 1].dist!)) &&
+    track[track.length - 1].dist! <= MAX_DISTANCE_M;
   if (own) return track.map((p) => p.dist!);
   const out = [0];
-  for (let i = 1; i < track.length; i++) out.push(out[i - 1] + metres(track[i - 1], track[i]));
+  for (let i = 1; i < track.length; i++) out.push(out[i - 1] + (gap(track[i - 1], track[i]) ? 0 : metres(track[i - 1], track[i])));
   return out;
 }
 
@@ -286,7 +308,8 @@ export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry
   const reach = radiusM + ROUNDING_SLACK_M;
   const hidden = (p: TrackPoint) => metres(p, first) <= reach || metres(p, last) <= reach;
 
-  // 1. The trim: runs of consecutive points outside both circles.
+  // 1. The trim: runs of consecutive points outside both circles, each within
+  // one GPX segment.
   let runs: { from: number; to: number; length: number }[] = [];
   let start = -1;
   const close = (end: number) => {
@@ -297,6 +320,7 @@ export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry
     start = -1;
   };
   for (let i = 0; i < pts.length; i++) {
+    if (i > 0 && gap(pts[i - 1], pts[i])) close(i - 1);
     if (hidden(pts[i])) close(i - 1);
     else if (start < 0) start = i;
   }
@@ -366,8 +390,9 @@ export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry
   const drawn = new Int32Array(pts.length).fill(-1);
   for (const seg of drawnRuns) drawn.fill(seg, runs[seg].from, runs[seg].to + 1);
   const markers: [number, number, number][] = [];
+  const end = Math.min(cum[cum.length - 1], MAX_DISTANCE_M);
   let i = 1;
-  for (let km = 1; markers.length < MAX_KM_MARKERS && km * 1000 <= cum[cum.length - 1]; km++) {
+  for (let km = 1; markers.length < MAX_KM_MARKERS && km * 1000 <= end; km++) {
     const at = km * 1000;
     while (i < cum.length && cum[i] < at) i++;
     if (i >= cum.length) break;

@@ -17097,6 +17097,26 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await one(`select trim_radius_m from activity_routes where activity_id = $1`, [E2])).trim_radius_m, 100, "the floor itself is legal");
   });
 
+  await check("ST-178: a demoted activity loses its route, and a derivation still running for it stores none", async () => {
+    // The same effort twice: Garmin's copy first, then the athlete's own FIT.
+    const copy = async (source, origin, fidelity) => (await asService(
+      `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, origin, fidelity, fit_file_id, raw_file_path, raw_sha256)
+       values ($1, $2, $3, 'run', '2026-11-01 07:00+00', 3600, $4, $5, 'st178-same-effort', $6, $7) returning id`,
+      [E.bare, source, `st178-${source}`, origin, fidelity, `${E.bare}/${sha(source)}.fit`, sha(source)])).rows[0].id;
+    const garmin = await copy("garmin", "garmin_api", 30);
+    await route(garmin, E.bare, { sha: sha("garmin") });
+    const n = async (id) => (await one(`select count(*)::int as n from activity_routes where activity_id = $1`, [id])).n;
+    assertEq(await n(garmin), 1, "canonical: its route is stored");
+    const own = await copy("fit_upload", "athlete_file", 40);
+    assertEq((await one(`select duplicate_of from activities where id = $1`, [garmin])).duplicate_of, own, "demoted");
+    assertEq(await n(garmin), 0, "its route went with it");
+    await route(garmin, E.bare, { sha: sha("garmin") });
+    assertEq(await n(garmin), 0, "a late derivation writes nothing");
+    await route(own, E.bare, { sha: sha("fit_upload") });
+    assertEq(await n(own), 1, "the canonical copy keeps its own");
+    await asService(`delete from activity_routes where activity_id = $1`, [own]);
+  });
+
   await check("ST-178: no view, and no SQL function but export_catalogue, reads activity_routes; never synced", async () => {
     const views = (await db.query(`select distinct v.relname::text as name
                                      from pg_depend d
@@ -17110,7 +17130,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
                                   where n.nspname not in ('pg_catalog', 'information_schema')
                                     and p.prosrc ~ '\\mactivity_routes\\M'
                                   order by 1`)).rows.map((r) => r.name);
-    assertEq(fns, ["public.export_catalogue"], "only the personal export counts it, under the caller's RLS");
+    assertEq(fns, ["public.activities_drop_demoted_route", "public.export_catalogue"],
+      "the personal export counts it under the caller's RLS; the demotion trigger only deletes from it");
     assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'activity_routes'`)).n, 1, "listed as never synced");
     assertEq((await one(`select count(*)::int as n from sync.tables where tbl = 'activity_routes'`)).n, 0, "in no stream");
   });

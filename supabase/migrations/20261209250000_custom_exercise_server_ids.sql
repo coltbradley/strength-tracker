@@ -48,8 +48,9 @@
 --    WITH CHECK before the primary key, so a guessed old-style slug is 42501
 --    whether it exists or not. The PWA's ids and the MCP's derived ids never
 --    contained a '-' (only an explicit MCP id ending in '-' and 16 hex digits
---    could have this shape), so an existing private row cannot be reached by
---    name. A client that
+--    could have this shape; that row, if one exists, still answers 23505 to
+--    someone who guesses all of it: accepted, see the decision entry), so an
+--    existing slug id cannot be reached by name. A client that
 --    hand-picks a suffix gains nothing: it cannot hit another account's id
 --    without already knowing it, and a row it makes is still claimed for it.
 -- 4. exercises_update_own_custom gets a WITH CHECK equal to its USING. Its old

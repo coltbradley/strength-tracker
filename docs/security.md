@@ -139,7 +139,8 @@ insert, and an unfiltered re-key of the caller's own row.
   MCP library tools reply to a missing id and another account's id in the
   same words (`unknownExercise`).
 - Existing slug ids are unchanged. They cannot be reached by name, because
-  no client write accepts that shape any more.
+  no client write accepts that shape any more. One residual is accepted: an
+  old MCP id hand-picked in the server shape (decisions.md, #99).
 
 validate-db asserts each path for a guessed existing slug and a missing slug.
 It also checks that the PWA and MCP paths still create and claim, and that a

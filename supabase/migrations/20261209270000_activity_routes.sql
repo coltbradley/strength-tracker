@@ -110,6 +110,52 @@ grant select, insert, update, delete on table public.activity_routes to service_
 create policy activity_routes_select on public.activity_routes
   for select to authenticated using (user_id = (select auth.uid()));
 
+-- Canonical rows only. A higher-fidelity copy demotes the row that held the
+-- route (promote_higher_fidelity_activity), and the backfill reads canonical
+-- rows only, so a route left behind would keep an old, smaller radius for good.
+-- Demotion removes it, and a derivation still running for that row writes
+-- nothing. The share lock orders the two: a demotion under way is waited for
+-- and then seen, and one that starts later deletes what this wrote.
+create function public.activity_routes_canonical_only() returns trigger
+  language plpgsql
+  set search_path = public, pg_temp
+  as $$
+  declare
+    v_duplicate_of uuid;
+  begin
+    select a.duplicate_of into v_duplicate_of
+      from activities a
+     where a.id = new.activity_id and a.user_id = new.user_id
+       for share;
+    if v_duplicate_of is not null then
+      return null;
+    end if;
+    return new;
+  end
+  $$;
+
+create trigger activity_routes_canonical_only
+  before insert or update on public.activity_routes
+  for each row execute function public.activity_routes_canonical_only();
+
+create function public.activities_drop_demoted_route() returns trigger
+  language plpgsql
+  set search_path = public, pg_temp
+  as $$
+  begin
+    delete from activity_routes where activity_id = new.id and user_id = new.user_id;
+    return null;
+  end
+  $$;
+
+create trigger activities_drop_demoted_route
+  after update of duplicate_of on public.activities
+  for each row when (new.duplicate_of is not null and old.duplicate_of is null)
+  execute function public.activities_drop_demoted_route();
+
+revoke all on function public.activity_routes_canonical_only() from public, anon, authenticated;
+revoke all on function public.activities_drop_demoted_route() from public, anon, authenticated;
+
 -- 3. SYNC (contract section 9) -------------------------------------------------------
 --
 -- Never synced. Routes are fetched on demand by the owner's activity detail

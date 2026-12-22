@@ -8419,6 +8419,12 @@ it, and the row it makes is still claimed for it. Holding an exact server id
 is like holding any random key: whoever has it can learn the row exists, and
 nobody can guess it.
 
+**Accepted residual.** Before this change MCP `add_exercise` took an explicit
+id, so a private row whose hand-picked id happens to end in `-` and 16 hex
+digits can exist. Someone who guesses all of such an id still learns it is
+taken. No client ever produced that shape, and closing it would need a marker
+only `add_custom_exercise` can set, so it is documented rather than closed.
+
 **Rejected:**
 - *Accept and document the residual oracle* (an option in #99). The owner
   chose the fix.

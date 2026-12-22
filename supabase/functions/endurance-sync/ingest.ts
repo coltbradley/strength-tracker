@@ -359,7 +359,7 @@ export async function ingestParsed(
     writeRoute(store, userId, id, file, { replace, capture: opts.capture });
   const thisFile = { name: fileName, bytes, sha256: sha };
 
-  const held = await store.findActivity(userId, opts.source, externalId);
+  let held = await store.findActivity(userId, opts.source, externalId);
   if (held) {
     if (!held.details_pending) {
       return { name: fileName, status: "already_held", activity_id: held.id, duplicate_of: held.duplicate_of };
@@ -376,8 +376,9 @@ export async function ingestParsed(
       if (!again?.details_pending || again.needs_file) {
         return { name: fileName, status: "already_held", activity_id: held.id, duplicate_of: again?.duplicate_of ?? null };
       }
-      await writeDetails(store, userId, held.id, parsed);
-      return { ...done("repaired", held.id), ...await route(held.id, thisFile, true) };
+      // Another request attached its file first and has not finished: the row
+      // is that file's now, so the rebuild below reads it, never this one.
+      held = again;
     }
     // Rebuild from the SAME file the row came from. A retry can bring a newer
     // version (Garmin re-exports an edited activity under the same id); mixing

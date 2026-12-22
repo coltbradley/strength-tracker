@@ -807,7 +807,13 @@ export async function addCustomExercise(input: {
   throwIf(error);
   if (typeof data !== "string" || data.length === 0)
     throw new Error("The new exercise came back without an id");
-  await cacheDelete(cacheKeys.exercises);
+  // The row is committed. Failing the save here would invite a retry, and with
+  // a new id each time a retry makes a second exercise.
+  try {
+    await cacheDelete(cacheKeys.exercises);
+  } catch (e) {
+    reportError(e, "clear the exercise list cache");
+  }
   return { id: data, name, equipment: input.equipment };
 }
 

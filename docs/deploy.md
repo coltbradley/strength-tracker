@@ -651,6 +651,10 @@ function. A function deployed first only logs `route: "failed"` per import and
 imports everything else, because a route never fails an import. Once both are
 live, backfill the activities already held, once, from the owner's Mac:
 `scripts/garmin-mac/run.sh routes` (`scripts/garmin-mac/README.md`, step 6).
+Read the failures each page reports: a failed activity does not stop its page,
+so a run resumed from a later cursor skips it. After a resumed run, or once the
+cause of a failure is fixed, run it again from the start; routes already
+current are skipped without reading their files.
 Run it again after a change to the derivation version or to
 `user_config.route_privacy_radius_m`.
 

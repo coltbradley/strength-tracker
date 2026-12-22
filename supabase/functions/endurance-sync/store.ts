@@ -336,6 +336,8 @@ export function supabaseStore(db: SupabaseClient): Store {
         derivation_version: row.derivation_version,
         derived_at: row.derived_at,
       }, { onConflict: "activity_id" });
+      // A row demoted to a duplicate meanwhile keeps no route: the database
+      // drops this write (activity_routes_canonical_only).
       if (error) fail("store route", error);
     },
 

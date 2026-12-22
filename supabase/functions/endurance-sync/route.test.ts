@@ -183,6 +183,36 @@ Deno.test("route: kilometre markers count from the true start and sit only on dr
   assert(m({ lat: own.km_markers[0][1], lon: own.km_markers[0][2] }, at(0, 500)) < 1.5, "km 1 by the file is 500 m out");
 });
 
+Deno.test("route: a GPX signal gap breaks the line and adds no distance", () => {
+  // Two straight 2 km segments with 3 km of nothing between them.
+  const pt = (x: number) => {
+    const p = at(x, 0);
+    return `<trkpt lat="${p.lat}" lon="${p.lon}"></trkpt>`;
+  };
+  const seg = (from: number) => `<trkseg>${Array.from({ length: 41 }, (_, i) => pt(from + i * 50)).join("")}</trkseg>`;
+  const track = gpxTrack(`<gpx><trk>${seg(0)}${seg(5000)}</trk></gpx>`);
+  assertEquals(track.length, 82);
+  const r = deriveRoute(track, 200)!;
+  assertEquals(r.segments.length, 2, "one line per segment, none across the gap");
+  for (const s of r.segments) {
+    const line = decodePolyline(s);
+    assert(m(line[0], line[line.length - 1]) < 2000, "no line reaches across the gap");
+  }
+  // 4 km were recorded: kilometre 3 is 1 km into the second segment.
+  assertEquals(r.km_markers.map((k) => k[0]), [1, 2, 3].filter((k) => r.km_markers.some((x) => x[0] === k)));
+  assert(r.km_markers.every((k) => k[0] <= 3), `no marker counts the gap: ${JSON.stringify(r.km_markers)}`);
+  const k3 = r.km_markers.find((k) => k[0] === 3)!;
+  assert(m({ lat: k3[1], lon: k3[2] }, at(6000, 0)) < 5, `km 3 is at 6,000 m along the line: ${k3}`);
+});
+
+Deno.test("route: a file distance no activity can cover is measured from the track instead, in bounded time", () => {
+  const track: TrackPoint[] = Array.from({ length: 61 }, (_, i) => ({ ...at(i * 50, 0), dist: 1e30 }));
+  const t0 = performance.now();
+  const r = deriveRoute(track, 200)!;
+  assert(performance.now() - t0 < 1000, "the marker search is bounded");
+  assertEquals(r.km_markers.map((k) => k[0]), [1, 2]);
+});
+
 Deno.test("route: the privacy radius is never below 100 m or above 2,000 m", () => {
   const track = loop(1500, 2000);
   for (const bad of [0, 99, 2001, 150.5, NaN]) {
@@ -284,6 +314,31 @@ Deno.test("route ingest: a lower-fidelity duplicate gets no second route", async
   });
   assertEquals([first.route, dup.status, dup.route], ["stored", "duplicate", undefined]);
   assertEquals([...store.routes.keys()], [first.activity_id]);
+});
+
+Deno.test("route ingest: a request that lost the file attach rebuilds from the file the row now has", async () => {
+  // Two requests for one Garmin summary, each with a different export of it.
+  const store = new FakeStore();
+  const mineFit = loopFit(21, 500), theirsFit = loopFit(22, 900);
+  const theirs = parseActivityFile("9.fit", theirsFit);
+  const theirsSha = await sha256Hex(theirsFit);
+  const theirsPath = `${U}/${theirsSha}.fit`;
+  await store.insertActivity(U, {
+    ...theirs.activity, name: null, source: "garmin", external_id: "9", origin: "garmin_api",
+    fidelity: FIDELITY.apiSummary, raw_sha256: null, raw_file_path: null,
+  });
+  await store.putRawFile(theirsPath, theirsFit);
+  // The other request attaches between this one's read and its attach.
+  const attach = store.attachFile.bind(store);
+  store.attachFile = async (user, id, row) => {
+    await attach(user, id, { ...row, fidelity: FIDELITY.garminApiFit, raw_sha256: theirsSha, raw_file_path: theirsPath });
+    return false;
+  };
+  const r = await ingestParsed(store, U, "9.fit", mineFit, parseActivityFile("9.fit", mineFit), {
+    source: "garmin", origin: "garmin_api", fidelity: FIDELITY.garminApiFit, externalId: "9",
+  });
+  assertEquals([r.status, r.route], ["repaired", "stored"]);
+  assertEquals(store.routes.get(r.activity_id!)!.source_sha256, theirsSha, "the route is the attached file's");
 });
 
 // ------------------------------------------------------------- backfill

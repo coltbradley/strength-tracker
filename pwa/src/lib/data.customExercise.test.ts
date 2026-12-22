@@ -85,6 +85,20 @@ describe("addCustomExercise (#99)", () => {
     expect((err as Error).message).not.toMatch(/already exists/);
   });
 
+  it("a cache that cannot be cleared does not fail a created exercise: a retry would make a second one", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const open = vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      throw new Error("indexeddb unavailable");
+    });
+    try {
+      await expect(addCustomExercise(input)).resolves.toMatchObject({ id: SERVER_ID });
+      expect(open).toHaveBeenCalled();
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it("does not report success without an id", async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: null });
     await expect(addCustomExercise(input)).rejects.toThrow(/without an id/);
