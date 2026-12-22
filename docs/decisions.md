@@ -8526,8 +8526,9 @@ the Mac shell. The PWA stays frozen, so nothing is added there.
 
 - **Routes are drawn as a plain line, with no map underneath.** Map tiles are
   fetched per place, so any provider, Apple included, would learn where the
-  athlete runs. ST-177 made the route owner-only. A real map is a later,
-  opt-in choice for the owner.
+  athlete runs. ST-177 made the route owner-only. The forward plan had said
+  MapKit; the choice is now the owner's
+  (`docs/superpowers/specs/2026-12-22-topo-map-options.md`).
 - **`v_weekly_endurance` gains three counts** (`activities_without_distance`,
   `_ascent`, `_descent`; migration `20261222150000`). Its sums skip unknown
   values, so the week header has to say how many it skipped, and only the
