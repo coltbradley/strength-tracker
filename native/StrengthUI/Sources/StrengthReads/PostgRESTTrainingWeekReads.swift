@@ -45,28 +45,32 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         let planned = try await days
         var sessions = try await inWindow
         let seen = Set(sessions.map(\.id))
-        if !planned.isEmpty {
-            // A planned day may have been done on another date.
-            sessions += try await get([HistorySession].self, "sessions", [
+        // A planned day may have been done on another date.
+        sessions += try await getByIds(planned.map(\.id)) { ids in
+            try await self.get([HistorySession].self, "sessions", [
                 ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
-                ("planned_workout_id", Self.inList(planned.map(\.id))),
-            ]).filter { !seen.contains($0.id) }
-        }
+                ("planned_workout_id", ids), ("order", "started_at.asc,id.asc"),
+            ])
+        }.filter { !seen.contains($0.id) }
         let elsewhere = Set(sessions.compactMap(\.plannedWorkoutId)).subtracting(planned.map(\.id)).sorted()
-        let otherDays = elsewhere.isEmpty ? [] : try await get([PlannedDay].self, "v_plan_workouts", [
-            ("select", "id,program_id,day_index,label,scheduled_date,skipped_at,exercise_count"), ("id", Self.inList(elsewhere)),
-        ])
-        let setCounts = sessions.isEmpty ? [] : try await get([SessionSetCount].self, "v_session_set_counts", [
-            ("select", "session_id,total_sets,working_sets"), ("session_id", Self.inList(sessions.map(\.id))),
-        ])
+        let otherDays = try await getByIds(elsewhere) { ids in
+            try await self.get([PlannedDay].self, "v_plan_workouts", [("select", Self.dayColumns), ("id", ids)])
+        }
+        let setCounts = try await getByIds(sessions.map(\.id)) { ids in
+            try await self.get([SessionSetCount].self, "v_session_set_counts", [
+                ("select", "session_id,total_sets,working_sets"), ("session_id", ids),
+            ])
+        }
+        // In position order within a day, which is how a screen reads them.
         let todays = glance ? planned.filter { $0.scheduledDate == picture.asOf }.map(\.id) : []
-        let lifts = todays.isEmpty ? [] : try await get([PlannedLift].self, "prescriptions", [
-            ("select", "planned_workout_id,exercise_id,position"), ("planned_workout_id", Self.inList(todays)), ("order", "position.asc"),
-        ])
-        let ids = Set(lifts.map(\.exerciseId)).sorted()
-        let names = ids.isEmpty ? [] : try await get([ExerciseName].self, "exercises", [
-            ("select", "id,name"), ("id", Self.inList(ids)),
-        ])
+        let lifts = try await getByIds(todays) { ids in
+            try await self.get([PlannedLift].self, "prescriptions", [
+                ("select", "planned_workout_id,exercise_id,position"), ("planned_workout_id", ids), ("order", "position.asc"),
+            ])
+        }
+        let names = try await getByIds(Set(lifts.map(\.exerciseId)).sorted()) { ids in
+            try await self.get([ExerciseName].self, "exercises", [("select", "id,name"), ("id", ids)])
+        }
         return try await TrainingWeek(
             picture: picture, seasonConfirmed: confirmed, weekStart: monday, days: planned, otherDays: otherDays, sessions: sessions,
             setCounts: setCounts, activities: activities, loads: lifting + endurance, lifts: lifts, exercises: names,
@@ -92,17 +96,21 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         return try await get([Row].self, "training_plans", [("select", "confirmed_at"), ("id", "eq.\(plan)")]).first?.confirmed_at != nil
     }
 
+    /// Dated days of confirmed programs, by date, then day, then id.
     func confirmedDays(from: String, to: String) async throws -> [PlannedDay] {
         struct ProgramId: Decodable { var id: String }
         let programs = try await get([ProgramId].self, "programs", [
             ("select", "id"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
         ])
-        guard !programs.isEmpty else { return [] }
-        return try await get([PlannedDay].self, "v_plan_workouts", [
-            ("select", "id,program_id,day_index,label,scheduled_date,skipped_at,exercise_count"),
-            ("program_id", Self.inList(programs.map(\.id))),
-            ("scheduled_date", "gte.\(from)"), ("scheduled_date", "lte.\(to)"), ("order", "scheduled_date.asc,day_index.asc,id.asc"),
-        ])
+        let days = try await getByIds(programs.map(\.id)) { ids in
+            try await self.get([PlannedDay].self, "v_plan_workouts", [
+                ("select", Self.dayColumns), ("program_id", ids),
+                ("scheduled_date", "gte.\(from)"), ("scheduled_date", "lte.\(to)"), ("order", "scheduled_date.asc,day_index.asc,id.asc"),
+            ])
+        }
+        // Each batch is in order, but a later program can have an earlier day.
+        func key(_ d: PlannedDay) -> (String, Int, String) { (d.scheduledDate ?? "", d.dayIndex ?? .max, d.id) }
+        return days.sorted { key($0) < key($1) }
     }
 
     /// The signed-in user, from the token's `sub`. It only fills in the
