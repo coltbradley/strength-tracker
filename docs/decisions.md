@@ -8818,3 +8818,12 @@ change: the arguments are the same, and no client reads the fields that did.
   report a lost write as saved. The cost: a delete no longer waits for a
   weigh-in still in a queue, so a client must send it behind its insert. The
   native log does (`dependsOn`); the PWA deletes online.
+- **A plan delete cannot cost a logged set (ST-118 item 1).** `log_set` and
+  `skip_entries` looked for the prescription with a plain read. A delete in
+  flight was invisible to it, the foreign key then failed, and 23503 is final:
+  the set was dead on the phone. Both now look FOR KEY SHARE. If the delete is
+  first, the set lands without its link (`prescription_dropped`); if the set
+  is first, the delete is refused (23001). `skip_entries` can name many
+  prescriptions, so it takes their days first, in id order. The race test
+  reproduced both the 23503 and a deadlock (40P01, which is `retry`) on the
+  old functions, and the deadlock again with only the day lock removed.

@@ -19,7 +19,8 @@
 // confirmations for one race, interleaved the same way; ST-54 (BE-099), two
 // direct owner writes to one plan's phases; and ST-56 (BE-107), two copies of
 // one activity arriving at once, by insert or by a file attached to a held
-// summary (the cases at the end).
+// summary (the cases at the end). ST-118 item 1 sits between them: a set or a
+// skip logged through apply_mutation while its prescription is being deleted.
 //
 // Needs Postgres server binaries (initdb, pg_ctl) in PATH or
 // /usr/lib/postgresql/*/bin (GitHub's ubuntu runners ship them), or a server
@@ -520,6 +521,124 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
     }
     return false;
   };
+
+  // --- ST-118 item 1: a logged set or a skip while its prescription is deleted ---
+  // Through apply_mutation, as the phone sends them. The session points at no
+  // planned day, so nothing but the prescription's own lock stops the delete.
+  const applySql = `select public.apply_mutation($1::jsonb) as r`;
+  const envelope = (name, args) => [JSON.stringify({ mutation_id: randomUUID(), name, version: 1,
+    client: { platform: "test", build: "0" }, issued_at: new Date().toISOString(), args })];
+  const freeSession = async () => (await admin.query(
+    `insert into sessions (id, user_id, started_at) values (gen_random_uuid(), $1, now() - interval '1 hour') returning id`, [OWNER])).rows[0].id;
+  const rxOf = async (day) => (await admin.query(
+    `select id from prescriptions where planned_workout_id = $1 order by position`, [day])).rows.map((r) => r.id);
+  const logSet = (session, prescription_id, set_index = 0) => ({ id: randomUUID(), session_id: session, exercise_id: "Race_Squat",
+    prescription_id, set_index, set_type: "working", load_kg: 100, reps: 5, performed_at: new Date().toISOString(),
+    load_entry: "total", entered_load: 100, entered_unit: "kg" });
+  const skipOf = (prescription_id) => ({ id: randomUUID(), exercise_id: "Race_Squat", scope: "exercise", prescription_id });
+  const deleteSql = `select apply_plan_edit_with_delete($1, null, '{}'::jsonb, array[]::uuid[], null, false, array[]::uuid[], $2)`;
+
+  test("ST-118: a plan delete in flight: a logged set waits for it, then lands without the link", async (t) => {
+    if (unavailable(t)) return;
+    const { day } = await draft();
+    const [target] = await rxOf(day);
+    const args = logSet(await freeSession(), target);
+    const planner = await connect(), phone = await connect();
+    await beginAsOwner(planner);
+    await planner.query(deleteSql, [day, target]);
+    await beginAsOwner(phone);
+    const logged = settle(phone.query(applySql, envelope("log_set", args)));
+    assert.ok(await waitingOnLock(phone.pid), "the set waits for the delete");
+    await planner.query("commit");
+    const r = await logged;
+    assert.ok(r.ok, r.message);
+    await phone.query("commit");
+    const answer = r.value.rows[0].r;
+    assert.deepEqual([answer.status, answer.code, answer.data], ["accepted", undefined,
+      { set_id: args.id, created: true, prescription_dropped: true }]);
+    assert.deepEqual((await admin.query(`select prescription_id, load_kg::float8 as kg from sets where id = $1`, [args.id])).rows,
+      [{ prescription_id: null, kg: 100 }], "the lifted weight is kept");
+  });
+
+  test("ST-118: a logged set in flight: the plan delete waits for it, then is refused, and the set keeps its link", async (t) => {
+    if (unavailable(t)) return;
+    const { day } = await draft();
+    const [target] = await rxOf(day);
+    const args = logSet(await freeSession(), target);
+    const phone = await connect(), planner = await connect();
+    await beginAsOwner(phone);
+    assert.equal((await phone.query(applySql, envelope("log_set", args))).rows[0].r.status, "accepted");
+    await beginAsOwner(planner);
+    const deleted = settle(planner.query(deleteSql, [day, target]));
+    assert.ok(await waitingOnLock(planner.pid), "the delete waits for the set");
+    await phone.query("commit");
+    const r = await deleted;
+    await planner.query("rollback");
+    assert.deepEqual([r.ok, r.code], [false, "23001"], "a prescription with a logged set is history");
+    assert.equal((await admin.query(`select prescription_id from sets where id = $1`, [args.id])).rows[0].prescription_id, target);
+  });
+
+  test("ST-118: a plan delete in flight: a skip waits for it, then lands without the link", async (t) => {
+    if (unavailable(t)) return;
+    const { day } = await draft();
+    const [target] = await rxOf(day);
+    const skip = skipOf(target);
+    const session_id = await freeSession();
+    const planner = await connect(), phone = await connect();
+    await beginAsOwner(planner);
+    await planner.query(deleteSql, [day, target]);
+    await beginAsOwner(phone);
+    const skipped = settle(phone.query(applySql, envelope("skip_entries", { session_id, skips: [skip] })));
+    assert.ok(await waitingOnLock(phone.pid), "the skip waits for the delete");
+    await planner.query("commit");
+    const r = await skipped;
+    assert.ok(r.ok, r.message);
+    await phone.query("commit");
+    assert.deepEqual([r.value.rows[0].r.status, r.value.rows[0].r.data], ["accepted", { session_id, created: 1 }]);
+    assert.deepEqual((await admin.query(`select prescription_id from session_skips where id = $1`, [skip.id])).rows, [{ prescription_id: null }]);
+  });
+
+  test("ST-118: no deadlock and no lost set or skip among phones and plan writers on the same days", async (t) => {
+    if (unavailable(t)) return;
+    const clients = await Promise.all(Array.from({ length: 6 }, () => connect()));
+    const answers = [], refused = {};
+    const attempt = async (c, begin, sql, args, mutation) => {
+      await begin(c);
+      const r = await settle(c.query(sql, args));
+      await c.query(r.ok ? "commit" : "rollback");
+      if (mutation) answers.push(r.ok ? `${r.value.rows[0].r.status} ${r.value.rows[0].r.code ?? ""}`.trim() : r.code);
+      else if (!r.ok) refused[r.code] = (refused[r.code] ?? 0) + 1;
+    };
+    const rows = Array.from({ length: 12 }, (_, i) => rx(i % 2 ? "Race_Pull" : "Race_Squat", i));
+    let sent = 0;
+    for (let round = 0; round < 60; round++) {
+      const { days } = await draft(2);
+      await beginAsService(clients[2]);
+      for (const d of days) await clients[2].query(replaceSql, [OWNER, d, JSON.stringify(rows), false]);
+      await clients[2].query("commit");
+      const ids = [...await rxOf(days[0]), ...await rxOf(days[1])];
+      const session_id = await freeSession();
+      const skip = (list) => envelope("skip_entries", { session_id, skips: list.map(skipOf) });
+      const jobs = [
+        // One Finish names the rows forwards, another backwards, across both days.
+        [clients[0], beginAsOwner, applySql, skip(ids), true],
+        [clients[1], beginAsOwner, applySql, skip([...ids].reverse()), true],
+        // MCP replaces one day; the plan editor deletes a row of the other.
+        [clients[2], beginAsService, replaceSql, replaceArgs(days[0], false)],
+        [clients[3], beginAsOwner, deleteSql, [days[1], ids[18]]],
+        // Every third round a set is logged, which then locks its day for good.
+        ...(round % 3 ? [] : [[clients[4], beginAsOwner, applySql, envelope("log_set", logSet(session_id, ids[round % 12])), true]]),
+        [clients[5], beginAsOwner, `select swap_planned_workout_order($1, $2)`, [days[1], days[0]]],
+      ];
+      sent += jobs.filter((j) => j[4]).length;
+      const start = round % jobs.length;
+      await Promise.all([...jobs.slice(start), ...jobs.slice(0, start)].map((j) => attempt(...j)));
+    }
+    assert.equal(answers.length, sent);
+    assert.deepEqual([...new Set(answers)], ["accepted"], "every phone write lands");
+    // The one refusal a plan write may meet: a day with a logged set.
+    assert.deepEqual(Object.keys(refused).filter((c) => c !== "23001"), [], `plan writers: ${JSON.stringify(refused)}`);
+  });
 
   test("race debriefs: two devices confirm one race at once; the second waits for the first, then supersedes it", async (t) => {
     if (unavailable(t)) return;
