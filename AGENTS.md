@@ -360,8 +360,7 @@ cd scripts/garmin-mac && deno check --config ../../supabase/functions/endurance-
 cd pwa && npm ci && npm run build && npm test -- --run
 
 # native packages (macOS, Xcode; retries only the TestingMacros flake)
-native/scripts/swift-test.sh native/StrengthCore
-native/scripts/swift-test.sh native/StrengthUI
+for p in Core UI Store Sync; do native/scripts/swift-test.sh native/Strength$p; done
 ```
 
 `LOAD_PROPERTY_CASES=20000 node --test scripts/load-integrity.test.mjs` runs a longer load-integrity
