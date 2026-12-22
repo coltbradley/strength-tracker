@@ -8777,3 +8777,29 @@ already had a view.
   cap), power bests, feel tags, open injury episodes, gut symptoms, and the
   sessions behind a week (counts only). The season strip and session cards of
   M1 to M3 belong to ST-133 and the Season pane.
+
+## 2026-12-22: The native store and pull engine, first stage (ST-167)
+
+Branch `feat/native-sync-store`. `native/StrengthStore` and `native/StrengthSync`,
+as packages only: no app uses them yet. Plan:
+`docs/superpowers/plans/2026-12-22-native-sync-store.md`.
+
+- **Rows are stored as JSON, not as a SQLite table per server table.** One table
+  of (table, key, row), with expression indexes for the reads that need them. A
+  column or table this build does not know is then kept without a migration, and
+  a later build reads it without a re-pull. The cost is `json_extract` in local
+  reads. Measured on Linux, release build: 30,000 sets in 1.5 s at 1,000 a page,
+  50 ms a page; one session's sets in under 1 ms. A phone has not been measured.
+- **A reset sweeps at the end instead of deleting first.** The contract allows
+  both. Deleting first would blank history on every schema bump, for as long as
+  the re-read takes, or until there is signal.
+- **A resumed round is followed by another.** The contract drops an overlay only
+  when the ledger row was here before the data rounds BEGAN. A round resumed
+  after a restart began before this pass's ledger round and can end without a
+  late commit, so the engine runs one more round before it calls a pass whole.
+- **GRDB is pinned to 7.12.1 exactly,** the version the iPhone branch resolves.
+- **Modules `SyncedStore` and `SyncPull`,** because #240 has modules named
+  StrengthStore and StrengthSync. Merging or renaming them is for after #240.
+- **The Swift tests replay the real server.** `native/fixtures/sync-pull.json` is
+  recorded from the migrations in PGlite, and a node test fails when it is
+  stale. A migration that changes a synced table now also re-records it.
