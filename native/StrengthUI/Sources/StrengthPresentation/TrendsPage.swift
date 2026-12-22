@@ -115,6 +115,12 @@ public struct WeekText: Equatable, Sendable, Identifiable {
     public var title: String
     public var text: String
     public var id: Int { monday }
+
+    public init(monday: Int, title: String, text: String) {
+        self.monday = monday
+        self.title = title
+        self.text = text
+    }
 }
 
 enum TrendsText {
