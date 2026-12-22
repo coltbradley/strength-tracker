@@ -8929,3 +8929,34 @@ change: the arguments are the same, and no client reads the fields that did.
   imports a TypeScript file from the PWA. Node strips types without a flag
   only from 22.18, and the package said `>=22`. npm warns on an older Node; it
   does not refuse. `.nvmrc` stays `22`, which resolves to a newer one.
+
+## 2026-12-22: Every client grant is written down
+
+Branch `fix/explicit-grants`, 20261222950000. Supabase stopped granting new
+`public` tables and views to its API roles (discussion 45329, existing projects
+from 2026-10-30). Every migration from 20261206000000 on was first committed
+after that date, and most relied on the default. Whether the change reached
+production is still to be checked; this is right either way.
+
+- **The migration names what the chain leaves `authenticated` and
+  `service_role` with under the old defaults.** Where they hold it already, no
+  ACL changes. Nothing a migration revoked comes back.
+- **Only select, insert, update and delete,** which is all Supabase stopped
+  granting. `TRUNCATE` is not subject to RLS, so no migration hands it out.
+- **`authenticated` is left off five tables** that have RLS and no policy:
+  `ingest_devices`, `integration_credentials`, `integration_tokens`,
+  `mcp_tokens`, `push_config`. It could never see a row in them. A default
+  grant it already holds is not revoked here.
+- **`anon` gets nothing.** The old default gives it every table no migration
+  revoked, and RLS alone stops it. No client needs one before sign-in. Taking
+  the rest away is a separate decision: the PWA reads zero rows, not an error,
+  when a failed refresh sends the anon key.
+- **It refuses to run** if a table in `public` has no RLS or a view is not
+  `security_invoker`. There is no exception today.
+- **What was at risk,** found by running every view and function as each role
+  with the change landing part way and without this migration. Fine: logging
+  sets, sessions, bodyweight, plans, history, e1RM and volume. Refused:
+  `coach_state`, `training_picture_today` and every guardrail check (the coach,
+  the MCP server, native Today); the coach's proposals and injury cards; the
+  trend digest and training load; season, races, gear, zones, annotations and
+  wellness; the personal export; Garmin's tokens, laps and wellness writes.
